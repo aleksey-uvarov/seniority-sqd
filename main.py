@@ -1,3 +1,5 @@
+from sympy.core.symbol import uniquely_named_symbol
+
 import utilcsf
 import sqd
 import argparse
@@ -10,16 +12,36 @@ from utilcsf import *
 import pickle
 
 
-def CSFs(obt_spatial, tbt_spatial, orbene, nelec, actmo_start, actmo_end):
+def CSFs(n_spatialmo, nelec,
+         actmo_start, actmo_end):
     """Prepare a list of CSF states and a list of SOMOs and DMOs."""
 
-    n_spatialmo = obt_spatial.shape[0]
-    n_spinmo = 2 * n_spatialmo
+    # n_spatialmo = obt_spatial.shape[0]
+    # n_spinmo = 2 * n_spatialmo
 
     # Convert obt and tbt from spatial orbitals to spin orbitals
-    obt = obt_phys_spatial_to_spin(obt_spatial)
-    tbt = tbt_phys_spatial_to_spin(tbt_spatial)
+    # obt = obt_phys_spatial_to_spin(obt_spatial)
+    # tbt = tbt_phys_spatial_to_spin(tbt_spatial)
 
+    # list_act_orb = list(range(actmo_start, actmo_end + 1))
+
+
+
+    #Preparing CSFs for a CAS space,
+    # l_pair_ex=True to allow Omega=2 pair excitations within CAS
+    nelact = nelec - (actmo_start) * 2  # number of active electrons
+    nactorb = actmo_end - actmo_start + 1  # number of active orbitals
+    S_by2 = 0  # manually set for singlet
+    list_seniority = [0, 2, 4]  # list_seniority=[] means all possible seniorities
+    list_CSF, list_SOMO_DMO = generate_CASCI_space(n_spatialmo, nelec, nactorb,
+                                                   nelact, S_by2, list_seniority,
+                                                   l_pair_ex=False, debug=False)
+
+    return list_CSF, list_SOMO_DMO
+
+
+def UCSFs(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
+          Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal):
     list_act_orb = list(range(actmo_start, actmo_end + 1))
 
     # Get all the mp2 amplitudes
@@ -37,17 +59,81 @@ def CSFs(obt_spatial, tbt_spatial, orbene, nelec, actmo_start, actmo_end):
     group_mp2_ampld, group_mp2_iapair, group_mp2_Ecorr = group_mp2_amplitudes(
         sorted_mp2_ampld,sorted_ia_pair,sorted_mp2_Ecorr,l_no_groupping=True)
 
-    #Preparing CSFs for a CAS space,
-    # l_pair_ex=True to allow Omega=2 pair excitations within CAS
-    nelact = nelec - (actmo_start) * 2  # number of active electrons
-    nactorb = actmo_end - actmo_start + 1  # number of active orbitals
-    S_by2 = 0  # manually set for singlet
-    list_seniority = [0, 2, 4]  # list_seniority=[] means all possible seniorities
-    list_CSF, list_SOMO_DMO = generate_CASCI_space(n_spatialmo, nelec, nactorb,
-                                                   nelact, S_by2, list_seniority,
-                                                   l_pair_ex=False, debug=False)
 
-    return list_CSF, list_SOMO_DMO
+    # list_ex_space = copy.deepcopy(list_CSF)
+    list_list_pair_ex_space, list_list_ia, list_list_genmat, list_sym_CSF_vec = \
+        select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF, list_SOMO_DMO,
+                                                group_mp2_iapair, Enuc, obt,
+                                                tbt, True,
+                                                actmo_start, actmo_end,
+                                                False, list_sym_sign=[], Ethrsh=0.0,
+                                                list_mo_exclud=[], nparal=nparal,
+                                                debug=False)
+
+    # Get zero amplitudes, just to make the code work at this moment
+    # list_list_theta = []
+    # for iCSF_group in range(len(list_list_ia)):
+    #     list_list_theta.append([0.0] * len(list_list_ia[iCSF_group]))
+
+    # Combine all the excitation spaces
+    # After this, list_all_CSFs_ex_space contains all csfs
+    # you get from the CSFs at hand by all possible pair excitations
+    # (Combinatorially many in the number of inactive MOs and frozen electron pairs)
+    # list_all_CSFs_ex_space = []
+    list_UCSF_subspace_start_end = []
+    istart = 0
+    for iCSF_group in range(len(list_list_pair_ex_space)):
+        iend = istart + len(list_list_pair_ex_space[iCSF_group])
+    #     # list_all_CSFs_ex_space += list_list_pair_ex_space[iCSF_group]
+        list_UCSF_subspace_start_end.append([istart,iend])
+    #     print([istart,iend])
+        istart = iend
+
+    # list_list_ia_noCAS, list_list_genmat_noCAS, list_list_theta_noCAS, list_list_decomp_genmat_noCAS = \
+    #     remove_pairex_in_CAS(actmo_start, actmo_end, list_list_ia,
+    #                          list_list_genmat, list_list_theta,
+    #                          False)
+
+    # list_list_ia_internal, list_list_ia_external = separate_ia_pairs_internal_external(
+    #     list_list_ia, actmo_start,
+    #     actmo_end, list_mo_exclud=[], debug=False)
+
+    # Get the excited CSFs within CAS
+    list_list_pairex_CSF_vec, list_list_pairex_CSF = pick_pairex_within_CAS(
+        list_list_pair_ex_space, list_sym_CSF_vec,
+        actmo_start, actmo_end, False, Enuc, obt,
+        tbt, nparal)
+
+    # Get the mp2 amplitudes for the external ia pairs
+    list_list_mp2_ampld_for_Uext = []
+    for iref in range(len(list_list_ia)):
+        assert len(list_list_ia[iref]) == len(list_list_genmat[iref])
+        print(f'Ref {iref}:')
+        list_mp2_ampld_for_Uext = []
+        for ia_pairs in list_list_ia[iref]:
+            for pair in ia_pairs:
+                ampld_taken = sorted_mp2_ampld[sorted_ia_pair.index(pair)]
+
+            print(f'pairs: {ia_pairs}, mp2 ampld: {ampld_taken}')
+            list_mp2_ampld_for_Uext.append(ampld_taken)
+        list_list_mp2_ampld_for_Uext.append(list_mp2_ampld_for_Uext)
+
+    # Umat_full_Uext_mp2, Vmat_full_make_Uvec_full, list_list_refCSF, list_list_Uext_mp2_CSF = make_Uvec_full(
+    #     list_list_ia, list_list_mp2_ampld_for_Uext, False, list_list_genmat, list_UCSF_subspace_start_end,
+    #     list_list_pairex_CSF_vec, list_list_pair_ex_space, debug=False)
+
+    _, __, list_list_refCSF, list_list_Uext_mp2_CSF = make_Uvec_full(
+        list_list_ia, list_list_mp2_ampld_for_Uext, False, list_list_genmat, list_UCSF_subspace_start_end,
+        list_list_pairex_CSF_vec, list_list_pair_ex_space, debug=False)
+
+    assert len(list_list_refCSF) == len(list_list_Uext_mp2_CSF)
+
+    # Accumulate all list_Uext_CSFs
+    list_Uext_CSFs = []
+    for item in list_list_Uext_mp2_CSF:
+        list_Uext_CSFs += item
+
+    return list_Uext_CSFs
 
 
 def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
@@ -75,7 +161,11 @@ def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
         samples = rng.choice(probabilities.shape[0], n_shots)
         unique_samples = np.unique(samples)
     elif method == "pick_top":
-        raise NotImplementedError()
+        if n_shots == 1:
+            unique_samples = np.array([np.argmax(probabilities)])
+        else:
+            qty_unique = sqd.expected_unique(probabilities, n_shots)
+            unique_samples = np.argsort(probabilities)[-qty_unique:]
     else:
         raise ValueError("sampling method")
 
@@ -104,22 +194,40 @@ if __name__=="__main__":
     obt = obt_phys_spatial_to_spin(obt_spatial)
     tbt = tbt_phys_spatial_to_spin(tbt_spatial)
 
-    list_CSF, list_SOMO_DMO = CSFs(obt_spatial, tbt_spatial, orbene,
-                                   nelec, actmo_start, actmo_end)
+    list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
+         actmo_start, actmo_end)
 
-    csf_to_sample_from = list_CSF[-1]
+    ucsfs = UCSFs(list_CSF, list_SOMO_DMO, actmo_start,
+                  actmo_end, Enuc, obt, tbt, orbene,
+                  mp2_ampld_thrsh, nparal)
 
-    rng = np.random.default_rng(0)
+    # csf_to_sample_from = ucsfs[-1]
 
-    sampled_sds = sample_from_csf(csf_to_sample_from, n_shots=2,
-                                  method="honest", rng=rng)
-    print(sampled_sds)
+    rng = np.random.default_rng()
+
+    all_sampled_sds = []
+
+    print("Unique samples per UCSF")
+    for ucsf in ucsfs:
+        sampled_sds = sample_from_csf(ucsf, n_shots=12000 // len(ucsfs),
+                                      method="honest", rng=rng)
+        print(len(sampled_sds))
+    all_sampled_sds += sampled_sds
+    unique_sd_indices = set()
+    unique_sds = []
+    for sd in all_sampled_sds:
+        if sd[1][0] not in unique_sd_indices:
+            unique_sds.append(sd)
+            unique_sd_indices.add(sd[1][0])
+
 
     if nparal > 1:
-        hmat = construct_Hmat_CSFs_paral_triu(sampled_sds,Enuc,
-                                              obt,tbt,nparal)
+        hmat = construct_Hmat_CSFs_paral_triu(unique_sds, Enuc,
+                                              obt, tbt, nparal)
     else:
-        hmat = construct_Hmat_CSFs(sampled_sds,Enuc,obt,tbt)
+        hmat = construct_Hmat_CSFs(unique_sds, Enuc, obt, tbt)
 
-    print(hmat)
+    # print(np.diag(hmat))
+    print(hmat.shape)
+    print(np.min(np.linalg.eigvalsh(hmat)))
 
