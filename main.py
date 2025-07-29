@@ -158,7 +158,7 @@ def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
     if method == "honest":
         if rng is None:
             rng = np.random.default_rng()
-        samples = rng.choice(probabilities.shape[0], n_shots)
+        samples = rng.choice(probabilities.shape[0], n_shots, p=probabilities)
         unique_samples = np.unique(samples)
     elif method == "pick_top":
         if n_shots == 1:
@@ -207,7 +207,8 @@ if __name__=="__main__":
 
     all_sampled_sds = []
 
-    print("Unique samples per UCSF")
+    # print("Unique samples per UCSF")
+    print("Qty of UCSFs", len(ucsfs))
     for ucsf in ucsfs:
         sampled_sds = sample_from_csf(ucsf, n_shots=12000 // len(ucsfs),
                                       method="honest", rng=rng)
