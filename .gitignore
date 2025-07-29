@@ -205,3 +205,7 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+/n2_sto3g_8o10e_phys_spatial_1.1
+/prepare_UCSF.py
+/util_CSF_and_UCSF.py
+/main_toby.py
