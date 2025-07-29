@@ -184,13 +184,13 @@ def pretty_print_SD(sd: np.array):
     s = []
     for i in range(sd.shape[0] // 2):
         if sd[2 * i] == 1 and sd[2 * i + 1] == 1:
-            s.append("■")
+            s.append("*")
         elif (sd[2 * i] == 1 and sd[2 * i + 1] == 0):
             s.append("^")
         elif (sd[2 * i] == 0 and sd[2 * i + 1] == 1):
             s.append("v")
         else:
-            s.append("□")
+            s.append("_")
     print("".join(s))
 
 
@@ -238,7 +238,7 @@ if __name__=="__main__":
     print("Qty of UCSFs", len(ucsfs))
     for ucsf in ucsfs:
         sampled_sds = sample_from_csf(ucsf, n_shots=12000 // len(ucsfs),
-                                      method="honest", rng=rng)
+                                      method="pick_top", rng=rng)
         # print(len(sampled_sds))
         all_sampled_sds += sampled_sds
     unique_sd_indices = set()
