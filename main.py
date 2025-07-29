@@ -178,6 +178,33 @@ def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
     return sampled_sds
 
 
+def pretty_print_SD(sd: np.array):
+    if sd.shape[0] % 2 != 0:
+        raise ValueError("a Slater determinant must have an even number of spin-orbitals")
+    s = []
+    for i in range(sd.shape[0] // 2):
+        if sd[2 * i] == 1 and sd[2 * i + 1] == 1:
+            s.append("■")
+        elif (sd[2 * i] == 1 and sd[2 * i + 1] == 0):
+            s.append("^")
+        elif (sd[2 * i] == 0 and sd[2 * i + 1] == 1):
+            s.append("v")
+        else:
+            s.append("□")
+    print("".join(s))
+
+
+def seniority(sd: np.array):
+    if sd.shape[0] % 2 != 0:
+        raise ValueError("a Slater determinant must have an even number of spin-orbitals")
+    s = 0
+    for i in range(sd.shape[0] // 2):
+        if (sd[2 * i] == 1 and sd[2 * i + 1] == 0):
+            s += 1
+        elif (sd[2 * i] == 0 and sd[2 * i + 1] == 1):
+            s += 1
+    return s
+
 
 if __name__=="__main__":
     filnam_pyscf_phys_spatial = sys.argv[1] # path to the input file
@@ -203,7 +230,7 @@ if __name__=="__main__":
 
     # csf_to_sample_from = ucsfs[-1]
 
-    rng = np.random.default_rng()
+    rng = np.random.default_rng(0)
 
     all_sampled_sds = []
 
@@ -216,10 +243,20 @@ if __name__=="__main__":
         all_sampled_sds += sampled_sds
     unique_sd_indices = set()
     unique_sds = []
+    seniorities = []
+    print("unique SDs")
     for sd in all_sampled_sds:
         if sd[1][0] not in unique_sd_indices:
             unique_sds.append(sd)
             unique_sd_indices.add(sd[1][0])
+            pretty_print_SD(sd[0][0])
+            seniorities.append(seniority(sd[0][0]))
+
+    seniorities = np.array(seniorities, dtype="int")
+    print("Ω = 0", len(np.where(seniorities == 0)[0]))
+    print("Ω = 2", len(np.where(seniorities == 2)[0]))
+    print("Ω = 4", len(np.where(seniorities == 4)[0]))
+    print("Ω = 6", len(np.where(seniorities == 6)[0]))
 
 
     if nparal > 1:
