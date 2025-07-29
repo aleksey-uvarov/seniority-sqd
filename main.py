@@ -211,8 +211,8 @@ if __name__=="__main__":
     for ucsf in ucsfs:
         sampled_sds = sample_from_csf(ucsf, n_shots=12000 // len(ucsfs),
                                       method="honest", rng=rng)
-        print(len(sampled_sds))
-    all_sampled_sds += sampled_sds
+        # print(len(sampled_sds))
+        all_sampled_sds += sampled_sds
     unique_sd_indices = set()
     unique_sds = []
     for sd in all_sampled_sds:
