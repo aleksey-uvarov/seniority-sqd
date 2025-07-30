@@ -224,21 +224,30 @@ if __name__=="__main__":
     list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
          actmo_start, actmo_end)
 
-    ucsfs = UCSFs(list_CSF, list_SOMO_DMO, actmo_start,
+    unique_somo_sets = set()
+    filtered_CSFs = []
+    filtered_SOMO_DMO = []
+    for i, somo_dmo in enumerate(list_SOMO_DMO):
+        if somo_dmo[0] not in unique_somo_sets:
+            unique_somo_sets.add(somo_dmo[0])
+            filtered_CSFs.append(list_CSF[i])
+            filtered_SOMO_DMO.append(somo_dmo)
+
+    ucsfs = UCSFs(filtered_CSFs, filtered_SOMO_DMO, actmo_start,
                   actmo_end, Enuc, obt, tbt, orbene,
                   mp2_ampld_thrsh, nparal)
 
     # csf_to_sample_from = ucsfs[-1]
 
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng()
 
     all_sampled_sds = []
 
     # print("Unique samples per UCSF")
     print("Qty of UCSFs", len(ucsfs))
     for ucsf in ucsfs:
-        sampled_sds = sample_from_csf(ucsf, n_shots=12000 // len(ucsfs),
-                                      method="pick_top", rng=rng)
+        sampled_sds = sample_from_csf(ucsf, n_shots=10_000_000 // len(ucsfs),
+                                      method="honest", rng=rng)
         # print(len(sampled_sds))
         all_sampled_sds += sampled_sds
     unique_sd_indices = set()
