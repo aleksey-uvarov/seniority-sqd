@@ -3716,7 +3716,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
                #    input("Press Enter to continue...")
                #   #sys.exit()
                 if len(list_pair_ex_space1) == 1: 
-                    print(f'{ia_pair} does not create any excited CSFs. Now jummping to the next pair.')
+                    # print(f'{ia_pair} does not create any excited CSFs. Now jummping to the next pair.')
                     continue #No ex CSFs. Jump to next ia_pair
                 list_extra_CSF = list_pair_ex_space1[1:] + list_pair_ex_combine[len(list_pair_ex_space1)+1:]
                 if len(list_extra_CSF) == 0:
@@ -3746,8 +3746,8 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
                 if abs(improve) > Ethrsh or (l_include_ia_in_CAS and l_ia_in_AS):
                     list_improve.append(improve)
                     list_ia_one_CSF.append(ia_pair) 
-                    if l_include_ia_in_CAS and l_ia_in_AS: 
-                        print(f'{ia_pair} included because being in active space')
+                    # if l_include_ia_in_CAS and l_ia_in_AS:
+                    #     print(f'{ia_pair} included because being in active space')
         else:
             print(f'\nSelecting ia pairs for CSF{iCSF}')
             CSF = list_CSF[iCSF]
@@ -3763,7 +3763,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
                 UCSF, Uvec, list_pair_ex_space, Umat, _ = \
                   prepare_UCSF_for_one_CSF(CSF,[ia_pair],[0.0],False)
                 if len(list_pair_ex_space) == 1: 
-                    print(f'{ia_pair} does not create any excited CSFs. Now jummping to the next pair.')
+                    # print(f'{ia_pair} does not create any excited CSFs. Now jummping to the next pair.')
                     continue #No ex CSFs. Jump to next ia_pair
                 list_extra_CSF = list_pair_ex_space[1:]
                 ndim_with_extra_CSF = nCSF + len(list_extra_CSF)
@@ -3787,8 +3787,8 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
                 if abs(improve) > Ethrsh or (l_include_ia_in_CAS and l_ia_in_AS):
                     list_improve.append(improve)
                     list_ia_one_CSF.append(ia_pair)
-                    if l_include_ia_in_CAS and l_ia_in_AS:
-                        print(f'{ia_pair} included because being in active space')
+                    # if l_include_ia_in_CAS and l_ia_in_AS:
+                    #     print(f'{ia_pair} included because being in active space')
                 
 
         if len(list_ia_one_CSF) != 0: 

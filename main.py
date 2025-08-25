@@ -207,16 +207,33 @@ def seniority(sd: np.array):
 
 
 if __name__=="__main__":
-    filnam_pyscf_phys_spatial = sys.argv[1] # path to the input file
-    actmo_start = int(sys.argv[2]) # lowest active MO
-    actmo_end = int(sys.argv[3]) # highest active MO
+    parser = argparse.ArgumentParser()
+    parser.add_argument("input", help="Path to the input file")
+    parser.add_argument("lowestmo", help="lowest active MO", type=int)
+    parser.add_argument("highestmo", help="highest active MO", type=int)
+    parser.add_argument("--mp2_ampld_thrsh", help="Threshold for removing pair exc", type=float,
+                        default=0.)
+    parser.add_argument("--nparal", help="number of parallel processes", default=2)
+    parser.add_argument("--shot_count", help="Number of measurements", type=int, default=1000)
+    args = parser.parse_args()
+
+    filnam_pyscf_phys_spatial = args.input # path to the input file
+    actmo_start = args.lowestmo # lowest active MO
+    actmo_end = args.highestmo # highest active MO
     # threshold to remove small amps, use 0.00
-    mp2_ampld_thrsh = float(sys.argv[4])
+    mp2_ampld_thrsh = args.mp2_ampld_thrsh
     # number of parallel processes to use, use 2
-    nparal = int(sys.argv[5])
+    nparal = args.nparal
+
+    # for RHF
+    # pickle.dump([E_nuc_repulsion,h1e_rhf_cmo,g_rhf_cmo,orbene_rhf,n_elec],f)
+
+    # with open(filnam_pyscf_phys_spatial, 'rb') as f:
+    #     Enuc, obt_spatial, tbt_spatial, orbene, nelec, nactmo, nactel = pickle.load(f)
 
     with open(filnam_pyscf_phys_spatial, 'rb') as f:
-        Enuc, obt_spatial, tbt_spatial, orbene, nelec, nactmo, nactel = pickle.load(f)
+        Enuc, obt_spatial, tbt_spatial, orbene, nelec = pickle.load(f)
+        # nactmo
 
     obt = obt_phys_spatial_to_spin(obt_spatial)
     tbt = tbt_phys_spatial_to_spin(tbt_spatial)
@@ -246,7 +263,7 @@ if __name__=="__main__":
     # print("Unique samples per UCSF")
     print("Qty of UCSFs", len(ucsfs))
     for ucsf in ucsfs:
-        sampled_sds = sample_from_csf(ucsf, n_shots=10_000_000 // len(ucsfs),
+        sampled_sds = sample_from_csf(ucsf, n_shots=int(10**5) // len(ucsfs),
                                       method="honest", rng=rng)
         # print(len(sampled_sds))
         all_sampled_sds += sampled_sds
@@ -258,7 +275,7 @@ if __name__=="__main__":
         if sd[1][0] not in unique_sd_indices:
             unique_sds.append(sd)
             unique_sd_indices.add(sd[1][0])
-            pretty_print_SD(sd[0][0])
+            # pretty_print_SD(sd[0][0])
             seniorities.append(seniority(sd[0][0]))
 
     seniorities = np.array(seniorities, dtype="int")
