@@ -13,7 +13,7 @@ import pickle
 
 
 def CSFs(n_spatialmo, nelec,
-         actmo_start, actmo_end):
+         actmo_start, actmo_end, max_seniority):
     """Prepare a list of CSF states and a list of SOMOs and DMOs."""
 
     # n_spatialmo = obt_spatial.shape[0]
@@ -32,7 +32,9 @@ def CSFs(n_spatialmo, nelec,
     nelact = nelec - (actmo_start) * 2  # number of active electrons
     nactorb = actmo_end - actmo_start + 1  # number of active orbitals
     S_by2 = 0  # manually set for singlet
-    list_seniority = [0, 2, 4]  # list_seniority=[] means all possible seniorities
+    # list_seniority = [0, 2, 4]  # list_seniority=[] means all possible seniorities
+    # list_seniority = [0]
+    list_seniority = list(range(0, max_seniority+1, 2))
     list_CSF, list_SOMO_DMO = generate_CASCI_space(n_spatialmo, nelec, nactorb,
                                                    nelact, S_by2, list_seniority,
                                                    l_pair_ex=False, debug=False)
@@ -214,7 +216,10 @@ if __name__=="__main__":
     parser.add_argument("--mp2_ampld_thrsh", help="Threshold for removing pair exc", type=float,
                         default=0.)
     parser.add_argument("--nparal", help="number of parallel processes", default=2)
-    parser.add_argument("--shot_count", help="Number of measurements", type=int, default=1000)
+    parser.add_argument("--shot_count", help="Number of measurements",
+                        type=int, default=1000)
+    parser.add_argument("--max_seniority", help="Maximum seniority of CSFs",
+                        type=int, default=4)
     args = parser.parse_args()
 
     filnam_pyscf_phys_spatial = args.input # path to the input file
@@ -239,7 +244,7 @@ if __name__=="__main__":
     tbt = tbt_phys_spatial_to_spin(tbt_spatial)
 
     list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
-         actmo_start, actmo_end)
+         actmo_start, actmo_end, args.max_seniority)
 
     unique_somo_sets = set()
     filtered_CSFs = []
@@ -263,7 +268,7 @@ if __name__=="__main__":
     # print("Unique samples per UCSF")
     print("Qty of UCSFs", len(ucsfs))
     for ucsf in ucsfs:
-        sampled_sds = sample_from_csf(ucsf, n_shots=int(10**5) // len(ucsfs),
+        sampled_sds = sample_from_csf(ucsf, n_shots=args.shot_count // len(ucsfs),
                                       method="honest", rng=rng)
         # print(len(sampled_sds))
         all_sampled_sds += sampled_sds
