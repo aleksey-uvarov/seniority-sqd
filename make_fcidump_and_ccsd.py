@@ -15,7 +15,7 @@ if __name__ =="__main__":
     # parser.add_argument("--ncore", help="number of frozen-core MOs", type=int, default=0)
     # parser.add_argument("--nactive", help="Number of active orbitals", type=int, default=None)
     parser.add_argument("--basis", default="sto-6g")
-    parser.add_argument("--run_casci", action="store_false")
+    parser.add_argument("--run_casci", action="store_true")
     args = parser.parse_args()
 
     mol = pyscf.gto.Mole()
@@ -45,6 +45,7 @@ if __name__ =="__main__":
     mycas = mcscf.CASCI(scf, args.ncas, args.nelecas)
     if args.run_casci:
         mycas.kernel()
+        print("CASCI energy", mycas.e_tot)
     pyscf.tools.fcidump.from_mcscf(mycas, args.outname + "_FCIDUMP")
     np.savetxt(args.outname + "_t1.txt", t1)
     np.save(args.outname + "_t2", t2)
