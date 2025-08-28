@@ -138,7 +138,7 @@ def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
     """
 
     if len(csf[0]) == 1:
-        return csf
+        return [csf]
 
     probabilities = abs(np.array(csf[2]))**2
     assert np.isclose(np.sum(probabilities), 1)
@@ -163,7 +163,10 @@ def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
                             [csf[1][sample_index]],
                             np.array([1.])])
 
-    return sampled_sds
+    if len(unique_samples) == 1:
+        return sampled_sds
+    else:
+        return sampled_sds
 
 
 def pretty_print_SD(sd: np.array):
@@ -262,7 +265,7 @@ if __name__=="__main__":
 
     # csf_to_sample_from = ucsfs[-1]
 
-    rng = np.random.default_rng()
+    rng = np.random.default_rng(0)
 
     all_sampled_sds = []
 
@@ -277,12 +280,12 @@ if __name__=="__main__":
     unique_sds = []
     seniorities = []
     print("unique SDs")
-    for sd in all_sampled_sds:
+    for i, sd in enumerate(all_sampled_sds):
         if sd[1][0] not in unique_sd_indices:
             unique_sds.append(sd)
             unique_sd_indices.add(sd[1][0])
-            if len(unique_sds) <= 20:
-                pretty_print_SD(sd[0][0])
+            # if len(unique_sds) <= 20:
+            #     pretty_print_SD(sd[0][0])
             seniorities.append(seniority(sd[0][0]))
 
     seniorities = np.array(seniorities, dtype="int")

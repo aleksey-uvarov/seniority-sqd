@@ -14,7 +14,7 @@ import argparse
 import numpy as np
 
 from main import CSFs
-from standard_sqd import tbt_helgaker_to_phys
+from standard_sqd_ import tbt_helgaker_to_phys
 
 
 def csf_to_ffsim_state(csf):
