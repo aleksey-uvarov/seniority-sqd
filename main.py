@@ -16,24 +16,10 @@ def CSFs(n_spatialmo, nelec,
          actmo_start, actmo_end, max_seniority):
     """Prepare a list of CSF states and a list of SOMOs and DMOs."""
 
-    # n_spatialmo = obt_spatial.shape[0]
-    # n_spinmo = 2 * n_spatialmo
-
-    # Convert obt and tbt from spatial orbitals to spin orbitals
-    # obt = obt_phys_spatial_to_spin(obt_spatial)
-    # tbt = tbt_phys_spatial_to_spin(tbt_spatial)
-
-    # list_act_orb = list(range(actmo_start, actmo_end + 1))
-
-
-
-    #Preparing CSFs for a CAS space,
     # l_pair_ex=True to allow Omega=2 pair excitations within CAS
     nelact = nelec - (actmo_start) * 2  # number of active electrons
     nactorb = actmo_end - actmo_start + 1  # number of active orbitals
     S_by2 = 0  # manually set for singlet
-    # list_seniority = [0, 2, 4]  # list_seniority=[] means all possible seniorities
-    # list_seniority = [0]
     list_seniority = list(range(0, max_seniority+1, 2))
     list_CSF, list_SOMO_DMO = generate_CASCI_space(n_spatialmo, nelec, nactorb,
                                                    nelact, S_by2, list_seniority,
@@ -43,7 +29,7 @@ def CSFs(n_spatialmo, nelec,
 
 
 def UCSFs(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
-          Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal):
+          Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal, excluded_mo=()):
     list_act_orb = list(range(actmo_start, actmo_end + 1))
 
     # Get all the mp2 amplitudes
@@ -69,7 +55,7 @@ def UCSFs(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
                                                 tbt, True,
                                                 actmo_start, actmo_end,
                                                 False, list_sym_sign=[], Ethrsh=0.0,
-                                                list_mo_exclud=[], nparal=nparal,
+                                                list_mo_exclud=excluded_mo, nparal=nparal,
                                                 debug=False)
 
     # Get zero amplitudes, just to make the code work at this moment
@@ -211,8 +197,12 @@ def seniority(sd: np.array):
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("input", help="Path to the input file")
-    parser.add_argument("lowestmo", help="lowest active MO", type=int)
-    parser.add_argument("highestmo", help="highest active MO", type=int)
+    parser.add_argument("lowest_mo_csf", help="lowest active MO for creating CSFs", type=int)
+    parser.add_argument("highest_mo_csf", help="highest active MO for creating CSFs", type=int)
+    parser.add_argument("--lowest_mo_ucsf",
+                        help="lowest active MO for pair excitations", type=int, default=None)
+    parser.add_argument("--highest_mo_ucsf",
+                        help="highest active MO for pair excitations", type=int, default=None)
     parser.add_argument("--mp2_ampld_thrsh", help="Threshold for removing pair exc", type=float,
                         default=0.)
     parser.add_argument("--nparal", help="number of parallel processes", default=2)
@@ -223,12 +213,16 @@ if __name__=="__main__":
     args = parser.parse_args()
 
     filnam_pyscf_phys_spatial = args.input # path to the input file
-    actmo_start = args.lowestmo # lowest active MO
-    actmo_end = args.highestmo # highest active MO
+    lowest_mo_csf = args.lowest_mo_csf # lowest active MO
+    highest_mo_csf = args.highest_mo_csf # highest active MO
     # threshold to remove small amps, use 0.00
     mp2_ampld_thrsh = args.mp2_ampld_thrsh
     # number of parallel processes to use, use 2
     nparal = args.nparal
+    if args.lowest_mo_ucsf is None:
+        lowest_mo_ucsf = 0
+    else:
+        lowest_mo_ucsf = args.lowest_mo_ucsf
 
     # for RHF
     # pickle.dump([E_nuc_repulsion,h1e_rhf_cmo,g_rhf_cmo,orbene_rhf,n_elec],f)
@@ -240,11 +234,16 @@ if __name__=="__main__":
         Enuc, obt_spatial, tbt_spatial, orbene, nelec = pickle.load(f)
         # nactmo
 
+    if args.highest_mo_ucsf is None:
+        highest_mo_ucsf = obt_spatial.shape[0]
+    else:
+        highest_mo_ucsf = args.highest_mo_ucsf
+
     obt = obt_phys_spatial_to_spin(obt_spatial)
     tbt = tbt_phys_spatial_to_spin(tbt_spatial)
 
     list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
-         actmo_start, actmo_end, args.max_seniority)
+                                   lowest_mo_csf, highest_mo_csf, args.max_seniority)
 
     unique_somo_sets = set()
     filtered_CSFs = []
@@ -255,9 +254,11 @@ if __name__=="__main__":
             filtered_CSFs.append(list_CSF[i])
             filtered_SOMO_DMO.append(somo_dmo)
 
-    ucsfs = UCSFs(filtered_CSFs, filtered_SOMO_DMO, actmo_start,
-                  actmo_end, Enuc, obt, tbt, orbene,
-                  mp2_ampld_thrsh, nparal)
+    excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))
+
+    ucsfs = UCSFs(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
+                  highest_mo_csf, Enuc, obt, tbt, orbene,
+                  mp2_ampld_thrsh, nparal, excluded_mo)
 
     # csf_to_sample_from = ucsfs[-1]
 
@@ -280,7 +281,8 @@ if __name__=="__main__":
         if sd[1][0] not in unique_sd_indices:
             unique_sds.append(sd)
             unique_sd_indices.add(sd[1][0])
-            # pretty_print_SD(sd[0][0])
+            if len(unique_sds) <= 20:
+                pretty_print_SD(sd[0][0])
             seniorities.append(seniority(sd[0][0]))
 
     seniorities = np.array(seniorities, dtype="int")
@@ -288,6 +290,10 @@ if __name__=="__main__":
     print("Ω = 2", len(np.where(seniorities == 2)[0]))
     print("Ω = 4", len(np.where(seniorities == 4)[0]))
     print("Ω = 6", len(np.where(seniorities == 6)[0]))
+
+    print("Total", len(unique_sds))
+
+
 
 
     if nparal > 1:
