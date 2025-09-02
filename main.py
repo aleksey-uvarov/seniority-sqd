@@ -202,10 +202,10 @@ if __name__=="__main__":
     parser.add_argument("input", help="Path to the input file")
     parser.add_argument("lowest_mo_csf", help="lowest active MO for creating CSFs", type=int)
     parser.add_argument("highest_mo_csf", help="highest active MO for creating CSFs", type=int)
-    parser.add_argument("--lowest_mo_ucsf",
-                        help="lowest active MO for pair excitations", type=int, default=None)
-    parser.add_argument("--highest_mo_ucsf",
-                        help="highest active MO for pair excitations", type=int, default=None)
+    parser.add_argument("lowest_mo_ucsf",
+                        help="lowest active MO for pair excitations", type=int)
+    parser.add_argument("highest_mo_ucsf",
+                        help="highest active MO for pair excitations", type=int)
     parser.add_argument("--mp2_ampld_thrsh", help="Threshold for removing pair exc", type=float,
                         default=0.)
     parser.add_argument("--nparal", help="number of parallel processes", default=2)
@@ -213,6 +213,8 @@ if __name__=="__main__":
                         type=int, default=1000)
     parser.add_argument("--max_seniority", help="Maximum seniority of CSFs",
                         type=int, default=4)
+    parser.add_argument("--seed", help="RNG seed",
+                        type=int, default=None)
     args = parser.parse_args()
 
     filnam_pyscf_phys_spatial = args.input # path to the input file
@@ -222,10 +224,10 @@ if __name__=="__main__":
     mp2_ampld_thrsh = args.mp2_ampld_thrsh
     # number of parallel processes to use, use 2
     nparal = args.nparal
-    if args.lowest_mo_ucsf is None:
-        lowest_mo_ucsf = 0
-    else:
-        lowest_mo_ucsf = args.lowest_mo_ucsf
+    # if args.lowest_mo_ucsf is None:
+    #     lowest_mo_ucsf = 0
+    # else:
+    lowest_mo_ucsf = args.lowest_mo_ucsf
 
     # for RHF
     # pickle.dump([E_nuc_repulsion,h1e_rhf_cmo,g_rhf_cmo,orbene_rhf,n_elec],f)
@@ -237,10 +239,10 @@ if __name__=="__main__":
         Enuc, obt_spatial, tbt_spatial, orbene, nelec = pickle.load(f)
         # nactmo
 
-    if args.highest_mo_ucsf is None:
-        highest_mo_ucsf = obt_spatial.shape[0]
-    else:
-        highest_mo_ucsf = args.highest_mo_ucsf
+    # if args.highest_mo_ucsf is None:
+    #     highest_mo_ucsf = obt_spatial.shape[0]
+    # else:
+    highest_mo_ucsf = args.highest_mo_ucsf
 
     obt = obt_phys_spatial_to_spin(obt_spatial)
     tbt = tbt_phys_spatial_to_spin(tbt_spatial)
@@ -264,8 +266,7 @@ if __name__=="__main__":
                   mp2_ampld_thrsh, nparal, excluded_mo)
 
     # csf_to_sample_from = ucsfs[-1]
-
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(args.seed)
 
     all_sampled_sds = []
 
