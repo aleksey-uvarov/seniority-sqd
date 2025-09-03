@@ -13,7 +13,7 @@ import pickle
 
 
 def CSFs(n_spatialmo, nelec,
-         actmo_start, actmo_end, max_seniority):
+         actmo_start, actmo_end, max_seniority, l_pair_ex=False):
     """Prepare a list of CSF states and a list of SOMOs and DMOs."""
 
     # l_pair_ex=True to allow Omega=2 pair excitations within CAS
@@ -23,7 +23,7 @@ def CSFs(n_spatialmo, nelec,
     list_seniority = list(range(0, max_seniority+1, 2))
     list_CSF, list_SOMO_DMO = generate_CASCI_space(n_spatialmo, nelec, nactorb,
                                                    nelact, S_by2, list_seniority,
-                                                   l_pair_ex=False, debug=False)
+                                                   l_pair_ex=l_pair_ex, debug=False)
 
     return list_CSF, list_SOMO_DMO
 
@@ -215,6 +215,8 @@ if __name__=="__main__":
                         type=int, default=4)
     parser.add_argument("--seed", help="RNG seed",
                         type=int, default=None)
+    parser.add_argument("--no_pairs", help="Don't build UCSFs and sample from CSFs instead",
+                        action="store_true")
     args = parser.parse_args()
 
     filnam_pyscf_phys_spatial = args.input # path to the input file
@@ -247,36 +249,69 @@ if __name__=="__main__":
     obt = obt_phys_spatial_to_spin(obt_spatial)
     tbt = tbt_phys_spatial_to_spin(tbt_spatial)
 
-    list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
-                                   lowest_mo_csf, highest_mo_csf, args.max_seniority)
 
-    unique_somo_sets = set()
-    filtered_CSFs = []
-    filtered_SOMO_DMO = []
-    for i, somo_dmo in enumerate(list_SOMO_DMO):
-        if somo_dmo[0] not in unique_somo_sets:
-            unique_somo_sets.add(somo_dmo[0])
-            filtered_CSFs.append(list_CSF[i])
-            filtered_SOMO_DMO.append(somo_dmo)
-
-    excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))
-
-    ucsfs = UCSFs(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
-                  highest_mo_csf, Enuc, obt, tbt, orbene,
-                  mp2_ampld_thrsh, nparal, excluded_mo)
-
-    # csf_to_sample_from = ucsfs[-1]
-    rng = np.random.default_rng(args.seed)
 
     all_sampled_sds = []
+    rng = np.random.default_rng(args.seed)
 
-    # print("Unique samples per UCSF")
-    print("Qty of UCSFs", len(ucsfs))
-    for ucsf in ucsfs:
-        sampled_sds = sample_from_csf(ucsf, n_shots=args.shot_count // len(ucsfs),
-                                      method="honest", rng=rng)
-        # print(len(sampled_sds))
-        all_sampled_sds += sampled_sds
+    if args.no_pairs:
+        list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
+                                       lowest_mo_csf, highest_mo_csf, args.max_seniority,
+                                       l_pair_ex=True)
+
+        # unique_somo_sets = set()
+        # filtered_CSFs = []
+        # filtered_SOMO_DMO = []
+        # for i, somo_dmo in enumerate(list_SOMO_DMO):
+        #     if somo_dmo[0] not in unique_somo_sets:
+        #         unique_somo_sets.add(somo_dmo[0])
+        #         filtered_CSFs.append(list_CSF[i])
+        #         filtered_SOMO_DMO.append(somo_dmo)
+        unique_somo_dmo_sets = set()
+        filtered_CSFs = []
+        filtered_SOMO_DMO = []
+        for i, somo_dmo in enumerate(list_SOMO_DMO):
+            if (somo_dmo[0], somo_dmo[1]) not in unique_somo_dmo_sets:
+                unique_somo_dmo_sets.add((somo_dmo[0], somo_dmo[1]))
+                filtered_CSFs.append(list_CSF[i])
+                filtered_SOMO_DMO.append(somo_dmo)
+
+
+        for csf in filtered_CSFs:
+            sampled_sds = sample_from_csf(csf, n_shots=args.shot_count // len(filtered_CSFs),
+                                          method="honest", rng=rng)
+            # print(len(sampled_sds))
+            all_sampled_sds += sampled_sds
+    else:
+
+        list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
+                                       lowest_mo_csf, highest_mo_csf, args.max_seniority)
+
+        unique_somo_dmo_sets = set()
+        filtered_CSFs = []
+        filtered_SOMO_DMO = []
+        for i, somo_dmo in enumerate(list_SOMO_DMO):
+            if (somo_dmo[0], somo_dmo[1]) not in unique_somo_dmo_sets:
+                unique_somo_dmo_sets.add((somo_dmo[0], somo_dmo[1]))
+                filtered_CSFs.append(list_CSF[i])
+                filtered_SOMO_DMO.append(somo_dmo)
+
+        excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))
+
+        ucsfs = UCSFs(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
+                      highest_mo_csf, Enuc, obt, tbt, orbene,
+                      mp2_ampld_thrsh, nparal, excluded_mo)
+
+        # csf_to_sample_from = ucsfs[-1]
+        # print("Unique samples per UCSF")
+        print("Qty of UCSFs", len(ucsfs))
+        for ucsf in ucsfs:
+            sampled_sds = sample_from_csf(ucsf, n_shots=args.shot_count // len(ucsfs),
+                                          method="honest", rng=rng)
+            # print(len(sampled_sds))
+            all_sampled_sds += sampled_sds
+
+
     unique_sd_indices = set()
     unique_sds = []
     seniorities = []
