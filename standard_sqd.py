@@ -5,6 +5,8 @@ import ffsim
 import time
 import scipy.sparse.linalg as spla
 import os
+from typing import List, Union, Tuple
+import openfermion as of
 
 from ffsim.states.bitstring import bitstring_to_occupied_orbitals
 from scipy import linalg # NOT sparse and NOT np linalg!
@@ -12,6 +14,13 @@ import json
 import uuid
 
 import framesqd
+
+
+# def sqd_submatrix(hamiltonian: Union[spla.LinearOperator, np.array, of.FermionOperator],
+#                   sds,
+#                   norb: int,
+#                   nelec: Tuple[int, int],
+#                   ):
 
 
 def pretty_print_bitstring(sd: str):
@@ -36,7 +45,9 @@ if __name__=="__main__":
     parser.add_argument("ccsd_t1", help="Path to the CCSD T1 file")
     parser.add_argument("ccsd_t2", help="Path to the CCSD T2 file")
     parser.add_argument("--shot_count", help="Number of measurements", type=int, default=1000)
-    parser.add_argument("--seed", help="RNG seed", type=int, default=0)
+    parser.add_argument("--seed", help="RNG seed", type=int, default=None)
+    parser.add_argument("--pick_top_sds", help="Use deterministic choice of SDs",
+                        action="store_true")
 
     args = parser.parse_args()
 
@@ -61,46 +72,61 @@ if __name__=="__main__":
               for rotation in rotations]
     p_distributions = [abs(state) ** 2 for state in states]
 
-    dimensions = [framesqd.expected_unique(p, args.shot_count // k) for p in p_distributions]
-    print(dimensions)
-    print(sum(dimensions))
-
     t0 = int(time.time())
     print("start time", t0)
 
-    # print("most populated states")
-    chosen_amplitudes = np.argsort(abs(states[0]))[-dimensions[0]:]
-    strings = ffsim.addresses_to_strings(
-        chosen_amplitudes, norb=norb, nelec=nelec, bitstring_type=ffsim.BitstringType.STRING
-    )
+    if args.pick_top_sds:
+        dimensions = [framesqd.expected_unique(p, args.shot_count // k) for p in p_distributions]
+        print(dimensions)
+        print(sum(dimensions))
+
+        chosen_amplitudes = np.argsort(abs(states[0]))[-dimensions[0]:]
+        strings = ffsim.addresses_to_strings(
+            chosen_amplitudes, norb=norb, nelec=nelec, bitstring_type=ffsim.BitstringType.STRING
+        )
+    else:
+        rng = np.random.default_rng(args.seed)
+        chosen_amplitudes = np.unique(rng.choice(range(states[0].shape[0]),
+                                       size=args.shot_count,
+                                       p=p_distributions[0]))
     # for s in strings[::-1]:
     #     pretty_print_bitstring(s)
+    print(len(chosen_amplitudes))
 
+    H = framesqd.two_frame_matrix_elements(
+                hamiltonian,
+                rotations[0], rotations[0],
+                chosen_amplitudes, chosen_amplitudes,
+                norb, nelec)
 
-    H, S = framesqd.sqd_eigenvalue_problem(hamiltonian,
-                                           ansatz_state,
-                                           rotations, dimensions,
-                                           norb, nelec)
+    energies = spla.eigsh(H, k=6, which="SA",
+                          return_eigenvectors=False)
+    print("SQD energy:", np.min(energies))
 
-    overlap_rank = np.linalg.matrix_rank(S, 1e-10, hermitian=True)
-    print(int(time.time()))
-    if overlap_rank == S.shape[0]:
-        print("full rank")
-        energies = spla.eigsh(H, M=S, k=10, which="SA",
-                              return_eigenvectors=False)
-        print("SQD energy:", np.min(energies))
-        sqd_energy = np.min(energies)
-    else:
-        print("deficient rank")
-        print(overlap_rank)
-        Q, R, P = linalg.qr(S, pivoting=True)
-        P = np.eye(P.size)[P]
-        rank = max(np.where(abs(np.diag(R)) > 1e-10)[0]) + 1
-        H_projected = (Q.T.conj() @ H @ P.T)[:rank, :rank]
-        S_projected = R[:rank, :rank]
-        energies = linalg.eig(H_projected, S_projected, right=False).real
-        print("SQD energy:", np.min(energies))
-        sqd_energy = np.min(energies)
+    # H, S = framesqd.sqd_eigenvalue_problem(hamiltonian,
+    #                                        ansatz_state,
+    #                                        rotations, dimensions,
+    #                                        norb, nelec)
+
+    # overlap_rank = np.linalg.matrix_rank(S, 1e-10, hermitian=True)
+    # print(int(time.time()))
+    # if overlap_rank == S.shape[0]:
+    #     print("full rank")
+    #     energies = spla.eigsh(H, M=S, k=10, which="SA",
+    #                           return_eigenvectors=False)
+    #     print("SQD energy:", np.min(energies))
+    #     sqd_energy = np.min(energies)
+    # else:
+    #     print("deficient rank")
+    #     print(overlap_rank)
+    #     Q, R, P = linalg.qr(S, pivoting=True)
+    #     P = np.eye(P.size)[P]
+    #     rank = max(np.where(abs(np.diag(R)) > 1e-10)[0]) + 1
+    #     H_projected = (Q.T.conj() @ H @ P.T)[:rank, :rank]
+    #     S_projected = R[:rank, :rank]
+    #     energies = linalg.eig(H_projected, S_projected, right=False).real
+    #     print("SQD energy:", np.min(energies))
+    #     sqd_energy = np.min(energies)
 
     print("total time", int(time.time()) - t0)
 
