@@ -4,12 +4,14 @@ import utilcsf
 import sqd
 import argparse
 import pyscf
+import pyscf.fci
 import pyscf.tools
 import numpy as np
 import sys
 sys.path.append('../')
 from utilcsf import *
 import pickle
+import warnings
 
 
 def CSFs(n_spatialmo, nelec,
@@ -200,6 +202,7 @@ def seniority(sd: np.array):
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("input", help="Path to the input file")
+    parser.add_argument("input_fcidump", help="Path to the input FCIDUMP file")
     parser.add_argument("lowest_mo_csf", help="lowest active MO for creating CSFs", type=int)
     parser.add_argument("highest_mo_csf", help="highest active MO for creating CSFs", type=int)
     parser.add_argument("lowest_mo_ucsf",
@@ -216,6 +219,8 @@ if __name__=="__main__":
     parser.add_argument("--seed", help="RNG seed",
                         type=int, default=None)
     parser.add_argument("--no_pairs", help="Don't build UCSFs and sample from CSFs instead",
+                        action="store_true")
+    parser.add_argument("--no_pyscf", help="Use diagonalization written without pyscf",
                         action="store_true")
     args = parser.parse_args()
 
@@ -332,16 +337,37 @@ if __name__=="__main__":
 
     print("Total", len(unique_sds))
 
+    if args.no_pyscf:
+        if nparal > 1:
+            hmat = construct_Hmat_CSFs_paral_triu(unique_sds, Enuc,
+                                                  obt, tbt, nparal)
+        else:
+            hmat = construct_Hmat_CSFs(unique_sds, Enuc, obt, tbt)
 
-
-
-    if nparal > 1:
-        hmat = construct_Hmat_CSFs_paral_triu(unique_sds, Enuc,
-                                              obt, tbt, nparal)
+        # print(np.diag(hmat))
+        print(hmat.shape)
+        print(np.min(np.linalg.eigvalsh(hmat)))
     else:
-        hmat = construct_Hmat_CSFs(unique_sds, Enuc, obt, tbt)
+        warnings.warn("Currently my FCIDUMP doesn't have to match Toby's data, so the result is unreliable.")
+        fcidump_data = pyscf.tools.fcidump.read(args.input_fcidump)
+        myci = pyscf.fci.selected_ci.SelectedCI()
+        ci_strs = set()
+        binary_mask = np.array([2**i for i in range(obt_spatial.shape[0])], dtype=int)
+        for sd in unique_sds:
+            actual_sd = sd[0][0]
+            spin_alpha = actual_sd[::2]
+            spin_beta = actual_sd[1::2]
+            ci_str_a = binary_mask @ spin_alpha
+            ci_str_b = binary_mask @ spin_beta
+            ci_strs.add(int(ci_str_a))
+            ci_strs.add(int(ci_str_b))
+        ci_strs = np.array(list(ci_strs), dtype=int)
 
-    # print(np.diag(hmat))
-    print(hmat.shape)
-    print(np.min(np.linalg.eigvalsh(hmat)))
+        eri = pyscf.ao2mo.restore(1, fcidump_data["H2"], obt_spatial.shape[0])
+        w = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
+                                                     eri,
+                                                     obt_spatial.shape[0], nelec,
+                                                     (ci_strs, ci_strs),
+                                                     ecore=fcidump_data["ECORE"])
+        print(w[0])
 
