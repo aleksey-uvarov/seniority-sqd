@@ -6,12 +6,26 @@ import argparse
 import pyscf
 import pyscf.fci
 import pyscf.tools
+import pyscf.ao2mo
 import numpy as np
 import sys
 sys.path.append('../')
 from utilcsf import *
 import pickle
 import warnings
+
+
+def fcidump_to_utilcsf(dump_data: dict):
+    """Converts the data from FCIDUMP into the format used by functions in utilscf"""
+    g = pyscf.ao2mo.restore(1, dump_data["H2"], dump_data["NORB"])
+    g_transformed = 0.5 * g.transpose(0, 2, 3, 1)
+    g_pqii_pop = g[:, :, :dump_data["NELEC"] // 2, :dump_data["NELEC"] // 2]
+    g_piiq_pop = g[:, :dump_data["NELEC"] // 2, :dump_data["NELEC"] // 2, :]
+    V = 2 * np.einsum("prqq -> pr", g_pqii_pop) - np.einsum("pqqr -> pr", g_piiq_pop)
+    fock_mo = dump_data["H1"] + V
+    np.diag(fock_mo)
+
+    return dump_data["ECORE"], dump_data["H1"], g_transformed, np.diag(fock_mo), dump_data["NELEC"]
 
 
 def CSFs(n_spatialmo, nelec,
@@ -201,8 +215,8 @@ def seniority(sd: np.array):
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("input", help="Path to the input file")
-    parser.add_argument("input_fcidump", help="Path to the input FCIDUMP file")
+    parser.add_argument("input", help="Path to the input file (FCIDUMP!)")
+    # parser.add_argument("input_fcidump", help="Path to the input FCIDUMP file")
     parser.add_argument("lowest_mo_csf", help="lowest active MO for creating CSFs", type=int)
     parser.add_argument("highest_mo_csf", help="highest active MO for creating CSFs", type=int)
     parser.add_argument("lowest_mo_ucsf",
@@ -211,7 +225,8 @@ if __name__=="__main__":
                         help="highest active MO for pair excitations", type=int)
     parser.add_argument("--mp2_ampld_thrsh", help="Threshold for removing pair exc", type=float,
                         default=0.)
-    parser.add_argument("--nparal", help="number of parallel processes", default=2)
+    parser.add_argument("--nparal", help="number of parallel processes. "
+                                         "Only relevant if --no_pyscf is used", default=2)
     parser.add_argument("--shot_count", help="Number of measurements",
                         type=int, default=1000)
     parser.add_argument("--max_seniority", help="Maximum seniority of CSFs",
@@ -242,9 +257,11 @@ if __name__=="__main__":
     # with open(filnam_pyscf_phys_spatial, 'rb') as f:
     #     Enuc, obt_spatial, tbt_spatial, orbene, nelec, nactmo, nactel = pickle.load(f)
 
-    with open(filnam_pyscf_phys_spatial, 'rb') as f:
-        Enuc, obt_spatial, tbt_spatial, orbene, nelec = pickle.load(f)
+    # with open(filnam_pyscf_phys_spatial, 'rb') as f:
+    #     Enuc, obt_spatial, tbt_spatial, orbene, nelec = pickle.load(f)
         # nactmo
+    fcidump_data = pyscf.tools.fcidump.read(args.input)
+    Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
 
     # if args.highest_mo_ucsf is None:
     #     highest_mo_ucsf = obt_spatial.shape[0]
@@ -281,7 +298,8 @@ if __name__=="__main__":
                 filtered_CSFs.append(list_CSF[i])
                 filtered_SOMO_DMO.append(somo_dmo)
 
-
+        if args.shot_count / len(filtered_CSFs) < 1:
+            raise ValueError("Fewer shots than CSFs to sample from")
         for csf in filtered_CSFs:
             sampled_sds = sample_from_csf(csf, n_shots=args.shot_count // len(filtered_CSFs),
                                           method="honest", rng=rng)
@@ -310,6 +328,8 @@ if __name__=="__main__":
         # csf_to_sample_from = ucsfs[-1]
         # print("Unique samples per UCSF")
         print("Qty of UCSFs", len(ucsfs))
+        if args.shot_count / len(ucsfs) < 1:
+            raise ValueError("Fewer shots than UCSFs")
         for ucsf in ucsfs:
             sampled_sds = sample_from_csf(ucsf, n_shots=args.shot_count // len(ucsfs),
                                           method="honest", rng=rng)
@@ -348,8 +368,8 @@ if __name__=="__main__":
         print(hmat.shape)
         print(np.min(np.linalg.eigvalsh(hmat)))
     else:
-        warnings.warn("Currently my FCIDUMP doesn't have to match Toby's data, so the result is unreliable.")
-        fcidump_data = pyscf.tools.fcidump.read(args.input_fcidump)
+        # warnings.warn("Currently my FCIDUMP doesn't have to match Toby's data, so the result is unreliable.")
+        # fcidump_data = pyscf.tools.fcidump.read(args.input_fcidump)
         myci = pyscf.fci.selected_ci.SelectedCI()
         ci_strs = set()
         binary_mask = np.array([2**i for i in range(obt_spatial.shape[0])], dtype=int)
@@ -361,7 +381,8 @@ if __name__=="__main__":
             ci_str_b = binary_mask @ spin_beta
             ci_strs.add(int(ci_str_a))
             ci_strs.add(int(ci_str_b))
-        ci_strs = np.array(list(ci_strs), dtype=int)
+        ci_strs = np.sort(np.array(list(ci_strs), dtype=int))
+        # print(ci_strs)
 
         eri = pyscf.ao2mo.restore(1, fcidump_data["H2"], obt_spatial.shape[0])
         w = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
