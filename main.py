@@ -223,7 +223,7 @@ if __name__=="__main__":
                         type=int, default=None)
     parser.add_argument("--no_pairs", help="Don't build UCSFs and sample from CSFs instead",
                         action="store_true")
-    parser.add_argument("--no_pyscf", help="Use diagonalization written without PySCF",
+    parser.add_argument("--split_spins", help="Treat alpha and beta configurations separately",
                         action="store_true")
     args = parser.parse_args()
 
@@ -317,7 +317,7 @@ if __name__=="__main__":
 
     print("Total", len(unique_sds))
 
-    if args.no_pyscf:
+    if not args.split_spins:
         if nparal > 1:
             hmat = construct_Hmat_CSFs_paral_triu(unique_sds, Enuc,
                                                   obt, tbt, nparal)
