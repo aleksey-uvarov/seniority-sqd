@@ -225,6 +225,8 @@ if __name__=="__main__":
                         action="store_true")
     parser.add_argument("--split_spins", help="Treat alpha and beta configurations separately",
                         action="store_true")
+    parser.add_argument("--extend_csf", help="Add pair excitations within the orbital window",
+                        action="store_true")
     args = parser.parse_args()
 
     filnam_pyscf_phys_spatial = args.input # path to the input file
@@ -253,7 +255,7 @@ if __name__=="__main__":
     if args.no_pairs:
         list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
                                        lowest_mo_csf, highest_mo_csf, args.max_seniority,
-                                       l_pair_ex=True)
+                                       l_pair_ex=args.extend_csf)
 
         unique_somo_dmo_sets = set()
         filtered_CSFs = []
@@ -273,7 +275,8 @@ if __name__=="__main__":
     else:
 
         list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
-                                       lowest_mo_csf, highest_mo_csf, args.max_seniority)
+                                       lowest_mo_csf, highest_mo_csf, args.max_seniority,
+                                       l_pair_ex=args.extend_csf)
 
         unique_somo_dmo_sets = set()
         filtered_CSFs = []
