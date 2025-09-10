@@ -29,6 +29,7 @@ if __name__=="__main__":
     parser.add_argument("fcidump", help="Path to the FCIDUMP file")
     parser.add_argument("ccsd_t1", help="Path to the CCSD T1 file")
     parser.add_argument("ccsd_t2", help="Path to the CCSD T2 file")
+    parser.add_argument("--reps", help="Size of the UCJ ansatz", type=int, default=1)
     parser.add_argument("--shots", help="Number of measurements", type=int, default=1000)
     parser.add_argument("--seed", help="RNG seed", type=int, default=None)
     parser.add_argument("--pick_top_sds", help="Use deterministic choice of SDs",
@@ -54,7 +55,7 @@ if __name__=="__main__":
 
     rotations = [np.eye(norb)]
     k = len(rotations)
-    operator = ffsim.UCJOpSpinBalanced.from_t_amplitudes(t2, n_reps=1, t1=t1)
+    operator = ffsim.UCJOpSpinBalanced.from_t_amplitudes(t2, n_reps=args.reps, t1=t1)
     reference_state = ffsim.hartree_fock_state(norb, nelec)
     ansatz_state = ffsim.apply_unitary(reference_state, operator, norb=norb, nelec=nelec)
     states = [ffsim.apply_orbital_rotation(ansatz_state, rotation, norb, nelec)
