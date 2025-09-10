@@ -1,18 +1,12 @@
-from sympy.core.symbol import uniquely_named_symbol
-
-import utilcsf
 import sqd
 import argparse
 import pyscf
 import pyscf.fci
 import pyscf.tools
 import pyscf.ao2mo
-import numpy as np
 import sys
 sys.path.append('../')
 from utilcsf import *
-import pickle
-import warnings
 
 
 def fcidump_to_utilcsf(dump_data: dict):
@@ -73,11 +67,6 @@ def UCSFs(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
                                                 False, list_sym_sign=[], Ethrsh=0.0,
                                                 list_mo_exclud=excluded_mo, nparal=nparal,
                                                 debug=False)
-
-    # Get zero amplitudes, just to make the code work at this moment
-    # list_list_theta = []
-    # for iCSF_group in range(len(list_list_ia)):
-    #     list_list_theta.append([0.0] * len(list_list_ia[iCSF_group]))
 
     # Combine all the excitation spaces
     # After this, list_all_CSFs_ex_space contains all csfs
@@ -215,19 +204,18 @@ def seniority(sd: np.array):
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("input", help="Path to the input file (FCIDUMP!)")
+    parser.add_argument("input", help="Path to the input file (FCIDUMP format as written by PySCF)")
     # parser.add_argument("input_fcidump", help="Path to the input FCIDUMP file")
-    parser.add_argument("lowest_mo_csf", help="lowest active MO for creating CSFs", type=int)
-    parser.add_argument("highest_mo_csf", help="highest active MO for creating CSFs", type=int)
+    parser.add_argument("lowest_mo_csf", help="Lowest active MO for creating CSFs", type=int)
+    parser.add_argument("highest_mo_csf", help="Highest active MO for creating CSFs", type=int)
     parser.add_argument("lowest_mo_ucsf",
-                        help="lowest active MO for pair excitations", type=int)
+                        help="Lowest active MO for pair excitations", type=int)
     parser.add_argument("highest_mo_ucsf",
-                        help="highest active MO for pair excitations", type=int)
+                        help="Highest active MO for pair excitations", type=int)
     parser.add_argument("--mp2_ampld_thrsh", help="Threshold for removing pair exc", type=float,
                         default=0.)
-    parser.add_argument("--nparal", help="number of parallel processes. "
-                                         "Only relevant if --no_pyscf is used", default=2)
-    parser.add_argument("--shot_count", help="Number of measurements",
+    parser.add_argument("--nparal", help="Number of parallel processes", default=2)
+    parser.add_argument("--shots", help="Number of measurements",
                         type=int, default=1000)
     parser.add_argument("--max_seniority", help="Maximum seniority of CSFs",
                         type=int, default=4)
@@ -235,7 +223,7 @@ if __name__=="__main__":
                         type=int, default=None)
     parser.add_argument("--no_pairs", help="Don't build UCSFs and sample from CSFs instead",
                         action="store_true")
-    parser.add_argument("--no_pyscf", help="Use diagonalization written without pyscf",
+    parser.add_argument("--no_pyscf", help="Use diagonalization written without PySCF",
                         action="store_true")
     args = parser.parse_args()
 
@@ -246,26 +234,12 @@ if __name__=="__main__":
     mp2_ampld_thrsh = args.mp2_ampld_thrsh
     # number of parallel processes to use, use 2
     nparal = args.nparal
-    # if args.lowest_mo_ucsf is None:
-    #     lowest_mo_ucsf = 0
-    # else:
+
     lowest_mo_ucsf = args.lowest_mo_ucsf
 
-    # for RHF
-    # pickle.dump([E_nuc_repulsion,h1e_rhf_cmo,g_rhf_cmo,orbene_rhf,n_elec],f)
-
-    # with open(filnam_pyscf_phys_spatial, 'rb') as f:
-    #     Enuc, obt_spatial, tbt_spatial, orbene, nelec, nactmo, nactel = pickle.load(f)
-
-    # with open(filnam_pyscf_phys_spatial, 'rb') as f:
-    #     Enuc, obt_spatial, tbt_spatial, orbene, nelec = pickle.load(f)
-        # nactmo
     fcidump_data = pyscf.tools.fcidump.read(args.input)
     Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
 
-    # if args.highest_mo_ucsf is None:
-    #     highest_mo_ucsf = obt_spatial.shape[0]
-    # else:
     highest_mo_ucsf = args.highest_mo_ucsf
 
     obt = obt_phys_spatial_to_spin(obt_spatial)
@@ -281,14 +255,6 @@ if __name__=="__main__":
                                        lowest_mo_csf, highest_mo_csf, args.max_seniority,
                                        l_pair_ex=True)
 
-        # unique_somo_sets = set()
-        # filtered_CSFs = []
-        # filtered_SOMO_DMO = []
-        # for i, somo_dmo in enumerate(list_SOMO_DMO):
-        #     if somo_dmo[0] not in unique_somo_sets:
-        #         unique_somo_sets.add(somo_dmo[0])
-        #         filtered_CSFs.append(list_CSF[i])
-        #         filtered_SOMO_DMO.append(somo_dmo)
         unique_somo_dmo_sets = set()
         filtered_CSFs = []
         filtered_SOMO_DMO = []
@@ -298,12 +264,11 @@ if __name__=="__main__":
                 filtered_CSFs.append(list_CSF[i])
                 filtered_SOMO_DMO.append(somo_dmo)
 
-        if args.shot_count / len(filtered_CSFs) < 1:
+        if args.shots / len(filtered_CSFs) < 1:
             raise ValueError("Fewer shots than CSFs to sample from")
         for csf in filtered_CSFs:
-            sampled_sds = sample_from_csf(csf, n_shots=args.shot_count // len(filtered_CSFs),
+            sampled_sds = sample_from_csf(csf, n_shots=args.shots // len(filtered_CSFs),
                                           method="honest", rng=rng)
-            # print(len(sampled_sds))
             all_sampled_sds += sampled_sds
     else:
 
@@ -325,15 +290,12 @@ if __name__=="__main__":
                       highest_mo_csf, Enuc, obt, tbt, orbene,
                       mp2_ampld_thrsh, nparal, excluded_mo)
 
-        # csf_to_sample_from = ucsfs[-1]
-        # print("Unique samples per UCSF")
         print("Qty of UCSFs", len(ucsfs))
-        if args.shot_count / len(ucsfs) < 1:
+        if args.shots / len(ucsfs) < 1:
             raise ValueError("Fewer shots than UCSFs")
         for ucsf in ucsfs:
-            sampled_sds = sample_from_csf(ucsf, n_shots=args.shot_count // len(ucsfs),
+            sampled_sds = sample_from_csf(ucsf, n_shots=args.shots // len(ucsfs),
                                           method="honest", rng=rng)
-            # print(len(sampled_sds))
             all_sampled_sds += sampled_sds
 
 
@@ -345,8 +307,6 @@ if __name__=="__main__":
         if sd[1][0] not in unique_sd_indices:
             unique_sds.append(sd)
             unique_sd_indices.add(sd[1][0])
-            # if len(unique_sds) <= 20:
-            #     pretty_print_SD(sd[0][0])
             seniorities.append(seniority(sd[0][0]))
 
     seniorities = np.array(seniorities, dtype="int")
@@ -364,12 +324,9 @@ if __name__=="__main__":
         else:
             hmat = construct_Hmat_CSFs(unique_sds, Enuc, obt, tbt)
 
-        # print(np.diag(hmat))
         print(hmat.shape)
         print(np.min(np.linalg.eigvalsh(hmat)))
     else:
-        # warnings.warn("Currently my FCIDUMP doesn't have to match Toby's data, so the result is unreliable.")
-        # fcidump_data = pyscf.tools.fcidump.read(args.input_fcidump)
         myci = pyscf.fci.selected_ci.SelectedCI()
         ci_strs = set()
         binary_mask = np.array([2**i for i in range(obt_spatial.shape[0])], dtype=int)
@@ -382,7 +339,6 @@ if __name__=="__main__":
             ci_strs.add(int(ci_str_a))
             ci_strs.add(int(ci_str_b))
         ci_strs = np.sort(np.array(list(ci_strs), dtype=int))
-        # print(ci_strs)
 
         eri = pyscf.ao2mo.restore(1, fcidump_data["H2"], obt_spatial.shape[0])
         w = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
