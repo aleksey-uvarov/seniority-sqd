@@ -22,15 +22,6 @@ def fcidump_to_utilcsf(dump_data: dict):
     return dump_data["ECORE"], dump_data["H1"], g_transformed, np.diag(fock_mo), dump_data["NELEC"]
 
 
-def complete_sd_to_csf_set(sd):
-    """Given one Slater determinant, return all Slater determinants that can be obtained by moving
-    the electrons around singly occupied orbitals while preserving their spin.
-    For example, assuming U...UD...D encoding, '1001' will return '1001' and '0110'.
-    Currently only for singlet states"""
-    pass
-
-
-
 def CSFs(n_spatialmo, nelec,
          actmo_start, actmo_end, max_seniority, l_pair_ex=False):
     """Prepare a list of CSF states and a list of SOMOs and DMOs."""
@@ -286,7 +277,7 @@ if __name__=="__main__":
 
         list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
                                        lowest_mo_csf, highest_mo_csf, args.max_seniority,
-                                       l_pair_ex=True)
+                                       l_pair_ex=False)
 
         unique_somo_dmo_sets = set()
         filtered_CSFs = []
