@@ -101,13 +101,13 @@ def UCSFs(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
     list_list_mp2_ampld_for_Uext = []
     for iref in range(len(list_list_ia)):
         assert len(list_list_ia[iref]) == len(list_list_genmat[iref])
-        print(f'Ref {iref}:')
+        # print(f'Ref {iref}:')
         list_mp2_ampld_for_Uext = []
         for ia_pairs in list_list_ia[iref]:
             for pair in ia_pairs:
                 ampld_taken = sorted_mp2_ampld[sorted_ia_pair.index(pair)]
 
-            print(f'pairs: {ia_pairs}, mp2 ampld: {ampld_taken}')
+            # print(f'pairs: {ia_pairs}, mp2 ampld: {ampld_taken}')
             list_mp2_ampld_for_Uext.append(ampld_taken)
         list_list_mp2_ampld_for_Uext.append(list_mp2_ampld_for_Uext)
 
@@ -343,6 +343,8 @@ if __name__=="__main__":
             ci_strs.add(int(ci_str_a))
             ci_strs.add(int(ci_str_b))
         ci_strs = np.sort(np.array(list(ci_strs), dtype=int))
+        print("unique single-spin SDs")
+        print(len(ci_strs))
 
         eri = pyscf.ao2mo.restore(1, fcidump_data["H2"], obt_spatial.shape[0])
         w = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],

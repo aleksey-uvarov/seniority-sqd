@@ -3526,8 +3526,8 @@ def select_ia_pairs_for_CSF_E0(list_CSF,list_ex_space,group_ia_pairs,Enuc,obt,tb
             print(f'sorted_list_improve: {sorted_list_improve}')
             sorted_list_ia_one_CSF = list(sorted_list_ia_one_CSF)
             list_list_ia_included[iCSF] += sorted_list_ia_one_CSF
-            print(f'\nia_pairs included for CSF{iCSF}')
-            print(list_list_ia_included[iCSF])
+            # print(f'\nia_pairs included for CSF{iCSF}')
+            # print(list_list_ia_included[iCSF])
 
            #Update the list_ex_space with the new ex CSFs of the newly included ia_pairs
            #Very time consuming. 
@@ -3640,8 +3640,8 @@ def select_ia_pairs_for_CSF_E0_grad(list_CSF,group_ia_pairs,Enuc,obt,tbt,Gthrsh=
             print(f'sorted_list_grad: {sorted_list_grad}')
             sorted_list_ia_one_CSF = list(sorted_list_ia_one_CSF)
             list_list_ia_included.append(sorted_list_ia_one_CSF)
-            print(f'\nia_pairs included for CSF{iCSF}')
-            print(list_list_ia_included[iCSF])
+            # print(f'\nia_pairs included for CSF{iCSF}')
+            # print(list_list_ia_included[iCSF])
 
             list_theta = [0.0] * len(list_list_ia_included[iCSF])
             _, _, list_pair_ex_space, _, list_genmat, = \
@@ -3684,7 +3684,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
         list_improve = []
         n_sym_CSF += 1
         if l_axial_sym and list_sym_sign[iCSF] != 0:
-            print(f'\nSelecting ia pairs for degenerate CSF{iCSF} and CSF{iCSF+1}')
+            # print(f'\nSelecting ia pairs for degenerate CSF{iCSF} and CSF{iCSF+1}')
             CSF1 = list_CSF[iCSF]
             CSF2 = list_CSF[iCSF+1]
             for ia_pair in grouped_ia_pairs:
@@ -3794,9 +3794,9 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
         if len(list_ia_one_CSF) != 0: 
             sorted_list_improve, sorted_list_ia_one_CSF = zip(*sorted(zip(list_improve,list_ia_one_CSF)))
             sorted_list_ia_one_CSF = list(sorted_list_ia_one_CSF)
-            print('ia_pairs included:')
-            for ii, ia_pairs in enumerate(sorted_list_ia_one_CSF):
-                print(ia_pairs ,sorted_list_improve[ii])
+            # print('ia_pairs included:')
+            # for ii, ia_pairs in enumerate(sorted_list_ia_one_CSF):
+            #     print(ia_pairs ,sorted_list_improve[ii])
         else:
             sorted_list_ia_one_CSF = []
 
@@ -3824,7 +3824,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
             list_list_ex_space.append(list_pair_ex_combine)
             list_list_ia_pair.append(list_regroupped_ia)
         else:
-            print(f'Making list_genmat for CSF{iCSF}')
+            # print(f'Making list_genmat for CSF{iCSF}')
             CSF = list_CSF[iCSF]
            #If [[6,8],[5,7]] in list_ia_one_CSF, [[6,7],[5,8]] shall also be included
            #suppl_list_ia_one_CSF = supplement_pipi_pair_ex(sorted_list_ia_one_CSF,grouped_ia_pairs,False)
@@ -3841,7 +3841,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
        #print('list_genmat:')
        #for genmat in list_genmat:
        #    print(genmat)
-        print(f'Updated length: {len(list_list_genmat)}')
+       #  print(f'Updated length: {len(list_list_genmat)}')
 
     assert len(list_list_ex_space) == len(list_list_ia_pair)
     assert len(list_list_ia_pair) == len(list_list_genmat)
@@ -4161,7 +4161,7 @@ def pick_pairex_within_CAS(list_list_pair_ex_space,list_sym_CSF_vec,actmo_start,
             list_set_dmo_ref.append(set(dmo_in_SD(list_pair_ex_space[ii][0][0])))
 
        #print(ii,ind_ref_CSF,ind_ex_CSF)
-        print(f'\n{ii,list_set_dmo_ref}')
+        # print(f'\n{ii,list_set_dmo_ref}')
         ind_ex_from_ref = []
         for iex in ind_ex_CSF:
             set_dmo_exCSF = set(dmo_in_SD(list_pair_ex_space[iex][0][0]))
@@ -4182,12 +4182,12 @@ def pick_pairex_within_CAS(list_list_pair_ex_space,list_sym_CSF_vec,actmo_start,
         ndim = len(list_pair_ex_space)
         vec0 = np.zeros(ndim)
         if len(ind_ex_from_ref) != 0:
-            print('\nThe following CSFs are obtained from ref CSF(s) by pair excitations within CAS')        
+            # print('\nThe following CSFs are obtained from ref CSF(s) by pair excitations within CAS')
             list_exCSF_E = []
             for iex in ind_ex_from_ref:
                 E_CSF = Helm_between_CSFs(Enuc,obt,tbt,list_pair_ex_space[iex],list_pair_ex_space[iex])
                 list_exCSF_E.append(E_CSF)
-                print(iex,dmo_in_SD(list_pair_ex_space[iex][0][0]),E_CSF)
+                # print(iex,dmo_in_SD(list_pair_ex_space[iex][0][0]),E_CSF)
 
 #zip(*sorted(zip(list_improve,list_ia_one_CSF)))
 
@@ -4269,8 +4269,8 @@ def pick_pairex_within_CAS(list_list_pair_ex_space,list_sym_CSF_vec,actmo_start,
 
                     list_pairex_CSF_vec.append(ex_CSF_vec)
 
-                print('\nCollected ex_CSF_vec:')
-                for item in list_pairex_CSF_vec: print(csr_matrix(item))
+                # print('\nCollected ex_CSF_vec:')
+                # for item in list_pairex_CSF_vec: print(csr_matrix(item))
                         
 
             else:
@@ -4279,8 +4279,8 @@ def pick_pairex_within_CAS(list_list_pair_ex_space,list_sym_CSF_vec,actmo_start,
                     ex_CSF_vec[iex] = 1.0
                     list_pairex_CSF_vec.append(ex_CSF_vec)
                 
-                print('\nCollected ex_CSF_vec:')
-                for item in list_pairex_CSF_vec: print(csr_matrix(item))
+                # print('\nCollected ex_CSF_vec:')
+                # for item in list_pairex_CSF_vec: print(csr_matrix(item))
 
         list_pairex_CSF_vec = [sym_CSF_vec] + list_pairex_CSF_vec
         list_list_pairex_CSF_vec.append(list_pairex_CSF_vec)
@@ -4294,7 +4294,7 @@ def pick_pairex_within_CAS(list_list_pair_ex_space,list_sym_CSF_vec,actmo_start,
         n_total_CSF_in_CAS += len(list_pairex_CSF)
 
         list_list_pairex_CSF.append(list_pairex_CSF)
-        print(f'Dimension reduction for CSF Group {irefCSF} from {len(list_pair_ex_space)} to {len(list_pairex_CSF)}')
+        # print(f'Dimension reduction for CSF Group {irefCSF} from {len(list_pair_ex_space)} to {len(list_pairex_CSF)}')
 
     assert len(list_list_pairex_CSF_vec) == len(list_list_pairex_CSF)
     print(f'\nTotal number of CSFs in CAS leftover {n_total_CSF_in_CAS}')
