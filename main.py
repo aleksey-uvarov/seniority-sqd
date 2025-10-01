@@ -22,24 +22,53 @@ def fcidump_to_utilcsf(dump_data: dict):
     return dump_data["ECORE"], dump_data["H1"], g_transformed, np.diag(fock_mo), dump_data["NELEC"]
 
 
-def CSFs(n_spatialmo, nelec,
-         actmo_start, actmo_end, max_seniority, l_pair_ex=False):
-    """Prepare a list of CSF states and a list of SOMOs and DMOs."""
+def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=False, debug=False):
+    """
+    Build a list of CSFs (configuration state functions) for a given active space.
 
-    # l_pair_ex=True to allow Omega=2 pair excitations within CAS
-    nelact = nelec - (actmo_start) * 2  # number of active electrons
-    nactorb = actmo_end - actmo_start + 1  # number of active orbitals
-    S_by2 = 0  # manually set for singlet
-    list_seniority = list(range(0, max_seniority+1, 2))
-    list_CSF, list_SOMO_DMO = generate_CASCI_space(n_spatialmo, nelec, nactorb,
-                                                   nelact, S_by2, list_seniority,
-                                                   l_pair_ex=l_pair_ex, debug=False)
+    Parameters
+    ----------
+    n_spatialmo : int
+        Total number of spatial orbitals.
+    nelec : int
+        Total number of electrons.
+    actmo_start : int
+        Index of the first active orbital.
+    actmo_end : int
+        Index of the last active orbital (inclusive).
+    max_seniority : int
+        Maximum seniority (number of unpaired electrons allowed).
+    l_pair_ex : bool
+        Whether to allow pair excitations within CAS.
 
+    Returns
+    -------
+    list_CSF : list
+        List of CSF states.
+    list_SOMO_DMO : list
+        Corresponding SOMO/DMO lists.
+    """
+    nactorb = actmo_end - actmo_start + 1
+    nelact = nelec - (actmo_start * 2)
+    S_by2 = 0  # Only singlets here
+    seniorities = list(range(0, max_seniority + 1, 2))
+
+    if nelact < 0 or nelact > 2 * nactorb: # RRF
+        raise ValueError(f'Computed nelact={nelact} inconsistent with nactorb={nactorb}. '
+                        'Check actmo_start/actmo_end and whether indices are 0-based.')
+
+
+    list_CSF, list_SOMO_DMO = generate_CASCI_space(
+        n_spatialmo, nelec, nactorb, nelact,
+        S_by2, seniorities, l_pair_ex=l_pair_ex, debug=debug
+    )
     return list_CSF, list_SOMO_DMO
+
 
 
 def UCSFs(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
           Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal, excluded_mo=()):
+    
     list_act_orb = list(range(actmo_start, actmo_end + 1))
 
     # Get all the mp2 amplitudes
@@ -134,7 +163,7 @@ def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
     Take a CSF and produce samples.
 
     :param csf:
-    :param n_shots:
+    :param n_shots: 
     :param method: "honest" to actually sample, "pick_top" to calculate the expected
     unique count and take that many of the top values
 
@@ -225,11 +254,13 @@ if __name__=="__main__":
                         action="store_true")
     parser.add_argument("--split_spins", help="Treat alpha and beta configurations separately",
                         action="store_true")
+    parser.add_argument("--enrich_samples", help="uses known symmetries to suplement the sample slater determinats",
+                        action="store_true")
     # parser.add_argument("--extend_csf", help="Add pair excitations within the orbital window",
     #                     action="store_true")
     args = parser.parse_args()
 
-    filnam_pyscf_phys_spatial = args.input # path to the input file
+    filnam_pyscf_phys_spatial = args.input # path to the input file (RRF: we literally never use this variable)
     lowest_mo_csf = args.lowest_mo_csf # lowest active MO
     highest_mo_csf = args.highest_mo_csf # highest active MO
     # threshold to remove small amps, use 0.00
@@ -244,9 +275,8 @@ if __name__=="__main__":
 
     highest_mo_ucsf = args.highest_mo_ucsf
 
-    obt = obt_phys_spatial_to_spin(obt_spatial)
-    tbt = tbt_phys_spatial_to_spin(tbt_spatial)
-
+    obt = obt_phys_spatial_to_spin(obt_spatial) # one-body integrals in spin-orbital basis
+    tbt = tbt_phys_spatial_to_spin(tbt_spatial) # two-body integrals in spin-orbital basis
 
 
     all_sampled_sds = []
@@ -302,6 +332,13 @@ if __name__=="__main__":
                                           method="honest", rng=rng)
             all_sampled_sds += sampled_sds
 
+    
+    if args.enrich_samples:
+        all_sampled_sds_enriched = []
+        for sampled_sd in all_sampled_sds:
+            enriched_sample = check_and_enrich_ucsf(sampled_sd, debug=False)
+            all_sampled_sds_enriched.extend(enriched_sample)
+        all_sampled_sds = all_sampled_sds_enriched
 
     unique_sd_indices = set()
     unique_sds = []
@@ -313,7 +350,7 @@ if __name__=="__main__":
             unique_sd_indices.add(sd[1][0])
             seniorities.append(seniority(sd[0][0]))
 
-    seniorities = np.array(seniorities, dtype="int")
+    seniorities = np.array(seniorities, dtype="int32")
     print("Ω = 0", len(np.where(seniorities == 0)[0]))
     print("Ω = 2", len(np.where(seniorities == 2)[0]))
     print("Ω = 4", len(np.where(seniorities == 4)[0]))

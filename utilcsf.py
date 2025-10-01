@@ -7486,3 +7486,68 @@ def symmetrize_xorbrot(list_orb_rot,x_orbrot,list_degmo,debug=False):
                 x_rot_sym = 0.5*(x_rot_i + x_rot_j)
                 x_orbrot[ipair] = x_rot_sym
                 x_orbrot[jpair] = x_rot_sym
+
+
+def check_and_enrich_ucsf(sd:list[np.ndarray[float], list[int], np.ndarray[float]], 
+                          debug: bool = False):
+    # let say even indexes represent spin-up, odd indexes represent spin-down
+    raw_sd = sd[0][0]
+    if debug:
+        print(f"Checking SD: {raw_sd}")
+    indices_to_flip = []
+    for spatial_orbital in range(len(raw_sd)//2):
+        idx_up = 2*spatial_orbital
+        idx_dn = 2*spatial_orbital + 1
+        fully_occupied = (raw_sd[idx_up] == 1) and (raw_sd[idx_dn] == 1)
+        empty = (raw_sd[idx_up] == 0) and (raw_sd[idx_dn] == 0)
+
+        if not (fully_occupied or empty):
+            indices_to_flip.append((idx_up, idx_dn))
+        if debug:
+            print(f"    found {len(indices_to_flip)} singly occupied orbitals: {indices_to_flip}")
+
+    def generate_pairwise_flips_that_conserve_total_spin(raw_sd, indices_to_flip) -> list:
+        all_friends = []
+        pointer = 0
+        for up_1, dn_1 in indices_to_flip:
+            friend_first_half = raw_sd.copy()
+            friend_first_half[up_1], friend_first_half[dn_1] = friend_first_half[dn_1], friend_first_half[up_1]
+            flipped_up_to_down = friend_first_half[dn_1]
+            pointer += 1
+            for up_2, dn_2 in indices_to_flip[pointer:]:
+                if (flipped_up_to_down and raw_sd[up_2]) or (not flipped_up_to_down and raw_sd[dn_2]): # this ensures we keep spin constant
+                    continue
+                friend = friend_first_half.copy()
+                friend[up_2], friend[dn_2] = friend[dn_2], friend[up_2]
+                all_friends.append(friend) 
+        return all_friends
+
+    def recursive_flips(states, indices, depth):
+        if depth == 0:
+            return states
+        next_states = []
+        for st in states:
+            new_states = generate_pairwise_flips_that_conserve_total_spin(st, indices)
+            next_states.extend(new_states)
+        return recursive_flips(next_states, indices, depth-1)
+    
+    if len(indices_to_flip) > 1:
+        # depth = number of pairs we can flip
+        max_depth = len(indices_to_flip) // 2
+        raw_sd = raw_sd.astype(np.int32)
+        enriched = recursive_flips([raw_sd], indices_to_flip, max_depth)
+        enriched_no_duplicates = [np.array(sd_tuple) for sd_tuple in set([tuple(sd) for sd in enriched])]
+        all_enriched_samples = []
+        for sd in enriched_no_duplicates:
+            if debug:
+                print(sd)
+            total_spin = sum([sd[2*i] for i in range(len(sd)//2)]) - sum(sd[2*i + 1] for i in range(len(sd) // 2))
+            assert total_spin == 0
+            full_format_state = [[sd], [int("".join(str(i) for i in sd), 2)], np.array([1.])]
+            all_enriched_samples.append(full_format_state)
+        return all_enriched_samples
+    else:
+        return [sd]
+    
+    
+
