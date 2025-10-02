@@ -5,6 +5,8 @@ import pyscf.fci
 import pyscf.tools
 import pyscf.ao2mo
 import sys
+import pickle
+
 sys.path.append('../')
 from utilcsf import *
 
@@ -66,8 +68,8 @@ def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=Fa
 
 
 
-def UCSFs(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
-          Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal, excluded_mo=()):
+def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
+                   Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal, excluded_mo=()):
     
     list_act_orb = list(range(actmo_start, actmo_end + 1))
 
@@ -106,19 +108,8 @@ def UCSFs(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
     istart = 0
     for iCSF_group in range(len(list_list_pair_ex_space)):
         iend = istart + len(list_list_pair_ex_space[iCSF_group])
-    #     # list_all_CSFs_ex_space += list_list_pair_ex_space[iCSF_group]
         list_UCSF_subspace_start_end.append([istart,iend])
-    #     print([istart,iend])
         istart = iend
-
-    # list_list_ia_noCAS, list_list_genmat_noCAS, list_list_theta_noCAS, list_list_decomp_genmat_noCAS = \
-    #     remove_pairex_in_CAS(actmo_start, actmo_end, list_list_ia,
-    #                          list_list_genmat, list_list_theta,
-    #                          False)
-
-    # list_list_ia_internal, list_list_ia_external = separate_ia_pairs_internal_external(
-    #     list_list_ia, actmo_start,
-    #     actmo_end, list_mo_exclud=[], debug=False)
 
     # Get the excited CSFs within CAS
     list_list_pairex_CSF_vec, list_list_pairex_CSF = pick_pairex_within_CAS(
@@ -130,19 +121,13 @@ def UCSFs(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
     list_list_mp2_ampld_for_Uext = []
     for iref in range(len(list_list_ia)):
         assert len(list_list_ia[iref]) == len(list_list_genmat[iref])
-        # print(f'Ref {iref}:')
         list_mp2_ampld_for_Uext = []
         for ia_pairs in list_list_ia[iref]:
             for pair in ia_pairs:
                 ampld_taken = sorted_mp2_ampld[sorted_ia_pair.index(pair)]
 
-            # print(f'pairs: {ia_pairs}, mp2 ampld: {ampld_taken}')
             list_mp2_ampld_for_Uext.append(ampld_taken)
         list_list_mp2_ampld_for_Uext.append(list_mp2_ampld_for_Uext)
-
-    # Umat_full_Uext_mp2, Vmat_full_make_Uvec_full, list_list_refCSF, list_list_Uext_mp2_CSF = make_Uvec_full(
-    #     list_list_ia, list_list_mp2_ampld_for_Uext, False, list_list_genmat, list_UCSF_subspace_start_end,
-    #     list_list_pairex_CSF_vec, list_list_pair_ex_space, debug=False)
 
     _, __, list_list_refCSF, list_list_Uext_mp2_CSF = make_Uvec_full(
         list_list_ia, list_list_mp2_ampld_for_Uext, False, list_list_genmat, list_UCSF_subspace_start_end,
@@ -156,6 +141,15 @@ def UCSFs(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
         list_Uext_CSFs += item
 
     return list_Uext_CSFs
+
+
+def ucsfs_from_avo():
+    """For now this is going to be hardcoded only for one case of N2 at 1.2 angstrom"""
+    with open("../hamiltonians/CSF_UCSF_GS_before_opt_U_overlap1.2.dump", "rb") as fp:
+        data = pickle.load(fp)
+
+
+    raise NotImplementedError()
 
 
 def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
@@ -250,14 +244,15 @@ if __name__=="__main__":
                         type=int, default=4)
     parser.add_argument("--seed", help="RNG seed",
                         type=int, default=None)
-    parser.add_argument("--no_pairs", help="Don't build UCSFs and sample from CSFs instead",
+    parser.add_argument("--no_pairs", help="skip making UCSFs and sample from CSFs instead",
                         action="store_true")
-    parser.add_argument("--split_spins", help="Treat alpha and beta configurations separately",
+    parser.add_argument("--split_spins", help="treat alpha and beta configurations separately",
                         action="store_true")
-    parser.add_argument("--enrich_samples", help="uses known symmetries to suplement the sample slater determinats",
+    parser.add_argument("--enrich_samples",
+                        help="use known symmetries to supplement the sample Slater determinats",
                         action="store_true")
-    # parser.add_argument("--extend_csf", help="Add pair excitations within the orbital window",
-    #                     action="store_true")
+    parser.add_argument("--avo", help="use variationally optimized states for sampling",
+                        action="store_true")
     args = parser.parse_args()
 
     filnam_pyscf_phys_spatial = args.input # path to the input file (RRF: we literally never use this variable)
@@ -320,9 +315,12 @@ if __name__=="__main__":
 
         excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))
 
-        ucsfs = UCSFs(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
-                      highest_mo_csf, Enuc, obt, tbt, orbene,
-                      mp2_ampld_thrsh, nparal, excluded_mo)
+        if args.avo:
+            ucsfs = ucsfs_from_avo()
+        else:
+            ucsfs = UCSFs_from_mp2(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
+                                   highest_mo_csf, Enuc, obt, tbt, orbene,
+                                   mp2_ampld_thrsh, nparal, excluded_mo)
 
         print("Qty of UCSFs", len(ucsfs))
         if args.shots / len(ucsfs) < 1:
