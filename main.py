@@ -145,11 +145,10 @@ def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
 
 def ucsfs_from_avo():
     """For now this is going to be hardcoded only for one case of N2 at 1.2 angstrom"""
-    with open("../hamiltonians/CSF_UCSF_GS_before_opt_U_overlap1.2.dump", "rb") as fp:
+    with open("hamiltonians/CSF_UCSF_GS_AVO_1.2.dump", "rb") as fp:
         data = pickle.load(fp)
 
-
-    raise NotImplementedError()
+    return data[-1]
 
 
 def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
