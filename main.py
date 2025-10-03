@@ -333,7 +333,7 @@ if __name__=="__main__":
     if args.enrich_samples:
         all_sampled_sds_enriched = []
         for sampled_sd in all_sampled_sds:
-            enriched_sample = check_and_enrich_ucsf(sampled_sd, debug=False)
+            enriched_sample = check_and_enrich_ucsf(sampled_sd)
             all_sampled_sds_enriched.extend(enriched_sample)
         all_sampled_sds = all_sampled_sds_enriched
 

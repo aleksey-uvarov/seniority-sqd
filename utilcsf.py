@@ -11,6 +11,7 @@ from scipy.sparse import csr_matrix
 from scipy.optimize import minimize
 #from pylanczos import PyLanczos
 from joblib import Parallel, delayed
+from typing import List, Tuple
 
 def get_kappa_isig_asigprim(i_sig,a_sig,debug=False):
     """
@@ -7488,12 +7489,116 @@ def symmetrize_xorbrot(list_orb_rot,x_orbrot,list_degmo,debug=False):
                 x_orbrot[jpair] = x_rot_sym
 
 
-def check_and_enrich_ucsf(sd:list[np.ndarray[float], list[int], np.ndarray[float]], 
-                          debug: bool = False):
+def recursive_flips(
+    states: List[np.ndarray], 
+    indices_to_flip: List[Tuple[int, int]], 
+    depth: int
+) -> List[np.ndarray]:
+    """
+    Recursively apply pairwise spin flips to generate all possible configurations.
+    
+    Parameters
+    ----------
+    states : List[np.ndarray]
+        Current list of Slater determinants to process.
+    indices_to_flip : List[Tuple[int, int]]
+        List of (spin-up index, spin-down index) pairs for singly-occupied orbitals.
+    depth : int
+        Number of recursive levels remaining. Controls how many successive
+        pairwise flips are applied.
+    
+    Returns
+    -------
+    List[np.ndarray]
+        All configurations generated after applying pairwise flips recursively.
+    
+    Notes
+    -----
+    The depth parameter determines the maximum number of simultaneous pair flips:
+    - depth=1: Apply one pairwise flip
+    - depth=2: Apply up to two successive pairwise flips
+    - etc.
+    """
+    if depth == 0:
+        return states
+    
+    next_generation_states = []
+    for state in states:
+        new_configs = generate_pairwise_flips_that_conserve_total_spin(
+            state, indices_to_flip
+        )
+        next_generation_states.extend(new_configs)
+    
+    return recursive_flips(next_generation_states, indices_to_flip, depth - 1)
+
+        
+
+def generate_pairwise_flips_that_conserve_total_spin(
+    raw_sd: np.ndarray, 
+    indices_to_flip: List[Tuple[int, int]]
+) -> List[np.ndarray]:
+    """
+    Generate all valid pairwise spin flips that conserve total spin.
+    
+    This function takes a Slater determinant and generates new configurations by
+    performing pairwise spin flips on singly-occupied orbitals. The flips are
+    constrained to preserve total spin (S_z).
+    
+    Parameters
+    ----------
+    raw_sd : np.ndarray
+        Binary representation of the Slater determinant where even indices are
+        spin-up and odd indices are spin-down.
+    indices_to_flip : List[Tuple[int, int]]
+        List of (spin-up index, spin-down index) pairs for singly-occupied orbitals.
+    
+    Returns
+    -------
+    List[np.ndarray]
+        List of new Slater determinants with valid pairwise flips applied.
+    
+    Notes
+    -----
+    A valid pairwise flip must:
+    1. Flip one orbital from up→down (or down→up)
+    2. Flip another orbital in the opposite direction
+    """
+    all_flipped_configs = []
+    
+    for i, (up_idx_1, dn_idx_1) in enumerate(indices_to_flip):
+        # First flip: swap spin-up and spin-down for orbital i
+        config_after_first_flip = raw_sd.copy()
+        config_after_first_flip[up_idx_1], config_after_first_flip[dn_idx_1] = \
+            config_after_first_flip[dn_idx_1], config_after_first_flip[up_idx_1]
+        
+        # Determine the direction of the first flip
+        first_flip_was_up_to_down = config_after_first_flip[dn_idx_1] == 1
+        
+        # Second flip: must be in opposite direction to conserve spin
+        for up_idx_2, dn_idx_2 in indices_to_flip[i + 1:]:
+            # Skip if second flip would be in the same direction as first flip
+            if first_flip_was_up_to_down:
+                # First flip was up→down, so second must be down→up
+                if raw_sd[up_idx_2] == 1:  # Would also be up→down
+                    continue
+            else:
+                # First flip was down→up, so second must be up→down  
+                if raw_sd[dn_idx_2] == 1:  # Would also be down→up
+                    continue
+            
+            # Apply second flip
+            config_final = config_after_first_flip.copy()
+            config_final[up_idx_2], config_final[dn_idx_2] = \
+                config_final[dn_idx_2], config_final[up_idx_2]
+            all_flipped_configs.append(config_final)
+    
+    return all_flipped_configs
+
+
+
+def check_and_enrich_ucsf(sd:list[np.ndarray[float], List[int], np.ndarray[float]]):
     # let say even indexes represent spin-up, odd indexes represent spin-down
     raw_sd = sd[0][0]
-    if debug:
-        print(f"Checking SD: {raw_sd}")
     indices_to_flip = []
     for spatial_orbital in range(len(raw_sd)//2):
         idx_up = 2*spatial_orbital
@@ -7503,33 +7608,6 @@ def check_and_enrich_ucsf(sd:list[np.ndarray[float], list[int], np.ndarray[float
 
         if not (fully_occupied or empty):
             indices_to_flip.append((idx_up, idx_dn))
-        if debug:
-            print(f"    found {len(indices_to_flip)} singly occupied orbitals: {indices_to_flip}")
-
-    def generate_pairwise_flips_that_conserve_total_spin(raw_sd, indices_to_flip) -> list:
-        all_friends = []
-        pointer = 0
-        for up_1, dn_1 in indices_to_flip:
-            friend_first_half = raw_sd.copy()
-            friend_first_half[up_1], friend_first_half[dn_1] = friend_first_half[dn_1], friend_first_half[up_1]
-            flipped_up_to_down = friend_first_half[dn_1]
-            pointer += 1
-            for up_2, dn_2 in indices_to_flip[pointer:]:
-                if (flipped_up_to_down and raw_sd[up_2]) or (not flipped_up_to_down and raw_sd[dn_2]): # this ensures we keep spin constant
-                    continue
-                friend = friend_first_half.copy()
-                friend[up_2], friend[dn_2] = friend[dn_2], friend[up_2]
-                all_friends.append(friend) 
-        return all_friends
-
-    def recursive_flips(states, indices, depth):
-        if depth == 0:
-            return states
-        next_states = []
-        for st in states:
-            new_states = generate_pairwise_flips_that_conserve_total_spin(st, indices)
-            next_states.extend(new_states)
-        return recursive_flips(next_states, indices, depth-1)
     
     if len(indices_to_flip) > 1:
         # depth = number of pairs we can flip
@@ -7539,8 +7617,6 @@ def check_and_enrich_ucsf(sd:list[np.ndarray[float], list[int], np.ndarray[float
         enriched_no_duplicates = [np.array(sd_tuple) for sd_tuple in set([tuple(sd) for sd in enriched])]
         all_enriched_samples = []
         for sd in enriched_no_duplicates:
-            if debug:
-                print(sd)
             total_spin = sum([sd[2*i] for i in range(len(sd)//2)]) - sum(sd[2*i + 1] for i in range(len(sd) // 2))
             assert total_spin == 0
             full_format_state = [[sd], [int("".join(str(i) for i in sd), 2)], np.array([1.])]
