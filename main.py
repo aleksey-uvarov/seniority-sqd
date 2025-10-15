@@ -112,10 +112,10 @@ def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
         istart = iend
 
     # Get the excited CSFs within CAS
-    list_list_pairex_CSF_vec, list_list_pairex_CSF = pick_pairex_within_CAS(
-        list_list_pair_ex_space, list_sym_CSF_vec,
-        actmo_start, actmo_end, False, Enuc, obt,
-        tbt, nparal)
+    # list_list_pairex_CSF_vec, garbage = pick_pairex_within_CAS(
+    #     list_list_pair_ex_space, list_sym_CSF_vec,
+    #     actmo_start, actmo_end, False, Enuc, obt,
+    #     tbt, nparal)
 
     # Get the mp2 amplitudes for the external ia pairs
     list_list_mp2_ampld_for_Uext = []
@@ -131,7 +131,7 @@ def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
 
     _, __, list_list_refCSF, list_list_Uext_mp2_CSF = make_Uvec_full(
         list_list_ia, list_list_mp2_ampld_for_Uext, False, list_list_genmat, list_UCSF_subspace_start_end,
-        list_list_pairex_CSF_vec, list_list_pair_ex_space, debug=False)
+        [[a] for a in list_sym_CSF_vec], list_list_pair_ex_space, debug=False)
 
     assert len(list_list_refCSF) == len(list_list_Uext_mp2_CSF)
 
