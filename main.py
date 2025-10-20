@@ -9,6 +9,7 @@ import pickle
 
 sys.path.append('../')
 from utilcsf import *
+from util_CSF_and_UCSF_2 import select_ia_pairs_AVO_1by1
 
 
 def fcidump_to_utilcsf(dump_data: dict):
@@ -143,12 +144,49 @@ def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
     return list_Uext_CSFs
 
 
-def ucsfs_from_avo():
-    """For now this is going to be hardcoded only for one case of N2 at 1.2 angstrom"""
-    with open("hamiltonians/CSF_UCSF_GS_AVO_1.2.dump", "rb") as fp:
-        data = pickle.load(fp)
+def ucsfs_from_avo(list_CSF, actmo_start, actmo_end,
+                   Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal):
+    list_act_orb = list(range(actmo_start, actmo_end + 1))
 
-    return data[-1]
+    # Get all the mp2 amplitudes
+    mp2_ampld_list, mp2_Ecorr_list, ia_pair_list = prepare_mp2_amplitudes_actmo(
+        actmo_end, actmo_start, orbene, tbt, l_no_sym=True, debug=False)
+
+    # MP2 pairs are sorted ascending in the amplitude
+    sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr = sort_mp2_amplitudes(
+        mp2_ampld_list, mp2_Ecorr_list, ia_pair_list, False)
+
+    remove_mp2_amplitudes(sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr,
+                          mp2_ampld_thrsh, list_act_orb=list_act_orb,
+                          l_remove_actorb_pair=False)
+
+    group_mp2_ampld, group_mp2_iapair, group_mp2_Ecorr = group_mp2_amplitudes(
+        sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr, l_no_groupping=True)
+
+    list_list_pair_ex_space, list_list_ia, list_list_genmat, list_list_theta, list_sym_CSF_vec, list_UCSF_AVO = \
+        select_ia_pairs_AVO_1by1(list_CSF, group_mp2_iapair, group_mp2_ampld, Enuc, obt, tbt,
+                                 1e-6, nparal,
+                                 False)
+
+    list_UCSF_subspace_start_end = []
+    istart = 0
+    for iCSF_group in range(len(list_list_pair_ex_space)):
+        iend = istart + len(list_list_pair_ex_space[iCSF_group])
+        list_UCSF_subspace_start_end.append([istart, iend])
+        istart = iend
+
+    _, __, list_list_refCSF, list_list_Uext_avo_CSF = make_Uvec_full(
+        list_list_ia, list_list_theta, False, list_list_genmat, list_UCSF_subspace_start_end,
+        [[a] for a in list_sym_CSF_vec], list_list_pair_ex_space, debug=False)
+
+    assert len(list_list_refCSF) == len(list_list_Uext_avo_CSF)
+
+    # Accumulate all list_Uext_CSFs
+    list_Uext_CSFs = []
+    for item in list_list_Uext_avo_CSF:
+        list_Uext_CSFs += item
+
+    return list_Uext_CSFs
 
 
 def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
@@ -254,7 +292,6 @@ if __name__=="__main__":
                         action="store_true")
     args = parser.parse_args()
 
-    filnam_pyscf_phys_spatial = args.input # path to the input file (RRF: we literally never use this variable)
     lowest_mo_csf = args.lowest_mo_csf # lowest active MO
     highest_mo_csf = args.highest_mo_csf # highest active MO
     # threshold to remove small amps, use 0.00
@@ -315,7 +352,9 @@ if __name__=="__main__":
         excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))
 
         if args.avo:
-            ucsfs = ucsfs_from_avo()
+            ucsfs = ucsfs_from_avo(filtered_CSFs, lowest_mo_csf,
+                                   highest_mo_csf, Enuc, obt, tbt, orbene,
+                                   mp2_ampld_thrsh, nparal)
         else:
             ucsfs = UCSFs_from_mp2(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
                                    highest_mo_csf, Enuc, obt, tbt, orbene,
