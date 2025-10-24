@@ -16,8 +16,6 @@ def read_molecule_info(fcidump_path):
     n_electrons = data['NELEC']
     return n_orbitals, n_electrons
 
-n_orbitals, n_electrons = read_molecule_info("workspace/hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP")
-
 def validate_config(config, n_orbitals, n_electrons):
     """Check if configuration respects molecular constraints."""
     # Basic range checks
@@ -60,8 +58,7 @@ def generate_parameter_grid(molecule_path, param_ranges):
 def run_single_experiment(config):
     """Run a single experiment with given configuration."""
     # Find the directory containing main.py
-    # Assuming main.py is in workspace/ directory based on the path structure
-    workspace_dir = Path("workspace")
+    workspace_dir = Path(".")
     
     # Convert relative molecule path to absolute
     molecule_path = Path(config['input_molecule']).absolute()
@@ -101,15 +98,21 @@ def run_single_experiment(config):
         return {
             'config': config,
             'status': 'success' if result.returncode == 0 else 'failed',
-            'stdout': result.stdout,
-            'stderr': result.stderr,
             'returncode': result.returncode,
             'calculated_ground_state_energy': float(result.stdout.splitlines()[-1]) if result.returncode == 0 else None,
-            'execution_time': time.time() - start_time
+            'execution_time': time.time() - start_time,
+            "num CSFs": int(result.stdout.split("Total # of CSF states:")[-1].splitlines()[0].strip()) if result.returncode == 0 else None,
+            'stdout': result.stdout,
+            'stderr': result.stderr
 
         }
     except Exception as e:
-        return {'config': config, 'status': 'error', 'error': str(e)}
+        return {
+            'config': config, 
+            'status': 'error', 
+            'error': str(e),
+            'execution_time': time.time() - start_time
+        }
 
 def format_error_output(result):
     """Format error output for readability."""
@@ -125,71 +128,329 @@ def format_error_output(result):
             'UCSF_range': f"[{result['config']['lowest_mo_ucsf']}-{result['config']['highest_mo_ucsf']}]",
             'seniority': result['config']['max_seniority'],
             'shots': result['config']['shots'],
+            'mp2_ampld_thrsh': result['config'].get('mp2_ampld_thrsh', 0.0),
             'options': {k: v for k, v in result['config'].items() 
                        if k in ['no_pairs', 'split_spins', 'enrich_samples', 'avo'] and v}
         }
     }
     
-    if 'stderr' in result and result['stderr']:
-        # Extract the actual error message
-        error_lines = result['stderr'].split('\n')
-        for i, line in enumerate(error_lines):
-            if 'Traceback' in line:
-                # Get the actual error (usually last 2 lines)
-                error_msg = '\n'.join(error_lines[-2:]).strip()
-                formatted['error'] = error_msg
-                break
-        else:
-            # No traceback found, look for other error patterns
-            formatted['error'] = result['stderr'].strip()
+    # Add execution time if available
+    if 'execution_time' in result:
+        formatted['execution_time'] = f"{result['execution_time']:.2f}s"
     
+    # Handle exception-based errors (from the except block)
+    if 'error' in result:
+        formatted['error'] = result['error']
+    
+    # Handle subprocess errors (stderr)
+    if 'stderr' in result and result['stderr']:
+        stderr = result['stderr'].strip()
+        if stderr:
+            # Try to extract the most relevant error information
+            error_lines = stderr.split('\n')
+            
+            # Look for Python traceback
+            traceback_start = None
+            for i, line in enumerate(error_lines):
+                if 'Traceback' in line:
+                    traceback_start = i
+                    break
+            
+            if traceback_start is not None:
+                # Get the full traceback (limiting to last 15 lines for readability)
+                traceback = '\n'.join(error_lines[traceback_start:])
+                if len(error_lines[traceback_start:]) > 15:
+                    traceback = '\n'.join(error_lines[-15:])
+                formatted['error_traceback'] = traceback
+                
+                # Also extract just the final error message
+                for line in reversed(error_lines):
+                    if line.strip() and not line.startswith(' '):
+                        formatted['error_message'] = line.strip()
+                        break
+            else:
+                # No traceback, include the full stderr (limit length)
+                if len(stderr) > 500:
+                    formatted['stderr'] = stderr[:500] + "... (truncated)"
+                else:
+                    formatted['stderr'] = stderr
+    
+    # Include return code if available
+    if 'returncode' in result and result['returncode'] != 0:
+        formatted['returncode'] = result['returncode']
+    
+    # Extract useful info from stdout
     if 'stdout' in result and result['stdout']:
-        # Extract useful info from stdout
         stdout_lines = result['stdout'].split('\n')
         info = {}
+        last_lines = []
+        
         for line in stdout_lines:
             if 'Qty of UCSFs' in line:
-                info['n_UCSFs'] = int(line.split()[-1])
+                try:
+                    info['n_UCSFs'] = int(line.split()[-1])
+                except:
+                    pass
             elif 'Total # of CSF states' in line:
-                info['n_CSFs'] = int(line.split()[-1])
+                try:
+                    info['n_CSFs'] = int(line.split()[-1])
+                except:
+                    pass
+            elif line.strip():
+                last_lines.append(line.strip())
+        
         if info:
             formatted['computed_info'] = info
+        
+        # Include last few lines of stdout for context (if no traceback in stderr)
+        if 'error_traceback' not in formatted and last_lines:
+            formatted['stdout_tail'] = last_lines[-5:]
     
     return formatted
 
 
+def analyze_results(results):
+    """Analyze results and print summary statistics.
+    
+    Args:
+        results: List of result dictionaries
+    """
+    successful = [r for r in results if r['status'] == 'success']
+    failed = [r for r in results if r['status'] == 'failed']
+    errors = [r for r in results if r['status'] == 'error']
+    
+    print(f"\n{'='*60}")
+    print(f"Results Analysis:")
+    print(f"{'='*60}")
+    print(f"Total runs: {len(results)}")
+    print(f"Successful: {len(successful)} ({100*len(successful)/len(results):.1f}%)")
+    print(f"Failed: {len(failed)} ({100*len(failed)/len(results):.1f}%)")
+    print(f"Errors: {len(errors)} ({100*len(errors)/len(results):.1f}%)")
+    
+    if successful:
+        energies = [r['calculated_ground_state_energy'] for r in successful if r.get('calculated_ground_state_energy') is not None]
+        if energies:
+            print(f"\nEnergy statistics:")
+            print(f"  Best (lowest) energy: {min(energies):.6f}")
+            print(f"  Mean energy: {np.mean(energies):.6f}")
+            print(f"  Std deviation: {np.std(energies):.6f}")
+            
+            # Find best configuration
+            best_idx = energies.index(min(energies))
+            best_config = successful[best_idx]['config']
+            print(f"\nBest configuration:")
+            print(f"  CSF range: [{best_config['lowest_mo_csf']}-{best_config['highest_mo_csf']}]")
+            print(f"  UCSF range: [{best_config['lowest_mo_ucsf']}-{best_config['highest_mo_ucsf']}]")
+            print(f"  Seniority: {best_config['max_seniority']}")
+            print(f"  Shots: {best_config['shots']}")
+    
+    if failed or errors:
+        print(f"\n{'='*60}")
+        print(f"Common error messages:")
+        print(f"{'='*60}")
+        error_counts = {}
+        for r in failed + errors:
+            formatted = format_error_output(r)
+            error_msg = formatted.get('error_message', formatted.get('error', formatted.get('stderr', 'Unknown error')))
+            if error_msg:
+                # Truncate long error messages
+                error_key = error_msg[:100] if len(error_msg) > 100 else error_msg
+                error_counts[error_key] = error_counts.get(error_key, 0) + 1
+        
+        for error_msg, count in sorted(error_counts.items(), key=lambda x: x[1], reverse=True)[:5]:
+            print(f"\n[{count} occurrences] {error_msg}")
+    
+    print(f"{'='*60}\n")
+
+
+def config_to_key(config):
+    """Convert a config dict to a hashable key for comparison.
+    
+    Uses only the parameters that define uniqueness, not the molecule path.
+    """
+    key_params = ['lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
+                  'max_seniority', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins', 
+                  'enrich_samples', 'avo']
+    return tuple(config.get(k, None) for k in key_params)
+
+
+def load_completed_configs(results_file):
+    """Load configurations that have already been run from the results file.
+    
+    Returns:
+        set: Set of config keys that have been completed
+    """
+    completed = set()
+    
+    if not Path(results_file).exists():
+        return completed
+    
+    print(f"Loading existing results from {results_file}...")
+    
+    with open(results_file, 'r') as f:
+        for line_num, line in enumerate(f, 1):
+            if line.strip():
+                try:
+                    result = json.loads(line)
+                    config_key = config_to_key(result['config'])
+                    completed.add(config_key)
+                except json.JSONDecodeError as e:
+                    print(f"Warning: Skipping malformed line {line_num}: {e}")
+                except KeyError as e:
+                    print(f"Warning: Skipping line {line_num} missing 'config': {e}")
+    
+    print(f"Found {len(completed)} already-completed configurations.")
+    return completed
+
+
+def filter_pending_configs(all_configs, completed_configs):
+    """Filter out configs that have already been run.
+    
+    Args:
+        all_configs: List of all config dicts
+        completed_configs: Set of config keys that are done
+        
+    Returns:
+        List of configs that still need to be run
+    """
+    pending = []
+    for config in all_configs:
+        if config_to_key(config) not in completed_configs:
+            pending.append(config)
+    return pending
+
+
+def load_results(jsonl_file):
+    """Load results from JSON Lines file.
+    
+    Args:
+        jsonl_file: Path to .jsonl file with one JSON object per line
+        
+    Returns:
+        List of result dictionaries
+    """
+    results = []
+    with open(jsonl_file, 'r') as f:
+        for line in f:
+            if line.strip():  # Skip empty lines
+                results.append(json.loads(line))
+    return results
+
+
 if __name__ == "__main__":
     # Example usage
-    n_orbitals, n_electrons = read_molecule_info("workspace/hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP")
+    n_orbitals, n_electrons = read_molecule_info("hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP")
     print(f"Number of orbitals: {n_orbitals}, Number of electrons: {n_electrons}")
 
     param_ranges = {
-            'lowest_mo_csf': range(0, n_electrons//2),
-            'highest_mo_csf': range(n_electrons//2, n_orbitals),
+            'lowest_mo_csf': range(0, n_electrons//2, 2),
+            'highest_mo_csf': range(n_electrons//2, n_orbitals, 2),
             'lowest_mo_ucsf': [0],
             'highest_mo_ucsf': [n_orbitals - 1],
-            'max_seniority': range(2, n_electrons - 2, 2),
+            'max_seniority': range(2, n_electrons, 2),
             'shots': [100, 1000, 10000, 100000, 1000000],
             'no_pairs': [False, True],
-            'split_spins': [True, False],
+            'split_spins': [True],
             'enrich_samples': [False, True],
+            'avo': [False, True],
         }
 
-    configs = generate_parameter_grid("workspace/hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP", param_ranges)
+    configs = generate_parameter_grid("hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP", param_ranges)
     print(f"Generated {len(configs)} valid configurations.")
+    
+    # Use JSON Lines format (.jsonl) for streaming results - one JSON object per line
+    results_file = "parameter_sweep_results.jsonl"
+    summary_file = "parameter_sweep_summary.json"
+    
+     # ============================================
+    # CRASH RECOVERY: Check for existing results
+    # ============================================
+    completed_configs = load_completed_configs(results_file)
+    
+    if completed_configs:
+        # Filter out already-completed configs
+        original_count = len(configs)
+        configs = filter_pending_configs(configs, completed_configs)
+        print(f"\n{'='*60}")
+        print(f"🔄 RESUMING FROM PREVIOUS RUN")
+        print(f"{'='*60}")
+        print(f"Original configs: {original_count}")
+        print(f"Already completed: {len(completed_configs)}")
+        print(f"Remaining to run: {len(configs)}")
+        print(f"{'='*60}\n")
+        
+        if len(configs) == 0:
+            print("✅ All configurations already completed!")
+            # Load all results for final analysis
+            all_results = load_results(results_file)
+            analyze_results(all_results)
+            exit(0)
+    else:
+        # Starting fresh, initialize results file
+        print("Starting new parameter sweep...")
+        with open(results_file, "w") as f:
+            pass  # Create empty file
+    
     all_results = []
+    completed = 0
+    failed = 0
+    errors = 0
+    
     # run in parallel 
     import concurrent.futures
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
         future_to_cfg = {executor.submit(run_single_experiment, cfg): cfg for cfg in configs}
         for future in concurrent.futures.as_completed(future_to_cfg):
             cfg = future_to_cfg[future]
             try:
                 result = future.result()
                 all_results.append(result)
-                print(json.dumps(format_error_output(result), indent=2))
+                
+                # Immediately append to file (JSON Lines format - one object per line)
+                with open(results_file, "a") as f:
+                    f.write(json.dumps(result) + "\n")
+                
+                # Print formatted output for monitoring
+                formatted = format_error_output(result)
+                print(json.dumps(formatted, indent=2))
+                
+                # Update counters
+                if result['status'] == 'success':
+                    completed += 1
+                elif result['status'] == 'failed':
+                    failed += 1
+                else:
+                    errors += 1
+                
+                # Print progress
+                total_done = completed + failed + errors
+                print(f"\nProgress: {total_done}/{len(configs)} - Success: {completed}, Failed: {failed}, Errors: {errors}\n")
+                
             except Exception as e:
                 print(f"Error processing configuration {cfg}: {e}")
-    # Save all results to a JSON file
-    with open("parameter_sweep_results.json", "w") as f:
-        json.dump(all_results, f, indent=2)
+                errors += 1
+    
+    # Analyze results
+    analyze_results(all_results)
+    
+    # Save summary at the end
+    summary = {
+        'total_configs': len(configs),
+        'completed': completed,
+        'failed': failed,
+        'errors': errors,
+        'results_file': results_file,
+        'molecule': "hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP"
+    }
+    
+    with open(summary_file, "w") as f:
+        json.dump(summary, f, indent=2)
+    
+    print(f"\n{'='*60}")
+    print(f"Sweep complete!")
+    print(f"Results saved to: {results_file}")
+    print(f"Summary saved to: {summary_file}")
+    print(f"\nTo reload and analyze results later, use:")
+    print(f"  results = load_results('{results_file}')")
+    print(f"  analyze_results(results)")
+    print(f"{'='*60}")

@@ -4033,7 +4033,7 @@ def select_ia_pairs_for_CSF_E0(list_CSF,list_ex_space,group_ia_pairs,Enuc,obt,tb
 
     Hmat_ex_sparse = csr_matrix(Hmat_ex)
     E0_ex, _ = get_ground_state(Hmat_ex_sparse)
-    print(f'\nE0 of original ex space: {E0_ex}')
+    # print(f'\nE0 of original ex space: {E0_ex}')
     nCSF = len(list_CSF)
     if len(list_list_ia_included) == 0:
         for iCSF in range(nCSF):
@@ -4041,7 +4041,7 @@ def select_ia_pairs_for_CSF_E0(list_CSF,list_ex_space,group_ia_pairs,Enuc,obt,tb
     list_list_genmat = []
     list_list_ex_space = []
     for iCSF, CSF in enumerate(list_CSF):
-        print(f'Working on CSF{iCSF}')
+        # print(f'Working on CSF{iCSF}')
         list_ia_one_CSF = []
         list_improve = []
         for ia_pair in group_ia_pairs:
@@ -4239,7 +4239,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
         list_improve = []
         n_sym_CSF += 1
         if l_axial_sym and list_sym_sign[iCSF] != 0:
-            print(f'\nSelecting ia pairs for degenerate CSF{iCSF} and CSF{iCSF+1}')
+            # print(f'\nSelecting ia pairs for degenerate CSF{iCSF} and CSF{iCSF+1}')
             CSF1 = list_CSF[iCSF]
             CSF2 = list_CSF[iCSF+1]
             for ia_pair in grouped_ia_pairs:
@@ -4247,7 +4247,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
                 for pair in ia_pair:
                     if pair[0] in list_mo_exclud or pair[1] in list_mo_exclud: l_ia_exclud = True
                 if l_ia_exclud:
-                    print(f'{ia_pair} contains mo in list_mo_exclud: {list_mo_exclud}. Next.')
+                    # print(f'{ia_pair} contains mo in list_mo_exclud: {list_mo_exclud}. Next.')
                     continue
                 UCSF1, Uvec1, list_pair_ex_space1, Umat1, _ = \
                   prepare_UCSF_for_one_CSF(CSF1,[ia_pair],[0.0],nparal,False)
@@ -4304,7 +4304,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
                     if l_include_ia_in_CAS and l_ia_in_AS: 
                         print(f'{ia_pair} included because being in active space')
         else:
-            print(f'\nSelecting ia pairs for CSF{iCSF}')
+            # print(f'\nSelecting ia pairs for CSF{iCSF}')
             CSF = list_CSF[iCSF]
             for ia_pair in grouped_ia_pairs:
                 l_ia_in_AS = True
@@ -4313,7 +4313,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
                     if pair[0] < actmo_start or pair[1] > actmo_end: l_ia_in_AS = False
                     if pair[0] in list_mo_exclud or pair[1] in list_mo_exclud: l_ia_exclud = True
                 if l_ia_exclud:
-                    print(f'{ia_pair} contain mo in list_mo_exclud: {list_mo_exclud}. Next.')
+                    # print(f'{ia_pair} contain mo in list_mo_exclud: {list_mo_exclud}. Next.')
                     continue
                 UCSF, Uvec, list_pair_ex_space, Umat, _ = \
                   prepare_UCSF_for_one_CSF(CSF,[ia_pair],[0.0],nparal,False)
@@ -4769,8 +4769,8 @@ def pick_pairex_within_CAS(list_list_pair_ex_space,list_sym_CSF_vec,actmo_start,
                     Hmat = construct_Hmat_CSFs_paral_triu(list_ref_ex_CSFs,Enuc,obt,tbt,nparal)
                 else:
                     Hmat = construct_Hmat_CSFs(list_ref_ex_CSFs,Enuc,obt,tbt)
-                print('\nHamiltonian matrix of ref CSF and those obtained from pair excitations\n')
-                print_matrix(Hmat)
+                # print('\nHamiltonian matrix of ref CSF and those obtained from pair excitations\n')
+                # print_matrix(Hmat)
                #Hmat_sparse = csr_matrix(Hmat)
                #_, psi_GS = get_ground_state(Hmat_sparse)
                #print(f'\nGround state eigenvector: {psi_GS}')
@@ -4797,8 +4797,8 @@ def pick_pairex_within_CAS(list_list_pair_ex_space,list_sym_CSF_vec,actmo_start,
                 for item in list_pairing:
                     if iex in item: l_paired = True
                 if not l_paired: list_pairing.append([iex])
-                print('\nPairing of the exCSFs based on their degeneracies:')    
-                print(list_pairing)
+                # print('\nPairing of the exCSFs based on their degeneracies:')    
+                # print(list_pairing)
 
                 for item in list_pairing:
                     if len(item) == 1:
@@ -4824,7 +4824,7 @@ def pick_pairex_within_CAS(list_list_pair_ex_space,list_sym_CSF_vec,actmo_start,
 
                     list_pairex_CSF_vec.append(ex_CSF_vec)
 
-                print('\nCollected ex_CSF_vec:')
+                # print('\nCollected ex_CSF_vec:')
                 for item in list_pairex_CSF_vec: print(csr_matrix(item))
                         
 
@@ -4834,7 +4834,7 @@ def pick_pairex_within_CAS(list_list_pair_ex_space,list_sym_CSF_vec,actmo_start,
                     ex_CSF_vec[iex] = 1.0
                     list_pairex_CSF_vec.append(ex_CSF_vec)
                 
-                print('\nCollected ex_CSF_vec:')
+                # print('\nCollected ex_CSF_vec:')
                 for item in list_pairex_CSF_vec: print(csr_matrix(item))
 
         list_pairex_CSF_vec = [sym_CSF_vec] + list_pairex_CSF_vec
@@ -4849,10 +4849,10 @@ def pick_pairex_within_CAS(list_list_pair_ex_space,list_sym_CSF_vec,actmo_start,
         n_total_CSF_in_CAS += len(list_pairex_CSF)
 
         list_list_pairex_CSF.append(list_pairex_CSF)
-        print(f'Dimension reduction for CSF Group {irefCSF} from {len(list_pair_ex_space)} to {len(list_pairex_CSF)}')
+        # print(f'Dimension reduction for CSF Group {irefCSF} from {len(list_pair_ex_space)} to {len(list_pairex_CSF)}')
 
     assert len(list_list_pairex_CSF_vec) == len(list_list_pairex_CSF)
-    print(f'\nTotal number of CSFs in CAS leftover {n_total_CSF_in_CAS}')
+    # print(f'\nTotal number of CSFs in CAS leftover {n_total_CSF_in_CAS}')
             
     return list_list_pairex_CSF_vec, list_list_pairex_CSF
 
@@ -4872,7 +4872,7 @@ def remove_pairex_in_CAS(actmo_start,actmo_end,list_list_ia,list_list_genmat,lis
     list_list_theta_noCAS = []
     list_list_decomp_genmat_noCAS = []
     for iref_CSF in range(len(list_list_ia)):
-        print(f'Removing inCAS Ex for CSF group {iref_CSF}')
+        # print(f'Removing inCAS Ex for CSF group {iref_CSF}')
         list_ia_noCAS = copy.deepcopy(list_list_ia[iref_CSF])
         list_genmat_noCAS = copy.deepcopy(list_list_genmat[iref_CSF])
         list_theta_noCAS = copy.deepcopy(list_list_theta[iref_CSF])
@@ -4893,7 +4893,7 @@ def remove_pairex_in_CAS(actmo_start,actmo_end,list_list_ia,list_list_genmat,lis
                 del list_ia_noCAS[ipairs], list_genmat_noCAS[ipairs], list_theta_noCAS[ipairs]
                 if l_use_decomp_genmat: del list_decomp_genmat_noCAS[ipairs]
                         
-        print(f'Resulting external pair ex for CSF group {iref_CSF}: {list_ia_noCAS}')
+        # print(f'Resulting external pair ex for CSF group {iref_CSF}: {list_ia_noCAS}')
         assert len(list_ia_noCAS) == len(list_genmat_noCAS)
         assert len(list_ia_noCAS) == len(list_theta_noCAS)
         if l_use_decomp_genmat: assert len(list_ia_noCAS) == len(list_decomp_genmat_noCAS)
@@ -5002,11 +5002,11 @@ def select_ia_pairs_AVO_1by1(list_CSF,group_mp2_iapair,group_mp2_ampld,Enuc,obt,
         if not np.isclose(Selm,1.0):
             Selm_final = overlap_CSFs(UCSF_final,UCSF_final)
             Selm_matrix = overlap_CSFs(UCSF_matrix,UCSF_matrix)
-            print(f'Selm: {Selm} not close to 1, Selm_final: {Selm_final}, Selm_matrix: {Selm_matrix}')
+            # print(f'Selm: {Selm} not close to 1, Selm_final: {Selm_final}, Selm_matrix: {Selm_matrix}')
             sorted_UCSF_final_coefs, sorted_UCSF_final_idx = zip(*sorted(zip(UCSF_final[2],UCSF_final[1])))
             sorted_UCSF_matrix_coefs, sorted_UCSF_matrix_idx = zip(*sorted(zip(UCSF_matrix[2],UCSF_matrix[1])))
-            print(f'Dimensions of final and matrix: {len(sorted_UCSF_final_coefs),len(sorted_UCSF_matrix_coefs)}')
-           #for ii in range(len(sorted_UCSF_final_coefs)):
+           # print(f'Dimensions of final and matrix: {len(sorted_UCSF_final_coefs),len(sorted_UCSF_matrix_coefs)}')
+           # for ii in range(len(sorted_UCSF_final_coefs)):
            #    print(sorted_UCSF_final_coefs[ii],sorted_UCSF_final_idx[ii],sorted_UCSF_matrix_coefs[ii],sorted_UCSF_matrix_idx[ii])
             exCSFs_in_final_not_in_matrix = list(set(UCSF_final[1]).difference(set(UCSF_matrix[1])))
             n_spinorb = len(UCSF_final[0][0])
@@ -5025,8 +5025,8 @@ def select_ia_pairs_AVO_1by1(list_CSF,group_mp2_iapair,group_mp2_ampld,Enuc,obt,
     E_GS_CSF, psi_GS_CSF = get_ground_state(csr_matrix(Hmat_CSF))
     Hmat_UCSF_opt = construct_Hmat_CSFs_paral_triu(list_UCSF_opt,Enuc,obt,tbt,nparal)
     E_GS_UCSF_opt, psi_GS_UCSF_opt = get_ground_state(csr_matrix(Hmat_UCSF_opt))
-    print(f'E0 of opt UCSFs: {E_GS_UCSF_opt}')
-    print(f'Lowering of E0 brought by U: {E_GS_UCSF_opt-E_GS_CSF}')
+    # print(f'E0 of opt UCSFs: {E_GS_UCSF_opt}')
+    # print(f'Lowering of E0 brought by U: {E_GS_UCSF_opt-E_GS_CSF}')
 
     return list_list_pair_ex_space, list_list_group_pairs, list_list_genmat, list_list_theta_UCSF, list_sym_CSF_vec, list_UCSF_opt
 
@@ -5755,7 +5755,7 @@ def prepare_UCSF_one_CSF_one_ia_manual(CSF,list_one_pair,theta,nparal=1,debug=Fa
     tic_PCSF = time.perf_counter()
     PCSF = op_action_tz_CSF_in_chunks(PT_iiaa,CSF,nparal)
     toc_PCSF = time.perf_counter()
-    print(f'Time to prepare PCSF: {toc_PCSF - tic_PCSF}')
+    # print(f'Time to prepare PCSF: {toc_PCSF - tic_PCSF}')
     coef_p = np.cos(theta) - 1.0
 
    #TCSF_test = op_action_tz_CSF(T_op,CSF)
@@ -5766,7 +5766,7 @@ def prepare_UCSF_one_CSF_one_ia_manual(CSF,list_one_pair,theta,nparal=1,debug=Fa
     tic_TCSF = time.perf_counter()
     TCSF = op_action_tz_CSF_in_chunks(T_op,CSF,nparal)
     toc_TCSF = time.perf_counter()
-    print(f'Time to prepare TCSF: {toc_TCSF - tic_TCSF}')
+    # print(f'Time to prepare TCSF: {toc_TCSF - tic_TCSF}')
     coef_t = np.sin(theta)
     coefs = np.array([1.0,coef_p,coef_t])
     tic_LC = time.perf_counter()
@@ -5928,8 +5928,8 @@ def prepare_UCSF_one_CSF_manual(CSF,list_ia_pair,list_theta,nparal=1,debug=False
     if len(list_ia_pair) == 0: return UCSF
     for ii, ia_pair in enumerate(list_ia_pair):
         tic = time.perf_counter()
-        print(f'ia_pair {ii} in total {len(list_ia_pair)}')
-        print(f'dimension of UCSF: {len(UCSF[0])}')
+        # print(f'ia_pair {ii} in total {len(list_ia_pair)}')
+        # print(f'dimension of UCSF: {len(UCSF[0])}')
         theta = list_theta[ii]
         if len(ia_pair) == 1: #Only for [[i,a]] entry
             UCSF = prepare_UCSF_one_CSF_one_ia_manual(UCSF,ia_pair,theta,nparal)

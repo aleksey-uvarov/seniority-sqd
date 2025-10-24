@@ -108,8 +108,60 @@ def read_into_df(json_file_path: str) -> pd.DataFrame:
     df = pd.DataFrame(records)
     return df
 
-df = read_into_df("C:\\Users\\rodcs\\Desktop\\my-repos\\seniority-sqd\\tests_and_demos\\param_sweep_prelim_output.json")
-df.to_csv("C:\\Users\\rodcs\\Desktop\\my-repos\\seniority-sqd\\tests_and_demos\\param_sweep_results.csv", index=False)
+def read_jsonl_into_df(jsonl_file_path):
+    """Reads a JSON Lines file into a pandas DataFrame."""
+    try:
+        with open(jsonl_file_path, 'r') as f:
+            lines = f.readlines()
+    except FileNotFoundError:
+        print(f"Error: File '{jsonl_file_path}' not found", file=sys.stderr)
+        return pd.DataFrame()
+    
+    data = []
+    for line in lines:
+        try:
+            obj = json.loads(line)
+            data.append(obj)
+        except json.JSONDecodeError as e:
+            print(f"Error parsing JSON line: {e}", file=sys.stderr)
+            print(f"Failed line: {line[:200]}...", file=sys.stderr)
+    
+    if not data:
+        print(f"Error: No valid JSON objects found in '{jsonl_file_path}'", file=sys.stderr)
+        return pd.DataFrame()
+    
+    records = []
+    for entry in data:
+        record = {}
+        # Flatten config dictionary
+        for key, value in entry['config'].items():
+            record[key] = value
+        # Add other relevant fields
+        record['status'] = entry['status']
+        record['returncode'] = entry['returncode']
+        record['calculated_ground_state_energy'] = entry.get('calculated_ground_state_energy', None)
+        record['execution_time'] = entry.get('execution_time', None)
+        
+        # Parse stdout for additional info
+        stdout = entry.get('stdout', '')
+        
+        # Extract number of CSF states
+        csf_marker = "Total # of CSF states: "
+        if csf_marker in stdout:
+            csf_start = stdout.find(csf_marker) + len(csf_marker)
+            csf_end = stdout.find("\n", csf_start)
+            num_csfs = stdout[csf_start:csf_end].strip()
+            record['num_csfs'] = int(num_csfs) if num_csfs.isdigit() else None
+        else:
+            record['num_csfs'] = None
+            
+        records.append(record)
+
+    df = pd.DataFrame(records)
+    return df
+
+df = read_jsonl_into_df("C:\\Users\\rodcs\\Desktop\\my-repos\\seniority-sqd\\parameter_sweep_results.jsonl")
+df.to_csv("C:\\Users\\rodcs\\Desktop\\my-repos\\seniority-sqd\\tests_and_demos\\param_sweep_resultss.csv", index=False)
 print("Parameter sweep results have been written to 'C:\\Users\\rodcs\\Desktop\\my-repos\\seniority-sqd\\tests_and_demos\\param_sweep_results.csv'.")
 sns.set_theme(style="whitegrid", context="notebook")
 sns.set_palette(["#0cc43d", "#377eb8", "#e41a1c", "#984ea3"])

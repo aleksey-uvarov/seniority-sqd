@@ -14,7 +14,7 @@ RUN pip3 install --upgrade pip
 
 # Install Python packages
 RUN pip3 install \
-    numpy scipy jupyterlab pyscf matplotlib ipykernel jupyter seaborn pandas scikit-learn openfermion qiskit
+    numpy scipy jupyterlab pyscf matplotlib ipykernel jupyter seaborn pandas scikit-learn openfermion qiskit optimparallel
 
 
 # Expose JupyterLab port

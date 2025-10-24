@@ -54,10 +54,28 @@ Notes:
 
 - In VS Code, open your notebook → Select Kernel → Existing Jupyter Server → paste the URL from the logs.
 
+### 3 (if you want to go further than just using Jupyter). Configure VS Code to Use Docker Python Interpreter
 
+1. **Install the Dev Containers extension** in VS Code:
+   - Open Extensions (`Ctrl+Shift+X` / `Cmd+Shift+X`)
+   - Search for "Dev Containers" (`ms-vscode-remote.remote-containers`)
+   - Install it
 
+2. **Attach VS Code to the container**:
+   - Press `F1` or `Ctrl+Shift+P` / `Cmd+Shift+P`
+   - Type "Dev Containers: Attach to Running Container"
+   - Select your running container (`sqd-dev`)
+   - VS Code will reopen connected to the container
 
+3. **Open your workspace folder**:
+   - In the container VS Code window: File → Open Folder
+   - Navigate to `/workspace`
+   - Click OK
 
+4. **Select the Python interpreter**:
+   - Press `F1` or `Ctrl+Shift+P` / `Cmd+Shift+P`
+   - Type "Python: Select Interpreter"
+   - Choose `/usr/bin/python3`
 
 
 ### 🧹 Purge Docker Images & Free Memory

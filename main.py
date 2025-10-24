@@ -165,7 +165,7 @@ def ucsfs_from_avo(list_CSF, actmo_start, actmo_end,
 
     list_list_pair_ex_space, list_list_ia, list_list_genmat, list_list_theta, list_sym_CSF_vec, list_UCSF_AVO = \
         select_ia_pairs_AVO_1by1(list_CSF, group_mp2_iapair, group_mp2_ampld, Enuc, obt, tbt,
-                                 1e-6, nparal,
+                                 1e-4, nparal,
                                  False)
 
     list_UCSF_subspace_start_end = []
@@ -261,6 +261,16 @@ def seniority(sd: np.array):
             s += 1
     return s
 
+def spinorb_to_ab_bitstrings(sd):
+    """Convert full spin–orbital occupation vector (len=2*norb)
+    to (α_int, β_int) bitstrings for PySCF FCI."""
+    norb = len(sd) // 2
+    occ_a = sd[0::2]  # even indices → alpha orbitals
+    occ_b = sd[1::2]  # odd indices  → beta orbitals
+    # Convert to bitstrings (LSB = orbital 0)
+    mask = (1 << np.arange(norb, dtype=np.uint64)) # np arrange creates [0, 1, 2, ..., norb-1], and 1<< does bitshift, so we get [1, 2, 4, 8, ..., 2**(norb-1)]
+    return int(mask @ occ_a), int(mask @ occ_b)
+
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
@@ -274,7 +284,7 @@ if __name__=="__main__":
                         help="Highest active MO for pair excitations", type=int)
     parser.add_argument("--mp2_ampld_thrsh", help="Threshold for removing pair exc", type=float,
                         default=0.)
-    parser.add_argument("--nparal", help="Number of parallel processes", default=2)
+    parser.add_argument("--nparal", help="Number of parallel processes", default=2, type=int)
     parser.add_argument("--shots", help="Number of measurements",
                         type=int, default=1000)
     parser.add_argument("--max_seniority", help="Maximum seniority of CSFs",
@@ -313,20 +323,22 @@ if __name__=="__main__":
     all_sampled_sds = []
     rng = np.random.default_rng(args.seed)
 
-    if args.no_pairs:
-        list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
-                                       lowest_mo_csf, highest_mo_csf, args.max_seniority,
-                                       # l_pair_ex=args.extend_csf)
-                                        l_pair_ex=True)
+    list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
+                                    lowest_mo_csf, 
+                                    highest_mo_csf, 
+                                    args.max_seniority,
+                                    l_pair_ex=False)
 
-        unique_somo_dmo_sets = set()
-        filtered_CSFs = []
-        filtered_SOMO_DMO = []
-        for i, somo_dmo in enumerate(list_SOMO_DMO):
-            if (somo_dmo[0], somo_dmo[1]) not in unique_somo_dmo_sets:
-                unique_somo_dmo_sets.add((somo_dmo[0], somo_dmo[1]))
-                filtered_CSFs.append(list_CSF[i])
-                filtered_SOMO_DMO.append(somo_dmo)
+    unique_somo_dmo_sets = set()
+    filtered_CSFs = []
+    filtered_SOMO_DMO = []
+    for i, somo_dmo in enumerate(list_SOMO_DMO):
+        if (somo_dmo[0], somo_dmo[1]) not in unique_somo_dmo_sets:
+            unique_somo_dmo_sets.add((somo_dmo[0], somo_dmo[1]))
+            filtered_CSFs.append(list_CSF[i])
+            filtered_SOMO_DMO.append(somo_dmo)
+
+    if args.no_pairs:
 
         if args.shots / len(filtered_CSFs) < 1:
             raise ValueError("Fewer shots than CSFs to sample from")
@@ -335,20 +347,6 @@ if __name__=="__main__":
                                           method="honest", rng=rng)
             all_sampled_sds += sampled_sds
     else:
-
-        list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
-                                       lowest_mo_csf, highest_mo_csf, args.max_seniority,
-                                       l_pair_ex=False)
-
-        unique_somo_dmo_sets = set()
-        filtered_CSFs = []
-        filtered_SOMO_DMO = []
-        for i, somo_dmo in enumerate(list_SOMO_DMO):
-            if (somo_dmo[0], somo_dmo[1]) not in unique_somo_dmo_sets:
-                unique_somo_dmo_sets.add((somo_dmo[0], somo_dmo[1]))
-                filtered_CSFs.append(list_CSF[i])
-                filtered_SOMO_DMO.append(somo_dmo)
-
         excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))
 
         if args.avo:
@@ -405,25 +403,19 @@ if __name__=="__main__":
         print(np.min(np.linalg.eigvalsh(hmat)))
     else:
         myci = pyscf.fci.selected_ci.SelectedCI()
-        ci_strs = set()
-        binary_mask = np.array([2**i for i in range(obt_spatial.shape[0])], dtype=int)
+        ci_strs_a, ci_strs_b = [], []
         for sd in unique_sds:
-            actual_sd = sd[0][0]
-            spin_alpha = actual_sd[::2]
-            spin_beta = actual_sd[1::2]
-            ci_str_a = binary_mask @ spin_alpha
-            ci_str_b = binary_mask @ spin_beta
-            ci_strs.add(int(ci_str_a))
-            ci_strs.add(int(ci_str_b))
-        ci_strs = np.sort(np.array(list(ci_strs), dtype=int))
+            a_str, b_str = spinorb_to_ab_bitstrings(sd[0][0])
+            ci_strs_a.append(a_str)
+            ci_strs_b.append(b_str)
         print("unique single-spin SDs")
-        print(len(ci_strs))
+        print(len(ci_strs_a), len(set(ci_strs_a)), len(ci_strs_b), len(set(ci_strs_b)))
 
         eri = pyscf.ao2mo.restore(1, fcidump_data["H2"], obt_spatial.shape[0])
         w = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
                                                      eri,
                                                      obt_spatial.shape[0], nelec,
-                                                     (ci_strs, ci_strs),
+                                                     (ci_strs_a, ci_strs_b),
                                                      ecore=fcidump_data["ECORE"])
         print(w[0])
 
