@@ -8,6 +8,7 @@ import numpy as np
 from itertools import product
 import time
 import pyscf.tools.fcidump
+from tqdm import tqdm
 
 def read_molecule_info(fcidump_path):
     """Read number of orbitals and electrons from FCIDUMP file."""
@@ -86,6 +87,7 @@ def run_single_experiment(config):
         cmd.append('--avo')
     
     start_time = time.time()
+    print(f"Running command: {' '.join(cmd)}\n")
     
     try:
         # Run from the workspace directory where main.py is located
@@ -102,7 +104,7 @@ def run_single_experiment(config):
             'calculated_ground_state_energy': float(result.stdout.splitlines()[-1]) if result.returncode == 0 else None,
             'execution_time': time.time() - start_time,
             "num CSFs": int(result.stdout.split("Total # of CSF states:")[-1].splitlines()[0].strip()) if result.returncode == 0 else None,
-            'stdout': result.stdout,
+            # 'stdout': result.stdout,
             'stderr': result.stderr
 
         }
@@ -398,7 +400,7 @@ if __name__ == "__main__":
     
     # run in parallel 
     import concurrent.futures
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
         future_to_cfg = {executor.submit(run_single_experiment, cfg): cfg for cfg in configs}
         for future in concurrent.futures.as_completed(future_to_cfg):
             cfg = future_to_cfg[future]

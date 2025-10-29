@@ -74,9 +74,18 @@ def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
     
     list_act_orb = list(range(actmo_start, actmo_end + 1))
 
-    # Get all the mp2 amplitudes
+    # Get all the MP2 amplitudes for interaction pairs
+    # IMPORTANT: Despite confusing parameter names, this generates ia pairs where:
+    # - i (hole) ranges from 0 to actmo_end (includes core + active orbitals)  
+    # - a (particle) ranges from actmo_start to nmo-1 (includes active + virtual orbitals)
+    # - Only pairs with i < a are included (proper excitation direction)
     mp2_ampld_list, mp2_Ecorr_list, ia_pair_list = prepare_mp2_amplitudes_actmo(
-        actmo_end, actmo_start, orbene, tbt, l_no_sym=True, debug=False)
+        hole_upbound=actmo_end,    # Highest orbital that can be a hole (confusing name!)
+        part_lowbound=actmo_start, # Lowest orbital that can be a particle  
+        orbene=orbene, 
+        tbt=tbt, 
+        l_no_sym=True, 
+        debug=False)
 
     # MP2 pairs are sorted ascending in the amplitude
     sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr = sort_mp2_amplitudes(
@@ -148,9 +157,14 @@ def ucsfs_from_avo(list_CSF, actmo_start, actmo_end,
                    Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal):
     list_act_orb = list(range(actmo_start, actmo_end + 1))
 
-    # Get all the mp2 amplitudes
+    # Get all the MP2 amplitudes for interaction pairs (same confusing naming as above)
     mp2_ampld_list, mp2_Ecorr_list, ia_pair_list = prepare_mp2_amplitudes_actmo(
-        actmo_end, actmo_start, orbene, tbt, l_no_sym=True, debug=False)
+        hole_upbound=actmo_end,    # Highest orbital that can be a "hole" (who even came up with these names?)
+        part_lowbound=actmo_start, # Lowest orbital that can be an electron
+        orbene=orbene, 
+        tbt=tbt, #
+        l_no_sym=True, 
+        debug=False)
 
     # MP2 pairs are sorted ascending in the amplitude
     sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr = sort_mp2_amplitudes(
@@ -418,4 +432,3 @@ if __name__=="__main__":
                                                      (ci_strs_a, ci_strs_b),
                                                      ecore=fcidump_data["ECORE"])
         print(w[0])
-

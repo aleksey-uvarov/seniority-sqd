@@ -387,11 +387,11 @@ list_list_theta = []
 list_list_ia = []
 
 if l_select_ia_based_on_CSF_E0:
-    print(f'Selecting ia pairs based on E0 of CSF space')
+    # print(f'Selecting ia pairs based on E0 of CSF space')
     list_ex_space = copy.deepcopy(list_CSF)
     list_list_pair_ex_space, list_list_ia, list_list_genmat, list_sym_CSF_vec = \
       select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,group_mp2_iapair,Enuc,obt,tbt,l_include_ia_in_CAS,actmo_start,actmo_end,l_axial_sym,list_sym_sign,Ethrsh=Ethrsh_select_ia,list_mo_exclud=list_mo_exclud,nparal=nparal,debug=True)
-    print('\nlist_sym_CSF_vec:')
+    # print('\nlist_sym_CSF_vec:')
     for ivec, vec in enumerate(list_sym_CSF_vec):
         print(ivec,vec)
     for iCSF_group in range(len(list_list_ia)):
