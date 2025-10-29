@@ -1,0 +1,30 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug N2 Simulation",
+            "type": "python",
+            "request": "launch",
+            "program": "${workspaceFolder}/main.py",
+            "args": [
+                "/workspace/hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP",
+                "0",
+                "9",
+                "0",
+                "9",
+                "--mp2_ampld_thrsh",
+                "0.0",
+                "--shots",
+                "10000",
+                "--max_seniority",
+                "6",
+                "--split_spins",
+                "--enrich_samples",
+                "--avo"
+            ],
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "justMyCode": false
+        }
+    ]
+}

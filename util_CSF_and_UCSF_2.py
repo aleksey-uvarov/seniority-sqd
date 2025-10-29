@@ -4943,8 +4943,8 @@ def select_ia_pairs_AVO_1by1(list_CSF,group_mp2_iapair,group_mp2_ampld,Enuc,obt,
     for iCSF, CSF in enumerate(list_CSF):
         # print(f'\noptimizing U for CSF{iCSF} in AVO 1by1')
         pool_iapair = copy.deepcopy(group_mp2_iapair) # list of of ia pairs [MO1, MO2] to be considered
-        UCSF_no_extra_excitations = copy.deepcopy(CSF)
-        E_no_extra_excitations = Helm_between_CSFs(Enuc,obt,tbt,UCSF_no_extra_excitations,UCSF_no_extra_excitations)
+        UCSF_old = copy.deepcopy(CSF)
+        E_no_extra_excitations = Helm_between_CSFs(Enuc,obt,tbt,UCSF_old,UCSF_old)
         list_ia_for_one_UCSF = []
         while(len(pool_iapair) != 0):
             list_of_pairs_with_improve = []
@@ -4956,19 +4956,19 @@ def select_ia_pairs_AVO_1by1(list_CSF,group_mp2_iapair,group_mp2_ampld,Enuc,obt,
                 list_one_ampld = [group_mp2_ampld[group_mp2_iapair.index(pair)]] # awful variable name; wdym "list_one_ampld"? 
                 
                 # Calculate energy with MP2 guess for this pair
-                E_UCSF_mp2, UCSF_mp2 = E_UCSF_manual(UCSF_no_extra_excitations,[pair],list_one_ampld,Enuc,obt,tbt)
+                E_UCSF_mp2, UCSF_mp2 = E_UCSF_manual(UCSF_old,[pair],list_one_ampld,Enuc,obt,tbt)
                 
                 # Skip if MP2 doesn't change energy (pair has no effect)
                 if np.isclose(E_UCSF_mp2,E_no_extra_excitations):
                     continue
                     
                 # Skip if MP2 result is essentially the same state (no mixing)
-                Selm = overlap_CSFs(UCSF_no_extra_excitations,UCSF_mp2)
+                Selm = overlap_CSFs(UCSF_old,UCSF_mp2)
                 if np.isclose(Selm,1.0):
                     continue
                 
                 # Optimize the rotation angle for this pair (better than MP2 guess)
-                UCSF_opt, vec_theta_opt, improve = opt_E_UCSF_manual(UCSF_no_extra_excitations,[pair],list_one_ampld,Enuc,obt,tbt)
+                UCSF_opt, vec_theta_opt, improve = opt_E_UCSF_manual(UCSF_old,[pair],list_one_ampld,Enuc,obt,tbt)
                #This improve is the improvement from the initial guess of U mp2, not the improve from
                #UCSF_old. improve has to be re-defined
                 improve = Helm_between_CSFs(Enuc,obt,tbt,UCSF_opt,UCSF_opt) - E_no_extra_excitations
@@ -4985,69 +4985,67 @@ def select_ia_pairs_AVO_1by1(list_CSF,group_mp2_iapair,group_mp2_ampld,Enuc,obt,
             # Step 2c: Select the best pair and update the current state
             if len(list_of_pairs_with_improve) == 0:
                 # No more pairs give significant improvement - optimization done for this CSF
-                UCSF_new = UCSF_no_extra_excitations
+                UCSF_new = UCSF_old
                 break
-                
-            # Sort pairs by energy improvement (best first)
-            sorted_list_of_improve, sorted_list_of_pairs, sorted_list_thetas =\
-              zip(*(sorted(zip(list_of_improve,list_of_pairs_with_improve,list_one_ia_theta)))) 
-              
-            if debug:
-                print(f'    Energy improvements: {sorted_list_of_improve}')
-                print(f'    Corresponding pairs: {sorted_list_of_pairs}')
-                print(f'    Optimal angles: {sorted_list_thetas}')
-                
-            # Choose the pair with maximum improvement (first after sorting)
-            ia_pair_max = sorted_list_of_pairs[0]
+        
+            # Select the best pair directly (no need to sort)
+            idx_best = np.argmin(list_of_improve)
+            ia_pair_max = list_of_pairs_with_improve[idx_best]
+            theta_best = list_one_ia_theta[idx_best]
+            best_improve = list_of_improve[idx_best]
+             
             
             # Apply this pair to get the new optimized CSF
-            UCSF_new = prepare_UCSF_one_CSF_manual(UCSF_no_extra_excitations,[ia_pair_max],[sorted_list_thetas[0]])
+            UCSF_new = prepare_UCSF_one_CSF_manual(UCSF_old,[ia_pair_max],[theta_best])
             E_UCSF_new = Helm_between_CSFs(Enuc,obt,tbt,UCSF_new,UCSF_new)
             
             # Sanity check: verify the energy improvement matches what we calculated
-            if not np.isclose((E_UCSF_new - E_no_extra_excitations), sorted_list_of_improve[0]):
+            if not np.isclose((E_UCSF_new - E_no_extra_excitations), best_improve):
                 print(f'ERROR: Energy inconsistency!')
                 print(f'E_UCSF_new = {E_UCSF_new}, difference = {E_UCSF_new - E_no_extra_excitations}')
-                print(f'Expected improvement = {sorted_list_of_improve[0]}')
+                print(f'Expected improvement = {best_improve}')
                 sys.exit()
                 
             # Record this selected pair and its properties
-            list_ia_for_one_UCSF.append([ia_pair_max,sorted_list_thetas[0],sorted_list_of_improve[0]])
-            
+            list_ia_for_one_UCSF.append([ia_pair_max,theta_best,best_improve])
+
             # Update the pool: remove the selected pair and any others that no longer improve
-            pool_iapair = list(sorted_list_of_pairs)
             pool_iapair.remove(ia_pair_max)
             
             if debug:
-                print(f'    Selected pair {ia_pair_max} with improvement {sorted_list_of_improve[0]}')
+                print(f'    Selected pair {ia_pair_max} with improvement {best_improve}')
                 print(f'    Remaining candidate pairs: {len(pool_iapair)}')
     
             # Update current state for next iteration
-            UCSF_no_extra_excitations = UCSF_new
+            UCSF_old = UCSF_new
     
         # Step 3: Process the results for this CSF
-        print(f'\nFinal selected ia pairs for CSF #{iCSF}:')
+        """
+        At this point, the code has finished the greedy optimization loop for one CSF, 
+        and the list list_ia_for_one_UCSF holds all the pairs that were actually accepted 
+        (each entry like [[i,a], θ_opt, ΔE]
+        """
         list_ia_pair_one_UCSF = []      # Just the pair indices
         list_theta_one_UCSF = []        # Just the optimal angles  
         list_group_pairs = []           # Pairs grouped for matrix operations
         
         for item in list_ia_for_one_UCSF:
-            print(f'  Pair: {item[0]}, Angle: {item[1]:.6f}, Improvement: {item[2]:.6f}')
             list_ia_pair_one_UCSF.append(item[0][0])     # Extract the actual pair
             list_theta_one_UCSF.append(item[1])          # Extract the angle
             list_group_pairs.append([item[0][0]])        # Group format for matrices
     
         UCSF_final = prepare_UCSF_one_CSF_manual(CSF,list_group_pairs,list_theta_one_UCSF)
-        Selm = overlap_CSFs(UCSF_final,UCSF_new)
+        Selm = overlap_CSFs(UCSF_final,UCSF_new) 
         assert np.isclose(Selm,1.0)
         list_UCSF_opt.append(UCSF_final)
         list_list_ia_pair_UCSF.append(list_ia_pair_one_UCSF)
         list_list_theta_UCSF.append(list_theta_one_UCSF)
 
-       #Also prepare genmats and list_pair_ex_space
-        UCSF_matrix, Uvec, list_pair_ex_space, Umat, list_genmat =\
-          prepare_UCSF_for_one_CSF(CSF,list_group_pairs,list_theta_one_UCSF,nparal,False)
-        Selm = overlap_CSFs(UCSF_final,UCSF_matrix)
+       # Sanity check and prepare data structures for this optimized UCSF
+        if debug:
+            UCSF_matrix, Uvec, list_pair_ex_space, Umat, list_genmat =\
+            prepare_UCSF_for_one_CSF(CSF,list_group_pairs,list_theta_one_UCSF,nparal,False)
+            Selm = overlap_CSFs(UCSF_final,UCSF_matrix)
             
         # Set up symmetry vector (trivial case for single CSF)
         sym_CSF_vec = np.zeros(len(list_pair_ex_space))
@@ -5058,7 +5056,6 @@ def select_ia_pairs_AVO_1by1(list_CSF,group_mp2_iapair,group_mp2_ampld,Enuc,obt,
         list_list_group_pairs.append(list_group_pairs)
         list_list_genmat.append(list_genmat)
         list_list_pair_ex_space.append(list_pair_ex_space)
-
 
     return list_list_pair_ex_space, list_list_group_pairs, list_list_genmat, list_list_theta_UCSF, list_sym_CSF_vec, list_UCSF_opt
 
@@ -5994,12 +5991,22 @@ def E_UCSF_manual(CSF,list_ia_pair,list_theta,Enuc,obt,tbt,debug=False):
     return Helm_between_CSFs(Enuc,obt,tbt,UCSF,UCSF), UCSF
 
 def opt_E_UCSF_manual(CSF,list_ia_pair,list_theta_init,Enuc,obt,tbt,ldisp=False,debug=False):
+    """
+    Optimize theta to minimize the energy of UCSF
+    
+    """
 
     assert len(list_ia_pair) == len(list_theta_init)
 
     x0 = np.array(list_theta_init)
     def cost(x):
-        return E_UCSF_manual(CSF,list_ia_pair,x,Enuc,obt,tbt)[0]
+        return E_UCSF_manual(
+            CSF=CSF,
+            list_ia_pair=list_ia_pair,
+            list_theta=x,
+            Enuc=Enuc,
+            obt=obt,
+            tbt=tbt)[0]
 
     options = {
     'maxiter' : 10000,
