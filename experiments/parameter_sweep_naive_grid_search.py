@@ -345,11 +345,11 @@ if __name__ == "__main__":
     print(f"Number of orbitals: {n_orbitals}, Number of electrons: {n_electrons}")
 
     param_ranges = {
-            'lowest_mo_csf': range(0, n_electrons//2, 2),
-            'highest_mo_csf': range(n_electrons//2, n_orbitals, 2),
+            'lowest_mo_csf': range(2, n_electrons//2, 2),
+            'highest_mo_csf': range(n_electrons//2, n_orbitals - 2, 2),
             'lowest_mo_ucsf': [0],
             'highest_mo_ucsf': [n_orbitals - 1],
-            'max_seniority': range(2, n_electrons, 2),
+            'max_seniority': range(0, n_electrons - 2, 2),
             'shots': [100, 1000, 10000, 100000, 1000000],
             'no_pairs': [False, True],
             'split_spins': [True],
@@ -361,8 +361,8 @@ if __name__ == "__main__":
     print(f"Generated {len(configs)} valid configurations.")
     
     # Use JSON Lines format (.jsonl) for streaming results - one JSON object per line
-    results_file = "parameter_sweep_results.jsonl"
-    summary_file = "parameter_sweep_summary.json"
+    results_file = "parameter_sweep_results_new_avo.jsonl"
+    summary_file = "parameter_sweep_summary_new_avo.json"
     
      # ============================================
     # CRASH RECOVERY: Check for existing results
@@ -400,7 +400,7 @@ if __name__ == "__main__":
     
     # run in parallel 
     import concurrent.futures
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
         future_to_cfg = {executor.submit(run_single_experiment, cfg): cfg for cfg in configs}
         for future in concurrent.futures.as_completed(future_to_cfg):
             cfg = future_to_cfg[future]

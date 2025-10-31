@@ -5042,10 +5042,9 @@ def select_ia_pairs_AVO_1by1(list_CSF,group_mp2_iapair,group_mp2_ampld,Enuc,obt,
         list_list_theta_UCSF.append(list_theta_one_UCSF)
 
        # Sanity check and prepare data structures for this optimized UCSF
-        if debug:
-            UCSF_matrix, Uvec, list_pair_ex_space, Umat, list_genmat =\
-            prepare_UCSF_for_one_CSF(CSF,list_group_pairs,list_theta_one_UCSF,nparal,False)
-            Selm = overlap_CSFs(UCSF_final,UCSF_matrix)
+        UCSF_matrix, Uvec, list_pair_ex_space, Umat, list_genmat =\
+        prepare_UCSF_for_one_CSF(CSF,list_group_pairs,list_theta_one_UCSF,nparal,False)
+        Selm = overlap_CSFs(UCSF_final,UCSF_matrix)
             
         # Set up symmetry vector (trivial case for single CSF)
         sym_CSF_vec = np.zeros(len(list_pair_ex_space))
