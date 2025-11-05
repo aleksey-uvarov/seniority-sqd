@@ -141,32 +141,24 @@ def read_jsonl_into_df(jsonl_file_path):
         record['returncode'] = entry['returncode']
         record['calculated_ground_state_energy'] = entry.get('calculated_ground_state_energy', None)
         record['execution_time'] = entry.get('execution_time', None)
+        record["num CSFs"] = entry.get("num CSFs", None)
         
         # Parse stdout for additional info
         stdout = entry.get('stdout', '')
-        
-        # Extract number of CSF states
-        csf_marker = "Total # of CSF states: "
-        if csf_marker in stdout:
-            csf_start = stdout.find(csf_marker) + len(csf_marker)
-            csf_end = stdout.find("\n", csf_start)
-            num_csfs = stdout[csf_start:csf_end].strip()
-            record['num_csfs'] = int(num_csfs) if num_csfs.isdigit() else None
-        else:
-            record['num_csfs'] = None
-            
-        records.append(record)
+        stderr = entry.get('stderr', '')
+        record['stdout'] = stdout
+        record['stderr'] = stderr
+        records.append(record)    
 
     df = pd.DataFrame(records)
     return df
 
-df = read_jsonl_into_df("C:\\Users\\rodcs\\Desktop\\my-repos\\seniority-sqd\\parameter_sweep_results.jsonl")
-df.to_csv("C:\\Users\\rodcs\\Desktop\\my-repos\\seniority-sqd\\tests_and_demos\\param_sweep_resultss.csv", index=False)
-print("Parameter sweep results have been written to 'C:\\Users\\rodcs\\Desktop\\my-repos\\seniority-sqd\\tests_and_demos\\param_sweep_results.csv'.")
+df = read_jsonl_into_df("/workspace/parameter_sweep_results_new_avo.jsonl")
+df.to_csv("/workspace/parameter_sweep_results_new_avo.csv", index=False)
+print("Parameter sweep results have been written to '/workspace/parameter_sweep_results_new_avo.csv'.")
 sns.set_theme(style="whitegrid", context="notebook")
 sns.set_palette(["#0cc43d", "#377eb8", "#e41a1c", "#984ea3"])
 plt.rcParams['figure.dpi'] = 150
-
 
 # show in one plot with many subplots. No facetgrid
 
@@ -181,9 +173,10 @@ min_energy -= dynamic_margin
 
 
 # Second pass: plot with consistent row y-limits
-for (no_pairs, split_spins), group_df in df.groupby(["no_pairs", "split_spins"]):
+print("Generating subplots for parameter sweep results...")
+for (no_pairs, avo), group_df in df.groupby(["no_pairs", "avo"]):
     i = int(no_pairs)
-    j = int(split_spins)
+    j = int(avo)
     ax = axes[i, j]
     
     sns.scatterplot(
@@ -197,7 +190,7 @@ for (no_pairs, split_spins), group_df in df.groupby(["no_pairs", "split_spins"])
     )
     
     ax.set_xscale('log')
-    ax.set_title(f"no_pairs={no_pairs}, split_spins={split_spins}")
+    ax.set_title(f"no_pairs={no_pairs}, avo={avo}")
     ax.set_xlabel("Number of Shots")
     ax.set_ylabel("Calculated Ground State Energy")
     ax.grid(True)
@@ -218,8 +211,7 @@ for (no_pairs, split_spins), group_df in df.groupby(["no_pairs", "split_spins"])
         labels.append("Reference Energy")
     ax.legend(handles, labels, title="Legend", loc="best")
 
-    # --- Optional: Save each subplot individually ---
-    # Uncomment the line below if you want to save automatically
+    # Save individual subplot as a separate file
     fig_single, ax_single = plt.subplots(figsize=(11, 6))
     sns.scatterplot(
         data=group_df,
@@ -233,7 +225,7 @@ for (no_pairs, split_spins), group_df in df.groupby(["no_pairs", "split_spins"])
     ax_single.set_xscale('log')
     ax_single.axhline(y=reference_energy, color='r', linestyle='--')
     ax_single.set_ylim(min_energy, max_energy)
-    ax_single.set_title(f"no_pairs={no_pairs}, split_spins={split_spins}")
+    ax_single.set_title(f"no_pairs={no_pairs}, avo={avo}")
      # Move legend outside the plot area (to the right)
     handles, labels = ax_single.get_legend_handles_labels()
     if "Reference Energy" not in labels:
@@ -248,8 +240,9 @@ for (no_pairs, split_spins), group_df in df.groupby(["no_pairs", "split_spins"])
     )
 
     fig_single.tight_layout()
+
     fig_single.savefig(
-        f"subplot_no_pairs{no_pairs}_split_spins{split_spins}.png",
+        f"subplot_no_pairs{no_pairs}_avo{avo}.png",
         dpi=300,
         bbox_extra_artists=(legend,),
         bbox_inches='tight'
@@ -258,3 +251,5 @@ for (no_pairs, split_spins), group_df in df.groupby(["no_pairs", "split_spins"])
 
 plt.tight_layout()
 plt.show()
+fig.savefig("parameter_sweep_subplots.png", dpi=300)
+print("Subplots saved to 'parameter_sweep_subplots.png'.")
