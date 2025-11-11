@@ -1211,6 +1211,7 @@ def prepare_mp2_amplitudes_actmo(hole_upbound,part_lowbound,orbene,tbt,l_no_sym=
                     mp2_Ecorr_list.append(-1.0) # Placeholder value to avoid singularity
                     print(f'Degenerate pair ({i},{a}): using hard-coded values')
                     ia_pair_list.append([i,a])
+                    continue   # <<-- IMPORTANT: skip the division for this pair
                 else:
                     # Skip degenerate pairs when symmetry is handled elsewhere
                     continue
@@ -3153,6 +3154,9 @@ def make_Hmat_diagonal_space(Enuc,obt_phys,tbt_phys,list_pair_ex_space,list_pair
 def obt_phys_spatial_to_spin(obt_phys_spatial):
     """
     Convert the obt of spatial orbitals to obt of spin orbitals
+    what do we mean by "spin orbital basis" here?
+    0,2,4,... are alpha spin orbitals   
+    1,3,5,... are beta spin orbitals
     """
 
     n_spatial = obt_phys_spatial.shape[0]
@@ -5226,7 +5230,15 @@ def SD_CSF_CoupCoef(S_by2,M_by2,tN_by2,sigma_by2):
     return CoupCoef
 
     
-def generate_CASCI_space(Norb_total, Nel_total,Nactorb,Nactel,S_by2,list_seniority=[],list_mo_exclud=[],l_pair_ex=True,debug=False):
+def generate_CASCI_space(Norb_total, 
+                         Nel_total,
+                         Nactorb,
+                         Nactel,
+                         S_by2,
+                         list_seniority=[],
+                         list_mo_exclud=[],
+                         l_pair_ex=True,
+                         debug=False) -> tuple[list, list]:
     """
     Generate all CSFs in a CAS space with total spin S. The integral SX2 is read-in
     as S_by2. S_by2 also gives the minimum number of singly occupied orbitals

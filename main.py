@@ -16,6 +16,8 @@ def fcidump_to_utilcsf(dump_data: dict):
     """Converts the data from FCIDUMP into the format used by functions in utilscf"""
     g = pyscf.ao2mo.restore(1, dump_data["H2"], dump_data["NORB"])
     g_transformed = 0.5 * g.transpose(0, 2, 3, 1)
+    for row in g_transformed:
+        print(row)
     g_pqii_pop = g[:, :, :dump_data["NELEC"] // 2, :dump_data["NELEC"] // 2]
     g_piiq_pop = g[:, :dump_data["NELEC"] // 2, :dump_data["NELEC"] // 2, :]
     V = 2 * np.einsum("prqq -> pr", g_pqii_pop) - np.einsum("pqqr -> pr", g_piiq_pop)
@@ -25,7 +27,7 @@ def fcidump_to_utilcsf(dump_data: dict):
     return dump_data["ECORE"], dump_data["H1"], g_transformed, np.diag(fock_mo), dump_data["NELEC"]
 
 
-def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=False, debug=False):
+def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=False, debug=False) -> tuple[list, list]:
     """
     Build a list of CSFs (configuration state functions) for a given active space.
 
@@ -324,9 +326,21 @@ if __name__=="__main__":
     nparal = args.nparal
 
     lowest_mo_ucsf = args.lowest_mo_ucsf
+    highest_mo_ucsf = args.highest_mo_ucsf
 
     fcidump_data = pyscf.tools.fcidump.read(args.input)
     Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
+    print("Nelec", nelec)
+    print("Lowest MO UCSF", lowest_mo_ucsf)
+    print("Highest MO UCSF", highest_mo_ucsf)
+    print("Lowest MO CSF", lowest_mo_csf)
+    print("Highest MO CSF", highest_mo_csf)
+    print("obt:")
+    for i in range(obt_spatial.shape[0]):
+        print(obt_spatial[i])
+    print("tbt:")
+    for i in range(tbt_spatial.shape[0]):
+        print(tbt_spatial[i])
 
     highest_mo_ucsf = args.highest_mo_ucsf
 

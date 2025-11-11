@@ -3395,11 +3395,16 @@ def Helm_between_CSFs(Enuc,obt_phys,tbt_phys,CSFbra,CSFket,lrdm=False):
     """
     Calculate Hamiltonian matrix elements between read in bra and ket CSFs
     """
+    print(f'Calculating Hamiltonian matrix elements between CSFs using LCSD representation of CSFs')
 
     list_onl = CSFbra[0]
     coefs_l = CSFbra[2]
     list_onr = CSFket[0]
     coefs_r = CSFket[2]
+
+    print(f'Number of bra LCSDs: {len(list_onl)}, Number of ket LCSDs: {len(list_onr)}')
+    print(f'Number of bra coefficients: {len(coefs_l)}, Number of ket coefficients: {len(coefs_r)}')
+    print(f'Number of spin orbitals: {obt_phys.shape[0]}')
 
     n_spinorb = obt_phys.shape[0]
 
@@ -4902,7 +4907,15 @@ def remove_pairex_in_CAS(actmo_start,actmo_end,list_list_ia,list_list_genmat,lis
 
     return list_list_ia_noCAS, list_list_genmat_noCAS, list_list_theta_noCAS, list_list_decomp_genmat_noCAS
 
-def select_ia_pairs_AVO_1by1(list_CSF,group_mp2_iapair,group_mp2_ampld,Enuc,obt,tbt,Ethrsh=1.0e-3,nparal=1,debug=False):
+def select_ia_pairs_AVO_1by1(list_CSF,
+                             group_mp2_iapair,
+                             group_mp2_ampld,
+                             Enuc,
+                             obt,
+                             tbt,
+                             Ethrsh=1.0e-3,
+                             nparal=1,
+                             debug=False):
     """
     Select ia pairs for CSFs based on 1-by-1 Adaptive Variational Optimization (AVO) scheme.
     
@@ -4941,7 +4954,7 @@ def select_ia_pairs_AVO_1by1(list_CSF,group_mp2_iapair,group_mp2_ampld,Enuc,obt,
     
     # MAIN LOOP: Process each CSF independently
     for iCSF, CSF in enumerate(list_CSF):
-        # print(f'\noptimizing U for CSF{iCSF} in AVO 1by1')
+        print(f'\noptimizing U for CSF {CSF} in AVO 1by1')
         pool_iapair = copy.deepcopy(group_mp2_iapair) # list of of ia pairs [MO1, MO2] to be considered
         UCSF_old = copy.deepcopy(CSF)
         E_no_extra_excitations = Helm_between_CSFs(Enuc,obt,tbt,UCSF_old,UCSF_old)
