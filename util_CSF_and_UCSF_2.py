@@ -3144,7 +3144,12 @@ def Helm_between_SDs(Enuc,obt_phys,tbt_phys,onl,onr,lrdm,debug=False):
         print('\nIn Helm_between_SDs')
         print(f'on bra: {onl}')
         print(f'on ket: {onr}')
-
+    # Sanity check
+    if np.isscalar(onl) or np.isscalar(onr):
+        raise ValueError(
+            f"Helm_between_SDs received scalar inputs (onl={onl}, onr={onr}) "
+            "instead of occupation vectors."
+        )
     Helm = 0.0
     discoin = np.where(onl != onr)[0]
     if debug: print(discoin)
@@ -3395,18 +3400,10 @@ def Helm_between_CSFs(Enuc,obt_phys,tbt_phys,CSFbra,CSFket,lrdm=False):
     """
     Calculate Hamiltonian matrix elements between read in bra and ket CSFs
     """
-    print(f'Calculating Hamiltonian matrix elements between CSFs using LCSD representation of CSFs')
-
     list_onl = CSFbra[0]
     coefs_l = CSFbra[2]
     list_onr = CSFket[0]
     coefs_r = CSFket[2]
-
-    print(f'Number of bra LCSDs: {len(list_onl)}, Number of ket LCSDs: {len(list_onr)}')
-    print(f'Number of bra coefficients: {len(coefs_l)}, Number of ket coefficients: {len(coefs_r)}')
-    print(f'Number of spin orbitals: {obt_phys.shape[0]}')
-
-    n_spinorb = obt_phys.shape[0]
 
     if lrdm:
         Helm, list_rdm1, list_rdm2 = Helm_between_LCSDs(Enuc,obt_phys,tbt_phys,list_onl,coefs_l,list_onr,coefs_r,lrdm)
@@ -4915,7 +4912,8 @@ def select_ia_pairs_AVO_1by1(list_CSF,
                              tbt,
                              Ethrsh=1.0e-3,
                              nparal=1,
-                             debug=False):
+                             debug=False,
+                             lazy_eval_of_pair_excitations=True):
     """
     Select ia pairs for CSFs based on 1-by-1 Adaptive Variational Optimization (AVO) scheme.
     
@@ -4942,6 +4940,11 @@ def select_ia_pairs_AVO_1by1(list_CSF,
     # Verify that each group contains exactly one ia pair (required for this algorithm)
     for group in group_mp2_iapair:
         assert len(group) == 1
+    
+    # mind the case when group_mp2_iapair is empty
+    if len(group_mp2_iapair) == 0:
+        print('No ia pairs from MP2. Returning original CSFs.')
+        return list_CSF, [], [], [], [], []
 
     # Initialize output containers
     list_UCSF_opt = []                    # Optimized UCSFs (Unitary-transformed CSFs)
@@ -4954,7 +4957,6 @@ def select_ia_pairs_AVO_1by1(list_CSF,
     
     # MAIN LOOP: Process each CSF independently
     for iCSF, CSF in enumerate(list_CSF):
-        print(f'\noptimizing U for CSF {CSF} in AVO 1by1')
         pool_iapair = copy.deepcopy(group_mp2_iapair) # list of of ia pairs [MO1, MO2] to be considered
         UCSF_old = copy.deepcopy(CSF)
         E_no_extra_excitations = Helm_between_CSFs(Enuc,obt,tbt,UCSF_old,UCSF_old)
@@ -4965,30 +4967,35 @@ def select_ia_pairs_AVO_1by1(list_CSF,
             list_UCSF_opt_1ia = []
             list_one_ia_theta = []
             for ipair, pair in enumerate(pool_iapair):
+                print(f'Evaluating pair {pair} ({ipair+1} of {len(pool_iapair)})')
                 # Get the MP2 amplitude for this pair
                 list_one_ampld = [group_mp2_ampld[group_mp2_iapair.index(pair)]] # awful variable name; wdym "list_one_ampld"? 
+                
                 
                 # Calculate energy with MP2 guess for this pair
                 E_UCSF_mp2, UCSF_mp2 = E_UCSF_manual(UCSF_old,[pair],list_one_ampld,Enuc,obt,tbt)
                 
-                # Skip if MP2 doesn't change energy (pair has no effect)
-                if np.isclose(E_UCSF_mp2,E_no_extra_excitations):
-                    continue
-                    
-                # Skip if MP2 result is essentially the same state (no mixing)
-                Selm = overlap_CSFs(UCSF_old,UCSF_mp2)
-                if np.isclose(Selm,1.0):
-                    continue
-                
+                if lazy_eval_of_pair_excitations:
+                    # Skip if MP2 doesn't change energy (pair has no effect)
+                    if np.isclose(E_UCSF_mp2,E_no_extra_excitations):
+                        continue
+                        
+                    # Skip if MP2 result is essentially the same state (no mixing)
+                    Selm = overlap_CSFs(UCSF_old,UCSF_mp2)
+                    if np.isclose(Selm,1.0):
+                        continue
+                      
                 # Optimize the rotation angle for this pair (better than MP2 guess)
                 UCSF_opt, vec_theta_opt, improve = opt_E_UCSF_manual(UCSF_old,[pair],list_one_ampld,Enuc,obt,tbt)
+                print(f'Pair {pair},  Opt theta {vec_theta_opt[0]},  Opt E {Helm_between_CSFs(Enuc,obt,tbt,UCSF_opt,UCSF_opt)}, improve {improve}')
                #This improve is the improvement from the initial guess of U mp2, not the improve from
                #UCSF_old. improve has to be re-defined
                 improve = Helm_between_CSFs(Enuc,obt,tbt,UCSF_opt,UCSF_opt) - E_no_extra_excitations
                 
                 # Only consider pairs that give significant improvement
-                if abs(improve) < Ethrsh:
-                    continue
+                if lazy_eval_of_pair_excitations:
+                    if abs(improve) < Ethrsh:
+                        continue
                     
                 # Store this pair as a candidate
                 list_of_pairs_with_improve.append(pair)

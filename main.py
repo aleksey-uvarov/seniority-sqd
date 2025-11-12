@@ -16,8 +16,6 @@ def fcidump_to_utilcsf(dump_data: dict):
     """Converts the data from FCIDUMP into the format used by functions in utilscf"""
     g = pyscf.ao2mo.restore(1, dump_data["H2"], dump_data["NORB"])
     g_transformed = 0.5 * g.transpose(0, 2, 3, 1)
-    for row in g_transformed:
-        print(row)
     g_pqii_pop = g[:, :, :dump_data["NELEC"] // 2, :dump_data["NELEC"] // 2]
     g_piiq_pop = g[:, :dump_data["NELEC"] // 2, :dump_data["NELEC"] // 2, :]
     V = 2 * np.einsum("prqq -> pr", g_pqii_pop) - np.einsum("pqqr -> pr", g_piiq_pop)
@@ -27,7 +25,7 @@ def fcidump_to_utilcsf(dump_data: dict):
     return dump_data["ECORE"], dump_data["H1"], g_transformed, np.diag(fock_mo), dump_data["NELEC"]
 
 
-def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=False, debug=False) -> tuple[list, list]:
+def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=False, debug=False, lazy_eval_of_pair_excitations=True) -> tuple[list, list]:
     """
     Build a list of CSFs (configuration state functions) for a given active space.
 
@@ -109,7 +107,8 @@ def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
                                                 actmo_start, actmo_end,
                                                 False, list_sym_sign=[], Ethrsh=0.0,
                                                 list_mo_exclud=excluded_mo, nparal=nparal,
-                                                debug=False)
+                                                debug=False, 
+                                                lazy_eval_of_pair_excitations=lazy_eval_of_pair_excitations)
 
     # Combine all the excitation spaces
     # After this, list_all_CSFs_ex_space contains all csfs
@@ -155,8 +154,17 @@ def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
     return list_Uext_CSFs
 
 
-def ucsfs_from_avo(list_CSF, actmo_start, actmo_end,
-                   Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal):
+def ucsfs_from_avo(list_CSF, 
+                   actmo_start, 
+                   actmo_end,
+                   Enuc, 
+                   obt, 
+                   tbt, 
+                   orbene, 
+                   mp2_ampld_thrsh, 
+                   nparal,
+                   lazy_eval_of_pair_excitations,
+                   return_thetas=False):
     list_act_orb = list(range(actmo_start, actmo_end + 1))
 
     # Get all the MP2 amplitudes for interaction pairs (same confusing naming as above)
@@ -172,17 +180,28 @@ def ucsfs_from_avo(list_CSF, actmo_start, actmo_end,
     sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr = sort_mp2_amplitudes(
         mp2_ampld_list, mp2_Ecorr_list, ia_pair_list, False)
 
-    remove_mp2_amplitudes(sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr,
-                          mp2_ampld_thrsh, list_act_orb=list_act_orb,
+    remove_mp2_amplitudes(sorted_ampld_list=sorted_mp2_ampld, 
+                          sorted_ia_pair_list=sorted_ia_pair, 
+                          sorted_Ecorr_list=sorted_mp2_Ecorr,
+                          small_thrsh=mp2_ampld_thrsh,
+                          list_mo_exclud=[],
+                          list_act_orb=list_act_orb,
                           l_remove_actorb_pair=False)
 
     group_mp2_ampld, group_mp2_iapair, group_mp2_Ecorr = group_mp2_amplitudes(
         sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr, l_no_groupping=True)
 
     list_list_pair_ex_space, list_list_ia, list_list_genmat, list_list_theta, list_sym_CSF_vec, list_UCSF_AVO = \
-        select_ia_pairs_AVO_1by1(list_CSF, group_mp2_iapair, group_mp2_ampld, Enuc, obt, tbt,
-                                 1e-4, nparal,
-                                 False)
+        select_ia_pairs_AVO_1by1(list_CSF=list_CSF, 
+                                 group_mp2_iapair=group_mp2_iapair, 
+                                 group_mp2_ampld=group_mp2_ampld, 
+                                 Enuc=Enuc, 
+                                 obt=obt, 
+                                 tbt=tbt,
+                                 Ethrsh=1e-6, 
+                                 nparal=nparal,
+                                 debug=False,
+                                 lazy_eval_of_pair_excitations=lazy_eval_of_pair_excitations)
 
     list_UCSF_subspace_start_end = []
     istart = 0
@@ -202,7 +221,7 @@ def ucsfs_from_avo(list_CSF, actmo_start, actmo_end,
     for item in list_list_Uext_avo_CSF:
         list_Uext_CSFs += item
 
-    return list_Uext_CSFs
+    return list_Uext_CSFs if not return_thetas else (list_Uext_CSFs, list_list_theta)
 
 
 def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
