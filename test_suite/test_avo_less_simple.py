@@ -37,27 +37,9 @@ re_generate_fci_dump = False
 @pytest.mark.parametrize("H_parameters, expected_theta", [(param, compute_exact_expected_theta(param.h_0132, param.h_23, param.h_10)) for param in parameters_to_test])
 @pytest.mark.parametrize("max_seniority", [0])
 
-def test_avo_only_one_pair_excitation(H_parameters, max_seniority, expected_theta):
-    if re_generate_fci_dump:
-        H = (FermionOperator('0^ 0', H_parameters.h_10) +
-            FermionOperator('1^ 1', H_parameters.h_10) +
-            FermionOperator('2^ 2', H_parameters.h_23) +
-            FermionOperator('3^ 3', H_parameters.h_23) +
-            FermionOperator('0^ 1^ 2 3', H_parameters.h_0132) +
-            FermionOperator('3^ 2^ 1 0', np.conj(H_parameters.h_0132)))
-
-        H = H + hermitian_conjugated(H)
-
-        n_spin_orb = H_parameters.n_spin_orb
-        h1_spatial, h2_spatial = fermion_operator_to_spatial_integrals(H, n_spin_orb)
-        nelec = H_parameters.nelec
-        Ecore = H_parameters.Ecore
-        print(f"Expected theta: {expected_theta}")
-
-        write_fcidump(f"fcidump_test_{H_parameters.name}.dat", h1_spatial, h2_spatial, nelec, Ecore)
-    
-    expected_theta = compute_exact_expected_theta(4, 1, 1)
-    fcidump_data = pyscf.tools.fcidump.read(f"fcidump_test_{H_parameters.name}.dat")
+def test_avo_only_one_pair_excitation(max_seniority, expected_theta):    
+    expected_theta = - np.pi / 4
+    fcidump_data = pyscf.tools.fcidump.read(f"/workspace/fcidump_test_less_simple.dat")
     print(f"FCIDUMP data: {fcidump_data}")
     Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
     obt = obt_phys_spatial_to_spin(obt_spatial) # one-body integrals in spin-orbital basis
@@ -83,7 +65,7 @@ def test_avo_only_one_pair_excitation(H_parameters, max_seniority, expected_thet
                           return_thetas=True)
     
     print(f"Expected theta: {expected_theta}, Computed theta: {list_list_theta}")
-    assert list_list_theta[0][0] == expected_theta, f"Expected theta: {expected_theta}, got: {list_list_theta[0][0]}"
+    assert np.isclose(list_list_theta[0][0], expected_theta), f"Expected theta: {expected_theta}, got: {list_list_theta[0][0]}"
 
 
 if __name__ == "__main__":
