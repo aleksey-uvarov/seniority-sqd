@@ -107,8 +107,7 @@ def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
                                                 actmo_start, actmo_end,
                                                 False, list_sym_sign=[], Ethrsh=0.0,
                                                 list_mo_exclud=excluded_mo, nparal=nparal,
-                                                debug=False, 
-                                                lazy_eval_of_pair_excitations=lazy_eval_of_pair_excitations)
+                                                debug=False)
 
     # Combine all the excitation spaces
     # After this, list_all_CSFs_ex_space contains all csfs
@@ -163,7 +162,7 @@ def ucsfs_from_avo(list_CSF,
                    orbene, 
                    mp2_ampld_thrsh, 
                    nparal,
-                   lazy_eval_of_pair_excitations,
+                   lazy_eval_of_pair_excitations=True,
                    return_thetas=False):
     list_act_orb = list(range(actmo_start, actmo_end + 1))
 
