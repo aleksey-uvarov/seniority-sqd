@@ -354,12 +354,12 @@ if __name__=="__main__":
     print("Highest MO UCSF", highest_mo_ucsf)
     print("Lowest MO CSF", lowest_mo_csf)
     print("Highest MO CSF", highest_mo_csf)
-    print("obt:")
-    for i in range(obt_spatial.shape[0]):
-        print(obt_spatial[i])
-    print("tbt:")
-    for i in range(tbt_spatial.shape[0]):
-        print(tbt_spatial[i])
+    # print("obt:")
+    # for i in range(obt_spatial.shape[0]):
+    #     print(obt_spatial[i])
+    # print("tbt:")
+    # for i in range(tbt_spatial.shape[0]):
+    #     print(tbt_spatial[i])
 
     highest_mo_ucsf = args.highest_mo_ucsf
 
@@ -453,13 +453,17 @@ if __name__=="__main__":
         print(e_vals[0])
     else:
         myci = pyscf.fci.selected_ci.SelectedCI()
-        ci_strs_a, ci_strs_b = [], []
+        ci_strs_a = set()
+        ci_strs_b = set()
         for sd in unique_sds:
             a_str, b_str = spinorb_to_ab_bitstrings(sd[0][0])
-            ci_strs_a.append(a_str)
-            ci_strs_b.append(b_str)
+            ci_strs_a.add(a_str)
+            ci_strs_b.add(b_str)
+
+        ci_strs_a = sorted(list(ci_strs_a))   # PySCF doesn't explain it, but apparently something
+        ci_strs_b = sorted(list(ci_strs_b))   # bad happens if you have non-unique dets plus you have to sort them
         print("unique single-spin SDs")
-        print(len(ci_strs_a), len(set(ci_strs_a)), len(ci_strs_b), len(set(ci_strs_b)))
+        print(len(ci_strs_a), len(ci_strs_b))
 
         eri = pyscf.ao2mo.restore(1, fcidump_data["H2"], obt_spatial.shape[0])
         w = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
