@@ -6,6 +6,7 @@ import pyscf.tools
 import pyscf.ao2mo
 import sys
 import pickle
+import pyci
 
 sys.path.append('../')
 from utilcsf import *
@@ -439,14 +440,17 @@ if __name__=="__main__":
     print("Total", len(unique_sds))
 
     if not args.split_spins:
-        if nparal > 1:
-            hmat = construct_Hmat_CSFs_paral_triu(unique_sds, Enuc,
-                                                  obt, tbt, nparal)
-        else:
-            hmat = construct_Hmat_CSFs(unique_sds, Enuc, obt, tbt)
+        ham = pyci.hamiltonian(args.input)
+        occs = (fcidump_data["NELEC"] // 2, fcidump_data["NELEC"] - fcidump_data["NELEC"] // 2)
+        wfn = pyci.fullci_wfn(ham.nbasis, *occs)
+        for sd in unique_sds:
+            a_str, b_str = spinorb_to_ab_bitstrings(sd[0][0])
+            wfn.add_det([a_str, b_str])
 
-        print(hmat.shape)
-        print(np.min(np.linalg.eigvalsh(hmat)))
+        op = pyci.sparse_op(ham, wfn)
+        e_vals, e_vecs5 = op.solve(n=1, tol=1.0e-9)
+        print(f"Number of determinants: {len(wfn)}")
+        print(e_vals[0])
     else:
         myci = pyscf.fci.selected_ci.SelectedCI()
         ci_strs_a, ci_strs_b = [], []
