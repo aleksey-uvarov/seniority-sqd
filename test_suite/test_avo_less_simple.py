@@ -34,7 +34,7 @@ def compute_exact_expected_theta(h_0132, h_23, h_10):
 
 
 re_generate_fci_dump = False
-@pytest.mark.parametrize("H_parameters, expected_theta", [(param, compute_exact_expected_theta(param.h_0132, param.h_23, param.h_10)) for param in parameters_to_test])
+@pytest.mark.parametrize("expected_theta", [ compute_exact_expected_theta(param.h_0132, param.h_23, param.h_10) for param in parameters_to_test])
 @pytest.mark.parametrize("max_seniority", [0])
 
 def test_avo_only_one_pair_excitation(max_seniority, expected_theta):    
