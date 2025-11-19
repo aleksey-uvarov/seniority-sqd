@@ -10,6 +10,7 @@ import time
 import pyscf.tools.fcidump
 from tqdm import tqdm
 import re
+import time
 
 
 def read_molecule_info(fcidump_path):
@@ -107,7 +108,10 @@ def run_single_experiment(config):
             'execution_time': time.time() - start_time,
             "num CSFs": int(result.stdout.split("Total # of CSF states:")[-1].splitlines()[0].strip()) if result.returncode == 0 else None,
             # 'stdout': result.stdout,
-            "num SDs": result.stdout[(result.stdout.find("===== unique SDs ======") + len("===== unique SDs ======")): result.stdout.find("="*20)].strip(),
+            "full info SDs": result.stdout[(result.stdout.find("===== unique SDs ======") + len("===== unique SDs ======")): result.stdout.find("="*20)].strip(),
+            "Total SDs (pre-split-spins)":  result.stdout[(result.stdout.find("===== unique SDs ======") + len("===== unique SDs ======")): result.stdout.find("="*20)].strip().split("Total")[-1].strip() if result.returncode == 0 else None,   
+            "unique single-spin SDs": "N/A" if not config.get('split_spins') else result.stdout[(result.stdout.find("unique single-spin SDs") + len("unique single-spin SDs")): result.stdout.find("Total", result.stdout.find("unique single-spin SDs"))].strip(),
+            "Total SDs (post-split-spins)":  "N/A" if not config.get('split_spins') else result.stdout[(result.stdout.find("Total", result.stdout.find("unique single-spin SDs")) + len("Total")): result.stdout.find("*"*20, result.stdout.find("unique single-spin SDs"))].strip(),
             'stderr': result.stderr
 
         }
@@ -330,7 +334,7 @@ if __name__ == "__main__":
             'highest_mo_csf': range(n_electrons//2, n_orbitals - 2, 2),
             'lowest_mo_ucsf': [0],
             'highest_mo_ucsf': [n_orbitals - 1],
-            'max_seniority': [0, 2],
+            'max_seniority': [0, 2, 4],
             'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
             'no_pairs': [False, True],
             'split_spins': [False, True],
@@ -342,8 +346,8 @@ if __name__ == "__main__":
     print(f"Generated {len(configs)} valid configurations.")
     
     # Use JSON Lines format (.jsonl) for streaming results - one JSON object per line
-    results_file = "parameter_sweep_results_final_no_avo.jsonl"
-    summary_file = "parameter_sweep_summary_final_no_avo.json"
+    results_file = "parameter_sweep_results_final_no_avo_1.jsonl"
+    summary_file = "parameter_sweep_summary_final_no_avo_1.json"
     
      # ============================================
     # CRASH RECOVERY: Check for existing results

@@ -465,6 +465,8 @@ if __name__=="__main__":
         ci_strs_b = sorted(list(ci_strs_b))   # bad happens if you have non-unique dets plus you have to sort them
         print("unique single-spin SDs")
         print(len(ci_strs_a), len(ci_strs_b))
+        print("Total", len(ci_strs_a) * len(ci_strs_b))
+        print("*"*20)
 
         eri = pyscf.ao2mo.restore(1, fcidump_data["H2"], obt_spatial.shape[0])
         w = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
