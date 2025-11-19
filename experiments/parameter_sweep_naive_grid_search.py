@@ -9,6 +9,8 @@ from itertools import product
 import time
 import pyscf.tools.fcidump
 from tqdm import tqdm
+import re
+
 
 def read_molecule_info(fcidump_path):
     """Read number of orbitals and electrons from FCIDUMP file."""
@@ -105,6 +107,7 @@ def run_single_experiment(config):
             'execution_time': time.time() - start_time,
             "num CSFs": int(result.stdout.split("Total # of CSF states:")[-1].splitlines()[0].strip()) if result.returncode == 0 else None,
             # 'stdout': result.stdout,
+            "num SDs": result.stdout[(result.stdout.find("===== unique SDs ======") + len("===== unique SDs ======")): result.stdout.find("="*20)].strip(),
             'stderr': result.stderr
 
         }
@@ -116,7 +119,7 @@ def run_single_experiment(config):
             'execution_time': time.time() - start_time
         }
 
-def format_error_output(result):
+def format_error_output(result: Dict[str, Any]) -> Dict[str, Any]:
     """Format error output for readability."""
     if result['status'] == 'success':
         return result
@@ -183,30 +186,8 @@ def format_error_output(result):
     
     # Extract useful info from stdout
     if 'stdout' in result and result['stdout']:
-        stdout_lines = result['stdout'].split('\n')
-        info = {}
-        last_lines = []
         
-        for line in stdout_lines:
-            if 'Qty of UCSFs' in line:
-                try:
-                    info['n_UCSFs'] = int(line.split()[-1])
-                except:
-                    pass
-            elif 'Total # of CSF states' in line:
-                try:
-                    info['n_CSFs'] = int(line.split()[-1])
-                except:
-                    pass
-            elif line.strip():
-                last_lines.append(line.strip())
-        
-        if info:
-            formatted['computed_info'] = info
-        
-        # Include last few lines of stdout for context (if no traceback in stderr)
-        if 'error_traceback' not in formatted and last_lines:
-            formatted['stdout_tail'] = last_lines[-5:]
+        pass
     
     return formatted
 
@@ -349,20 +330,20 @@ if __name__ == "__main__":
             'highest_mo_csf': range(n_electrons//2, n_orbitals - 2, 2),
             'lowest_mo_ucsf': [0],
             'highest_mo_ucsf': [n_orbitals - 1],
-            'max_seniority': range(0, n_electrons - 2, 2),
-            'shots': [100, 1000, 10000, 100000, 1000000],
+            'max_seniority': [0, 2],
+            'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
             'no_pairs': [False, True],
-            'split_spins': [True],
+            'split_spins': [False, True],
             'enrich_samples': [False, True],
-            'avo': [False, True],
+            'avo': [False],
         }
 
     configs = generate_parameter_grid("hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP", param_ranges)
     print(f"Generated {len(configs)} valid configurations.")
     
     # Use JSON Lines format (.jsonl) for streaming results - one JSON object per line
-    results_file = "parameter_sweep_results_new_avo.jsonl"
-    summary_file = "parameter_sweep_summary_new_avo.json"
+    results_file = "parameter_sweep_results_final_no_avo.jsonl"
+    summary_file = "parameter_sweep_summary_final_no_avo.json"
     
      # ============================================
     # CRASH RECOVERY: Check for existing results
@@ -400,7 +381,7 @@ if __name__ == "__main__":
     
     # run in parallel 
     import concurrent.futures
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=7) as executor:
         future_to_cfg = {executor.submit(run_single_experiment, cfg): cfg for cfg in configs}
         for future in concurrent.futures.as_completed(future_to_cfg):
             cfg = future_to_cfg[future]

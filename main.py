@@ -424,7 +424,7 @@ if __name__=="__main__":
     unique_sd_indices = set()
     unique_sds = []
     seniorities = []
-    print("unique SDs")
+    print("===== unique SDs ======") # flashy signals makes parsing easier
     for i, sd in enumerate(all_sampled_sds):
         if sd[1][0] not in unique_sd_indices:
             unique_sds.append(sd)
@@ -432,12 +432,13 @@ if __name__=="__main__":
             seniorities.append(seniority(sd[0][0]))
 
     seniorities = np.array(seniorities, dtype="int32")
-    print("Ω = 0", len(np.where(seniorities == 0)[0]))
-    print("Ω = 2", len(np.where(seniorities == 2)[0]))
-    print("Ω = 4", len(np.where(seniorities == 4)[0]))
-    print("Ω = 6", len(np.where(seniorities == 6)[0]))
+    print("Seniority = 0: ", len(np.where(seniorities == 0)[0]))
+    print("Seniority = 2: ", len(np.where(seniorities == 2)[0]))
+    print("Seniority = 4: ", len(np.where(seniorities == 4)[0]))
+    print("Seniority = 6: ", len(np.where(seniorities == 6)[0]))
 
     print("Total", len(unique_sds))
+    print("="*20)
 
     if not args.split_spins:
         ham = pyci.hamiltonian(args.input)
