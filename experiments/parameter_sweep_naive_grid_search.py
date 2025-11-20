@@ -11,6 +11,9 @@ import pyscf.tools.fcidump
 from tqdm import tqdm
 import re
 import time
+from joblib import Parallel, delayed
+import json
+from tqdm import tqdm
 
 
 def read_molecule_info(fcidump_path):
@@ -330,74 +333,104 @@ if __name__ == "__main__":
     print(f"Number of orbitals: {n_orbitals}, Number of electrons: {n_electrons}")
 
     param_ranges = {
-            'lowest_mo_csf': range(2, n_electrons//2, 2),
-            'highest_mo_csf': range(n_electrons//2, n_orbitals - 2, 2),
-            'lowest_mo_ucsf': [0],
-            'highest_mo_ucsf': [n_orbitals - 1],
-            'max_seniority': [0, 2, 4],
-            'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
-            'no_pairs': [False, True],
-            'split_spins': [False, True],
-            'enrich_samples': [False, True],
-            'avo': [False],
-        }
-
-    configs = generate_parameter_grid("hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP", param_ranges)
-    print(f"Generated {len(configs)} valid configurations.")
+        'lowest_mo_csf': range(2, n_electrons//2, 2),
+        'highest_mo_csf': range(n_electrons//2, n_orbitals - 2, 2),
+        'lowest_mo_ucsf': [0],
+        'highest_mo_ucsf': [n_orbitals - 1],
+        'max_seniority': [0, 2, 4, 6],
+        'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
+        'no_pairs': [False],
+        'split_spins': [False, True],
+        'enrich_samples': [False, True],
+        'avo': [False],
+    }
     
-    # Use JSON Lines format (.jsonl) for streaming results - one JSON object per line
-    results_file = "parameter_sweep_results_final_no_avo_1.jsonl"
-    summary_file = "parameter_sweep_summary_final_no_avo_1.json"
-    
-     # ============================================
-    # CRASH RECOVERY: Check for existing results
     # ============================================
-    completed_configs = load_completed_configs(results_file)
-    
-    if completed_configs:
-        # Filter out already-completed configs
-        original_count = len(configs)
-        configs = filter_pending_configs(configs, completed_configs)
+    # OPTIMIZED PARALLELIZATION SETTINGS
+    # ============================================
+    # Benchmark winner: joblib with loky backend
+    # Options:
+    #   - n_jobs=8  : Best balance (6.11x speedup, 76.3% efficiency)
+    #   - n_jobs=12 : Maximum speed (6.56x speedup, 54.6% efficiency)
+    #   - n_jobs=4  : Most efficient (4.01x speedup, 100.4% efficiency)
+    # Note: efficiency is defined as (speedup / n_jobs) * 100%
+    # Speedup is defined as (time_sequential / time_parallel)
+
+    PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
+    N_JOBS = 8  # Recommended: best balance of speed and efficiency
+    # N_JOBS = 12  # Uncomment for absolute maximum speed (7% faster, but 22% less efficient)
+
+    for _ in range(5):
+        configs = generate_parameter_grid("hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP", param_ranges)
+        print(f"Generated {len(configs)} valid configurations.")
+        
+        # Use JSON Lines format (.jsonl) for streaming results
+        timestamp = time.strftime("%Y%m%d_%H%M%S")
+        results_file = f"parameter_sweep_results_final_no_avo_{timestamp}.jsonl"
+        summary_file = f"parameter_sweep_summary_final_no_avo_{timestamp}.json"
+        
+        # ============================================
+        # CRASH RECOVERY: Check for existing results
+        # ============================================
+        completed_configs = load_completed_configs(results_file)
+        
+        if completed_configs:
+            original_count = len(configs)
+            configs = filter_pending_configs(configs, completed_configs)
+            print(f"\n{'='*60}")
+            print(f"🔄 RESUMING FROM PREVIOUS RUN")
+            print(f"{'='*60}")
+            print(f"Original configs: {original_count}")
+            print(f"Already completed: {len(completed_configs)}")
+            print(f"Remaining to run: {len(configs)}")
+            print(f"{'='*60}\n")
+            
+            if len(configs) == 0:
+                print("✅ All configurations already completed!")
+                all_results = load_results(results_file)
+                analyze_results(all_results)
+                exit(0)
+        else:
+            print("Starting new parameter sweep...")
+            with open(results_file, "w") as f:
+                pass  # Create empty file
+        
+        all_results = []
+        completed = 0
+        failed = 0
+        errors = 0
+        
         print(f"\n{'='*60}")
-        print(f"🔄 RESUMING FROM PREVIOUS RUN")
-        print(f"{'='*60}")
-        print(f"Original configs: {original_count}")
-        print(f"Already completed: {len(completed_configs)}")
-        print(f"Remaining to run: {len(configs)}")
+        print(f"Running {len(configs)} configs with {PARALLELIZATION} (n_jobs={N_JOBS})")
         print(f"{'='*60}\n")
         
-        if len(configs) == 0:
-            print("✅ All configurations already completed!")
-            # Load all results for final analysis
-            all_results = load_results(results_file)
-            analyze_results(all_results)
-            exit(0)
-    else:
-        # Starting fresh, initialize results file
-        print("Starting new parameter sweep...")
-        with open(results_file, "w") as f:
-            pass  # Create empty file
-    
-    all_results = []
-    completed = 0
-    failed = 0
-    errors = 0
-    
-    # run in parallel 
-    import concurrent.futures
-    with concurrent.futures.ThreadPoolExecutor(max_workers=7) as executor:
-        future_to_cfg = {executor.submit(run_single_experiment, cfg): cfg for cfg in configs}
-        for future in concurrent.futures.as_completed(future_to_cfg):
-            cfg = future_to_cfg[future]
-            try:
-                result = future.result()
-                all_results.append(result)
+        # ============================================
+        # OPTIMIZED PARALLEL EXECUTION with joblib
+        # ============================================
+        if PARALLELIZATION == "joblib-loky":
+            # Use joblib with loky backend for best performance
+            # verbose=10 provides progress updates
+            
+            def process_and_save(cfg):
+                """Wrapper to run experiment and return result"""
+                result = run_single_experiment(cfg)
                 
-                # Immediately append to file (JSON Lines format - one object per line)
+                # Save immediately (thread-safe append)
                 with open(results_file, "a") as f:
                     f.write(json.dumps(result) + "\n")
                 
-                # Print formatted output for monitoring
+                return result
+            
+            # Run in parallel with joblib-loky
+            results = Parallel(n_jobs=N_JOBS, backend='loky', verbose=10)(
+                delayed(process_and_save)(cfg) for cfg in configs
+            )
+            
+            # Process results
+            for result in results:
+                all_results.append(result)
+                
+                # Print formatted output
                 formatted = format_error_output(result)
                 print(json.dumps(formatted, indent=2))
                 
@@ -412,32 +445,55 @@ if __name__ == "__main__":
                 # Print progress
                 total_done = completed + failed + errors
                 print(f"\nProgress: {total_done}/{len(configs)} - Success: {completed}, Failed: {failed}, Errors: {errors}\n")
+        
+        elif PARALLELIZATION == "sequential":
+            # Sequential execution (for debugging)
+            for config in tqdm(configs, desc="Running experiments"):
+                result = run_single_experiment(config)
+                all_results.append(result)
                 
-            except Exception as e:
-                print(f"Error processing configuration {cfg}: {e}")
-                errors += 1
-    
-    # Analyze results
-    analyze_results(all_results)
-    
-    # Save summary at the end
-    summary = {
-        'total_configs': len(configs),
-        'completed': completed,
-        'failed': failed,
-        'errors': errors,
-        'results_file': results_file,
-        'molecule': "hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP"
-    }
-    
-    with open(summary_file, "w") as f:
-        json.dump(summary, f, indent=2)
-    
-    print(f"\n{'='*60}")
-    print(f"Sweep complete!")
-    print(f"Results saved to: {results_file}")
-    print(f"Summary saved to: {summary_file}")
-    print(f"\nTo reload and analyze results later, use:")
-    print(f"  results = load_results('{results_file}')")
-    print(f"  analyze_results(results)")
-    print(f"{'='*60}")
+                with open(results_file, "a") as f:
+                    f.write(json.dumps(result) + "\n")
+                
+                formatted = format_error_output(result)
+                print(json.dumps(formatted, indent=2))
+                
+                if result['status'] == 'success':
+                    completed += 1
+                elif result['status'] == 'failed':
+                    failed += 1
+                else:
+                    errors += 1
+                
+                total_done = completed + failed + errors
+                print(f"\nProgress: {total_done}/{len(configs)} - Success: {completed}, Failed: {failed}, Errors: {errors}\n")
+        
+        # ============================================
+        # ANALYZE RESULTS & SAVE SUMMARY
+        # ============================================
+        analyze_results(all_results)
+        
+        summary = {
+            'total_configs': len(configs),
+            'completed': completed,
+            'failed': failed,
+            'errors': errors,
+            'parallelization': {
+                'method': PARALLELIZATION,
+                'n_jobs': N_JOBS
+            },
+            'results_file': results_file,
+            'molecule': "hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP"
+        }
+        
+        with open(summary_file, "w") as f:
+            json.dump(summary, f, indent=2)
+        
+        print(f"\n{'='*60}")
+        print(f"Sweep complete!")
+        print(f"Results saved to: {results_file}")
+        print(f"Summary saved to: {summary_file}")
+        print(f"\nTo reload and analyze results later, use:")
+        print(f"  results = load_results('{results_file}')")
+        print(f"  analyze_results(results)")
+        print(f"{'='*60}")
