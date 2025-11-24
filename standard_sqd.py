@@ -5,6 +5,7 @@ import ffsim
 import time
 import scipy.sparse.linalg as spla
 from itertools import chain
+import pyci
 
 import framesqd
 
@@ -62,8 +63,8 @@ if __name__=="__main__":
               for rotation in rotations]
     p_distributions = [abs(state) ** 2 for state in states]
 
-    t0 = int(time.time())
-    print("start time", t0)
+    # t0 = int(time.time())
+    # print("start time", t0)
 
     if args.pick_top_sds:
         dimensions = [framesqd.expected_unique(p, args.shots // k) for p in p_distributions]
@@ -81,25 +82,60 @@ if __name__=="__main__":
     )
     print("Unique strings sampled:", len(chosen_amplitudes))
 
-    if not args.split_spins:
-        H = framesqd.two_frame_matrix_elements(
-                    hamiltonian,
-                    rotations[0], rotations[0],
-                    chosen_amplitudes, chosen_amplitudes,
-                    norb, nelec)
 
-        energies = spla.eigsh(H, k=6, which="SA",
-                              return_eigenvectors=False)
-        print("SQD energy:", np.min(energies))
+    if not args.split_spins:
+        halved_bitstrings = [[x[:norb], x[norb:]] for x in strings]
+        # halved_bitstrings = list(chain(*halved_bitstrings))
+        # halved_bitstrings = set(halved_bitstrings)
+        ci_dets = [(int(a, base=2), int(b, base=2)) for a, b in halved_bitstrings]
+
+        ham = pyci.hamiltonian(args.fcidump)
+        # occs = (nelec // 2, nelec - nelec // 2)
+        wfn = pyci.fullci_wfn(ham.nbasis, *nelec)
+        for a, b in ci_dets:
+            # a_str, b_str = spinorb_to_ab_bitstrings(sd[0][0])
+            wfn.add_det([a, b])
+        #
+        op = pyci.sparse_op(ham, wfn)
+        e_vals, e_vecs5 = op.solve(n=1, tol=1.0e-9)
+        # print(f"Number of determinants: {len(wfn)}")
+        print(len(chosen_amplitudes))
+        print(e_vals[0])
+
+
+        # H = framesqd.two_frame_matrix_elements(
+        #             hamiltonian,
+        #             rotations[0], rotations[0],
+        #             chosen_amplitudes, chosen_amplitudes,
+        #             norb, nelec)
+        #
+        # energies = spla.eigsh(H, k=6, which="SA",
+        #                       return_eigenvectors=False)
+        # print("SQD energy:", np.min(energies))
     else:
         halved_bitstrings = [[x[:norb], x[norb:]] for x in strings]
-        halved_bitstrings = list(chain(*halved_bitstrings))
-        halved_bitstrings = set(halved_bitstrings)
+        ci_dets = [(int(a, base=2), int(b, base=2)) for a, b in halved_bitstrings]
+        # halved_bitstrings = list(chain(*halved_bitstrings))
+        # halved_bitstrings = set(halved_bitstrings)
+        # myci = pyscf.fci.selected_ci.SelectedCI()
 
-        ci_strs = np.array([int(s, base=2) for s in halved_bitstrings])
-        ci_strs = np.sort(ci_strs) # for some reason this is important
-        print("Unique configurations:", ci_strs.shape[0])
-        print("Subspace dimension:", ci_strs.shape[0]**2)
+        ci_strs_a = set()
+        ci_strs_b = set()
+        for a, b in ci_dets:
+            ci_strs_a.add(a)
+            ci_strs_b.add(b)
+
+        ci_strs_a = sorted(list(ci_strs_a))  # PySCF doesn't explain it, but apparently something
+        ci_strs_b = sorted(list(ci_strs_b))  # bad happens if you have non-unique dets plus you have to sort them
+
+        print("unique single-spin SDs")
+        print(len(ci_strs_a), len(ci_strs_b))
+        print("Total", len(ci_strs_a) * len(ci_strs_b))
+
+        # ci_strs = np.array([int(s, base=2) for s in halved_bitstrings])
+        # ci_strs = np.sort(ci_strs) # for some reason this is important
+        # print("Unique configurations:", ci_strs.shape[0])
+        # print("Subspace dimension:", ci_strs.shape[0]**2)
 
         fcidump_data = pyscf.tools.fcidump.read(args.fcidump)
         eri = pyscf.ao2mo.restore(1, fcidump_data["H2"],
@@ -110,12 +146,14 @@ if __name__=="__main__":
                                                      eri,
                                                      fcidump_data["NORB"],
                                                      fcidump_data["NELEC"],
-                                                     (ci_strs, ci_strs),
+                                                     (ci_strs_a, ci_strs_b),
                                                      ecore=fcidump_data["ECORE"])
-        print("SQD energy:", w[0])
+        print(len(chosen_amplitudes))
+        print(len(ci_strs_a) * len(ci_strs_b))
+        print(w[0])
 
 
-    print("total time", int(time.time()) - t0)
+    # print("total time", int(time.time()) - t0)
 
 
 
