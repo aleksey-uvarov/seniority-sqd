@@ -334,15 +334,15 @@ if __name__ == "__main__":
 
     param_ranges = {
         'lowest_mo_csf': range(2, n_electrons//2, 2),
-        'highest_mo_csf': range(n_electrons//2, n_orbitals - 2, 2),
+        'highest_mo_csf': range(n_electrons//2 + 2, n_orbitals - 2, 2),
         'lowest_mo_ucsf': [0],
         'highest_mo_ucsf': [n_orbitals - 1],
         'max_seniority': [0, 2, 4, 6],
         'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
         'no_pairs': [False],
-        'split_spins': [False, True],
-        'enrich_samples': [False, True],
-        'avo': [False],
+        'split_spins': [True],
+        'enrich_samples': [False],
+        'avo': [True],
     }
     
     # ============================================
@@ -358,9 +358,9 @@ if __name__ == "__main__":
 
     PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
     N_JOBS = 8  # Recommended: best balance of speed and efficiency
-    # N_JOBS = 12  # Uncomment for absolute maximum speed (7% faster, but 22% less efficient)
+    N_JOBS = 12  # Uncomment for absolute maximum speed (7% faster, but 22% less efficient)
 
-    for _ in range(5):
+    for _ in range(10):
         configs = generate_parameter_grid("hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP", param_ranges)
         print(f"Generated {len(configs)} valid configurations.")
         
