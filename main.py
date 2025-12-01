@@ -335,110 +335,135 @@ if __name__=="__main__":
                         action="store_true")
     parser.add_argument("--avo", help="use variationally optimized states for sampling",
                         action="store_true")
+    
+    # just sample: don't diagonalize and solve for energy or anything like that; only produce samples from CSFs/UCSFs
+    # for this option, we would also need to specify the file to dump the sampled SDs to
+    parser.add_argument("--sample_only", help="Only sample from CSFs/UCSFs without diagonalization",
+                        action="store_true")
+    parser.add_argument("--sample_output", help="File to dump the sampled Slater determinants",
+                        type=str, default=None)
+    
+    parser.add_argument("--read_only", help="Read Slater determinants from a file instead of sampling",
+                        type=str, default=None)
+    parser.add_argument("--read_from", help="File to read Slater determinants from",
+                        type=str, default=None)
+
     args = parser.parse_args()
 
-    lowest_mo_csf = args.lowest_mo_csf # lowest active MO
-    highest_mo_csf = args.highest_mo_csf # highest active MO
-    # threshold to remove small amps, use 0.00
-    mp2_ampld_thrsh = args.mp2_ampld_thrsh
-    # number of parallel processes to use, use 2
-    nparal = args.nparal
+    if not args.read_only:
 
-    lowest_mo_ucsf = args.lowest_mo_ucsf
-    highest_mo_ucsf = args.highest_mo_ucsf
+        lowest_mo_csf = args.lowest_mo_csf # lowest active MO
+        highest_mo_csf = args.highest_mo_csf # highest active MO
+        # threshold to remove small amps, use 0.00
+        mp2_ampld_thrsh = args.mp2_ampld_thrsh
+        # number of parallel processes to use, use 2
+        nparal = args.nparal
 
-    fcidump_data = pyscf.tools.fcidump.read(args.input)
-    Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
-    print("Nelec", nelec)
-    print("Lowest MO UCSF", lowest_mo_ucsf)
-    print("Highest MO UCSF", highest_mo_ucsf)
-    print("Lowest MO CSF", lowest_mo_csf)
-    print("Highest MO CSF", highest_mo_csf)
-    # print("obt:")
-    # for i in range(obt_spatial.shape[0]):
-    #     print(obt_spatial[i])
-    # print("tbt:")
-    # for i in range(tbt_spatial.shape[0]):
-    #     print(tbt_spatial[i])
+        lowest_mo_ucsf = args.lowest_mo_ucsf
+        highest_mo_ucsf = args.highest_mo_ucsf
 
-    highest_mo_ucsf = args.highest_mo_ucsf
+        fcidump_data = pyscf.tools.fcidump.read(args.input)
+        Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
+        print("Nelec", nelec)
+        print("Lowest MO UCSF", lowest_mo_ucsf)
+        print("Highest MO UCSF", highest_mo_ucsf)
+        print("Lowest MO CSF", lowest_mo_csf)
+        print("Highest MO CSF", highest_mo_csf)
 
-    obt = obt_phys_spatial_to_spin(obt_spatial) # one-body integrals in spin-orbital basis
-    tbt = tbt_phys_spatial_to_spin(tbt_spatial) # two-body integrals in spin-orbital basis
+        highest_mo_ucsf = args.highest_mo_ucsf
 
+        obt = obt_phys_spatial_to_spin(obt_spatial) # one-body integrals in spin-orbital basis
+        tbt = tbt_phys_spatial_to_spin(tbt_spatial) # two-body integrals in spin-orbital basis
 
-    all_sampled_sds = []
-    rng = np.random.default_rng(args.seed)
+        if args.sample_only and args.sample_output is None:
+            raise ValueError("When using --sample_only, you must provide --sample_output to specify the output file for sampled SDs")
 
-    list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
-                                    lowest_mo_csf, 
-                                    highest_mo_csf, 
-                                    args.max_seniority,
-                                    l_pair_ex=False)
+        all_sampled_sds = []
+        rng = np.random.default_rng(args.seed)
 
-    unique_somo_dmo_sets = set()
-    filtered_CSFs = []
-    filtered_SOMO_DMO = []
-    for i, somo_dmo in enumerate(list_SOMO_DMO):
-        if (somo_dmo[0], somo_dmo[1]) not in unique_somo_dmo_sets:
-            unique_somo_dmo_sets.add((somo_dmo[0], somo_dmo[1]))
-            filtered_CSFs.append(list_CSF[i])
-            filtered_SOMO_DMO.append(somo_dmo)
+        list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
+                                        lowest_mo_csf, 
+                                        highest_mo_csf, 
+                                        args.max_seniority,
+                                        l_pair_ex=False)
 
-    if args.no_pairs:
+        unique_somo_dmo_sets = set()
+        filtered_CSFs = []
+        filtered_SOMO_DMO = []
+        for i, somo_dmo in enumerate(list_SOMO_DMO):
+            if (somo_dmo[0], somo_dmo[1]) not in unique_somo_dmo_sets:
+                unique_somo_dmo_sets.add((somo_dmo[0], somo_dmo[1]))
+                filtered_CSFs.append(list_CSF[i])
+                filtered_SOMO_DMO.append(somo_dmo)
 
-        if args.shots / len(filtered_CSFs) < 1:
-            raise ValueError("Fewer shots than CSFs to sample from")
-        for csf in filtered_CSFs:
-            sampled_sds = sample_from_csf(csf, n_shots=args.shots // len(filtered_CSFs),
-                                          method="honest", rng=rng)
-            all_sampled_sds += sampled_sds
-    else:
-        excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))
+        if args.no_pairs:
 
-        if args.avo:
-            ucsfs = ucsfs_from_avo(filtered_CSFs, lowest_mo_csf,
-                                   highest_mo_csf, Enuc, obt, tbt, orbene,
-                                   mp2_ampld_thrsh, nparal)
+            if args.shots / len(filtered_CSFs) < 1:
+                raise ValueError("Fewer shots than CSFs to sample from")
+            for csf in filtered_CSFs:
+                sampled_sds = sample_from_csf(csf, n_shots=args.shots // len(filtered_CSFs),
+                                            method="honest", rng=rng)
+                all_sampled_sds += sampled_sds
         else:
-            ucsfs = UCSFs_from_mp2(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
-                                   highest_mo_csf, Enuc, obt, tbt, orbene,
-                                   mp2_ampld_thrsh, nparal, excluded_mo)
+            excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))
 
-        print("Qty of UCSFs", len(ucsfs))
-        if args.shots / len(ucsfs) < 1:
-            raise ValueError("Fewer shots than UCSFs")
-        for ucsf in ucsfs:
-            sampled_sds = sample_from_csf(ucsf, n_shots=args.shots // len(ucsfs),
-                                          method="honest", rng=rng)
-            all_sampled_sds += sampled_sds
+            if args.avo:
+                ucsfs = ucsfs_from_avo(filtered_CSFs, lowest_mo_csf,
+                                    highest_mo_csf, Enuc, obt, tbt, orbene,
+                                    mp2_ampld_thrsh, nparal)
+            else:
+                ucsfs = UCSFs_from_mp2(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
+                                    highest_mo_csf, Enuc, obt, tbt, orbene,
+                                    mp2_ampld_thrsh, nparal, excluded_mo)
 
-    
-    if args.enrich_samples:
-        all_sampled_sds_enriched = []
-        for sampled_sd in all_sampled_sds:
-            enriched_sample = check_and_enrich_ucsf(sampled_sd)
-            all_sampled_sds_enriched.extend(enriched_sample)
-        all_sampled_sds = all_sampled_sds_enriched
+            print("Qty of UCSFs", len(ucsfs))
+            if args.shots / len(ucsfs) < 1:
+                raise ValueError("Fewer shots than UCSFs")
+            for ucsf in ucsfs:
+                sampled_sds = sample_from_csf(ucsf, n_shots=args.shots // len(ucsfs),
+                                            method="honest", rng=rng)
+                all_sampled_sds += sampled_sds
 
-    unique_sd_indices = set()
-    unique_sds = []
-    seniorities = []
-    print("===== unique SDs ======") # flashy signals makes parsing easier
-    for i, sd in enumerate(all_sampled_sds):
-        if sd[1][0] not in unique_sd_indices:
-            unique_sds.append(sd)
-            unique_sd_indices.add(sd[1][0])
-            seniorities.append(seniority(sd[0][0]))
+        
+        if args.enrich_samples:
+            all_sampled_sds_enriched = []
+            for sampled_sd in all_sampled_sds:
+                enriched_sample = check_and_enrich_ucsf(sampled_sd)
+                all_sampled_sds_enriched.extend(enriched_sample)
+            all_sampled_sds = all_sampled_sds_enriched
 
-    seniorities = np.array(seniorities, dtype="int32")
-    print("Seniority = 0: ", len(np.where(seniorities == 0)[0]))
-    print("Seniority = 2: ", len(np.where(seniorities == 2)[0]))
-    print("Seniority = 4: ", len(np.where(seniorities == 4)[0]))
-    print("Seniority = 6: ", len(np.where(seniorities == 6)[0]))
+        unique_sd_indices = set()
+        unique_sds = []
+        seniorities = []
 
-    print("Total", len(unique_sds))
-    print("="*20)
+        print("===== unique SDs ======") # flashy signals makes parsing easier
+        for i, sd in enumerate(all_sampled_sds):
+            if sd[1][0] not in unique_sd_indices:
+                unique_sds.append(sd)
+                unique_sd_indices.add(sd[1][0])
+                seniorities.append(seniority(sd[0][0]))
+
+        seniorities = np.array(seniorities, dtype="int32")
+        print("Seniority = 0: ", len(np.where(seniorities == 0)[0]))
+        print("Seniority = 2: ", len(np.where(seniorities == 2)[0]))
+        print("Seniority = 4: ", len(np.where(seniorities == 4)[0]))
+        print("Seniority = 6: ", len(np.where(seniorities == 6)[0]))
+
+        print("Total", len(unique_sds))
+        print("="*20)
+
+        if args.sample_only:
+            print(f"Writing {len(unique_sds)} unique sampled SDs to {args.sample_output}")
+            with open(args.sample_output, "w") as f:
+                for sd in unique_sds:
+                    f.write(f"{sd[0][0]}\n")
+            exit(0)
+    else:
+        pass # read unique SDs from file (coming soon)
+        
+
+
+
 
     if not args.split_spins:
         ham = pyci.hamiltonian(args.input)

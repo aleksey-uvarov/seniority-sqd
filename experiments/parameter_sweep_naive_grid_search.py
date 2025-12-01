@@ -69,6 +69,8 @@ def run_single_experiment(config):
     
     # Convert relative molecule path to absolute
     molecule_path = Path(config['input_molecule']).absolute()
+
+    unique_id_for_this_run = f"{molecule_path.stem}_csf{config['lowest_mo_csf']}-{config['highest_mo_csf']}_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{config['max_seniority']}_shots{config['shots']}"
     
     cmd = [
         'python3', 'main.py',
@@ -91,6 +93,9 @@ def run_single_experiment(config):
         cmd.append('--enrich_samples')
     if config.get('avo'):
         cmd.append('--avo')
+    if config.get('sample_only'):
+        cmd.append('--sample_only')
+        cmd.extend(['--sample_output', f'sampled_sds_{unique_id_for_this_run}.txt'])
     
     start_time = time.time()
     print(f"Running command: {' '.join(cmd)}\n")
@@ -333,16 +338,17 @@ if __name__ == "__main__":
     print(f"Number of orbitals: {n_orbitals}, Number of electrons: {n_electrons}")
 
     param_ranges = {
-        'lowest_mo_csf': range(2, n_electrons//2, 2),
-        'highest_mo_csf': range(n_electrons//2 + 2, n_orbitals - 2, 2),
+        'lowest_mo_csf': [2],
+        'highest_mo_csf': [7],
         'lowest_mo_ucsf': [0],
         'highest_mo_ucsf': [n_orbitals - 1],
-        'max_seniority': [0, 2, 4, 6],
+        'max_seniority': [4],
         'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
         'no_pairs': [False],
         'split_spins': [True],
         'enrich_samples': [False],
-        'avo': [True],
+        'avo': [False],
+        "sample_only": [True]
     }
     
     # ============================================
