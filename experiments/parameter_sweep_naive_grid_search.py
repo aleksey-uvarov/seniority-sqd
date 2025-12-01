@@ -1,19 +1,16 @@
 import os
 import subprocess
-import json
-import itertools
 from pathlib import Path
 from typing import Dict, List, Any
 import numpy as np
 from itertools import product
-import time
 import pyscf.tools.fcidump
-from tqdm import tqdm
 import re
 import time
 from joblib import Parallel, delayed
 import json
 from tqdm import tqdm
+import uuid
 
 
 def read_molecule_info(fcidump_path):
@@ -70,7 +67,9 @@ def run_single_experiment(config):
     # Convert relative molecule path to absolute
     molecule_path = Path(config['input_molecule']).absolute()
 
-    unique_id_for_this_run = f"{molecule_path.stem}_csf{config['lowest_mo_csf']}-{config['highest_mo_csf']}_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{config['max_seniority']}_shots{config['shots']}"
+    unique_id_for_this_run = (f"{molecule_path.stem}_csf{config['lowest_mo_csf']}-{config['highest_mo_csf']}"
+                              + f"_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{config['max_seniority']}"
+                              + f"_shots{config['shots']}_" + str(uuid.uuid4()))
     
     cmd = [
         'python3', 'main.py',
@@ -364,9 +363,9 @@ if __name__ == "__main__":
 
     PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
     N_JOBS = 8  # Recommended: best balance of speed and efficiency
-    N_JOBS = 12  # Uncomment for absolute maximum speed (7% faster, but 22% less efficient)
+    # N_JOBS = 12  # Uncomment for absolute maximum speed (7% faster, but 22% less efficient)
 
-    for _ in range(10):
+    for _ in range(2):
         configs = generate_parameter_grid("hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP", param_ranges)
         print(f"Generated {len(configs)} valid configurations.")
         
