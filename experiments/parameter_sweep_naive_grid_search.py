@@ -332,8 +332,10 @@ def load_results(jsonl_file):
 
 
 if __name__ == "__main__":
+
+    molecule_path = "hamiltonians/N2_2A_10o10e_FCIDUMP"
     # Example usage
-    n_orbitals, n_electrons = read_molecule_info("hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP")
+    n_orbitals, n_electrons = read_molecule_info(molecule_path)
     print(f"Number of orbitals: {n_orbitals}, Number of electrons: {n_electrons}")
 
     param_ranges = {
@@ -365,8 +367,8 @@ if __name__ == "__main__":
     N_JOBS = 8  # Recommended: best balance of speed and efficiency
     # N_JOBS = 12  # Uncomment for absolute maximum speed (7% faster, but 22% less efficient)
 
-    for _ in range(2):
-        configs = generate_parameter_grid("hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP", param_ranges)
+    for _ in range(1):
+        configs = generate_parameter_grid(molecule_path, param_ranges)
         print(f"Generated {len(configs)} valid configurations.")
         
         # Use JSON Lines format (.jsonl) for streaming results
@@ -488,7 +490,7 @@ if __name__ == "__main__":
                 'n_jobs': N_JOBS
             },
             'results_file': results_file,
-            'molecule': "hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP"
+            'molecule': molecule_path
         }
         
         with open(summary_file, "w") as f:
