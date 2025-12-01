@@ -37,6 +37,10 @@ if __name__=="__main__":
                         action="store_true")
     parser.add_argument("--split_spins", help="Treat alpha and beta configurations separately",
                         action="store_true")
+    parser.add_argument("--sample_only", help="Only sample SDs without diagonalization",
+                        action="store_true")
+    parser.add_argument("--sample_output", help="File to dump the sampled Slater determinants",
+                        type=str, default=None)
 
     args = parser.parse_args()
 
@@ -82,6 +86,17 @@ if __name__=="__main__":
     )
     print("Unique strings sampled:", len(chosen_amplitudes))
 
+    halved_bitstrings = [[x[:norb], x[norb:]] for x in strings]
+    ci_dets = [(int(a, base=2), int(b, base=2)) for a, b in halved_bitstrings]
+    if args.sample_only:
+        print(f"Writing {len(strings)} unique sampled SDs to {args.sample_output}")
+        with open(args.sample_output, "w") as f:
+            for a, b in ci_dets:
+                # a_str, b_str = spinorb_to_ab_bitstrings(sd[0][0])
+                f.write(f"[{a}, {b}]\n")
+            # for sd in strings:
+            #     f.write(f"{sd[0][0]}\n")
+        exit(0)
 
     if not args.split_spins:
         halved_bitstrings = [[x[:norb], x[norb:]] for x in strings]
