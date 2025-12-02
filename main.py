@@ -306,7 +306,45 @@ def spinorb_to_ab_bitstrings(sd):
     mask = (1 << np.arange(norb, dtype=np.uint64)) # np arrange creates [0, 1, 2, ..., norb-1], and 1<< does bitshift, so we get [1, 2, 4, 8, ..., 2**(norb-1)]
     return int(mask @ occ_a), int(mask @ occ_b)
 
+def validate_arguments(args):
+    """Validate command-line arguments."""
+    if args.sample_only and args.sample_output is None:
+        raise ValueError("--sample_only requires --sample_output")
+    if args.read_only and args.read_from is None:
+        raise ValueError("--read_only requires --read_from")
+    if args.read_only and args.sample_only:
+        raise ValueError("Cannot use both --read_only and --sample_only")
+    
+def write_sampled_sds(unique_sds, output_file):
+    """Write sampled Slater determinants to file."""
+    print(f"Writing {len(unique_sds)} unique sampled SDs to {output_file}")
+    with open(output_file, "w") as f:
+        for sd in unique_sds:
+            f.write(f"{sd[0][0]}\n")
 
+def read_sds_from_file(input_file):
+    """Read Slater determinants from file.
+    
+    Expected format: one SD per line as array:
+    [1. 1. 1. 1. 1. 1. 0. 0. 0. 0.]
+    """
+    unique_sds = []
+    with open(input_file, "r") as f:
+        for line in f:
+            sd_str = line.strip()
+            sd_array = np.fromstring(sd_str.strip("[]"), sep=" ")
+            unique_sds.append([[sd_array], [int(np.sum(sd_array))], np.array([1.])])
+    return unique_sds
+
+def load_molecular_data(input_file):
+    """Load and convert FCIDUMP data."""
+    fcidump_data = pyscf.tools.fcidump.read(input_file)
+    Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
+    obt = obt_phys_spatial_to_spin(obt_spatial)
+    tbt = tbt_phys_spatial_to_spin(tbt_spatial)
+    return fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial
+
+    
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("input", help="Path to the input file (FCIDUMP format as written by PySCF)")
@@ -345,40 +383,24 @@ if __name__=="__main__":
     
     # read only: read Slater determinants from a file instead of sampling from CSFs/UCSFs
     parser.add_argument("--read_only", help="Read Slater determinants from a file instead of sampling",
-                        type=str, default=None)
+                        action="store_true")
     parser.add_argument("--read_from", help="File to read Slater determinants from",
                         type=str, default=None)
 
     args = parser.parse_args()
+    validate_arguments(args)
 
+    lowest_mo_csf = args.lowest_mo_csf # lowest active MO
+    highest_mo_csf = args.highest_mo_csf # highest active MO
+    mp2_ampld_thrsh = args.mp2_ampld_thrsh # threshold to remove small amps, use 0.00
+    nparal = args.nparal # number of parallel processes to use, use 2
+    lowest_mo_ucsf = args.lowest_mo_ucsf
+    highest_mo_ucsf = args.highest_mo_ucsf
+
+    fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial = load_molecular_data(args.input)
+
+    
     if not args.read_only:
-
-        lowest_mo_csf = args.lowest_mo_csf # lowest active MO
-        highest_mo_csf = args.highest_mo_csf # highest active MO
-        # threshold to remove small amps, use 0.00
-        mp2_ampld_thrsh = args.mp2_ampld_thrsh
-        # number of parallel processes to use, use 2
-        nparal = args.nparal
-
-        lowest_mo_ucsf = args.lowest_mo_ucsf
-        highest_mo_ucsf = args.highest_mo_ucsf
-
-        fcidump_data = pyscf.tools.fcidump.read(args.input)
-        Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
-        print("Nelec", nelec)
-        print("Lowest MO UCSF", lowest_mo_ucsf)
-        print("Highest MO UCSF", highest_mo_ucsf)
-        print("Lowest MO CSF", lowest_mo_csf)
-        print("Highest MO CSF", highest_mo_csf)
-
-        highest_mo_ucsf = args.highest_mo_ucsf
-
-        obt = obt_phys_spatial_to_spin(obt_spatial) # one-body integrals in spin-orbital basis
-        tbt = tbt_phys_spatial_to_spin(tbt_spatial) # two-body integrals in spin-orbital basis
-
-        if args.sample_only and args.sample_output is None:
-            raise ValueError("When using --sample_only, you must provide --sample_output to specify the output file for sampled SDs")
-
         all_sampled_sds = []
         rng = np.random.default_rng(args.seed)
 
@@ -425,7 +447,6 @@ if __name__=="__main__":
                                             method="honest", rng=rng)
                 all_sampled_sds += sampled_sds
 
-        
         if args.enrich_samples:
             all_sampled_sds_enriched = []
             for sampled_sd in all_sampled_sds:
@@ -449,25 +470,16 @@ if __name__=="__main__":
         print("Seniority = 2: ", len(np.where(seniorities == 2)[0]))
         print("Seniority = 4: ", len(np.where(seniorities == 4)[0]))
         print("Seniority = 6: ", len(np.where(seniorities == 6)[0]))
-
         print("Total", len(unique_sds))
         print("="*20)
 
         if args.sample_only:
-            print(f"Writing {len(unique_sds)} unique sampled SDs to {args.sample_output}")
-            with open(args.sample_output, "w") as f:
-                for sd in unique_sds:
-                    f.write(f"{sd[0][0]}\n")
+            write_sampled_sds(unique_sds, args.sample_output)
             exit(0)
     else:
-        pass # read unique SDs from file (coming soon)
-        if args.read_from is None:
-            raise ValueError("When using --read_only, you must provide --read_from to specify the input file for reading SDs")
-        unique_sds = []
-        
-
-
-
+        unique_sds = read_sds_from_file(args.read_from)
+    
+    # Now we have unique_sds either from sampling or from reading a file
     if not args.split_spins:
         ham = pyci.hamiltonian(args.input)
         occs = (fcidump_data["NELEC"] // 2, fcidump_data["NELEC"] - fcidump_data["NELEC"] // 2)
