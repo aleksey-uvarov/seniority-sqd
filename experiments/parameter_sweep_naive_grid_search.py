@@ -69,7 +69,7 @@ def run_single_experiment(config):
 
     unique_id_for_this_run = (f"{molecule_path.stem}_csf{config['lowest_mo_csf']}-{config['highest_mo_csf']}"
                               + f"_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{config['max_seniority']}"
-                              + f"_shots{config['shots']}_" + str(uuid.uuid4()))
+                              + f"_shots{config['shots']}_avo{config.get('avo', False)}_split_spins{config.get('split_spins', False)}" + str(uuid.uuid4()))
     
     cmd = [
         'python3', 'main.py',
@@ -107,19 +107,66 @@ def run_single_experiment(config):
             text=True,
             cwd=workspace_dir  # Set working directory
         )
+        # Only parse energy if not in sample_only mode
+        energy = None
+        if result.returncode == 0 and not config.get('sample_only'):
+            try:
+                energy = float(result.stdout.splitlines()[-1])
+            except (ValueError, IndexError):
+                pass  # Energy couldn't be parsed
+        
+        # Parse num CSFs
+        num_csfs = None
+        if result.returncode == 0 and "Total # of CSF states:" in result.stdout:
+            try:
+                num_csfs = int(result.stdout.split("Total # of CSF states:")[-1].splitlines()[0].strip())
+            except (ValueError, IndexError):
+                pass
+        
+        # Parse SD info (always available, even in sample_only mode)
+        full_info_sds = ""
+        total_sds_pre = None
+        if result.returncode == 0 and "===== unique SDs ======" in result.stdout:
+            try:
+                start_idx = result.stdout.find("===== unique SDs ======") + len("===== unique SDs ======")
+                end_idx = result.stdout.find("="*20, start_idx)
+                full_info_sds = result.stdout[start_idx:end_idx].strip()
+                total_sds_pre = full_info_sds.split("Total")[-1].strip()
+            except (ValueError, IndexError):
+                pass
+        
+        # Parse split_spins info (only available if NOT sample_only and split_spins is True)
+        unique_single_spin = "N/A"
+        total_sds_post = "N/A"
+        if (result.returncode == 0 and 
+            config.get('split_spins') and 
+            not config.get('sample_only') and
+            "unique single-spin SDs" in result.stdout):
+            try:
+                start_idx = result.stdout.find("unique single-spin SDs") + len("unique single-spin SDs")
+                end_idx = result.stdout.find("Total", start_idx)
+                unique_single_spin = result.stdout[start_idx:end_idx].strip()
+                
+                start_idx2 = result.stdout.find("Total", result.stdout.find("unique single-spin SDs")) + len("Total")
+                end_idx2 = result.stdout.find("*"*20, result.stdout.find("unique single-spin SDs"))
+                total_sds_post = result.stdout[start_idx2:end_idx2].strip()
+            except (ValueError, IndexError):
+                pass
+ 
         return {
             'config': config,
             'status': 'success' if result.returncode == 0 else 'failed',
             'returncode': result.returncode,
-            'calculated_ground_state_energy': float(result.stdout.splitlines()[-1]) if result.returncode == 0 else None,
+            'calculated_ground_state_energy': energy,
             'execution_time': time.time() - start_time,
-            "num CSFs": int(result.stdout.split("Total # of CSF states:")[-1].splitlines()[0].strip()) if result.returncode == 0 else None,
+            "num CSFs": num_csfs,
             # 'stdout': result.stdout,
-            "full info SDs": result.stdout[(result.stdout.find("===== unique SDs ======") + len("===== unique SDs ======")): result.stdout.find("="*20)].strip(),
-            "Total SDs (pre-split-spins)":  result.stdout[(result.stdout.find("===== unique SDs ======") + len("===== unique SDs ======")): result.stdout.find("="*20)].strip().split("Total")[-1].strip() if result.returncode == 0 else None,   
-            "unique single-spin SDs": "N/A" if not config.get('split_spins') else result.stdout[(result.stdout.find("unique single-spin SDs") + len("unique single-spin SDs")): result.stdout.find("Total", result.stdout.find("unique single-spin SDs"))].strip(),
-            "Total SDs (post-split-spins)":  "N/A" if not config.get('split_spins') else result.stdout[(result.stdout.find("Total", result.stdout.find("unique single-spin SDs")) + len("Total")): result.stdout.find("*"*20, result.stdout.find("unique single-spin SDs"))].strip(),
-            'stderr': result.stderr
+            "full info SDs": full_info_sds,
+            "Total SDs (pre-split-spins)":  total_sds_pre,   
+            "unique single-spin SDs": unique_single_spin,
+            "Total SDs (post-split-spins)":  total_sds_post,
+            'stderr': result.stderr,
+            "associated SDs file": f'sampled_sds_{unique_id_for_this_run}.txt' if config.get('sample_only') else None
 
         }
     except Exception as e:
@@ -343,8 +390,8 @@ if __name__ == "__main__":
         'highest_mo_csf': [7],
         'lowest_mo_ucsf': [0],
         'highest_mo_ucsf': [n_orbitals - 1],
-        'max_seniority': [4],
-        'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
+        'max_seniority': [2],
+        'shots': [1000, 10_000, 100_000, 1_000_000, ],
         'no_pairs': [False],
         'split_spins': [True],
         'enrich_samples': [False],

@@ -4967,7 +4967,7 @@ def select_ia_pairs_AVO_1by1(list_CSF,
             list_UCSF_opt_1ia = []
             list_one_ia_theta = []
             for ipair, pair in enumerate(pool_iapair):
-                print(f'Evaluating pair {pair} ({ipair+1} of {len(pool_iapair)})')
+                # print(f'Evaluating pair {pair} ({ipair+1} of {len(pool_iapair)})')
                 # Get the MP2 amplitude for this pair
                 list_one_ampld = [group_mp2_ampld[group_mp2_iapair.index(pair)]] # awful variable name; wdym "list_one_ampld"? 
                 
@@ -4987,7 +4987,7 @@ def select_ia_pairs_AVO_1by1(list_CSF,
                       
                 # Optimize the rotation angle for this pair (better than MP2 guess)
                 UCSF_opt, vec_theta_opt, improve = opt_E_UCSF_manual(UCSF_old,[pair],list_one_ampld,Enuc,obt,tbt)
-                print(f'Pair {pair},  Opt theta {vec_theta_opt[0]},  Opt E {Helm_between_CSFs(Enuc,obt,tbt,UCSF_opt,UCSF_opt)}, improve {improve}')
+               # print(f'Pair {pair},  Opt theta {vec_theta_opt[0]},  Opt E {Helm_between_CSFs(Enuc,obt,tbt,UCSF_opt,UCSF_opt)}, improve {improve}')
                #This improve is the improvement from the initial guess of U mp2, not the improve from
                #UCSF_old. improve has to be re-defined
                 improve = Helm_between_CSFs(Enuc,obt,tbt,UCSF_opt,UCSF_opt) - E_no_extra_excitations

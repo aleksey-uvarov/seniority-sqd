@@ -343,6 +343,7 @@ if __name__=="__main__":
     parser.add_argument("--sample_output", help="File to dump the sampled Slater determinants",
                         type=str, default=None)
     
+    # read only: read Slater determinants from a file instead of sampling from CSFs/UCSFs
     parser.add_argument("--read_only", help="Read Slater determinants from a file instead of sampling",
                         type=str, default=None)
     parser.add_argument("--read_from", help="File to read Slater determinants from",
@@ -460,8 +461,10 @@ if __name__=="__main__":
             exit(0)
     else:
         pass # read unique SDs from file (coming soon)
+        if args.read_from is None:
+            raise ValueError("When using --read_only, you must provide --read_from to specify the input file for reading SDs")
+        unique_sds = []
         
-
 
 
 
