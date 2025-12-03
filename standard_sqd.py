@@ -25,6 +25,18 @@ def pretty_print_bitstring(sd: str):
     print("".join(s)[::-1])
 
 
+def revert_and_interleave(s: str):
+    if len(s) % 2 != 0:
+        raise ValueError("Only even-length strings accepted")
+    s_up = s[:len(s) // 2][::-1]
+    s_down = s[len(s) // 2:][::-1]
+    return "".join([s_up[i] + s_down[i] for i in range(len(s) // 2)])
+
+
+def bitstring_to_array(s):
+    return np.array([int(c) for c in s])
+
+
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("fcidump", help="Path to the FCIDUMP file")
@@ -91,11 +103,14 @@ if __name__=="__main__":
     if args.sample_only:
         print(f"Writing {len(strings)} unique sampled SDs to {args.sample_output}")
         with open(args.sample_output, "w") as f:
-            for a, b in ci_dets:
-                # a_str, b_str = spinorb_to_ab_bitstrings(sd[0][0])
-                f.write(f"[{a}, {b}]\n")
-            # for sd in strings:
-            #     f.write(f"{sd[0][0]}\n")
+            for s in strings:
+                s_converted = bitstring_to_array(revert_and_interleave(s))
+                f.write(f"{s_converted}\n")
+        #     for a, b in ci_dets:
+        #         # a_str, b_str = spinorb_to_ab_bitstrings(sd[0][0])
+        #         f.write(f"[{a}, {b}]\n")
+        #     # for sd in strings:
+        #     #     f.write(f"{sd[0][0]}\n")
         exit(0)
 
     if not args.split_spins:
