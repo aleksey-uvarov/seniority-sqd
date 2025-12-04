@@ -478,6 +478,9 @@ if __name__=="__main__":
             exit(0)
     else:
         unique_sds = read_sds_from_file(args.read_from)
+        print("===== unique SDs ======") # flashy signals makes parsing easier
+        print("Total", len(unique_sds))
+        print("="*20)
     
     # Now we have unique_sds either from sampling or from reading a file
     if not args.split_spins:

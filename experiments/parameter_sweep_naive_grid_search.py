@@ -1,7 +1,7 @@
 import os
 import subprocess
 from pathlib import Path
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Tuple
 import numpy as np
 from itertools import product
 import pyscf.tools.fcidump
@@ -44,7 +44,7 @@ def validate_config(config, n_orbitals, n_electrons):
     return True
 
 
-def generate_parameter_grid(molecule_path, param_ranges):
+def generate_parameter_grid(molecule_path, param_ranges) -> List[Dict[str, Any]]:
     """Generate valid parameter combinations for a molecule."""
     n_orbitals, n_electrons = read_molecule_info(molecule_path)
     
@@ -95,6 +95,10 @@ def run_single_experiment(config):
     if config.get('sample_only'):
         cmd.append('--sample_only')
         cmd.extend(['--sample_output', f'sampled_sds_{unique_id_for_this_run}.txt'])
+    if config.get('read_only'):
+        cmd.append('--read_only')
+    if config.get('read_from'):
+        cmd.extend(['--read_from', str(config['read_from'])])
     
     start_time = time.time()
     print(f"Running command: {' '.join(cmd)}\n")
@@ -377,6 +381,176 @@ def load_results(jsonl_file):
                 results.append(json.loads(line))
     return results
 
+# ==========================  stuff for when we already have SDs ==========================
+
+def matchmaker(jsonl_dir, text_dir):
+    """
+    Preconditions: 1) jsonl_dir contains JSONL files with execution data from runs with the sample_only flag enabled.
+    Each line will have the conditions used to generate some sampled SDs, and the name of the file
+    where those SDs were stored.
+    2) text_dir contains all the sampled SD files referenced in the jsonl files.
+
+    What this does: confirm that for each run in the jsonl files, the associated SD file exists in text_dir and is non empty
+
+    returns: list of tuples (config_dict, sd_file_path) for each successful match
+    Note: the paths will be Path objects, so we dont have to deal with the horrors of relative vs absolute paths
+    """
+    jsonl_dir_path = Path(jsonl_dir)
+    text_dir_path = Path(text_dir)
+    
+    if not jsonl_dir_path.exists():
+        raise FileNotFoundError(f"JSONL directory not found: {jsonl_dir_path}")
+    if not text_dir_path.exists():
+        raise FileNotFoundError(f"Text directory not found: {text_dir_path}")
+    
+    # Find all JSONL files in the directory
+    jsonl_files = list(jsonl_dir_path.glob("*.jsonl"))
+    
+    if not jsonl_files:
+        print(f"Warning: No .jsonl files found in {jsonl_dir_path}")
+        return []
+    
+    couples = []
+    matched_count = 0
+    missing_count = 0
+    empty_count = 0
+    total_lines = 0
+    
+    print(f"\n{'='*60}")
+    print(f"Matchmaking between JSONL files and SD files...")
+    print(f"{'='*60}")
+    print(f"JSONL directory: {jsonl_dir_path}")
+    print(f"SD directory: {text_dir_path}")
+    print(f"Found {len(jsonl_files)} JSONL file(s)")
+    print()
+    
+    # Process each JSONL file
+    for jsonl_file in jsonl_files:
+        print(f"Processing: {jsonl_file.name}")
+        
+        with open(jsonl_file, 'r') as f:
+            for line_num, line in enumerate(f, 1):
+                if not line.strip():
+                    continue
+                
+                total_lines += 1
+                    
+                try:
+                    result = json.loads(line)
+                    
+                    # Check if this was a sample_only run
+                    if not result.get('config', {}).get('sample_only'):
+                        continue
+                    
+                    # Get the associated SD file name
+                    sd_filename = result.get('associated SDs file')
+                    if not sd_filename:
+                        print(f"  Warning: {jsonl_file.name}:{line_num} has no 'associated SDs file' field")
+                        continue
+                    
+                    # Construct full path to SD file
+                    sd_file_path = text_dir_path / sd_filename
+                    
+                    # Check if file exists
+                    if not sd_file_path.exists():
+                        print(f"  Warning: SD file not found: {sd_filename}")
+                        missing_count += 1
+                        continue
+                    
+                    # Check if file is non-empty
+                    if sd_file_path.stat().st_size == 0:
+                        print(f"  Warning: SD file is empty: {sd_filename}")
+                        empty_count += 1
+                        continue
+                    
+                    # Successful match!
+                    couples.append((result['config'], sd_file_path))
+                    matched_count += 1
+                    
+                except json.JSONDecodeError as e:
+                    print(f"  Warning: Skipping malformed JSON in {jsonl_file.name}:{line_num}: {e}")
+                except Exception as e:
+                    print(f"  Warning: Error processing {jsonl_file.name}:{line_num}: {e}")
+    
+    print(f"\n{'='*60}")
+    print(f"Matchmaking Results:")
+    print(f"{'='*60}")
+    print(f"JSONL files processed: {len(jsonl_files)}")
+    print(f"Total lines read: {total_lines}")
+    print(f"Successful matches: {matched_count}")
+    print(f"Missing SD files: {missing_count}")
+    print(f"Empty SD files: {empty_count}")
+    print(f"Total couples: {len(couples)}")
+    print(f"{'='*60}\n")
+    
+    return couples
+
+
+def couples_therapist(couples: List[Tuple]) -> List[Dict[str, Any]]:
+    """
+    Given a list of tuples (config_dict, sd_file_path), this function will generate a list of config_dicts
+    (a la generate_parameter_grid) that can be used to run the full experiments.
+    IMPOERTANT: we nned --read_only flag and --read_from <sd_file_path> to be added to each config_dict
+    """
+    full_configs = []
+    
+    print(f"\n{'='*60}")
+    print(f"Couples Therapy: Converting sample configs to full run configs")
+    print(f"{'='*60}")
+    print(f"Processing {len(couples)} couples...")
+    print()
+    
+    for config_dict, sd_file_path in couples:
+        # Create a copy of the config
+        full_config = config_dict.copy()
+        
+        # Remove sample_only flag
+        full_config['sample_only'] = False
+        
+        # Remove the sample_output field if it exists
+        if 'sample_output' in full_config:
+            del full_config['sample_output']
+        
+        # Add read_only and read_from fields
+        full_config['read_only'] = True
+        full_config['read_from'] = str(sd_file_path)
+        
+        full_configs.append(full_config)
+    
+    print(f"Generated {len(full_configs)} full run configurations")
+    print(f"{'='*60}\n")
+    
+    return full_configs
+
+def generate_param_grid_from_samples(jsonl_dir: str, text_dir: str) -> List[Dict[str, Any]]:
+    """
+    Given a directory with JSONL files from sample_only runs, and a directory with the associated SD files,
+    generate a list of full experiment configurations that can be run.
+    """
+    couples = matchmaker(jsonl_dir, text_dir)
+    full_configs = couples_therapist(couples)
+    return full_configs
+
+def augment_param_grid(base_configs: List[Dict[str, Any]], extra_param_ranges: Dict[str, List[Any]], keys_to_override: List[str]) -> List[Dict[str, Any]]:
+    """
+    Given a base list of configurations and additional parameter ranges,
+    generate an augmented list of configurations by combining each base config
+    with all combinations of the extra parameters.
+    """
+    for config in base_configs:
+        for key in keys_to_override:
+            if key in config:
+                del config[key]
+
+    augmented_configs = []
+    for base_config in base_configs:
+        for values in product(*extra_param_ranges.values()): 
+            extra_params = dict(zip(extra_param_ranges.keys(), values))
+            new_config = base_config.copy()
+            new_config.update(extra_params)
+            augmented_configs.append(new_config)
+
+    return augmented_configs
 
 if __name__ == "__main__":
 
@@ -393,8 +567,8 @@ if __name__ == "__main__":
         'max_seniority': [2],
         'shots': [1000, 10_000, 100_000, 1_000_000, ],
         'no_pairs': [False],
-        'split_spins': [True],
-        'enrich_samples': [False],
+        'split_spins': [True, False],
+        'enrich_samples': [False, True],
         'avo': [False],
         "sample_only": [True]
     }
@@ -415,13 +589,22 @@ if __name__ == "__main__":
     # N_JOBS = 12  # Uncomment for absolute maximum speed (7% faster, but 22% less efficient)
 
     for _ in range(1):
-        configs = generate_parameter_grid(molecule_path, param_ranges)
+
+        # configs = generate_parameter_grid(molecule_path, param_ranges)
+        SDs_dir = "/workspace/experiments/new_stretch_distance/sampled_sds_N2_2A"
+        jsonl_dir = "/workspace/experiments/new_stretch_distance"
+        configs = generate_param_grid_from_samples(jsonl_dir, SDs_dir)
+        keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them = ['split_spins', 'enrich_samples']
+        configs = augment_param_grid(configs, 
+                                     {k: param_ranges[k] for k in keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them}, 
+                                     keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them)
+
         print(f"Generated {len(configs)} valid configurations.")
         
         # Use JSON Lines format (.jsonl) for streaming results
         timestamp = time.strftime("%Y%m%d_%H%M%S")
-        results_file = f"parameter_sweep_results_final_no_avo_{timestamp}.jsonl"
-        summary_file = f"parameter_sweep_summary_final_no_avo_{timestamp}.json"
+        results_file = f"parameter_sweep_results_{timestamp}.jsonl"
+        summary_file = f"parameter_sweep_summary_{timestamp}.json"
         
         # ============================================
         # CRASH RECOVERY: Check for existing results
