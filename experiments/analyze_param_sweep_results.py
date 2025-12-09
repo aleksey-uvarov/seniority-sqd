@@ -83,6 +83,72 @@ def read_jsonl_into_df(jsonl_file_path):
     return df
 
 
+def read_standard_sqd_jsonl(jsonl_file_path):
+    """
+    Reads a standard SQD JSON Lines file into a pandas DataFrame.
+    
+    Standard SQD results have a different structure than our method:
+    - 'config' contains: reps, shots, molecule_name, input_molecule, read_only, read_from, split_spins, enrich_samples
+    - Top level contains: status, calculated_ground_state_energy, execution_time
+    - Top level contains: total_sds_pre, unique_single_spin, total_sds_post, sen_0, sen_2, sen_4, sen_6
+    
+    Parameters
+    ----------
+    jsonl_file_path : str
+        Path to the JSONL file
+        
+    Returns
+    -------
+    pd.DataFrame
+        DataFrame with flattened structure
+    """
+    try:
+        with open(jsonl_file_path, 'r') as f:
+            lines = f.readlines()
+    except FileNotFoundError:
+        print(f"Error: File '{jsonl_file_path}' not found", file=sys.stderr)
+        return pd.DataFrame()
+    
+    data = []
+    for line in lines:
+        try:
+            obj = json.loads(line)
+            data.append(obj)
+        except json.JSONDecodeError as e:
+            print(f"Error parsing JSON line: {e}", file=sys.stderr)
+            print(f"Failed line: {line[:200]}...", file=sys.stderr)
+    
+    if not data:
+        print(f"Error: No valid JSON objects found in '{jsonl_file_path}'", file=sys.stderr)
+        return pd.DataFrame()
+    
+    records = []
+    for entry in data:
+        record = {}
+        
+        # Flatten config dictionary
+        if 'config' in entry:
+            for key, value in entry['config'].items():
+                record[key] = value
+        
+        # Add top-level fields
+        record['status'] = entry.get('status', None)
+        record['E'] = entry.get('calculated_ground_state_energy', None)
+        record['execution_time'] = entry.get('execution_time', None)
+        
+        # Handle SDs final - use post-split if available, otherwise pre-split
+        # Check split_spins to determine which to use
+        if record.get('split_spins', False):
+            record['SDs final'] = entry.get('total_sds_post', None)
+        else:
+            record['SDs final'] = entry.get('total_sds_pre', None)
+        
+        records.append(record)
+    
+    df = pd.DataFrame(records)
+    return df
+
+
 def get_default_color_palettes():
     """
     Get default color palettes for binary parameters.
