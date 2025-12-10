@@ -320,7 +320,7 @@ def write_sampled_sds(unique_sds, output_file):
     print(f"Writing {len(unique_sds)} unique sampled SDs to {output_file}")
     with open(output_file, "w") as f:
         for sd in unique_sds:
-            f.write(f"{sd[0][0]}\n")
+            np.savetxt(f, sd[0][0].reshape(1, -1), fmt='%.1f')
 
 def read_sds_from_file(input_file):
     """Read Slater determinants from file.
