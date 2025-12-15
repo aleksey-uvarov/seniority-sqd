@@ -344,8 +344,8 @@ def load_molecular_data(input_file):
     tbt = tbt_phys_spatial_to_spin(tbt_spatial)
     return fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial
 
-    
-if __name__=="__main__":
+
+def make_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument("input", help="Path to the input file (FCIDUMP format as written by PySCF)")
     # parser.add_argument("input_fcidump", help="Path to the input FCIDUMP file")
@@ -373,19 +373,23 @@ if __name__=="__main__":
                         action="store_true")
     parser.add_argument("--avo", help="use variationally optimized states for sampling",
                         action="store_true")
-    
+
     # just sample: don't diagonalize and solve for energy or anything like that; only produce samples from CSFs/UCSFs
     # for this option, we would also need to specify the file to dump the sampled SDs to
     parser.add_argument("--sample_only", help="Only sample from CSFs/UCSFs without diagonalization",
                         action="store_true")
     parser.add_argument("--sample_output", help="File to dump the sampled Slater determinants",
                         type=str, default=None)
-    
+
     # read only: read Slater determinants from a file instead of sampling from CSFs/UCSFs
     parser.add_argument("--read_only", help="Read Slater determinants from a file instead of sampling",
                         action="store_true")
     parser.add_argument("--read_from", help="File to read Slater determinants from",
                         type=str, default=None)
+    return parser
+    
+if __name__=="__main__":
+    parser = make_parser()
 
     args = parser.parse_args()
     validate_arguments(args)
@@ -398,7 +402,6 @@ if __name__=="__main__":
     highest_mo_ucsf = args.highest_mo_ucsf
 
     fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial = load_molecular_data(args.input)
-
     
     if not args.read_only:
         all_sampled_sds = []
