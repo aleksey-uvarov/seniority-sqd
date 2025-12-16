@@ -130,6 +130,9 @@ if __name__=="__main__":
     with open(output_folder_name + "/" + "args.txt", "w") as f:
         json.dump(vars(args), f)
     if args.save_state_pdfs:
+        with open(output_folder_name + "/somos.txt", "w") as f:
+            for a in filtered_SOMO_DMO:
+                f.write(str(a[0]) + "\n")
         for i, ucsf in enumerate(states_to_sample):
             sds, pdf = state_distribution(ucsf)
             np.savetxt(output_folder_name + "/state_{0:}_sds.txt".format(i), sds,
