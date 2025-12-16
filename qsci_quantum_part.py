@@ -6,6 +6,11 @@ determinants. Optionally also save the vectors themselves.
 
 import argparse
 import sys
+import os
+import time
+import json
+
+import numpy as np
 
 sys.path.append('../')
 from utilcsf import *
@@ -13,6 +18,17 @@ from utilcsf import *
 from main import (load_molecular_data, CSFs,
                   sample_from_csf, UCSFs_from_mp2,
                   ucsfs_from_avo, spinorb_to_ab_bitstrings)
+
+
+def state_distribution(ucsf):
+    probabilities = abs(np.array(ucsf[2])) ** 2
+    assert np.isclose(np.sum(probabilities), 1)
+    sds = np.zeros((len(ucsf[0]), 2), dtype=int)
+    for i in range(len(ucsf[0])):
+        half_configurations = spinorb_to_ab_bitstrings(ucsf[0][i])
+        sds[i][0] = half_configurations[0]
+        sds[i][1] = half_configurations[1]
+    return sds, probabilities
 
 
 def make_parser():
@@ -40,8 +56,8 @@ def make_parser():
                         type=int, default=None)
     parser.add_argument("--coeffs_method", help="Method to calculate coefficients",
                         default="mp2")
-    parser.add_argument("--save_states",
-                        help="Save the full state vectors", action="store_true")
+    parser.add_argument("--save_state_pdfs",
+                        help="Save the probability distributions", action="store_true")
     return parser
 
 
@@ -100,12 +116,23 @@ if __name__=="__main__":
                                       rng=rng)
         all_sampled_sds += sampled_sds
 
-    if args.save_states:
-        raise NotImplementedError()
-
-    sample_data = np.zeros((len(all_sampled_sds), 2))
+    sample_data = np.zeros((len(all_sampled_sds), 2), dtype=int)
     for i, sd in enumerate(all_sampled_sds):
         half_configurations = spinorb_to_ab_bitstrings(sd[0][0])
         sample_data[i][0] = half_configurations[0]
         sample_data[i][1] = half_configurations[1]
-    print(sample_data)
+    # print(sample_data)
+
+    output_folder_name = "output/" + str(int(time.time())) + "_" + str(rng.choice(100000))
+    os.makedirs(output_folder_name)
+    np.savetxt(output_folder_name + "/" + "samples.txt",
+               sample_data, fmt="%d") # maybe replace by .gz
+    with open(output_folder_name + "/" + "args.txt", "w") as f:
+        json.dump(vars(args), f)
+    if args.save_state_pdfs:
+        for i, ucsf in enumerate(states_to_sample):
+            sds, pdf = state_distribution(ucsf)
+            np.savetxt(output_folder_name + "/state_{0:}_sds.txt".format(i), sds,
+                       fmt="%d")
+            np.savetxt(output_folder_name + "/state_{0:}_pdf.txt".format(i), pdf)
+
