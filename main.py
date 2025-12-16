@@ -247,22 +247,22 @@ def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
         if rng is None:
             rng = np.random.default_rng()
         samples = rng.choice(probabilities.shape[0], n_shots, p=probabilities)
-        unique_samples = np.unique(samples)
     elif method == "pick_top":
         if n_shots == 1:
-            unique_samples = np.array([np.argmax(probabilities)])
+            samples = np.array([np.argmax(probabilities)])
         else:
             qty_unique = sqd.expected_unique(probabilities, n_shots)
-            unique_samples = np.argsort(probabilities)[-qty_unique:]
+            samples = np.argsort(probabilities)[-qty_unique:]
     else:
         raise ValueError("sampling method")
 
     sampled_sds = []
-    for sample_index in unique_samples:
+    for sample_index in samples:
         sampled_sds.append([[csf[0][sample_index]],
                             [csf[1][sample_index]],
                             np.array([1.])])
 
+    unique_samples = np.unique(samples)
     if len(unique_samples) == 1:
         return sampled_sds
     else:
