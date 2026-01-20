@@ -1,73 +1,230 @@
-import pyscf
+"""
+Hamiltonian Generator for Quantum Chemistry Calculations
+
+This script generates Hamiltonians and CCSD amplitudes for quantum computing applications.
+It performs:
+    1. Restricted Hartree-Fock (RHF) calculation
+    2. Coupled Cluster Singles and Doubles (CCSD) with frozen orbitals
+    3. Optional Complete Active Space Configuration Interaction (CASCI)
+    4. FCIDUMP file generation for quantum algorithms
+
+The script uses an active space approach to reduce computational cost by freezing
+core and high-energy virtual molecular orbitals.
+
+Example usage:
+    python make_fcidump_and_ccsd.py "N 0 0 0; N 0 0 1.1" 0 6 6 n2_output --basis cc-pvdz
+"""
+
 import argparse
+import numpy as np
+import pyscf
 import pyscf.cc
 from pyscf import tools, mcscf
-import numpy as np
 
-if __name__ =="__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("mol", help="Molecule geometry specified the way pyscf understands")
-    parser.add_argument("spin", type=int)
-    parser.add_argument("ncas", help="number of active orbitals", type=int)
-    parser.add_argument("nelecas", help="number of active electrons", type=int)
-    parser.add_argument("outname")
-    # parser.add_argument("--ncore", help="number of frozen-core MOs", type=int, default=0)
-    # parser.add_argument("--ncore", help="number of frozen-core MOs", type=int, default=0)
-    # parser.add_argument("--nactive", help="Number of active orbitals", type=int, default=None)
-    parser.add_argument("--basis", default="sto-6g")
-    parser.add_argument("--run_casci", action="store_true")
-    args = parser.parse_args()
 
-    mol = pyscf.gto.Mole()
-    mol.build(
-        atom=args.mol,
-        basis=args.basis,
-        spin=args.spin
+def parse_arguments():
+    """
+    Parse command-line arguments for Hamiltonian generation.
+    
+    Returns:
+        argparse.Namespace: Parsed command-line arguments containing:
+            - mol: Molecule geometry string (PySCF format)
+            - spin: Spin multiplicity (2S)
+            - ncas: Number of active space orbitals
+            - nelecas: Number of active space electrons
+            - outname: Output file prefix
+            - basis: Basis set name (default: sto-6g)
+            - run_casci: Flag to run CASCI calculation
+    """
+    parser = argparse.ArgumentParser(
+        description="Generate FCIDUMP Hamiltonian and CCSD amplitudes for quantum chemistry",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
+    parser.add_argument(
+        "mol",
+        help="Molecule geometry in PySCF format (e.g., 'H 0 0 0; H 0 0 0.74')"
+    )
+    parser.add_argument(
+        "spin",
+        type=int,
+        help="Spin multiplicity (2S): 0 for singlet, 1 for doublet, etc."
+    )
+    parser.add_argument(
+        "ncas",
+        type=int,
+        help="Number of active space orbitals"
+    )
+    parser.add_argument(
+        "nelecas",
+        type=int,
+        help="Number of active space electrons"
+    )
+    parser.add_argument(
+        "outname",
+        help="Output file prefix (will generate <outname>_FCIDUMP, <outname>_t1.txt, <outname>_t2.npy)"
+    )
+    parser.add_argument(
+        "--basis",
+        default="sto-6g",
+        help="Basis set for calculation"
+    )
+    parser.add_argument(
+        "--run_casci",
+        action="store_true",
+        help="Run CASCI calculation and print energy"
+    )
+    return parser.parse_args()
 
-    scf = pyscf.scf.RHF(mol).run()
 
-    # if args.nactive is not None:
-    #     frozen_mos = list(range(args.ncore)) + list(range(args.ncore + args.nactive, mol.nao))
-    # else:
-    #     frozen_mos = list(range(args.ncore))
-    qty_frozen = mol.nelec[0] - args.nelecas // 2
-    # lowest_virtual =
-    frozen_mos = list(range(qty_frozen)) + list(range(args.ncas + qty_frozen, mol.nao))
-    print(frozen_mos)
-    ccsd = pyscf.cc.CCSD(scf, frozen=frozen_mos)
+def build_molecule(geometry, basis, spin):
+    """
+    Build a PySCF molecule object.
+    
+    Args:
+        geometry (str): Molecule geometry in PySCF format
+        basis (str): Basis set name
+        spin (int): Spin multiplicity (2S)
+    
+    Returns:
+        pyscf.gto.Mole: Constructed molecule object
+    """
+    mol = pyscf.gto.Mole()
+    mol.build(atom=geometry, basis=basis, spin=spin)
+    return mol
+
+
+def run_rhf(mol):
+    """
+    Perform Restricted Hartree-Fock calculation.
+    
+    Args:
+        mol (pyscf.gto.Mole): Molecule object
+    
+    Returns:
+        pyscf.scf.RHF: Converged RHF object with molecular orbitals
+    """
+    return pyscf.scf.RHF(mol).run()
+
+
+def get_frozen_orbitals(mol, ncas, nelecas):
+    """
+    Determine which orbitals to freeze in CCSD calculation.
+    
+    Freezes core orbitals (doubly occupied in RHF) and high-energy virtual
+    orbitals, keeping only the active space orbitals unfrozen.
+    
+    Args:
+        mol (pyscf.gto.Mole): Molecule object
+        ncas (int): Number of active space orbitals
+        nelecas (int): Number of active space electrons
+    
+    Returns:
+        list: Indices of frozen molecular orbitals
+    
+    Example:
+        For a molecule with 10 orbitals, 6 electrons, ncas=4, nelecas=4:
+        - Frozen core: orbitals 0, 1 (fully occupied)
+        - Active space: orbitals 2, 3, 4, 5
+        - Frozen virtual: orbitals 6, 7, 8, 9
+        Returns: [0, 1, 6, 7, 8, 9]
+    """
+    # Number of core orbitals to freeze (doubly occupied in active space)
+    n_core_frozen = mol.nelec[0] - nelecas // 2
+    
+    # Create list of frozen orbital indices:
+    # - Core orbitals: [0, 1, ..., n_core_frozen-1]
+    # - Virtual orbitals: [n_core_frozen + ncas, ..., mol.nao-1]
+    frozen_core = list(range(n_core_frozen))
+    frozen_virtual = list(range(n_core_frozen + ncas, mol.nao))
+    
+    return frozen_core + frozen_virtual
+
+
+def run_ccsd(scf_result, frozen_orbitals):
+    """
+    Perform Coupled Cluster Singles and Doubles calculation.
+    
+    Args:
+        scf_result (pyscf.scf.RHF): Converged RHF object
+        frozen_orbitals (list): Indices of orbitals to freeze
+    
+    Returns:
+        tuple: (ccsd_object, t1_amplitudes, t2_amplitudes)
+            - ccsd_object: Converged CCSD object
+            - t1_amplitudes: T1 cluster amplitudes (singles)
+            - t2_amplitudes: T2 cluster amplitudes (doubles)
+    """
+    ccsd = pyscf.cc.CCSD(scf_result, frozen=frozen_orbitals)
     ccsd.kernel()
-    t1 = ccsd.t1
-    t2 = ccsd.t2
+    return ccsd, ccsd.t1, ccsd.t2
 
-    # ncas, nelecas = (2, 2)  # must be the number of active atomic orbitals and the number of active electrons
 
-    mycas = mcscf.CASCI(scf, args.ncas, args.nelecas)
+def setup_casci(scf_result, ncas, nelecas):
+    """
+    Set up Complete Active Space Configuration Interaction calculation.
+    
+    Args:
+        scf_result (pyscf.scf.RHF): Converged RHF object
+        ncas (int): Number of active space orbitals
+        nelecas (int): Number of active space electrons
+    
+    Returns:
+        pyscf.mcscf.CASCI: CASCI object (not yet converged)
+    """
+    return mcscf.CASCI(scf_result, ncas, nelecas)
+
+
+def save_results(casci_obj, t1, t2, output_prefix):
+    """
+    Save FCIDUMP Hamiltonian and CCSD amplitudes to files.
+    
+    Args:
+        casci_obj (pyscf.mcscf.CASCI): CASCI object with active space info
+        t1 (np.ndarray): T1 CCSD amplitudes
+        t2 (np.ndarray): T2 CCSD amplitudes
+        output_prefix (str): Prefix for output filenames
+    
+    Output files:
+        - <output_prefix>_FCIDUMP: Full CI dump with Hamiltonian integrals
+        - <output_prefix>_t1.txt: T1 amplitudes in text format
+        - <output_prefix>_t2.npy: T2 amplitudes in NumPy binary format
+    """
+    pyscf.tools.fcidump.from_mcscf(casci_obj, output_prefix + "_FCIDUMP")
+    np.savetxt(output_prefix + "_t1.txt", t1)
+    np.save(output_prefix + "_t2", t2)
+
+
+if __name__ == "__main__":
+    args = parse_arguments()
+    
+    # Build molecule
+    mol = build_molecule(args.mol, args.basis, args.spin)
+    
+    # Perform RHF calculation
+    print("Running RHF calculation...")
+    scf_result = run_rhf(mol)
+    print(f"RHF energy: {scf_result.e_tot:.8f} Ha")
+    
+    # Determine frozen orbitals for CCSD
+    frozen_orbitals = get_frozen_orbitals(mol, args.ncas, args.nelecas)
+    print(f"Frozen orbitals: {frozen_orbitals}")
+    
+    # Run CCSD calculation
+    print("Running CCSD calculation...")
+    ccsd_result, t1, t2 = run_ccsd(scf_result, frozen_orbitals)
+    print(f"CCSD energy: {ccsd_result.e_tot:.8f} Ha")
+    print(f"CCSD correlation energy: {ccsd_result.e_corr:.8f} Ha")
+    
+    # Run optional CASCI calculation
+    casci_result = setup_casci(scf_result, args.ncas, args.nelecas)
     if args.run_casci:
-        mycas.kernel()
-        print("CASCI energy", mycas.e_tot)
-    pyscf.tools.fcidump.from_mcscf(mycas, args.outname + "_FCIDUMP")
-    np.savetxt(args.outname + "_t1.txt", t1)
-    np.save(args.outname + "_t2", t2)
-
-    # mo_coeff = scf.mo_coeff[:, [6, 7]]
-    # mo_occ = scf.mo_occ[[6, 7]]
-    #
-    # # Write FCIDUMP
-    # # tools.fcidump.from_mo(mol, 'FCIDUMP', mo_coeff, mo_occ)
-    #
-    # tools.fcidump.from_scf(
-    #     scf,
-    #     'FCIDUMP',
-    #     ncore=args.ncore,  # number of lowest orbitals frozen
-    #     ncas=args.nactive,  # number of orbitals to KEEP as "active"
-    # )
-
-    # tools.fcidump.from_mo(scf, )
-    #
-    # tools.fcidump.from_scf(
-    #     scf,
-    #     'FCIDUMP',
-    #     ncore=args.ncore,  # number of lowest orbitals frozen
-    #     ncas=args.nactive,  # number of orbitals to KEEP as "active"
-    # )
+        print("Running CASCI calculation...")
+        casci_result.kernel()
+        print(f"CASCI energy: {casci_result.e_tot:.8f} Ha")
+    
+    # Save results
+    save_results(casci_result, t1, t2, args.outname)
+    print(f"\nResults saved:")
+    print(f"  - {args.outname}_FCIDUMP (Hamiltonian)")
+    print(f"  - {args.outname}_t1.txt (CCSD T1 amplitudes)")
+    print(f"  - {args.outname}_t2.npy (CCSD T2 amplitudes)")

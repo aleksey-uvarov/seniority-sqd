@@ -7,13 +7,13 @@ import pandas as pd
 
 def run_single_experiment(inputargs, shots, split_spins, reps):
     """Run a single experiment with given configuration."""
-    # Find the directory containing main.py
-    workspace_dir = Path(".")
+    # Use absolute path to workspace
+    workspace_dir = Path("/workspace")
 
     # Convert relative molecule path to absolute
     molecule_path = Path(inputargs.fcidump).absolute()
 
-    cmd = ["python", "standard_sqd.py",
+    cmd = ["python", str(workspace_dir / "standard_sqd.py"),
            inputargs.fcidump,
            inputargs.ccsd_t1,
            inputargs.ccsd_t2,

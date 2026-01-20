@@ -24,7 +24,3 @@ RUN git clone https://github.com/theochem/pyci.git && \
     python3 -m pip install .
 
 # Expose JupyterLab port
-EXPOSE 8888
-
-# Default command to launch JupyterLab
-CMD ["jupyter", "lab", "--ip=0.0.0.0", "--no-browser", "--allow-root"]

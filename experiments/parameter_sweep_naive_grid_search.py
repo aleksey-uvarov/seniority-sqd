@@ -1,7 +1,9 @@
 import os
+import sys
+import argparse
 import subprocess
 from pathlib import Path
-from typing import Dict, List, Any, Tuple
+from typing import Dict, List, Any, Tuple, Union
 import numpy as np
 from itertools import product
 import pyscf.tools.fcidump
@@ -12,24 +14,133 @@ import json
 from tqdm import tqdm
 import uuid
 
+# Configure joblib to use /tmp/joblib and limit memory
+os.environ['JOBLIB_TEMP_FOLDER'] = '/tmp/joblib'
+os.environ['JOBLIB_MULTIPROCESSING_MAX_MEMORY'] = '5G'  # Max 5GB per worker
+
+# NOTE: For high shot counts (>1M), consider:
+# 1. Reducing N_JOBS to avoid OOM (Out-Of-Memory) failures
+# 2. Running with --sequential flag
+# 3. Increasing Docker container memory limits
+# Return code -9 (SIGKILL) indicates OOM killer terminated the process
+
+
+def discover_molecule_paths(molecule_input: Union[str, List[str]]) -> List[Path]:
+    """
+    Convert molecule input to a list of molecule paths.
+    
+    Args:
+        molecule_input: Either:
+            - A single file path (str)
+            - A directory path containing FCIDUMP files (str)
+            - A list of file paths (List[str])
+    
+    Returns:
+        List of Path objects for FCIDUMP files
+    """
+    if isinstance(molecule_input, list):
+        # Already a list, convert to Path objects
+        return [Path(p) for p in molecule_input]
+    
+    path = Path(molecule_input)
+    
+    if path.is_file():
+        # Single file
+        return [path]
+    elif path.is_dir():
+        # Directory - find all FCIDUMP files
+        # Look for files ending with '_FCIDUMP' (the standard naming convention)
+        fcidump_files = list(path.glob("*_FCIDUMP"))
+        
+        if not fcidump_files:
+            # Fallback: try other patterns
+            for pattern in ['*FCIDUMP', '*.FCIDUMP', '*fcidump']:
+                fcidump_files.extend(path.glob(pattern))
+        
+        # Remove duplicates and sort
+        fcidump_files = sorted(set(f for f in fcidump_files if f.is_file() and not f.name.startswith('.')))
+        
+        if not fcidump_files:
+            raise FileNotFoundError(f"No FCIDUMP files found in directory: {path}\n"
+                                  f"Expected files matching pattern '*_FCIDUMP'")
+        else:
+            print(f"Found {len(fcidump_files)} FCIDUMP file(s) in {path}:")
+            for f in fcidump_files[:5]:  # Show first 5
+                print(f"  - {f.name}")
+            if len(fcidump_files) > 5:
+                print(f"  ... and {len(fcidump_files) - 5} more")
+        
+        return fcidump_files
+    else:
+        raise FileNotFoundError(f"Path not found: {molecule_input}")
+
+
+def extract_stretch_distance(fcidump_path: Path) -> str:
+    """Extract stretch distance from filename for organizing results.
+    
+    Expected format: molecule_<distance>_basis_...
+    Example: n2_1_20_ccpvdz_10o10e_FCIDUMP -> '1.20'
+    
+    Returns:
+        String representation of distance (e.g., '1.20A') or 'unknown'
+    """
+    filename = fcidump_path.stem  # Remove extension
+    parts = filename.split('_')
+    
+    # Try to find distance pattern (e.g., '1_20' or '1_2')
+    for i, part in enumerate(parts):
+        if i + 1 < len(parts) and part.isdigit():
+            next_part = parts[i + 1]
+            if next_part.isdigit() and len(next_part) <= 2:
+                # Found distance pattern like '1_20'
+                distance_str = f"{part}.{next_part}A"
+                return distance_str
+    
+    return 'unknown'
+
+
+def create_results_dir_for_molecule(molecule_path: Path, base_output_dir: str) -> Path:
+    """Create results directory based on molecule's stretch distance.
+    
+    Args:
+        molecule_path: Path to FCIDUMP file
+        base_output_dir: Base directory for results
+        
+    Returns:
+        Path to results directory for this molecule
+    """
+    distance = extract_stretch_distance(molecule_path)
+    results_dir = Path(base_output_dir) / f"Results_{distance}_stretch"
+    results_dir.mkdir(parents=True, exist_ok=True)
+    return results_dir
+
 
 def read_molecule_info(fcidump_path):
     """Read number of orbitals and electrons from FCIDUMP file."""
-    data = pyscf.tools.fcidump.read(fcidump_path)
-    n_orbitals = data['NORB']
-    n_electrons = data['NELEC']
-    return n_orbitals, n_electrons
+    try:
+        data = pyscf.tools.fcidump.read(fcidump_path)
+        n_orbitals = data['NORB']
+        n_electrons = data['NELEC']
+        return n_orbitals, n_electrons
+    except Exception as e:
+        raise RuntimeError(f"Failed to read FCIDUMP file: {fcidump_path}\n"
+                         f"Error: {str(e)}\n"
+                         f"Make sure you've run Step 1 to generate Hamiltonians first.")
 
 def validate_config(config, n_orbitals, n_electrons):
     """Check if configuration respects molecular constraints."""
     # Basic range checks
     if not (0 <= config['lowest_mo_csf'] < config['highest_mo_csf'] < n_orbitals):
+        print(f"Invalid CSF range: [{config['lowest_mo_csf']}, {config['highest_mo_csf']}] for n_orbitals={n_orbitals}")
         return False
     if not (0 <= config['lowest_mo_ucsf'] < config['highest_mo_ucsf'] < n_orbitals):
+        print(f"Invalid UCSF range: [{config['lowest_mo_ucsf']}, {config['highest_mo_ucsf']}] for n_orbitals={n_orbitals}")
         return False
     if config['lowest_mo_csf'] < config['lowest_mo_ucsf']:
+        print(f"Invalid range: lowest_mo_csf ({config['lowest_mo_csf']}) < lowest_mo_ucsf ({config['lowest_mo_ucsf']})")
         return False
     if config['highest_mo_csf'] > config['highest_mo_ucsf']:
+        print(f"Invalid range: highest_mo_csf ({config['highest_mo_csf']}) > highest_mo_ucsf ({config['highest_mo_ucsf']})")
         return False
     
     # Calculate max unpaired electrons in CSF active space
@@ -39,19 +150,24 @@ def validate_config(config, n_orbitals, n_electrons):
     max_unpaired = min(n_active_electrons, n_active_orbitals * 2 - n_active_electrons)
     
     if config['max_seniority'] > max_unpaired:
+        print(f"Invalid max_seniority: {config['max_seniority']} exceeds max unpaired electrons {max_unpaired} in CSF space")
         return False
     
     return True
 
 
 def generate_parameter_grid(molecule_path, param_ranges) -> List[Dict[str, Any]]:
-    """Generate valid parameter combinations for a molecule."""
+    """Generate valid parameter combinations for a single molecule."""
     n_orbitals, n_electrons = read_molecule_info(molecule_path)
     
     configs = []
+    print(f"Configs for molecule {molecule_path.name} (n_orbitals={n_orbitals}, n_electrons={n_electrons}):")
     for values in product(*param_ranges.values()):
+        print(f"  Trying combination: {values}")
+
         config = dict(zip(param_ranges.keys(), values))
-        config['input_molecule'] = molecule_path
+        # Store absolute path to avoid issues when loading from different working directories
+        config['input_molecule'] = str(molecule_path.absolute())
         
         if validate_config(config, n_orbitals, n_electrons):
             configs.append(config)
@@ -59,42 +175,153 @@ def generate_parameter_grid(molecule_path, param_ranges) -> List[Dict[str, Any]]
     return configs
 
 
-def run_single_experiment(config):
-    """Run a single experiment with given configuration."""
-    # Find the directory containing main.py
-    workspace_dir = Path(".")
+def generate_parameter_grid_multi_molecule(molecule_input: Union[str, List[str]], param_ranges: Dict[str, List[Any]]) -> List[Dict[str, Any]]:
+    """
+    Generate valid parameter combinations across multiple molecules.
     
-    # Convert relative molecule path to absolute
-    molecule_path = Path(config['input_molecule']).absolute()
+    Args:
+        molecule_input: Either a single molecule path, a directory with FCIDUMP files, or a list of paths
+        param_ranges: Dictionary of parameter names to lists of values to try
+    
+    Returns:
+        List of configuration dictionaries, each with 'input_molecule' field
+    """
+    molecule_paths = discover_molecule_paths(molecule_input)
+    
+    if not molecule_paths:
+        raise ValueError("No molecule files found!")
+    
+    all_configs = []
+    
+    print(f"\n{'='*60}")
+    print(f"Generating parameter grid for {len(molecule_paths)} molecule(s)...")
+    print(f"{'='*60}\n")
+    
+    for mol_path in molecule_paths:
+        print(f"Processing molecule: {mol_path.name}")
+        try:
+            print(f"  Reading molecule info...")
+            configs = generate_parameter_grid(mol_path, param_ranges)
+            all_configs.extend(configs)
+            print(f"  Generated {len(configs)} valid configurations")
+        except Exception as e:
+            print(f"  Error processing {mol_path.name}: {e}")
+            continue
+    
+    print(f"\n{'='*60}")
+    print(f"Total configurations across all molecules: {len(all_configs)}")
+    print(f"{'='*60}\n")
+    
+    return all_configs
 
+
+def parse_energy_from_stdout(stdout: str) -> float:
+    """Extract energy from stdout, returns None if not found."""
+    try:
+        return float(stdout.splitlines()[-1])
+    except (ValueError, IndexError):
+        return None
+
+
+def parse_csfs_from_stdout(stdout: str) -> int:
+    """Extract number of CSFs from stdout."""
+    if "Total # of CSF states:" in stdout:
+        try:
+            return int(stdout.split("Total # of CSF states:")[-1].splitlines()[0].strip())
+        except (ValueError, IndexError):
+            pass
+    return None
+
+
+def parse_sds_from_stdout(stdout: str) -> tuple:
+    """Extract SD information from stdout."""
+    full_info = ""
+    total_pre = None
+    
+    if "===== unique SDs ======" in stdout:
+        try:
+            start = stdout.find("===== unique SDs ======") + len("===== unique SDs ======")
+            end = stdout.find("="*20, start)
+            full_info = stdout[start:end].strip()
+            total_pre = full_info.split("Total")[-1].strip()
+        except (ValueError, IndexError):
+            pass
+    
+    return full_info, total_pre
+
+
+def parse_split_spins_from_stdout(stdout: str) -> tuple:
+    """Extract split-spins information from stdout."""
+    unique_single = "N/A"
+    total_post = "N/A"
+    
+    if "unique single-spin SDs" in stdout:
+        try:
+            start = stdout.find("unique single-spin SDs") + len("unique single-spin SDs")
+            end = stdout.find("Total", start)
+            unique_single = stdout[start:end].strip()
+            
+            start2 = stdout.find("Total", stdout.find("unique single-spin SDs")) + len("Total")
+            end2 = stdout.find("*"*20, stdout.find("unique single-spin SDs"))
+            total_post = stdout[start2:end2].strip()
+        except (ValueError, IndexError):
+            pass
+    
+    return unique_single, total_post
+
+
+def run_single_experiment(config, results_dir=None):
+    """Run a single experiment with given configuration.
+    
+    Args:
+        config: Configuration dictionary
+        results_dir: Directory where sampled SD files should be saved (optional)
+    """
+    # Use absolute path to workspace and main.py
+    workspace_dir = Path("/workspace").resolve()
+    main_py_path = workspace_dir / "main.py"
+    
+    # Verify main.py exists
+    if not main_py_path.exists():
+        raise FileNotFoundError(f"main.py not found at expected location: {main_py_path}")
+    
+    # Convert molecule path to absolute for execution
+    # If path is relative, resolve it relative to /workspace, not CWD
+    molecule_path = Path(config['input_molecule'])
+    if not molecule_path.is_absolute():
+        molecule_path = workspace_dir / molecule_path
+    molecule_path = molecule_path.resolve()
+    
+    # Create unique ID that includes molecule name
     unique_id_for_this_run = (f"{molecule_path.stem}_csf{config['lowest_mo_csf']}-{config['highest_mo_csf']}"
                               + f"_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{config['max_seniority']}"
                               + f"_shots{config['shots']}_avo{config.get('avo', False)}_split_spins{config.get('split_spins', False)}" + str(uuid.uuid4()))
     
     cmd = [
-        'python3', 'main.py',
-        str(molecule_path),  # Use absolute path for the molecule file
-        str(config['lowest_mo_csf']),
-        str(config['highest_mo_csf']),
-        str(config['lowest_mo_ucsf']),
-        str(config['highest_mo_ucsf']),
+        'python3', str(main_py_path), str(molecule_path),
+        str(config['lowest_mo_csf']), str(config['highest_mo_csf']),
+        str(config['lowest_mo_ucsf']), str(config['highest_mo_ucsf']),
         '--mp2_ampld_thrsh', str(config.get('mp2_ampld_thrsh', 0.0)),
         '--shots', str(config.get('shots', 1000)),
         '--max_seniority', str(config.get('max_seniority', 4)),
     ]
     
     # Add optional flags
-    if config.get('no_pairs'):
-        cmd.append('--no_pairs')
-    if config.get('split_spins'):
-        cmd.append('--split_spins')
-    if config.get('enrich_samples'):
-        cmd.append('--enrich_samples')
-    if config.get('avo'):
-        cmd.append('--avo')
+    flag_map = [
+        ('no_pairs', '--no_pairs'),
+        ('split_spins', '--split_spins'),
+        ('enrich_samples', '--enrich_samples'),
+        ('avo', '--avo'),
+    ]
+    cmd.extend([flag for key, flag in flag_map if config.get(key)])
+    
     if config.get('sample_only'):
-        cmd.append('--sample_only')
-        cmd.extend(['--sample_output', f'sampled_sds_{unique_id_for_this_run}.txt'])
+        # Construct full path for sample output
+        if results_dir:
+            sample_output_path = Path(results_dir) / f'sampled_sds_{unique_id_for_this_run}.txt'
+        else:
+            sample_output_path = Path(f'sampled_sds_{unique_id_for_this_run}.txt')
+        cmd.extend(['--sample_only', '--sample_output', str(sample_output_path)])
     if config.get('read_only'):
         cmd.append('--read_only')
     if config.get('read_from'):
@@ -104,74 +331,35 @@ def run_single_experiment(config):
     print(f"Running command: {' '.join(cmd)}\n")
     
     try:
-        # Run from the workspace directory where main.py is located
-        result = subprocess.run(
-            cmd, 
-            capture_output=True, 
-            text=True,
-            cwd=workspace_dir  # Set working directory
+        result = subprocess.run(cmd, capture_output=True, text=True, cwd=workspace_dir)
+        
+        success = result.returncode == 0
+        stdout = result.stdout
+        
+        # Parse outputs based on mode and success
+        energy = parse_energy_from_stdout(stdout) if success and not config.get('sample_only') else None
+        num_csfs = parse_csfs_from_stdout(stdout) if success else None
+        full_info_sds, total_sds_pre = parse_sds_from_stdout(stdout) if success else ("", None)
+        
+        unique_single_spin, total_sds_post = (
+            parse_split_spins_from_stdout(stdout) 
+            if success and config.get('split_spins') and not config.get('sample_only') 
+            else ("N/A", "N/A")
         )
-        # Only parse energy if not in sample_only mode
-        energy = None
-        if result.returncode == 0 and not config.get('sample_only'):
-            try:
-                energy = float(result.stdout.splitlines()[-1])
-            except (ValueError, IndexError):
-                pass  # Energy couldn't be parsed
-        
-        # Parse num CSFs
-        num_csfs = None
-        if result.returncode == 0 and "Total # of CSF states:" in result.stdout:
-            try:
-                num_csfs = int(result.stdout.split("Total # of CSF states:")[-1].splitlines()[0].strip())
-            except (ValueError, IndexError):
-                pass
-        
-        # Parse SD info (always available, even in sample_only mode)
-        full_info_sds = ""
-        total_sds_pre = None
-        if result.returncode == 0 and "===== unique SDs ======" in result.stdout:
-            try:
-                start_idx = result.stdout.find("===== unique SDs ======") + len("===== unique SDs ======")
-                end_idx = result.stdout.find("="*20, start_idx)
-                full_info_sds = result.stdout[start_idx:end_idx].strip()
-                total_sds_pre = full_info_sds.split("Total")[-1].strip()
-            except (ValueError, IndexError):
-                pass
-        
-        # Parse split_spins info (only available if NOT sample_only and split_spins is True)
-        unique_single_spin = "N/A"
-        total_sds_post = "N/A"
-        if (result.returncode == 0 and 
-            config.get('split_spins') and 
-            not config.get('sample_only') and
-            "unique single-spin SDs" in result.stdout):
-            try:
-                start_idx = result.stdout.find("unique single-spin SDs") + len("unique single-spin SDs")
-                end_idx = result.stdout.find("Total", start_idx)
-                unique_single_spin = result.stdout[start_idx:end_idx].strip()
-                
-                start_idx2 = result.stdout.find("Total", result.stdout.find("unique single-spin SDs")) + len("Total")
-                end_idx2 = result.stdout.find("*"*20, result.stdout.find("unique single-spin SDs"))
-                total_sds_post = result.stdout[start_idx2:end_idx2].strip()
-            except (ValueError, IndexError):
-                pass
  
         return {
             'config': config,
-            'status': 'success' if result.returncode == 0 else 'failed',
+            'status': 'success' if success else 'failed',
             'returncode': result.returncode,
             'calculated_ground_state_energy': energy,
             'execution_time': time.time() - start_time,
-            "num CSFs": num_csfs,
-            # 'stdout': result.stdout,
-            "full info SDs": full_info_sds,
-            "Total SDs (pre-split-spins)":  total_sds_pre,   
-            "unique single-spin SDs": unique_single_spin,
-            "Total SDs (post-split-spins)":  total_sds_post,
+            'num CSFs': num_csfs,
+            'full info SDs': full_info_sds,
+            'Total SDs (pre-split-spins)': total_sds_pre,
+            'unique single-spin SDs': unique_single_spin,
+            'Total SDs (post-split-spins)': total_sds_post,
             'stderr': result.stderr,
-            "associated SDs file": f'sampled_sds_{unique_id_for_this_run}.txt' if config.get('sample_only') else None
-
+            'associated SDs file': f'sampled_sds_{unique_id_for_this_run}.txt' if config.get('sample_only') else None
         }
     except Exception as e:
         return {
@@ -186,70 +374,45 @@ def format_error_output(result: Dict[str, Any]) -> Dict[str, Any]:
     if result['status'] == 'success':
         return result
     
-    # Extract key information
+    cfg = result['config']
     formatted = {
         'status': result['status'],
         'config_summary': {
-            'molecule': Path(result['config']['input_molecule']).name,
-            'CSF_range': f"[{result['config']['lowest_mo_csf']}-{result['config']['highest_mo_csf']}]",
-            'UCSF_range': f"[{result['config']['lowest_mo_ucsf']}-{result['config']['highest_mo_ucsf']}]",
-            'seniority': result['config']['max_seniority'],
-            'shots': result['config']['shots'],
-            'mp2_ampld_thrsh': result['config'].get('mp2_ampld_thrsh', 0.0),
-            'options': {k: v for k, v in result['config'].items() 
-                       if k in ['no_pairs', 'split_spins', 'enrich_samples', 'avo'] and v}
+            'molecule': Path(cfg['input_molecule']).name,
+            'CSF_range': f"[{cfg['lowest_mo_csf']}-{cfg['highest_mo_csf']}]",
+            'UCSF_range': f"[{cfg['lowest_mo_ucsf']}-{cfg['highest_mo_ucsf']}]",
+            'seniority': cfg['max_seniority'],
+            'shots': cfg['shots'],
+            'mp2_ampld_thrsh': cfg.get('mp2_ampld_thrsh', 0.0),
+            'options': {k: v for k, v in cfg.items() if k in ['no_pairs', 'split_spins', 'enrich_samples', 'avo'] and v}
         }
     }
     
-    # Add execution time if available
     if 'execution_time' in result:
         formatted['execution_time'] = f"{result['execution_time']:.2f}s"
-    
-    # Handle exception-based errors (from the except block)
     if 'error' in result:
         formatted['error'] = result['error']
-    
-    # Handle subprocess errors (stderr)
-    if 'stderr' in result and result['stderr']:
-        stderr = result['stderr'].strip()
-        if stderr:
-            # Try to extract the most relevant error information
-            error_lines = stderr.split('\n')
-            
-            # Look for Python traceback
-            traceback_start = None
-            for i, line in enumerate(error_lines):
-                if 'Traceback' in line:
-                    traceback_start = i
-                    break
-            
-            if traceback_start is not None:
-                # Get the full traceback (limiting to last 15 lines for readability)
-                traceback = '\n'.join(error_lines[traceback_start:])
-                if len(error_lines[traceback_start:]) > 15:
-                    traceback = '\n'.join(error_lines[-15:])
-                formatted['error_traceback'] = traceback
-                
-                # Also extract just the final error message
-                for line in reversed(error_lines):
-                    if line.strip() and not line.startswith(' '):
-                        formatted['error_message'] = line.strip()
-                        break
-            else:
-                # No traceback, include the full stderr (limit length)
-                if len(stderr) > 500:
-                    formatted['stderr'] = stderr[:500] + "... (truncated)"
-                else:
-                    formatted['stderr'] = stderr
-    
-    # Include return code if available
     if 'returncode' in result and result['returncode'] != 0:
         formatted['returncode'] = result['returncode']
     
-    # Extract useful info from stdout
-    if 'stdout' in result and result['stdout']:
+    # Handle stderr with traceback extraction
+    stderr = result.get('stderr', '').strip()
+    if stderr:
+        error_lines = stderr.split('\n')
+        traceback_indices = [i for i, line in enumerate(error_lines) if 'Traceback' in line]
         
-        pass
+        if traceback_indices:
+            start = traceback_indices[0]
+            traceback_lines = error_lines[start:] if len(error_lines[start:]) <= 15 else error_lines[-15:]
+            formatted['error_traceback'] = '\n'.join(traceback_lines)
+            
+            # Extract final error message
+            for line in reversed(error_lines):
+                if line.strip() and not line.startswith(' '):
+                    formatted['error_message'] = line.strip()
+                    break
+        else:
+            formatted['stderr'] = stderr[:500] + "... (truncated)" if len(stderr) > 500 else stderr
     
     return formatted
 
@@ -272,6 +435,19 @@ def analyze_results(results):
     print(f"Failed: {len(failed)} ({100*len(failed)/len(results):.1f}%)")
     print(f"Errors: {len(errors)} ({100*len(errors)/len(results):.1f}%)")
     
+    # Group results by molecule
+    molecules_in_results = set()
+    for r in results:
+        if 'config' in r and 'input_molecule' in r['config']:
+            molecules_in_results.add(Path(r['config']['input_molecule']).name)
+    
+    if len(molecules_in_results) > 1:
+        print(f"\nResults by molecule:")
+        for mol_name in sorted(molecules_in_results):
+            mol_results = [r for r in results if Path(r['config']['input_molecule']).name == mol_name]
+            mol_successful = [r for r in mol_results if r['status'] == 'success']
+            print(f"  {mol_name}: {len(mol_results)} runs, {len(mol_successful)} successful")
+    
     if successful:
         energies = [r['calculated_ground_state_energy'] for r in successful if r.get('calculated_ground_state_energy') is not None]
         if energies:
@@ -284,10 +460,23 @@ def analyze_results(results):
             best_idx = energies.index(min(energies))
             best_config = successful[best_idx]['config']
             print(f"\nBest configuration:")
+            print(f"  Molecule: {Path(best_config['input_molecule']).name}")
             print(f"  CSF range: [{best_config['lowest_mo_csf']}-{best_config['highest_mo_csf']}]")
             print(f"  UCSF range: [{best_config['lowest_mo_ucsf']}-{best_config['highest_mo_ucsf']}]")
             print(f"  Seniority: {best_config['max_seniority']}")
             print(f"  Shots: {best_config['shots']}")
+            
+            # If multiple molecules, show best for each
+            if len(molecules_in_results) > 1:
+                print(f"\nBest energy per molecule:")
+                for mol_name in sorted(molecules_in_results):
+                    mol_successful = [r for r in successful 
+                                     if Path(r['config']['input_molecule']).name == mol_name 
+                                     and r.get('calculated_ground_state_energy') is not None]
+                    if mol_successful:
+                        mol_energies = [r['calculated_ground_state_energy'] for r in mol_successful]
+                        best_mol_energy = min(mol_energies)
+                        print(f"  {mol_name}: {best_mol_energy:.6f}")
     
     if failed or errors:
         print(f"\n{'='*60}")
@@ -311,9 +500,9 @@ def analyze_results(results):
 def config_to_key(config):
     """Convert a config dict to a hashable key for comparison.
     
-    Uses only the parameters that define uniqueness, not the molecule path.
+    Includes input_molecule to distinguish between identical parameters on different molecules.
     """
-    key_params = ['lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
+    key_params = ['input_molecule', 'lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
                   'max_seniority', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins', 
                   'enrich_samples', 'avo']
     return tuple(config.get(k, None) for k in key_params)
@@ -550,83 +739,303 @@ def augment_param_grid(base_configs: List[Dict[str, Any]], extra_param_ranges: D
             new_config.update(extra_params)
             augmented_configs.append(new_config)
 
+    print(f"\n{'='*60}\nAugmented parameter grid:")
+    for config in augmented_configs:
+        print(config)
+    print(f"{'='*60}\n")
+
     return augmented_configs
 
-if __name__ == "__main__":
 
-    molecule_path = "hamiltonians/N2_2A_10o10e_FCIDUMP"
-    # Example usage
-    n_orbitals, n_electrons = read_molecule_info(molecule_path)
-    print(f"Number of orbitals: {n_orbitals}, Number of electrons: {n_electrons}")
+def parse_args():
+    """Parse command-line arguments."""
+    parser = argparse.ArgumentParser(
+        description='Run parameter sweep over molecular configurations',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Sample-only mode (Step 2): Generate SD samples
+  python parameter_sweep_naive_grid_search.py \\
+      --molecule-input hamiltonians/N2_at_different_stretch_distances/ \\
+      --sample-only \\
+      --output-dir experiments/bond_breaking_results \\
+      --n-jobs 8
 
+  # Full mode (Step 3): Compute eigenvalues from existing samples
+  python parameter_sweep_naive_grid_search.py \\
+      --molecule-input hamiltonians/N2_at_different_stretch_distances/ \\
+      --jsonl-dir experiments/bond_breaking_results \\
+      --sds-dir experiments/bond_breaking_results \\
+      --output-dir experiments/bond_breaking_results \\
+      --n-jobs 8
+        """
+    )
+    
+    # Input/Output
+    parser.add_argument('--molecule-input', type=str, default=None,
+                       help='Path to molecule file, directory, or comma-separated list')
+    parser.add_argument('--output-dir', type=str, default='experiments',
+                       help='Base output directory for results (default: experiments)')
+    parser.add_argument('--results-file', type=str, default=None,
+                       help='Output JSONL file name (default: auto-generated with timestamp)')
+    
+    # Mode selection
+    parser.add_argument('--sample-only', action='store_true',
+                       help='Only sample SDs without computing eigenvalues (Step 2)')
+    parser.add_argument('--from-samples', action='store_true',
+                       help='Load from existing samples and compute eigenvalues (Step 3)')
+    parser.add_argument('--jsonl-dir', type=str, default=None,
+                       help='Directory with JSONL files from sample_only runs (for --from-samples)')
+    parser.add_argument('--sds-dir', type=str, default=None,
+                       help='Directory with SD text files (for --from-samples)')
+    
+    # Parameter ranges (comma-separated lists)
+    parser.add_argument('--lowest-mo-csf', type=str, default='2,4',
+                       help='Comma-separated values for lowest_mo_csf (default: "2,4")')
+    parser.add_argument('--highest-mo-csf', type=str, default='5,7',
+                       help='Comma-separated values for highest_mo_csf (default: "5,7")')
+    parser.add_argument('--lowest-mo-ucsf', type=str, default='0',
+                       help='Comma-separated values for lowest_mo_ucsf (default: "0")')
+    parser.add_argument('--highest-mo-ucsf', type=str, default='auto',
+                       help='Comma-separated values for highest_mo_ucsf (default: "auto" = n_orbitals-1)')
+    parser.add_argument('--max-seniority', type=str, default='2',
+                       help='Comma-separated values for max_seniority (default: "2")')
+    parser.add_argument('--shots', type=str, default='1000,10000,100000,1000000',
+                       help='Comma-separated values for shots (default: "1000,10000,100000,1000000")')
+    parser.add_argument('--mp2-ampld-thrsh', type=str, default='0.0',
+                       help='Comma-separated values for mp2_ampld_thrsh (default: "0.0")')
+    
+    # Boolean flags
+    parser.add_argument('--no-pairs', action='store_true',
+                       help='Skip making UCSFs and sample from CSFs instead')
+    parser.add_argument('--split-spins', type=str, default='true,false',
+                       help='Comma-separated true/false for split_spins (default: "true,false")')
+    parser.add_argument('--enrich-samples', type=str, default='false,true',
+                       help='Comma-separated true/false for enrich_samples (default: "false,true")')
+    parser.add_argument('--avo', action='store_true',
+                       help='Use variationally optimized states')
+    
+    # Execution settings
+    parser.add_argument('--n-jobs', type=int, default=8,
+                       help='Number of parallel jobs (default: 8)')
+    parser.add_argument('--sequential', action='store_true',
+                       help='Run sequentially instead of parallel')
+    parser.add_argument('--per-distance-folders', action='store_true', default=True,
+                       help='Organize results by stretch distance (default: True)')
+    
+    return parser.parse_args()
+
+
+def parse_bool_list(bool_str: str) -> List[bool]:
+    """Parse comma-separated boolean string."""
+    return [s.strip().lower() in ('true', '1', 'yes') for s in bool_str.split(',')]
+
+
+def parse_int_list(int_str: str) -> List[int]:
+    """Parse comma-separated integer string."""
+    return [int(s.strip()) for s in int_str.split(',')]
+
+
+def parse_float_list(float_str: str) -> List[float]:
+    """Parse comma-separated float string."""
+    return [float(s.strip()) for s in float_str.split(',')]
+
+
+def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
+    """Build parameter ranges dictionary from command-line arguments."""
     param_ranges = {
-        'lowest_mo_csf': [2],
-        'highest_mo_csf': [7],
-        'lowest_mo_ucsf': [0],
-        'highest_mo_ucsf': [n_orbitals - 1],
-        'max_seniority': [2],
-        'shots': [1000, 10_000, 100_000, 1_000_000, ],
-        'no_pairs': [False],
-        'split_spins': [True, False],
-        'enrich_samples': [False, True],
-        'avo': [False],
-        "sample_only": [True]
+        'lowest_mo_csf': parse_int_list(args.lowest_mo_csf),
+        'highest_mo_csf': parse_int_list(args.highest_mo_csf),
+        'lowest_mo_ucsf': parse_int_list(args.lowest_mo_ucsf),
+        'highest_mo_ucsf': [n_orbitals - 1] if args.highest_mo_ucsf == 'auto' else parse_int_list(args.highest_mo_ucsf),
+        'max_seniority': parse_int_list(args.max_seniority),
+        'shots': parse_int_list(args.shots),
+        'mp2_ampld_thrsh': parse_float_list(args.mp2_ampld_thrsh),
+        'no_pairs': [args.no_pairs],
+        'split_spins': parse_bool_list(args.split_spins),
+        'enrich_samples': parse_bool_list(args.enrich_samples),
+        'avo': [args.avo],
     }
     
+    if args.sample_only:
+        param_ranges['sample_only'] = [True]
+    
+    return param_ranges
+
+
+if __name__ == "__main__":
+    
+    # Parse command-line arguments
+    args = parse_args() if len(sys.argv) > 1 else None
+
+    print(f"\n{'='*60}")
+    print(f"Parameter Sweep Configuration aaaaa")
+    print(f"{'='*60}\n")
+    
     # ============================================
-    # OPTIMIZED PARALLELIZATION SETTINGS
+    # MOLECULE INPUT OPTIONS
     # ============================================
-    # Benchmark winner: joblib with loky backend
-    # Options:
-    #   - n_jobs=8  : Best balance (6.11x speedup, 76.3% efficiency)
-    #   - n_jobs=12 : Maximum speed (6.56x speedup, 54.6% efficiency)
-    #   - n_jobs=4  : Most efficient (4.01x speedup, 100.4% efficiency)
-    # Note: efficiency is defined as (speedup / n_jobs) * 100%
-    # Speedup is defined as (time_sequential / time_parallel)
+    if args and args.molecule_input:
+        # CLI mode: use command-line arguments
+        molecule_input = args.molecule_input
+    else:
+        # Config mode: use default configuration
+        # Option 1: Single molecule file
+        # molecule_input = "hamiltonians/N2_2A_10o10e_FCIDUMP"
+        
+        # Option 2: Directory containing FCIDUMP files
+        molecule_input = "hamiltonians/N2_at_different_stretch_distances/"
+        
+        # Option 3: List of specific molecule paths
+        # molecule_input = [
+        #     "hamiltonians/N2_2A_10o10e_FCIDUMP",
+        #     "hamiltonians/H2O_FCIDUMP",
+        #     "hamiltonians/LiH_FCIDUMP",
+        # ]
+    
+    # Discover all molecule paths to sweep over
+    molecule_paths = discover_molecule_paths(molecule_input)
+    print(f"Discovered {len(molecule_paths)} molecule(s) for parameter sweep aaaaaaaaaaaaaaaaaaaa")
+    if not molecule_paths:
+        print("Error: No molecule files found!")
+        exit(1)
+    
+    # Get n_orbitals and n_electrons from first molecule
+    n_orbitals, n_electrons = read_molecule_info(molecule_paths[0])
+    print(f"Number of orbitals: {n_orbitals}, Number of electrons: {n_electrons}")
+    
+    # Validate that all molecules have the same number of orbitals and electrons
+    if len(molecule_paths) > 1:
+        print(f"\nValidating {len(molecule_paths)} molecules have matching dimensions...")
+        for mol_path in molecule_paths[1:]:
+            mol_orbs, mol_elecs = read_molecule_info(mol_path)
+            if mol_orbs != n_orbitals or mol_elecs != n_electrons:
+                raise ValueError(
+                    f"Molecule dimension mismatch!\n"
+                    f"  {molecule_paths[0].name}: {n_orbitals} orbitals, {n_electrons} electrons\n"
+                    f"  {mol_path.name}: {mol_orbs} orbitals, {mol_elecs} electrons\n"
+                    f"All molecules must have the same number of orbitals and electrons."
+                )
+        print("✓ All molecules have matching dimensions\n")
 
-    PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
-    N_JOBS = 8  # Recommended: best balance of speed and efficiency
-    # N_JOBS = 12  # Uncomment for absolute maximum speed (7% faster, but 22% less efficient)
-
-    for _ in range(1):
-
-        # configs = generate_parameter_grid(molecule_path, param_ranges)
-        SDs_dir = "/workspace/experiments/new_stretch_distance/sampled_sds_N2_2A"
-        jsonl_dir = "/workspace/experiments/new_stretch_distance"
-        configs = generate_param_grid_from_samples(jsonl_dir, SDs_dir)
+    # Build parameter ranges from CLI or config defaults
+    if args:
+        # CLI mode
+        param_ranges = build_param_ranges_from_args(args, n_orbitals)
+        output_base_dir = args.output_dir
+        PARALLELIZATION = "sequential" if args.sequential else "joblib-loky"
+        N_JOBS = args.n_jobs
+        use_per_distance_folders = args.per_distance_folders
+    else:
+        # Config mode
+        param_ranges = {
+            'lowest_mo_csf': [2, 4],
+            'highest_mo_csf': [5, 7],
+            'lowest_mo_ucsf': [0],
+            'highest_mo_ucsf': [9],
+            'max_seniority': [0, 2, 4, 6],
+            'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
+            'no_pairs': [False],
+            'split_spins': [True, False],
+            'enrich_samples': [False, True],
+            'avo': [False],
+            "sample_only": [True]
+        }
+        output_base_dir = "experiments/bond_breaking_results/"
+        PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
+        N_JOBS = 6
+        use_per_distance_folders = True
+    
+    # ============================================
+    # CONFIGURATION GENERATION OPTIONS
+    # ============================================
+    
+    if args and args.from_samples:
+        # Option B: Load from existing sampled SDs
+        if not args.jsonl_dir or not args.sds_dir:
+            print("Error: --from-samples requires --jsonl-dir and --sds-dir")
+            sys.exit(1)
+        print(f"Loading configurations from existing sample in {args.jsonl_dir} and {args.sds_dir}...")
+        configs = generate_param_grid_from_samples(args.jsonl_dir, args.sds_dir)
+        print(f"Loaded {len(configs)} configurations from samples.")
         keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them = ['split_spins', 'enrich_samples']
         configs = augment_param_grid(configs, 
                                      {k: param_ranges[k] for k in keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them}, 
                                      keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them)
+    else:
+        # Option A: Generate fresh parameter grid across multiple molecules
+        print(f"Generating parameter grid...")
+        configs = generate_parameter_grid_multi_molecule(molecule_input, param_ranges)
 
-        print(f"Generated {len(configs)} valid configurations.")
+    print(f"Generated {len(configs)} valid configurations.")
+        
+    # ============================================
+    # ORGANIZE BY DISTANCE IF REQUESTED
+    # ============================================
+    if use_per_distance_folders and len(molecule_paths) > 0:
+        # Group configs by molecule/distance
+        configs_by_distance = {}
+        for config in configs:
+            mol_path = Path(config['input_molecule'])
+            distance = extract_stretch_distance(mol_path)
+            if distance not in configs_by_distance:
+                configs_by_distance[distance] = []
+            configs_by_distance[distance].append(config)
+        
+        print(f"\n{'='*60}")
+        print(f"Organizing {len(configs)} configs into {len(configs_by_distance)} distance folders")
+        for dist, cfgs in sorted(configs_by_distance.items()):
+            print(f"  {dist}: {len(cfgs)} configs")
+        print(f"{'='*60}\n")
+    else:
+        # Single folder for all results
+        configs_by_distance = {'all': configs}
+    
+    # ============================================
+    # RUN SWEEP FOR EACH DISTANCE GROUP
+    # ============================================
+    for distance_label, distance_configs in configs_by_distance.items():
+        if use_per_distance_folders:
+            results_dir = Path(output_base_dir) / f"Results_{distance_label}_stretch"
+            results_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            results_dir = Path(output_base_dir)
+            results_dir.mkdir(parents=True, exist_ok=True)
+        
+        print(f"\n{'='*60}")
+        print(f"Processing distance group: {distance_label}")
+        print(f"Results directory: {results_dir}")
+        print(f"{'='*60}\n")
         
         # Use JSON Lines format (.jsonl) for streaming results
         timestamp = time.strftime("%Y%m%d_%H%M%S")
-        results_file = f"parameter_sweep_results_{timestamp}.jsonl"
-        summary_file = f"parameter_sweep_summary_{timestamp}.json"
+        if args and args.results_file:
+            results_file = results_dir / args.results_file
+        else:
+            results_file = results_dir / f"parameter_sweep_results_{timestamp}.jsonl"
+        summary_file = results_dir / f"parameter_sweep_summary_{timestamp}.json"
         
         # ============================================
         # CRASH RECOVERY: Check for existing results
         # ============================================
-        completed_configs = load_completed_configs(results_file)
+        completed_configs = load_completed_configs(str(results_file))
         
         if completed_configs:
-            original_count = len(configs)
-            configs = filter_pending_configs(configs, completed_configs)
+            original_count = len(distance_configs)
+            distance_configs = filter_pending_configs(distance_configs, completed_configs)
             print(f"\n{'='*60}")
             print(f"🔄 RESUMING FROM PREVIOUS RUN")
             print(f"{'='*60}")
             print(f"Original configs: {original_count}")
             print(f"Already completed: {len(completed_configs)}")
-            print(f"Remaining to run: {len(configs)}")
+            print(f"Remaining to run: {len(distance_configs)}")
             print(f"{'='*60}\n")
             
-            if len(configs) == 0:
+            if len(distance_configs) == 0:
                 print("✅ All configurations already completed!")
-                all_results = load_results(results_file)
+                all_results = load_results(str(results_file))
                 analyze_results(all_results)
-                exit(0)
+                continue
         else:
             print("Starting new parameter sweep...")
             with open(results_file, "w") as f:
@@ -638,72 +1047,56 @@ if __name__ == "__main__":
         errors = 0
         
         print(f"\n{'='*60}")
-        print(f"Running {len(configs)} configs with {PARALLELIZATION} (n_jobs={N_JOBS})")
+        print(f"Running {len(distance_configs)} configs with {PARALLELIZATION} (n_jobs={N_JOBS})")
         print(f"{'='*60}\n")
         
         # ============================================
         # OPTIMIZED PARALLEL EXECUTION with joblib
         # ============================================
+        def process_and_save(cfg):
+            """Run experiment and save result immediately."""
+            result = run_single_experiment(cfg, results_dir=results_dir)
+            with open(results_file, "a") as f:
+                f.write(json.dumps(result) + "\n")
+            return result
+        
+        def print_result_and_progress(result, idx):
+            """Print formatted result and current progress."""
+            print(json.dumps(format_error_output(result), indent=2))
+            
+            # Count from all_results collected so far
+            successes = sum(1 for r in all_results if r['status'] == 'success')
+            failures = sum(1 for r in all_results if r['status'] == 'failed')
+            errs = sum(1 for r in all_results if r['status'] == 'error')
+            
+            print(f"\nProgress: {idx}/{len(distance_configs)} - Success: {successes}, Failed: {failures}, Errors: {errs}\n")
+        
         if PARALLELIZATION == "joblib-loky":
-            # Use joblib with loky backend for best performance
-            # verbose=10 provides progress updates
-            
-            def process_and_save(cfg):
-                """Wrapper to run experiment and return result"""
-                result = run_single_experiment(cfg)
-                
-                # Save immediately (thread-safe append)
-                with open(results_file, "a") as f:
-                    f.write(json.dumps(result) + "\n")
-                
-                return result
-            
-            # Run in parallel with joblib-loky
-            results = Parallel(n_jobs=N_JOBS, backend='loky', verbose=10)(
-                delayed(process_and_save)(cfg) for cfg in configs
+            # Configure joblib with memory management and cleanup
+            results = Parallel(
+                n_jobs=N_JOBS, 
+                backend='loky', 
+                verbose=10,
+                max_nbytes='2G',  # Threshold for memmapping to disk
+                temp_folder='/tmp/joblib',  # Explicit temp location
+                pre_dispatch='2*n_jobs'  # Limit pre-dispatched tasks
+            )(
+                delayed(process_and_save)(cfg) for cfg in distance_configs
             )
-            
-            # Process results
-            for result in results:
+            for idx, result in enumerate(results, 1):
                 all_results.append(result)
-                
-                # Print formatted output
-                formatted = format_error_output(result)
-                print(json.dumps(formatted, indent=2))
-                
-                # Update counters
-                if result['status'] == 'success':
-                    completed += 1
-                elif result['status'] == 'failed':
-                    failed += 1
-                else:
-                    errors += 1
-                
-                # Print progress
-                total_done = completed + failed + errors
-                print(f"\nProgress: {total_done}/{len(configs)} - Success: {completed}, Failed: {failed}, Errors: {errors}\n")
+                print_result_and_progress(result, idx)
         
         elif PARALLELIZATION == "sequential":
-            # Sequential execution (for debugging)
-            for config in tqdm(configs, desc="Running experiments"):
-                result = run_single_experiment(config)
+            for idx, config in enumerate(tqdm(distance_configs, desc="Running experiments"), 1):
+                result = process_and_save(config)
                 all_results.append(result)
-                
-                with open(results_file, "a") as f:
-                    f.write(json.dumps(result) + "\n")
-                
-                formatted = format_error_output(result)
-                print(json.dumps(formatted, indent=2))
-                
-                if result['status'] == 'success':
-                    completed += 1
-                elif result['status'] == 'failed':
-                    failed += 1
-                else:
-                    errors += 1
-                
-                total_done = completed + failed + errors
-                print(f"\nProgress: {total_done}/{len(configs)} - Success: {completed}, Failed: {failed}, Errors: {errors}\n")
+                print_result_and_progress(result, idx)
+        
+        # Final counts from all_results
+        completed = sum(1 for r in all_results if r['status'] == 'success')
+        failed = sum(1 for r in all_results if r['status'] == 'failed')
+        errors = sum(1 for r in all_results if r['status'] == 'error')
         
         # ============================================
         # ANALYZE RESULTS & SAVE SUMMARY
@@ -711,7 +1104,8 @@ if __name__ == "__main__":
         analyze_results(all_results)
         
         summary = {
-            'total_configs': len(configs),
+            'distance_label': distance_label,
+            'total_configs': len(distance_configs),
             'completed': completed,
             'failed': failed,
             'errors': errors,
@@ -719,18 +1113,15 @@ if __name__ == "__main__":
                 'method': PARALLELIZATION,
                 'n_jobs': N_JOBS
             },
-            'results_file': results_file,
-            'molecule': molecule_path
+            'results_file': str(results_file),
+            'molecules': [str(p) for p in molecule_paths if extract_stretch_distance(p) == distance_label]
         }
         
         with open(summary_file, "w") as f:
             json.dump(summary, f, indent=2)
         
         print(f"\n{'='*60}")
-        print(f"Sweep complete!")
-        print(f"Results saved to: {results_file}")
-        print(f"Summary saved to: {summary_file}")
-        print(f"\nTo reload and analyze results later, use:")
-        print(f"  results = load_results('{results_file}')")
-        print(f"  analyze_results(results)")
+        print(f"Sweep complete for {distance_label}!")
+        print(f"Results: {results_file}")
+        print(f"Summary: {summary_file}")
         print(f"{'='*60}")
