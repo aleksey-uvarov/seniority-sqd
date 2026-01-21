@@ -256,13 +256,14 @@ def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
     else:
         raise ValueError("sampling method")
 
+    unique_samples = np.unique(samples)
+
     sampled_sds = []
-    for sample_index in samples:
+    for sample_index in unique_samples:
         sampled_sds.append([[csf[0][sample_index]],
                             [csf[1][sample_index]],
                             np.array([1.])])
 
-    unique_samples = np.unique(samples)
     if len(unique_samples) == 1:
         return sampled_sds
     else:

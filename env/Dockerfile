@@ -15,7 +15,7 @@ RUN pip3 install --upgrade pip
 # Install Python packages (including PyCI dependencies)
 RUN pip3 install \
     numpy scipy pytest pycodestyle pydocstyle \
-    jupyterlab pyscf matplotlib ipykernel jupyter seaborn pandas scikit-learn openfermion qiskit optimparallel
+    jupyterlab pyscf matplotlib ipykernel jupyter seaborn pandas scikit-learn openfermion qiskit optimparallel ffsim
 
 # Install PyCI
 RUN git clone https://github.com/theochem/pyci.git && \

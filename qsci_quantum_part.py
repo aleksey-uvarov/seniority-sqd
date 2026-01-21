@@ -66,7 +66,7 @@ if __name__=="__main__":
     parser = make_parser()
     args = parser.parse_args()
 
-    fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial = load_molecular_data(args.fcidump)
+    fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial = load_molecular_data(args.fcidump) # Load and convert FCIDUMP data
 
     rng = np.random.default_rng(args.seed)
     list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
@@ -77,7 +77,7 @@ if __name__=="__main__":
 
     unique_somo_dmo_sets = set()
     filtered_CSFs = []
-    filtered_SOMO_DMO = []
+    filtered_SOMO_DMO = [] # list of Singly Occupied Molecular Orbitals in DMO basis
     for i, somo_dmo in enumerate(list_SOMO_DMO):
         if (somo_dmo[0], somo_dmo[1]) not in unique_somo_dmo_sets:
             unique_somo_dmo_sets.add((somo_dmo[0], somo_dmo[1]))
