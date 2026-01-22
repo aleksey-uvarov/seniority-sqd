@@ -1,0 +1,15 @@
+{
+  "distance_label": "3.00A",
+  "total_configs": 640,
+  "completed": 640,
+  "failed": 0,
+  "errors": 0,
+  "parallelization": {
+    "method": "joblib-loky",
+    "n_jobs": 8
+  },
+  "results_file": "/workspace/experiments/bond_breaking_results/replicate_2/Results_3.00A_stretch/Results_3.00A_stretch/parameter_sweep_results_20260120_014923.jsonl",
+  "molecules": [
+    "/workspace/hamiltonians/N2_at_different_stretch_distances/n2_3_00_ccpvdz_10o10e_FCIDUMP"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "distance_label": "1.68A",
+  "total_configs": 760,
+  "completed": 760,
+  "failed": 0,
+  "errors": 0,
+  "parallelization": {
+    "method": "joblib-loky",
+    "n_jobs": 8
+  },
+  "results_file": "/workspace/experiments/bond_breaking_results/Results_1.68A_stretch/Results_1.68A_stretch/parameter_sweep_results_20260118_194242.jsonl",
+  "molecules": [
+    "/workspace/hamiltonians/N2_at_different_stretch_distances/n2_1_68_ccpvdz_10o10e_FCIDUMP"
+  ]
+}

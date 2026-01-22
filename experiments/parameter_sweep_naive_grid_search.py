@@ -292,11 +292,50 @@ def run_single_experiment(config, results_dir=None):
         molecule_path = workspace_dir / molecule_path
     molecule_path = molecule_path.resolve()
     
-    # Create unique ID that includes molecule name
-    unique_id_for_this_run = (f"{molecule_path.stem}_csf{config['lowest_mo_csf']}-{config['highest_mo_csf']}"
-                              + f"_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{config['max_seniority']}"
-                              + f"_shots{config['shots']}_avo{config.get('avo', False)}_split_spins{config.get('split_spins', False)}" + str(uuid.uuid4()))
-    
+    # For negative control, only shots and molecule matter in filename
+    if config.get('negative_control') and config.get('sample_only'):
+        start_time = time.time()
+        try:
+            n_orbitals, _ = read_molecule_info(molecule_path)
+            n_spin_orbitals = 2 * n_orbitals
+            shots = config.get('shots', 1000)
+
+            bitstrings_ints = np.random.randint(0, 2, size=(shots, n_spin_orbitals))
+            bitstrings = ["".join(map(str, row)) for row in bitstrings_ints]
+
+            # Output file: sampled_sds_{molecule}_{shots}_negctrl.txt
+            molecule_name = molecule_path.stem
+            if results_dir:
+                sample_output_path = Path(results_dir) / f'sampled_sds_{molecule_name}_shots{shots}_negctrl.txt'
+            else:
+                sample_output_path = Path(f'sampled_sds_{molecule_name}_shots{shots}_negctrl.txt')
+
+            with open(sample_output_path, 'w') as f:
+                for bs in bitstrings:
+                    f.write(bs + '\n')
+
+            return {
+                'config': config,
+                'status': 'success',
+                'returncode': 0,
+                'calculated_ground_state_energy': None,
+                'execution_time': time.time() - start_time,
+                'num CSFs': None,
+                'full info SDs': "",
+                'Total SDs (pre-split-spins)': None,
+                'unique single-spin SDs': "N/A",
+                'Total SDs (post-split-spins)': "N/A",
+                'stderr': "",
+                'associated SDs file': sample_output_path.name
+            }
+        except Exception as e:
+            return {
+                'config': config, 
+                'status': 'error', 
+                'error': str(e),
+                'execution_time': time.time() - start_time
+            }
+
     cmd = [
         'python3', str(main_py_path), str(molecule_path),
         str(config['lowest_mo_csf']), str(config['highest_mo_csf']),
@@ -384,7 +423,7 @@ def format_error_output(result: Dict[str, Any]) -> Dict[str, Any]:
             'seniority': cfg['max_seniority'],
             'shots': cfg['shots'],
             'mp2_ampld_thrsh': cfg.get('mp2_ampld_thrsh', 0.0),
-            'options': {k: v for k, v in cfg.items() if k in ['no_pairs', 'split_spins', 'enrich_samples', 'avo'] and v}
+            'options': {k: v for k, v in cfg.items() if k in ['no_pairs', 'split_spins', 'enrich_samples', 'avo', 'negative_control'] and v}
         }
     }
     
@@ -504,7 +543,7 @@ def config_to_key(config):
     """
     key_params = ['input_molecule', 'lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
                   'max_seniority', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins', 
-                  'enrich_samples', 'avo']
+                  'enrich_samples', 'avo', 'negative_control']
     return tuple(config.get(k, None) for k in key_params)
 
 
@@ -814,6 +853,8 @@ Examples:
                        help='Comma-separated true/false for enrich_samples (default: "false,true")')
     parser.add_argument('--avo', action='store_true',
                        help='Use variationally optimized states')
+    parser.add_argument('--negative-control', action='store_true',
+                       help='Generate random bitstrings acting as a negative control (requires --sample-only)')
     
     # Execution settings
     parser.add_argument('--n-jobs', type=int, default=8,
@@ -843,23 +884,50 @@ def parse_float_list(float_str: str) -> List[float]:
 
 def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     """Build parameter ranges dictionary from command-line arguments."""
-    param_ranges = {
-        'lowest_mo_csf': parse_int_list(args.lowest_mo_csf),
-        'highest_mo_csf': parse_int_list(args.highest_mo_csf),
-        'lowest_mo_ucsf': parse_int_list(args.lowest_mo_ucsf),
-        'highest_mo_ucsf': [n_orbitals - 1] if args.highest_mo_ucsf == 'auto' else parse_int_list(args.highest_mo_ucsf),
-        'max_seniority': parse_int_list(args.max_seniority),
-        'shots': parse_int_list(args.shots),
-        'mp2_ampld_thrsh': parse_float_list(args.mp2_ampld_thrsh),
-        'no_pairs': [args.no_pairs],
-        'split_spins': parse_bool_list(args.split_spins),
-        'enrich_samples': parse_bool_list(args.enrich_samples),
-        'avo': [args.avo],
-    }
-    
+    # Parse all lists
+    lowest_mo_csf_list = parse_int_list(args.lowest_mo_csf)
+    highest_mo_csf_list = parse_int_list(args.highest_mo_csf)
+    lowest_mo_ucsf_list = parse_int_list(args.lowest_mo_ucsf)
+    highest_mo_ucsf_list = [n_orbitals - 1] if args.highest_mo_ucsf == 'auto' else parse_int_list(args.highest_mo_ucsf)
+    max_seniority_list = parse_int_list(args.max_seniority)
+    shots_list = parse_int_list(args.shots)
+    mp2_ampld_thrsh_list = parse_float_list(args.mp2_ampld_thrsh)
+    enrich_samples_list = parse_bool_list(args.enrich_samples)
+
+    # If negative control, fix active space params to first value only
+    if args.negative_control:
+        param_ranges = {
+            'lowest_mo_csf': [lowest_mo_csf_list[0]],
+            'highest_mo_csf': [highest_mo_csf_list[0]],
+            'lowest_mo_ucsf': [lowest_mo_ucsf_list[0]],
+            'highest_mo_ucsf': [highest_mo_ucsf_list[0]],
+            'max_seniority': [max_seniority_list[0]],
+            'shots': shots_list,
+            'mp2_ampld_thrsh': [mp2_ampld_thrsh_list[0]],
+            'no_pairs': [args.no_pairs],
+            'enrich_samples': enrich_samples_list,
+            'avo': [args.avo],
+            'split_spins': [False],
+            'negative_control': [True]
+        }
+    else:
+        param_ranges = {
+            'lowest_mo_csf': lowest_mo_csf_list,
+            'highest_mo_csf': highest_mo_csf_list,
+            'lowest_mo_ucsf': lowest_mo_ucsf_list,
+            'highest_mo_ucsf': highest_mo_ucsf_list,
+            'max_seniority': max_seniority_list,
+            'shots': shots_list,
+            'mp2_ampld_thrsh': mp2_ampld_thrsh_list,
+            'no_pairs': [args.no_pairs],
+            'enrich_samples': enrich_samples_list,
+            'avo': [args.avo],
+            'split_spins': parse_bool_list(args.split_spins)
+        }
+
     if args.sample_only:
         param_ranges['sample_only'] = [True]
-    
+
     return param_ranges
 
 

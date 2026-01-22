@@ -1564,7 +1564,7 @@ def plot_energy_vs_distance(
             linestyle='-',
             marker='o',
             markersize=10,
-            markeredgewidth=2,
+            markeredgewidth=1,
             markeredgecolor='black',
             label='Exact (FCI)',
             zorder=100
@@ -1821,3 +1821,244 @@ def plot_energy_vs_distance(
         print(f"Figure saved to: {save_path}")
     
     return fig
+
+
+
+def plot_energy_vs_distance_QSENSE_vs_UCJ(
+    df_qsense: pd.DataFrame,
+    df_ucj: pd.DataFrame,
+    exact_energy_col: str = 'fci_reference_energy',
+    calc_energy_col: str = 'ground_state_energy',
+    distance_col: str = 'stretch_distance',
+    param_cols_df_qsense: Optional[List[str]] = None,
+    param_cols_df_ucj: Optional[List[str]] = None,
+    figsize: Tuple[int, int] = (16, 12),
+    title: Optional[str] = None,
+    show_legend: bool = True,
+    legend_outside: bool = True,
+    alpha: float = 0.8,
+    marker_size: int = 100,
+    save_path: Optional[str] = None,
+    dpi: int = 300,
+    connect_markers: bool = False
+) -> plt.Figure:
+    """
+    Compare QSENSE and UCJ results on the same plot.
+    
+    Visual encoding:
+    - QSENSE: Filled markers, Solid lines (if connected)
+    - UCJ: Open markers (hollow), Dashed lines (if connected)
+    - Colors: Distinct colors for each parameter combination within each method.
+      If split_spins is present, tries to keep families of colors but expands palette.
+    """
+    
+    # Default parameter columns
+    if param_cols_df_qsense is None:
+        param_cols_df_qsense = ['max_seniority', 'lowest_mo_csf', 'highest_mo_csf', 'split_spins', 'avo']
+    if param_cols_df_ucj is None:
+        param_cols_df_ucj = ['reps', 'split_spins']
+    
+    # Verify required columns
+    for df_name, df, cols in [('QSENSE', df_qsense, [distance_col, calc_energy_col]),
+                               ('UCJ', df_ucj, [distance_col, calc_energy_col])]:
+        missing = [c for c in cols if c not in df.columns]
+        if missing:
+            raise ValueError(f"Missing columns in {df_name}: {missing}")
+    
+    fig, ax = plt.subplots(figsize=figsize)
+    
+    # Plot exact FCI energy from QSENSE
+    if exact_energy_col in df_qsense.columns:
+        exact_data = df_qsense[[distance_col, exact_energy_col]].drop_duplicates().sort_values(distance_col)
+        ax.plot(exact_data[distance_col], exact_data[exact_energy_col],
+                color='black', linewidth=2.5, linestyle='-', label='Exact (FCI)', zorder=100)
+    
+    def create_param_label(row, param_cols):
+        """Create compact parameter label."""
+        abbrev = {'max_seniority': 'MS', 'lowest_mo_csf': 'LOW', 'highest_mo_csf': 'HIGH',
+                  'split_spins': 'SS', 'avo': 'AVO', 'reps': 'R', 'enrich_samples': 'ES'}
+        parts = []
+        for col in param_cols:
+            val = row.get(col, 'N/A')
+            # Format booleans nicely
+            if isinstance(val, (bool, np.bool_)):
+                val = str(val)
+            parts.append(f"{abbrev.get(col, col)}={val}")
+        return ", ".join(parts)
+    
+    def get_aggregated_cols(df, param_cols):
+        """Identify columns that are being averaged over (varying but not in param_cols)."""
+        ignored_cols = set(param_cols) | {distance_col, calc_energy_col, exact_energy_col, 'param_label', 
+                                         'energy_error', 'abs_energy_error', 'within_chemical_accuracy',
+                                         'input_molecule', 'fcidump_filename', "sample_only", "status", "execution_time", "num CSFs"
+}
+        varying = []
+        # Check a subset of columns to avoid performance hit on huge DFs
+        potential_cols = [c for c in df.columns if c not in ignored_cols and pd.api.types.is_numeric_dtype(df[c]) or isinstance(df[c].iloc[0], (bool, str))]
+        
+        for col in potential_cols:
+            if col in ignored_cols: continue
+            try:
+                if df[col].nunique() > 1:
+                    varying.append(col)
+            except:
+                pass
+        return sorted(varying)
+
+    # Prepare datasets
+    qsense_agg_cols = get_aggregated_cols(df_qsense, param_cols_df_qsense)
+    ucj_agg_cols = get_aggregated_cols(df_ucj, param_cols_df_ucj)
+
+    # Color Palette Generation
+    # We want distinct colors for every line.
+    # Use seaborn distinct palettes.
+    
+    def plot_dataset(df, param_cols, source_name, marker_style='filled'):
+        """
+        marker_style: 'filled' for QSENSE, 'open' for UCJ
+        """
+        # Filter to available params
+        avail_params = [c for c in param_cols if c in df.columns]
+        if not avail_params:
+            avail_params = ['default']
+            df = df.copy()
+            df['default'] = 'All'
+        
+        df = df.copy()
+        df['param_label'] = df.apply(lambda r: create_param_label(r, avail_params), axis=1)
+        
+        # Sort labels to ensure consistent coloring
+        unique_labels = sorted(df['param_label'].unique())
+        n_labels = len(unique_labels)
+        
+        # Generate distinct colors
+        if source_name == 'QSENSE':
+            palette = sns.color_palette("husl", n_labels)
+        else:
+            # Shift hue for UCJ or use different palette
+            palette = sns.color_palette("Set1", n_labels)
+            
+        color_map = {label: palette[i] for i, label in enumerate(unique_labels)}
+        
+        # Define markers to cycle through
+        markers = ['o', 's', 'D', '^', 'v', 'p', 'H', '*', 'X', '<', '>']
+        marker_map = {label: markers[i % len(markers)] for i, label in enumerate(unique_labels)}
+
+        param_groups = df.groupby('param_label')
+        
+        for label in unique_labels:
+            if label not in param_groups.groups:
+                continue
+            
+            group_df = param_groups.get_group(label)
+            stats = group_df.groupby(distance_col)[calc_energy_col].agg(['mean', 'std']).reset_index()
+            stats['std'].fillna(0, inplace=True)
+            stats = stats.sort_values(distance_col)
+
+            color = color_map[label]
+            marker = marker_map[label]
+            display_label = f"{source_name}: {label}"
+            
+            # Error bars
+            ax.errorbar(stats[distance_col], stats['mean'], yerr=stats['std'],
+                       fmt='none', color=color, elinewidth=1.5, capsize=4,
+                       alpha=alpha, zorder=50)
+            
+            # Connect lines
+            if connect_markers:
+                ls = '-' if marker_style == 'filled' else '--'
+                ax.plot(stats[distance_col], stats['mean'], color=color,
+                       linestyle=ls, linewidth=2, alpha=alpha * 0.8, zorder=55)
+            
+            # Markers
+            if marker_style == 'filled':
+                # QSENSE: Filled markers
+                ax.scatter(stats[distance_col], stats['mean'], color=color, marker=marker,
+                          s=marker_size, edgecolors='black', linewidths=0.5, alpha=alpha,
+                          label=display_label, zorder=60)
+            else:
+                # UCJ: Open markers (white face, colored edge)
+                ax.scatter(stats[distance_col], stats['mean'], facecolors='white',
+                          edgecolors=color, marker=marker, s=marker_size, linewidths=2.5,
+                          alpha=alpha, label=display_label, zorder=60)
+        
+        return avail_params, color_map
+
+    # Execute plotting
+    qsense_used_params, _ = plot_dataset(df_qsense, param_cols_df_qsense, 'QSENSE', 'filled')
+    ucj_used_params, _ = plot_dataset(df_ucj, param_cols_df_ucj, 'UCJ', 'open')
+
+    # Styling
+    ax.set_xlabel('Stretch Distance (Å)', fontsize=16, fontweight='bold')
+    ax.set_ylabel('Ground State Energy (Hartree)', fontsize=16, fontweight='bold')
+    ax.set_title(title or 'N₂ Ground State Energy: QSENSE vs UCJ', fontsize=18, fontweight='bold', pad=20)
+    ax.tick_params(axis='both', which='major', labelsize=12)
+    ax.grid(True, alpha=0.3, linestyle='--', linewidth=0.5)
+    
+    # Legend
+    if show_legend:
+        if legend_outside:
+             ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0), fontsize=10, 
+                       framealpha=0.95, edgecolor='black', markerscale=0.8, title="Method: Parameters")
+        else:
+             ax.legend(loc='best', fontsize=10, ncol=1, framealpha=0.9)
+
+    # Detailed Info Box
+    info_text = []
+    
+    # QSENSE Info
+    info_text.append("QSENSE Details:")
+    info_text.append(f"  Visuals: Filled Markers ●, Solid Lines")
+    info_text.append(f"  Segregated by: {', '.join(qsense_used_params)}")
+    if qsense_agg_cols:
+        # Wrap long lines if needed
+        agg_str = ', '.join(qsense_agg_cols)
+        if len(agg_str) > 40: agg_str = agg_str[:37] + "..."
+        info_text.append(f"  Grouped/Avg over: {agg_str}")
+    else:
+        info_text.append(f"  Grouped/Avg over: None")
+        
+    info_text.append("") # Spacer
+    
+    # UCJ Info
+    info_text.append("UCJ Details:")
+    info_text.append(f"  Visuals: Open Markers ○, Dashed Lines")
+    info_text.append(f"  Segregated by: {', '.join(ucj_used_params)}")
+    if ucj_agg_cols:
+        agg_str = ', '.join(ucj_agg_cols)
+        if len(agg_str) > 40: agg_str = agg_str[:37] + "..."
+        info_text.append(f"  Grouped/Avg over: {agg_str}")
+    else:
+        info_text.append(f"  Grouped/Avg over: None")
+    
+    # General Info
+    info_text.append("")
+    all_dist = sorted(set(df_qsense[distance_col].unique()) | set(df_ucj[distance_col].unique()))
+    info_text.append(f"Distance Range: {min(all_dist):.2f} - {max(all_dist):.2f} Å ({len(all_dist)} pts)")
+    
+    # Add Text Box
+    textbox_props = dict(boxstyle='round,pad=0.5', facecolor='wheat', alpha=0.85, edgecolor='black', linewidth=1.5)
+    
+    # Position below legend if outside, else top left/bottom right
+    if legend_outside:
+        # Position at bottom right relative to anchor? 
+        # Actually standard matplot lib coordinates for text are axes relative.
+        # If legend is at (1.02, 1.0), we can put text at (1.02, 0.0) aligned bottom
+        text_x, text_y, va = 1.02, 0.0, 'bottom'
+    else:
+        text_x, text_y, va = 0.02, 0.98, 'top'
+        
+    ax.text(text_x, text_y, "\n".join(info_text), transform=ax.transAxes,
+            fontsize=9, verticalalignment=va, bbox=textbox_props, family='monospace')
+
+    plt.tight_layout()
+    
+    if save_path:
+        fig.savefig(save_path, dpi=dpi, bbox_inches='tight')
+        print(f"Saved: {save_path}")
+    
+    # Close the figure to prevent double plotting
+    plt.close(fig)
+    return fig
+
+
