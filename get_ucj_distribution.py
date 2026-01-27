@@ -14,6 +14,8 @@ if __name__=="__main__":
 
     args = parser.parse_args()
 
+    print("Loading molecular data from FCIDUMP...")
+
     mol_data = ffsim.MolecularData.from_fcidump(args.fcidump)
     norb = mol_data.norb
     nelec = mol_data.nelec
@@ -24,6 +26,7 @@ if __name__=="__main__":
     t1 = np.loadtxt(args.ccsd_t1)
     with open(args.ccsd_t2, "rb") as f:
         t2 = np.load(f)
+        print(f"Loaded T2 amplitudes with shape {t2.shape}")
 
     operator = ffsim.UCJOpSpinBalanced.from_t_amplitudes(t2, n_reps=args.reps, t1=t1)
     reference_state = ffsim.hartree_fock_state(norb, nelec)
@@ -40,6 +43,6 @@ if __name__=="__main__":
         halves = (full_bitstring[0][:norb], full_bitstring[0][norb:])
         ci_det = (int(halves[0], base=2), int(halves[1], base=2))
         ci_dets[i, :] = ci_det
-
+    print(f"Saving UCJ distribution to {args.output}_pdf.txt and {args.output}_sds.txt")
     np.savetxt(args.output + "_pdf.txt", p)
     np.savetxt(args.output + "_sds.txt", ci_dets, fmt="%d")

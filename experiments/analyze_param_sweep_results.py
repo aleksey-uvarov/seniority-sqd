@@ -1,3 +1,4 @@
+import re
 import ast, os, json, sys
 import pandas as pd
 import seaborn as sns
@@ -1523,7 +1524,9 @@ def plot_energy_vs_distance(
     marker_size: int = 120,
     save_path: Optional[str] = None,
     dpi: int = 300,
-    connect_markers: bool = False
+    connect_markers: bool = False,
+    plot_exact: bool = True,
+    relevant_independent_variables: Optional[list] = None
 ) -> plt.Figure:
     """
     Plot ground state energy vs stretch distance with exact and calculated energies.
@@ -1552,8 +1555,8 @@ def plot_energy_vs_distance(
     # Create figure and axis
     fig, ax = plt.subplots(figsize=figsize)
     
-    # Plot exact FCI energy (solid green line)
-    if exact_energy_col in df.columns:
+    # Plot exact FCI energy (solid green line) if requested and available
+    if plot_exact and exact_energy_col in df.columns:
         # Get unique distance-energy pairs for exact energy
         exact_data = df[[distance_col, exact_energy_col]].drop_duplicates().sort_values(distance_col)
         ax.plot(
@@ -1569,7 +1572,7 @@ def plot_energy_vs_distance(
             label='Exact (FCI)',
             zorder=100
         )
-    else:
+    elif plot_exact:
         print(f"Warning: Exact energy column '{exact_energy_col}' not found in dataframe.")
     
     # Create parameter combination labels for grouping
@@ -1729,49 +1732,32 @@ def plot_energy_vs_distance(
     
     # Add info box
     info_lines = []
-    if exact_energy_col in df.columns:
+    if plot_exact and exact_energy_col in df.columns:
         info_lines.append("━ Solid line: Exact FCI energy")
+    elif not plot_exact:
+        info_lines.append("No exact FCI reference energy plotted.")
+    else:
+        info_lines.append("Exact FCI reference energy not available.")
     info_lines.append("Markers: Calculated energies")
     info_lines.append(f"   (color & shape coded by parameters)")
     info_lines.append(f"   Error bars = std dev")
     info_lines.append(f"\nTotal configurations: {n_groups}")
 
-    # Identify aggregated/constant parameters
-    known_param_cols = ['shots', 'reps', 'split_spins', 'enrich_samples', 'avo', 'max_seniority', 'lowest_mo_csf', 'highest_mo_csf']
-    # Filter to those present in df but not used in the legend (param_cols)
-    aggregated_params = [col for col in known_param_cols if col in df.columns and col not in available_param_cols]
-    
-    if aggregated_params:
-        info_lines.append("\nOther Parameters:")
-        
-        def clean_val(v):
-            if hasattr(v, 'item'): 
-                return v.item()
-            if isinstance(v, np.ndarray):
-                return v.tolist()
-            return v
-
-        for col in aggregated_params:
-            try:
+    # Only show relevant independent variables if provided
+    if relevant_independent_variables:
+        info_lines.append("\nRelevant Parameters:")
+        for col in relevant_independent_variables:
+            if col in df.columns:
                 unique_vals = sorted(df[col].dropna().unique())
-            except:
-                unique_vals = df[col].dropna().unique()
-            
-            if len(unique_vals) == 0:
-                continue
-                
-            clean_vals = [clean_val(v) for v in unique_vals]
-            
-            if len(clean_vals) == 1:
-                info_lines.append(f"  {col}: {clean_vals[0]}")
-            else:
-                # If there are multiple values, they are combined/aggregated
-                if len(clean_vals) <= 5:
-                    vals_str = ", ".join(str(v) for v in clean_vals)
+                if len(unique_vals) == 1:
+                    info_lines.append(f"  {col}: {unique_vals[0]}")
                 else:
-                    vals_str = f"{len(clean_vals)} values ({min(clean_vals)}...{max(clean_vals)})"
-                info_lines.append(f"  {col} (agg): {vals_str}")
-    
+                    if len(unique_vals) <= 5:
+                        vals_str = ", ".join(str(v) for v in unique_vals)
+                    else:
+                        vals_str = f"{len(unique_vals)} values ({min(unique_vals)}...{max(unique_vals)})"
+                    info_lines.append(f"  {col}: {vals_str}")
+
     # Get unique distances
     unique_distances = sorted(df[distance_col].unique())
     if len(unique_distances) <= 8:
@@ -1780,7 +1766,7 @@ def plot_energy_vs_distance(
     else:
         info_lines.append(f"\nDistances: {len(unique_distances)} points")
         info_lines.append(f"Range: {min(unique_distances):.2f} - {max(unique_distances):.2f} Å")
-    
+
     info_text = "\n".join(info_lines)
     textbox_props = dict(
         boxstyle='round',
@@ -1789,7 +1775,7 @@ def plot_energy_vs_distance(
         edgecolor='black',
         linewidth=1.5
     )
-    
+
     # Position info box
     if legend_outside:
         # Place info box outside plot area (aligned to bottom)
@@ -1801,7 +1787,7 @@ def plot_energy_vs_distance(
         text_x = 0.62
         text_y = 0.98
         text_va = 'top'
-    
+
     ax.text(
         text_x, text_y,
         info_text,
@@ -1827,20 +1813,22 @@ def plot_energy_vs_distance(
 def plot_energy_vs_distance_QSENSE_vs_UCJ(
     df_qsense: pd.DataFrame,
     df_ucj: pd.DataFrame,
+    param_cols_df_qsense: Optional[List[str]],
+    param_cols_df_ucj: Optional[List[str]] ,
+    figsize: Tuple[int, int],
+    title: Optional[str],
+    show_legend: bool,
+    legend_outside: bool,
+    alpha: float,
+    marker_size: int,
+    save_path: Optional[str],
+    dpi: int,
+    connect_markers: bool,
+    relevant_independent_variables_qsense: list,
+    relevant_independent_variables_ucj: list,
     exact_energy_col: str = 'fci_reference_energy',
     calc_energy_col: str = 'ground_state_energy',
-    distance_col: str = 'stretch_distance',
-    param_cols_df_qsense: Optional[List[str]] = None,
-    param_cols_df_ucj: Optional[List[str]] = None,
-    figsize: Tuple[int, int] = (16, 12),
-    title: Optional[str] = None,
-    show_legend: bool = True,
-    legend_outside: bool = True,
-    alpha: float = 0.8,
-    marker_size: int = 100,
-    save_path: Optional[str] = None,
-    dpi: int = 300,
-    connect_markers: bool = False
+    distance_col: str = 'stretch_distance'
 ) -> plt.Figure:
     """
     Compare QSENSE and UCJ results on the same plot.
@@ -1886,107 +1874,97 @@ def plot_energy_vs_distance_QSENSE_vs_UCJ(
             parts.append(f"{abbrev.get(col, col)}={val}")
         return ", ".join(parts)
     
-    def get_aggregated_cols(df, param_cols):
-        """Identify columns that are being averaged over (varying but not in param_cols)."""
-        ignored_cols = set(param_cols) | {distance_col, calc_energy_col, exact_energy_col, 'param_label', 
-                                         'energy_error', 'abs_energy_error', 'within_chemical_accuracy',
-                                         'input_molecule', 'fcidump_filename', "sample_only", "status", "execution_time", "num CSFs"
-}
-        varying = []
-        # Check a subset of columns to avoid performance hit on huge DFs
-        potential_cols = [c for c in df.columns if c not in ignored_cols and pd.api.types.is_numeric_dtype(df[c]) or isinstance(df[c].iloc[0], (bool, str))]
-        
-        for col in potential_cols:
-            if col in ignored_cols: continue
-            try:
-                if df[col].nunique() > 1:
-                    varying.append(col)
-            except:
-                pass
-        return sorted(varying)
 
-    # Prepare datasets
-    qsense_agg_cols = get_aggregated_cols(df_qsense, param_cols_df_qsense)
-    ucj_agg_cols = get_aggregated_cols(df_ucj, param_cols_df_ucj)
-
-    # Color Palette Generation
-    # We want distinct colors for every line.
-    # Use seaborn distinct palettes.
-    
     def plot_dataset(df, param_cols, source_name, marker_style='filled'):
-        """
-        marker_style: 'filled' for QSENSE, 'open' for UCJ
-        """
-        # Filter to available params
         avail_params = [c for c in param_cols if c in df.columns]
         if not avail_params:
             avail_params = ['default']
             df = df.copy()
             df['default'] = 'All'
-        
         df = df.copy()
         df['param_label'] = df.apply(lambda r: create_param_label(r, avail_params), axis=1)
-        
-        # Sort labels to ensure consistent coloring
         unique_labels = sorted(df['param_label'].unique())
         n_labels = len(unique_labels)
-        
-        # Generate distinct colors
-        if source_name == 'QSENSE':
-            palette = sns.color_palette("husl", n_labels)
-        else:
-            # Shift hue for UCJ or use different palette
-            palette = sns.color_palette("Set1", n_labels)
-            
+        palette = sns.color_palette("husl", n_labels) if source_name == 'QSENSE' else sns.color_palette("Set1", n_labels)
         color_map = {label: palette[i] for i, label in enumerate(unique_labels)}
-        
-        # Define markers to cycle through
         markers = ['o', 's', 'D', '^', 'v', 'p', 'H', '*', 'X', '<', '>']
         marker_map = {label: markers[i % len(markers)] for i, label in enumerate(unique_labels)}
-
         param_groups = df.groupby('param_label')
-        
         for label in unique_labels:
             if label not in param_groups.groups:
                 continue
-            
             group_df = param_groups.get_group(label)
             stats = group_df.groupby(distance_col)[calc_energy_col].agg(['mean', 'std']).reset_index()
             stats['std'].fillna(0, inplace=True)
             stats = stats.sort_values(distance_col)
-
             color = color_map[label]
             marker = marker_map[label]
             display_label = f"{source_name}: {label}"
-            
-            # Error bars
             ax.errorbar(stats[distance_col], stats['mean'], yerr=stats['std'],
                        fmt='none', color=color, elinewidth=1.5, capsize=4,
                        alpha=alpha, zorder=50)
-            
-            # Connect lines
             if connect_markers:
                 ls = '-' if marker_style == 'filled' else '--'
                 ax.plot(stats[distance_col], stats['mean'], color=color,
-                       linestyle=ls, linewidth=2, alpha=alpha * 0.8, zorder=55)
-            
-            # Markers
+                        linestyle=ls, linewidth=2, alpha=alpha * 0.8, zorder=55)
             if marker_style == 'filled':
-                # QSENSE: Filled markers
                 ax.scatter(stats[distance_col], stats['mean'], color=color, marker=marker,
-                          s=marker_size, edgecolors='black', linewidths=0.5, alpha=alpha,
-                          label=display_label, zorder=60)
+                           s=marker_size, edgecolors='black', linewidths=0.5, alpha=alpha,
+                           label=display_label, zorder=60)
             else:
-                # UCJ: Open markers (white face, colored edge)
                 ax.scatter(stats[distance_col], stats['mean'], facecolors='white',
-                          edgecolors=color, marker=marker, s=marker_size, linewidths=2.5,
-                          alpha=alpha, label=display_label, zorder=60)
-        
+                           edgecolors=color, marker=marker, s=marker_size, linewidths=2.5,
+                           alpha=alpha, label=display_label, zorder=60)
         return avail_params, color_map
 
-    # Execute plotting
-    qsense_used_params, _ = plot_dataset(df_qsense, param_cols_df_qsense, 'QSENSE', 'filled')
-    ucj_used_params, _ = plot_dataset(df_ucj, param_cols_df_ucj, 'UCJ', 'open')
+    def build_info_box(df_qsense, df_ucj, param_cols_df_qsense, param_cols_df_ucj,
+                      relevant_independent_variables_qsense, relevant_independent_variables_ucj,
+                      distance_col, legend_outside):
+        info_text = []
+        info_text.append("QSENSE Parameters:")
+        segregated_qsense = [c for c in param_cols_df_qsense if c in relevant_independent_variables_qsense]
+        aggregated_qsense = [c for c in relevant_independent_variables_qsense if c not in param_cols_df_qsense]
+        if segregated_qsense:
+            info_text.append(f"  Segregated by: {', '.join(segregated_qsense)}")
+        if aggregated_qsense:
+            info_text.append(f"  Aggregated over: {', '.join(aggregated_qsense)}")
+        for col in relevant_independent_variables_qsense:
+            if col in df_qsense.columns:
+                unique_vals = sorted(df_qsense[col].dropna().unique())
+                if len(unique_vals) == 1:
+                    info_text.append(f"    {col}: {unique_vals[0]}")
+                else:
+                    vals_str = ", ".join(str(v) for v in unique_vals) if len(unique_vals) <= 5 else f"{len(unique_vals)} values ({min(unique_vals)}...{max(unique_vals)})"
+                    info_text.append(f"    {col}: {vals_str}")
+        info_text.append("")
+        info_text.append("UCJ Parameters:")
+        segregated_ucj = [c for c in param_cols_df_ucj if c in relevant_independent_variables_ucj]
+        aggregated_ucj = [c for c in relevant_independent_variables_ucj if c not in param_cols_df_ucj]
+        if segregated_ucj:
+            info_text.append(f"  Segregated by: {', '.join(segregated_ucj)}")
+        if aggregated_ucj:
+            info_text.append(f"  Aggregated over: {', '.join(aggregated_ucj)}")
+        for col in relevant_independent_variables_ucj:
+            if col in df_ucj.columns:
+                unique_vals = sorted(df_ucj[col].dropna().unique())
+                if len(unique_vals) == 1:
+                    info_text.append(f"    {col}: {unique_vals[0]}")
+                else:
+                    vals_str = ", ".join(str(v) for v in unique_vals) if len(unique_vals) <= 5 else f"{len(unique_vals)} values ({min(unique_vals)}...{max(unique_vals)})"
+                    info_text.append(f"    {col}: {vals_str}")
+        info_text.append("")
+        all_dist = sorted(set(df_qsense[distance_col].unique()) | set(df_ucj[distance_col].unique()))
+        info_text.append(f"Distance Range: {min(all_dist):.2f} - {max(all_dist):.2f} Å ({len(all_dist)} pts)")
+        textbox_props = dict(boxstyle='round,pad=0.5', facecolor='wheat', alpha=0.85, edgecolor='black', linewidth=1.5)
+        if legend_outside:
+            text_x, text_y, va = 1.02, 0.0, 'bottom'
+        else:
+            text_x, text_y, va = 0.02, 0.98, 'top'
+        return text_x, text_y, va, textbox_props, "\n".join(info_text)
+
+    # Plotting
+    plot_dataset(df_qsense, param_cols_df_qsense, 'QSENSE', 'filled')
+    plot_dataset(df_ucj, param_cols_df_ucj, 'UCJ', 'open')
 
     # Styling
     ax.set_xlabel('Stretch Distance (Å)', fontsize=16, fontweight='bold')
@@ -1994,71 +1972,317 @@ def plot_energy_vs_distance_QSENSE_vs_UCJ(
     ax.set_title(title or 'N₂ Ground State Energy: QSENSE vs UCJ', fontsize=18, fontweight='bold', pad=20)
     ax.tick_params(axis='both', which='major', labelsize=12)
     ax.grid(True, alpha=0.3, linestyle='--', linewidth=0.5)
-    
+
     # Legend
     if show_legend:
-        if legend_outside:
-             ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0), fontsize=10, 
-                       framealpha=0.95, edgecolor='black', markerscale=0.8, title="Method: Parameters")
-        else:
-             ax.legend(loc='best', fontsize=10, ncol=1, framealpha=0.9)
+        legend_args = dict(loc='upper left', bbox_to_anchor=(1.02, 1.0), fontsize=10, framealpha=0.95, edgecolor='black', markerscale=0.8, title="Method: Parameters") if legend_outside else dict(loc='best', fontsize=10, ncol=1, framealpha=0.9)
+        ax.legend(**legend_args)
 
-    # Detailed Info Box
-    info_text = []
-    
-    # QSENSE Info
-    info_text.append("QSENSE Details:")
-    info_text.append(f"  Visuals: Filled Markers ●, Solid Lines")
-    info_text.append(f"  Segregated by: {', '.join(qsense_used_params)}")
-    if qsense_agg_cols:
-        # Wrap long lines if needed
-        agg_str = ', '.join(qsense_agg_cols)
-        if len(agg_str) > 40: agg_str = agg_str[:37] + "..."
-        info_text.append(f"  Grouped/Avg over: {agg_str}")
-    else:
-        info_text.append(f"  Grouped/Avg over: None")
-        
-    info_text.append("") # Spacer
-    
-    # UCJ Info
-    info_text.append("UCJ Details:")
-    info_text.append(f"  Visuals: Open Markers ○, Dashed Lines")
-    info_text.append(f"  Segregated by: {', '.join(ucj_used_params)}")
-    if ucj_agg_cols:
-        agg_str = ', '.join(ucj_agg_cols)
-        if len(agg_str) > 40: agg_str = agg_str[:37] + "..."
-        info_text.append(f"  Grouped/Avg over: {agg_str}")
-    else:
-        info_text.append(f"  Grouped/Avg over: None")
-    
-    # General Info
-    info_text.append("")
-    all_dist = sorted(set(df_qsense[distance_col].unique()) | set(df_ucj[distance_col].unique()))
-    info_text.append(f"Distance Range: {min(all_dist):.2f} - {max(all_dist):.2f} Å ({len(all_dist)} pts)")
-    
-    # Add Text Box
-    textbox_props = dict(boxstyle='round,pad=0.5', facecolor='wheat', alpha=0.85, edgecolor='black', linewidth=1.5)
-    
-    # Position below legend if outside, else top left/bottom right
-    if legend_outside:
-        # Position at bottom right relative to anchor? 
-        # Actually standard matplot lib coordinates for text are axes relative.
-        # If legend is at (1.02, 1.0), we can put text at (1.02, 0.0) aligned bottom
-        text_x, text_y, va = 1.02, 0.0, 'bottom'
-    else:
-        text_x, text_y, va = 0.02, 0.98, 'top'
-        
-    ax.text(text_x, text_y, "\n".join(info_text), transform=ax.transAxes,
+    # Info box
+    text_x, text_y, va, textbox_props, info_text = build_info_box(
+        df_qsense, df_ucj, param_cols_df_qsense, param_cols_df_ucj,
+        relevant_independent_variables_qsense, relevant_independent_variables_ucj,
+        distance_col, legend_outside)
+    ax.text(text_x, text_y, info_text, transform=ax.transAxes,
             fontsize=9, verticalalignment=va, bbox=textbox_props, family='monospace')
 
     plt.tight_layout()
-    
     if save_path:
         fig.savefig(save_path, dpi=dpi, bbox_inches='tight')
         print(f"Saved: {save_path}")
-    
-    # Close the figure to prevent double plotting
     plt.close(fig)
     return fig
 
+
+
+
+def plot_method_comparison_generic(
+    csf_no_avo, 
+    csf_yes_avo=None, 
+    ucj=None, 
+    reference_energy=None, 
+    title='Comparison: Our Method vs UCJ',
+    segregate_us_by=None,
+    HCI=None,
+    y_axis="both"
+):
+    """
+    Create a comparison plot of CSF-based methods vs UCJ (formerly SQD) and optionally HCI.
+    y_axis: 'shots', 'dim', or 'both' (default: 'both')
+    Only one legend box is shown, outside the plotting area.
+    Uses color palettes from colour_palettes.py.
+    HCI: optional dataframe with columns ['stretch_distance', 'num_sds', 'energy']
+    If reference_energy is None, plots are made without the chemical accuracy line or error bars to reference.
+    """
+    chemical_accuracy = 0.0016  # 1 kcal/mol in Hartree
+
+    # Handle optional dataframes
+    if ucj is not None:
+        if 'SDs_final' in ucj.columns and 'SDs final' not in ucj.columns:
+            ucj = ucj.rename(columns={'SDs_final': 'SDs final'})
+        ucj_numeric_cols = ['E', 'SDs final', 'shots', 'reps']
+        for col in ucj_numeric_cols:
+            if col in ucj.columns:
+                ucj[col] = pd.to_numeric(ucj[col], errors='coerce')
+
+    if segregate_us_by is None:
+        segregate_us_by = []
+
+    # Determine which axes to plot
+    plot_dim = y_axis in ["dim", "both"]
+    plot_shots = y_axis in ["shots", "both"]
+    nrows = (1 if plot_dim else 0) + (1 if plot_shots else 0)
+    if nrows == 0:
+        raise ValueError("y_axis must be one of 'shots', 'dim', or 'both'")
+
+    fig, axes = plt.subplots(nrows, 2, figsize=(20, 7 * nrows))
+    if nrows == 1:
+        axes = np.expand_dims(axes, axis=0)
+    fig.suptitle(title, fontsize=18, fontweight='bold', y=0.995)
+
+    # Color palettes
+    csf_palette = green_palette = green_cmap
+    csf_avo_palette = red_palette = red_cmap
+    ucj_palette = blue_palette = blue_cmap
+    hci_palette = purple_pink_cmap
+    hci_marker = 'D'
+
+    # For legend deduplication
+    legend_entries = {}
+
+    def _group_key_to_color_key(group_keys):
+        # If group_keys is a tuple of length 1, flatten it
+        if isinstance(group_keys, tuple) and len(group_keys) == 1:
+            return group_keys[0]
+        return group_keys
+
+    for idx, split_spins in enumerate([True, False]):
+        ax_dim = axes[0, idx] if plot_dim else None
+        ax_shots = axes[1, idx] if plot_shots and nrows == 2 else (axes[0, idx] if plot_shots and nrows == 1 and not plot_dim else None)
+
+        if ax_dim:
+            ax_dim.set_title(f"Split Spins = {split_spins}", fontsize=16, fontweight='bold')
+            ax_dim.set_xlabel("Final Problem Size (Total SDs)", fontsize=14, fontweight='bold')
+            ax_dim.set_ylabel("Absolute Energy Error (Hartree)" if reference_energy is not None else "Energy (Hartree)", fontsize=14, fontweight='bold')
+        if ax_shots:
+            ax_shots.set_title(f"Split Spins = {split_spins}", fontsize=16, fontweight='bold')
+            ax_shots.set_xlabel("Shots", fontsize=14, fontweight='bold')
+            ax_shots.set_ylabel("Absolute Energy Error (Hartree)" if reference_energy is not None else "Energy (Hartree)", fontsize=14, fontweight='bold')
+
+        sd_col = 'Total SDs (post-split-spins)' if split_spins else 'Total SDs (pre-split-spins)'
+
+        def plot_csf_variant(df, label_prefix, marker, palette, dashed=False):
+            if df is None or df.empty:
+                return []
+            df_subset = df[df['split_spins'] == split_spins]
+            if df_subset.empty:
+                return []
+            if segregate_us_by:
+                groups = df_subset.groupby(segregate_us_by)
+                color_keys = [ _group_key_to_color_key(k) for k in groups.groups.keys() ]
+                color_map = create_color_mapping(color_keys, palette)
+            else:
+                groups = [('All', df_subset)]
+                color_map = {"All": palette(0.5)}
+            plotted_averaged_cols = set()
+            for i, (group_keys, group_df) in enumerate(groups):
+                if segregate_us_by:
+                    if len(segregate_us_by) == 1:
+                        group_label = f"{segregate_us_by[0]}={group_keys if not isinstance(group_keys, tuple) else group_keys[0]}"
+                    else:
+                        group_label = ", ".join([f"{k}={v}" for k, v in zip(segregate_us_by, group_keys)])
+                    full_label = f"{label_prefix} ({group_label})"
+                else:
+                    full_label = label_prefix
+                varying_cols = [c for c in group_df.columns if group_df[c].nunique() > 1 and c not in ['shots', 'calculated_ground_state_energy', 'stderr', 'stdout', 'execution_time', 'returncode', 'status', 'energy_error', 'abs_energy_error', 'within_chemical_accuracy', sd_col, 'full info SDs', 'unique single-spin SDs']]
+                if varying_cols:
+                    plotted_averaged_cols.update(varying_cols)
+                us_grouped = group_df.groupby("shots").agg({
+                    sd_col: 'mean',
+                    'calculated_ground_state_energy': ['mean', 'std']
+                }).reset_index()
+                shots = us_grouped['shots']
+                sd_vals = us_grouped[sd_col]
+                energy_mean = us_grouped[('calculated_ground_state_energy', 'mean')]
+                energy_std = us_grouped[('calculated_ground_state_energy', 'std')]
+                color_key = _group_key_to_color_key(group_keys)
+                c = color_map[color_key] if segregate_us_by else color_map["All"]
+                line_style = '--' if dashed else '-'
+                for ax, x, xlab in zip([ax_dim, ax_shots], [sd_vals, shots], ["dim", "shots"]):
+                    if ax is not None:
+                        if reference_energy is not None:
+                            handle = ax.errorbar(
+                                x, abs(energy_mean - reference_energy), yerr=energy_std,
+                                fmt=marker + line_style, markersize=8, linewidth=2.5, capsize=5,
+                                label=full_label, color=c, alpha=0.8
+                            )
+                        else:
+                            handle = ax.errorbar(
+                                x, energy_mean, yerr=energy_std,
+                                fmt=marker + line_style, markersize=8, linewidth=2.5, capsize=5,
+                                label=full_label, color=c, alpha=0.8
+                            )
+                        legend_entries[full_label] = handle
+            return list(plotted_averaged_cols)
+
+        plot_csf_variant(csf_no_avo, 'CSF', 'o', csf_palette)
+        plot_csf_variant(csf_yes_avo, 'CSF+AVO', '^', csf_avo_palette)
+
+        if ucj is not None:
+            ucj_sub = ucj[ucj['split_spins'] == split_spins]
+            if not ucj_sub.empty:
+                ucj_grouped = ucj_sub.groupby(['shots', "reps"]).agg({
+                    'E': ['mean', 'std'],
+                    'SDs final': 'mean'
+                }).reset_index()
+                color_keys_ucj = list(ucj_grouped['reps'].unique())
+                color_map_ucj = create_color_mapping(color_keys_ucj, ucj_palette)
+                for reps in ucj_grouped['reps'].unique():
+                    rep_subset = ucj_grouped[ucj_grouped['reps'] == reps]
+                    shots = rep_subset['shots']
+                    if isinstance(rep_subset.columns, pd.MultiIndex):
+                        sd_vals = rep_subset[('SDs final', 'mean')]
+                        energy_mean = rep_subset[('E', 'mean')]
+                        energy_std = rep_subset[('E', 'std')]
+                    else:
+                        sd_vals = rep_subset['SDs final']['mean']
+                        energy_mean = rep_subset['E']['mean']
+                        energy_std = rep_subset['E']['std']
+                    c_ucj = color_map_ucj[reps]
+                    for ax, x, xlab in zip([ax_dim, ax_shots], [sd_vals, shots], ["dim", "shots"]):
+                        if ax is not None:
+                            if reference_energy is not None:
+                                handle = ax.errorbar(
+                                    x, abs(energy_mean - reference_energy), yerr=energy_std,
+                                    fmt='s--', markersize=8, linewidth=2.5, capsize=5,  
+                                    label=f'UCJ (reps={reps})', alpha=0.8, color=c_ucj
+                                )
+                            else:
+                                handle = ax.errorbar(
+                                    x, energy_mean, yerr=energy_std,
+                                    fmt='s--', markersize=8, linewidth=2.5, capsize=5,  
+                                    label=f'UCJ (reps={reps})', alpha=0.8, color=c_ucj
+                                )
+                            legend_entries[f'UCJ (reps={reps})'] = handle
+
+        # Only plot HCI if y_axis includes 'dim'
+        if HCI is not None and plot_dim:
+            # HCI should have columns: ['stretch_distance', 'num_sds', 'energy']
+            hci_df = HCI[HCI['split_spins'] == split_spins] if 'split_spins' in HCI.columns else HCI
+            if not hci_df.empty:
+                color_keys_hci = list(hci_df['stretch_distance'].unique())
+                color_map_hci = create_color_mapping(color_keys_hci, hci_palette)
+                for stretch in hci_df['stretch_distance'].unique():
+                    hci_stretch = hci_df[hci_df['stretch_distance'] == stretch]
+                    c_hci = color_map_hci[stretch]
+                    if ax_dim is not None:
+                        if reference_energy is not None:
+                            handle = ax_dim.plot(
+                                hci_stretch['num_sds'], abs(hci_stretch['energy'] - reference_energy),
+                                marker=hci_marker, linestyle=':', markersize=8, linewidth=2.5, alpha=0.8, color=c_hci,
+                                label=f'HCI ({stretch}A)'
+                            )
+                        else:
+                            handle = ax_dim.plot(
+                                hci_stretch['num_sds'], hci_stretch['energy'],
+                                marker=hci_marker, linestyle=':', markersize=8, linewidth=2.5, alpha=0.8, color=c_hci,
+                                label=f'HCI ({stretch}A)'
+                            )
+                        legend_entries[f'HCI ({stretch}A)'] = handle[0]
+
+        for ax in [ax for ax in [ax_dim, ax_shots] if ax is not None]:
+            if reference_energy is not None:
+                ax.axhline(y=chemical_accuracy, color='red', linestyle='--', linewidth=2, label='Chemical Accuracy', zorder=1)
+            ax.set_xscale('log')
+            # Removed log scale for y-axis
+            ax.grid(True, alpha=0.3, linestyle='--')
+
+    # Only one legend, outside the plot, no duplicates
+    handles, labels = [], []
+    for label, handle in legend_entries.items():
+        if label not in labels:
+            handles.append(handle)
+            labels.append(label)
+    if handles:
+        fig.legend(handles, labels, loc='center left', bbox_to_anchor=(1.01, 0.5), framealpha=0.9, fontsize=12)
+
+    plt.tight_layout(rect=[0, 0, 0.85, 1])
+    return fig, axes
+
+
+
+def extract_stretch_from_filename(filename):
+    """Extract stretch distance as float from filename like 'n2_1_24_ccpvdz_10o10e_FCIDUMP'"""
+    match = re.search(r'n2_(\d+)_(\d+)_', filename)
+    if match:
+        return float(f"{match.group(1)}.{match.group(2)}")
+    return None
+
+def generate_hci_dataframe(
+    hamiltonian_dir,
+    occs=(5, 5),
+    eps=5e-4,
+    verbose=True
+) -> pd.DataFrame:
+    """
+    Generate a DataFrame containing HCI energy trajectories for all FCIDUMP files in a directory.
+
+    Parameters
+    ----------
+    hamiltonian_dir : Path or str
+        Directory containing FCIDUMP files for different geometries.
+    occs : tuple
+        (alpha, beta) occupation numbers. Default is (5, 5) for N2 10e.
+    eps : float
+        HCI epsilon threshold for determinant selection.
+    verbose : bool
+        If True, print progress and summary.
+
+    Returns
+    -------
+    pd.DataFrame
+        DataFrame with columns: ['stretch_distance', 'num_sds', 'energy']
+        Each row is one HCI iteration for one geometry.
+    """
+    import pyci
+    from pathlib import Path
+    import re
+    import numpy as np
+    import pandas as pd
+
+    hamiltonian_dir = Path(hamiltonian_dir)
+    fcidump_files = sorted(hamiltonian_dir.glob("*_FCIDUMP"))
+    all_rows = []
+    for i, path in enumerate(fcidump_files):
+        # Extract stretch distance from filename
+        stretch = extract_stretch_from_filename(path.name)
+        if verbose:
+            print(f"Processing {path.name} (stretch={stretch} A)")
+        ham = pyci.hamiltonian(str(path))
+        wfn_hci = pyci.fullci_wfn(ham.nbasis, *occs)
+        wfn_hci.add_hartreefock_det()
+        dets_added = 1
+        op = pyci.sparse_op(ham, wfn_hci)
+        e_vals, e_vecs = op.solve(n=1, tol=1.0e-9)
+        sizes = [1]
+        hci_energies = [e_vals[0]]
+        # Run HCI iterations
+        niter = 0
+        while dets_added:
+            dets_added = pyci.add_hci(ham, wfn_hci, e_vecs[0], eps=eps)
+            op.update(ham, wfn_hci)
+            e_vals, e_vecs = op.solve(n=1, tol=1.0e-9)
+            niter += 1
+            sizes.append(len(wfn_hci))
+            hci_energies.append(e_vals[0])
+        for num_sds, energy in zip(sizes, hci_energies):
+            all_rows.append({
+                'stretch_distance': stretch,
+                'num_sds': num_sds,
+                'energy': energy
+            })
+    df_hci = pd.DataFrame(all_rows)
+    if verbose:
+        print(f"Generated HCI dataframe with {len(df_hci)} rows for {len(fcidump_files)} geometries.")
+    return df_hci
 
