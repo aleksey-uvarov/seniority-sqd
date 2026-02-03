@@ -333,6 +333,8 @@ def run_single_experiment(config, results_dir=None):
     unique_id_for_this_run = (f"{molecule_path.stem}_csf{config['lowest_mo_csf']}-{config['highest_mo_csf']}"
                               + f"_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{config['max_seniority']}"
                               + f"_shots{config['shots']}_avo{config.get('avo', False)}")
+    if 'seed' in config and config['seed'] is not None:
+        unique_id_for_this_run += f"_seed{config['seed']}"
     if config.get("sample_only"):
         unique_id_for_this_run += "_sampleonly"
     else:
@@ -348,6 +350,10 @@ def run_single_experiment(config, results_dir=None):
         '--max_seniority', str(config.get('max_seniority', 4))
 
     ]
+
+    # Add seed if specified
+    if 'seed' in config and config['seed'] is not None:
+        cmd.extend(['--seed', str(config['seed'])])
 
     flag_map = [
         ('no_pairs', '--no_pairs'),
@@ -545,7 +551,7 @@ def config_to_key(config):
     """
     key_params = ['input_molecule', 'lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
                   'max_seniority', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins', 
-                  'enrich_samples', 'avo', 'negative_control']
+                  'enrich_samples', 'avo', 'negative_control', 'seed']
     return tuple(config.get(k, None) for k in key_params)
 
 
@@ -845,6 +851,8 @@ Examples:
                        help='Comma-separated values for shots (default: "1000,10000,100000,1000000")')
     parser.add_argument('--mp2-ampld-thrsh', type=str, default='0.0',
                        help='Comma-separated values for mp2_ampld_thrsh (default: "0.0")')
+    parser.add_argument('--seed', type=str, default=None,
+                       help='Comma-separated values for RNG seed, or None for no seed (default: None)')
     
     # Boolean flags
     parser.add_argument('--no-pairs', action='store_true',
@@ -853,8 +861,8 @@ Examples:
                        help='Comma-separated true/false for split_spins (default: "true,false")')
     parser.add_argument('--enrich-samples', type=str, default='false,true',
                        help='Comma-separated true/false for enrich_samples (default: "false,true")')
-    parser.add_argument('--avo', action='store_true',
-                       help='Use variationally optimized states')
+    parser.add_argument('--avo', type=str, default='false',
+                       help='Comma-separated true/false for avo (default: "false")')
     parser.add_argument('--negative-control', action='store_true',
                        help='Generate random bitstrings acting as a negative control (requires --sample-only)')
     
@@ -896,6 +904,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     mp2_ampld_thrsh_list = parse_float_list(args.mp2_ampld_thrsh)
     enrich_samples_list = parse_bool_list(args.enrich_samples)
     split_spins = parse_bool_list(args.split_spins)
+    avo_list = parse_bool_list(args.avo)
+    seed_list = [None] if args.seed is None else parse_int_list(args.seed)
 
     # If negative control, fix active space params to first value only
     if args.negative_control:
@@ -909,9 +919,10 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'mp2_ampld_thrsh': [mp2_ampld_thrsh_list[0]],
             'no_pairs': [args.no_pairs],
             'enrich_samples': enrich_samples_list,
-            'avo': [args.avo],
+            'avo': avo_list,
             'split_spins': [False],
-            'negative_control': [True]
+            'negative_control': [True],
+            'seed': seed_list
         }
     elif not args.negative_control and not args.sample_only:
         param_ranges = {
@@ -924,8 +935,9 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'mp2_ampld_thrsh': mp2_ampld_thrsh_list,
             'no_pairs': [args.no_pairs],
             'enrich_samples': enrich_samples_list,
-            'avo': [args.avo],
-            'split_spins': split_spins
+            'avo': avo_list,
+            'split_spins': split_spins,
+            'seed': seed_list
         }
 
     elif args.sample_only:
@@ -939,7 +951,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'shots': shots_list,
             'mp2_ampld_thrsh': mp2_ampld_thrsh_list,
             'no_pairs': [args.no_pairs],
-            'avo': [args.avo],
+            'avo': avo_list,
+            'seed': seed_list
         }
         param_ranges['sample_only'] = [True]
 
@@ -1021,7 +1034,7 @@ if __name__ == "__main__":
             'no_pairs': [False],
             'split_spins': [True, False],
             'enrich_samples': [False, True],
-            'avo': [False],
+            'avo': [False, True],
             "sample_only": [True]
         }
         output_base_dir = "experiments/bond_breaking_results/"
