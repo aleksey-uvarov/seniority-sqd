@@ -14,16 +14,8 @@ import json
 from tqdm import tqdm
 import uuid
 
-# Configure joblib to use /tmp/joblib and limit memory
-os.environ['JOBLIB_TEMP_FOLDER'] = '/tmp/joblib'
-os.environ['JOBLIB_MULTIPROCESSING_MAX_MEMORY'] = '5G'  # Max 5GB per worker
-
-# NOTE: For high shot counts (>1M), consider:
-# 1. Reducing N_JOBS to avoid OOM (Out-Of-Memory) failures
-# 2. Running with --sequential flag
-# 3. Increasing Docker container memory limits
-# Return code -9 (SIGKILL) indicates OOM killer terminated the process
-
+os.environ['JOBLIB_TEMP_FOLDER'] = os.path.join(os.getenv('SLURM_TMPDIR', '/tmp'), 'joblib')
+os.environ['JOBLIB_MULTIPROCESSING_MAX_MEMORY'] = '5G'
 
 def discover_molecule_paths(molecule_input: Union[str, List[str]]) -> List[Path]:
     """
@@ -279,7 +271,7 @@ def run_single_experiment(config, results_dir=None):
     """
 
     # Use absolute path to workspace and main.py
-    workspace_dir = Path("/workspace").resolve()
+    workspace_dir = Path.cwd().resolve()  # Use current directory
     main_py_path = workspace_dir / "main.py"
 
     # Verify main.py exists
