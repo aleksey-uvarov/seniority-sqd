@@ -271,7 +271,9 @@ def run_single_experiment(config, results_dir=None):
     """
 
     # Use absolute path to workspace and main.py
-    workspace_dir = Path.cwd().resolve()  # Use current directory
+    # The workspace root is the parent directory of 'experiments'
+    script_dir = Path(__file__).resolve().parent  # /workspace/experiments
+    workspace_dir = script_dir.parent  # /workspace
     main_py_path = workspace_dir / "main.py"
 
     # Verify main.py exists
