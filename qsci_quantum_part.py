@@ -22,13 +22,14 @@ from main import (load_molecular_data, CSFs,
 
 def state_distribution(ucsf):
     probabilities = abs(np.array(ucsf[2])) ** 2
+    amplitudes = np.array(ucsf[2])
     assert np.isclose(np.sum(probabilities), 1)
     sds = np.zeros((len(ucsf[0]), 2), dtype=int)
     for i in range(len(ucsf[0])):
         half_configurations = spinorb_to_ab_bitstrings(ucsf[0][i])
         sds[i][0] = half_configurations[0]
         sds[i][1] = half_configurations[1]
-    return sds, probabilities
+    return sds, probabilities, amplitudes
 
 
 def make_parser():
@@ -134,8 +135,8 @@ if __name__=="__main__":
             for a in filtered_SOMO_DMO:
                 f.write(str(a[0]) + "\n")
         for i, ucsf in enumerate(states_to_sample):
-            sds, pdf = state_distribution(ucsf)
+            sds, pdf, amplitudes = state_distribution(ucsf)
             np.savetxt(output_folder_name + "/state_{0:}_sds.txt".format(i), sds,
                        fmt="%d")
             np.savetxt(output_folder_name + "/state_{0:}_pdf.txt".format(i), pdf)
-
+            np.savetxt(output_folder_name + "/state_{0:}_amplitudes.txt".format(i), amplitudes)
