@@ -307,6 +307,15 @@ def spinorb_to_ab_bitstrings(sd):
     mask = (1 << np.arange(norb, dtype=np.uint64)) # np arrange creates [0, 1, 2, ..., norb-1], and 1<< does bitshift, so we get [1, 2, 4, 8, ..., 2**(norb-1)]
     return int(mask @ occ_a), int(mask @ occ_b)
 
+def ab_bitstrings_to_spinorb(a_str, b_str, norb):
+    """Convert (α_int, β_int) bitstrings back to full spin–orbital occupation vector."""
+    occ_a = np.array([(a_str >> i) & 1 for i in range(norb)], dtype=int) # for each orbital i, check if the i-th bit is set in a_str; if yes, occ_a[i] = 1, else 0
+    occ_b = np.array([(b_str >> i) & 1 for i in range(norb)], dtype=int)
+    sd = np.empty(2 * norb, dtype=int)
+    sd[0::2] = occ_a
+    sd[1::2] = occ_b
+    return sd
+
 def validate_arguments(args):
     """Validate command-line arguments."""
     if args.sample_only and args.sample_output is None:

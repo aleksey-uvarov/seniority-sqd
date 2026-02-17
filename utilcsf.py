@@ -2659,6 +2659,25 @@ def from_rdm_to_oper(list_rdm1,list_rdm2):
 
 def Helm_between_SDs(Enuc,obt_phys,tbt_phys,onl,onr,lrdm,debug=False):
     """
+    Computes the Hamiltonian matrix element between two Slater determinants.
+
+    Args:
+        Enuc (float): The nuclear repulsion energy.
+        obt_phys (numpy.ndarray): The one-body integrals in physics notation.
+        tbt_phys (numpy.ndarray): The two-body integrals in physics notation.
+        onl (tuple): The left Slater determinant, as a tuple of spin-up and spin-down occupation number vectors.
+        onr (tuple): The right Slater determinant, as a tuple of spin-up and spin-down occupation number vectors.
+        lrdm (bool): If True, compute and return the 1- and 2-particle reduced density matrices.
+        debug (bool): If True, print debugging information.
+
+    Returns:
+        float or tuple: If lrdm is False, returns the Hamiltonian matrix element (float).
+                        If lrdm is True, returns a tuple containing:
+                            - The Hamiltonian matrix element (float).
+                            - The 1-particle reduced density matrix (list).
+                            - The 2-particle reduced density matrix (list).
+    """
+    """
     Calculate off-diagonal matrix elements between two SDs
     """
 
@@ -2890,6 +2909,25 @@ def Helm_between_LCSDs(Enuc,obt_phys,tbt_phys,list_onl,coefs_l,list_onr,coefs_r,
         return Helm
 
 def Helm_between_CSFs(Enuc,obt_phys,tbt_phys,CSFbra,CSFket,lrdm=False):
+    """
+    Computes the Hamiltonian matrix element between two Configuration State Functions (CSFs).
+
+    Args:
+        Enuc (float): The nuclear repulsion energy.
+        obt_phys (numpy.ndarray): The one-body integrals in physics notation.
+        tbt_phys (numpy.ndarray): The two-body integrals in physics notation.
+        CSFbra (list): The bra CSF, structured as a list: [list_of_determinants, list_of_indices, list_of_coefficients].
+                       `list_of_determinants` is a list of occupation number numpy arrays.
+        CSFket (list): The ket CSF, structured in the same way as CSFbra.
+        lrdm (bool): If True, compute and return the 1- and 2-particle reduced density matrices.
+
+    Returns:
+        float or tuple: If lrdm is False, returns the Hamiltonian matrix element (float).
+                        If lrdm is True, returns a tuple containing:
+                            - The Hamiltonian matrix element (float).
+                            - The 1-particle reduced density matrix (list).
+                            - The 2-particle reduced density matrix (list).
+    """
     """
     Calculate Hamiltonian matrix elements between read in bra and ket CSFs
     """
