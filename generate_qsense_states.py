@@ -9,6 +9,7 @@ import sys
 import os
 import time
 import json
+from tqdm import tqdm
 
 import numpy as np
 
@@ -44,8 +45,6 @@ def make_parser():
                         help="Lowest active MO for pair excitations", type=int)
     parser.add_argument("highest_mo_ucsf",
                         help="Highest active MO for pair excitations", type=int)
-    parser.add_argument("shots", help="Number of measurements",
-                        type=int)
     parser.add_argument("--mp2_ampld_thrsh",
                         help="Threshold for removing pair exc", type=float,
                         default=0.)
@@ -57,8 +56,6 @@ def make_parser():
                         type=int, default=None)
     parser.add_argument("--coeffs_method", help="Method to calculate coefficients",
                         default="mp2")
-    parser.add_argument("--save_state_pdfs",
-                        help="Save the probability distributions", action="store_true")
     return parser
 
 
@@ -107,36 +104,18 @@ if __name__=="__main__":
     else:
         raise ValueError("coeffs_method must be 'trivial', 'mp2', or 'avo'")
 
-
-    if args.shots / len(states_to_sample) < 1:
-        raise ValueError("Fewer shots than UCSFs")
-    for ucsf in states_to_sample:
-        sampled_sds = sample_from_csf(ucsf,
-                                      n_shots=args.shots // len(states_to_sample),
-                                      method="honest",
-                                      rng=rng)
-        all_sampled_sds += sampled_sds
-
-    sample_data = np.zeros((len(all_sampled_sds), 2), dtype=int)
-    for i, sd in enumerate(all_sampled_sds):
-        half_configurations = spinorb_to_ab_bitstrings(sd[0][0])
-        sample_data[i][0] = half_configurations[0]
-        sample_data[i][1] = half_configurations[1]
-    # print(sample_data)
-
     output_folder_name = "output/" + str(int(time.time())) + "_" + str(rng.choice(100000))
     os.makedirs(output_folder_name)
-    np.savetxt(output_folder_name + "/" + "samples.txt",
-               sample_data, fmt="%d") # maybe replace by .gz
+
     with open(output_folder_name + "/" + "args.txt", "w") as f:
         json.dump(vars(args), f)
-    if args.save_state_pdfs:
-        with open(output_folder_name + "/somos.txt", "w") as f:
-            for a in filtered_SOMO_DMO:
-                f.write(str(a[0]) + "\n")
-        for i, ucsf in enumerate(states_to_sample):
-            sds, pdf, amplitudes = state_distribution(ucsf)
-            np.savetxt(output_folder_name + "/state_{0:}_sds.txt".format(i), sds,
-                       fmt="%d")
-            np.savetxt(output_folder_name + "/state_{0:}_pdf.txt".format(i), pdf)
-            np.savetxt(output_folder_name + "/state_{0:}_amplitudes.txt".format(i), amplitudes)
+
+    with open(output_folder_name + "/somos.txt", "w") as f:
+        for a in filtered_SOMO_DMO:
+            f.write(str(a[0]) + "\n")
+    for i, ucsf in enumerate(states_to_sample):
+        sds, pdf, amplitudes = state_distribution(ucsf)
+        np.savetxt(output_folder_name + "/state_{0:}_sds.txt".format(i), sds,
+                   fmt="%d")
+        np.savetxt(output_folder_name + "/state_{0:}_pdf.txt".format(i), pdf)
+        np.savetxt(output_folder_name + "/state_{0:}_amplitudes.txt".format(i), amplitudes)
