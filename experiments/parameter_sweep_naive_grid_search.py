@@ -13,6 +13,7 @@ from joblib import Parallel, delayed
 import json
 from tqdm import tqdm
 import uuid
+from joblib.externals.loky import get_reusable_executor
 
 os.environ['JOBLIB_TEMP_FOLDER'] = os.path.join(os.getenv('SLURM_TMPDIR', '/tmp'), 'joblib')
 os.environ['JOBLIB_MULTIPROCESSING_MAX_MEMORY'] = '5G'
@@ -143,6 +144,12 @@ def validate_config(config, n_orbitals, n_electrons):
     
     if config['max_seniority'] > max_unpaired:
         print(f"Invalid max_seniority: {config['max_seniority']} exceeds max unpaired electrons {max_unpaired} in CSF space")
+        print("More info: ")
+        print(f"n_active_orbitals={n_active_orbitals}")
+        print(f"n_orbitals={n_orbitals}")
+        print(f"n_electrons={n_electrons}")
+        print(f"n_electrons_before_active_space={n_electrons_before_active}")
+        print(f"n_active_electrons={n_active_electrons}")
         return False
     
     return True
@@ -362,8 +369,12 @@ def run_single_experiment(config, results_dir=None):
         ('split_spins', '--split_spins'),
         ('enrich_samples', '--enrich_samples'),
         ('avo', '--avo'),
+        ('clairvoyant', '--clairvoyant'),
     ]
     cmd.extend([flag for key, flag in flag_map if config.get(key)])
+
+    if config.get('clairvoyant') and config.get('clairvoyant_cutoff') is not None:
+        cmd.extend(['--clairvoyant_cutoff', str(config['clairvoyant_cutoff'])])
 
     if config.get('sample_only'):
         if results_dir:
@@ -908,6 +919,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     split_spins = parse_bool_list(args.split_spins)
     avo_list = parse_bool_list(args.avo)
     seed_list = [None] if args.seed is None else parse_int_list(args.seed)
+    clairvoyant_list = [args.clairvoyant] if hasattr(args, 'clairvoyant') else [False]
 
     # If negative control, fix active space params to first value only
     if args.negative_control:
@@ -924,7 +936,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'avo': avo_list,
             'split_spins': [False],
             'negative_control': [True],
-            'seed': seed_list
+            'seed': seed_list,
+            'clairvoyant': clairvoyant_list
         }
     elif not args.negative_control and not args.sample_only:
         param_ranges = {
@@ -939,7 +952,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'enrich_samples': enrich_samples_list,
             'avo': avo_list,
             'split_spins': split_spins,
-            'seed': seed_list
+            'seed': seed_list,
+            'clairvoyant': clairvoyant_list
         }
 
     elif args.sample_only:
@@ -954,7 +968,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'mp2_ampld_thrsh': mp2_ampld_thrsh_list,
             'no_pairs': [args.no_pairs],
             'avo': avo_list,
-            'seed': seed_list
+            'seed': seed_list,
+            'clairvoyant': clairvoyant_list
         }
         param_ranges['sample_only'] = [True]
 
@@ -982,7 +997,7 @@ if __name__ == "__main__":
         # molecule_input = "hamiltonians/N2_2A_10o10e_FCIDUMP"
         
         # Option 2: Directory containing FCIDUMP files
-        molecule_input = "hamiltonians/N2_at_different_stretch_distances/"
+        molecule_input = "hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP"
         
         # Option 3: List of specific molecule paths
         # molecule_input = [
@@ -1027,22 +1042,25 @@ if __name__ == "__main__":
     else:
         # Config mode
         param_ranges = {
-            'lowest_mo_csf': [2, 4],
-            'highest_mo_csf': [5, 7],
+            'lowest_mo_csf': [2],
+            'highest_mo_csf': [7],
             'lowest_mo_ucsf': [0],
             'highest_mo_ucsf': [9],
             'max_seniority': [0, 2, 4, 6],
-            'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
+            'shots': [1000, 10_000, 100_000, 1_000_000],
             'no_pairs': [False],
-            'split_spins': [True, False],
-            'enrich_samples': [False, True],
-            'avo': [False, True],
-            "sample_only": [True]
+            'split_spins': [False],
+            'enrich_samples': [True],
+            'avo': [False],
+            "sample_only": [False],
+            'seed': [42],
+            'clairvoyant': [True, False],
+            'clairvoyant_cutoff': [1e-4, 1e-6, 1e-8, 1e-10]
         }
-        output_base_dir = "experiments/bond_breaking_results/"
+        output_base_dir = "experiments/bond_breaking_results/clairvoyant_vs_oblivious/"
         PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
-        N_JOBS = 6
-        use_per_distance_folders = True
+        N_JOBS = 4
+        use_per_distance_folders = False
     
     # ============================================
     # CONFIGURATION GENERATION OPTIONS
@@ -1181,6 +1199,8 @@ if __name__ == "__main__":
             )(
                 delayed(process_and_save)(cfg) for cfg in distance_configs
             )
+            # Explicitly shut down the loky worker pool to force cleanup
+            get_reusable_executor().shutdown(wait=True)
             for idx, result in enumerate(results, 1):
                 all_results.append(result)
                 print_result_and_progress(result, idx)

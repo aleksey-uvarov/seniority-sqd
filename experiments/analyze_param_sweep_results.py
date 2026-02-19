@@ -7,7 +7,7 @@ from scipy import stats
 import numpy as np
 import matplotlib.ticker as ticker
 from itertools import combinations
-from colour_palettes import (
+from .colour_palettes import (
     red_cmap, blue_cmap, green_cmap, orange_cmap, 
     purple_pink_cmap, greenish_yellow_cmap,
     create_color_mapping as cp_create_color_mapping
@@ -67,6 +67,7 @@ def read_jsonl_into_df(jsonl_file_path):
         # Flatten config dictionary
         for key, value in entry['config'].items():
             record[key] = value
+
         # Add other relevant fields
         record['status'] = entry['status']
         record['returncode'] = entry['returncode']

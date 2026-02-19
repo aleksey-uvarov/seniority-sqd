@@ -7,10 +7,20 @@ import pyscf.ao2mo
 import sys
 import pickle
 import pyci
+import warnings
+from scipy.sparse import SparseEfficiencyWarning
+warnings.filterwarnings("ignore", category=SparseEfficiencyWarning)
 
 sys.path.append('../')
 from utilcsf import *
 from util_CSF_and_UCSF_2 import select_ia_pairs_AVO_1by1
+from notebooks.utils_comparing_prob_dist import FCIAnalyzer
+
+
+def make_hashable(obj):
+    if isinstance(obj, list) or isinstance(obj, np.ndarray):
+        return tuple(make_hashable(e) for e in obj)
+    return obj
 
 
 def fcidump_to_utilcsf(dump_data: dict):
@@ -237,6 +247,9 @@ def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
     (SD in binary, SD in decimal, [1])
     """
 
+    if n_shots is not None and n_shots <= 0:
+        return []
+
     if len(csf[0]) == 1:
         return [csf]
 
@@ -246,7 +259,7 @@ def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
     if method == "honest":
         if rng is None:
             rng = np.random.default_rng()
-        samples = rng.choice(probabilities.shape[0], n_shots, p=probabilities)
+        samples = np.atleast_1d(rng.choice(probabilities.shape[0], n_shots, p=probabilities))
     elif method == "pick_top":
         if n_shots == 1:
             samples = np.array([np.argmax(probabilities)])
@@ -256,14 +269,13 @@ def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
     else:
         raise ValueError("sampling method")
 
-    unique_samples = np.unique(samples)
-
     sampled_sds = []
-    for sample_index in unique_samples:
+    for sample_index in samples:
         sampled_sds.append([[csf[0][sample_index]],
                             [csf[1][sample_index]],
                             np.array([1.])])
 
+    unique_samples = np.unique(samples)
     if len(unique_samples) == 1:
         return sampled_sds
     else:
@@ -354,6 +366,121 @@ def load_molecular_data(input_file):
     tbt = tbt_phys_spatial_to_spin(tbt_spatial)
     return fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial
 
+def calculate_optimal_sample_allocation(fci_state_df, tagged_qsense_states, total_shots, clairvoyant_cutoff=1e-4) -> dict:
+    """
+    Given a DataFrame of FCI states with their probabilities and a list of tagged QSENSE states,
+    calculate the optimal allocation of samples to each QSENSE state.
+
+    This is based on the theory of optimal partition sampling for the coupon collector problem,
+    where we want to maximize the bottleneck probability of collecting a set of important determinants.
+
+    Args:
+        fci_state_df (pd.DataFrame): DataFrame with FCI wavefunction, including 'probability', 'spin-up', 'spin-down'.
+        tagged_qsense_states (list[tuple]): A list of (state, unique_id) tuples. Each state is expected to be
+                              a list/tuple where the first element contains determinant occupation vectors.
+        total_shots (int): The total number of samples to allocate.
+        clairvoyant_cutoff (float): The probability threshold to define "important" determinants from the FCI state.
+
+    Returns:
+        dict: A dictionary mapping each unique_id to the number of shots allocated to it.
+    """
+    # 1. Identify important determinants from FCI
+    important_df = fci_state_df[fci_state_df["probability"] > clairvoyant_cutoff]
+    important_configs = {(row["spin-up"], row["spin-down"]) for _, row in important_df.iterrows()}
+    
+    all_uids = [uid for _, uid in tagged_qsense_states]
+
+    if not important_configs:
+        # No important determinants found, fall back to uniform allocation
+        n_states = len(tagged_qsense_states)
+        if n_states == 0:
+            return {}
+        shots_per_state = total_shots // n_states
+        allocation = {uid: shots_per_state for uid in all_uids}
+        # Distribute remainder
+        for uid in all_uids[:total_shots % n_states]:
+            allocation[uid] += 1
+        return allocation
+
+    # 2. Calculate sector bottlenecks (p_star_alpha) for each QSENSE state
+    sector_bottlenecks = []
+    for qsense_state, uid in tagged_qsense_states:
+        
+        # qsense_state is a list of [list of SD arrays, list of SD decimals, list of coefficients]
+        # We need to convert SD arrays to (spin-up, spin-down) tuples
+        det_coeffs = qsense_state[2]
+        
+        # Create a map from config to its probability within the CSF
+        # The dets are in spin-orbital format (1D arrays of length 2*norb).
+        norb = qsense_state[0][0].shape[0] // 2
+        
+        state_det_pmf = {}
+        for det_idx, det_spinorb in enumerate(qsense_state[0]):
+            config = spinorb_to_ab_bitstrings(det_spinorb)
+            prob = det_coeffs[det_idx]**2
+            state_det_pmf[config] = prob
+
+        # Find overlapping determinants and their probabilities
+        overlap_probs = [
+            state_det_pmf[config]
+            for config in state_det_pmf
+            if config in important_configs
+        ]
+
+        if not overlap_probs:
+            p_star_alpha = 0.0
+        else:
+            p_star_alpha = min(overlap_probs)
+        
+        sector_bottlenecks.append({"uid": uid, "p_star_alpha": p_star_alpha})
+
+    # 3. Calculate optimal allocation weights
+    useful_sectors = [s for s in sector_bottlenecks if s["p_star_alpha"] > 0]
+    
+    if not useful_sectors:
+        # No QSENSE states overlap with important determinants, fall back to uniform.
+        n_states = len(tagged_qsense_states)
+        if n_states == 0:
+            return {}
+        shots_per_state = total_shots // n_states
+        allocation = {uid: shots_per_state for uid in all_uids}
+        # Distribute remainder
+        for uid in all_uids[:total_shots % n_states]:
+            allocation[uid] += 1
+        return allocation
+
+    # Optimal allocation is proportional to 1/p*_alpha
+    inv_p_stars = np.array([1.0 / s["p_star_alpha"] for s in useful_sectors])
+    Z = inv_p_stars.sum()
+    
+    if Z == 0: # Should not happen if useful_sectors is not empty
+        return {uid: 0 for uid in all_uids}
+
+    weights = inv_p_stars / Z
+
+    # 4. Allocate shots based on weights
+    shots_allocation = {s["uid"]: int(round(w * total_shots)) for s, w in zip(useful_sectors, weights)}
+    
+    # Add states with no overlap (0 shots for now)
+    for uid in all_uids:
+        if uid not in shots_allocation:
+            shots_allocation[uid] = 0
+
+    # Adjust for rounding errors to match total_shots
+    current_total = sum(shots_allocation.values())
+    diff = total_shots - current_total
+    
+    # Distribute/collect the difference to/from the states with the most shots
+    if diff != 0:
+        # Sort states by allocated shots to adjust the ones with the most
+        sorted_states = sorted(shots_allocation.items(), key=lambda item: item[1], reverse=True)
+        
+        for i in range(abs(diff)):
+            uid_to_adjust = sorted_states[i % len(sorted_states)][0]
+            shots_allocation[uid_to_adjust] += np.sign(diff)
+
+    return shots_allocation
+    
 
 def make_parser():
     parser = argparse.ArgumentParser()
@@ -396,6 +523,14 @@ def make_parser():
                         action="store_true")
     parser.add_argument("--read_from", help="File to read Slater determinants from",
                         type=str, default=None)
+    
+    parser.add_argument("--clairvoyant", help="allocate number of samples to states based on exact FCI", action="store_true")
+
+    parser.add_argument("--clairvoyant_cutoff", help="cutoff probability for determining important determinants from FCI when using clairvoyant allocation", type=float, default=1e-4)
+    
+    
+    parser.add_argument("--approx_clairvoyance", help="energy")
+
     return parser
     
 if __name__=="__main__":
@@ -432,12 +567,34 @@ if __name__=="__main__":
                 filtered_CSFs.append(list_CSF[i])
                 filtered_SOMO_DMO.append(somo_dmo)
 
+        if args.clairvoyant:
+
+            clairvoyant_cutoff = args.clairvoyant_cutoff if args.clairvoyant_cutoff is not None else 1e-4
+
+            alpha_and_beta_occupation_nums = (nelec//2, nelec//2)
+            fci_analyzer = FCIAnalyzer(fcidump_path=args.input, occs=alpha_and_beta_occupation_nums)
+
+            # Solve FCI
+            energy, wavefunction = fci_analyzer.load_and_solve_fci()
+
+            # Convert wavefunction to DataFrame
+            df_fci = fci_analyzer.wavefunction_to_dataframe()
+
         if args.no_pairs:
 
             if args.shots / len(filtered_CSFs) < 1:
                 raise ValueError("Fewer shots than CSFs to sample from")
-            for csf in filtered_CSFs:
-                sampled_sds = sample_from_csf(csf, n_shots=args.shots // len(filtered_CSFs),
+            
+            tagged_csfs = [(csf, f"csf_{i}") for i, csf in enumerate(filtered_CSFs)]
+
+            if not args.clairvoyant:
+                shot_allocator = {uid: args.shots // len(filtered_CSFs) for _, uid in tagged_csfs}
+            else:
+                shot_allocator = calculate_optimal_sample_allocation(fci_state_df=df_fci, tagged_qsense_states=tagged_csfs, total_shots=args.shots, clairvoyant_cutoff=clairvoyant_cutoff)
+            
+            for csf, uid in tagged_csfs:
+                
+                sampled_sds = sample_from_csf(csf, n_shots=shot_allocator[uid],
                                             method="honest", rng=rng)
                 all_sampled_sds += sampled_sds
         else:
@@ -455,8 +612,18 @@ if __name__=="__main__":
             print("Qty of UCSFs", len(ucsfs))
             if args.shots / len(ucsfs) < 1:
                 raise ValueError("Fewer shots than UCSFs")
-            for ucsf in ucsfs:
-                sampled_sds = sample_from_csf(ucsf, n_shots=args.shots // len(ucsfs),
+            
+            tagged_ucsfs = [(ucsf, f"ucsf_{i}") for i, ucsf in enumerate(ucsfs)]
+
+            if not args.clairvoyant:
+                shot_allocator = {uid: args.shots // len(ucsfs) for _, uid in tagged_ucsfs}
+            else:
+                shot_allocator = calculate_optimal_sample_allocation(fci_state_df=df_fci, tagged_qsense_states=tagged_ucsfs, total_shots=args.shots, clairvoyant_cutoff=clairvoyant_cutoff)
+            print("Shot allocation per UCSF:", shot_allocator)
+            for ucsf, uid in tagged_ucsfs:
+                n_shots = shot_allocator.get(uid, 0)
+                
+                sampled_sds = sample_from_csf(ucsf, n_shots=n_shots,
                                             method="honest", rng=rng)
                 all_sampled_sds += sampled_sds
 
