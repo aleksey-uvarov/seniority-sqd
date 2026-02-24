@@ -1,8 +1,42 @@
 # Format FCI data in the same way as QSENSE and UCJ
+from dataclasses import dataclass
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
+from typing import List, Dict, Tuple, Union
+from pathlib import Path
+import pyci
+from typing import NewType
+import sys, os as _os
+sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+
+
+def ab_bitstrings_to_spinorb(a_str, b_str, norb):
+    """Convert (α_int, β_int) bitstrings back to full spin–orbital occupation vector."""
+    occ_a = np.array([(a_str >> i) & 1 for i in range(norb)], dtype=int)
+    occ_b = np.array([(b_str >> i) & 1 for i in range(norb)], dtype=int)
+    sd = np.empty(2 * norb, dtype=int)
+    sd[0::2] = occ_a
+    sd[1::2] = occ_b
+    return sd
+
+
+# Type Aliases for clarity
+slater_determinant_bitstring = NewType('slater_determinant_bitstring', np.ndarray)
+slater_determinant_int = NewType('slater_determinant_int', int)
+coefficient = NewType('coefficient', float)
+
+
+def spinorb_to_ab_bitstrings(sd):
+    """Convert full spin–orbital occupation vector (len=2*norb)
+    to (α_int, β_int) bitstrings for PySCF FCI."""
+    norb = len(sd) // 2
+    occ_a = sd[0::2]  # even indices → alpha orbitals
+    occ_b = sd[1::2]  # odd indices  → beta orbitals
+    # Convert to bitstrings (LSB = orbital 0)
+    mask = (1 << np.arange(norb, dtype=np.uint64)) # np arrange creates [0, 1, 2, ..., norb-1], and 1<< does bitshift, so we get [1, 2, 4, 8, ..., 2**(norb-1)]
+    return int(mask @ occ_a), int(mask @ occ_b)
 
 
 def format_fci_as_dataframe(wfn_fci, eigvecs, geometry_idx=0):
@@ -60,12 +94,232 @@ def format_fci_as_dataframe(wfn_fci, eigvecs, geometry_idx=0):
     return fci_df
 
 
-# Example usage for your notebook:
-# After running the FCI computation cell, add this:
-"""
-# Format FCI data
-fci_df = format_fci_as_dataframe(wfn_list_fci[0], pmfs_fci[0][1], geometry_idx=0)
-"""
+@dataclass
+class Determinant:
+    """Represents a single Slater determinant with its FCI probability."""
+    config: Tuple[int, int]
+    fci_probability: float
+
+    def __eq__(self, other):
+        if not isinstance(other, Determinant):
+            return NotImplemented
+        return self.config == other.config
+
+@dataclass
+class QSENSEState:
+    """Represents a QSENSE state with its determinant distribution."""
+    state_id: int
+    determinants_pmf: Dict[Tuple[int, int], float]  # (spin-up, spin-down) -> probability
+    determinants_amplitudes: Dict[Tuple[int, int], float]  # (spin-up, spin-down) -> amplitude
+    overlap_with_important: List[Tuple[Determinant, float, float]]  # (det, qsense_prob, fci_prob)
+    n_spin_orbitals: int
+    csf_format: List[Union[List[slater_determinant_bitstring], List[slater_determinant_int], List[coefficient]]] = None  # To be filled in __post_init__
+
+    def __post_init__(self):
+        """
+        Converts the determinant distribution to the list-based format expected by Helm_between_CSFs
+        and stores it in the `csf_format` attribute.
+        """
+    
+        determinants = [ab_bitstrings_to_spinorb(spin_up_int, spin_down_int, self.n_spin_orbitals) for spin_up_int, spin_down_int in self.determinants_pmf.keys()]
+        coefficients = [amplitude for amplitude in self.determinants_amplitudes.values()]
+        
+        # The original implementation of Helm_between_CSFs seems to use CSF[0] and CSF[2],
+        # so we will create a list with an empty list for the indices (CSF[1]).
+        self.csf_format = [determinants, [], coefficients]
+    
+    def get_total_overlap(self) -> float:
+        """Calculate total probability mass in important FCI determinants (QSENSE probs)."""
+        return sum(qsense_prob for _, qsense_prob, _ in self.overlap_with_important)
+    
+    def get_fci_overlap_mass(self) -> float:
+        """Total FCI probability mass for overlapped determinants."""
+        return sum(fci_prob for _, _, fci_prob in self.overlap_with_important)
+
+class FCIAnalyzer:
+    """Main class for FCI analysis."""
+    
+    def __init__(self, fcidump_path: str, occs: Tuple[int, int] = (5, 5)):
+        self.fcidump_path = fcidump_path
+        self.occs = occs
+        self.fci_energy = None
+        self.wfn_fci = None
+        self.eigvecs = None
+        self.df_fci = None
+        self.important_determinants = []
+    
+    def load_and_solve_fci(self):
+        """Load FCIDUMP and solve FCI problem using PyCI."""
+        print(f"Loading FCIDUMP from: {self.fcidump_path}")
+        
+        # Use PyCI to solve FCI
+        hamiltonian = pyci.hamiltonian(self.fcidump_path)
+        self.wfn_fci = pyci.fullci_wfn(hamiltonian.nbasis, *self.occs)
+        self.wfn_fci.add_all_dets()
+        
+        print(f"System: {hamiltonian.nbasis} orbitals, {self.occs} electrons")
+        print(f"Total determinants: {len(self.wfn_fci)}")
+        print("Solving FCI...")
+        
+        op = pyci.sparse_op(hamiltonian, self.wfn_fci)
+        eigvals, eigvecs = op.solve(n=1, tol=1e-10)
+        
+        self.fci_energy = eigvals[0]
+        self.eigvecs = eigvecs
+        
+        print(f"FCI Energy: {self.fci_energy:.8f}")
+        
+        return self.fci_energy, eigvecs
+    
+    def wavefunction_to_dataframe(self):
+        """Convert FCI wavefunction to DataFrame using existing utility."""
+        print("Converting wavefunction to DataFrame...")
+        
+        # Use the existing utility function
+        self.df_fci = format_fci_as_dataframe(self.wfn_fci, self.eigvecs, geometry_idx=0)
+        
+        # Sort by probability
+        self.df_fci = self.df_fci.sort_values('probability', ascending=False).reset_index(drop=True)
+        self.df_fci['cumulative_probability'] = self.df_fci['probability'].cumsum()
+        
+        return self.df_fci
+    
+    def extract_important_determinants(self, cutoff: float = 1e-4):
+        """Extract determinants with probability above cutoff."""
+        print(f"\nExtracting determinants with probability > {cutoff}")
+        
+        important_mask = self.df_fci['probability'] > cutoff
+        important_df = self.df_fci[important_mask].copy()
+        
+        # Create Determinant objects
+        self.important_determinants = []
+        for idx, row in important_df.iterrows():
+            det = Determinant(
+                config=(row['spin-up'], row['spin-down']),
+                fci_probability=row['probability']
+            )
+            self.important_determinants.append(det)
+        
+        total_prob = important_df['probability'].sum()
+        print(f"Found {len(self.important_determinants)} important determinants")
+        print(f"Total probability captured: {total_prob:.6f}")
+        
+        return self.important_determinants
+
+
+class QSENSEAnalyzer:
+    """Separate class for QSENSE state analysis."""
+    
+    def __init__(self):
+        self.qsense_states: Dict[int, QSENSEState] = {}
+        self.qsense_states_with_overlap: Dict[int, QSENSEState] = {}
+        self.df_qsense = None
+    
+    def load_qsense_states(self, data_folder: Path, n_spin_orbitals: int, important_determinants: List[Determinant] = None):
+        """Load QSENSE states from output folder."""
+        print(f"\nLoading QSENSE states from {data_folder}")
+        
+        state_files = [f for f in data_folder.iterdir() if "state" in f.name and "sds" in f.name]
+        n_states = len(state_files)
+        print(f"Number of states: {n_states}")
+        
+        all_qsense_dets = []
+        
+        for ucsf_file in state_files:
+            state_id = int(ucsf_file.stem.replace("state_", "").replace("_sds", ""))
+            pdf_file = data_folder / f"state_{state_id}_pdf.txt"
+            amplitudes_file = data_folder / f"state_{state_id}_amplitudes.txt"
+            
+            # Read determinants and probabilities and amplitudes
+            sds = pd.read_csv(ucsf_file, sep=r'\s+', header=None, names=["spin-up", "spin-down"])
+            probabilities = np.loadtxt(pdf_file)
+            amplitudes = np.loadtxt(amplitudes_file)
+            
+            # Create determinant distribution for this state.
+            # det_distribution stores the within-sector PMF P_α(d), i.e. the raw per-sector
+            # probabilities (summing to 1 per sector). These are used directly in the
+            # partition-sampling optimisation where allocation weights π_α are applied separately.
+            # The combined mixture DataFrame uses prob_mixture = P_α(d) / n_states, assuming
+            # all states are equally weighted; adjust if a non-uniform prior over sectors is used.
+            det_distribution = {}
+            for idx, row in sds.iterrows():
+                config = (row['spin-up'], row['spin-down'])
+                prob_mixture = probabilities[idx] / n_states  # mixture probability for combined DataFrame
+                det_distribution[config] = probabilities[idx]  # within-sector PMF for optimisation
+                
+                # Add to combined DataFrame using mixture probabilities so that
+                # df_qsense['probability'].sum() ≈ 1.0 across all states and determinants.
+                all_qsense_dets.append({
+                    'spin-up': row['spin-up'],
+                    'spin-down': row['spin-down'],
+                    'probability': prob_mixture,
+                    'amplitude': amplitudes[idx],
+                    'state_id': state_id
+                })
+            
+            # Find overlap with important FCI determinants if provided
+            overlaps = []
+            if important_determinants is not None:
+                important_configs = {det.config: det for det in important_determinants}
+                for config, qsense_prob in det_distribution.items():
+                    if config in important_configs:
+                        fci_det = important_configs[config]
+                        overlaps.append((fci_det, qsense_prob, fci_det.fci_probability))
+            
+            # Create QSENSEState object
+            qsense_state = QSENSEState(
+                state_id=state_id,
+                determinants_pmf=det_distribution,
+                determinants_amplitudes={config: amplitudes[idx] for idx, config in enumerate(det_distribution.keys())},
+                overlap_with_important=overlaps,
+                n_spin_orbitals=n_spin_orbitals
+            )
+            
+            self.qsense_states[state_id] = qsense_state
+            
+            if important_determinants is not None:
+                print(f"  State {state_id}: {len(overlaps)} overlapping determinants, "
+                      f"total overlap: {qsense_state.get_total_overlap():.4f}")
+        
+        # Create combined DataFrame
+        self.df_qsense = pd.DataFrame(all_qsense_dets)
+        self.df_qsense['both spins'] = self.df_qsense['spin-up'] + self.df_qsense['spin-down']
+        
+        # Check for duplicates
+        duplicates = self.df_qsense.duplicated(subset=['spin-up', 'spin-down'], keep=False)
+        if duplicates.any():
+            print(f"Warning: Found {duplicates.sum()} duplicate determinants across states")
+        else:
+            print(f"✓ No duplicate determinants found")
+        
+        print(f"\nQSENSE DataFrame created with {len(self.df_qsense)} determinants")
+        print(f"Total probability: {self.df_qsense['probability'].sum():.10f}")
+        
+        return self.qsense_states, self.df_qsense
+    
+    def compute_overlap_with_fci(self, important_determinants: List[Determinant]):
+        """Compute overlap between QSENSE states and important FCI determinants."""
+        print("\nComputing overlap with FCI important determinants...")
+        
+        important_configs = {det.config: det for det in important_determinants}
+        overlapping_states = {}
+        
+        for state_id, state in self.qsense_states.items():
+            overlaps = []
+            for config, qsense_prob in state.determinants_pmf.items():
+                if config in important_configs:
+                    fci_det = important_configs[config]
+                    overlaps.append((fci_det, qsense_prob, fci_det.fci_probability))
+            
+            state.overlap_with_important = overlaps
+            if overlaps:
+                overlapping_states[state_id] = state
+                print(f"  State {state_id}: {len(overlaps)} overlapping determinants, "
+                      f"total overlap: {state.get_total_overlap():.4f}")
+        
+        self.qsense_states_with_overlap = overlapping_states
+        return overlapping_states
+    
 
 
 # ============================================================================
@@ -920,4 +1174,3 @@ def analyze_tail_amplification(qsense_df, ucj_df, fci_df, epsilon=1e-4):
             print(f"           configs with ratio > 1: {(data['ucj_ratios'] > 1).sum()}")
     
     return results
-
