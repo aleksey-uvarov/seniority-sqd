@@ -9,13 +9,14 @@ import pickle
 import pyci
 import warnings
 from scipy.sparse import SparseEfficiencyWarning
+
 warnings.filterwarnings("ignore", category=SparseEfficiencyWarning)
 
 sys.path.append('../')
 from utilcsf import *
 from util_CSF_and_UCSF_2 import select_ia_pairs_AVO_1by1
 from notebooks.utils_comparing_prob_dist import FCIAnalyzer
-
+from util_CSF_and_UCSF_2 import Helm_between_CSFs
 
 def make_hashable(obj):
     if isinstance(obj, list) or isinstance(obj, np.ndarray):
@@ -482,6 +483,34 @@ def calculate_optimal_sample_allocation(fci_state_df, tagged_qsense_states, tota
     return shots_allocation
     
 
+def estimate_optimal_sample_allocation_exp(tagged_qsense_states, total_shots, Enuc, obt, tbt, orbene, a, b, nomalize_to_relative_energies=True):
+    """
+    A non-clairvoyant heuristic to allocate samples based on an exponential fit of energy vs probability from FCI.
+    """
+    energies = {}
+    for qsense_state, uid in tagged_qsense_states:
+        # Extract energy from the state; this depends on how the state is structured
+        # For this example, let's assume the energy is stored in a specific way (this is a placeholder)
+        energies[uid] = Helm_between_CSFs(Enuc=Enuc, obt=obt, tbt=tbt, orbene=orbene, CSFbra=qsense_state, CSFket=qsense_state)
+    
+    def energy_to_prob(energy, a, b):
+        return a * np.exp(b * energy)
+    
+    # Fit an exponential to the energies (this is a very rough heuristic)
+    
+    
+def estimate_optimal_sample_allocation_boltzmann(tagged_qsense_states, total_shots, Enuc, obt, tbt, orbene, beta):
+    """
+    A non-clairvoyant heuristic to allocate samples based on a Boltzmann distribution fit of energy vs probability from FCI.
+    """
+    energies = {}
+    for qsense_state, uid in tagged_qsense_states:
+        # Extract energy from the state; this depends on how the state is structured
+        # For this example, let's assume the energy is stored in a specific way (this is a placeholder)
+        energies[uid] = Helm_between_CSFs(Enuc=Enuc, obt=obt, tbt=tbt, orbene=orbene, CSFbra=qsense_state, CSFket=qsense_state)
+    
+    
+
 def make_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument("input", help="Path to the input file (FCIDUMP format as written by PySCF)")
@@ -528,8 +557,11 @@ def make_parser():
 
     parser.add_argument("--clairvoyant_cutoff", help="cutoff probability for determining important determinants from FCI when using clairvoyant allocation", type=float, default=1e-4)
     
-    
-    parser.add_argument("--approx_clairvoyance", help="energy")
+    parser.add_argument("--approx_clairvoyance_exp", help="allocate number of samples to a state, based on its energy and a fitted exponential relationship between energy and probability from FCI", action="store_true")
+
+    parser.add_argument("--approx_clairvoyance_boltzmann", help="allocate number of samples to a state, based on its energy and a fitted Boltzmann distribution relationship between energy and probability from FCI", action="store_true")
+
+    parser.add_argument("")
 
     return parser
     
@@ -589,10 +621,16 @@ if __name__=="__main__":
 
             if not args.clairvoyant:
                 shot_allocator = {uid: args.shots // len(filtered_CSFs) for _, uid in tagged_csfs}
+
+            elif args.approx_clairvoyance_exp:
+                pass # TODO implement this
+            elif args.approx_clairvoyance_boltzmann:
+                pass # TODO implement this            
             else:
                 shot_allocator = calculate_optimal_sample_allocation(fci_state_df=df_fci, tagged_qsense_states=tagged_csfs, total_shots=args.shots, clairvoyant_cutoff=clairvoyant_cutoff)
             
             for csf, uid in tagged_csfs:
+                
                 
                 sampled_sds = sample_from_csf(csf, n_shots=shot_allocator[uid],
                                             method="honest", rng=rng)
