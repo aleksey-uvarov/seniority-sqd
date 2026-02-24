@@ -498,7 +498,7 @@ def estimate_optimal_sample_allocation_exp(tagged_qsense_states, total_shots, En
     
     # Fit an exponential to the energies (this is a very rough heuristic)
     
-    
+
 def estimate_optimal_sample_allocation_boltzmann(tagged_qsense_states, total_shots, Enuc, obt, tbt, orbene, beta):
     """
     A non-clairvoyant heuristic to allocate samples based on a Boltzmann distribution fit of energy vs probability from FCI.
@@ -560,8 +560,6 @@ def make_parser():
     parser.add_argument("--approx_clairvoyance_exp", help="allocate number of samples to a state, based on its energy and a fitted exponential relationship between energy and probability from FCI", action="store_true")
 
     parser.add_argument("--approx_clairvoyance_boltzmann", help="allocate number of samples to a state, based on its energy and a fitted Boltzmann distribution relationship between energy and probability from FCI", action="store_true")
-
-    parser.add_argument("")
 
     return parser
     
