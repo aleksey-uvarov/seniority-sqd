@@ -3,7 +3,7 @@ import sys
 import argparse
 import subprocess
 from pathlib import Path
-from typing import Dict, List, Any, Tuple, Union
+from typing import Dict, List, Any, Tuple, Union, Optional
 import numpy as np
 from itertools import product
 import pyscf.tools.fcidump
@@ -269,7 +269,7 @@ def parse_split_spins_from_stdout(stdout: str) -> tuple:
     return unique_single, total_post
 
 
-def run_single_experiment(config, results_dir=None):
+def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = None) -> Dict[str, Any]:
     """Run a single experiment with given configuration.
     
     Args:
@@ -370,11 +370,21 @@ def run_single_experiment(config, results_dir=None):
         ('enrich_samples', '--enrich_samples'),
         ('avo', '--avo'),
         ('clairvoyant', '--clairvoyant'),
+        ('approx_clairvoyance_exp', '--approx_clairvoyance_exp'),
+        ('approx_clairvoyance_boltzmann', '--approx_clairvoyance_boltzmann'),
     ]
     cmd.extend([flag for key, flag in flag_map if config.get(key)])
 
     if config.get('clairvoyant') and config.get('clairvoyant_cutoff') is not None:
         cmd.extend(['--clairvoyant_cutoff', str(config['clairvoyant_cutoff'])])
+
+    if config.get('approx_clairvoyance_exp'):
+        if config.get('exp_gamma') is not None:
+            cmd.extend(['--exp_gamma', str(config['exp_gamma'])])
+
+    if config.get('approx_clairvoyance_boltzmann'):
+        if config.get('boltzmann_beta') is not None:
+            cmd.extend(['--boltzmann_beta', str(config['boltzmann_beta'])])
 
     if config.get('sample_only'):
         if results_dir:
@@ -564,7 +574,9 @@ def config_to_key(config):
     """
     key_params = ['input_molecule', 'lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
                   'max_seniority', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins', 
-                  'enrich_samples', 'avo', 'negative_control', 'seed']
+                  'enrich_samples', 'avo', 'negative_control', 'seed',
+                  'approx_clairvoyance_exp', 'exp_gamma',
+                  'approx_clairvoyance_boltzmann', 'boltzmann_beta']
     return tuple(config.get(k, None) for k in key_params)
 
 
@@ -762,7 +774,7 @@ def couples_therapist(couples: List[Tuple]) -> List[Dict[str, Any]]:
         
         # Add read_only and read_from fields
         full_config['read_only'] = True
-        full_config['read_from'] = str(sd_file_path)
+        full_config['read_from'] = str(sd_file_path.resolve())
         
         full_configs.append(full_config)
     
@@ -879,6 +891,20 @@ Examples:
     parser.add_argument('--negative-control', action='store_true',
                        help='Generate random bitstrings acting as a negative control (requires --sample-only)')
     
+    # Allocation modes (mutually exclusive; each creates separate grid entries)
+    parser.add_argument('--clairvoyant', action='store_true',
+                       help='Include clairvoyant (exact FCI) allocation mode in the sweep')
+    parser.add_argument('--clairvoyant-cutoff', type=str, default='1e-4',
+                       help='Comma-separated cutoff(s) for clairvoyant allocation (default: "1e-4")')
+    parser.add_argument('--approx-clairvoyance-exp', action='store_true',
+                       help='Include exponential energy model allocation using dimensionless gamma parameter in the sweep')
+    parser.add_argument('--exp-gamma', type=str, default='-11.1',
+                       help='Comma-separated gamma value(s) for exponential model (dimensionless parameter γ = a·ΔE, default: "-11.1")')
+    parser.add_argument('--approx-clairvoyance-boltzmann', action='store_true',
+                       help='Include Boltzmann energy model allocation (pi ~ exp(-beta*(E-Emin))) in the sweep')
+    parser.add_argument('--boltzmann-beta', type=str, default='4.638282',
+                       help='Comma-separated beta value(s) for Boltzmann model (default: "4.638282")')
+    
     # Execution settings
     parser.add_argument('--n-jobs', type=int, default=8,
                        help='Number of parallel jobs (default: 8)')
@@ -905,6 +931,76 @@ def parse_float_list(float_str: str) -> List[float]:
     return [float(s.strip()) for s in float_str.split(',')]
 
 
+def build_allocation_mode_list(clairvoyant=False, clairvoyant_cutoff_list=None,
+                               approx_exp=False, exp_gamma_list=None,
+                               approx_boltz=False, boltzmann_beta_list=None):
+    """Build a list of mutually exclusive allocation mode tuples.
+
+    Each tuple represents one allocation strategy and is used as a single
+    dimension in the parameter grid product, guaranteeing that clairvoyant,
+    approx_exp, and approx_boltzmann never co-occur.
+
+    Tuple formats:
+        ('uniform',)
+        ('clairvoyant', cutoff)
+        ('approx_exp', gamma)
+        ('approx_boltzmann', beta)
+    """
+    modes = []
+
+    # Uniform allocation (always included as the baseline)
+    modes.append(('uniform',))
+
+    # Clairvoyant (exact FCI-based)
+    if clairvoyant:
+        for cutoff in (clairvoyant_cutoff_list or [1e-4]):
+            modes.append(('clairvoyant', cutoff))
+
+    # Free-exponential energy model
+    if approx_exp:
+        for gamma in (exp_gamma_list or [-11.1]):
+            modes.append(('approx_exp', gamma))
+
+    # Boltzmann energy model
+    if approx_boltz:
+        for beta in (boltzmann_beta_list or [4.638282]):
+            modes.append(('approx_boltzmann', beta))
+
+    return modes
+
+
+def expand_allocation_mode(config):
+    """Expand an 'allocation_mode' tuple into individual config keys.
+
+    If the config was loaded from a JSONL file (no 'allocation_mode' key),
+    it is returned unchanged.
+    """
+    mode = config.pop('allocation_mode', None)
+    if mode is None:
+        return config  # already has individual keys (e.g. loaded from JSONL)
+
+    # Reset all allocation flags
+    config['clairvoyant'] = False
+    config['approx_clairvoyance_exp'] = False
+    config['approx_clairvoyance_boltzmann'] = False
+
+    if mode[0] == 'uniform':
+        pass  # all False — uniform allocation
+    elif mode[0] == 'clairvoyant':
+        config['clairvoyant'] = True
+        config['clairvoyant_cutoff'] = mode[1]
+    elif mode[0] == 'approx_exp':
+        config['approx_clairvoyance_exp'] = True
+        config['exp_gamma'] = mode[1]
+    elif mode[0] == 'approx_boltzmann':
+        config['approx_clairvoyance_boltzmann'] = True
+        config['boltzmann_beta'] = mode[1]
+    else:
+        raise ValueError(f"Unknown allocation mode: {mode[0]}")
+
+    return config
+
+
 def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     """Build parameter ranges dictionary from command-line arguments."""
     # Parse all lists
@@ -919,7 +1015,20 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     split_spins = parse_bool_list(args.split_spins)
     avo_list = parse_bool_list(args.avo)
     seed_list = [None] if args.seed is None else parse_int_list(args.seed)
-    clairvoyant_list = [args.clairvoyant] if hasattr(args, 'clairvoyant') else [False]
+
+    # Build mutually exclusive allocation modes
+    clairvoyant_cutoff_list = parse_float_list(args.clairvoyant_cutoff) if hasattr(args, 'clairvoyant_cutoff') else [1e-4]
+    exp_gamma_list = parse_float_list(args.exp_gamma) if hasattr(args, 'exp_gamma') else [-11.1]
+    boltzmann_beta_list = parse_float_list(args.boltzmann_beta) if hasattr(args, 'boltzmann_beta') else [4.638282]
+
+    allocation_modes = build_allocation_mode_list(
+        clairvoyant=getattr(args, 'clairvoyant', False),
+        clairvoyant_cutoff_list=clairvoyant_cutoff_list,
+        approx_exp=getattr(args, 'approx_clairvoyance_exp', False),
+        exp_gamma_list=exp_gamma_list,
+        approx_boltz=getattr(args, 'approx_clairvoyance_boltzmann', False),
+        boltzmann_beta_list=boltzmann_beta_list,
+    )
 
     # If negative control, fix active space params to first value only
     if args.negative_control:
@@ -937,7 +1046,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'split_spins': [False],
             'negative_control': [True],
             'seed': seed_list,
-            'clairvoyant': clairvoyant_list
+            'allocation_mode': allocation_modes,
         }
     elif not args.negative_control and not args.sample_only:
         param_ranges = {
@@ -953,7 +1062,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'avo': avo_list,
             'split_spins': split_spins,
             'seed': seed_list,
-            'clairvoyant': clairvoyant_list
+            'allocation_mode': allocation_modes,
         }
 
     elif args.sample_only:
@@ -969,7 +1078,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'no_pairs': [args.no_pairs],
             'avo': avo_list,
             'seed': seed_list,
-            'clairvoyant': clairvoyant_list
+            'allocation_mode': allocation_modes,
         }
         param_ranges['sample_only'] = [True]
 
@@ -997,7 +1106,7 @@ if __name__ == "__main__":
         # molecule_input = "hamiltonians/N2_2A_10o10e_FCIDUMP"
         
         # Option 2: Directory containing FCIDUMP files
-        molecule_input = "hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP"
+        molecule_input = "/workspace/hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP"
         
         # Option 3: List of specific molecule paths
         # molecule_input = [
@@ -1046,18 +1155,21 @@ if __name__ == "__main__":
             'highest_mo_csf': [7],
             'lowest_mo_ucsf': [0],
             'highest_mo_ucsf': [9],
-            'max_seniority': [0, 2, 4, 6],
+            'max_seniority': [6],
             'shots': [1000, 10_000, 100_000, 1_000_000],
             'no_pairs': [False],
-            'split_spins': [False],
+            'split_spins': [False, True],
             'enrich_samples': [True],
             'avo': [False],
             "sample_only": [False],
             'seed': [42],
-            'clairvoyant': [True, False],
-            'clairvoyant_cutoff': [1e-4, 1e-6, 1e-8, 1e-10]
+            'allocation_mode': build_allocation_mode_list(
+                clairvoyant=False, clairvoyant_cutoff_list=[1e-10],
+                approx_exp=False, exp_gamma_list=[-8, -11.1, -15],
+                approx_boltz=True, boltzmann_beta_list=[10, 16.7, 25],
+            ),
         }
-        output_base_dir = "experiments/bond_breaking_results/clairvoyant_vs_oblivious/"
+        output_base_dir = "experiments/bond_breaking_results/sampling_optimization_tests/"
         PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
         N_JOBS = 4
         use_per_distance_folders = False
@@ -1082,6 +1194,9 @@ if __name__ == "__main__":
         # Option A: Generate fresh parameter grid across multiple molecules
         print(f"Generating parameter grid for sample only mode across multiple molecules...")
         configs = generate_parameter_grid_multi_molecule(molecule_input, param_ranges)
+
+    # Expand allocation_mode tuples into individual config keys
+    configs = [expand_allocation_mode(c) for c in configs]
 
     print(f"Generated {len(configs)} valid configurations.")
         

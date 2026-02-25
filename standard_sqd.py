@@ -6,10 +6,11 @@ import time
 import scipy.sparse.linalg as spla
 from itertools import chain
 import pyci
+from typing import Optional, Any
 
 import framesqd
 
-def pretty_print_bitstring(sd: str):
+def pretty_print_bitstring(sd: str) -> None:
     if len(sd) % 2 != 0:
         raise ValueError("a Slater determinant must have an even number of spin-orbitals")
     s = []
@@ -25,7 +26,7 @@ def pretty_print_bitstring(sd: str):
     print("".join(s)[::-1])
 
 
-def revert_and_interleave(s: str):
+def revert_and_interleave(s: str) -> str:
     if len(s) % 2 != 0:
         raise ValueError("Only even-length strings accepted")
     s_up = s[:len(s) // 2][::-1]
@@ -33,7 +34,7 @@ def revert_and_interleave(s: str):
     return "".join([s_up[i] + s_down[i] for i in range(len(s) // 2)])
 
 
-def bitstring_to_array(s):
+def bitstring_to_array(s: str) -> np.ndarray:
     return np.array([int(c) for c in s])
 
 

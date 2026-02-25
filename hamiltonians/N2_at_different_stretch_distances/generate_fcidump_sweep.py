@@ -26,7 +26,7 @@ import numpy as np
 # ============================================================================
 
 MOLECULE = "N2"                     # Diatomic molecule (e.g., 'N2', 'H2', 'O2')
-DISTANCES = np.linspace(0.8, 3.0, 10)  # Stretch distances in Angstroms
+DISTANCES = [2] #np.linspace(0.8, 3.0, 10)  # Stretch distances in Angstroms
 BASIS_SETS = ["cc-pvdz", "cc-pv5z"]  # Basis sets to use
 ACTIVE_SPACES = [(10, 10)]  # (ncas, nelecas) pairs
 SPIN = 0                            # Spin multiplicity (2S)

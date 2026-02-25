@@ -10,6 +10,7 @@ import os
 import time
 import json
 from tqdm import tqdm
+from typing import Tuple, Any, List
 
 import numpy as np
 
@@ -21,7 +22,7 @@ from main import (load_molecular_data, CSFs,
                   ucsfs_from_avo, spinorb_to_ab_bitstrings)
 
 
-def state_distribution(ucsf):
+def state_distribution(ucsf: List[Any]) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     probabilities = abs(np.array(ucsf[2])) ** 2
     amplitudes = np.array(ucsf[2])
     assert np.isclose(np.sum(probabilities), 1)
@@ -56,6 +57,8 @@ def make_parser():
                         type=int, default=None)
     parser.add_argument("--coeffs_method", help="Method to calculate coefficients",
                         default="mp2")
+    parser.add_argument("--output_folder", help="Output folder name (default: auto-generated)",
+                        default=None)
     return parser
 
 
@@ -104,8 +107,12 @@ if __name__=="__main__":
     else:
         raise ValueError("coeffs_method must be 'trivial', 'mp2', or 'avo'")
 
-    output_folder_name = "output/" + str(int(time.time())) + "_" + str(rng.choice(100000))
-    os.makedirs(output_folder_name)
+    if args.output_folder:
+        output_folder_name = args.output_folder
+    else:
+        hamiltonian_name = os.path.splitext(os.path.basename(args.fcidump))[0]
+        output_folder_name = "output/" + hamiltonian_name + "_" + str(int(time.time())) + "_" + str(rng.choice(100000))
+    os.makedirs(output_folder_name, exist_ok=True)
 
     with open(output_folder_name + "/" + "args.txt", "w") as f:
         json.dump(vars(args), f)

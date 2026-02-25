@@ -8,6 +8,7 @@ import sys
 import pickle
 import pyci
 import warnings
+from typing import Dict, List, Tuple, Optional, Union, Any
 from scipy.sparse import SparseEfficiencyWarning
 
 warnings.filterwarnings("ignore", category=SparseEfficiencyWarning)
@@ -18,7 +19,7 @@ from util_CSF_and_UCSF_2 import select_ia_pairs_AVO_1by1
 from notebooks.utils_comparing_prob_dist import FCIAnalyzer
 from util_CSF_and_UCSF_2 import Helm_between_CSFs
 
-def make_hashable(obj):
+def make_hashable(obj: Any) -> Any:
     if isinstance(obj, list) or isinstance(obj, np.ndarray):
         return tuple(make_hashable(e) for e in obj)
     return obj
@@ -235,7 +236,7 @@ def ucsfs_from_avo(list_CSF,
     return list_Uext_CSFs if not return_thetas else (list_Uext_CSFs, list_list_theta)
 
 
-def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
+def sample_from_csf(csf: List[Any], n_shots: int = 1, method: str = "honest", rng: Optional[np.random.Generator] = None) -> List[List[Any]]:
     """
     Take a CSF and produce samples.
 
@@ -283,7 +284,7 @@ def sample_from_csf(csf, n_shots=1, method="honest", rng=None):
         return sampled_sds
 
 
-def pretty_print_SD(sd: np.array):
+def pretty_print_SD(sd: np.array) -> None:
     if sd.shape[0] % 2 != 0:
         raise ValueError("a Slater determinant must have an even number of spin-orbitals")
     s = []
@@ -299,7 +300,7 @@ def pretty_print_SD(sd: np.array):
     print("".join(s))
 
 
-def seniority(sd: np.array):
+def seniority(sd: np.array) -> int:
     if sd.shape[0] % 2 != 0:
         raise ValueError("a Slater determinant must have an even number of spin-orbitals")
     s = 0
@@ -310,7 +311,7 @@ def seniority(sd: np.array):
             s += 1
     return s
 
-def spinorb_to_ab_bitstrings(sd):
+def spinorb_to_ab_bitstrings(sd: np.ndarray) -> Tuple[int, int]:
     """Convert full spin–orbital occupation vector (len=2*norb)
     to (α_int, β_int) bitstrings for PySCF FCI."""
     norb = len(sd) // 2
@@ -320,7 +321,7 @@ def spinorb_to_ab_bitstrings(sd):
     mask = (1 << np.arange(norb, dtype=np.uint64)) # np arrange creates [0, 1, 2, ..., norb-1], and 1<< does bitshift, so we get [1, 2, 4, 8, ..., 2**(norb-1)]
     return int(mask @ occ_a), int(mask @ occ_b)
 
-def ab_bitstrings_to_spinorb(a_str, b_str, norb):
+def ab_bitstrings_to_spinorb(a_str: int, b_str: int, norb: int) -> np.ndarray:
     """Convert (α_int, β_int) bitstrings back to full spin–orbital occupation vector."""
     occ_a = np.array([(a_str >> i) & 1 for i in range(norb)], dtype=int) # for each orbital i, check if the i-th bit is set in a_str; if yes, occ_a[i] = 1, else 0
     occ_b = np.array([(b_str >> i) & 1 for i in range(norb)], dtype=int)
@@ -329,7 +330,7 @@ def ab_bitstrings_to_spinorb(a_str, b_str, norb):
     sd[1::2] = occ_b
     return sd
 
-def validate_arguments(args):
+def validate_arguments(args: Any) -> None:
     """Validate command-line arguments."""
     if args.sample_only and args.sample_output is None:
         raise ValueError("--sample_only requires --sample_output")
@@ -338,14 +339,14 @@ def validate_arguments(args):
     if args.read_only and args.sample_only:
         raise ValueError("Cannot use both --read_only and --sample_only")
     
-def write_sampled_sds(unique_sds, output_file):
+def write_sampled_sds(unique_sds: List[Any], output_file: str) -> None:
     """Write sampled Slater determinants to file."""
     print(f"Writing {len(unique_sds)} unique sampled SDs to {output_file}")
     with open(output_file, "w") as f:
         for sd in unique_sds:
             np.savetxt(f, sd[0][0].reshape(1, -1), fmt='%.1f')
 
-def read_sds_from_file(input_file):
+def read_sds_from_file(input_file: str) -> List[Any]:
     """Read Slater determinants from file.
     
     Expected format: one SD per line as array:
@@ -359,7 +360,7 @@ def read_sds_from_file(input_file):
             unique_sds.append([[sd_array], [int(np.sum(sd_array))], np.array([1.])])
     return unique_sds
 
-def load_molecular_data(input_file):
+def load_molecular_data(input_file: str) -> Tuple[Any, float, np.ndarray, np.ndarray, np.ndarray, int, np.ndarray]:
     """Load and convert FCIDUMP data."""
     fcidump_data = pyscf.tools.fcidump.read(input_file)
     Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
@@ -367,7 +368,7 @@ def load_molecular_data(input_file):
     tbt = tbt_phys_spatial_to_spin(tbt_spatial)
     return fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial
 
-def calculate_optimal_sample_allocation(fci_state_df, tagged_qsense_states, total_shots, clairvoyant_cutoff=1e-4) -> dict:
+def calculate_optimal_sample_allocation(fci_state_df: Any, tagged_qsense_states: List[Tuple[Any, str]], total_shots: int, clairvoyant_cutoff: float = 1e-4) -> Dict[str, int]:
     """
     Given a DataFrame of FCI states with their probabilities and a list of tagged QSENSE states,
     calculate the optimal allocation of samples to each QSENSE state.
@@ -483,33 +484,105 @@ def calculate_optimal_sample_allocation(fci_state_df, tagged_qsense_states, tota
     return shots_allocation
     
 
-def estimate_optimal_sample_allocation_exp(tagged_qsense_states, total_shots, Enuc, obt, tbt, orbene, a, b, nomalize_to_relative_energies=True):
+def estimate_optimal_sample_allocation_exp(
+        tagged_qsense_states: List[Tuple[Any, str]],
+        total_shots: int,
+        Enuc: float, obt: np.ndarray, tbt: np.ndarray,
+        gamma: float = -11.1) -> Dict[str, int]:
     """
-    A non-clairvoyant heuristic to allocate samples based on an exponential fit of energy vs probability from FCI.
-    """
-    energies = {}
-    for qsense_state, uid in tagged_qsense_states:
-        # Extract energy from the state; this depends on how the state is structured
-        # For this example, let's assume the energy is stored in a specific way (this is a placeholder)
-        energies[uid] = Helm_between_CSFs(Enuc=Enuc, obt=obt, tbt=tbt, orbene=orbene, CSFbra=qsense_state, CSFket=qsense_state)
-    
-    def energy_to_prob(energy, a, b):
-        return a * np.exp(b * energy)
-    
-    # Fit an exponential to the energies (this is a very rough heuristic)
-    
+    free exponential sample allocator.
 
-def estimate_optimal_sample_allocation_boltzmann(tagged_qsense_states, total_shots, Enuc, obt, tbt, orbene, beta):
+    Uses the dimensionless product γ = a · ΔE, which is approximately
+    geometry-universal (CV ≈ 6% across N2 stretch at cutoff 1e-10).
+    The slope a = γ / ΔE is derived from the current sector energies,
+    so no geometry-specific fitting is needed.
+
+    The intercept b from the original OLS fit is omitted: it cancels
+    exactly under renormalisation and carries no deployment-time information.
+
+    Args:
+        gamma: dimensionless steepness parameter (a · ΔE). More negative
+               = steeper preference for low-energy sectors.
+               Universal fit: γ ≈ -11.1
     """
-    A non-clairvoyant heuristic to allocate samples based on a Boltzmann distribution fit of energy vs probability from FCI.
-    """
+    all_uids = [uid for _, uid in tagged_qsense_states]
+
     energies = {}
     for qsense_state, uid in tagged_qsense_states:
-        # Extract energy from the state; this depends on how the state is structured
-        # For this example, let's assume the energy is stored in a specific way (this is a placeholder)
-        energies[uid] = Helm_between_CSFs(Enuc=Enuc, obt=obt, tbt=tbt, orbene=orbene, CSFbra=qsense_state, CSFket=qsense_state)
-    
-    
+        energies[uid] = Helm_between_CSFs(Enuc=Enuc, obt_phys=obt, tbt_phys=tbt,
+                                          CSFbra=qsense_state, CSFket=qsense_state)
+
+    E_arr = np.array([energies[uid] for uid in all_uids])
+    delta_E = E_arr.max() - E_arr.min()
+    a = gamma / delta_E if delta_E > 1e-12 else 0.0
+
+    log_w = a * E_arr
+    log_w -= log_w.max()
+    w = np.exp(log_w)
+    w /= w.sum()
+
+    shots_allocation = {uid: int(round(w_i * total_shots))
+                        for uid, w_i in zip(all_uids, w)}
+
+    current_total = sum(shots_allocation.values())
+    diff = total_shots - current_total
+    if diff != 0:
+        sorted_states = sorted(shots_allocation.items(),
+                                key=lambda item: item[1], reverse=True)
+        for i in range(abs(diff)):
+            uid_to_adjust = sorted_states[i % len(sorted_states)][0]
+            shots_allocation[uid_to_adjust] += int(np.sign(diff))
+
+    return shots_allocation
+
+
+def estimate_optimal_sample_allocation_boltzmann(
+        tagged_qsense_states: List[Tuple[Any, str]],
+        total_shots: int,
+        Enuc: float, obt: np.ndarray, tbt: np.ndarray,
+        beta_de: float = 16.7) -> Dict[str, int]:
+    """
+    Boltzmann sample allocator.
+
+    Uses the dimensionless product β · ΔE, which is approximately
+    geometry-universal (CV ≈ 5.8% across N2 stretch at cutoff 1e-10).
+    The raw β = β·ΔE / ΔE is derived from the current sector energies.
+
+    Args:
+        beta_de: dimensionless steepness parameter (β · ΔE). Larger
+                 = steeper preference for low-energy sectors.
+                 Universal fit: β·ΔE ≈ 16.7
+    """
+    all_uids = [uid for _, uid in tagged_qsense_states]
+
+    energies = {}
+    for qsense_state, uid in tagged_qsense_states:
+        energies[uid] = Helm_between_CSFs(Enuc=Enuc, obt_phys=obt, tbt_phys=tbt,
+                                          CSFbra=qsense_state, CSFket=qsense_state)
+
+    E_arr = np.array([energies[uid] for uid in all_uids])
+    eps = E_arr - E_arr.min()
+    delta_E = eps.max()
+    beta = beta_de / delta_E if delta_E > 1e-12 else 0.0
+
+    log_w = -beta * eps
+    log_w -= log_w.max()
+    w = np.exp(log_w)
+    w /= w.sum()
+
+    shots_allocation = {uid: int(round(w_i * total_shots))
+                        for uid, w_i in zip(all_uids, w)}
+
+    current_total = sum(shots_allocation.values())
+    diff = total_shots - current_total
+    if diff != 0:
+        sorted_states = sorted(shots_allocation.items(),
+                                key=lambda item: item[1], reverse=True)
+        for i in range(abs(diff)):
+            uid_to_adjust = sorted_states[i % len(sorted_states)][0]
+            shots_allocation[uid_to_adjust] += int(np.sign(diff))
+
+    return shots_allocation
 
 def make_parser():
     parser = argparse.ArgumentParser()
@@ -558,8 +631,10 @@ def make_parser():
     parser.add_argument("--clairvoyant_cutoff", help="cutoff probability for determining important determinants from FCI when using clairvoyant allocation", type=float, default=1e-4)
     
     parser.add_argument("--approx_clairvoyance_exp", help="allocate number of samples to a state, based on its energy and a fitted exponential relationship between energy and probability from FCI", action="store_true")
+    parser.add_argument("--exp_gamma", help="parameter for the exponential allocation model", type=float, default=-11.1)
 
     parser.add_argument("--approx_clairvoyance_boltzmann", help="allocate number of samples to a state, based on its energy and a fitted Boltzmann distribution relationship between energy and probability from FCI", action="store_true")
+    parser.add_argument("--boltzmann_beta", help="parameter for the Boltzmann allocation model", type=float, default=4.638282)
 
     return parser
     
@@ -617,13 +692,18 @@ if __name__=="__main__":
             
             tagged_csfs = [(csf, f"csf_{i}") for i, csf in enumerate(filtered_CSFs)]
 
-            if not args.clairvoyant:
-                shot_allocator = {uid: args.shots // len(filtered_CSFs) for _, uid in tagged_csfs}
-
-            elif args.approx_clairvoyance_exp:
-                pass # TODO implement this
+            if args.approx_clairvoyance_exp:
+                shot_allocator = estimate_optimal_sample_allocation_exp(
+                    tagged_qsense_states=tagged_csfs, total_shots=args.shots,
+                    Enuc=Enuc, obt=obt, tbt=tbt,
+                    gamma=args.exp_gamma)
             elif args.approx_clairvoyance_boltzmann:
-                pass # TODO implement this            
+                shot_allocator = estimate_optimal_sample_allocation_boltzmann(
+                    tagged_qsense_states=tagged_csfs, total_shots=args.shots,
+                    Enuc=Enuc, obt=obt, tbt=tbt,
+                    beta_de=args.boltzmann_beta)
+            elif not args.clairvoyant:
+                shot_allocator = {uid: args.shots // len(filtered_CSFs) for _, uid in tagged_csfs}
             else:
                 shot_allocator = calculate_optimal_sample_allocation(fci_state_df=df_fci, tagged_qsense_states=tagged_csfs, total_shots=args.shots, clairvoyant_cutoff=clairvoyant_cutoff)
             
@@ -651,7 +731,17 @@ if __name__=="__main__":
             
             tagged_ucsfs = [(ucsf, f"ucsf_{i}") for i, ucsf in enumerate(ucsfs)]
 
-            if not args.clairvoyant:
+            if args.approx_clairvoyance_exp:
+                shot_allocator = estimate_optimal_sample_allocation_exp(
+                    tagged_qsense_states=tagged_ucsfs, total_shots=args.shots,
+                    Enuc=Enuc, obt=obt, tbt=tbt,
+                    gamma=args.exp_gamma)
+            elif args.approx_clairvoyance_boltzmann:
+                shot_allocator = estimate_optimal_sample_allocation_boltzmann(
+                    tagged_qsense_states=tagged_ucsfs, total_shots=args.shots,
+                    Enuc=Enuc, obt=obt, tbt=tbt,
+                    beta_de=args.boltzmann_beta)
+            elif not args.clairvoyant:
                 shot_allocator = {uid: args.shots // len(ucsfs) for _, uid in tagged_ucsfs}
             else:
                 shot_allocator = calculate_optimal_sample_allocation(fci_state_df=df_fci, tagged_qsense_states=tagged_ucsfs, total_shots=args.shots, clairvoyant_cutoff=clairvoyant_cutoff)
