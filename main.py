@@ -1,3 +1,4 @@
+import os
 import sqd
 import argparse
 import pyscf
@@ -587,6 +588,7 @@ def estimate_optimal_sample_allocation_boltzmann(
 def make_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument("input", help="Path to the input file (FCIDUMP format as written by PySCF)")
+
     # parser.add_argument("input_fcidump", help="Path to the input FCIDUMP file")
     parser.add_argument("lowest_mo_csf", help="Lowest active MO for creating CSFs", type=int)
     parser.add_argument("highest_mo_csf", help="Highest active MO for creating CSFs", type=int)
@@ -631,13 +633,35 @@ def make_parser():
     parser.add_argument("--clairvoyant_cutoff", help="cutoff probability for determining important determinants from FCI when using clairvoyant allocation", type=float, default=1e-4)
     
     parser.add_argument("--approx_clairvoyance_exp", help="allocate number of samples to a state, based on its energy and a fitted exponential relationship between energy and probability from FCI", action="store_true")
+    
     parser.add_argument("--exp_gamma", help="parameter for the exponential allocation model", type=float, default=-11.1)
 
     parser.add_argument("--approx_clairvoyance_boltzmann", help="allocate number of samples to a state, based on its energy and a fitted Boltzmann distribution relationship between energy and probability from FCI", action="store_true")
+    
     parser.add_argument("--boltzmann_beta", help="parameter for the Boltzmann allocation model", type=float, default=4.638282)
+
+    parser.add_argument("--export_allocation", help="export the shot allocation dictionary to a text file", action="store_true")
+
+    parser.add_argument("--output_dir", help="directory for output files (shot allocation export, etc.)", type=str, default=".")
+
+    parser.add_argument("--adaptive_sampling")
 
     return parser
     
+def write_shot_allocation(shot_allocator: Dict[str, int], output_dir: str, filename: str = "shot_allocation.txt") -> None:
+    """Write the shot allocation dictionary to a human-readable text file."""
+    os.makedirs(output_dir, exist_ok=True)
+    filepath = os.path.join(output_dir, filename)
+    with open(filepath, "w") as f:
+        f.write(f"{'State tag':<80}  {'Shots':>8}\n")
+        f.write("-" * 90 + "\n")
+        for uid, shots in sorted(shot_allocator.items(), key=lambda x: x[1], reverse=True):
+            f.write(f"{uid:<80}  {shots:>8}\n")
+        f.write("-" * 90 + "\n")
+        f.write(f"{'TOTAL':<80}  {sum(shot_allocator.values()):>8}\n")
+    print(f"Shot allocation written to {filepath}")
+
+
 if __name__=="__main__":
     parser = make_parser()
 
@@ -654,7 +678,6 @@ if __name__=="__main__":
     fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial = load_molecular_data(args.input)
     
     if not args.read_only:
-        all_sampled_sds = []
         rng = np.random.default_rng(args.seed)
 
         list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
@@ -686,33 +709,19 @@ if __name__=="__main__":
             df_fci = fci_analyzer.wavefunction_to_dataframe()
 
         if args.no_pairs:
-
             if args.shots / len(filtered_CSFs) < 1:
                 raise ValueError("Fewer shots than CSFs to sample from")
-            
-            tagged_csfs = [(csf, f"csf_{i}") for i, csf in enumerate(filtered_CSFs)]
 
-            if args.approx_clairvoyance_exp:
-                shot_allocator = estimate_optimal_sample_allocation_exp(
-                    tagged_qsense_states=tagged_csfs, total_shots=args.shots,
-                    Enuc=Enuc, obt=obt, tbt=tbt,
-                    gamma=args.exp_gamma)
-            elif args.approx_clairvoyance_boltzmann:
-                shot_allocator = estimate_optimal_sample_allocation_boltzmann(
-                    tagged_qsense_states=tagged_csfs, total_shots=args.shots,
-                    Enuc=Enuc, obt=obt, tbt=tbt,
-                    beta_de=args.boltzmann_beta)
-            elif not args.clairvoyant:
-                shot_allocator = {uid: args.shots // len(filtered_CSFs) for _, uid in tagged_csfs}
-            else:
-                shot_allocator = calculate_optimal_sample_allocation(fci_state_df=df_fci, tagged_qsense_states=tagged_csfs, total_shots=args.shots, clairvoyant_cutoff=clairvoyant_cutoff)
-            
-            for csf, uid in tagged_csfs:
-                
-                
-                sampled_sds = sample_from_csf(csf, n_shots=shot_allocator[uid],
-                                            method="honest", rng=rng)
-                all_sampled_sds += sampled_sds
+            tagged_states = [
+                (csf,
+                 f"csf_{i}"
+                 f"|sen={len(filtered_SOMO_DMO[i][0])}"
+                 f"|ndets={len(csf[0])}"
+                 f"|somo={list(filtered_SOMO_DMO[i][0])}"
+                 f"|dmo={list(filtered_SOMO_DMO[i][1])}")
+                for i, csf in enumerate(filtered_CSFs)
+            ]
+            _ucsf_infix = ""
         else:
             excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))
 
@@ -728,48 +737,83 @@ if __name__=="__main__":
             print("Qty of UCSFs", len(ucsfs))
             if args.shots / len(ucsfs) < 1:
                 raise ValueError("Fewer shots than UCSFs")
-            
-            tagged_ucsfs = [(ucsf, f"ucsf_{i}") for i, ucsf in enumerate(ucsfs)]
 
-            if args.approx_clairvoyance_exp:
-                shot_allocator = estimate_optimal_sample_allocation_exp(
-                    tagged_qsense_states=tagged_ucsfs, total_shots=args.shots,
-                    Enuc=Enuc, obt=obt, tbt=tbt,
-                    gamma=args.exp_gamma)
-            elif args.approx_clairvoyance_boltzmann:
-                shot_allocator = estimate_optimal_sample_allocation_boltzmann(
-                    tagged_qsense_states=tagged_ucsfs, total_shots=args.shots,
-                    Enuc=Enuc, obt=obt, tbt=tbt,
-                    beta_de=args.boltzmann_beta)
-            elif not args.clairvoyant:
-                shot_allocator = {uid: args.shots // len(ucsfs) for _, uid in tagged_ucsfs}
-            else:
-                shot_allocator = calculate_optimal_sample_allocation(fci_state_df=df_fci, tagged_qsense_states=tagged_ucsfs, total_shots=args.shots, clairvoyant_cutoff=clairvoyant_cutoff)
-            print("Shot allocation per UCSF:", shot_allocator)
-            for ucsf, uid in tagged_ucsfs:
-                n_shots = shot_allocator.get(uid, 0)
-                
-                sampled_sds = sample_from_csf(ucsf, n_shots=n_shots,
-                                            method="honest", rng=rng)
-                all_sampled_sds += sampled_sds
+            tagged_states = [
+                (ucsf,
+                 f"ucsf_{i}"
+                 f"|ndets={len(ucsf[0])}"
+                 f"|lead_sen={seniority(ucsf[0][np.argmax(np.abs(ucsf[2]))])}")
+                for i, ucsf in enumerate(ucsfs)
+            ]
+            _ucsf_infix = f"_ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}"
 
-        if args.enrich_samples:
-            all_sampled_sds_enriched = []
-            for sampled_sd in all_sampled_sds:
-                enriched_sample = check_and_enrich_ucsf(sampled_sd)
-                all_sampled_sds_enriched.extend(enriched_sample)
-            all_sampled_sds = all_sampled_sds_enriched
+        if args.approx_clairvoyance_exp:
+            shot_allocator = estimate_optimal_sample_allocation_exp(
+                tagged_qsense_states=tagged_states, total_shots=args.shots,
+                Enuc=Enuc, obt=obt, tbt=tbt,
+                gamma=args.exp_gamma)
+        elif args.approx_clairvoyance_boltzmann:
+            shot_allocator = estimate_optimal_sample_allocation_boltzmann(
+                tagged_qsense_states=tagged_states, total_shots=args.shots,
+                Enuc=Enuc, obt=obt, tbt=tbt,
+                beta_de=args.boltzmann_beta)
+        elif not args.clairvoyant:
+            shot_allocator = {uid: args.shots // len(tagged_states) for _, uid in tagged_states}
+        else:
+            shot_allocator = calculate_optimal_sample_allocation(fci_state_df=df_fci, tagged_qsense_states=tagged_states, total_shots=args.shots, clairvoyant_cutoff=clairvoyant_cutoff)
 
-        unique_sd_indices = set()
-        unique_sds = []
+        if args.export_allocation:
+            _mol_stem = os.path.splitext(os.path.basename(args.input))[0]
+            _alloc_method = (
+                f"clairvoyant_cut{args.clairvoyant_cutoff}" if args.clairvoyant
+                else f"exp_g{args.exp_gamma}" if args.approx_clairvoyance_exp
+                else f"boltz_b{args.boltzmann_beta}" if args.approx_clairvoyance_boltzmann
+                else "uniform"
+            )
+            _alloc_fname = (
+                f"shot_allocation"
+                f"_{_mol_stem}"
+                f"_csf{lowest_mo_csf}-{highest_mo_csf}"
+                f"{_ucsf_infix}"
+                f"_sen{args.max_seniority}"
+                f"_shots{args.shots}"
+                f"_{_alloc_method}"
+                f".txt"
+            )
+            write_shot_allocation(shot_allocator, args.output_dir, _alloc_fname)
+
+        print("Shot allocation:", shot_allocator)
+
+        # ------------------------------------------------------------------
+        # Memory-efficient sampling: deduplicate on the fly to avoid storing
+        # all 'shots' SD objects in memory (10M SDs × ~1.3 KB = ~13 GB).
+        # Instead we keep only unique SDs in a dict keyed by their integer
+        # fingerprint, which typically stays at a few hundred entries.
+        # ------------------------------------------------------------------
+        unique_sd_map = {}  # sd_decimal -> sd object
+
+        for state, uid in tagged_states:
+            n_shots = shot_allocator.get(uid, 0)
+            sampled_sds = sample_from_csf(state, n_shots=n_shots, method="honest", rng=rng)
+
+            if args.enrich_samples:
+                enriched_batch = []
+                for sampled_sd in sampled_sds:
+                    enriched_batch.extend(check_and_enrich_ucsf(sampled_sd))
+                sampled_sds = enriched_batch
+
+            # Deduplicate immediately — only keep novel SDs
+            for sd in sampled_sds:
+                key = sd[1][0]
+                if key not in unique_sd_map:
+                    unique_sd_map[key] = sd
+
+        unique_sds = list(unique_sd_map.values())
         seniorities = []
 
         print("===== unique SDs ======") # flashy signals makes parsing easier
-        for i, sd in enumerate(all_sampled_sds):
-            if sd[1][0] not in unique_sd_indices:
-                unique_sds.append(sd)
-                unique_sd_indices.add(sd[1][0])
-                seniorities.append(seniority(sd[0][0]))
+        for sd in unique_sds:
+            seniorities.append(seniority(sd[0][0]))
 
         seniorities = np.array(seniorities, dtype="int32")
         print("Seniority = 0: ", len(np.where(seniorities == 0)[0]))

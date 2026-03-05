@@ -1,7 +1,9 @@
 import os
 import sys
+import warnings
 import argparse
 import subprocess
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Any, Tuple, Union, Optional
 import numpy as np
@@ -15,8 +17,15 @@ from tqdm import tqdm
 import uuid
 from joblib.externals.loky import get_reusable_executor
 
-os.environ['JOBLIB_TEMP_FOLDER'] = os.path.join(os.getenv('SLURM_TMPDIR', '/tmp'), 'joblib')
-os.environ['JOBLIB_MULTIPROCESSING_MAX_MEMORY'] = '5G'
+# Suppress benign joblib resource_tracker warnings about already-cleaned-up
+# memmapping folders (race condition in loky cleanup, data is not affected).
+warnings.filterwarnings(
+    "ignore",
+    message="resource_tracker:.*FileNotFoundError",
+    category=UserWarning,
+    module="joblib",
+)
+
 
 def discover_molecule_paths(molecule_input: Union[str, List[str]]) -> List[Path]:
     """
@@ -293,51 +302,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         molecule_path = workspace_dir / molecule_path
     molecule_path = molecule_path.resolve()
 
-    # For negative control, only shots and molecule matter in filename
-    if config.get('negative_control') and config.get('sample_only'):
-        start_time = time.time()
-        try:
-            n_orbitals, _ = read_molecule_info(molecule_path)
-            n_spin_orbitals = 2 * n_orbitals
-            shots = config.get('shots', -1) # I dont want it to fail silently; I want everything to blow up if shots is not specified
-            if shots <= 0:
-                raise ValueError("AAAAA Shots must be a positive integer for negative control sampling.")
 
-            bitstrings_ints = np.random.randint(0, 2, size=(shots, n_spin_orbitals))
-            bitstrings = ["".join(map(str, row)) for row in bitstrings_ints]
-
-            molecule_name = molecule_path.stem
-            if results_dir:
-                sample_output_path = Path(results_dir) / f'sampled_sds_{molecule_name}_shots{shots}_negctrl.txt'
-            else:
-                sample_output_path = Path(f'sampled_sds_{molecule_name}_shots{shots}_negctrl.txt')
-
-            with open(sample_output_path, 'w') as f:
-                for bs in bitstrings:
-                    f.write(bs + '\n')
-
-            return {
-                'config': config,
-                'status': 'success',
-                'returncode': 0,
-                'calculated_ground_state_energy': None,
-                'execution_time': time.time() - start_time,
-                'num CSFs': None,
-                'full info SDs': "",
-                'Total SDs (pre-split-spins)': None,
-                'unique single-spin SDs': "N/A",
-                'Total SDs (post-split-spins)': "N/A",
-                'stderr': "",
-                'associated SDs file': sample_output_path.name
-            }
-        except Exception as e:
-            return {
-                'config': config, 
-                'status': 'error', 
-                'error': str(e),
-                'execution_time': time.time() - start_time
-            }
-    # ELSE, proceed with normal execution
 
     unique_id_for_this_run = (f"{molecule_path.stem}_csf{config['lowest_mo_csf']}-{config['highest_mo_csf']}"
                               + f"_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{config['max_seniority']}"
@@ -356,8 +321,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         str(config['lowest_mo_ucsf']), str(config['highest_mo_ucsf']),
         '--mp2_ampld_thrsh', str(config.get('mp2_ampld_thrsh', 0.0)),
         '--shots', str(config.get('shots', 1000)),
-        '--max_seniority', str(config.get('max_seniority', 4))
-
+        '--max_seniority', str(config.get('max_seniority', 4)),
+        '--nparal', '1',  # Prevent nested parallelism (outer joblib handles it)
     ]
 
     # Add seed if specified
@@ -372,8 +337,12 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         ('clairvoyant', '--clairvoyant'),
         ('approx_clairvoyance_exp', '--approx_clairvoyance_exp'),
         ('approx_clairvoyance_boltzmann', '--approx_clairvoyance_boltzmann'),
+        ('export_allocation', '--export_allocation'),
     ]
     cmd.extend([flag for key, flag in flag_map if config.get(key)])
+
+    if config.get('export_allocation') and results_dir:
+        cmd.extend(['--output_dir', str(results_dir)])
 
     if config.get('clairvoyant') and config.get('clairvoyant_cutoff') is not None:
         cmd.extend(['--clairvoyant_cutoff', str(config['clairvoyant_cutoff'])])
@@ -454,7 +423,7 @@ def format_error_output(result: Dict[str, Any]) -> Dict[str, Any]:
             'seniority': cfg['max_seniority'],
             'shots': cfg['shots'],
             'mp2_ampld_thrsh': cfg.get('mp2_ampld_thrsh', 0.0),
-            'options': {k: v for k, v in cfg.items() if k in ['no_pairs', 'split_spins', 'enrich_samples', 'avo', 'negative_control'] and v}
+            'options': {k: v for k, v in cfg.items() if k in ['no_pairs', 'split_spins', 'enrich_samples', 'avo'] and v}
         }
     }
     
@@ -569,12 +538,15 @@ def analyze_results(results):
 
 def config_to_key(config):
     """Convert a config dict to a hashable key for comparison.
-    
+
     Includes input_molecule to distinguish between identical parameters on different molecules.
+    Note: 'seed' is intentionally excluded — seeds are replicate-specific and must not affect
+    completion detection (each replicate assigns a fresh seed to every config).
     """
     key_params = ['input_molecule', 'lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
-                  'max_seniority', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins', 
-                  'enrich_samples', 'avo', 'negative_control', 'seed',
+                  'max_seniority', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins',
+                  'enrich_samples', 'avo',
+                  'clairvoyant', 'clairvoyant_cutoff',
                   'approx_clairvoyance_exp', 'exp_gamma',
                   'approx_clairvoyance_boltzmann', 'boltzmann_beta']
     return tuple(config.get(k, None) for k in key_params)
@@ -582,29 +554,74 @@ def config_to_key(config):
 
 def load_completed_configs(results_file):
     """Load configurations that have already been run from the results file.
-    
+
+    In addition to the exact file, also scans sibling files in the same
+    directory that share the same name prefix (everything before the
+    ``_YYYYMMDDHH`` timestamp suffix) and whose timestamp is within 10 hours
+    of the target file's timestamp.  This handles the common case where a
+    sweep was started in one hour-slot and is being resumed in a later one.
+
     Returns:
         set: Set of config keys that have been completed
     """
     completed = set()
-    
-    if not Path(results_file).exists():
+
+    results_path = Path(results_file)
+
+    # Build list of candidate files to load from.
+    candidate_files = []
+
+    # Pattern: <prefix>_YYYYMMDDHH.jsonl
+    _ts_re = re.compile(r'^(.+)_(\d{10})\.jsonl$')
+    match = _ts_re.match(results_path.name)
+
+    if match and results_path.parent.exists():
+        prefix = match.group(1)
+        target_ts_str = match.group(2)
+        try:
+            target_dt = datetime.strptime(target_ts_str, "%Y%m%d%H")
+            for sibling in results_path.parent.glob(f"{prefix}_*.jsonl"):
+                sib_m = _ts_re.match(sibling.name)
+                if sib_m and sib_m.group(1) == prefix:
+                    try:
+                        sib_dt = datetime.strptime(sib_m.group(2), "%Y%m%d%H")
+                        if abs((sib_dt - target_dt).total_seconds()) <= 10 * 3600:
+                            candidate_files.append(sibling)
+                    except ValueError:
+                        pass
+        except ValueError:
+            pass
+
+    # Always include the exact target (even if the pattern didn't match)
+    if results_path not in candidate_files:
+        candidate_files.append(results_path)
+
+    existing_files = [f for f in candidate_files if f.exists()]
+
+    if not existing_files:
         return completed
-    
-    print(f"Loading existing results from {results_file}...")
-    
-    with open(results_file, 'r') as f:
-        for line_num, line in enumerate(f, 1):
-            if line.strip():
-                try:
-                    result = json.loads(line)
-                    config_key = config_to_key(result['config'])
-                    completed.add(config_key)
-                except json.JSONDecodeError as e:
-                    print(f"Warning: Skipping malformed line {line_num}: {e}")
-                except KeyError as e:
-                    print(f"Warning: Skipping line {line_num} missing 'config': {e}")
-    
+
+    if len(existing_files) == 1:
+        print(f"Loading existing results from {existing_files[0]}...")
+    else:
+        print(f"Loading existing results from {len(existing_files)} matching file(s) "
+              f"(timestamps within 10 h of target):")
+        for f in sorted(existing_files):
+            print(f"  - {f.name}")
+
+    for candidate in existing_files:
+        with open(candidate, 'r') as f:
+            for line_num, line in enumerate(f, 1):
+                if line.strip():
+                    try:
+                        result = json.loads(line)
+                        config_key = config_to_key(result['config'])
+                        completed.add(config_key)
+                    except json.JSONDecodeError as e:
+                        print(f"Warning: Skipping malformed line {line_num} in {candidate.name}: {e}")
+                    except KeyError as e:
+                        print(f"Warning: Skipping line {line_num} in {candidate.name} missing 'config': {e}")
+
     print(f"Found {len(completed)} already-completed configurations.")
     return completed
 
@@ -628,18 +645,60 @@ def filter_pending_configs(all_configs, completed_configs):
 
 def load_results(jsonl_file):
     """Load results from JSON Lines file.
-    
+
+    Like :func:`load_completed_configs`, this also scans sibling files in the
+    same directory whose name prefix matches and whose ``_YYYYMMDDHH``
+    timestamp is within 10 hours of the target file's timestamp.  This handles
+    the common case where a sweep was started in one hour-slot and is being
+    resumed (or analysed) in a later one – the exact target path may not exist,
+    but a nearby-timestamped file does.
+
     Args:
         jsonl_file: Path to .jsonl file with one JSON object per line
-        
+
     Returns:
         List of result dictionaries
     """
+    results_path = Path(jsonl_file)
+
+    # --- discover candidate files (same logic as load_completed_configs) ---
+    candidate_files = []
+    _ts_re = re.compile(r'^(.+)_(\d{10})\.jsonl$')
+    match = _ts_re.match(results_path.name)
+
+    if match and results_path.parent.exists():
+        prefix = match.group(1)
+        target_ts_str = match.group(2)
+        try:
+            target_dt = datetime.strptime(target_ts_str, "%Y%m%d%H")
+            for sibling in results_path.parent.glob(f"{prefix}_*.jsonl"):
+                sib_m = _ts_re.match(sibling.name)
+                if sib_m and sib_m.group(1) == prefix:
+                    try:
+                        sib_dt = datetime.strptime(sib_m.group(2), "%Y%m%d%H")
+                        if abs((sib_dt - target_dt).total_seconds()) <= 10 * 3600:
+                            candidate_files.append(sibling)
+                    except ValueError:
+                        pass
+        except ValueError:
+            pass
+
+    # Always include the exact target (even if the pattern didn't match)
+    if results_path not in candidate_files:
+        candidate_files.append(results_path)
+
+    existing_files = [f for f in candidate_files if f.exists()]
+    if not existing_files:
+        # Fall back to the original path so the caller gets a clear
+        # FileNotFoundError with the expected filename.
+        existing_files = [results_path]
+
     results = []
-    with open(jsonl_file, 'r') as f:
-        for line in f:
-            if line.strip():  # Skip empty lines
-                results.append(json.loads(line))
+    for fpath in sorted(existing_files):
+        with open(fpath, 'r') as f:
+            for line in f:
+                if line.strip():  # Skip empty lines
+                    results.append(json.loads(line))
     return results
 
 # ==========================  stuff for when we already have SDs ==========================
@@ -888,9 +947,6 @@ Examples:
                        help='Comma-separated true/false for enrich_samples (default: "false,true")')
     parser.add_argument('--avo', type=str, default='false',
                        help='Comma-separated true/false for avo (default: "false")')
-    parser.add_argument('--negative-control', action='store_true',
-                       help='Generate random bitstrings acting as a negative control (requires --sample-only)')
-    
     # Allocation modes (mutually exclusive; each creates separate grid entries)
     parser.add_argument('--clairvoyant', action='store_true',
                        help='Include clairvoyant (exact FCI) allocation mode in the sweep')
@@ -905,6 +961,10 @@ Examples:
     parser.add_argument('--boltzmann-beta', type=str, default='4.638282',
                        help='Comma-separated beta value(s) for Boltzmann model (default: "4.638282")')
     
+    # Output options
+    parser.add_argument('--export-allocation', action='store_true',
+                       help='Export the shot allocation dictionary to a text file in the results directory')
+
     # Execution settings
     parser.add_argument('--n-jobs', type=int, default=8,
                        help='Number of parallel jobs (default: 8)')
@@ -912,6 +972,8 @@ Examples:
                        help='Run sequentially instead of parallel')
     parser.add_argument('--per-distance-folders', action='store_true', default=True,
                        help='Organize results by stretch distance (default: True)')
+    parser.add_argument("--replicates", type=int, default=1,
+                       help="Number of replicates for each parameter combination (default: 1)")
     
     return parser.parse_args()
 
@@ -1030,25 +1092,9 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         boltzmann_beta_list=boltzmann_beta_list,
     )
 
-    # If negative control, fix active space params to first value only
-    if args.negative_control:
-        param_ranges = {
-            'lowest_mo_csf': [lowest_mo_csf_list[0]],
-            'highest_mo_csf': [highest_mo_csf_list[0]],
-            'lowest_mo_ucsf': [lowest_mo_ucsf_list[0]],
-            'highest_mo_ucsf': [highest_mo_ucsf_list[0]],
-            'max_seniority': [max_seniority_list[0]],
-            'shots': shots_list,
-            'mp2_ampld_thrsh': [mp2_ampld_thrsh_list[0]],
-            'no_pairs': [args.no_pairs],
-            'enrich_samples': enrich_samples_list,
-            'avo': avo_list,
-            'split_spins': [False],
-            'negative_control': [True],
-            'seed': seed_list,
-            'allocation_mode': allocation_modes,
-        }
-    elif not args.negative_control and not args.sample_only:
+    export_allocation = getattr(args, 'export_allocation', False)
+
+    if not args.sample_only:
         param_ranges = {
             'lowest_mo_csf': lowest_mo_csf_list,
             'highest_mo_csf': highest_mo_csf_list,
@@ -1063,6 +1109,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'split_spins': split_spins,
             'seed': seed_list,
             'allocation_mode': allocation_modes,
+            'export_allocation': [export_allocation],
         }
 
     elif args.sample_only:
@@ -1079,6 +1126,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'avo': avo_list,
             'seed': seed_list,
             'allocation_mode': allocation_modes,
+            'export_allocation': [export_allocation],
         }
         param_ranges['sample_only'] = [True]
 
@@ -1106,7 +1154,7 @@ if __name__ == "__main__":
         # molecule_input = "hamiltonians/N2_2A_10o10e_FCIDUMP"
         
         # Option 2: Directory containing FCIDUMP files
-        molecule_input = "/workspace/hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP"
+        molecule_input = "/workspace/hamiltonians/N2_at_different_stretch_distances/10O/minimal_examples/"
         
         # Option 3: List of specific molecule paths
         # molecule_input = [
@@ -1117,7 +1165,7 @@ if __name__ == "__main__":
     
     # Discover all molecule paths to sweep over
     molecule_paths = discover_molecule_paths(molecule_input)
-    print(f"Discovered {len(molecule_paths)} molecule(s) for parameter sweep aaaaaaaaaaaaaaaaaaaa")
+    print(f"Discovered {len(molecule_paths)} molecule(s) for parameter sweep!")
     if not molecule_paths:
         print("Error: No molecule files found!")
         exit(1)
@@ -1148,15 +1196,23 @@ if __name__ == "__main__":
         PARALLELIZATION = "sequential" if args.sequential else "joblib-loky"
         N_JOBS = args.n_jobs
         use_per_distance_folders = args.per_distance_folders
+        n_replicates = args.replicates
     else:
+
+        output_base_dir = "experiments/claivoyance_and_its_approximations/clairvoyant_vs_oblivious/"
+        PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
+        N_JOBS = 5
+        use_per_distance_folders = True
+        n_replicates = 5
+
         # Config mode
         param_ranges = {
             'lowest_mo_csf': [2],
             'highest_mo_csf': [7],
             'lowest_mo_ucsf': [0],
             'highest_mo_ucsf': [9],
-            'max_seniority': [6],
-            'shots': [1000, 10_000, 100_000, 1_000_000],
+            'max_seniority': [0, 6],
+            'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
             'no_pairs': [False],
             'split_spins': [False, True],
             'enrich_samples': [True],
@@ -1164,15 +1220,14 @@ if __name__ == "__main__":
             "sample_only": [False],
             'seed': [42],
             'allocation_mode': build_allocation_mode_list(
-                clairvoyant=False, clairvoyant_cutoff_list=[1e-10],
+                clairvoyant=True, clairvoyant_cutoff_list=[1e-10, 1e-7, 1e-4, 1e-2],
                 approx_exp=False, exp_gamma_list=[-8, -11.1, -15],
-                approx_boltz=True, boltzmann_beta_list=[10, 16.7, 25],
+                approx_boltz=False, boltzmann_beta_list=[5, 10, 15, 20, 25, 30, 50, -5, -10],
             ),
+            'export_allocation': [True],
+            "output-dir": [output_base_dir]
         }
-        output_base_dir = "experiments/bond_breaking_results/sampling_optimization_tests/"
-        PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
-        N_JOBS = 4
-        use_per_distance_folders = False
+        
     
     # ============================================
     # CONFIGURATION GENERATION OPTIONS
@@ -1201,160 +1256,234 @@ if __name__ == "__main__":
     print(f"Generated {len(configs)} valid configurations.")
         
     # ============================================
-    # ORGANIZE BY DISTANCE IF REQUESTED
+    # REPLICATE LOOP
     # ============================================
-    if use_per_distance_folders and len(molecule_paths) > 0:
-        # Group configs by molecule/distance
-        configs_by_distance = {}
-        for config in configs:
-            mol_path = Path(config['input_molecule'])
-            distance = extract_stretch_distance(mol_path)
-            if distance not in configs_by_distance:
-                configs_by_distance[distance] = []
-            configs_by_distance[distance].append(config)
-        
-        print(f"\n{'='*60}")
-        print(f"Organizing {len(configs)} configs into {len(configs_by_distance)} distance folders")
-        for dist, cfgs in sorted(configs_by_distance.items()):
-            print(f"  {dist}: {len(cfgs)} configs")
-        print(f"{'='*60}\n")
-    else:
-        # Single folder for all results
-        configs_by_distance = {'all': configs}
-    
-    # ============================================
-    # RUN SWEEP FOR EACH DISTANCE GROUP
-    # ============================================
-    for distance_label, distance_configs in configs_by_distance.items():
-        if use_per_distance_folders:
-            results_dir = Path(output_base_dir) / f"Results_{distance_label}_stretch"
-            results_dir.mkdir(parents=True, exist_ok=True)
-        else:
-            results_dir = Path(output_base_dir)
-            results_dir.mkdir(parents=True, exist_ok=True)
-        
-        print(f"\n{'='*60}")
-        print(f"Processing distance group: {distance_label}")
-        print(f"Results directory: {results_dir}")
-        print(f"{'='*60}\n")
-        
-        # Use JSON Lines format (.jsonl) for streaming results
-        timestamp = time.strftime("%Y%m%d_%H%M%S")
-        if args and args.results_file:
-            results_file = results_dir / args.results_file
-        else:
-            results_file = results_dir / f"parameter_sweep_results_{timestamp}.jsonl"
-        summary_file = results_dir / f"parameter_sweep_summary_{timestamp}.json"
-        
-        # ============================================
-        # CRASH RECOVERY: Check for existing results
-        # ============================================
-        completed_configs = load_completed_configs(str(results_file))
-        
-        if completed_configs:
-            original_count = len(distance_configs)
-            distance_configs = filter_pending_configs(distance_configs, completed_configs)
+    for replicate_idx in range(1, n_replicates + 1):
+        if n_replicates > 1:
             print(f"\n{'='*60}")
-            print(f"🔄 RESUMING FROM PREVIOUS RUN")
-            print(f"{'='*60}")
-            print(f"Original configs: {original_count}")
-            print(f"Already completed: {len(completed_configs)}")
-            print(f"Remaining to run: {len(distance_configs)}")
+            print(f"REPLICATE {replicate_idx} / {n_replicates}")
+            print(f"{'='*60}\n")
+
+        replicate_base_dir = Path(output_base_dir) / f"replicate_{replicate_idx}"
+
+        # ============================================
+        # ORGANIZE BY DISTANCE IF REQUESTED
+        # ============================================
+        if use_per_distance_folders and len(molecule_paths) > 0:
+            # Group configs by molecule/distance
+            configs_by_distance = {}
+            for config in configs:
+                mol_path = Path(config['input_molecule'])
+                distance = extract_stretch_distance(mol_path)
+                if distance not in configs_by_distance:
+                    configs_by_distance[distance] = []
+                configs_by_distance[distance].append(config)
+            
+            print(f"\n{'='*60}")
+            print(f"Organizing {len(configs)} configs into {len(configs_by_distance)} distance folders")
+            for dist, cfgs in sorted(configs_by_distance.items()):
+                print(f"  {dist}: {len(cfgs)} configs")
+            print(f"{'='*60}\n")
+        else:
+            # Single folder for all results
+            configs_by_distance = {'all': configs}
+        
+        # ============================================
+        # RUN SWEEP FOR EACH DISTANCE GROUP
+        # ============================================
+        for distance_label, distance_configs in configs_by_distance.items():
+            if use_per_distance_folders:
+                results_dir = replicate_base_dir / f"Results_{distance_label}_stretch"
+                results_dir.mkdir(parents=True, exist_ok=True)
+            else:
+                results_dir = replicate_base_dir
+                results_dir.mkdir(parents=True, exist_ok=True)
+            
+            print(f"\n{'='*60}")
+            print(f"Processing distance group: {distance_label} (replicate {replicate_idx}/{n_replicates})")
+            print(f"Results directory: {results_dir}")
             print(f"{'='*60}\n")
             
-            if len(distance_configs) == 0:
-                print("✅ All configurations already completed!")
-                all_results = load_results(str(results_file))
-                analyze_results(all_results)
-                continue
-        else:
-            print("Starting new parameter sweep...")
-            with open(results_file, "w") as f:
-                pass  # Create empty file
-        
-        all_results = []
-        completed = 0
-        failed = 0
-        errors = 0
-        
-        print(f"\n{'='*60}")
-        print(f"Running {len(distance_configs)} configs with {PARALLELIZATION} (n_jobs={N_JOBS})")
-        print(f"{'='*60}\n")
-        
-        # ============================================
-        # OPTIMIZED PARALLEL EXECUTION with joblib
-        # ============================================
-        def process_and_save(cfg):
-            """Run experiment and save result immediately."""
-            result = run_single_experiment(cfg, results_dir=results_dir)
-            with open(results_file, "a") as f:
-                f.write(json.dumps(result) + "\n")
-            return result
-        
-        def print_result_and_progress(result, idx):
-            """Print formatted result and current progress."""
-            print(json.dumps(format_error_output(result), indent=2))
+            # Build descriptive sweep identifier (mirrors unique_id_for_this_run pattern)
+            if distance_configs:
+                _rv = lambda vals: str(vals[0]) if len(vals) == 1 else f"{vals[0]}-{vals[-1]}"
+                _mol_stem = Path(distance_configs[0]['input_molecule']).stem
+                _csf_lo  = _rv(sorted({c['lowest_mo_csf']   for c in distance_configs}))
+                _csf_hi  = _rv(sorted({c['highest_mo_csf']  for c in distance_configs}))
+                _ucsf_lo = _rv(sorted({c['lowest_mo_ucsf']  for c in distance_configs}))
+                _ucsf_hi = _rv(sorted({c['highest_mo_ucsf'] for c in distance_configs}))
+                _sen     = _rv(sorted({c['max_seniority']   for c in distance_configs}))
+                _shots   = _rv(sorted({c['shots']           for c in distance_configs}))
+                _mode    = "sampleonly" if distance_configs[0].get('sample_only') else "full"
+                sweep_descriptor = (
+                    f"{_mol_stem}_csf{_csf_lo}-{_csf_hi}_ucsf{_ucsf_lo}-{_ucsf_hi}"
+                    f"_sen{_sen}_shots{_shots}_{_mode}"
+                )
+            else:
+                sweep_descriptor = "sweep"
+
+            # Use JSON Lines format (.jsonl) for streaming results
+            timestamp = time.strftime("%Y%m%d%H")
+            if args and args.results_file:
+                results_file = results_dir / args.results_file
+            else:
+                results_file = results_dir / f"param_sweep_results_{sweep_descriptor}_{timestamp}.jsonl"
+            summary_file = results_dir / f"param_sweep_summary_{sweep_descriptor}_{timestamp}.json"
             
-            # Count from all_results collected so far
-            successes = sum(1 for r in all_results if r['status'] == 'success')
-            failures = sum(1 for r in all_results if r['status'] == 'failed')
-            errs = sum(1 for r in all_results if r['status'] == 'error')
+            # ============================================
+            # CRASH RECOVERY: Check for existing results
+            # ============================================
+            completed_configs = load_completed_configs(str(results_file))
             
-            print(f"\nProgress: {idx}/{len(distance_configs)} - Success: {successes}, Failed: {failures}, Errors: {errs}\n")
-        
-        if PARALLELIZATION == "joblib-loky":
-            # Configure joblib with memory management and cleanup
-            results = Parallel(
-                n_jobs=N_JOBS, 
-                backend='loky', 
-                verbose=10,
-                max_nbytes='2G',  # Threshold for memmapping to disk
-                temp_folder='/tmp/joblib',  # Explicit temp location
-                pre_dispatch='2*n_jobs'  # Limit pre-dispatched tasks
-            )(
-                delayed(process_and_save)(cfg) for cfg in distance_configs
-            )
-            # Explicitly shut down the loky worker pool to force cleanup
-            get_reusable_executor().shutdown(wait=True)
-            for idx, result in enumerate(results, 1):
-                all_results.append(result)
-                print_result_and_progress(result, idx)
-        
-        elif PARALLELIZATION == "sequential":
-            for idx, config in enumerate(tqdm(distance_configs, desc="Running experiments"), 1):
-                result = process_and_save(config)
-                all_results.append(result)
-                print_result_and_progress(result, idx)
-        
-        # Final counts from all_results
-        completed = sum(1 for r in all_results if r['status'] == 'success')
-        failed = sum(1 for r in all_results if r['status'] == 'failed')
-        errors = sum(1 for r in all_results if r['status'] == 'error')
-        
-        # ============================================
-        # ANALYZE RESULTS & SAVE SUMMARY
-        # ============================================
-        analyze_results(all_results)
-        
-        summary = {
-            'distance_label': distance_label,
-            'total_configs': len(distance_configs),
-            'completed': completed,
-            'failed': failed,
-            'errors': errors,
-            'parallelization': {
-                'method': PARALLELIZATION,
-                'n_jobs': N_JOBS
-            },
-            'results_file': str(results_file),
-            'molecules': [str(p) for p in molecule_paths if extract_stretch_distance(p) == distance_label]
-        }
-        
-        with open(summary_file, "w") as f:
-            json.dump(summary, f, indent=2)
-        
-        print(f"\n{'='*60}")
-        print(f"Sweep complete for {distance_label}!")
-        print(f"Results: {results_file}")
-        print(f"Summary: {summary_file}")
-        print(f"{'='*60}")
+            if completed_configs:
+
+                # `completed_configs` is already a set of tuples produced by config_to_key,
+                # which only includes the keys that matter for comparison (export_allocation
+                # and output_dir are excluded by design).  filter_pending_configs calls
+                # config_to_key on each distance_config before checking membership, so we
+                # can pass the sets directly without any intermediate stripping.
+                original_count = len(distance_configs)
+                distance_configs = filter_pending_configs(distance_configs, completed_configs)
+                print(f"\n{'='*60}")
+                print(f"🔄 RESUMING FROM PREVIOUS RUN")
+                print(f"{'='*60}")
+                print(f"Original configs: {original_count}")
+                print(f"Already completed: {len(completed_configs)}")
+                print(f"Remaining to run: {len(distance_configs)}")
+                print(f"{'='*60}\n")
+                
+                if len(distance_configs) == 0:
+                    print("✅ All configurations already completed!")
+                    all_results = load_results(str(results_file))
+                    analyze_results(all_results)
+                    continue
+            else:
+                print("Starting new parameter sweep...")
+                with open(results_file, "w") as f:
+                    pass  # Create empty file
+
+            # When running replicates, ignore any seed from the config and assign a
+            # fresh random seed to each config so that replicates are truly independent.
+            # The seed is stored in the config dict and therefore automatically reported
+            # in the JSONL results file.
+            if n_replicates > 1:
+                _replicate_rng = np.random.default_rng()
+                distance_configs = [
+                    {**cfg, 'seed': int(_replicate_rng.integers(0, 2**31))}
+                    for cfg in distance_configs
+                ]
+                print(
+                    f"ℹ️  Replicates enabled — assigned fresh random seeds to "
+                    f"{len(distance_configs)} config(s) for replicate {replicate_idx}/{n_replicates} "
+                    f"(seeds recorded in results file)"
+                )
+
+            all_results = []
+            completed = 0
+            failed = 0
+            errors = 0
+            
+            print(f"\n{'='*60}")
+            print(f"Running {len(distance_configs)} configs with {PARALLELIZATION} (n_jobs={N_JOBS})")
+            print(f"{'='*60}\n")
+            
+            # ============================================
+            # OPTIMIZED PARALLEL EXECUTION with joblib
+            # ============================================
+            def process_and_save(cfg):
+                """Run experiment and save result immediately."""
+                result = run_single_experiment(cfg, results_dir=results_dir)
+                with open(results_file, "a") as f:
+                    f.write(json.dumps(result) + "\n")
+                return result
+            
+            def print_result_and_progress(result, idx):
+                """Print formatted result and current progress."""
+                print(json.dumps(format_error_output(result), indent=2))
+                
+                # Count from all_results collected so far
+                successes = sum(1 for r in all_results if r['status'] == 'success')
+                failures = sum(1 for r in all_results if r['status'] == 'failed')
+                errs = sum(1 for r in all_results if r['status'] == 'error')
+                
+                print(f"\nProgress: {idx}/{len(distance_configs)} - Success: {successes}, Failed: {failures}, Errors: {errs}\n")
+            
+            if PARALLELIZATION == "joblib-loky":
+                # ── Memory-aware job-count adjustment ──
+                # High-shot configs consume ~2 GB+ each (even after the
+                # on-the-fly dedup optimisation in main.py).  If the user
+                # asked for N_JOBS=5 but we only have ~12 GB, running 5
+                # high-shot jobs simultaneously will OOM.  We group configs
+                # into "heavy" (shots >= 1M) vs "light" and run the heavy
+                # batch with fewer parallel workers.
+                HEAVY_SHOT_THRESHOLD = 1_000_000
+                heavy_cfgs = [c for c in distance_configs if c.get('shots', 0) >= HEAVY_SHOT_THRESHOLD]
+                light_cfgs = [c for c in distance_configs if c.get('shots', 0) < HEAVY_SHOT_THRESHOLD]
+
+                def _run_batch(cfgs, n_jobs_for_batch, label=""):
+                    if not cfgs:
+                        return []
+                    effective_jobs = min(n_jobs_for_batch, len(cfgs))
+                    print(f"  [{label}] Running {len(cfgs)} configs with n_jobs={effective_jobs}")
+                    batch_results = Parallel(
+                        n_jobs=effective_jobs,
+                        backend='loky',
+                        verbose=10,
+                        max_nbytes=None,
+                        pre_dispatch='2*n_jobs'
+                    )(
+                        delayed(process_and_save)(cfg) for cfg in cfgs
+                    )
+                    get_reusable_executor().shutdown(wait=True)
+                    return batch_results
+
+                # Run light configs at full parallelism, heavy configs at reduced parallelism
+                n_jobs_heavy = max(1, min(N_JOBS, 2))  # At most 2 heavy jobs in parallel
+                batch_results_light  = _run_batch(light_cfgs,  N_JOBS,       label="light (<1M shots)")
+                batch_results_heavy  = _run_batch(heavy_cfgs,  n_jobs_heavy, label=f"heavy (≥1M shots)")
+                results = batch_results_light + batch_results_heavy
+                # Explicitly shut down the loky worker pool to force cleanup
+                get_reusable_executor().shutdown(wait=True)
+                for idx, result in enumerate(results, 1):
+                    all_results.append(result)
+                    print_result_and_progress(result, idx)
+            
+            elif PARALLELIZATION == "sequential":
+                for idx, config in enumerate(tqdm(distance_configs, desc="Running experiments"), 1):
+                    result = process_and_save(config)
+                    all_results.append(result)
+                    print_result_and_progress(result, idx)
+            
+            # Final counts from all_results
+            completed = sum(1 for r in all_results if r['status'] == 'success')
+            failed = sum(1 for r in all_results if r['status'] == 'failed')
+            errors = sum(1 for r in all_results if r['status'] == 'error')
+            
+            # ============================================
+            # ANALYZE RESULTS & SAVE SUMMARY
+            # ============================================
+            analyze_results(all_results)
+            
+            summary = {
+                'distance_label': distance_label,
+                'replicate': replicate_idx,
+                'total_configs': len(distance_configs),
+                'completed': completed,
+                'failed': failed,
+                'errors': errors,
+                'parallelization': {
+                    'method': PARALLELIZATION,
+                    'n_jobs': N_JOBS
+                },
+                'results_file': str(results_file),
+                'molecules': [str(p) for p in molecule_paths if extract_stretch_distance(p) == distance_label]
+            }
+            
+            with open(summary_file, "w") as f:
+                json.dump(summary, f, indent=2)
+            
+            print(f"\n{'='*60}")
+            print(f"Sweep complete for {distance_label} (replicate {replicate_idx}/{n_replicates})!")
+            print(f"Results: {results_file}")
+            print(f"Summary: {summary_file}")
+            print(f"{'='*60}")

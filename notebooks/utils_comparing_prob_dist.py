@@ -51,8 +51,12 @@ def format_fci_as_dataframe(wfn_fci, eigvecs, geometry_idx=0):
     Returns:
         DataFrame with columns: spin-up, spin-down, probability, both spins
     """
-    # Get probabilities
-    probabilities = np.abs(eigvecs.flatten())**2
+    # Get probabilities — use only the ground state eigenvector.
+    # PyCI's op.solve(n=k) returns eigvecs with shape (k, n_dets) in DESCENDING
+    # energy order, so the ground state is the LAST row (index -1).
+    # When n=1 the result is 1-D.
+    gs_vec = eigvecs[-1] if eigvecs.ndim == 2 else eigvecs
+    probabilities = np.abs(gs_vec) ** 2
     
     # Get all determinants as occupation arrays
     # Shape: (n_determinants, 2) where each row is [alpha_occ, beta_occ]
@@ -142,13 +146,13 @@ class FCIAnalyzer:
     def __init__(self, fcidump_path: str, occs: Tuple[int, int] = (5, 5)):
         self.fcidump_path = fcidump_path
         self.occs = occs
-        self.fci_energy = None
+        self.fci_ground_energy = None
         self.wfn_fci = None
         self.eigvecs = None
         self.df_fci = None
         self.important_determinants = []
     
-    def load_and_solve_fci(self):
+    def load_and_solve_fci(self, num_eigenvalues: int = 1, tol: float = 1e-10) -> Tuple[float, np.ndarray]:
         """Load FCIDUMP and solve FCI problem using PyCI."""
         print(f"Loading FCIDUMP from: {self.fcidump_path}")
         
@@ -162,14 +166,18 @@ class FCIAnalyzer:
         print("Solving FCI...")
         
         op = pyci.sparse_op(hamiltonian, self.wfn_fci)
-        eigvals, eigvecs = op.solve(n=1, tol=1e-10)
+        eigvals, eigvecs = op.solve(n=num_eigenvalues, tol=tol)
         
-        self.fci_energy = eigvals[0]
-        self.eigvecs = eigvecs
+        # PyCI returns eigenvalues in DESCENDING order (most negative = ground state last).
+        self.eigvals = eigvals          # all requested eigenvalues, descending order
+        self.fci_ground_energy = eigvals[-1]   # ground state is last (most negative)
+        self.eigvecs = eigvecs          # shape (num_eigenvalues, n_dets), same order
         
-        print(f"FCI Energy: {self.fci_energy:.8f}")
+        for i, e in enumerate(eigvals):
+            label = "GS" if i == len(eigvals) - 1 else f"S{len(eigvals) - 1 - i}"
+            print(f"FCI Energy[{i}] ({label}): {e:.8f}")
         
-        return self.fci_energy, eigvecs
+        return eigvals, eigvecs
     
     def wavefunction_to_dataframe(self):
         """Convert FCI wavefunction to DataFrame using existing utility."""
@@ -325,6 +333,40 @@ class QSENSEAnalyzer:
 # ============================================================================
 # VISUALIZATION FUNCTIONS
 # ============================================================================
+
+
+def extract_molecule_info(fcidump_path):
+    """
+    Extract molecule name, stretch distance, and basis set from FCIDUMP filename.
+    
+    Expected format: n2_X_XX_basis_YoYe_FCIDUMP or N2_X_XX_basis_YoYe_FCIDUMP
+    Returns: (molecule_name, stretch_distance_str, stretch_distance_float, basis_set)
+    """
+    from pathlib import Path
+    
+    filename = Path(fcidump_path).name
+    parts = filename.split('_')
+    
+    if len(parts) >= 4 and parts[0].lower() in ['n2', 'h2', 'lih', 'h2o', 'co', 'nh3']:
+        molecule = parts[0].upper()  # N2, H2, etc.
+        
+        # Extract stretch distance (e.g., "1_10" -> "1.10")
+        if len(parts) >= 3:
+            dist_part1 = parts[1]
+            dist_part2 = parts[2]
+            stretch_str = f"{dist_part1}.{dist_part2}"
+            
+            # Extract basis set if available
+            basis_set = parts[3] if len(parts) > 3 else "unknown"
+            
+            try:
+                stretch_float = float(stretch_str)
+                return molecule, stretch_str, stretch_float, basis_set
+            except ValueError:
+                pass
+    
+    # Fallback: just return filename
+    return filename, "unknown", None, "unknown"
 
 def compare_probability_distributions(qsense_df, ucj_df, fci_df, 
                                      threshold=1e-8, figsize=(15, 10)):

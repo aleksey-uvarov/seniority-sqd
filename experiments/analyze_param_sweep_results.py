@@ -7,7 +7,7 @@ from scipy import stats
 import numpy as np
 import matplotlib.ticker as ticker
 from itertools import combinations
-from .colour_palettes import (
+from colour_palettes import (
     red_cmap, blue_cmap, green_cmap, orange_cmap, 
     purple_pink_cmap, greenish_yellow_cmap,
     create_color_mapping as cp_create_color_mapping
@@ -54,7 +54,7 @@ def read_jsonl_into_df(jsonl_file_path):
             obj = json.loads(line)
             data.append(obj)
         except json.JSONDecodeError as e:
-            print(f"Error parsing JSON line: {e}", file=sys.stderr)
+            print(f"Error parsing file '{jsonl_file_path}': at line {e}", file=sys.stderr)
             print(f"Failed line: {line[:200]}...", file=sys.stderr)
     
     if not data:
