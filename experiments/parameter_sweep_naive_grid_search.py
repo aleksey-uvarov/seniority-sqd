@@ -311,6 +311,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         unique_id_for_this_run += f"_seed{config['seed']}"
     if config.get("sample_only"):
         unique_id_for_this_run += "_sampleonly"
+        if config.get("adaptive_sampling"):
+            unique_id_for_this_run += f"_scorer{config.get('adaptive_sampling_scorer', 'diagonal')}"
     else:
         unique_id_for_this_run += f"split_spins{config['split_spins']}_complete_CSFs{config['enrich_samples']}"
     unique_id_for_this_run += f"_{uuid.uuid4().hex[:8]}"  # Ensure uniqueness
@@ -322,7 +324,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         '--mp2_ampld_thrsh', str(config.get('mp2_ampld_thrsh', 0.0)),
         '--shots', str(config.get('shots', 1000)),
         '--max_seniority', str(config.get('max_seniority', 4)),
-        '--nparal', '1',  # Prevent nested parallelism (outer joblib handles it)
+        '--nparal', str(config.get('nparal', 2)),
     ]
 
     # Add seed if specified
@@ -338,8 +340,19 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         ('approx_clairvoyance_exp', '--approx_clairvoyance_exp'),
         ('approx_clairvoyance_boltzmann', '--approx_clairvoyance_boltzmann'),
         ('export_allocation', '--export_allocation'),
+        ('adaptive_sampling', '--adaptive_sampling'),
     ]
     cmd.extend([flag for key, flag in flag_map if config.get(key)])
+
+    if config.get('adaptive_sampling'):
+        if config.get('adaptive_sampling_scorer') is not None:
+            cmd.extend(['--adaptive_sampling_scorer', str(config['adaptive_sampling_scorer'])])
+        if config.get('exploration') is not None:
+            cmd.extend(['--exploration', str(config['exploration'])])
+        if config.get('adaptation') is not None:
+            cmd.extend(['--adaptation', str(config['adaptation'])])
+        if config.get('adaptive_n_rounds') is not None:
+            cmd.extend(['--adaptive_n_rounds', str(config['adaptive_n_rounds'])])
 
     if config.get('export_allocation') and results_dir:
         cmd.extend(['--output_dir', str(results_dir)])
@@ -548,7 +561,9 @@ def config_to_key(config):
                   'enrich_samples', 'avo',
                   'clairvoyant', 'clairvoyant_cutoff',
                   'approx_clairvoyance_exp', 'exp_gamma',
-                  'approx_clairvoyance_boltzmann', 'boltzmann_beta']
+                  'approx_clairvoyance_boltzmann', 'boltzmann_beta',
+                  'adaptive_sampling', 'adaptive_sampling_scorer',
+                  'exploration', 'adaptation', 'adaptive_n_rounds']
     return tuple(config.get(k, None) for k in key_params)
 
 
@@ -965,6 +980,23 @@ Examples:
     parser.add_argument('--export-allocation', action='store_true',
                        help='Export the shot allocation dictionary to a text file in the results directory')
 
+    # Adaptive sampling options
+    parser.add_argument('--adaptive-sampling', action='store_true',
+                       help='Enable adaptive sample reallocation (requires an allocation mode '
+                            'other than uniform as prior distribution)')
+    parser.add_argument('--adaptive-sampling-scorer', type=str, default='diagonal',
+                       help='Comma-separated scorer(s) for adaptive reallocation: '
+                            'diagonal, en, clairvoyant (default: "diagonal")')
+    parser.add_argument('--exploration', type=str, default='0.05',
+                       help='Comma-separated exploration fraction(s) for adaptive sampling '
+                            '(default: "0.05")')
+    parser.add_argument('--adaptation', type=str, default='0.30',
+                       help='Comma-separated adaptation fraction(s) for adaptive sampling '
+                            '(default: "0.30")')
+    parser.add_argument('--adaptive-n-rounds', type=str, default='4',
+                       help='Comma-separated number(s) of rounds for adaptive sampling '
+                            '(default: "4")')
+
     # Execution settings
     parser.add_argument('--n-jobs', type=int, default=8,
                        help='Number of parallel jobs (default: 8)')
@@ -1094,6 +1126,18 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
 
     export_allocation = getattr(args, 'export_allocation', False)
 
+    # Build adaptive sampling dimension
+    if getattr(args, 'adaptive_sampling', False):
+        adaptive_scorer_list = [s.strip() for s in args.adaptive_sampling_scorer.split(',')]
+        exploration_list = parse_float_list(args.exploration)
+        adaptation_list = parse_float_list(args.adaptation)
+        adaptive_n_rounds_list = parse_int_list(args.adaptive_n_rounds)
+    else:
+        adaptive_scorer_list = None
+        exploration_list = None
+        adaptation_list = None
+        adaptive_n_rounds_list = None
+
     if not args.sample_only:
         param_ranges = {
             'lowest_mo_csf': lowest_mo_csf_list,
@@ -1108,9 +1152,16 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'avo': avo_list,
             'split_spins': split_spins,
             'seed': seed_list,
+            'nparal': [args.n_jobs],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
         }
+        if getattr(args, 'adaptive_sampling', False):
+            param_ranges['adaptive_sampling'] = [True]
+            param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
+            param_ranges['exploration'] = exploration_list
+            param_ranges['adaptation'] = adaptation_list
+            param_ranges['adaptive_n_rounds'] = adaptive_n_rounds_list
 
     elif args.sample_only:
         print("Constructing without enrich_samples and split_spins since --sample-only was specified")
@@ -1125,10 +1176,17 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'no_pairs': [args.no_pairs],
             'avo': avo_list,
             'seed': seed_list,
+            'nparal': [args.n_jobs],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
         }
         param_ranges['sample_only'] = [True]
+        if getattr(args, 'adaptive_sampling', False):
+            param_ranges['adaptive_sampling'] = [True]
+            param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
+            param_ranges['exploration'] = exploration_list
+            param_ranges['adaptation'] = adaptation_list
+            param_ranges['adaptive_n_rounds'] = adaptive_n_rounds_list
 
     return param_ranges
 
@@ -1137,6 +1195,21 @@ if __name__ == "__main__":
     
     # Parse command-line arguments
     args = parse_args() if len(sys.argv) > 1 else None
+
+    # ============================================
+    # VALIDATE ADAPTIVE SAMPLING PREREQUISITES
+    # ============================================
+    if args and getattr(args, 'adaptive_sampling', False):
+        has_prior = (
+            getattr(args, 'clairvoyant', False)
+            or getattr(args, 'approx_clairvoyance_exp', False)
+            or getattr(args, 'approx_clairvoyance_boltzmann', False)
+        )
+        if not has_prior:
+            print("ERROR: --adaptive-sampling requires a non-uniform prior distribution.")
+            print("       Add one of: --clairvoyant, --approx-clairvoyance-exp, "
+                  "--approx-clairvoyance-boltzmann")
+            sys.exit(1)
 
     print(f"\n{'='*60}")
     print(f"Parameter Sweep Configuration aaaaa")
@@ -1199,9 +1272,9 @@ if __name__ == "__main__":
         n_replicates = args.replicates
     else:
 
-        output_base_dir = "experiments/claivoyance_and_its_approximations/clairvoyant_vs_oblivious/"
+        output_base_dir = "experiments/claivoyance_and_its_approximations/adaptive_sampling_more_targeted_exps/"
         PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
-        N_JOBS = 5
+        N_JOBS = 12
         use_per_distance_folders = True
         n_replicates = 5
 
@@ -1211,21 +1284,25 @@ if __name__ == "__main__":
             'highest_mo_csf': [7],
             'lowest_mo_ucsf': [0],
             'highest_mo_ucsf': [9],
-            'max_seniority': [0, 6],
-            'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
+            'max_seniority': [6],
+            'shots': [1000, 10_000, 100_000, 1_000_000],
             'no_pairs': [False],
-            'split_spins': [False, True],
-            'enrich_samples': [True],
             'avo': [False],
-            "sample_only": [False],
+            'sample_only': [True],
             'seed': [42],
+            'nparal': [1],
             'allocation_mode': build_allocation_mode_list(
-                clairvoyant=True, clairvoyant_cutoff_list=[1e-10, 1e-7, 1e-4, 1e-2],
-                approx_exp=False, exp_gamma_list=[-8, -11.1, -15],
-                approx_boltz=False, boltzmann_beta_list=[5, 10, 15, 20, 25, 30, 50, -5, -10],
+                clairvoyant=False, clairvoyant_cutoff_list=[1e-10, 1e-7, 1e-4, 1e-2],
+                approx_exp=False, exp_gamma_list=[-9.9059],
+                approx_boltz=True, boltzmann_beta_list=[17.5507],
             ),
-            'export_allocation': [True],
-            "output-dir": [output_base_dir]
+            'export_allocation': [False],
+            'output_dir': [output_base_dir],
+            'adaptive_sampling': [True],
+            'adaptive_sampling_scorer': ['diagonal', 'en'],
+            'exploration': [0.1],
+            'adaptation': [0.4, 0.89],
+            'adaptive_n_rounds': [4, 40],
         }
         
     
@@ -1252,6 +1329,22 @@ if __name__ == "__main__":
 
     # Expand allocation_mode tuples into individual config keys
     configs = [expand_allocation_mode(c) for c in configs]
+
+    # Drop adaptive-sampling configs whose allocation resolved to uniform
+    # (the grid product creates these when uniform is in the allocation_modes
+    # list alongside a proper prior)
+    pre_filter = len(configs)
+    configs = [
+        c for c in configs
+        if not c.get('adaptive_sampling')
+        or c.get('clairvoyant')
+        or c.get('approx_clairvoyance_exp')
+        or c.get('approx_clairvoyance_boltzmann')
+    ]
+    n_dropped = pre_filter - len(configs)
+    if n_dropped:
+        print(f"Dropped {n_dropped} invalid config(s): adaptive_sampling requires "
+              f"a non-uniform prior (clairvoyant / exp / boltzmann)")
 
     print(f"Generated {len(configs)} valid configurations.")
         
@@ -1409,39 +1502,20 @@ if __name__ == "__main__":
                 print(f"\nProgress: {idx}/{len(distance_configs)} - Success: {successes}, Failed: {failures}, Errors: {errs}\n")
             
             if PARALLELIZATION == "joblib-loky":
-                # ── Memory-aware job-count adjustment ──
-                # High-shot configs consume ~2 GB+ each (even after the
-                # on-the-fly dedup optimisation in main.py).  If the user
-                # asked for N_JOBS=5 but we only have ~12 GB, running 5
-                # high-shot jobs simultaneously will OOM.  We group configs
-                # into "heavy" (shots >= 1M) vs "light" and run the heavy
-                # batch with fewer parallel workers.
-                HEAVY_SHOT_THRESHOLD = 1_000_000
-                heavy_cfgs = [c for c in distance_configs if c.get('shots', 0) >= HEAVY_SHOT_THRESHOLD]
-                light_cfgs = [c for c in distance_configs if c.get('shots', 0) < HEAVY_SHOT_THRESHOLD]
-
-                def _run_batch(cfgs, n_jobs_for_batch, label=""):
-                    if not cfgs:
-                        return []
-                    effective_jobs = min(n_jobs_for_batch, len(cfgs))
-                    print(f"  [{label}] Running {len(cfgs)} configs with n_jobs={effective_jobs}")
-                    batch_results = Parallel(
-                        n_jobs=effective_jobs,
-                        backend='loky',
-                        verbose=10,
-                        max_nbytes=None,
-                        pre_dispatch='2*n_jobs'
-                    )(
-                        delayed(process_and_save)(cfg) for cfg in cfgs
-                    )
-                    get_reusable_executor().shutdown(wait=True)
-                    return batch_results
-
-                # Run light configs at full parallelism, heavy configs at reduced parallelism
-                n_jobs_heavy = max(1, min(N_JOBS, 2))  # At most 2 heavy jobs in parallel
-                batch_results_light  = _run_batch(light_cfgs,  N_JOBS,       label="light (<1M shots)")
-                batch_results_heavy  = _run_batch(heavy_cfgs,  n_jobs_heavy, label=f"heavy (≥1M shots)")
-                results = batch_results_light + batch_results_heavy
+                # Configure joblib with memory management and cleanup.
+                # max_nbytes=None disables memmapping (uses pickling instead),
+                # which avoids resource_tracker FileNotFoundError warnings that
+                # appear when loky cleans up /tmp/joblib mmap folders before the
+                # tracker can inspect them (benign race condition, but noisy).
+                results = Parallel(
+                    n_jobs=N_JOBS, 
+                    backend='loky', 
+                    verbose=10,
+                    max_nbytes=None,  # Disable memmapping; pickle data instead
+                    pre_dispatch='2*n_jobs'  # Limit pre-dispatched tasks
+                )(
+                    delayed(process_and_save)(cfg) for cfg in distance_configs
+                )
                 # Explicitly shut down the loky worker pool to force cleanup
                 get_reusable_executor().shutdown(wait=True)
                 for idx, result in enumerate(results, 1):

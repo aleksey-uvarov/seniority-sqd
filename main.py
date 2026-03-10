@@ -19,6 +19,14 @@ from utilcsf import *
 from util_CSF_and_UCSF_2 import select_ia_pairs_AVO_1by1
 from notebooks.utils_comparing_prob_dist import FCIAnalyzer
 from util_CSF_and_UCSF_2 import Helm_between_CSFs
+from utils_sampple_reallocation import (
+    adaptive_sample,
+    ReoptScorerArgs,
+    make_diagonal_scorer,
+    make_en_scorer,
+    make_clairvoyant_scorer,
+    make_pyci_diagonalizer,
+)
 
 def make_hashable(obj: Any) -> Any:
     if isinstance(obj, list) or isinstance(obj, np.ndarray):
@@ -644,7 +652,22 @@ def make_parser():
 
     parser.add_argument("--output_dir", help="directory for output files (shot allocation export, etc.)", type=str, default=".")
 
-    parser.add_argument("--adaptive_sampling")
+    parser.add_argument("--adaptive_sampling", action="store_true")
+    parser.add_argument("--adaptive_sampling_scorer",
+                        help="scorer for adaptive reallocation: 'diagonal' (Hii-based), "
+                             "'en' (Epstein-Nesbet with intermediate diag), "
+                             "'clairvoyant' (requires --clairvoyant)",
+                        type=str, default="diagonal")
+    parser.add_argument("--exploration",
+                        help="fraction of budget for uniform scouting (adaptive sampling)",
+                        type=float, default=0.05)
+    parser.add_argument("--adaptation",
+                        help="fraction of budget for scorer-driven reallocation (adaptive sampling)",
+                        type=float, default=0.30)
+    parser.add_argument("--adaptive_n_rounds",
+                        help="number of rounds for adaptive sampling",
+                        type=int, default=4)
+    
 
     return parser
     
@@ -762,27 +785,7 @@ if __name__=="__main__":
         else:
             shot_allocator = calculate_optimal_sample_allocation(fci_state_df=df_fci, tagged_qsense_states=tagged_states, total_shots=args.shots, clairvoyant_cutoff=clairvoyant_cutoff)
 
-        if args.export_allocation:
-            _mol_stem = os.path.splitext(os.path.basename(args.input))[0]
-            _alloc_method = (
-                f"clairvoyant_cut{args.clairvoyant_cutoff}" if args.clairvoyant
-                else f"exp_g{args.exp_gamma}" if args.approx_clairvoyance_exp
-                else f"boltz_b{args.boltzmann_beta}" if args.approx_clairvoyance_boltzmann
-                else "uniform"
-            )
-            _alloc_fname = (
-                f"shot_allocation"
-                f"_{_mol_stem}"
-                f"_csf{lowest_mo_csf}-{highest_mo_csf}"
-                f"{_ucsf_infix}"
-                f"_sen{args.max_seniority}"
-                f"_shots{args.shots}"
-                f"_{_alloc_method}"
-                f".txt"
-            )
-            write_shot_allocation(shot_allocator, args.output_dir, _alloc_fname)
-
-        print("Shot allocation:", shot_allocator)
+        print("Shot allocation (pre-adaptive):", shot_allocator)
 
         # ------------------------------------------------------------------
         # Memory-efficient sampling: deduplicate on the fly to avoid storing
@@ -792,21 +795,102 @@ if __name__=="__main__":
         # ------------------------------------------------------------------
         unique_sd_map = {}  # sd_decimal -> sd object
 
-        for state, uid in tagged_states:
-            n_shots = shot_allocator.get(uid, 0)
-            sampled_sds = sample_from_csf(state, n_shots=n_shots, method="honest", rng=rng)
+        if not args.adaptive_sampling:
+            for state, uid in tagged_states:
+                n_shots = shot_allocator.get(uid, 0)
+                sampled_sds = sample_from_csf(state, n_shots=n_shots, method="honest", rng=rng)
 
-            if args.enrich_samples:
-                enriched_batch = []
-                for sampled_sd in sampled_sds:
-                    enriched_batch.extend(check_and_enrich_ucsf(sampled_sd))
-                sampled_sds = enriched_batch
+                if args.enrich_samples:
+                    enriched_batch = []
+                    for sampled_sd in sampled_sds:
+                        enriched_batch.extend(check_and_enrich_ucsf(sampled_sd))
+                    sampled_sds = enriched_batch
 
-            # Deduplicate immediately — only keep novel SDs
-            for sd in sampled_sds:
+                # Deduplicate immediately — only keep novel SDs
+                for sd in sampled_sds:
+                    key = sd[1][0]
+                    if key not in unique_sd_map:
+                        unique_sd_map[key] = sd
+                        
+        elif args.adaptive_sampling:
+            wisdom = shot_allocator
+
+            scorer_args = ReoptScorerArgs(
+                Enuc=Enuc,
+                obt=obt,
+                tbt=tbt,
+                fcidump_path=args.input,
+                nelec=nelec,
+            )
+
+            # Choose scorer
+            if args.adaptive_sampling_scorer == "diagonal":
+                scorer = make_diagonal_scorer(scorer_args)
+
+            elif args.adaptive_sampling_scorer == "en":
+                scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
+                scorer = make_en_scorer(scorer_args)
+
+            elif args.adaptive_sampling_scorer == "clairvoyant":
+                if not args.clairvoyant:
+                    raise ValueError(
+                        "--adaptive_sampling_scorer=clairvoyant requires --clairvoyant")
+                
+                scorer = make_clairvoyant_scorer(df_fci, tagged_states, args.clairvoyant_cutoff)
+            else:
+                raise ValueError(
+                    f"Unknown adaptive scorer: {args.adaptive_sampling_scorer}")
+
+            unique_sds_adaptive, shot_allocator = adaptive_sample(
+                tagged_states=tagged_states,
+                total_shots=args.shots,
+                wisdom=wisdom,
+                scorer=scorer,
+                rng=rng,
+                scorer_args=scorer_args,
+                exploration=args.exploration,
+                adaptation=args.adaptation,
+                n_rounds=args.adaptive_n_rounds,
+            )
+
+            for sd in unique_sds_adaptive: 
                 key = sd[1][0]
                 if key not in unique_sd_map:
                     unique_sd_map[key] = sd
+
+        if args.export_allocation:
+            _mol_stem = os.path.splitext(os.path.basename(args.input))[0]
+            _alloc_method = (
+                f"clairvoyant_cut{args.clairvoyant_cutoff}" if args.clairvoyant
+                else f"exp_g{args.exp_gamma}" if args.approx_clairvoyance_exp
+                else f"boltz_b{args.boltzmann_beta}" if args.approx_clairvoyance_boltzmann
+                else "uniform"
+            )
+
+            if args.adaptive_sampling:
+                _adaptive_sampling_infix = (
+                    f"_adaptive"
+                    f"_scorer{args.adaptive_sampling_scorer}"
+                    f"_expl{args.exploration}"
+                    f"_adapt{args.adaptation}"
+                    f"_rounds{args.adaptive_n_rounds}"
+                )
+            else:
+                _adaptive_sampling_infix = ""
+
+
+            _alloc_fname = (
+                f"shot_allocation"
+                f"_{_mol_stem}"
+                f"_csf{lowest_mo_csf}-{highest_mo_csf}"
+                f"{_ucsf_infix}"
+                f"_sen{args.max_seniority}"
+                f"_shots{args.shots}"
+                f"_{_alloc_method}"
+                f"{_adaptive_sampling_infix}"
+                f".txt"
+            )
+            write_shot_allocation(shot_allocator, args.output_dir, _alloc_fname)
 
         unique_sds = list(unique_sd_map.values())
         seniorities = []
