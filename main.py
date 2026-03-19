@@ -24,8 +24,10 @@ from utils_sampple_reallocation import (
     ReoptScorerArgs,
     make_diagonal_scorer,
     make_en_scorer,
-    make_clairvoyant_scorer,
+    make_product_space_en_scorer,
+    make_string_novelty_scorer,
     make_pyci_diagonalizer,
+    make_product_space_diagonalizer,
 )
 
 def make_hashable(obj: Any) -> Any:
@@ -656,7 +658,8 @@ def make_parser():
     parser.add_argument("--adaptive_sampling_scorer",
                         help="scorer for adaptive reallocation: 'diagonal' (Hii-based), "
                              "'en' (Epstein-Nesbet with intermediate diag), "
-                             "'clairvoyant' (requires --clairvoyant)",
+                             "'product_space_en' (EN in α×β product space — use with --split_spins), "
+                             "'string_novelty' (expected new product-space dets per shot)",
                         type=str, default="diagonal")
     parser.add_argument("--exploration",
                         help="fraction of budget for uniform scouting (adaptive sampling)",
@@ -831,12 +834,13 @@ if __name__=="__main__":
                 scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
                 scorer = make_en_scorer(scorer_args)
 
-            elif args.adaptive_sampling_scorer == "clairvoyant":
-                if not args.clairvoyant:
-                    raise ValueError(
-                        "--adaptive_sampling_scorer=clairvoyant requires --clairvoyant")
-                
-                scorer = make_clairvoyant_scorer(df_fci, tagged_states, args.clairvoyant_cutoff)
+            elif args.adaptive_sampling_scorer == "product_space_en":
+                scorer_args.diagonalize_fn = make_product_space_diagonalizer(args.input, nelec)
+                scorer = make_product_space_en_scorer(scorer_args)
+
+            elif args.adaptive_sampling_scorer == "string_novelty":
+                scorer = make_string_novelty_scorer(scorer_args)
+
             else:
                 raise ValueError(
                     f"Unknown adaptive scorer: {args.adaptive_sampling_scorer}")

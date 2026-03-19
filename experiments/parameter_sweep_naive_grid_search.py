@@ -174,9 +174,18 @@ def generate_parameter_grid(molecule_path, param_ranges) -> List[Dict[str, Any]]
         print(f"  Trying combination: {values}")
 
         config = dict(zip(param_ranges.keys(), values))
+
+        # Expand csf_active_space tuple into individual keys so the rest of the
+        # pipeline (validate_config, run_single_experiment, …) always works with
+        # the flat lowest_mo_csf / highest_mo_csf fields.
+        if 'csf_active_space' in config:
+            lo, hi = config.pop('csf_active_space')
+            config['lowest_mo_csf'] = lo
+            config['highest_mo_csf'] = hi
+
         # Store absolute path to avoid issues when loading from different working directories
         config['input_molecule'] = str(molecule_path.absolute())
-        
+
         if validate_config(config, n_orbitals, n_electrons):
             configs.append(config)
     
@@ -314,7 +323,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         if config.get("adaptive_sampling"):
             unique_id_for_this_run += f"_scorer{config.get('adaptive_sampling_scorer', 'diagonal')}"
     else:
-        unique_id_for_this_run += f"split_spins{config['split_spins']}_complete_CSFs{config['enrich_samples']}"
+        unique_id_for_this_run += f"split_spins{config.get('split_spins', False)}_complete_CSFs{config.get('enrich_samples', False)}"
     unique_id_for_this_run += f"_{uuid.uuid4().hex[:8]}"  # Ensure uniqueness
 
     cmd = [
@@ -718,7 +727,7 @@ def load_results(jsonl_file):
 
 # ==========================  stuff for when we already have SDs ==========================
 
-def matchmaker(jsonl_dir, text_dir):
+def matchmaker(jsonl_dir, text_dir, scorer_filter: Optional[str] = None):
     """
     Preconditions: 1) jsonl_dir contains JSONL files with execution data from runs with the sample_only flag enabled.
     Each line will have the conditions used to generate some sampled SDs, and the name of the file
@@ -729,6 +738,12 @@ def matchmaker(jsonl_dir, text_dir):
 
     returns: list of tuples (config_dict, sd_file_path) for each successful match
     Note: the paths will be Path objects, so we dont have to deal with the horrors of relative vs absolute paths
+
+    Args:
+        scorer_filter: If set, only include entries whose config has
+            adaptive_sampling_scorer == scorer_filter.  This lets you target
+            a specific scorer (e.g. 'product_space_en') and skip older runs
+            that used a different scorer (e.g. 'diagonal', 'en').
     """
     jsonl_dir_path = Path(jsonl_dir)
     text_dir_path = Path(text_dir)
@@ -776,7 +791,13 @@ def matchmaker(jsonl_dir, text_dir):
                     # Check if this was a sample_only run
                     if not result.get('config', {}).get('sample_only'):
                         continue
-                    
+
+                    # Apply scorer filter if specified
+                    if scorer_filter is not None:
+                        entry_scorer = result.get('config', {}).get('adaptive_sampling_scorer')
+                        if entry_scorer != scorer_filter:
+                            continue
+
                     # Get the associated SD file name
                     sd_filename = result.get('associated SDs file')
                     if not sd_filename:
@@ -857,12 +878,17 @@ def couples_therapist(couples: List[Tuple]) -> List[Dict[str, Any]]:
     
     return full_configs
 
-def generate_param_grid_from_samples(jsonl_dir: str, text_dir: str) -> List[Dict[str, Any]]:
+def generate_param_grid_from_samples(jsonl_dir: str, text_dir: str,
+                                      scorer_filter: Optional[str] = None) -> List[Dict[str, Any]]:
     """
     Given a directory with JSONL files from sample_only runs, and a directory with the associated SD files,
     generate a list of full experiment configurations that can be run.
+
+    Args:
+        scorer_filter: If set, only include entries whose config has
+            adaptive_sampling_scorer == scorer_filter.
     """
-    couples = matchmaker(jsonl_dir, text_dir)
+    couples = matchmaker(jsonl_dir, text_dir, scorer_filter=scorer_filter)
     full_configs = couples_therapist(couples)
     return full_configs
 
@@ -934,12 +960,22 @@ Examples:
                        help='Directory with JSONL files from sample_only runs (for --from-samples)')
     parser.add_argument('--sds-dir', type=str, default=None,
                        help='Directory with SD text files (for --from-samples)')
+    parser.add_argument('--scorer-filter', type=str, default=None,
+                       help='Only process sample-only entries whose adaptive_sampling_scorer matches '
+                            'this value (e.g. "product_space_en"). Useful with --from-samples to '
+                            'target a specific scorer and skip older runs. (default: None = all scorers)')
     
     # Parameter ranges (comma-separated lists)
     parser.add_argument('--lowest-mo-csf', type=str, default='2,4',
                        help='Comma-separated values for lowest_mo_csf (default: "2,4")')
     parser.add_argument('--highest-mo-csf', type=str, default='5,7',
                        help='Comma-separated values for highest_mo_csf (default: "5,7")')
+    parser.add_argument('--csf-active-spaces', type=str, default=None,
+                       help='JSON-encoded list of [lowest_mo_csf, highest_mo_csf] pairs, '
+                            'e.g. "[[2,8],[4,7]]". When provided, supersedes '
+                            '--lowest-mo-csf and --highest-mo-csf: the pairs are used '
+                            'directly as the CSF active-space dimension of the grid '
+                            'instead of computing their full cartesian product.')
     parser.add_argument('--lowest-mo-ucsf', type=str, default='0',
                        help='Comma-separated values for lowest_mo_ucsf (default: "0")')
     parser.add_argument('--highest-mo-ucsf', type=str, default='auto',
@@ -986,7 +1022,7 @@ Examples:
                             'other than uniform as prior distribution)')
     parser.add_argument('--adaptive-sampling-scorer', type=str, default='diagonal',
                        help='Comma-separated scorer(s) for adaptive reallocation: '
-                            'diagonal, en, clairvoyant (default: "diagonal")')
+                            'diagonal, en, product_space_en (default: "diagonal")')
     parser.add_argument('--exploration', type=str, default='0.05',
                        help='Comma-separated exploration fraction(s) for adaptive sampling '
                             '(default: "0.05")')
@@ -1023,6 +1059,16 @@ def parse_int_list(int_str: str) -> List[int]:
 def parse_float_list(float_str: str) -> List[float]:
     """Parse comma-separated float string."""
     return [float(s.strip()) for s in float_str.split(',')]
+
+
+def parse_csf_active_spaces(s: str) -> List[Tuple[int, int]]:
+    """Parse a JSON-encoded list of [lowest_mo_csf, highest_mo_csf] pairs.
+
+    Expected format: "[[2,8],[4,7]]"
+    Each inner list/tuple is (lowest_mo_csf, highest_mo_csf).
+    """
+    parsed = json.loads(s)
+    return [(int(lo), int(hi)) for lo, hi in parsed]
 
 
 def build_allocation_mode_list(clairvoyant=False, clairvoyant_cutoff_list=None,
@@ -1098,9 +1144,17 @@ def expand_allocation_mode(config):
 def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     """Build parameter ranges dictionary from command-line arguments."""
     # Parse all lists
-    lowest_mo_csf_list = parse_int_list(args.lowest_mo_csf)
-    highest_mo_csf_list = parse_int_list(args.highest_mo_csf)
     lowest_mo_ucsf_list = parse_int_list(args.lowest_mo_ucsf)
+
+    # CSF active-space pairs: --csf-active-spaces supersedes --lowest-mo-csf /
+    # --highest-mo-csf.  When the new argument is absent we fall back to the
+    # legacy behaviour: full cartesian product of the two separate lists.
+    if getattr(args, 'csf_active_spaces', None):
+        csf_active_space_list = parse_csf_active_spaces(args.csf_active_spaces)
+    else:
+        lowest_mo_csf_list = parse_int_list(args.lowest_mo_csf)
+        highest_mo_csf_list = parse_int_list(args.highest_mo_csf)
+        csf_active_space_list = list(product(lowest_mo_csf_list, highest_mo_csf_list))
     highest_mo_ucsf_list = [n_orbitals - 1] if args.highest_mo_ucsf == 'auto' else parse_int_list(args.highest_mo_ucsf)
     max_seniority_list = parse_int_list(args.max_seniority)
     shots_list = parse_int_list(args.shots)
@@ -1140,8 +1194,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
 
     if not args.sample_only:
         param_ranges = {
-            'lowest_mo_csf': lowest_mo_csf_list,
-            'highest_mo_csf': highest_mo_csf_list,
+            'csf_active_space': csf_active_space_list,
             'lowest_mo_ucsf': lowest_mo_ucsf_list,
             'highest_mo_ucsf': highest_mo_ucsf_list,
             'max_seniority': max_seniority_list,
@@ -1166,8 +1219,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     elif args.sample_only:
         print("Constructing without enrich_samples and split_spins since --sample-only was specified")
         param_ranges = {
-            'lowest_mo_csf': lowest_mo_csf_list,
-            'highest_mo_csf': highest_mo_csf_list,
+            'csf_active_space': csf_active_space_list,
             'lowest_mo_ucsf': lowest_mo_ucsf_list,
             'highest_mo_ucsf': highest_mo_ucsf_list,
             'max_seniority': max_seniority_list,
@@ -1196,21 +1248,6 @@ if __name__ == "__main__":
     # Parse command-line arguments
     args = parse_args() if len(sys.argv) > 1 else None
 
-    # ============================================
-    # VALIDATE ADAPTIVE SAMPLING PREREQUISITES
-    # ============================================
-    if args and getattr(args, 'adaptive_sampling', False):
-        has_prior = (
-            getattr(args, 'clairvoyant', False)
-            or getattr(args, 'approx_clairvoyance_exp', False)
-            or getattr(args, 'approx_clairvoyance_boltzmann', False)
-        )
-        if not has_prior:
-            print("ERROR: --adaptive-sampling requires a non-uniform prior distribution.")
-            print("       Add one of: --clairvoyant, --approx-clairvoyance-exp, "
-                  "--approx-clairvoyance-boltzmann")
-            sys.exit(1)
-
     print(f"\n{'='*60}")
     print(f"Parameter Sweep Configuration aaaaa")
     print(f"{'='*60}\n")
@@ -1227,7 +1264,7 @@ if __name__ == "__main__":
         # molecule_input = "hamiltonians/N2_2A_10o10e_FCIDUMP"
         
         # Option 2: Directory containing FCIDUMP files
-        molecule_input = "/workspace/hamiltonians/N2_at_different_stretch_distances/10O/minimal_examples/"
+        molecule_input = "/workspace/hamiltonians/Fe2S2/" #"/workspace/hamiltonians/N2_at_different_stretch_distances/10O/minimal_examples/"
         
         # Option 3: List of specific molecule paths
         # molecule_input = [
@@ -1272,40 +1309,52 @@ if __name__ == "__main__":
         n_replicates = args.replicates
     else:
 
-        output_base_dir = "experiments/claivoyance_and_its_approximations/adaptive_sampling_more_targeted_exps/"
+        output_base_dir = "experiments/FeS2/adaptive_sampling/"
         PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
-        N_JOBS = 12
+        N_JOBS = 5
         use_per_distance_folders = True
         n_replicates = 5
 
         # Config mode
         param_ranges = {
-            'lowest_mo_csf': [2],
-            'highest_mo_csf': [7],
+            'csf_active_space': [(2, 8)],  # list of (lowest_mo_csf, highest_mo_csf) tuples
             'lowest_mo_ucsf': [0],
             'highest_mo_ucsf': [9],
             'max_seniority': [6],
-            'shots': [1000, 10_000, 100_000, 1_000_000],
+            'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
             'no_pairs': [False],
+            # 'split_spins': [True, False],
+            # 'enrich_samples': [False, True],
             'avo': [False],
             'sample_only': [True],
             'seed': [42],
             'nparal': [1],
             'allocation_mode': build_allocation_mode_list(
-                clairvoyant=False, clairvoyant_cutoff_list=[1e-10, 1e-7, 1e-4, 1e-2],
+                clairvoyant=False, clairvoyant_cutoff_list=[1e-10, 1e-7, 1e-4],
                 approx_exp=False, exp_gamma_list=[-9.9059],
-                approx_boltz=True, boltzmann_beta_list=[17.5507],
+                approx_boltz=False, 
+                boltzmann_beta_list=[17.5507],
             ),
             'export_allocation': [False],
             'output_dir': [output_base_dir],
             'adaptive_sampling': [True],
-            'adaptive_sampling_scorer': ['diagonal', 'en'],
-            'exploration': [0.1],
-            'adaptation': [0.4, 0.89],
-            'adaptive_n_rounds': [4, 40],
+            'adaptive_sampling_scorer': ['product_space_en', "en", "string_novelty", "diagonal"],
+            'exploration': [0.2],
+            'adaptation': [0.8],
+            'adaptive_n_rounds': [5],
         }
-        
-    
+
+    # ============================================
+    # VALIDATE ADAPTIVE SAMPLING PREREQUISITES
+    # ============================================
+    if param_ranges.get('adaptive_sampling', [False])[0]:
+        _has_prior = any(m[0] != 'uniform' for m in param_ranges.get('allocation_mode', [('uniform',)]))
+        if not _has_prior and (param_ranges.get('exploration', [0.0])[0] + param_ranges.get('adaptation', [1.0])[0] != 1.0):
+            print("ERROR: --adaptive-sampling requires a non-uniform prior (--clairvoyant / "
+                  "--approx-clairvoyance-exp / --approx-clairvoyance-boltzmann), "
+                  "or exploration + adaptation == 1.0")
+            sys.exit(1)
+
     # ============================================
     # CONFIGURATION GENERATION OPTIONS
     # ============================================
@@ -1315,8 +1364,12 @@ if __name__ == "__main__":
         if not args.jsonl_dir or not args.sds_dir:
             print("Error: --from-samples requires --jsonl-dir and --sds-dir")
             sys.exit(1)
+        scorer_filter = getattr(args, 'scorer_filter', None)
+        if scorer_filter:
+            print(f"Scorer filter active: only processing entries with adaptive_sampling_scorer='{scorer_filter}'")
         print(f"Loading configurations from existing sample in {args.jsonl_dir} and {args.sds_dir}...")
-        configs = generate_param_grid_from_samples(args.jsonl_dir, args.sds_dir)
+        configs = generate_param_grid_from_samples(args.jsonl_dir, args.sds_dir,
+                                                   scorer_filter=scorer_filter)
         print(f"Loaded {len(configs)} configurations from samples.")
         keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them = ['split_spins', 'enrich_samples']
         configs = augment_param_grid(configs, 
@@ -1340,6 +1393,7 @@ if __name__ == "__main__":
         or c.get('clairvoyant')
         or c.get('approx_clairvoyance_exp')
         or c.get('approx_clairvoyance_boltzmann')
+        or (c.get('exploration', 0.0) + c.get('adaptation', 0.0) == 1.0)
     ]
     n_dropped = pre_filter - len(configs)
     if n_dropped:
@@ -1357,7 +1411,13 @@ if __name__ == "__main__":
             print(f"REPLICATE {replicate_idx} / {n_replicates}")
             print(f"{'='*60}\n")
 
-        replicate_base_dir = Path(output_base_dir) / f"replicate_{replicate_idx}"
+        # When called with --from-samples and a single replicate the caller
+        # already passes the specific replicate directory as --output-dir, so
+        # we must NOT add another replicate_N level (that would double-nest).
+        if args and getattr(args, 'from_samples', False) and n_replicates == 1:
+            replicate_base_dir = Path(output_base_dir)
+        else:
+            replicate_base_dir = Path(output_base_dir) / f"replicate_{replicate_idx}"
 
         # ============================================
         # ORGANIZE BY DISTANCE IF REQUESTED
@@ -1408,9 +1468,11 @@ if __name__ == "__main__":
                 _sen     = _rv(sorted({c['max_seniority']   for c in distance_configs}))
                 _shots   = _rv(sorted({c['shots']           for c in distance_configs}))
                 _mode    = "sampleonly" if distance_configs[0].get('sample_only') else "full"
+                _scorers = sorted({c.get('adaptive_sampling_scorer', '-') for c in distance_configs if c.get('adaptive_sampling')})
+                _scorer_tag = f"_scorer{'_'.join(_scorers)}" if _scorers else ""
                 sweep_descriptor = (
                     f"{_mol_stem}_csf{_csf_lo}-{_csf_hi}_ucsf{_ucsf_lo}-{_ucsf_hi}"
-                    f"_sen{_sen}_shots{_shots}_{_mode}"
+                    f"_sen{_sen}_shots{_shots}_{_mode}{_scorer_tag}"
                 )
             else:
                 sweep_descriptor = "sweep"
