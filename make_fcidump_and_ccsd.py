@@ -41,21 +41,21 @@ def parse_arguments():
         formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
     parser.add_argument(
-        "mol",
+        "--mol",
         help="Molecule geometry in PySCF format (e.g., 'H 0 0 0; H 0 0 0.74')"
     )
     parser.add_argument(
-        "spin",
+        "--spin",
         type=int,
         help="Spin multiplicity (2S): 0 for singlet, 1 for doublet, etc."
     )
     parser.add_argument(
-        "ncas",
+        "--ncas",
         type=int,
         help="Number of active space orbitals"
     )
     parser.add_argument(
-        "nelecas",
+        "--nelecas",
         type=int,
         help="Number of active space electrons"
     )
@@ -73,6 +73,8 @@ def parse_arguments():
         action="store_true",
         help="Run CASCI calculation and print energy"
     )
+    parser.add_argument("--fcidump_file", 
+                        help="calculate tall the intial specifications from an existing fcidump file")
     return parser.parse_args()
 
 
@@ -196,18 +198,42 @@ def save_results(casci_obj, t1, t2, output_prefix):
 
 if __name__ == "__main__":
     args = parse_arguments()
+    assert not(args.fcidump_file and args.mol) # either we build eberything from scratch or we use the given fcidump file; never both
     
-    # Build molecule
-    mol = build_molecule(args.mol, args.basis, args.spin)
+    if args.mol:
+        # Build molecule
+        mol = build_molecule(args.mol, args.basis, args.spin)
+
+        # Perform RHF calculation
+        print("Running RHF calculation...")
+        scf_result = run_rhf(mol)
+        print(f"RHF energy: {scf_result.e_tot:.8f} Ha")
+
+        # Determine frozen orbitals for CCSD
+        frozen_orbitals = get_frozen_orbitals(mol, args.ncas, args.nelecas)
+        print(f"Frozen orbitals: {frozen_orbitals}")
     
-    # Perform RHF calculation
-    print("Running RHF calculation...")
-    scf_result = run_rhf(mol)
-    print(f"RHF energy: {scf_result.e_tot:.8f} Ha")
-    
-    # Determine frozen orbitals for CCSD
-    frozen_orbitals = get_frozen_orbitals(mol, args.ncas, args.nelecas)
-    print(f"Frozen orbitals: {frozen_orbitals}")
+    elif args.fcidump_file:
+        scf_result = pyscf.tools.fcidump.to_scf(args.fcidump_file)
+        scf_result.kernel()
+
+        fd = pyscf.tools.fcidump.read(args.fcidump_file)
+        norb_total  = fd['NORB']
+        nelec_total = fd['NELEC']
+        ms2         = fd.get('MS2', 0)
+        nelec_alpha = (nelec_total + ms2) // 2   # number of alpha electrons
+
+        # Default ncas/nelecas to the full FCIDUMP space if not supplied
+        if args.ncas is None:
+            args.ncas = norb_total
+        if args.nelecas is None:
+            args.nelecas = nelec_total
+
+        n_core_frozen   = nelec_alpha - args.nelecas // 2
+        frozen_core     = list(range(n_core_frozen))
+        frozen_virtual  = list(range(n_core_frozen + args.ncas, norb_total))
+        frozen_orbitals = frozen_core + frozen_virtual
+        print(f"Frozen orbitals (from FCIDUMP): {frozen_orbitals}")
     
     # Run CCSD calculation
     print("Running CCSD calculation...")
