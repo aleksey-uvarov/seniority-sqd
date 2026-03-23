@@ -1042,6 +1042,8 @@ Examples:
                        help='Organize results by stretch distance (default: True)')
     parser.add_argument("--replicates", type=int, default=1,
                        help="Number of replicates for each parameter combination (default: 1)")
+    parser.add_argument('--nparal', type=int, default=None,
+                   help='Threads per worker passed to main.py (default: n_jobs/n_jobs = 1)')
     
     return parser.parse_args()
 
@@ -1205,7 +1207,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'avo': avo_list,
             'split_spins': split_spins,
             'seed': seed_list,
-            'nparal': [args.n_jobs],
+            'nparal': [args.nparal if args.nparal is not None else 1],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
         }
@@ -1228,7 +1230,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'no_pairs': [args.no_pairs],
             'avo': avo_list,
             'seed': seed_list,
-            'nparal': [args.n_jobs],
+            'nparal': [args.nparal if args.nparal is not None else 1],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
         }
