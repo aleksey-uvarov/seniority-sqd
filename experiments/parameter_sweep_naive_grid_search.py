@@ -1417,7 +1417,7 @@ if __name__ == "__main__":
         if args and getattr(args, 'from_samples', False) and n_replicates == 1:
             replicate_base_dir = Path(output_base_dir)
         else:
-            replicate_base_dir = Path(output_base_dir) / f"replicate_{replicate_idx}"
+            replicate_base_dir = Path(output_base_dir) / f"replicate_{replicate_idx}" if n_replicates > 1 else Path(output_base_dir)
 
         # ============================================
         # ORGANIZE BY DISTANCE IF REQUESTED
