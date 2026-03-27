@@ -609,7 +609,7 @@ def load_completed_configs(results_file):
                 if sib_m and sib_m.group(1) == prefix:
                     try:
                         sib_dt = datetime.strptime(sib_m.group(2), "%Y%m%d%H")
-                        if abs((sib_dt - target_dt).total_seconds()) <= 22 * 3600:
+                        if abs((sib_dt - target_dt).total_seconds()) <= 23 * 7 * 3600:
                             candidate_files.append(sibling)
                     except ValueError:
                         pass
