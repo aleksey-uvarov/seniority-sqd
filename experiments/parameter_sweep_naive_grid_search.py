@@ -26,6 +26,7 @@ warnings.filterwarnings(
     module="joblib",
 )
 
+TIME_WINDOW_HOURS = 24 * 7
 
 def discover_molecule_paths(molecule_input: Union[str, List[str]]) -> List[Path]:
     """
@@ -609,7 +610,7 @@ def load_completed_configs(results_file):
                 if sib_m and sib_m.group(1) == prefix:
                     try:
                         sib_dt = datetime.strptime(sib_m.group(2), "%Y%m%d%H")
-                        if abs((sib_dt - target_dt).total_seconds()) <= 23 * 7 * 3600:
+                        if abs((sib_dt - target_dt).total_seconds()) <= TIME_WINDOW_HOURS * 3600:
                             candidate_files.append(sibling)
                     except ValueError:
                         pass
@@ -629,7 +630,7 @@ def load_completed_configs(results_file):
         print(f"Loading existing results from {existing_files[0]}...")
     else:
         print(f"Loading existing results from {len(existing_files)} matching file(s) "
-              f"(timestamps within 10 h of target):")
+              f"(timestamps within {TIME_WINDOW_HOURS} h of target):")
         for f in sorted(existing_files):
             print(f"  - {f.name}")
 
@@ -700,7 +701,7 @@ def load_results(jsonl_file):
                 if sib_m and sib_m.group(1) == prefix:
                     try:
                         sib_dt = datetime.strptime(sib_m.group(2), "%Y%m%d%H")
-                        if abs((sib_dt - target_dt).total_seconds()) <= 10 * 3600:
+                        if abs((sib_dt - target_dt).total_seconds()) <= TIME_WINDOW_HOURS * 3600:
                             candidate_files.append(sibling)
                     except ValueError:
                         pass
@@ -1511,8 +1512,11 @@ if __name__ == "__main__":
                 
                 if len(distance_configs) == 0:
                     print("✅ All configurations already completed!")
-                    all_results = load_results(str(results_file))
-                    analyze_results(all_results)
+                    try:
+                        all_results = load_results(str(results_file))
+                        analyze_results(all_results)
+                    except Exception as e:
+                        print(f"⚠️  Warning: Failed to load or analyze existing results: {e}")
                     continue
             else:
                 print("Starting new parameter sweep...")
