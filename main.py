@@ -157,6 +157,9 @@ def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
         assert len(list_list_ia[iref]) == len(list_list_genmat[iref])
         list_mp2_ampld_for_Uext = []
         for ia_pairs in list_list_ia[iref]:
+            # With l_no_groupping=True each group is a singleton, so this
+            # picks the (only) pair's amplitude.  If grouping is ever enabled,
+            # this needs to become an aggregation (e.g. max, sum, or list).
             for pair in ia_pairs:
                 ampld_taken = sorted_mp2_ampld[sorted_ia_pair.index(pair)]
 

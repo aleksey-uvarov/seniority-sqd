@@ -146,7 +146,7 @@ def adaptive_sample(
 
     S = len(tagged_states)
     if S == 0:
-        return []
+        return [], {}
 
     all_uids = [uid for _, uid in tagged_states]
 
@@ -213,8 +213,8 @@ def adaptive_sample(
                 # SDs were collected.  Fall back to the prior rather than crashing
                 # inside the EN scorer.
                 print("     | ground state not yet available (diag hiccup?), "
-                      "falling back to prior for adaptation")
-            for u, v in _distribute_weighted(all_uids, w_norm, adapt_per_round[r]).items():
+                      "falling back to uniform for adaptation")
+            for u, v in _distribute_uniform(all_uids, adapt_per_round[r]).items():
                 budget[u] += v
         else:
             ctx = GlobalContext(
@@ -333,9 +333,10 @@ def make_diagonal_scorer(args: ReoptScorerArgs) -> ScorerFn:
         score contribution_i   = energy_gain_if_added_i * p_i
 
     The score is the sum of contributions over all unseen determinants.
-    `highest_diag_energy_seen` is the diagonal energy of the worst (highest-energy)
-    SD already in the collected bag — the most expendable one. A candidate unseen det
-    is valuable only if its diagonal energy is lower than this ceiling.
+    ``highest_diag_energy_seen`` is the diagonal energy of the worst
+    (highest-energy) SD already in the collected bag — the most expendable
+    one.  A candidate unseen det is valuable only if its diagonal energy is
+    lower than this ceiling.
     """
     _diag_energy_cache: Dict[int, float] = {}
 
@@ -348,19 +349,27 @@ def make_diagonal_scorer(args: ReoptScorerArgs) -> ScorerFn:
         return _diag_energy_cache[det_decimal]
 
     def scorer(snap: StateSnapshot, ctx: GlobalContext) -> float:
-        # Warm the cache for all already-discovered SDs.
-        # Each element of ctx.all_discovered_sds is [[occ_vector], [decimal], [1.0]].
+        # Warm the cache for any newly-discovered SDs only.
+        # _diag_energy_cache persists across rounds and states, so SDs
+        # cached in earlier rounds are already present — no need to
+        # re-touch them on every scorer call.
         for discovered_sd in ctx.all_discovered_sds:
-            occ_vec, det_decimal = discovered_sd[0][0], discovered_sd[1][0]
-            _cached_diag_energy(occ_vec, det_decimal)
+            det_decimal = discovered_sd[1][0]
+            if det_decimal not in _diag_energy_cache:
+                _cached_diag_energy(discovered_sd[0][0], det_decimal)
 
-        # The ceiling: diagonal energy of the worst (highest-energy) SD in the bag.
-        # Computed only over confirmed-discovered SDs, not over candidate dets —
-        # candidate dets are also added to _diag_energy_cache during the inner loop
-        # below, and including them would spuriously inflate the ceiling for states
-        # scored later in the same adaptation step.
-        discovered_diag_energies = [_diag_energy_cache[discovered_sd[1][0]] for discovered_sd in ctx.all_discovered_sds]
-        highest_diag_energy_seen = max(discovered_diag_energies) if discovered_diag_energies else 0.0
+        # The ceiling: diagonal energy of the worst (highest-energy) SD in
+        # the bag.  Computed only over confirmed-discovered SDs, not over
+        # candidate dets — candidates are also added to _diag_energy_cache
+        # during the inner loop below, and including them would spuriously
+        # inflate the ceiling for states scored later in the same
+        # adaptation step.
+        if ctx.all_discovered_sds:
+            highest_diag_energy_seen = max(
+                _diag_energy_cache[sd[1][0]] for sd in ctx.all_discovered_sds
+            )
+        else:
+            highest_diag_energy_seen = 0.0
 
         expected_discovery_gain = 0.0
         for det_idx, det_decimal in enumerate(snap.det_decimals):
@@ -369,15 +378,14 @@ def make_diagonal_scorer(args: ReoptScorerArgs) -> ScorerFn:
             sampling_prob = float(snap.probabilities[det_idx])
             if sampling_prob < args.p_min:
                 continue
-            candidate_diag_energy = _cached_diag_energy(snap.det_arrays[det_idx], det_decimal)
-            energy_gain_if_added = max(highest_diag_energy_seen - candidate_diag_energy, 0.0)
-            # p: probability of discovering this (already-unseen) det on the next shot.
-            # Since samples are i.i.d. and we condition on it being unseen, (1-p)^k cancels.
+            candidate_diag_energy = _cached_diag_energy(
+                snap.det_arrays[det_idx], det_decimal)
+            energy_gain_if_added = max(
+                highest_diag_energy_seen - candidate_diag_energy, 0.0)
             expected_discovery_gain += energy_gain_if_added * sampling_prob
         return expected_discovery_gain
 
     return scorer
-
 
 # ── scorer B: Epstein-Nesbet perturbative energy lowering ────────────────────
 
@@ -608,7 +616,7 @@ def make_product_space_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
         Compute ⟨a_new ⊗ β_j | H | ψ₀⟩ for all existing β_j by placing
         a_new as a single-det wavefunction in α-space and using contract_2e.
 
-        Returns a dict {b_idx: coupling} for all j.
+            Returns array of shape (n_b,).
         """
         strs_a_ext = sorted(psi.ci_strs_a + [a_new])
         a_new_idx = strs_a_ext.index(a_new)
