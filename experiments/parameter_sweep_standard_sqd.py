@@ -8,6 +8,7 @@ import pandas as pd
 from typing import List, Union
 import re
 import os
+import numpy as np
 from joblib import Parallel, delayed
 import uuid
 
@@ -85,7 +86,7 @@ def extract_stretch_distance(fcidump_path: Path) -> str:
     return filename
 
 
-def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, sample_only=False, sample_output_dir=None):
+def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, sample_only=False, sample_output_dir=None, seed=None):
     """Run a single experiment with given configuration.
     
     Args:
@@ -97,6 +98,7 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
         reps: Number of repetitions
         sample_only: If True, only sample SDs without diagonalization
         sample_output_dir: Directory to save sampled SDs (if sample_only=True)
+        seed: Optional RNG seed for reproducibility
     
     Returns:
         Dictionary with experiment results
@@ -127,6 +129,9 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
 
     if split_spins:
         cmd.append("--split_spins")
+
+    if seed is not None:
+        cmd.extend(["--seed", str(seed)])
     
     # Handle sample_only mode
     sample_file = None
@@ -226,7 +231,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("ccsd_t1", default=None, nargs='?', help="Path to the CCSD T1 file")
     parser.add_argument("ccsd_t2", default=None, nargs='?', help="Path to the CCSD T2 file")
-    parser.add_argument("output_dir", help="Directory to save results")
+    parser.add_argument("--output_dir", help="Directory to save results")
     parser.add_argument(
         "--shots", 
         default="1000,10000,100000,1000000,10000000",
@@ -258,6 +263,12 @@ if __name__ == "__main__":
         action="store_true",
         help="Run sequentially instead of parallel (overrides --n-jobs)"
     )
+    parser.add_argument(
+        "--replicates",
+        type=int,
+        default=1,
+        help="Number of replicates for each parameter combination (default: 1)"
+    )
     args = parser.parse_args()
 
     # Parse parameter ranges
@@ -275,6 +286,8 @@ if __name__ == "__main__":
         PARALLELIZATION = "joblib-loky"
         N_JOBS = args.n_jobs if args.n_jobs > 0 else -1
 
+    n_replicates = args.replicates
+
     # Discover molecule files
     print("Discovering FCIDUMP files...")
     molecule_paths = discover_molecule_paths(args.fcidump)
@@ -287,162 +300,186 @@ if __name__ == "__main__":
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Process each molecule
-    for mol_path in molecule_paths:
-        print(f"\n{'='*70}")
-        print(f"Processing: {mol_path.name}")
-        print(f"{'='*70}\n")
+    # Replicate loop
+    for replicate_idx in range(1, n_replicates + 1):
+        if n_replicates > 1:
+            print(f"\n{'='*70}")
+            print(f"REPLICATE {replicate_idx} / {n_replicates}")
+            print(f"{'='*70}\n")
 
-        # Extract stretch distance and create subdirectory
-        stretch_distance = extract_stretch_distance(mol_path)
-        results_subdir = output_dir / f"Results_{stretch_distance}_stretch"
-        results_subdir.mkdir(parents=True, exist_ok=True)
-        
-        # Define output file for this molecule
-        output_file = results_subdir / f"standard_sqd_results_{mol_path.stem}.csv"
-        
-        if output_file.exists():
-            print(f"Output file {output_file.name} already exists. Skipping.")
-            continue
+        # Use a replicate subdirectory when running multiple replicates
+        replicate_output_dir = output_dir / f"replicate_{replicate_idx}" if n_replicates > 1 else output_dir
+        replicate_output_dir.mkdir(parents=True, exist_ok=True)
 
-        print(f"Stretch distance: {stretch_distance}")
-        print(f"Results directory: {results_subdir}")
-        print(f"Output file: {output_file.name}")
-        print(f"Sample-only mode: {args.sample_only}\n")
+        # Assign a shared RNG for seed generation within this replicate
+        replicate_rng = np.random.default_rng() if n_replicates > 1 else None
 
-        # Create sample output directory if needed
-        sample_output_dir = results_subdir / "sampled_sds" if args.sample_only else None
-        
-        # Determine T1/T2 paths for this specific molecule
-        # We use local variables to avoid modifying args which are shared across iterations
-        t1_path = args.ccsd_t1
-        t2_path = args.ccsd_t2
-        
-        base_stem = mol_path.stem.rsplit("_FCIDUMP", 1)[0]
-        
-        # Resolve T1 path
-        if t1_path is None or Path(t1_path).is_dir():
-            search_dir = Path(t1_path) if t1_path and Path(t1_path).is_dir() else mol_path.parent
-            t1_candidate = search_dir / f"{base_stem}_t1.txt"
-            if t1_path is None:
-                 print(f"  • Guessed CCSD T1 file: {t1_candidate}")
-            elif Path(t1_path).is_dir():
-                 print(f"  • Found CCSD T1 file in directory: {t1_candidate}")
-            t1_path = str(t1_candidate)
+        # Process each molecule
+        for mol_path in molecule_paths:
+            print(f"\n{'='*70}")
+            print(f"Processing: {mol_path.name}")
+            print(f"{'='*70}\n")
 
-        # Resolve T2 path
-        if t2_path is None or Path(t2_path).is_dir():
-            search_dir = Path(t2_path) if t2_path and Path(t2_path).is_dir() else mol_path.parent
-            t2_candidate = search_dir / f"{base_stem}_t2.npy"
-            if t2_path is None:
-                 print(f"  • Guessed CCSD T2 file: {t2_candidate}")
-            elif Path(t2_path).is_dir():
-                 print(f"  • Found CCSD T2 file in directory: {t2_candidate}")
-            t2_path = str(t2_candidate)
+            # Extract stretch distance and create subdirectory
+            stretch_distance = extract_stretch_distance(mol_path)
+            results_subdir = replicate_output_dir / f"Results_{stretch_distance}_stretch"
+            results_subdir.mkdir(parents=True, exist_ok=True)
 
+            # Define output file for this molecule
+            output_file = results_subdir / f"standard_sqd_results_{mol_path.stem}.csv"
 
-        # Build list of all configurations
-        configs = []
-        for shots in param_ranges["shots"]:
-            for reps in param_ranges["reps"]:
-                for split_spins in param_ranges["split_spins"]:
-                    configs.append({
-                        'fcidump': str(mol_path),
-                        'ccsd_t1': t1_path,
-                        'ccsd_t2': t2_path,
-                        'shots': shots,
-                        'reps': reps,
-                        'split_spins': split_spins,
-                        'sample_only': args.sample_only,
-                        'sample_output_dir': sample_output_dir,
-                        'molecule': mol_path.name,
-                        'stretch_distance': stretch_distance
+            if output_file.exists():
+                print(f"Output file {output_file.name} already exists. Skipping.")
+                continue
+
+            print(f"Stretch distance: {stretch_distance}")
+            print(f"Results directory: {results_subdir}")
+            print(f"Output file: {output_file.name}")
+            print(f"Sample-only mode: {args.sample_only}\n")
+
+            # Create sample output directory if needed
+            sample_output_dir = results_subdir / "sampled_sds" if args.sample_only else None
+
+            # Determine T1/T2 paths for this specific molecule
+            # We use local variables to avoid modifying args which are shared across iterations
+            t1_path = args.ccsd_t1
+            t2_path = args.ccsd_t2
+
+            base_stem = mol_path.stem.rsplit("_FCIDUMP", 1)[0]
+
+            # Resolve T1 path
+            if t1_path is None or Path(t1_path).is_dir():
+                search_dir = Path(t1_path) if t1_path and Path(t1_path).is_dir() else mol_path.parent
+                t1_candidate = search_dir / f"{base_stem}_t1.txt"
+                if t1_path is None:
+                    print(f"  • Guessed CCSD T1 file: {t1_candidate}")
+                elif Path(t1_path).is_dir():
+                    print(f"  • Found CCSD T1 file in directory: {t1_candidate}")
+                t1_path = str(t1_candidate)
+
+            # Resolve T2 path
+            if t2_path is None or Path(t2_path).is_dir():
+                search_dir = Path(t2_path) if t2_path and Path(t2_path).is_dir() else mol_path.parent
+                t2_candidate = search_dir / f"{base_stem}_t2.npy"
+                if t2_path is None:
+                    print(f"  • Guessed CCSD T2 file: {t2_candidate}")
+                elif Path(t2_path).is_dir():
+                    print(f"  • Found CCSD T2 file in directory: {t2_candidate}")
+                t2_path = str(t2_candidate)
+
+            # Build list of all configurations
+            configs = []
+            for shots in param_ranges["shots"]:
+                for reps in param_ranges["reps"]:
+                    for split_spins in param_ranges["split_spins"]:
+                        seed = int(replicate_rng.integers(0, 2**31)) if replicate_rng is not None else None
+                        configs.append({
+                            'fcidump': str(mol_path),
+                            'ccsd_t1': t1_path,
+                            'ccsd_t2': t2_path,
+                            'shots': shots,
+                            'reps': reps,
+                            'split_spins': split_spins,
+                            'seed': seed,
+                            'sample_only': args.sample_only,
+                            'sample_output_dir': sample_output_dir,
+                            'molecule': mol_path.name,
+                            'stretch_distance': stretch_distance
+                        })
+            if n_replicates > 1:
+                print(
+                    f"ℹ️  Replicates enabled — assigned fresh random seeds to "
+                    f"{len(configs)} config(s) for replicate {replicate_idx}/{n_replicates} "
+                    f"(seeds recorded in results)"
+                )
+
+            total_configs = len(configs)
+            print(f"Running {total_configs} configurations with {PARALLELIZATION} (n_jobs={N_JOBS})...\n")
+
+            # Run experiments with parallelization
+            def run_and_package(config):
+                """Run experiment and package result with metadata."""
+                result = run_single_experiment(
+                    config['fcidump'],
+                    config['ccsd_t1'],
+                    config['ccsd_t2'],
+                    config['shots'],
+                    config['split_spins'],
+                    config['reps'],
+                    sample_only=config['sample_only'],
+                    sample_output_dir=config['sample_output_dir'],
+                    seed=config.get('seed')
+                )
+
+                # Add configuration metadata to result
+                result_with_meta = {
+                    "molecule": config['molecule'],
+                    "stretch_distance": config['stretch_distance'],
+                    "shots": config['shots'],
+                    "reps": config['reps'],
+                    "split_spins": config['split_spins'],
+                    "seed": config.get('seed'),
+                    "replicate": replicate_idx,
+                }
+
+                # Capture error details for all modes
+                result_with_meta.update({
+                    "error": result.get("error"),
+                    "stderr": result.get("stderr")
+                })
+
+                if args.sample_only:
+                    result_with_meta.update({
+                        "SDs_sampled": result.get("SDs_sampled"),
+                        "sample_file": result.get("sample_file"),
+                        "status": result.get("status"),
+                        "execution_time": result.get("execution_time")
                     })
-        
-        total_configs = len(configs)
-        print(f"Running {total_configs} configurations with {PARALLELIZATION} (n_jobs={N_JOBS})...\n")
-        
-        # Run experiments with parallelization
-        def run_and_package(config):
-            """Run experiment and package result with metadata."""
-            result = run_single_experiment(
-                config['fcidump'],
-                config['ccsd_t1'],
-                config['ccsd_t2'],
-                config['shots'],
-                config['split_spins'],
-                config['reps'],
-                sample_only=config['sample_only'],
-                sample_output_dir=config['sample_output_dir']
-            )
-            
-            # Add configuration metadata to result
-            result_with_meta = {
-                "molecule": config['molecule'],
-                "stretch_distance": config['stretch_distance'],
-                "shots": config['shots'],
-                "reps": config['reps'],
-                "split_spins": config['split_spins'],
-            }
+                else:
+                    result_with_meta.update({
+                        "E": result.get("E"),
+                        "SDs_pre_split": result.get("SDs_pre_split"),
+                        "SDs_final": result.get("SDs_final"),
+                        "status": result.get("status"),
+                        "execution_time": result.get("execution_time")
+                    })
 
-            # Capture error details for all modes
-            result_with_meta.update({
-                "error": result.get("error"),
-                "stderr": result.get("stderr")
-            })
-            
-            if args.sample_only:
-                result_with_meta.update({
-                    "SDs_sampled": result.get("SDs_sampled"),
-                    "sample_file": result.get("sample_file"),
-                    "status": result.get("status"),
-                    "execution_time": result.get("execution_time")
-                })
+                return result_with_meta
+
+            # Execute with parallelization
+            if PARALLELIZATION == "joblib-loky" and N_JOBS != 1:
+                results = Parallel(
+                    n_jobs=N_JOBS,
+                    backend='loky',
+                    verbose=10,
+                    max_nbytes='2G',
+                    temp_folder='/tmp/joblib',
+                    pre_dispatch='2*n_jobs'
+                )(
+                    delayed(run_and_package)(cfg) for cfg in configs
+                )
             else:
-                result_with_meta.update({
-                    "E": result.get("E"),
-                    "SDs_pre_split": result.get("SDs_pre_split"),
-                    "SDs_final": result.get("SDs_final"),
-                    "status": result.get("status"),
-                    "execution_time": result.get("execution_time")
-                })
-            
-            return result_with_meta
-        
-        # Execute with parallelization
-        if PARALLELIZATION == "joblib-loky" and N_JOBS != 1:
-            results = Parallel(
-                n_jobs=N_JOBS,
-                backend='loky',
-                verbose=10,
-                max_nbytes='2G',
-                temp_folder='/tmp/joblib',
-                pre_dispatch='2*n_jobs'
-            )(
-                delayed(run_and_package)(cfg) for cfg in configs
-            )
-        else:
-            # Sequential execution with progress bar
-            results = []
-            for cfg in tqdm(configs, desc=f"{mol_path.stem}"):
-                results.append(run_and_package(cfg))
-        
-        # Convert results to DataFrame
-        dfs = [pd.DataFrame(result, index=[0]) for result in results]
+                # Sequential execution with progress bar
+                results = []
+                for cfg in tqdm(configs, desc=f"{mol_path.stem}"):
+                    results.append(run_and_package(cfg))
 
-        # Combine and save results
-        df_final = pd.concat(dfs, ignore_index=True)
-        
-        # Write with header only on first write
-        if output_file.exists():
-            df_final.to_csv(output_file, mode="a", header=False, index=False)
-        else:
-            df_final.to_csv(output_file, index=False)
-        
-        print(f"\n✅ Results saved to: {output_file}")
-        print(f"   Total experiments: {len(df_final)}")
-        print(f"   Successful: {(df_final['status'] == 'success').sum()}")
-        print(f"   Failed: {(df_final['status'] == 'failed').sum()}")
+            # Convert results to DataFrame
+            dfs = [pd.DataFrame(result, index=[0]) for result in results]
+
+            # Combine and save results
+            df_final = pd.concat(dfs, ignore_index=True)
+
+            # Write with header only on first write
+            if output_file.exists():
+                df_final.to_csv(output_file, mode="a", header=False, index=False)
+            else:
+                df_final.to_csv(output_file, index=False)
+
+            print(f"\n✅ Results saved to: {output_file}")
+            print(f"   Total experiments: {len(df_final)}")
+            print(f"   Successful: {(df_final['status'] == 'success').sum()}")
+            print(f"   Failed: {(df_final['status'] == 'failed').sum()}")
 
     print(f"\n{'='*70}")
     print("✅ All molecules processed!")

@@ -1267,7 +1267,7 @@ if __name__ == "__main__":
         # molecule_input = "hamiltonians/N2_2A_10o10e_FCIDUMP"
         
         # Option 2: Directory containing FCIDUMP files
-        molecule_input = "/workspace/hamiltonians/Fe2S2/" #"/workspace/hamiltonians/N2_at_different_stretch_distances/10O/minimal_examples/"
+        molecule_input ="/workspace/hamiltonians/N2_at_different_stretch_distances/10O/minimal_examples/"
         
         # Option 3: List of specific molecule paths
         # molecule_input = [
@@ -1312,9 +1312,9 @@ if __name__ == "__main__":
         n_replicates = args.replicates
     else:
 
-        output_base_dir = "experiments/FeS2/adaptive_sampling/"
+        output_base_dir = "/workspace/experiments/claivoyance_and_its_approximations/Adaptive_Sampling_FINAL"
         PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
-        N_JOBS = 5
+        N_JOBS = 6
         use_per_distance_folders = True
         n_replicates = 5
 
@@ -1326,25 +1326,25 @@ if __name__ == "__main__":
             'max_seniority': [6],
             'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
             'no_pairs': [False],
-            # 'split_spins': [True, False],
-            # 'enrich_samples': [False, True],
+            #'split_spins': [True, False],
+            #'enrich_samples': [False, True],
             'avo': [False],
             'sample_only': [True],
             'seed': [42],
             'nparal': [1],
             'allocation_mode': build_allocation_mode_list(
-                clairvoyant=False, clairvoyant_cutoff_list=[1e-10, 1e-7, 1e-4],
-                approx_exp=False, exp_gamma_list=[-9.9059],
+                clairvoyant=False, clairvoyant_cutoff_list=[1e-10],
+                approx_exp=False, exp_gamma_list=[-5],
                 approx_boltz=False, 
                 boltzmann_beta_list=[17.5507],
             ),
             'export_allocation': [False],
             'output_dir': [output_base_dir],
             'adaptive_sampling': [True],
-            'adaptive_sampling_scorer': ['product_space_en', "en", "string_novelty", "diagonal"],
+            'adaptive_sampling_scorer': ["en", "string_novelty", "diagonal"],
             'exploration': [0.2],
             'adaptation': [0.8],
-            'adaptive_n_rounds': [5],
+            'adaptive_n_rounds': [5, 50],
         }
 
     # ============================================

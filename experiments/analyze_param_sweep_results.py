@@ -1,17 +1,86 @@
 import re
 import ast, os, json, sys
+from typing import Optional, List, Tuple
 import pandas as pd
-import seaborn as sns
+import scienceplots  # noqa: F401 – registers styles
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 from scipy import stats
 import numpy as np
 import matplotlib.ticker as ticker
 from itertools import combinations
-from colour_palettes import (
-    red_cmap, blue_cmap, green_cmap, orange_cmap, 
-    purple_pink_cmap, greenish_yellow_cmap,
-    create_color_mapping as cp_create_color_mapping
-)
+import pyci
+from pathlib import Path
+
+# ── Publication-quality style setup ──────────────────────────────────────────
+plt.style.use(["science", "no-latex"])
+plt.rcParams.update({
+    # Typography
+    "font.family":          "serif",
+    "font.size":            10,
+    "axes.titlesize":       12,
+    "axes.labelsize":       12,
+    "xtick.labelsize":      10,
+    "ytick.labelsize":      10,
+    "legend.fontsize":      8.5,
+    "figure.titlesize":     14,
+    # Lines & markers
+    "lines.linewidth":      1.2,
+    "lines.markersize":     5,
+    # Axes
+    "axes.linewidth":       0.6,
+    "axes.grid":            False,
+    "axes.spines.top":      False,
+    "axes.spines.right":    False,
+    # Ticks
+    "xtick.direction":      "in",
+    "ytick.direction":      "in",
+    "xtick.major.width":    0.6,
+    "ytick.major.width":    0.6,
+    "xtick.minor.visible":  True,
+    "ytick.minor.visible":  True,
+    "xtick.top":            False,
+    "ytick.right":          False,
+    "xtick.minor.top":      False,
+    "ytick.minor.right":    False,
+    # Save
+    "savefig.dpi":          300,
+    "savefig.bbox":         "tight",
+    "savefig.pad_inches":   0.05,
+    "figure.dpi":           150,
+})
+
+# ── Wong (2011) colorblind-safe palette ──────────────────────────────────────
+CB_BLUE   = "#0072B2"
+CB_ORANGE = "#E69F00"
+CB_GREEN  = "#009E73"
+CB_VERMIL = "#D55E00"
+CB_PURPLE = "#CC79A7"
+CB_SKY    = "#56B4E9"
+CB_YELLOW = "#F0E442"
+
+# Ordered list for automatic series colouring
+_CB_CYCLE = [CB_BLUE, CB_ORANGE, CB_GREEN, CB_VERMIL, CB_PURPLE, CB_SKY]
+
+# Linestyle encoding for boolean variables (e.g. AVO, split_spins)
+AVO_LINESTYLES = {True: '-', False: '--', None: '-'}
+SPLIT_SPINS_LINESTYLES = {True: '-', False: '--', None: '-'}
+
+# Seniority-specific semantic assignments
+SENIORITY_COLORS = {
+    0: CB_BLUE, 2: CB_ORANGE, 4: CB_GREEN,
+    6: CB_VERMIL, 8: CB_PURPLE, 10: CB_SKY,
+}
+SENIORITY_MARKERS = {
+    0: "o", 2: "s", 4: "D",
+    6: "^", 8: "v", 10: "P",
+}
+
+# ── Panel label helper ───────────────────────────────────────────────────────
+def _panel_label(ax, label, x=-0.12, y=1.06):
+    """Add a bold (a), (b), … label to a panel."""
+    ax.text(x, y, f"({label})", transform=ax.transAxes,
+            fontsize=13, fontweight="bold", va="top", ha="left")
 
 """
 Analysis and visualization tools for parameter sweep results.
@@ -89,7 +158,39 @@ def read_jsonl_into_df(jsonl_file_path):
         records.append(record)    
 
     df = pd.DataFrame(records)
+    for col in ["Total SDs (pre-split-spins)", "Total SDs (post-split-spins)", "full info SDs", "unique single-spin SDs", "num CSFs"]:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors='coerce')
+
     return df
+
+
+def load_and_solve_fci(fci_dunp_path, occs):
+    """Load FCIDUMP and solve FCI problem using PyCI."""
+    print(f"Loading FCIDUMP from: {fci_dunp_path}")
+    
+    # Use PyCI to solve FCI
+    hamiltonian = pyci.hamiltonian(fci_dunp_path)
+    wfn_fci = pyci.fullci_wfn(hamiltonian.nbasis, *occs)
+    wfn_fci.add_all_dets()
+    
+    op = pyci.sparse_op(hamiltonian, wfn_fci)
+    eigvals, eigvecs = op.solve(n=1, tol=1e-15)
+    
+    fci_energy = eigvals[0]
+    
+    print(f"FCI Energy: {fci_energy}")
+    
+    return fci_energy, eigvecs
+
+
+def find_result_jsonl_files(base_dir: Path):
+    """Find all JSONL result files recursively."""
+    jsonl_files = []
+    for item in base_dir.rglob("*.jsonl"):
+        if "merged" not in item.name and "sampleonly" not in item.name:
+            jsonl_files.append(item)
+    return sorted(jsonl_files)
 
 
 def read_standard_sqd_jsonl(jsonl_file_path):
@@ -158,100 +259,83 @@ def read_standard_sqd_jsonl(jsonl_file_path):
     return df
 
 
+
+
 def get_color_palettes(num_boolean_vars=1):
     """
     Get color palettes based on the number of boolean variables being plotted.
-    
-    Parameters
-    ----------
-    num_boolean_vars : int, optional
-        Number of boolean variables being plotted (default: 1)
-        - 1: Returns red and blue palettes for single boolean variable
-        - 2: Returns blue, red, green, and purple_pink for 2x2 boolean combinations
-    
+
+    Uses the Wong (2011) colorblind-safe palette exclusively.
+
     Returns
     -------
-    dict or tuple
-        If num_boolean_vars == 1: (palette_true, palette_false)
-        If num_boolean_vars == 2: dict with keys for each combination:
-            - 'true_true': palette for both True
-            - 'true_false': palette for first True, second False
-            - 'false_true': palette for first False, second True
-            - 'false_false': palette for both False
+    tuple or dict
+        If num_boolean_vars == 1: (color_true, color_false)
+        If num_boolean_vars == 2: dict with keys for each combination
     """
     if num_boolean_vars == 1:
-        # For single boolean variable: red (True) and blue (False)
-        return (red_cmap, blue_cmap)
+        return (CB_VERMIL, CB_BLUE)  # True=vermilion, False=blue
     else:
-        # For two boolean variables: 4 distinct palettes
-        # Mapping: first_boolean=avo, second_boolean=split_spins
         return {
-            'true_true': purple_pink_cmap,    # avo=True, split_spins=True
-            'true_false': red_cmap,           # avo=True, split_spins=False
-            'false_true': green_cmap,         # avo=False, split_spins=True
-            'false_false': blue_cmap          # avo=False, split_spins=False
+            'true_true':   CB_PURPLE,
+            'true_false':  CB_VERMIL,
+            'false_true':  CB_GREEN,
+            'false_false': CB_BLUE,
         }
 
 
-def create_color_mapping(categories, palette):
+def create_color_mapping(categories, palette=None):
     """
-    Create a color mapping from categories to colors using a palette.
-    
+    Create a color mapping from categories to colors.
+
     Parameters
     ----------
     categories : list
-        List of category values to map to colors
-    palette : colormap, dict, or callable
-        - If colormap: colors are sampled from the colormap
-        - If dict: direct mapping from categories to colors
-        - If callable: function that takes categories and returns color mapping dict
-    
+        Category values to map.
+    palette : list, dict, or None
+        - If list: use those colors in order.
+        - If dict: direct mapping.
+        - If None: use the default Wong CB cycle.
+
     Returns
     -------
     dict
-        Mapping from categories to color values
     """
-    if callable(palette) and not hasattr(palette, 'N'):
-        # It's a function, call it with categories
-        return palette(categories)
-    elif isinstance(palette, dict):
-        # It's already a dictionary mapping
+    if palette is None:
+        palette = _CB_CYCLE
+    if isinstance(palette, dict):
         return palette
-    else:
-        # It's a colormap
-        colors = palette(np.linspace(0, 1, len(categories)))
-        return {cat: color for cat, color in zip(categories, colors)}
+    if callable(palette) and hasattr(palette, '__call__') and not isinstance(palette, list):
+        # Legacy cmap-like callable – sample evenly
+        try:
+            colors = [palette(i / max(len(categories) - 1, 1)) for i in range(len(categories))]
+            return dict(zip(categories, colors))
+        except Exception:
+            pass
+    # List / tuple of hex colours
+    if isinstance(palette, (list, tuple)):
+        return {cat: palette[i % len(palette)] for i, cat in enumerate(categories)}
+    # Fallback
+    return {cat: _CB_CYCLE[i % len(_CB_CYCLE)] for i, cat in enumerate(categories)}
 
 
-def get_color_and_marker_for_avo(avo_value, base_color, marker_true='o', marker_false='s', marker_alpha=1.0):
+def get_color_and_marker_for_avo(avo_value, base_color=None,
+                                 marker_true='o', marker_false='s',
+                                 marker_alpha=0.85):
     """
-    Get color and marker based on boolean value (e.g., AVO).
-    
-    Parameters
-    ----------
-    avo_value : bool or None
-        The boolean parameter value
-    base_color : color
-        The base color (not modified)
-    marker_true : str, optional
-        Marker style for True value (default: 'o')
-    marker_false : str, optional
-        Marker style for False value (default: 's')
-    marker_alpha : float, optional
-        Transparency level for the marker (default: 1.0)
+    Get color and marker based on a boolean value (e.g. AVO).
+
     Returns
     -------
     tuple
-        (color, marker, alpha) - color, marker style, and transparency
+        (color, marker, alpha)
     """
     if avo_value is None:
-        return base_color, 'o', marker_alpha
+        return (base_color or CB_BLUE), 'o', marker_alpha
     elif avo_value:
-        # True: use base color with circle marker
-        return base_color, marker_true, marker_alpha
+        return (base_color or CB_ORANGE), marker_true, marker_alpha
     else:
-        # False: use base color with square marker
-        return base_color, marker_false, marker_alpha
+        return (base_color or CB_BLUE), marker_false, marker_alpha
 
 
 def get_marker_for_two_booleans(bool1, bool2):
@@ -332,10 +416,36 @@ def calculate_y_limits(dfs_just_no_pairs_false_only_numerical_cols, reference_en
     
     return y_limits
 
+
+def _add_clairvoyant_mode_column(df):
+    """Add a 'clairvoyant_mode' label column derived from clairvoyant + clairvoyant_cutoff.
+
+    Labels:
+        'oblivious'                     – clairvoyant == False
+        'clairvoyant (cutoff=<X>)'      – clairvoyant == True, finite cutoff
+        'clairvoyant'                   – clairvoyant == True, no cutoff recorded
+    """
+    import pandas as _pd
+
+    def _label(row):
+        if not row.get("clairvoyant", False):
+            return "oblivious"
+        cutoff = row.get("clairvoyant_cutoff", None)
+        if cutoff is None or (isinstance(cutoff, float) and _pd.isna(cutoff)):
+            return "clairvoyant"
+        return f"clairvoyant (cutoff={float(cutoff):.0e})"
+
+    out = df.copy()
+    out["clairvoyant_mode"] = out.apply(_label, axis=1)
+    return out
+
+
 def plot_energy_vs_shots_and_seniority(dfs_just_no_pairs_false_only_numerical_cols, reference_energy, chemical_accuracy, 
                                        log_scale_in_x=True, log_scale_in_y=False, segregate_by_enrich_samples=True, 
                                        segregate_by_seniority=True,
-                                       segregate_by_avo=False, marker_alpha=1.0):
+                                       segregate_by_avo=False, marker_alpha=1.0,
+                                       segregate_by_clairvoyant=False,
+                                       save_dir=None, molecule_label=""):
     """
     Plot ground state energy vs shots, optionally segregated by max_seniority.
     
@@ -364,21 +474,69 @@ def plot_energy_vs_shots_and_seniority(dfs_just_no_pairs_false_only_numerical_co
         Use different colors/markers for each avo value (default: False)
     """
     
+    # ── Clairvoyant mode: one figure, 2 subplots (one per split_spins) ─────────────────────
+    if segregate_by_clairvoyant:
+        df_clv = _add_clairvoyant_mode_column(dfs_just_no_pairs_false_only_numerical_cols)
+        all_combos = sorted(set(
+            (int(r[0]), int(r[1]), r[2])
+            for r in df_clv[["lowest_mo_csf", "highest_mo_csf", "clairvoyant_mode"]].values
+        ))
+        color_map_clairvoyant = {combo: _CB_CYCLE[i % len(_CB_CYCLE)] for i, combo in enumerate(all_combos)}
+
+        split_spin_values = sorted(df_clv["split_spins"].unique())
+        enrich_values     = sorted(df_clv["enrich_samples"].unique())
+        ncols = len(split_spin_values)
+        nrows = len(enrich_values)
+        fig, axes = plt.subplots(
+            nrows, ncols,
+            figsize=(3.5 * ncols, 3.0 * nrows),
+            sharey=True, squeeze=False,
+        )
+        all_active_spaces_clv = list(df_clv.groupby(["lowest_mo_csf", "highest_mo_csf"]).groups.keys())
+        _panel_idx = 0
+        for row_idx, enrich in enumerate(enrich_values):
+            for col_idx, ssv in enumerate(split_spin_values):
+                ax = axes[row_idx, col_idx]
+                _panel_label(ax, chr(ord('a') + _panel_idx)); _panel_idx += 1
+                df_sub = df_clv[(df_clv["split_spins"] == ssv) & (df_clv["enrich_samples"] == enrich)]
+                _plot_shots_subplot(
+                    ax, df_sub, all_active_spaces_clv,
+                    segregate_by_avo=False,
+                    color_map_avo_true=None, color_map_avo_false=None, color_map_avo_default=None,
+                    log_scale_in_y=log_scale_in_y, reference_energy=reference_energy,
+                    chemical_accuracy=chemical_accuracy, log_scale_in_x=log_scale_in_x,
+                    dfs_just_no_pairs_false_only_numerical_cols=df_clv,
+                    marker_alpha=marker_alpha,
+                    segregate_by_clairvoyant=True, color_map_clairvoyant=color_map_clairvoyant,
+                )
+        # Shared legend taken from the last subplot
+        last_ax = axes.flat[-1] if hasattr(axes, 'flat') else axes if isinstance(axes, plt.Axes) else axes[-1]
+        handles, labels = last_ax.get_legend_handles_labels()
+        fig.legend(
+            handles, labels,
+            loc="center left", bbox_to_anchor=(1.0, 0.5),
+            framealpha=0.9, fontsize=8, ncol=1,
+        )
+        plt.tight_layout(rect=[0, 0, 1, 0.97])
+        if save_dir:
+            fig.savefig(Path(save_dir) / f"plot_energy_vs_shots_and_seniority_{molecule_label}_clairvoyant.pdf", bbox_inches='tight')
+        plt.show()
+        return
+    # ─────────────────────────────────────────────────────────────────────────────────────────
+
     # First, collect all unique active spaces for consistent color mapping
     all_active_spaces = list(dfs_just_no_pairs_false_only_numerical_cols.groupby(
         ["lowest_mo_csf", "highest_mo_csf"]).groups.keys())
     
-    # Create color maps based on whether we're segregating by AVO
+    # Each AS gets a distinct colour from _CB_CYCLE;
+    # AVO is encoded via linestyle (solid/dashed) + marker (o/s)
+    color_map_as = create_color_mapping(all_active_spaces, _CB_CYCLE)
     if segregate_by_avo and "avo" in dfs_just_no_pairs_false_only_numerical_cols.columns:
-        # Get palettes for single boolean variable (AVO only)
-        palette_true, palette_false = get_color_palettes(num_boolean_vars=1)
-        color_map_avo_true = create_color_mapping(all_active_spaces, palette_true)
-        color_map_avo_false = create_color_mapping(all_active_spaces, palette_false)
-        color_map_avo_default = None  # Not used in this case
+        color_map_avo_true = color_map_as
+        color_map_avo_false = color_map_as
+        color_map_avo_default = None
     else:
-        # Use custom blue palette when not segregating by AVO (single consistent color scheme)
-        from colour_palettes import blue_cmap
-        color_map_avo_default = create_color_mapping(all_active_spaces, blue_cmap)
+        color_map_avo_default = color_map_as
         color_map_avo_true = None
         color_map_avo_false = None
     
@@ -388,15 +546,13 @@ def plot_energy_vs_shots_and_seniority(dfs_just_no_pairs_false_only_numerical_co
         if segregate_by_seniority and 'max_seniority' in df_split.columns:
             # Original behavior: segregate by seniority
             if segregate_by_enrich_samples:
-                fig, axes = plt.subplots(4, 2, figsize=(22, 29))
+                fig, axes = plt.subplots(4, 2, figsize=(7.0, 12.0), sharey=True)
             else:
-                fig, axes = plt.subplots(2, 2, figsize=(15, 12))
-            title = f'Energy vs Shots (Split Spins: {split_spins_value})'
-            fig.suptitle(title, fontsize=18, fontweight='bold', y=0.98)
-            
+                fig, axes = plt.subplots(2, 2, figsize=(7.0, 6.4))
             group_keys = ["max_seniority", "enrich_samples"] if segregate_by_enrich_samples else ["max_seniority"]
             flag_1 = 0 
             flag_2 = 0
+            _panel_idx = 0
             
             for df_name, df in df_split.groupby(group_keys):
                 max_seniority = df_name[0] if segregate_by_enrich_samples else df_name[0]
@@ -405,58 +561,112 @@ def plot_energy_vs_shots_and_seniority(dfs_just_no_pairs_false_only_numerical_co
                 ax = axes[max_seniority // 2, int(enrich_samples)] if segregate_by_enrich_samples else axes[flag_2, flag_1]
                 flag_1 = (flag_1 + 1) % 2
                 flag_2 = (flag_2 + 1) % 2 if flag_1 == 0 else flag_2
+                _panel_label(ax, chr(ord('a') + _panel_idx)); _panel_idx += 1
+                if segregate_by_enrich_samples:
+                    ax.set_title(f'Max sen.: {max_seniority}, CSF PP: {enrich_samples}', fontsize=10)
+                else:
+                    ax.set_title(f'Max seniority: {max_seniority}', fontsize=10)
 
                 _plot_shots_subplot(ax, df, all_active_spaces, segregate_by_avo, 
                                   color_map_avo_true, color_map_avo_false, color_map_avo_default,
                                   log_scale_in_y, reference_energy, chemical_accuracy, log_scale_in_x,
                                   dfs_just_no_pairs_false_only_numerical_cols)
-                
-                # Formatting specific to seniority segregation
-                if segregate_by_enrich_samples:
-                    ax.set_title(f'Max Seniority: {max_seniority}, Complete CSFs in post-processing: {enrich_samples}', fontsize=16, fontweight='bold')
-                else:
-                    ax.set_title(f'Max Seniority: {max_seniority}', fontsize=16, fontweight='bold')
-                ax.legend(loc='best', framealpha=0.9)
-                ax.grid(True, alpha=0.3, linestyle='--')
         else:
             # New behavior: don't segregate by seniority (like plot_energy_vs_shots)
-            fig, axes = plt.subplots(1, 2, figsize=(20, 7)) if segregate_by_enrich_samples else plt.subplots(1, 1, figsize=(10, 7))
-            title = f'Energy vs Shots (Split Spins: {split_spins_value})'
-            fig.suptitle(title, fontsize=18, fontweight='bold')
+            fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.2)) if segregate_by_enrich_samples else plt.subplots(1, 1, figsize=(3.5, 3.0))
             
             if segregate_by_enrich_samples:
                 for idx, enrich_value in enumerate([True, False]):
                     ax = axes[idx]
+                    _panel_label(ax, chr(ord('a') + idx))
+                    ax.set_title(f'CSF PP: {enrich_value}', fontsize=10)
                     df = df_split[df_split["enrich_samples"] == enrich_value]
                     
                     _plot_shots_subplot(ax, df, all_active_spaces, segregate_by_avo, 
                                       color_map_avo_true, color_map_avo_false, color_map_avo_default,
                                       log_scale_in_y, reference_energy, chemical_accuracy, log_scale_in_x,
                                       dfs_just_no_pairs_false_only_numerical_cols, marker_alpha=marker_alpha)
-                    
-                    ax.set_title(f'Complete CSFs in post-processing: {enrich_value}', fontsize=16, fontweight='bold')
-                    ax.legend(loc='best', framealpha=0.9)
-                    ax.grid(True, alpha=0.3, linestyle='--')
             else:
                 ax = axes if isinstance(axes, plt.Axes) else axes[0]
+                _panel_label(ax, 'a')
                 
                 _plot_shots_subplot(ax, df_split, all_active_spaces, segregate_by_avo, 
                                   color_map_avo_true, color_map_avo_false, color_map_avo_default,
                                   log_scale_in_y, reference_energy, chemical_accuracy, log_scale_in_x,
                                   dfs_just_no_pairs_false_only_numerical_cols, marker_alpha=marker_alpha)
-                
-                ax.legend(loc='best', framealpha=0.9)
-                ax.grid(True, alpha=0.3, linestyle='--')
 
-        plt.tight_layout(rect=[0, 0, 1, 0.96]) 
+        # Place legend outside the plot area
+        first_ax = axes.flat[0] if hasattr(axes, 'flat') else axes if isinstance(axes, plt.Axes) else axes[0]
+        handles, labels = first_ax.get_legend_handles_labels()
+        # Remove any per-subplot legends
+        for _ax in (axes.flat if hasattr(axes, 'flat') else [axes] if isinstance(axes, plt.Axes) else axes):
+            leg = _ax.get_legend()
+            if leg is not None:
+                leg.remove()
+        fig.legend(handles, labels, loc='lower center',
+                   bbox_to_anchor=(0.5, -0.02),
+                   ncol=min(len(labels), 4), fontsize=8, frameon=False,
+                   handlelength=2.0, columnspacing=1.5)
+        plt.tight_layout(rect=[0, 0.08, 1, 1])
+        if save_dir:
+            fig.savefig(Path(save_dir) / f"plot_energy_vs_shots_and_seniority_{molecule_label}_ss_{split_spins_value}.pdf", bbox_inches='tight')
         plt.show()
 
 
-def _plot_shots_subplot(ax, df, all_active_spaces, segregate_by_avo, 
+def _plot_shots_subplot(ax, df, all_active_spaces, segregate_by_avo,
                        color_map_avo_true, color_map_avo_false, color_map_avo_default,
                        log_scale_in_y, reference_energy, chemical_accuracy, log_scale_in_x,
-                       dfs_just_no_pairs_false_only_numerical_cols, marker_alpha=1.0):
+                       dfs_just_no_pairs_false_only_numerical_cols, marker_alpha=0.85,
+                       segregate_by_clairvoyant=False, color_map_clairvoyant=None):
     """Helper function to plot a single subplot for energy vs shots."""
+
+    # ── Clairvoyant mode: group by (active_space, mode) only ──
+    if segregate_by_clairvoyant and "clairvoyant_mode" in df.columns and color_map_clairvoyant is not None:
+        sorted_groups = sorted(
+            df.groupby(["lowest_mo_csf", "highest_mo_csf", "clairvoyant_mode"]),
+            key=lambda x: (x[0][2], x[0][0], x[0][1]),
+        )
+        for (lo, hi, cmode), df_mode in sorted_groups:
+            color = color_map_clairvoyant.get((lo, hi, cmode), "gray")
+            agg = (
+                df_mode.groupby("shots")["calculated_ground_state_energy"]
+                .agg(mean="mean", std="std")
+                .sort_index()
+            )
+            y_data = (
+                agg["mean"] if not log_scale_in_y
+                else (agg["mean"] - reference_energy).abs()
+            )
+            label = f"{cmode} [{lo},{hi}]"
+            ax.errorbar(
+                agg.index, y_data, yerr=agg["std"],
+                linestyle="-", marker="o",
+                markersize=5, capsize=3, alpha=marker_alpha, linewidth=1.2,
+                label=label, color=color,
+            )
+        if log_scale_in_x:
+            ax.set_xscale("log")
+        if log_scale_in_y:
+            ax.set_yscale("log")
+        if not log_scale_in_y:
+            ax.axhline(y=reference_energy, color="k", linestyle="--", linewidth=0.9,
+                       zorder=1)
+        else:
+            ax.axhline(y=chemical_accuracy, color="grey", linestyle="--", linewidth=0.6,
+                       zorder=1)
+        y_limits = calculate_y_limits(
+            dfs_just_no_pairs_false_only_numerical_cols,
+            reference_energy, chemical_accuracy, log_scale_in_y,
+        )
+        ax.set_ylim(y_limits)
+        ax.set_xlabel("Shots")
+        ax.set_ylabel(
+            "Energy (Ha)" if not log_scale_in_y
+            else "Absolute energy error (Ha)",
+        )
+        return
+    # ─────────────────────────────────────────────────────────────────────────────────────────
+
     # Determine grouping based on whether we're segregating by avo
     if segregate_by_avo and "avo" in df.columns:
         group_keys_inner = ["lowest_mo_csf", "highest_mo_csf", "avo"]
@@ -466,7 +676,7 @@ def _plot_shots_subplot(ax, df, all_active_spaces, segregate_by_avo,
     # Sort groups so AVO=True appears first in legend
     grouped = df.groupby(group_keys_inner)
     if segregate_by_avo and "avo" in df.columns:
-        sorted_groups = sorted(grouped, key=lambda x: (not x[0][2], x[0][0], x[0][1]))  # Sort by AVO desc, then active space
+        sorted_groups = sorted(grouped, key=lambda x: (not x[0][2], x[0][0], x[0][1]))
     else:
         sorted_groups = sorted(grouped, key=lambda x: (x[0][0], x[0][1]))
 
@@ -481,62 +691,112 @@ def _plot_shots_subplot(ax, df, all_active_spaces, segregate_by_avo,
         
         aggregated_df = df_active.groupby("shots").agg({
             "calculated_ground_state_energy": ["mean", "std"],
-            "energy_error": ["mean", "std"],
             "Total SDs (post-split-spins)": "mean",
             "Total SDs (pre-split-spins)": "mean",
         })
         
-        # Build label and get color/marker
-        # Select the appropriate color map based on AVO value
+        # Build label and get color/marker/linestyle
         if segregate_by_avo and avo_value is not None:
             if avo_value:
                 base_color = color_map_avo_true[active_space]
             else:
                 base_color = color_map_avo_false[active_space]
-            label = f'Active Space MOs [{active_space[0]}, {active_space[1]}], AVO: {avo_value}'
+            label = f'AS [{active_space[0]},{active_space[1]}], AVO={avo_value}'
             color, marker, alpha = get_color_and_marker_for_avo(avo_value, base_color, marker_alpha=marker_alpha)
+            ls = AVO_LINESTYLES[avo_value]
         else:
             base_color = color_map_avo_default[active_space]
-            label = f'Active Space MOs [{active_space[0]}, {active_space[1]}]'
+            label = f'AS [{active_space[0]},{active_space[1]}]'
             color, marker, alpha = base_color, 'o', marker_alpha
+            ls = '-'
         
-        # Dotted line with transparency
-        ax.errorbar(aggregated_df.index, 
-                aggregated_df['calculated_ground_state_energy']['mean'] if not log_scale_in_y else abs(aggregated_df['calculated_ground_state_energy']['mean'] - reference_energy), 
+        y_vals = (aggregated_df['calculated_ground_state_energy']['mean'] if not log_scale_in_y
+                  else abs(aggregated_df['calculated_ground_state_energy']['mean'] - reference_energy))
+        ax.errorbar(aggregated_df.index, y_vals,
                 yerr=aggregated_df['calculated_ground_state_energy']['std'], 
-                fmt=':', marker=marker, markersize=10, capsize=5, 
-                alpha=alpha, linewidth=1.5,
+                linestyle=ls, marker=marker, markersize=5, capsize=3, 
+                alpha=alpha, linewidth=1.2,
                 label=label, color=color)
     
-    ax.set_xscale('log') if log_scale_in_x else ax.set_xscale('linear')
-    ax.set_yscale('log') if log_scale_in_y else ax.set_yscale('linear')
+    if log_scale_in_x:
+        ax.set_xscale('log')
+    if log_scale_in_y:
+        ax.set_yscale('log')
 
-    # Plot reference energy line
+    # Reference lines (style-guide compliant)
     if not log_scale_in_y:
-        ax.axhline(y=reference_energy, color='red', linestyle='--', linewidth=2, label='Exact Energy', zorder=1)
-        # Get the x-axis limits after plotting to extend fill_between across entire plot
-        xlim = ax.get_xlim()
-        ax.fill_between([xlim[0], xlim[1]], 
-                    [reference_energy] * 2, 
-                    [reference_energy + chemical_accuracy] * 2, 
-                    color='green', alpha=0.2, label='Chemical Accuracy', zorder=0)
-        ax.set_xlim(xlim)
+        ax.axhline(y=reference_energy, color='k', linestyle='--', linewidth=0.9, zorder=1)
     else:
-        ax.axhline(y=chemical_accuracy, color='red', linestyle='--', linewidth=2, label='Chemical Accuracy', zorder=1)
+        ax.axhline(y=chemical_accuracy, color='grey', linestyle='--', linewidth=0.6, zorder=1)
     
     # Set consistent y-limits across all plots
     y_limits = calculate_y_limits(dfs_just_no_pairs_false_only_numerical_cols, reference_energy, chemical_accuracy, log_scale_in_y, include_avo=segregate_by_avo)
     ax.set_ylim(y_limits)
     
-    # Formatting
-    ax.set_xlabel('Shots', fontsize=15, fontweight='bold')
-    ax.set_ylabel('Calculated Ground State Energy (Hartree)' if not log_scale_in_y else 'Absolute Energy Error (Hartree)', fontsize=15, fontweight='bold')
+    ax.set_xlabel('Shots')
+    ax.set_ylabel('Energy (Ha)' if not log_scale_in_y else 'Absolute energy error (Ha)')
+
+
+def _plot_sds_subplot_clairvoyant(ax, df, split_spins_value, color_map_clairvoyant,
+                                  log_scale_in_y, reference_energy, chemical_accuracy,
+                                  log_scale_in_x, dfs_ref, marker_alpha=0.7):
+    """Helper: energy-error vs SDs subplot when segregate_by_clairvoyant=True.
+
+    Receives a df already filtered to a single (split_spins, enrich_samples) slice.
+    Colours lines by (active_space, clairvoyant_mode).
+    """
+    sd_col = "Total SDs (post-split-spins)" if split_spins_value else "Total SDs (pre-split-spins)"
+
+    sorted_groups = sorted(
+        df.groupby(["lowest_mo_csf", "highest_mo_csf", "clairvoyant_mode"]),
+        key=lambda x: (x[0][2], x[0][0], x[0][1]),
+    )
+    for (lo, hi, cmode), df_mode in sorted_groups:
+        color = color_map_clairvoyant.get((lo, hi, cmode), "gray")
+        df_e = df_mode.dropna(subset=[sd_col])
+        if df_e.empty:
+            continue
+        agg = (
+            df_e.groupby(sd_col)["calculated_ground_state_energy"]
+            .agg(mean="mean", std="std")
+            .sort_index()
+        )
+        y_data = (
+            agg["mean"] if not log_scale_in_y
+            else (agg["mean"] - reference_energy).abs()
+        )
+        label = f"{cmode} [{lo},{hi}]"
+        ax.errorbar(
+            agg.index, y_data, yerr=agg["std"],
+            linestyle="-", marker="o",
+            markersize=5, capsize=3, alpha=marker_alpha, linewidth=1.2,
+            label=label, color=color,
+        )
+    if log_scale_in_x:
+        ax.set_xscale("log")
+    if log_scale_in_y:
+        ax.set_yscale("log")
+    if not log_scale_in_y:
+        ax.axhline(y=reference_energy, color="k", linestyle="--", linewidth=0.9,
+                   zorder=1)
+    else:
+        ax.axhline(y=chemical_accuracy, color="grey", linestyle="--", linewidth=0.6,
+                   zorder=1)
+    y_limits = calculate_y_limits(dfs_ref, reference_energy, chemical_accuracy, log_scale_in_y)
+    ax.set_ylim(y_limits)
+    ax.set_xlabel("Final problem dimension")
+    ax.set_ylabel(
+        "Energy (Ha)" if not log_scale_in_y
+        else "Absolute energy error (Ha)",
+    )
 
 
 def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, reference_energy, chemical_accuracy, 
                            log_scale_in_x=True, log_scale_in_y=False, group_by_shots=False, 
                            segregate_by_avo=False, segregate_by_csf_pp=False, segregate_by_active_space=False,
-                           segregate_by_max_seniority=False, marker_alpha=0.7, marker_size=10):
+                           segregate_by_max_seniority=False, marker_alpha=0.7, marker_size=10,
+                           segregate_by_clairvoyant=False,
+                           save_dir=None, molecule_label=""):
     """
     Plot ground state energy vs number of unique sampled SDs.
     
@@ -572,6 +832,51 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
         Size of markers (default: 10)
     """
     
+    # ── Clairvoyant mode: one figure, 2 subplots (one per split_spins) ─────────────────────
+    if segregate_by_clairvoyant:
+        df_clv = _add_clairvoyant_mode_column(dfs_just_no_pairs_false_only_numerical_cols)
+        all_combos = sorted(set(
+            (int(r[0]), int(r[1]), r[2])
+            for r in df_clv[["lowest_mo_csf", "highest_mo_csf", "clairvoyant_mode"]].values
+        ))
+        color_map_clairvoyant = {combo: _CB_CYCLE[i % len(_CB_CYCLE)] for i, combo in enumerate(all_combos)}
+
+        split_spin_values = sorted(df_clv["split_spins"].unique())
+        enrich_values     = sorted(df_clv["enrich_samples"].unique())
+        ncols = len(split_spin_values)
+        nrows = len(enrich_values)
+        fig, axes = plt.subplots(
+            nrows, ncols,
+            figsize=(3.5 * ncols, 3.0 * nrows),
+            sharey=True, squeeze=False,
+        )
+        _panel_idx = 0
+        for row_idx, enrich in enumerate(enrich_values):
+            for col_idx, ssv in enumerate(split_spin_values):
+                ax = axes[row_idx, col_idx]
+                _panel_label(ax, chr(ord('a') + _panel_idx)); _panel_idx += 1
+                df_sub = df_clv[(df_clv["split_spins"] == ssv) & (df_clv["enrich_samples"] == enrich)]
+                _plot_sds_subplot_clairvoyant(
+                    ax, df_sub, ssv, color_map_clairvoyant,
+                    log_scale_in_y=log_scale_in_y, reference_energy=reference_energy,
+                    chemical_accuracy=chemical_accuracy, log_scale_in_x=log_scale_in_x,
+                    dfs_ref=df_clv, marker_alpha=marker_alpha,
+                )
+        # Shared legend taken from the last subplot
+        last_ax = axes.flat[-1] if hasattr(axes, 'flat') else axes if isinstance(axes, plt.Axes) else axes[-1]
+        handles, labels = last_ax.get_legend_handles_labels()
+        fig.legend(
+            handles, labels,
+            loc="center left", bbox_to_anchor=(1.0, 0.5),
+            framealpha=0.9, fontsize=8, ncol=1,
+        )
+        plt.tight_layout(rect=[0, 0, 1, 0.97])
+        if save_dir:
+            fig.savefig(Path(save_dir) / f"plot_energy_vs_num_sds_{molecule_label}_clairvoyant.pdf", bbox_inches='tight')
+        plt.show()
+        return
+    # ─────────────────────────────────────────────────────────────────────────────────────────
+
     # Warning if too many segregate_by parameters are active
     num_segregate_params = sum([segregate_by_avo, segregate_by_csf_pp, segregate_by_active_space, segregate_by_max_seniority])
     if num_segregate_params > 2:
@@ -599,31 +904,27 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
     # Add max_seniority as a categorical variable (not boolean)
     has_max_seniority = segregate_by_max_seniority and "max_seniority" in dfs_just_no_pairs_false_only_numerical_cols.columns and len(all_max_seniority_values) > 0
     
-    # Create color maps based on number of boolean variables
+    # Create color maps — each AS gets a distinct colour from _CB_CYCLE;
+    # boolean variables (AVO, CSF PP) are encoded via linestyle + marker.
+    color_map_as = create_color_mapping(all_active_spaces, _CB_CYCLE)
     if num_boolean_vars == 2:
-        # Get palettes for 2 boolean variables (AVO and CSF post-processing)
-        palettes = get_color_palettes(num_boolean_vars=2)
-        color_map_avo_true_csf_true = create_color_mapping(all_active_spaces, palettes['true_true'])
-        color_map_avo_true_csf_false = create_color_mapping(all_active_spaces, palettes['true_false'])
-        color_map_avo_false_csf_true = create_color_mapping(all_active_spaces, palettes['false_true'])
-        color_map_avo_false_csf_false = create_color_mapping(all_active_spaces, palettes['false_false'])
+        color_map_avo_true_csf_true = color_map_as
+        color_map_avo_true_csf_false = color_map_as
+        color_map_avo_false_csf_true = color_map_as
+        color_map_avo_false_csf_false = color_map_as
         color_map_avo_default = None
         color_map_avo_true = None
         color_map_avo_false = None
     elif num_boolean_vars == 1:
-        # Get palettes for single boolean variable
-        palette_true, palette_false = get_color_palettes(num_boolean_vars=1)
-        color_map_avo_true = create_color_mapping(all_active_spaces, palette_true)
-        color_map_avo_false = create_color_mapping(all_active_spaces, palette_false)
+        color_map_avo_true = color_map_as
+        color_map_avo_false = color_map_as
         color_map_avo_default = None
         color_map_avo_true_csf_true = None
         color_map_avo_true_csf_false = None
         color_map_avo_false_csf_true = None
         color_map_avo_false_csf_false = None
     else:
-        # Use custom blue palette when not segregating (single consistent color scheme)
-        from colour_palettes import blue_cmap
-        color_map_avo_default = create_color_mapping(all_active_spaces, blue_cmap)
+        color_map_avo_default = color_map_as
         color_map_avo_true = None
         color_map_avo_false = None
         color_map_avo_true_csf_true = None
@@ -631,16 +932,12 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
         color_map_avo_false_csf_true = None
         color_map_avo_false_csf_false = None
 
-    # Create color map for max_seniority if segregating by it
+    # Create color map for max_seniority using semantic Wong assignments
     if has_max_seniority:
-        import matplotlib.cm as cm
-        import matplotlib.colors as mcolors
-        # Use a colormap for max_seniority values
-        cmap = cm.get_cmap('viridis', len(all_max_seniority_values))
-        color_map_max_seniority = {val: mcolors.to_hex(cmap(i)) for i, val in enumerate(all_max_seniority_values)}
-        # Also create distinct markers for max_seniority
-        marker_styles = ['o', 's', '^', 'D', 'v', '<', '>', 'p', '*', 'h']
-        marker_map_max_seniority = {val: marker_styles[i % len(marker_styles)] for i, val in enumerate(all_max_seniority_values)}
+        color_map_max_seniority = {val: SENIORITY_COLORS.get(val, _CB_CYCLE[i % len(_CB_CYCLE)])
+                                   for i, val in enumerate(all_max_seniority_values)}
+        marker_map_max_seniority = {val: SENIORITY_MARKERS.get(val, 'o')
+                                    for val in all_max_seniority_values}
     else:
         color_map_max_seniority = None
         marker_map_max_seniority = None
@@ -652,22 +949,23 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
     for split_spins_value, df_split in dfs_just_no_pairs_false_only_numerical_cols.groupby("split_spins"):
         # Determine subplot layout based on segregate_by_csf_pp
         if segregate_by_csf_pp:
-            # When segregating by CSF PP, use single subplot and different colors for enrich_samples
-            fig, ax = plt.subplots(1, 1, figsize=(10, 7))
+            fig, ax = plt.subplots(1, 1, figsize=(3.5, 3.0))
             axes_list = [ax]
-            enrich_values = [None]  # Process all data together
+            enrich_values = [None]
         else:
-            # When not segregating by CSF PP, create separate subplots for each enrich_samples
-            fig, axes = plt.subplots(1, 2, figsize=(20, 7))
+            fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.2))
             axes_list = axes
             enrich_values = [True, False]
         
-        title = f'Energy vs Num Unique SDs Sampled (Split Spins: {split_spins_value})'
-        fig.suptitle(title, fontsize=18, fontweight='bold')
     
         # Create subplot for each enrich_samples value (or single plot for all)
         for idx, enrich_value in enumerate(enrich_values):
             ax = axes_list[idx] if len(axes_list) > 1 else axes_list[0]
+            _panel_label(ax, chr(ord('a') + idx))
+            if enrich_value is None:
+                ax.set_title('All CSF PP values', fontsize=10)
+            else:
+                ax.set_title(f'CSF PP: {enrich_value}', fontsize=10)
             
             if enrich_value is None:
                 # Process all enrich_samples together
@@ -752,7 +1050,6 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
                     # Group by shots first, then aggregate SDs
                     aggregated_df = df_active.groupby("shots").agg({
                         "calculated_ground_state_energy": ["mean", "std"],
-                        "energy_error": ["mean", "std"],
                         "Total SDs (post-split-spins)": ["mean", "std"],
                         "Total SDs (pre-split-spins)": ["mean", "std"],
                     })
@@ -763,7 +1060,6 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
                     sd_col = "Total SDs (post-split-spins)" if split_spins_value else "Total SDs (pre-split-spins)"
                     aggregated_df = df_active.groupby(sd_col).agg({
                         "calculated_ground_state_energy": ["mean", "std"],
-                        "energy_error": ["mean", "std"]
                     })
                     x_data = aggregated_df.index
                     x_err = None
@@ -778,6 +1074,7 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
                     label_parts.append('All Active Spaces')
                 
                 # Select appropriate color map and marker based on segregation
+                ls = '-'  # default linestyle
                 if segregate_by_active_space:
                     # Use colors from palette mapped to active spaces
                     if num_boolean_vars == 2:
@@ -796,6 +1093,7 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
                             marker = get_marker_for_two_booleans(False, False)
                         if avo_value is not None:
                             label_parts.append(f'AVO: {avo_value}')
+                            ls = AVO_LINESTYLES[avo_value]
                         if csf_pp_value is not None:
                             label_parts.append(f'CSF PP: {csf_pp_value}')
                         color, alpha = base_color, 0.7
@@ -809,6 +1107,7 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
                         label_name = 'AVO' if avo_value is not None else 'CSF PP'
                         label_parts.append(f'{label_name}: {bool_value}')
                         color, marker, alpha = get_color_and_marker_for_avo(bool_value, base_color, marker_alpha=marker_alpha)
+                        ls = AVO_LINESTYLES[bool_value]
                     else:
                         # No boolean segregation - just by active space
                         base_color = color_map_avo_default[active_space]
@@ -816,48 +1115,43 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
                 else:
                     # Not segregating by active space - use single color based on boolean vars
                     if num_boolean_vars == 2:
-                        # Both AVO and CSF post-processing - pick first color from appropriate palette
+                        palettes = get_color_palettes(num_boolean_vars=2)
                         if avo_value and csf_pp_value:
-                            palettes = get_color_palettes(num_boolean_vars=2)
-                            base_color = palettes['true_true'](0.5)
+                            base_color = palettes['true_true']
                             marker = get_marker_for_two_booleans(True, True)
                         elif avo_value and not csf_pp_value:
-                            palettes = get_color_palettes(num_boolean_vars=2)
-                            base_color = palettes['true_false'](0.5)
+                            base_color = palettes['true_false']
                             marker = get_marker_for_two_booleans(True, False)
                         elif not avo_value and csf_pp_value:
-                            palettes = get_color_palettes(num_boolean_vars=2)
-                            base_color = palettes['false_true'](0.5)
+                            base_color = palettes['false_true']
                             marker = get_marker_for_two_booleans(False, True)
                         else:
-                            palettes = get_color_palettes(num_boolean_vars=2)
-                            base_color = palettes['false_false'](0.5)
+                            base_color = palettes['false_false']
                             marker = get_marker_for_two_booleans(False, False)
                         if avo_value is not None:
                             label_parts.append(f'AVO: {avo_value}')
+                            ls = AVO_LINESTYLES[avo_value]
                         if csf_pp_value is not None:
                             label_parts.append(f'CSF PP: {csf_pp_value}')
                         color, alpha = base_color, marker_alpha
                     elif num_boolean_vars == 1:
-                        # Single boolean variable
                         bool_value = avo_value if avo_value is not None else csf_pp_value
                         palette_true, palette_false = get_color_palettes(num_boolean_vars=1)
-                        base_color = palette_true(0.5) if bool_value else palette_false(0.5)
+                        base_color = palette_true if bool_value else palette_false
                         label_name = 'AVO' if avo_value is not None else 'CSF PP'
                         label_parts.append(f'{label_name}: {bool_value}')
                         marker = 'o' if bool_value else 's'
+                        ls = AVO_LINESTYLES[bool_value]
                         color, alpha = base_color, marker_alpha
                     else:
-                        # No segregation - use single blue color
-                        from colour_palettes import blue_cmap
-                        base_color = blue_cmap(0.5)
+                        base_color = CB_BLUE
                         color, marker, alpha = base_color, 'o', marker_alpha
                 
                 # Override color and marker if segregating by max_seniority
                 if has_max_seniority and max_seniority_value is not None:
                     color = color_map_max_seniority[max_seniority_value]
                     marker = marker_map_max_seniority[max_seniority_value]
-                    label_parts.append(f'Max Seniority: {max_seniority_value}')
+                    label_parts.append(f'Sen. {max_seniority_value}')
                 
                 label = ', '.join(label_parts)
                 
@@ -868,57 +1162,54 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
                 if x_err is not None:
                     ax.errorbar(x_data, y_data, 
                                yerr=y_err, xerr=x_err,
-                               fmt=':', marker=marker, markersize=marker_size, capsize=5, 
-                               alpha=alpha, linewidth=1.5,
+                               linestyle=ls, marker=marker, markersize=5, capsize=3, 
+                               alpha=alpha, linewidth=1.2,
                                label=label, color=color)
                 else:
                     ax.errorbar(x_data, y_data, 
                                yerr=y_err,
-                               fmt=':', marker=marker, markersize=marker_size, capsize=5, 
-                               alpha=alpha, linewidth=1.5,
+                               linestyle=ls, marker=marker, markersize=5, capsize=3, 
+                               alpha=alpha, linewidth=1.2,
                                label=label, color=color)
         
             # Set scales
-            ax.set_xscale('log') if log_scale_in_x else ax.set_xscale('linear')
-            ax.set_yscale('log') if log_scale_in_y else ax.set_yscale('linear')
+            if log_scale_in_x:
+                ax.set_xscale('log')
+            if log_scale_in_y:
+                ax.set_yscale('log')
             
-            # Plot reference energy line
+            # Reference lines (style-guide compliant)
             if not log_scale_in_y:
-                ax.axhline(y=reference_energy, color='red', linestyle='--', 
-                           linewidth=2, label='Exact Energy', zorder=1)
-                
-                # Get the x-axis limits after plotting to extend fill_between across entire plot
-                xlim = ax.get_xlim()
-                ax.fill_between([xlim[0], xlim[1]], 
-                               [reference_energy] * 2, 
-                               [reference_energy + chemical_accuracy] * 2, 
-                               color='green', alpha=0.2, label='Chemical Accuracy', zorder=0)
-                ax.set_xlim(xlim)
+                ax.axhline(y=reference_energy, color='k', linestyle='--', linewidth=0.9, zorder=1)
             else:
-                ax.axhline(y=chemical_accuracy, color='red', linestyle='--', 
-                           linewidth=2, label='Chemical Accuracy', zorder=1)
+                ax.axhline(y=chemical_accuracy, color='grey', linestyle='--', linewidth=0.6, zorder=1)
             
             # Set consistent y-limits across all plots
             ax.set_ylim(y_limits)
             
             # Formatting
-            ax.set_xlabel('Final Problem Dimension', fontsize=15, fontweight='bold')
-            ax.set_ylabel('Calculated Ground State Energy (Hartree)' if not log_scale_in_y else 'Absolute Energy Error (Hartree)', fontsize=15, fontweight='bold')
-            # Title reflects whether we're segregating by CSF PP or not
-            if enrich_value is None:
-                ax.set_title('All CSF Post-processing Values', fontsize=16, fontweight='bold')
-            else:
-                ax.set_title(f'Complete CSFs in post-processing: {enrich_value}', fontsize=16, fontweight='bold')
-            ax.legend(loc='best', framealpha=0.9)
-            ax.grid(True, alpha=0.3, linestyle='--')
+            ax.set_xlabel('Final problem dimension')
+            ax.set_ylabel('Energy (Ha)' if not log_scale_in_y else 'Absolute energy error (Ha)')
         
-        plt.tight_layout()
+        # Place legend outside the plot area
+        first_ax = axes.flat[0] if hasattr(axes, 'flat') else axes if isinstance(axes, plt.Axes) else axes[0]
+        handles, labels = first_ax.get_legend_handles_labels()
+        fig.legend(handles, labels, loc='lower center',
+                   bbox_to_anchor=(0.5, -0.02),
+                   ncol=min(len(labels), 4), fontsize=8, frameon=False,
+                   handlelength=2.0, columnspacing=1.5)
+        plt.tight_layout(rect=[0, 0.08, 1, 1])
+        if save_dir:
+            fig.savefig(Path(save_dir) / f"plot_energy_vs_num_sds_{molecule_label}_ss_{split_spins_value}.pdf", bbox_inches='tight')
         plt.show()
 
 def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pairs_false_only_numerical_cols, reference_energy, 
                                                           chemical_accuracy, log_scale_in_x=True, log_scale_in_y=False, 
                                                           segregate_by_enrich_samples=True, group_by_shots=False, 
-                                                          segregate_by_avo=False, subtitle=None):
+                                                          segregate_by_avo=False, subtitle=None,
+                                                          segregate_by_seniority=True,
+                                                          seniorities_to_show=None,
+                                                          save_dir=None, molecule_label=""):
     """
     Plot ground state energy vs number of unique SDs, showing both split_spins values together.
     
@@ -946,45 +1237,157 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
         Use different color palettes for each avo value (default: False)
     subtitle : str, optional
         Subtitle text to display below the main title (default: None)
+    seniorities_to_show : list of int, optional
+        Which max_seniority values to include. Each value gets its own subplot
+        (side-by-side for 1–3 values). If None, all seniority values in the
+        data are shown (default: None).
     """
     
     # First, collect all unique active spaces for consistent color mapping
     all_active_spaces = list(dfs_just_no_pairs_false_only_numerical_cols.groupby(
         ["lowest_mo_csf", "highest_mo_csf"]).groups.keys())
     
-    # Create color maps based on whether we're segregating by both AVO and split_spins
+    # Each AS gets a distinct colour from _CB_CYCLE;
+    # AVO is encoded via linestyle (solid/dashed), split_spins via marker (o/s)
+    color_map_as = create_color_mapping(all_active_spaces, _CB_CYCLE)
+    color_map_split_true = color_map_as
+    color_map_split_false = color_map_as
     if segregate_by_avo and "avo" in dfs_just_no_pairs_false_only_numerical_cols.columns:
-        # Get palettes for 2 boolean variables (AVO and split_spins)
-        palettes = get_color_palettes(num_boolean_vars=2)
-        color_map_avo_true_split_true = create_color_mapping(all_active_spaces, palettes['true_true'])
-        color_map_avo_true_split_false = create_color_mapping(all_active_spaces, palettes['true_false'])
-        color_map_avo_false_split_true = create_color_mapping(all_active_spaces, palettes['false_true'])
-        color_map_avo_false_split_false = create_color_mapping(all_active_spaces, palettes['false_false'])
-    else:
-        # Fallback: use only split_spins distinction when not segregating by AVO
-        palette_true, palette_false = get_color_palettes(num_boolean_vars=1)
-        color_map_split_true = create_color_mapping(all_active_spaces, palette_true)
-        color_map_split_false = create_color_mapping(all_active_spaces, palette_false)
+        color_map_avo_true_split_true = color_map_as
+        color_map_avo_true_split_false = color_map_as
+        color_map_avo_false_split_true = color_map_as
+        color_map_avo_false_split_false = color_map_as
     
     # Calculate global y-limits across all data
     y_limits = calculate_y_limits(dfs_just_no_pairs_false_only_numerical_cols, reference_energy, chemical_accuracy, log_scale_in_y, include_avo=segregate_by_avo)
     
+    # ── Filter to requested seniority values if provided ──────────────────────────────────
+    if seniorities_to_show is not None and "max_seniority" in dfs_just_no_pairs_false_only_numerical_cols.columns:
+        dfs_just_no_pairs_false_only_numerical_cols = dfs_just_no_pairs_false_only_numerical_cols[
+            dfs_just_no_pairs_false_only_numerical_cols["max_seniority"].isin(seniorities_to_show)
+        ].copy()
+        # Recalculate y-limits for the filtered data
+        y_limits = calculate_y_limits(dfs_just_no_pairs_false_only_numerical_cols, reference_energy,
+                                      chemical_accuracy, log_scale_in_y, include_avo=segregate_by_avo)
+
     # Collect all handles and labels for a unified legend
     all_handles = []
     all_labels = []
-    
+
+    # ── No-seniority mode: single-row figure ─────────────────────────────────────────────
+    if not segregate_by_seniority:
+        if segregate_by_enrich_samples:
+            fig, _axes = plt.subplots(1, 2, figsize=(7.0, 3.2), sharey=True)
+            enrich_iter = [(0, False), (1, True)]
+        else:
+            fig, _ax_single = plt.subplots(1, 1, figsize=(3.5, 3.0))
+            _axes = [_ax_single]
+            enrich_iter = [(0, None)]
+        for _ax_idx, _enrich_val in enrich_iter:
+            ax = _axes[_ax_idx]
+            _panel_label(ax, chr(ord('a') + _ax_idx))
+            if _enrich_val is not None:
+                ax.set_title(f'CSF PP: {_enrich_val}', fontsize=10)
+            _df_sub = (
+                dfs_just_no_pairs_false_only_numerical_cols[
+                    dfs_just_no_pairs_false_only_numerical_cols["enrich_samples"] == _enrich_val
+                ] if _enrich_val is not None
+                else dfs_just_no_pairs_false_only_numerical_cols
+            )
+            # Determine groupby keys based on segregate_by_avo
+            _groupby_keys = ["split_spins", "lowest_mo_csf", "highest_mo_csf"]
+            if segregate_by_avo and "avo" in _df_sub.columns:
+                _groupby_keys.append("avo")
+            _sorted_groups = sorted(
+                _df_sub.groupby(_groupby_keys),
+                key=lambda x: (x[0][0], x[0][1], x[0][2]),
+            )
+            for _gk, _df_act in _sorted_groups:
+                if segregate_by_avo and "avo" in _df_sub.columns:
+                    _ssv, _lo, _hi, _avo_val = _gk
+                else:
+                    _ssv, _lo, _hi = _gk
+                    _avo_val = None
+                _sd_col = "Total SDs (post-split-spins)" if _ssv else "Total SDs (pre-split-spins)"
+                if group_by_shots:
+                    _agg = _df_act.groupby("shots").agg({
+                        "calculated_ground_state_energy": ["mean", "std"],
+                        _sd_col: ["mean", "std"],
+                    })
+                    _x = _agg[_sd_col]["mean"]
+                    _xerr = _agg[_sd_col]["std"]
+                else:
+                    _agg = _df_act.groupby(_sd_col).agg({
+                        "calculated_ground_state_energy": ["mean", "std"],
+                    })
+                    _x = _agg.index
+                    _xerr = None
+                _y = (_agg["calculated_ground_state_energy"]["mean"] if not log_scale_in_y
+                      else abs(_agg["calculated_ground_state_energy"]["mean"] - reference_energy))
+                _yerr = _agg["calculated_ground_state_energy"]["std"]
+                # Select color/linestyle based on segregation mode
+                if segregate_by_avo and _avo_val is not None:
+                    _col = color_map_avo_true_split_true[(_lo, _hi)]
+                    _mk = 'o' if _ssv else 's'
+                    _ls = AVO_LINESTYLES[_avo_val]
+                    _lbl = f"AS [{_lo},{_hi}], SS={_ssv}, AVO={_avo_val}"
+                else:
+                    _col = color_map_split_true[(_lo, _hi)]
+                    _mk = 'o' if _ssv else 's'
+                    _ls = SPLIT_SPINS_LINESTYLES[_ssv]
+                    _lbl = f"AS [{_lo},{_hi}], SS={_ssv}"
+                if _xerr is not None:
+                    _line = ax.errorbar(_x, _y, yerr=_yerr, xerr=_xerr, linestyle=_ls, marker=_mk, markersize=5,
+                                        capsize=3, alpha=0.85, linewidth=1.2, label=_lbl, color=_col)
+                else:
+                    _line = ax.errorbar(_x, _y, yerr=_yerr, linestyle=_ls, marker=_mk, markersize=5,
+                                        capsize=3, alpha=0.85, linewidth=1.2, label=_lbl, color=_col)
+                if _lbl not in all_labels:
+                    all_handles.append(_line); all_labels.append(_lbl)
+            if log_scale_in_x:
+                ax.set_xscale('log')
+            if log_scale_in_y:
+                ax.set_yscale('log')
+            if not log_scale_in_y:
+                _rl = ax.axhline(y=reference_energy, color='k', linestyle='--', linewidth=0.9,
+                                 zorder=2)
+                if 'FCI GS' not in all_labels:
+                    all_handles.append(_rl); all_labels.append('FCI GS')
+            else:
+                _rl = ax.axhline(y=chemical_accuracy, color='grey', linestyle='--', linewidth=0.6,
+                                 zorder=2)
+                if 'Chem. accuracy' not in all_labels:
+                    all_handles.append(_rl); all_labels.append('Chem. accuracy')
+            ax.set_ylim(y_limits)
+            ax.set_xlabel('Final problem dimension')
+            ax.set_ylabel(
+                'Energy (Ha)' if not log_scale_in_y
+                else 'Absolute energy error (Ha)')
+        plt.tight_layout()
+        fig.legend(all_handles, all_labels, loc='lower center', bbox_to_anchor=(0.5, -0.08),
+                   ncol=min(len(all_handles), 4), fontsize=8, frameon=False,
+                   handlelength=2.0, columnspacing=1.5)
+        if save_dir:
+            fig.savefig(Path(save_dir) / f"plot_energy_error_vs_num_sds_and_seniority_both_split_spins_{molecule_label}.pdf", bbox_inches='tight')
+            fig.savefig(Path(save_dir) / f"plot_energy_error_vs_num_sds_and_seniority_both_split_spins_{molecule_label}.png", bbox_inches='tight')
+        plt.show()
+        return
+    # ──────────────────────────────────────────────────────────────────────────────────────
+
     # Create figure based on segregation option
     if segregate_by_enrich_samples:
-        # 4 rows (max_seniority: 0, 2, 4, 6) x 2 cols (enrich_samples: True, False)
-        fig, axes = plt.subplots(4, 2, figsize=(24, 32))
-        title = 'Energy vs Num Unique SDs Sampled (Both Split Spins Values)'
-        if subtitle:
-            title += f'\n{subtitle}'
-        fig.suptitle(title, fontsize=22, fontweight='bold', y=0.995)
+        # Determine which seniority values are actually present
+        _sen_vals = sorted(dfs_just_no_pairs_false_only_numerical_cols["max_seniority"].dropna().unique().astype(int))
+        _nrows = len(_sen_vals)
+        fig, axes = plt.subplots(_nrows, 2, figsize=(7.0, 3.0 * _nrows), sharey=True, squeeze=False)
+        _sen_to_row = {s: i for i, s in enumerate(_sen_vals)}
         
         group_keys = ["max_seniority", "enrich_samples"]
+        _panel_idx_es = 0
         for (max_seniority, enrich_samples), df_group in dfs_just_no_pairs_false_only_numerical_cols.groupby(group_keys):
-            ax = axes[max_seniority // 2, int(enrich_samples)]
+            ax = axes[_sen_to_row[int(max_seniority)], int(enrich_samples)]
+            _panel_label(ax, chr(ord('a') + _panel_idx_es)); _panel_idx_es += 1
+            ax.set_title(f'Max sen.: {max_seniority}, CSF PP: {enrich_samples}', fontsize=10)
             
             # Determine inner grouping based on whether we're segregating by avo
             if segregate_by_avo and "avo" in df_group.columns:
@@ -1012,7 +1415,6 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
                     # Group by shots first, then aggregate SDs
                     aggregated_df = df_active.groupby("shots").agg({
                         "calculated_ground_state_energy": ["mean", "std"],
-                        "energy_error": ["mean", "std"],
                         "Total SDs (post-split-spins)": ["mean", "std"],
                         "Total SDs (pre-split-spins)": ["mean", "std"],
                     })
@@ -1023,31 +1425,24 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
                     sd_col = "Total SDs (post-split-spins)" if split_spins_value else "Total SDs (pre-split-spins)"
                     aggregated_df = df_active.groupby(sd_col).agg({
                         "calculated_ground_state_energy": ["mean", "std"],
-                        "energy_error": ["mean", "std"]
                     })
                     x_data = aggregated_df.index
                     x_err = None
                 
-                # Determine color based on both split_spins and AVO values
+                # Determine color/linestyle based on both split_spins and AVO values
                 if segregate_by_avo and avo_value is not None:
-                    # Use 4-way color mapping
-                    if avo_value and split_spins_value:
-                        base_color = color_map_avo_true_split_true[(lowest_mo_csf, highest_mo_csf)]
-                    elif avo_value and not split_spins_value:
-                        base_color = color_map_avo_true_split_false[(lowest_mo_csf, highest_mo_csf)]
-                    elif not avo_value and split_spins_value:
-                        base_color = color_map_avo_false_split_true[(lowest_mo_csf, highest_mo_csf)]
-                    else:  # not avo_value and not split_spins_value
-                        base_color = color_map_avo_false_split_false[(lowest_mo_csf, highest_mo_csf)]
+                    base_color = color_map_avo_true_split_true[(lowest_mo_csf, highest_mo_csf)]
                     
                     label = f'Active Space MOs [{lowest_mo_csf}, {highest_mo_csf}], Split Spins: {split_spins_value}, AVO: {avo_value}'
-                    marker = get_marker_for_two_booleans(avo_value, split_spins_value)
+                    marker = 'o' if split_spins_value else 's'
+                    ls = AVO_LINESTYLES[avo_value]
                     alpha = 1.0
                 else:
-                    # Use 2-way color mapping (split_spins only)
-                    base_color = color_map_split_true[(lowest_mo_csf, highest_mo_csf)] if split_spins_value else color_map_split_false[(lowest_mo_csf, highest_mo_csf)]
+                    # Use color mapping (split_spins distinguished by linestyle + marker)
+                    base_color = color_map_split_true[(lowest_mo_csf, highest_mo_csf)]
                     label = f'Active Space MOs [{lowest_mo_csf}, {highest_mo_csf}], Split Spins: {split_spins_value}'
                     marker = 'o' if split_spins_value else 's'
+                    ls = SPLIT_SPINS_LINESTYLES[split_spins_value]
                     alpha = 0.7
                 
                 # Calculate y data based on log scale option
@@ -1058,14 +1453,14 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
                 if x_err is not None:
                     line = ax.errorbar(x_data, y_data, 
                                yerr=y_err, xerr=x_err,
-                               fmt=':', marker=marker, markersize=10, capsize=5, 
-                               alpha=alpha, linewidth=1.5,
+                               linestyle=ls, marker=marker, markersize=5, capsize=3, 
+                               alpha=alpha, linewidth=1.2,
                                label=label, color=base_color)
                 else:
                     line = ax.errorbar(x_data, y_data, 
                                yerr=y_err,
-                               fmt=':', marker=marker, markersize=10, capsize=5, 
-                               alpha=alpha, linewidth=1.5,
+                               linestyle=ls, marker=marker, markersize=5, capsize=3, 
+                               alpha=alpha, linewidth=1.2,
                                label=label, color=base_color)
                 
                 # Collect handles and labels for unified legend (only once per unique label)
@@ -1079,70 +1474,41 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
             
             # Plot reference energy line
             if not log_scale_in_y:
-                ref_line = ax.axhline(y=reference_energy, color='red', linestyle='--', 
-                           linewidth=2, label='Exact FCI Energy', zorder=2)
-                
-                # Get the x-axis limits after plotting to extend fill_between across entire plot
-                xlim = ax.get_xlim()
-                chem_acc_zone = ax.fill_between([xlim[0], xlim[1]], [reference_energy + chemical_accuracy] , 
-                               color='green', alpha=0.2, label='Chemical Accuracy Zone', zorder=1)
-                ax.set_xlim(xlim)
-                
-                # Add reference line and chemical accuracy zone to legend (only once)
-                if 'Exact FCI Energy' not in all_labels:
+                ref_line = ax.axhline(y=reference_energy, color='k', linestyle='--',
+                           linewidth=0.9, zorder=1)
+                if 'FCI GS' not in all_labels:
                     all_handles.append(ref_line)
-                    all_labels.append('Exact FCI Energy')
-                if 'Chemical Accuracy Zone' not in all_labels:
-                    all_handles.append(chem_acc_zone)
-                    all_labels.append('Chemical Accuracy Zone')
+                    all_labels.append('FCI GS')
             else:
-                # For log scale, plot reference at y=0 (log of |error|=1e-16 or similar baseline)
-                # and green zone for chemical accuracy threshold
-                ref_line = ax.axhline(y=reference_energy, color='red', linestyle='--', 
-                           linewidth=2, label='Exact FCI Energy', zorder=2)
-                
-                xlim = ax.get_xlim()
-                chem_acc_zone = ax.fill_between([xlim[0], xlim[1]], 
-                               [1e-16] * 2, 
-                               [chemical_accuracy], 
-                               color='green', alpha=0.2, label='Chemical Accuracy Zone', zorder=1)
-                ax.set_xlim(xlim)
-                
-                # Add reference line and chemical accuracy zone to legend (only once)
-                if 'Exact FCI Energy' not in all_labels:
+                ref_line = ax.axhline(y=chemical_accuracy, color='grey', linestyle='--',
+                           linewidth=0.6, zorder=1)
+                if 'Chem. accuracy' not in all_labels:
                     all_handles.append(ref_line)
-                    all_labels.append('Exact FCI Energy')
-                if 'Chemical Accuracy Zone' not in all_labels:
-                    all_handles.append(chem_acc_zone)
-                    all_labels.append('Chemical Accuracy Zone')
+                    all_labels.append('Chem. accuracy')
             
             # Set consistent y-limits across all plots
             ax.set_ylim(y_limits)
             
             # Formatting
-            ax.set_xlabel('Final Problem Dimension', fontsize=15, fontweight='bold')
-            ax.set_ylabel('Calculated Ground State Energy (Hartree)' if not log_scale_in_y else 'Absolute Energy Error (Hartree)', fontsize=15, fontweight='bold')
-            ax.set_title(f'Max Seniority: {max_seniority}, Complete CSFs in post-processing: {enrich_samples}', fontsize=16, fontweight='bold')
-            ax.grid(True, alpha=0.3, linestyle='--')
+            ax.set_xlabel('Final problem dimension')
+            ax.set_ylabel('Energy (Ha)' if not log_scale_in_y else 'Absolute energy error (Ha)')
         
         plt.subplots_adjust(hspace=0.35)
-        plt.tight_layout(rect=[0, 0, 0.85, 0.995])
+        plt.tight_layout(rect=[0, 0.08, 1, 1])
     
     else:
-        # 2 rows x 2 cols (max_seniority rows) - without segregating by enrich_samples in structure
-        fig, axes = plt.subplots(2, 2, figsize=(24, 14))
-        title = 'Energy vs Num Unique SDs Sampled (Both Split Spins Values)'
-        if subtitle:
-            title += f'\n{subtitle}'
-        fig.suptitle(title, fontsize=22, fontweight='bold', y=0.995)
+        # Side-by-side subplots: one per max_seniority value present in the data
+        _sen_vals = sorted(dfs_just_no_pairs_false_only_numerical_cols["max_seniority"].dropna().unique().astype(int))
+        _ncols = len(_sen_vals)
+        fig, axes = plt.subplots(1, _ncols, figsize=(3.5 * _ncols, 3.2), sharey=True, squeeze=False)
+        _sen_to_col = {s: i for i, s in enumerate(_sen_vals)}
         
         group_keys = ["max_seniority"]
-        flag_1 = 0 
-        flag_2 = 0
-        for max_seniority, df_group in dfs_just_no_pairs_false_only_numerical_cols.groupby(group_keys):
-            ax = axes[flag_2, flag_1]
-            flag_1 = (flag_1 + 1) % 2
-            flag_2 = (flag_2 + 1) % 2 if flag_1 == 0 else flag_2
+        _panel_idx_2x2 = 0
+        for max_seniority, df_group in dfs_just_no_pairs_false_only_numerical_cols.groupby("max_seniority"):
+            ax = axes[0, _sen_to_col[int(max_seniority)]]
+            _panel_label(ax, chr(ord('a') + _panel_idx_2x2)); _panel_idx_2x2 += 1
+            ax.set_title(f'Max seniority: {max_seniority}', fontsize=10)
             
             # Determine inner grouping based on whether we're segregating by avo
             if segregate_by_avo and "avo" in df_group.columns:
@@ -1170,7 +1536,6 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
                     # Group by shots first, then aggregate SDs
                     aggregated_df = df_active.groupby("shots").agg({
                         "calculated_ground_state_energy": ["mean", "std"],
-                        "energy_error": ["mean", "std"],
                         "Total SDs (post-split-spins)": ["mean", "std"],
                         "Total SDs (pre-split-spins)": ["mean", "std"],
                     })
@@ -1181,34 +1546,26 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
                     sd_col = "Total SDs (post-split-spins)" if split_spins_value else "Total SDs (pre-split-spins)"
                     aggregated_df = df_active.groupby(sd_col).agg({
                         "calculated_ground_state_energy": ["mean", "std"],
-                        "energy_error": ["mean", "std"]
                     })
                     x_data = aggregated_df.index
                     x_err = None
                 
-                # Determine color based on both split_spins and AVO values
+                # Determine color/linestyle based on both split_spins and AVO values
                 if segregate_by_avo and avo_value is not None:
-                    # Use 4-way color mapping
-                    if avo_value and split_spins_value:
-                        base_color = color_map_avo_true_split_true[(lowest_mo_csf, highest_mo_csf)]
-                    elif avo_value and not split_spins_value:
-                        base_color = color_map_avo_true_split_false[(lowest_mo_csf, highest_mo_csf)]
-                    elif not avo_value and split_spins_value:
-                        base_color = color_map_avo_false_split_true[(lowest_mo_csf, highest_mo_csf)]
-                    else:  # not avo_value and not split_spins_value
-                        base_color = color_map_avo_false_split_false[(lowest_mo_csf, highest_mo_csf)]
+                    base_color = color_map_avo_true_split_true[(lowest_mo_csf, highest_mo_csf)]
                     
-                    label = f'Active Space MOs [{lowest_mo_csf}, {highest_mo_csf}], Split Spins: {split_spins_value}, AVO: {avo_value}'
-                    marker = 'o'
+                    label = f'AS [{lowest_mo_csf},{highest_mo_csf}], SS={split_spins_value}, AVO={avo_value}'
+                    marker = 'o' if split_spins_value else 's'
+                    ls = AVO_LINESTYLES[avo_value]
                     alpha = 1.0
                 else:
-                    # Use 2-way color mapping (split_spins only)
-                    base_color = color_map_split_true[(lowest_mo_csf, highest_mo_csf)] if split_spins_value else color_map_split_false[(lowest_mo_csf, highest_mo_csf)]
-                    label = f'Active Space MOs [{lowest_mo_csf}, {highest_mo_csf}], Split Spins: {split_spins_value}'
+                    # Use color mapping (split_spins distinguished by linestyle + marker)
+                    base_color = color_map_split_true[(lowest_mo_csf, highest_mo_csf)]
+                    label = f'AS [{lowest_mo_csf},{highest_mo_csf}], SS={split_spins_value}'
                     marker = 'o' if split_spins_value else 's'
+                    ls = SPLIT_SPINS_LINESTYLES[split_spins_value]
                     alpha = 0.7
                 
-                # Calculate y data based on log scale option
                 # Calculate y data based on log scale option
                 y_data = aggregated_df['calculated_ground_state_energy']['mean'] if not log_scale_in_y else abs(aggregated_df['calculated_ground_state_energy']['mean'] - reference_energy)
                 y_err = aggregated_df['calculated_ground_state_energy']['std']
@@ -1217,14 +1574,14 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
                 if x_err is not None:
                     line = ax.errorbar(x_data, y_data, 
                                yerr=y_err, xerr=x_err,
-                               fmt=':', marker=marker, markersize=10, capsize=5, 
-                               alpha=alpha, linewidth=1.5,
+                               linestyle=ls, marker=marker, markersize=5, capsize=3, 
+                               alpha=alpha, linewidth=1.2,
                                label=label, color=base_color)
                 else:
                     line = ax.errorbar(x_data, y_data, 
                                yerr=y_err,
-                               fmt=':', marker=marker, markersize=10, capsize=5, 
-                               alpha=alpha, linewidth=1.5,
+                               linestyle=ls, marker=marker, markersize=5, capsize=3, 
+                               alpha=alpha, linewidth=1.2,
                                label=label, color=base_color)
                 
                 # Collect handles and labels for unified legend (only once per unique label)
@@ -1238,56 +1595,43 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
             
             # Plot reference energy line
             if not log_scale_in_y:
-                ref_line = ax.axhline(y=reference_energy, color='red', linestyle='--', 
-                           linewidth=2, label='Exact FCI Energy', zorder=2)
-                
-                # Get the x-axis limits after plotting to extend fill_between across entire plot
-                xlim = ax.get_xlim()
-                chem_acc_zone = ax.fill_between([xlim[0], xlim[1]], 
-                               [reference_energy - chemical_accuracy] * 2, 
-                               [reference_energy + chemical_accuracy] * 2, 
-                               color='green', alpha=0.2, label='Chemical Accuracy Zone', zorder=1)
-                ax.set_xlim(xlim)
-                
-                # Add reference line and chemical accuracy zone to legend (only once)
-                if 'Exact FCI Energy' not in all_labels:
+                ref_line = ax.axhline(y=reference_energy, color='k', linestyle='--',
+                           linewidth=0.9, zorder=1)
+                if 'FCI GS' not in all_labels:
                     all_handles.append(ref_line)
-                    all_labels.append('Exact FCI Energy')
-                if 'Chemical Accuracy Zone' not in all_labels:
-                    all_handles.append(chem_acc_zone)
-                    all_labels.append('Chemical Accuracy Zone')
+                    all_labels.append('FCI GS')
             else:
                 # For log scale, just show chemical accuracy threshold
-                ref_line = ax.axhline(y=chemical_accuracy, color='red', linestyle='--', 
-                           linewidth=2, label='Chemical Accuracy Threshold', zorder=2)
-                
-                # Add reference line to legend (only once)
-                if 'Chemical Accuracy Threshold' not in all_labels:
+                ref_line = ax.axhline(y=chemical_accuracy, color='grey', linestyle='--',
+                           linewidth=0.6, zorder=1)
+                if 'Chem. accuracy' not in all_labels:
                     all_handles.append(ref_line)
-                    all_labels.append('Chemical Accuracy Threshold')
+                    all_labels.append('Chem. accuracy')
             
             # Set consistent y-limits across all plots
             ax.set_ylim(y_limits)
             
             # Formatting
-            ax.set_xlabel('Final Problem Dimension', fontsize=15, fontweight='bold')
-            ax.set_ylabel('Calculated Ground State Energy (Hartree)' if not log_scale_in_y else 'Absolute Energy Error (Hartree)', fontsize=15, fontweight='bold')
-            ax.set_title(f'Max Seniority: {max_seniority}', fontsize=16, fontweight='bold')
-            ax.grid(True, alpha=0.3, linestyle='--')
+            ax.set_xlabel('Final problem dimension')
+            ax.set_ylabel('Energy (Ha)' if not log_scale_in_y else 'Absolute energy error (Ha)')
         
         plt.subplots_adjust(hspace=0.3)
-        plt.tight_layout(rect=[0, 0, 0.85, 0.995])
+        plt.tight_layout(rect=[0, 0.08, 1, 1])
     
-    # Create unified legend outside the subplot area on the middle right (independent of layout mode)
-    fig.legend(all_handles, all_labels, loc='center right', bbox_to_anchor=(1.05, 0.5), 
-               framealpha=0.9, fontsize=15 if segregate_by_enrich_samples else 11, ncol=1)
+    # Create unified legend outside the subplot area
+    fig.legend(all_handles, all_labels, loc='lower center', bbox_to_anchor=(0.5, -0.08),
+               ncol=min(len(all_handles), 4), fontsize=8, frameon=False,
+               handlelength=2.0, columnspacing=1.5)
     
+    if save_dir:
+        fig.savefig(Path(save_dir) / f"plot_energy_error_vs_num_sds_and_seniority_both_split_spins_{molecule_label}.png", bbox_inches='tight')
     plt.show()
 
 
 def plot_num_sds_vs_shots_both_split_spins(dfs_just_no_pairs_false_only_numerical_cols, reference_energy, 
                                            chemical_accuracy, log_scale_in_x=True, log_scale_in_y=True, 
-                                           segregate_by_enrich_samples=True, segregate_by_avo=False):
+                                           segregate_by_enrich_samples=True, segregate_by_avo=False,
+                                           save_dir=None, molecule_label=""):
     """
     Plot problem size (number of SDs) vs shots, showing both split_spins values together.
     
@@ -1317,30 +1661,32 @@ def plot_num_sds_vs_shots_both_split_spins(dfs_just_no_pairs_false_only_numerica
     all_active_spaces = list(dfs_just_no_pairs_false_only_numerical_cols.groupby(
         ["lowest_mo_csf", "highest_mo_csf"]).groups.keys())
     
-    # Create color maps based on whether we're segregating by both AVO and split_spins
+    # Each AS gets a distinct colour from _CB_CYCLE;
+    # AVO is encoded via linestyle (solid/dashed), split_spins via marker (o/s)
+    color_map_as = create_color_mapping(all_active_spaces, _CB_CYCLE)
+    color_map_split_true = color_map_as
+    color_map_split_false = color_map_as
     if segregate_by_avo and "avo" in dfs_just_no_pairs_false_only_numerical_cols.columns:
-        # Get palettes for 2 boolean variables (AVO and split_spins)
-        palettes = get_color_palettes(num_boolean_vars=2)
-        color_map_avo_true_split_true = create_color_mapping(all_active_spaces, palettes['true_true'])
-        color_map_avo_true_split_false = create_color_mapping(all_active_spaces, palettes['true_false'])
-        color_map_avo_false_split_true = create_color_mapping(all_active_spaces, palettes['false_true'])
-        color_map_avo_false_split_false = create_color_mapping(all_active_spaces, palettes['false_false'])
-    else:
-        # Fallback: use only split_spins distinction when not segregating by AVO
-        palette_true, palette_false = get_color_palettes(num_boolean_vars=1)
-        color_map_split_true = create_color_mapping(all_active_spaces, palette_true)
-        color_map_split_false = create_color_mapping(all_active_spaces, palette_false)
+        color_map_avo_true_split_true = color_map_as
+        color_map_avo_true_split_false = color_map_as
+        color_map_avo_false_split_true = color_map_as
+        color_map_avo_false_split_false = color_map_as
     
+    # Collect all handles and labels for a unified legend
+    all_handles = []
+    all_labels = []
+
     # Create figure based on segregation option
     if segregate_by_enrich_samples:
         # 4 rows (max_seniority: 0, 2, 4, 6) x 2 cols (enrich_samples: True, False)
-        fig, axes = plt.subplots(4, 2, figsize=(22, 29))
-        title = 'Problem Size vs Shots (Both Split Spins Values)'
-        fig.suptitle(title, fontsize=18, fontweight='bold', y=0.995)
+        fig, axes = plt.subplots(4, 2, figsize=(7.0, 12.0))
         
         group_keys = ["max_seniority", "enrich_samples"]
+        _panel_idx_es = 0
         for (max_seniority, enrich_samples), df_group in dfs_just_no_pairs_false_only_numerical_cols.groupby(group_keys):
             ax = axes[max_seniority // 2, int(enrich_samples)]
+            _panel_label(ax, chr(ord('a') + _panel_idx_es)); _panel_idx_es += 1
+            ax.set_title(f'Max sen.: {max_seniority}, CSF PP: {enrich_samples}', fontsize=10)
             
             # Determine inner grouping based on whether we're segregating by avo
             if segregate_by_avo and "avo" in df_group.columns:
@@ -1374,60 +1720,61 @@ def plot_num_sds_vs_shots_both_split_spins(dfs_just_no_pairs_false_only_numerica
                 y_data = aggregated_df['Total SDs (post-split-spins)']['mean'] if split_spins_value else aggregated_df['Total SDs (pre-split-spins)']['mean']
                 y_err = aggregated_df['Total SDs (post-split-spins)']['std'] if split_spins_value else aggregated_df['Total SDs (pre-split-spins)']['std']
                 
-                # Determine color based on both split_spins and AVO values
+                # Determine color/linestyle based on both split_spins and AVO values
                 if segregate_by_avo and avo_value is not None:
-                    # Use 4-way color mapping
-                    if avo_value and split_spins_value:
-                        color = color_map_avo_true_split_true[(lowest_mo_csf, highest_mo_csf)]
-                    elif avo_value and not split_spins_value:
-                        color = color_map_avo_true_split_false[(lowest_mo_csf, highest_mo_csf)]
-                    elif not avo_value and split_spins_value:
-                        color = color_map_avo_false_split_true[(lowest_mo_csf, highest_mo_csf)]
-                    else:  # not avo_value and not split_spins_value
-                        color = color_map_avo_false_split_false[(lowest_mo_csf, highest_mo_csf)]
-                    
-                    label = f'Active Space MOs [{lowest_mo_csf}, {highest_mo_csf}], Split Spins: {split_spins_value}, AVO: {avo_value}'
-                    marker = 'o'
-                else:
-                    # Use 2-way color mapping (split_spins only)
-                    color = color_map_split_true[(lowest_mo_csf, highest_mo_csf)] if split_spins_value else color_map_split_false[(lowest_mo_csf, highest_mo_csf)]
-                    label = f'Active Space MOs [{lowest_mo_csf}, {highest_mo_csf}], Split Spins: {split_spins_value}'
+                    color = color_map_avo_true_split_true[(lowest_mo_csf, highest_mo_csf)]
+                    label = f'AS [{lowest_mo_csf},{highest_mo_csf}], SS={split_spins_value}, AVO={avo_value}'
                     marker = 'o' if split_spins_value else 's'
+                    ls = AVO_LINESTYLES[avo_value]
+                else:
+                    color = color_map_split_true[(lowest_mo_csf, highest_mo_csf)]
+                    label = f'AS [{lowest_mo_csf},{highest_mo_csf}], SS={split_spins_value}'
+                    marker = 'o' if split_spins_value else 's'
+                    ls = SPLIT_SPINS_LINESTYLES[split_spins_value]
                 
                 # Plot with error bars
-                ax.errorbar(x_data, y_data, 
+                line = ax.errorbar(x_data, y_data, 
                            yerr=y_err,
-                           fmt=':', marker=marker, markersize=10, capsize=5, 
-                           alpha=1.0, linewidth=1.5,
+                           linestyle=ls, marker=marker, markersize=5, capsize=3, 
+                           alpha=1.0, linewidth=1.2,
                            label=label, color=color)
+                
+                # Collect handles and labels for unified legend (only once per unique label)
+                if label not in all_labels:
+                    all_handles.append(line)
+                    all_labels.append(label)
             
             # Set scales
             ax.set_xscale('log') if log_scale_in_x else ax.set_xscale('linear')
             ax.set_yscale('log') if log_scale_in_y else ax.set_yscale('linear')
             
             # Formatting
-            ax.set_xlabel('Shots', fontsize=15, fontweight='bold')
-            ax.set_ylabel('Final Problem Dimension (Total SDs)', fontsize=15, fontweight='bold')
-            ax.set_title(f'Max Seniority: {max_seniority}, Complete CSFs in post-processing: {enrich_samples}', fontsize=16, fontweight='bold')
-            ax.legend(loc='best', framealpha=0.9, fontsize=11)
-            ax.grid(True, alpha=0.3, linestyle='--')
+            ax.set_xlabel('Shots')
+            ax.set_ylabel('Final problem dimension (total SDs)')
         
-        plt.tight_layout(rect=[0, 0, 1, 0.995])
+        plt.tight_layout(rect=[0, 0.08, 1, 1])
+        # Unified legend outside the subplot area
+        fig.legend(all_handles, all_labels, loc='lower center', bbox_to_anchor=(0.5, -0.02),
+                   ncol=min(len(all_handles), 4), fontsize=8, frameon=False,
+                   handlelength=2.0, columnspacing=1.5)
+        if save_dir:
+            fig.savefig(Path(save_dir) / f"plot_num_sds_vs_shots_both_split_spins_{molecule_label}.pdf", bbox_inches='tight')
         plt.show()
     
     else:
         # 2 rows x 2 cols (max_seniority)
-        fig, axes = plt.subplots(2, 2, figsize=(20, 14))
-        title = 'Problem Size vs Shots (Both Split Spins Values)'
-        fig.suptitle(title, fontsize=18, fontweight='bold', y=0.995)
+        fig, axes = plt.subplots(2, 2, figsize=(7.0, 6.4))
         
         group_keys = ["max_seniority"]
         flag_1 = 0 
         flag_2 = 0
+        _panel_idx_ne = 0
         for max_seniority, df_group in dfs_just_no_pairs_false_only_numerical_cols.groupby(group_keys):
             ax = axes[flag_2, flag_1]
             flag_1 = (flag_1 + 1) % 2
             flag_2 = (flag_2 + 1) % 2 if flag_1 == 0 else flag_2
+            _panel_label(ax, chr(ord('a') + _panel_idx_ne)); _panel_idx_ne += 1
+            ax.set_title(f'Max seniority: {max_seniority}', fontsize=10)
             
             # Determine inner grouping based on whether we're segregating by avo
             if segregate_by_avo and "avo" in df_group.columns:
@@ -1461,54 +1808,46 @@ def plot_num_sds_vs_shots_both_split_spins(dfs_just_no_pairs_false_only_numerica
                 y_data = aggregated_df['Total SDs (post-split-spins)']['mean'] if split_spins_value else aggregated_df['Total SDs (pre-split-spins)']['mean']
                 y_err = aggregated_df['Total SDs (post-split-spins)']['std'] if split_spins_value else aggregated_df['Total SDs (pre-split-spins)']['std']
                 
-                # Determine color based on both split_spins and AVO values
+                # Determine color/linestyle based on both split_spins and AVO values
                 if segregate_by_avo and avo_value is not None:
-                    # Use 4-way color mapping
-                    if avo_value and split_spins_value:
-                        color = color_map_avo_true_split_true[(lowest_mo_csf, highest_mo_csf)]
-                    elif avo_value and not split_spins_value:
-                        color = color_map_avo_true_split_false[(lowest_mo_csf, highest_mo_csf)]
-                    elif not avo_value and split_spins_value:
-                        color = color_map_avo_false_split_true[(lowest_mo_csf, highest_mo_csf)]
-                    else:  # not avo_value and not split_spins_value
-                        color = color_map_avo_false_split_false[(lowest_mo_csf, highest_mo_csf)]
-                    
-                    label = f'Active Space MOs [{lowest_mo_csf}, {highest_mo_csf}], Split Spins: {split_spins_value}, AVO: {avo_value}'
-                    marker = 'o'
-                else:
-                    # Use 2-way color mapping (split_spins only)
-                    color = color_map_split_true[(lowest_mo_csf, highest_mo_csf)] if split_spins_value else color_map_split_false[(lowest_mo_csf, highest_mo_csf)]
-                    label = f'Active Space MOs [{lowest_mo_csf}, {highest_mo_csf}], Split Spins: {split_spins_value}'
+                    color = color_map_avo_true_split_true[(lowest_mo_csf, highest_mo_csf)]
+                    label = f'AS [{lowest_mo_csf},{highest_mo_csf}], SS={split_spins_value}, AVO={avo_value}'
                     marker = 'o' if split_spins_value else 's'
+                    ls = AVO_LINESTYLES[avo_value]
+                else:
+                    color = color_map_split_true[(lowest_mo_csf, highest_mo_csf)]
+                    label = f'AS [{lowest_mo_csf},{highest_mo_csf}], SS={split_spins_value}'
+                    marker = 'o' if split_spins_value else 's'
+                    ls = SPLIT_SPINS_LINESTYLES[split_spins_value]
                 
                 # Plot with error bars
-                ax.errorbar(x_data, y_data, 
+                line = ax.errorbar(x_data, y_data, 
                            yerr=y_err,
-                           fmt=':', marker=marker, markersize=10, capsize=5, 
-                           alpha=1.0, linewidth=1.5,
+                           linestyle=ls, marker=marker, markersize=5, capsize=3, 
+                           alpha=1.0, linewidth=1.2,
                            label=label, color=color)
+                
+                # Collect handles and labels for unified legend (only once per unique label)
+                if label not in all_labels:
+                    all_handles.append(line)
+                    all_labels.append(label)
             
             # Set scales
             ax.set_xscale('log') if log_scale_in_x else ax.set_xscale('linear')
             ax.set_yscale('log') if log_scale_in_y else ax.set_yscale('linear')
             
             # Formatting
-            ax.set_xlabel('Shots', fontsize=15, fontweight='bold')
-            ax.set_ylabel('Final Problem Dimension (Total SDs)', fontsize=15, fontweight='bold')
-            ax.set_title(f'Max Seniority: {max_seniority}', fontsize=16, fontweight='bold')
-            ax.legend(loc='best', framealpha=0.9)
-            ax.grid(True, alpha=0.3, linestyle='--')
+            ax.set_xlabel('Shots')
+            ax.set_ylabel('Final problem dimension (total SDs)')
         
-        plt.tight_layout(rect=[0, 0, 1, 0.995])
+        plt.tight_layout(rect=[0, 0.08, 1, 1])
+        # Unified legend outside the subplot area
+        fig.legend(all_handles, all_labels, loc='lower center', bbox_to_anchor=(0.5, -0.02),
+                   ncol=min(len(all_handles), 4), fontsize=8, frameon=False,
+                   handlelength=2.0, columnspacing=1.5)
+        if save_dir:
+            fig.savefig(Path(save_dir) / f"plot_num_sds_vs_shots_both_split_spins_{molecule_label}.pdf", bbox_inches='tight')
         plt.show()
-
-
-import matplotlib.pyplot as plt
-import numpy as np
-import pandas as pd
-import seaborn as sns
-from typing import Optional, List, Dict, Tuple
-from matplotlib.lines import Line2D
 
 
 def plot_energy_vs_distance(
@@ -1517,12 +1856,12 @@ def plot_energy_vs_distance(
     calc_energy_col: str = 'ground_state_energy',
     distance_col: str = 'stretch_distance',
     param_cols: Optional[List[str]] = None,
-    figsize: Tuple[int, int] = (14, 8),
+    figsize: Tuple[int, int] = (7.0, 4.0),
     title: Optional[str] = None,
     show_legend: bool = True,
     legend_outside: bool = True,
-    alpha: float = 0.8,
-    marker_size: int = 120,
+    alpha: float = 0.85,
+    marker_size: int = 35,
     save_path: Optional[str] = None,
     dpi: int = 300,
     connect_markers: bool = False,
@@ -1563,13 +1902,13 @@ def plot_energy_vs_distance(
         ax.plot(
             exact_data[distance_col],
             exact_data[exact_energy_col],
-            color='darkgreen',
-            linewidth=3.5,
+            color='k',
+            linewidth=1.2,
             linestyle='-',
             marker='o',
-            markersize=10,
-            markeredgewidth=1,
-            markeredgecolor='black',
+            markersize=5,
+            markeredgewidth=0.3,
+            markeredgecolor='k',
             label='Exact (FCI)',
             zorder=100
         )
@@ -1629,7 +1968,7 @@ def plot_energy_vs_distance(
     n_groups = len(param_groups)
     
     # Generate color palette
-    colors = sns.color_palette("bright", n_groups)
+    colors = [_CB_CYCLE[i % len(_CB_CYCLE)] for i in range(n_groups)]
     
     # Create mapping of labels to colors and shapes (in sorted order)
     label_to_color = {label: colors[i] for i, label in enumerate(sorted_labels)}
@@ -1661,9 +2000,9 @@ def plot_energy_vs_distance(
             fmt='none',  # No connecting line
             color=color,
             ecolor=color,
-            elinewidth=2,
-            capsize=6,
-            capthick=2,
+            elinewidth=1.2,
+            capsize=3,
+            capthick=1.2,
             alpha=alpha,
             zorder=50
         )
@@ -1675,7 +2014,7 @@ def plot_energy_vs_distance(
                 stats['mean'],
                 color=color,
                 linestyle=':',
-                linewidth=2,
+                linewidth=1.2,
                 alpha=alpha,
                 zorder=55  # slightly above error bars but below markers
             )
@@ -1688,123 +2027,58 @@ def plot_energy_vs_distance(
             marker=marker,
             s=marker_size,
             alpha=alpha,
-            edgecolors='none',  # No edge color
-            linewidths=0,       # No edge width
+            edgecolors='k',
+            linewidths=0.3,
             label=param_label,
             zorder=60
         )
     
     # Customize plot
-    ax.set_xlabel('Stretch Distance (Å)', fontsize=18, fontweight='bold')
-    ax.set_ylabel('Ground State Energy (Hartree)', fontsize=18, fontweight='bold')
+    ax.set_xlabel('Stretch distance (Å)')
+    ax.set_ylabel('Energy (Ha)')
     
     if title is None:
         title = 'N₂ Ground State Energy vs Bond Stretch Distance'
-    ax.set_title(title, fontsize=20, fontweight='bold', pad=20)
-    
-    # Increase tick label sizes
-    ax.tick_params(axis='both', which='major', labelsize=14)
-    
-    # Add grid
-    ax.grid(True, alpha=0.3, linestyle='--', linewidth=0.5)
-    ax.set_axisbelow(True)
+    ax.set_title(title)
     
     # Configure legend
     if show_legend:
         if legend_outside:
             # Place legend outside plot area
             ax.legend(
-                loc='upper left',
-                bbox_to_anchor=(1.02, 1.0),
-                fontsize=12,
-                framealpha=0.9,
-                edgecolor='black',
+                loc='best',
+                fontsize=8,
+                frameon=True,
+                framealpha=0.85,
+                edgecolor='none',
+                handlelength=1.5,
+                borderpad=0.4,
+                labelspacing=0.3,
                 markerscale=0.8
             )
         else:
             # Place legend inside plot area
             ax.legend(
                 loc='best',
-                fontsize=14,
-                framealpha=0.9,
-                edgecolor='black',
+                fontsize=8,
+                frameon=True,
+                framealpha=0.85,
+                edgecolor='none',
+                handlelength=1.5,
+                borderpad=0.4,
+                labelspacing=0.3,
                 markerscale=0.8
             )
-    
-    # Add info box
-    info_lines = []
-    if plot_exact and exact_energy_col in df.columns:
-        info_lines.append("━ Solid line: Exact FCI energy")
-    elif not plot_exact:
-        info_lines.append("No exact FCI reference energy plotted.")
-    else:
-        info_lines.append("Exact FCI reference energy not available.")
-    info_lines.append("Markers: Calculated energies")
-    info_lines.append(f"   (color & shape coded by parameters)")
-    info_lines.append(f"   Error bars = std dev")
-    info_lines.append(f"\nTotal configurations: {n_groups}")
-
-    # Only show relevant independent variables if provided
-    if relevant_independent_variables:
-        info_lines.append("\nRelevant Parameters:")
-        for col in relevant_independent_variables:
-            if col in df.columns:
-                unique_vals = sorted(df[col].dropna().unique())
-                if len(unique_vals) == 1:
-                    info_lines.append(f"  {col}: {unique_vals[0]}")
-                else:
-                    if len(unique_vals) <= 5:
-                        vals_str = ", ".join(str(v) for v in unique_vals)
-                    else:
-                        vals_str = f"{len(unique_vals)} values ({min(unique_vals)}...{max(unique_vals)})"
-                    info_lines.append(f"  {col}: {vals_str}")
-
-    # Get unique distances
-    unique_distances = sorted(df[distance_col].unique())
-    if len(unique_distances) <= 8:
-        dist_str = ", ".join([f'{d:.2f}' for d in unique_distances])
-        info_lines.append(f"\nDistances: {dist_str}")
-    else:
-        info_lines.append(f"\nDistances: {len(unique_distances)} points")
-        info_lines.append(f"Range: {min(unique_distances):.2f} - {max(unique_distances):.2f} Å")
-
-    info_text = "\n".join(info_lines)
-    textbox_props = dict(
-        boxstyle='round',
-        facecolor='wheat',
-        alpha=0.85,
-        edgecolor='black',
-        linewidth=1.5
-    )
-
-    # Position info box
-    if legend_outside:
-        # Place info box outside plot area (aligned to bottom)
-        text_x = 1.02
-        text_y = 0.0
-        text_va = 'bottom'
-    else:
-        # Place info box inside plot area
-        text_x = 0.62
-        text_y = 0.98
-        text_va = 'top'
-
-    ax.text(
-        text_x, text_y,
-        info_text,
-        transform=ax.transAxes,
-        fontsize=10,
-        verticalalignment=text_va,
-        bbox=textbox_props,
-        family='monospace'
-    )
     
     # Tight layout
     plt.tight_layout()
     
     # Save if path provided
     if save_path:
-        fig.savefig(save_path, dpi=dpi, bbox_inches='tight')
+        from pathlib import Path as _P
+        _sp = _P(save_path)
+        fig.savefig(_sp.with_suffix('.pdf'), dpi=300, bbox_inches='tight')
+        fig.savefig(_sp.with_suffix('.png'), dpi=300, bbox_inches='tight')
         print(f"Figure saved to: {save_path}")
     
     return fig
@@ -1860,7 +2134,9 @@ def plot_energy_vs_distance_QSENSE_vs_UCJ(
     if exact_energy_col in df_qsense.columns:
         exact_data = df_qsense[[distance_col, exact_energy_col]].drop_duplicates().sort_values(distance_col)
         ax.plot(exact_data[distance_col], exact_data[exact_energy_col],
-                color='black', linewidth=2.5, linestyle='-', label='Exact (FCI)', zorder=100)
+                color='k', linewidth=1.2, linestyle='-', marker='o', markersize=4,
+                markeredgewidth=0.3, markeredgecolor='k',
+                label='Exact (FCI)', zorder=100)
     
     def create_param_label(row, param_cols):
         """Create compact parameter label."""
@@ -1886,8 +2162,7 @@ def plot_energy_vs_distance_QSENSE_vs_UCJ(
         df['param_label'] = df.apply(lambda r: create_param_label(r, avail_params), axis=1)
         unique_labels = sorted(df['param_label'].unique())
         n_labels = len(unique_labels)
-        palette = sns.color_palette("husl", n_labels) if source_name == 'QSENSE' else sns.color_palette("Set1", n_labels)
-        color_map = {label: palette[i] for i, label in enumerate(unique_labels)}
+        color_map = {label: _CB_CYCLE[i % len(_CB_CYCLE)] for i, label in enumerate(unique_labels)}
         markers = ['o', 's', 'D', '^', 'v', 'p', 'H', '*', 'X', '<', '>']
         marker_map = {label: markers[i % len(markers)] for i, label in enumerate(unique_labels)}
         param_groups = df.groupby('param_label')
@@ -1902,94 +2177,45 @@ def plot_energy_vs_distance_QSENSE_vs_UCJ(
             marker = marker_map[label]
             display_label = f"{source_name}: {label}"
             ax.errorbar(stats[distance_col], stats['mean'], yerr=stats['std'],
-                       fmt='none', color=color, elinewidth=1.5, capsize=4,
+                       fmt='none', color=color, elinewidth=1.0, capsize=3,
                        alpha=alpha, zorder=50)
             if connect_markers:
                 ls = '-' if marker_style == 'filled' else '--'
                 ax.plot(stats[distance_col], stats['mean'], color=color,
-                        linestyle=ls, linewidth=2, alpha=alpha * 0.8, zorder=55)
+                        linestyle=ls, linewidth=1.2, alpha=alpha * 0.8, zorder=55)
             if marker_style == 'filled':
                 ax.scatter(stats[distance_col], stats['mean'], color=color, marker=marker,
-                           s=marker_size, edgecolors='black', linewidths=0.5, alpha=alpha,
+                           s=marker_size, edgecolors='k', linewidths=0.3, alpha=alpha,
                            label=display_label, zorder=60)
             else:
                 ax.scatter(stats[distance_col], stats['mean'], facecolors='white',
-                           edgecolors=color, marker=marker, s=marker_size, linewidths=2.5,
+                           edgecolors=color, marker=marker, s=marker_size, linewidths=1.0,
                            alpha=alpha, label=display_label, zorder=60)
         return avail_params, color_map
-
-    def build_info_box(df_qsense, df_ucj, param_cols_df_qsense, param_cols_df_ucj,
-                      relevant_independent_variables_qsense, relevant_independent_variables_ucj,
-                      distance_col, legend_outside):
-        info_text = []
-        info_text.append("QSENSE Parameters:")
-        segregated_qsense = [c for c in param_cols_df_qsense if c in relevant_independent_variables_qsense]
-        aggregated_qsense = [c for c in relevant_independent_variables_qsense if c not in param_cols_df_qsense]
-        if segregated_qsense:
-            info_text.append(f"  Segregated by: {', '.join(segregated_qsense)}")
-        if aggregated_qsense:
-            info_text.append(f"  Aggregated over: {', '.join(aggregated_qsense)}")
-        for col in relevant_independent_variables_qsense:
-            if col in df_qsense.columns:
-                unique_vals = sorted(df_qsense[col].dropna().unique())
-                if len(unique_vals) == 1:
-                    info_text.append(f"    {col}: {unique_vals[0]}")
-                else:
-                    vals_str = ", ".join(str(v) for v in unique_vals) if len(unique_vals) <= 5 else f"{len(unique_vals)} values ({min(unique_vals)}...{max(unique_vals)})"
-                    info_text.append(f"    {col}: {vals_str}")
-        info_text.append("")
-        info_text.append("UCJ Parameters:")
-        segregated_ucj = [c for c in param_cols_df_ucj if c in relevant_independent_variables_ucj]
-        aggregated_ucj = [c for c in relevant_independent_variables_ucj if c not in param_cols_df_ucj]
-        if segregated_ucj:
-            info_text.append(f"  Segregated by: {', '.join(segregated_ucj)}")
-        if aggregated_ucj:
-            info_text.append(f"  Aggregated over: {', '.join(aggregated_ucj)}")
-        for col in relevant_independent_variables_ucj:
-            if col in df_ucj.columns:
-                unique_vals = sorted(df_ucj[col].dropna().unique())
-                if len(unique_vals) == 1:
-                    info_text.append(f"    {col}: {unique_vals[0]}")
-                else:
-                    vals_str = ", ".join(str(v) for v in unique_vals) if len(unique_vals) <= 5 else f"{len(unique_vals)} values ({min(unique_vals)}...{max(unique_vals)})"
-                    info_text.append(f"    {col}: {vals_str}")
-        info_text.append("")
-        all_dist = sorted(set(df_qsense[distance_col].unique()) | set(df_ucj[distance_col].unique()))
-        info_text.append(f"Distance Range: {min(all_dist):.2f} - {max(all_dist):.2f} Å ({len(all_dist)} pts)")
-        textbox_props = dict(boxstyle='round,pad=0.5', facecolor='wheat', alpha=0.85, edgecolor='black', linewidth=1.5)
-        if legend_outside:
-            text_x, text_y, va = 1.02, 0.0, 'bottom'
-        else:
-            text_x, text_y, va = 0.02, 0.98, 'top'
-        return text_x, text_y, va, textbox_props, "\n".join(info_text)
 
     # Plotting
     plot_dataset(df_qsense, param_cols_df_qsense, 'QSENSE', 'filled')
     plot_dataset(df_ucj, param_cols_df_ucj, 'UCJ', 'open')
 
     # Styling
-    ax.set_xlabel('Stretch Distance (Å)', fontsize=16, fontweight='bold')
-    ax.set_ylabel('Ground State Energy (Hartree)', fontsize=16, fontweight='bold')
-    ax.set_title(title or 'N₂ Ground State Energy: QSENSE vs UCJ', fontsize=18, fontweight='bold', pad=20)
-    ax.tick_params(axis='both', which='major', labelsize=12)
-    ax.grid(True, alpha=0.3, linestyle='--', linewidth=0.5)
+    ax.set_xlabel('Stretch distance (Å)')
+    ax.set_ylabel('Energy (Ha)')
+    ax.set_title(title or 'N₂ ground state energy: QSENSE vs UCJ')
 
     # Legend
     if show_legend:
-        legend_args = dict(loc='upper left', bbox_to_anchor=(1.02, 1.0), fontsize=10, framealpha=0.95, edgecolor='black', markerscale=0.8, title="Method: Parameters") if legend_outside else dict(loc='best', fontsize=10, ncol=1, framealpha=0.9)
-        ax.legend(**legend_args)
-
-    # Info box
-    text_x, text_y, va, textbox_props, info_text = build_info_box(
-        df_qsense, df_ucj, param_cols_df_qsense, param_cols_df_ucj,
-        relevant_independent_variables_qsense, relevant_independent_variables_ucj,
-        distance_col, legend_outside)
-    ax.text(text_x, text_y, info_text, transform=ax.transAxes,
-            fontsize=9, verticalalignment=va, bbox=textbox_props, family='monospace')
+        ax.legend(
+            loc='best', fontsize=8, frameon=True, framealpha=0.85,
+            edgecolor='none', handlelength=1.5, borderpad=0.4,
+            labelspacing=0.3, markerscale=0.8,
+        )
 
     plt.tight_layout()
     if save_path:
-        fig.savefig(save_path, dpi=dpi, bbox_inches='tight')
+        from pathlib import Path as _P
+        _sp = _P(save_path)
+        fig.savefig(_sp.with_suffix('.pdf'), dpi=300, bbox_inches='tight')
+        fig.savefig(_sp.with_suffix('.png'), dpi=300, bbox_inches='tight')
         print(f"Saved: {save_path}")
     plt.close(fig)
     return fig
@@ -2005,15 +2231,18 @@ def plot_method_comparison_generic(
     title='Comparison: Our Method vs UCJ',
     segregate_us_by=None,
     HCI=None,
-    y_axis="both"
+    y_axis="both",
+    hci_eps=None,
 ):
     """
     Create a comparison plot of CSF-based methods vs UCJ (formerly SQD) and optionally HCI.
     y_axis: 'shots', 'dim', or 'both' (default: 'both')
     Only one legend box is shown, outside the plotting area.
-    Uses color palettes from colour_palettes.py.
+    Uses Wong (2011) colorblind-safe palette constants.
     HCI: optional dataframe with columns ['stretch_distance', 'num_sds', 'energy']
     If reference_energy is None, plots are made without the chemical accuracy line or error bars to reference.
+    When csf_yes_avo is None, CSF series are split by adaptive_sampling_scorer and coloured
+    with two separate palettes (green and orange).
     """
     chemical_accuracy = 0.0016  # 1 kcal/mol in Hartree
 
@@ -2036,17 +2265,31 @@ def plot_method_comparison_generic(
     if nrows == 0:
         raise ValueError("y_axis must be one of 'shots', 'dim', or 'both'")
 
-    fig, axes = plt.subplots(nrows, 2, figsize=(20, 7 * nrows))
+    fig, axes = plt.subplots(nrows, 2, figsize=(7.0, 3.2 * nrows))
     if nrows == 1:
         axes = np.expand_dims(axes, axis=0)
-    fig.suptitle(title, fontsize=18, fontweight='bold', y=0.995)
+    fig.suptitle(title, y=0.995)
 
-    # Color palettes
-    csf_palette = green_palette = green_cmap
-    csf_avo_palette = red_palette = red_cmap
-    ucj_palette = blue_palette = blue_cmap
-    hci_palette = purple_pink_cmap
+    # Color palettes — single Wong colours for each method family
+    csf_palette = CB_GREEN
+    csf_avo_palette = CB_VERMIL
+    ucj_palette = CB_BLUE
+    hci_palette = CB_PURPLE
     hci_marker = 'D'
+
+    # Ordered palette pool for per-scorer colouring (when AVO is inactive)
+    CSF_SCORER_PALETTES = [CB_GREEN, CB_ORANGE, CB_PURPLE, CB_SKY]
+
+    # When AVO is not active and the dataframe carries multiple adaptive_sampling_scorer
+    # values, each scorer gets its own palette from CSF_SCORER_PALETTES.
+    avo_is_active = csf_yes_avo is not None
+    use_dual_csf_palettes = (
+        not avo_is_active
+        and csf_no_avo is not None
+        and not csf_no_avo.empty
+        and 'adaptive_sampling_scorer' in csf_no_avo.columns
+        and csf_no_avo['adaptive_sampling_scorer'].nunique() > 1
+    )
 
     # For legend deduplication
     legend_entries = {}
@@ -2062,36 +2305,37 @@ def plot_method_comparison_generic(
         ax_shots = axes[1, idx] if plot_shots and nrows == 2 else (axes[0, idx] if plot_shots and nrows == 1 and not plot_dim else None)
 
         if ax_dim:
-            ax_dim.set_title(f"Split Spins = {split_spins}", fontsize=16, fontweight='bold')
-            ax_dim.set_xlabel("Final Problem Size (Total SDs)", fontsize=14, fontweight='bold')
-            ax_dim.set_ylabel("Absolute Energy Error (Hartree)" if reference_energy is not None else "Energy (Hartree)", fontsize=14, fontweight='bold')
+            ax_dim.set_title(f"Split spins = {split_spins}")
+            ax_dim.set_xlabel("Final problem size (total SDs)")
+            ax_dim.set_ylabel("Abs. energy error (Ha)" if reference_energy is not None else "Energy (Ha)")
         if ax_shots:
-            ax_shots.set_title(f"Split Spins = {split_spins}", fontsize=16, fontweight='bold')
-            ax_shots.set_xlabel("Shots", fontsize=14, fontweight='bold')
-            ax_shots.set_ylabel("Absolute Energy Error (Hartree)" if reference_energy is not None else "Energy (Hartree)", fontsize=14, fontweight='bold')
+            ax_shots.set_title(f"Split spins = {split_spins}")
+            ax_shots.set_xlabel("Shots")
+            ax_shots.set_ylabel("Abs. energy error (Ha)" if reference_energy is not None else "Energy (Ha)")
 
         sd_col = 'Total SDs (post-split-spins)' if split_spins else 'Total SDs (pre-split-spins)'
 
-        def plot_csf_variant(df, label_prefix, marker, palette, dashed=False):
+        def plot_csf_variant(df, label_prefix, marker, palette, dashed=False, seg_override=None):
+            _seg = seg_override if seg_override is not None else segregate_us_by
             if df is None or df.empty:
                 return []
             df_subset = df[df['split_spins'] == split_spins]
             if df_subset.empty:
                 return []
-            if segregate_us_by:
-                groups = df_subset.groupby(segregate_us_by)
+            if _seg:
+                groups = df_subset.groupby(_seg)
                 color_keys = [ _group_key_to_color_key(k) for k in groups.groups.keys() ]
                 color_map = create_color_mapping(color_keys, palette)
             else:
                 groups = [('All', df_subset)]
-                color_map = {"All": palette(0.5)}
+                color_map = {"All": palette}
             plotted_averaged_cols = set()
             for i, (group_keys, group_df) in enumerate(groups):
-                if segregate_us_by:
-                    if len(segregate_us_by) == 1:
-                        group_label = f"{segregate_us_by[0]}={group_keys if not isinstance(group_keys, tuple) else group_keys[0]}"
+                if _seg:
+                    if len(_seg) == 1:
+                        group_label = f"{_seg[0]}={group_keys if not isinstance(group_keys, tuple) else group_keys[0]}"
                     else:
-                        group_label = ", ".join([f"{k}={v}" for k, v in zip(segregate_us_by, group_keys)])
+                        group_label = ", ".join([f"{k}={v}" for k, v in zip(_seg, group_keys)])
                     full_label = f"{label_prefix} ({group_label})"
                 else:
                     full_label = label_prefix
@@ -2114,19 +2358,37 @@ def plot_method_comparison_generic(
                         if reference_energy is not None:
                             handle = ax.errorbar(
                                 x, abs(energy_mean - reference_energy), yerr=energy_std,
-                                fmt=marker + line_style, markersize=8, linewidth=2.5, capsize=5,
-                                label=full_label, color=c, alpha=0.8
+                                fmt=marker + line_style, markersize=3, linewidth=1.2, capsize=3,
+                                label=full_label, color=c, alpha=0.85
                             )
                         else:
                             handle = ax.errorbar(
                                 x, energy_mean, yerr=energy_std,
-                                fmt=marker + line_style, markersize=8, linewidth=2.5, capsize=5,
-                                label=full_label, color=c, alpha=0.8
+                                fmt=marker + line_style, markersize=3, linewidth=1.2, capsize=3,
+                                label=full_label, color=c, alpha=0.85
                             )
                         legend_entries[full_label] = handle
             return list(plotted_averaged_cols)
 
-        plot_csf_variant(csf_no_avo, 'CSF', 'o', csf_palette)
+        # Plot CSF (no-AVO): use per-scorer palettes when multiple scorers are present
+        if use_dual_csf_palettes:
+            scorer_values = sorted(csf_no_avo['adaptive_sampling_scorer'].dropna().unique())
+            for scorer_val, palette in zip(scorer_values, CSF_SCORER_PALETTES):
+                scorer_df = csf_no_avo[csf_no_avo['adaptive_sampling_scorer'] == scorer_val]
+                # Exclude 'adaptive_sampling_scorer' (already split per scorer) and any
+                # columns that are all-NaN or non-varying for this scorer's data,
+                # so that uniform (non-adaptive) rows are not silently dropped by groupby.
+                effective_seg = [
+                    c for c in segregate_us_by
+                    if c != 'adaptive_sampling_scorer'
+                    and c in scorer_df.columns
+                    and scorer_df[c].notna().any()
+                    and scorer_df[c].nunique() > 1
+                ]
+                plot_csf_variant(scorer_df, f'CSF [{scorer_val}]', 'o', palette, seg_override=effective_seg)
+        else:
+            plot_csf_variant(csf_no_avo, 'CSF', 'o', csf_palette)
+
         plot_csf_variant(csf_yes_avo, 'CSF+AVO', '^', csf_avo_palette)
 
         if ucj is not None:
@@ -2155,14 +2417,14 @@ def plot_method_comparison_generic(
                             if reference_energy is not None:
                                 handle = ax.errorbar(
                                     x, abs(energy_mean - reference_energy), yerr=energy_std,
-                                    fmt='s--', markersize=8, linewidth=2.5, capsize=5,  
-                                    label=f'UCJ (reps={reps})', alpha=0.8, color=c_ucj
+                                    fmt='s--', markersize=3, linewidth=1.2, capsize=3,  
+                                    label=f'UCJ (reps={reps})', alpha=0.85, color=c_ucj
                                 )
                             else:
                                 handle = ax.errorbar(
                                     x, energy_mean, yerr=energy_std,
-                                    fmt='s--', markersize=8, linewidth=2.5, capsize=5,  
-                                    label=f'UCJ (reps={reps})', alpha=0.8, color=c_ucj
+                                    fmt='s--', markersize=3, linewidth=1.2, capsize=3,  
+                                    label=f'UCJ (reps={reps})', alpha=0.85, color=c_ucj
                                 )
                             legend_entries[f'UCJ (reps={reps})'] = handle
 
@@ -2176,27 +2438,26 @@ def plot_method_comparison_generic(
                 for stretch in hci_df['stretch_distance'].unique():
                     hci_stretch = hci_df[hci_df['stretch_distance'] == stretch]
                     c_hci = color_map_hci[stretch]
+                    hci_lbl = f'HCI ({stretch}A, ε={hci_eps:.0e})' if hci_eps is not None else f'HCI ({stretch}A)'
                     if ax_dim is not None:
                         if reference_energy is not None:
                             handle = ax_dim.plot(
                                 hci_stretch['num_sds'], abs(hci_stretch['energy'] - reference_energy),
-                                marker=hci_marker, linestyle=':', markersize=8, linewidth=2.5, alpha=0.8, color=c_hci,
-                                label=f'HCI ({stretch}A)'
+                                marker=hci_marker, linestyle=':', markersize=3, linewidth=1.2, alpha=0.85, color=c_hci,
+                                label=hci_lbl
                             )
                         else:
                             handle = ax_dim.plot(
                                 hci_stretch['num_sds'], hci_stretch['energy'],
-                                marker=hci_marker, linestyle=':', markersize=8, linewidth=2.5, alpha=0.8, color=c_hci,
-                                label=f'HCI ({stretch}A)'
+                                marker=hci_marker, linestyle=':', markersize=3, linewidth=1.2, alpha=0.85, color=c_hci,
+                                label=hci_lbl
                             )
-                        legend_entries[f'HCI ({stretch}A)'] = handle[0]
+                        legend_entries[hci_lbl] = handle[0]
 
         for ax in [ax for ax in [ax_dim, ax_shots] if ax is not None]:
             if reference_energy is not None:
-                ax.axhline(y=chemical_accuracy, color='red', linestyle='--', linewidth=2, label='Chemical Accuracy', zorder=1)
+                ax.axhline(y=chemical_accuracy, color='grey', linestyle='--', linewidth=0.6, label='Chem. accuracy', zorder=1)
             ax.set_xscale('log')
-            # Removed log scale for y-axis
-            ax.grid(True, alpha=0.3, linestyle='--')
 
     # Only one legend, outside the plot, no duplicates
     handles, labels = [], []
@@ -2205,9 +2466,11 @@ def plot_method_comparison_generic(
             handles.append(handle)
             labels.append(label)
     if handles:
-        fig.legend(handles, labels, loc='center left', bbox_to_anchor=(1.01, 0.5), framealpha=0.9, fontsize=12)
+        fig.legend(handles, labels, loc='lower center', bbox_to_anchor=(0.5, -0.06),
+                   ncol=min(len(handles), 5), fontsize=8, frameon=False,
+                   handlelength=2.0, columnspacing=1.5)
 
-    plt.tight_layout(rect=[0, 0, 0.85, 1])
+    plt.tight_layout()
     return fig, axes
 
 
@@ -2222,8 +2485,7 @@ def extract_stretch_from_filename(filename):
 def generate_hci_dataframe(
     hamiltonian_dir,
     occs=(5, 5),
-    eps=5e-4,
-    verbose=True
+    eps=5e-4
 ) -> pd.DataFrame:
     """
     Generate a DataFrame containing HCI energy trajectories for all FCIDUMP files in a directory.
@@ -2257,8 +2519,6 @@ def generate_hci_dataframe(
     for i, path in enumerate(fcidump_files):
         # Extract stretch distance from filename
         stretch = extract_stretch_from_filename(path.name)
-        if verbose:
-            print(f"Processing {path.name} (stretch={stretch} A)")
         ham = pyci.hamiltonian(str(path))
         wfn_hci = pyci.fullci_wfn(ham.nbasis, *occs)
         wfn_hci.add_hartreefock_det()
@@ -2270,7 +2530,7 @@ def generate_hci_dataframe(
         # Run HCI iterations
         niter = 0
         while dets_added:
-            dets_added = pyci.add_hci(ham, wfn_hci, e_vecs[0], eps=eps)
+            dets_added = pyci.add_hci(ham, wfn_hci, e_vecs[0], eps=eps) 
             op.update(ham, wfn_hci)
             e_vals, e_vecs = op.solve(n=1, tol=1.0e-9)
             niter += 1
@@ -2283,7 +2543,5 @@ def generate_hci_dataframe(
                 'energy': energy
             })
     df_hci = pd.DataFrame(all_rows)
-    if verbose:
-        print(f"Generated HCI dataframe with {len(df_hci)} rows for {len(fcidump_files)} geometries.")
     return df_hci
 

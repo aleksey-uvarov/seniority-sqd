@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
-import seaborn as sns
+from matplotlib.lines import Line2D
 from typing import List, Dict, Tuple, Union
 from pathlib import Path
 import pyci
@@ -11,6 +11,100 @@ from typing import NewType
 import sys, os as _os
 sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
 
+# ============================================================================
+# STYLE GUIDE BOILERPLATE — apply once at import time
+# ============================================================================
+import scienceplots  # noqa: F401
+
+plt.style.use(["science", "no-latex"])
+plt.rcParams.update({
+    # ── Typography ──
+    "font.family":          "serif",
+    "font.size":            10,
+    "axes.titlesize":       12,
+    "axes.labelsize":       12,
+    "xtick.labelsize":      10,
+    "ytick.labelsize":      10,
+    "legend.fontsize":      8.5,
+    "figure.titlesize":     14,
+    # ── Lines & markers ──
+    "lines.linewidth":      1.2,
+    "lines.markersize":     5,
+    # ── Axes ──
+    "axes.linewidth":       0.6,
+    "axes.grid":            False,
+    "axes.spines.top":      False,
+    "axes.spines.right":    False,
+    # ── Ticks ──
+    "xtick.direction":      "in",
+    "ytick.direction":      "in",
+    "xtick.major.width":    0.6,
+    "ytick.major.width":    0.6,
+    "xtick.minor.visible":  True,
+    "ytick.minor.visible":  True,
+    "xtick.top":            False,
+    "ytick.right":          False,
+    "xtick.minor.top":      False,
+    "ytick.minor.right":    False,
+    # ── Save ──
+    "savefig.dpi":          300,
+    "savefig.bbox":         "tight",
+    "savefig.pad_inches":   0.05,
+    "figure.dpi":           150,
+})
+
+# ── Wong (2011) colorblind-safe palette ──
+CB_BLUE   = "#0072B2"
+CB_ORANGE = "#E69F00"
+CB_GREEN  = "#009E73"
+CB_VERMIL = "#D55E00"
+CB_PURPLE = "#CC79A7"
+CB_SKY    = "#56B4E9"
+CB_YELLOW = "#F0E442"
+
+# ── Semantic color mapping for this notebook ──
+# FCI = black (reference), QSENSE = blue, UCJ = orange
+COLOR_FCI    = "k"
+COLOR_QSENSE = CB_BLUE
+COLOR_UCJ    = CB_ORANGE
+
+MARKER_FCI    = "o"
+MARKER_QSENSE = "s"
+MARKER_UCJ    = "D"
+
+# ── Helpers ──
+
+def _panel_label(ax, label, x=-0.12, y=1.06):
+    ax.text(x, y, f"({label})", transform=ax.transAxes,
+            fontsize=13, fontweight="bold", va="top", ha="left")
+
+
+def _save_figure(fig, stem, save_dir=None):
+    """Save both PDF (vector) and PNG (raster) at 300 dpi."""
+    if save_dir is None:
+        return
+    save_dir = Path(save_dir)
+    save_dir.mkdir(parents=True, exist_ok=True)
+    fig.savefig(save_dir / f"{stem}.pdf", dpi=300, bbox_inches="tight")
+    fig.savefig(save_dir / f"{stem}.png", dpi=300, bbox_inches="tight")
+
+
+def _method_legend_kwargs():
+    """Standard per-axis legend kwargs."""
+    return dict(
+        fontsize=8,
+        frameon=True,
+        framealpha=0.85,
+        edgecolor="none",
+        handlelength=1.5,
+        borderpad=0.4,
+        labelspacing=0.3,
+    )
+
+
+# ============================================================================
+# DATA PROCESSING UTILITIES (unchanged logic, minor SWE cleanup)
+# ============================================================================
 
 def ab_bitstrings_to_spinorb(a_str, b_str, norb):
     """Convert (α_int, β_int) bitstrings back to full spin–orbital occupation vector."""
@@ -22,81 +116,55 @@ def ab_bitstrings_to_spinorb(a_str, b_str, norb):
     return sd
 
 
-# Type Aliases for clarity
 slater_determinant_bitstring = NewType('slater_determinant_bitstring', np.ndarray)
 slater_determinant_int = NewType('slater_determinant_int', int)
 coefficient = NewType('coefficient', float)
 
 
 def spinorb_to_ab_bitstrings(sd):
-    """Convert full spin–orbital occupation vector (len=2*norb)
-    to (α_int, β_int) bitstrings for PySCF FCI."""
+    """Convert full spin–orbital occupation vector to (α_int, β_int) bitstrings."""
     norb = len(sd) // 2
-    occ_a = sd[0::2]  # even indices → alpha orbitals
-    occ_b = sd[1::2]  # odd indices  → beta orbitals
-    # Convert to bitstrings (LSB = orbital 0)
-    mask = (1 << np.arange(norb, dtype=np.uint64)) # np arrange creates [0, 1, 2, ..., norb-1], and 1<< does bitshift, so we get [1, 2, 4, 8, ..., 2**(norb-1)]
+    occ_a = sd[0::2]
+    occ_b = sd[1::2]
+    mask = (1 << np.arange(norb, dtype=np.uint64))
     return int(mask @ occ_a), int(mask @ occ_b)
 
 
 def format_fci_as_dataframe(wfn_fci, eigvecs, geometry_idx=0):
-    """
-    Format FCI wavefunction into same DataFrame structure as QSENSE/UCJ
-    
-    Args:
-        wfn_fci: pyci wavefunction object
-        eigvecs: eigenvector coefficients from FCI solve
-        geometry_idx: which geometry this is (for labeling)
-    
-    Returns:
-        DataFrame with columns: spin-up, spin-down, probability, both spins
-    """
-    # Get probabilities — use only the ground state eigenvector.
-    # PyCI's op.solve(n=k) returns eigvecs with shape (k, n_dets) in DESCENDING
-    # energy order, so the ground state is the LAST row (index -1).
-    # When n=1 the result is 1-D.
+    """Format FCI wavefunction into same DataFrame structure as QSENSE/UCJ."""
     gs_vec = eigvecs[-1] if eigvecs.ndim == 2 else eigvecs
     probabilities = np.abs(gs_vec) ** 2
-    
-    # Get all determinants as occupation arrays
-    # Shape: (n_determinants, 2) where each row is [alpha_occ, beta_occ]
+
     all_dets = wfn_fci.to_occ_array()
-    
-    # Convert occupation arrays to bitstring integers
-    # PyCI stores occupations as arrays of occupied orbital indices
-    # We need to convert to bitstring format matching QSENSE/UCJ
+
     def occ_array_to_bitstring(occ_array):
-        """Convert occupation array (list of occupied orbitals) to bitstring integer"""
         bitstring = 0
         for orb in occ_array:
             bitstring |= (1 << orb)
         return bitstring
-    
-    spin_up_list = []
-    spin_down_list = []
-    
-    for det in all_dets:
-        spin_up_list.append(occ_array_to_bitstring(det[0]))
-        spin_down_list.append(occ_array_to_bitstring(det[1]))
-    
-    # Create DataFrame
+
+    spin_up_list = [occ_array_to_bitstring(det[0]) for det in all_dets]
+    spin_down_list = [occ_array_to_bitstring(det[1]) for det in all_dets]
+
     fci_df = pd.DataFrame({
         'spin-up': spin_up_list,
         'spin-down': spin_down_list,
-        'probability': probabilities
+        'probability': probabilities,
     })
-    
-    # Add combined spin column for easier visualization
     fci_df['both spins'] = fci_df['spin-up'] + fci_df['spin-down']
-    
+
     print(f"\nFCI Geometry {geometry_idx} Statistics:")
     print(f"Total probability: {fci_df['probability'].sum():.10f}")
     print(f"Number of determinants: {len(fci_df)}")
     print(f"Max probability: {fci_df['probability'].max():.6e}")
     print(f"Number with prob > 1e-4: {(fci_df['probability'] > 1e-4).sum()}")
-    
+
     return fci_df
 
+
+# ============================================================================
+# DATACLASSES
+# ============================================================================
 
 @dataclass
 class Determinant:
@@ -109,40 +177,41 @@ class Determinant:
             return NotImplemented
         return self.config == other.config
 
+
 @dataclass
 class QSENSEState:
     """Represents a QSENSE state with its determinant distribution."""
     state_id: int
-    determinants_pmf: Dict[Tuple[int, int], float]  # (spin-up, spin-down) -> probability
-    determinants_amplitudes: Dict[Tuple[int, int], float]  # (spin-up, spin-down) -> amplitude
-    overlap_with_important: List[Tuple[Determinant, float, float]]  # (det, qsense_prob, fci_prob)
+    determinants_pmf: Dict[Tuple[int, int], float]
+    determinants_amplitudes: Dict[Tuple[int, int], float]
+    overlap_with_important: List[Tuple[Determinant, float, float]]
     n_spin_orbitals: int
-    csf_format: List[Union[List[slater_determinant_bitstring], List[slater_determinant_int], List[coefficient]]] = None  # To be filled in __post_init__
+    csf_format: List[Union[List[slater_determinant_bitstring],
+                           List[slater_determinant_int],
+                           List[coefficient]]] = None
 
     def __post_init__(self):
-        """
-        Converts the determinant distribution to the list-based format expected by Helm_between_CSFs
-        and stores it in the `csf_format` attribute.
-        """
-    
-        determinants = [ab_bitstrings_to_spinorb(spin_up_int, spin_down_int, self.n_spin_orbitals) for spin_up_int, spin_down_int in self.determinants_pmf.keys()]
-        coefficients = [amplitude for amplitude in self.determinants_amplitudes.values()]
-        
-        # The original implementation of Helm_between_CSFs seems to use CSF[0] and CSF[2],
-        # so we will create a list with an empty list for the indices (CSF[1]).
+        determinants = [
+            ab_bitstrings_to_spinorb(su, sd, self.n_spin_orbitals)
+            for su, sd in self.determinants_pmf.keys()
+        ]
+        coefficients = list(self.determinants_amplitudes.values())
         self.csf_format = [determinants, [], coefficients]
-    
+
     def get_total_overlap(self) -> float:
-        """Calculate total probability mass in important FCI determinants (QSENSE probs)."""
-        return sum(qsense_prob for _, qsense_prob, _ in self.overlap_with_important)
-    
+        return sum(qp for _, qp, _ in self.overlap_with_important)
+
     def get_fci_overlap_mass(self) -> float:
-        """Total FCI probability mass for overlapped determinants."""
-        return sum(fci_prob for _, _, fci_prob in self.overlap_with_important)
+        return sum(fp for _, _, fp in self.overlap_with_important)
+
+
+# ============================================================================
+# ANALYZER CLASSES
+# ============================================================================
 
 class FCIAnalyzer:
     """Main class for FCI analysis."""
-    
+
     def __init__(self, fcidump_path: str, occs: Tuple[int, int] = (5, 5)):
         self.fcidump_path = fcidump_path
         self.occs = occs
@@ -151,121 +220,94 @@ class FCIAnalyzer:
         self.eigvecs = None
         self.df_fci = None
         self.important_determinants = []
-    
-    def load_and_solve_fci(self, num_eigenvalues: int = 1, tol: float = 1e-10) -> Tuple[float, np.ndarray]:
-        """Load FCIDUMP and solve FCI problem using PyCI."""
+
+    def load_and_solve_fci(self, num_eigenvalues: int = 1, tol: float = 1e-10):
         print(f"Loading FCIDUMP from: {self.fcidump_path}")
-        
-        # Use PyCI to solve FCI
         hamiltonian = pyci.hamiltonian(self.fcidump_path)
         self.wfn_fci = pyci.fullci_wfn(hamiltonian.nbasis, *self.occs)
         self.wfn_fci.add_all_dets()
-        
+
         print(f"System: {hamiltonian.nbasis} orbitals, {self.occs} electrons")
         print(f"Total determinants: {len(self.wfn_fci)}")
         print("Solving FCI...")
-        
+
         op = pyci.sparse_op(hamiltonian, self.wfn_fci)
         eigvals, eigvecs = op.solve(n=num_eigenvalues, tol=tol)
-        
-        # PyCI returns eigenvalues in DESCENDING order (most negative = ground state last).
-        self.eigvals = eigvals          # all requested eigenvalues, descending order
-        self.fci_ground_energy = eigvals[-1]   # ground state is last (most negative)
-        self.eigvecs = eigvecs          # shape (num_eigenvalues, n_dets), same order
-        
+
+        self.eigvals = eigvals
+        self.fci_ground_energy = eigvals[-1]
+        self.eigvecs = eigvecs
+
         for i, e in enumerate(eigvals):
             label = "GS" if i == len(eigvals) - 1 else f"S{len(eigvals) - 1 - i}"
             print(f"FCI Energy[{i}] ({label}): {e:.8f}")
-        
+
         return eigvals, eigvecs
-    
+
     def wavefunction_to_dataframe(self):
-        """Convert FCI wavefunction to DataFrame using existing utility."""
         print("Converting wavefunction to DataFrame...")
-        
-        # Use the existing utility function
         self.df_fci = format_fci_as_dataframe(self.wfn_fci, self.eigvecs, geometry_idx=0)
-        
-        # Sort by probability
         self.df_fci = self.df_fci.sort_values('probability', ascending=False).reset_index(drop=True)
         self.df_fci['cumulative_probability'] = self.df_fci['probability'].cumsum()
-        
         return self.df_fci
-    
+
     def extract_important_determinants(self, cutoff: float = 1e-4):
-        """Extract determinants with probability above cutoff."""
         print(f"\nExtracting determinants with probability > {cutoff}")
-        
         important_mask = self.df_fci['probability'] > cutoff
         important_df = self.df_fci[important_mask].copy()
-        
-        # Create Determinant objects
-        self.important_determinants = []
-        for idx, row in important_df.iterrows():
-            det = Determinant(
-                config=(row['spin-up'], row['spin-down']),
-                fci_probability=row['probability']
-            )
-            self.important_determinants.append(det)
-        
+
+        self.important_determinants = [
+            Determinant(config=(row['spin-up'], row['spin-down']),
+                        fci_probability=row['probability'])
+            for _, row in important_df.iterrows()
+        ]
+
         total_prob = important_df['probability'].sum()
         print(f"Found {len(self.important_determinants)} important determinants")
         print(f"Total probability captured: {total_prob:.6f}")
-        
         return self.important_determinants
 
 
 class QSENSEAnalyzer:
     """Separate class for QSENSE state analysis."""
-    
+
     def __init__(self):
         self.qsense_states: Dict[int, QSENSEState] = {}
         self.qsense_states_with_overlap: Dict[int, QSENSEState] = {}
         self.df_qsense = None
-    
-    def load_qsense_states(self, data_folder: Path, n_spin_orbitals: int, important_determinants: List[Determinant] = None):
-        """Load QSENSE states from output folder."""
+
+    def load_qsense_states(self, data_folder: Path, n_spin_orbitals: int,
+                           important_determinants: List[Determinant] = None):
         print(f"\nLoading QSENSE states from {data_folder}")
-        
-        state_files = [f for f in data_folder.iterdir() if "state" in f.name and "sds" in f.name]
+        state_files = [f for f in data_folder.iterdir()
+                       if "state" in f.name and "sds" in f.name]
         n_states = len(state_files)
         print(f"Number of states: {n_states}")
-        
+
         all_qsense_dets = []
-        
+
         for ucsf_file in state_files:
             state_id = int(ucsf_file.stem.replace("state_", "").replace("_sds", ""))
             pdf_file = data_folder / f"state_{state_id}_pdf.txt"
             amplitudes_file = data_folder / f"state_{state_id}_amplitudes.txt"
-            
-            # Read determinants and probabilities and amplitudes
-            sds = pd.read_csv(ucsf_file, sep=r'\s+', header=None, names=["spin-up", "spin-down"])
+
+            sds = pd.read_csv(ucsf_file, sep=r'\s+', header=None,
+                              names=["spin-up", "spin-down"])
             probabilities = np.loadtxt(pdf_file)
             amplitudes = np.loadtxt(amplitudes_file)
-            
-            # Create determinant distribution for this state.
-            # det_distribution stores the within-sector PMF P_α(d), i.e. the raw per-sector
-            # probabilities (summing to 1 per sector). These are used directly in the
-            # partition-sampling optimisation where allocation weights π_α are applied separately.
-            # The combined mixture DataFrame uses prob_mixture = P_α(d) / n_states, assuming
-            # all states are equally weighted; adjust if a non-uniform prior over sectors is used.
+
             det_distribution = {}
             for idx, row in sds.iterrows():
                 config = (row['spin-up'], row['spin-down'])
-                prob_mixture = probabilities[idx] / n_states  # mixture probability for combined DataFrame
-                det_distribution[config] = probabilities[idx]  # within-sector PMF for optimisation
-                
-                # Add to combined DataFrame using mixture probabilities so that
-                # df_qsense['probability'].sum() ≈ 1.0 across all states and determinants.
+                det_distribution[config] = probabilities[idx]
                 all_qsense_dets.append({
                     'spin-up': row['spin-up'],
                     'spin-down': row['spin-down'],
-                    'probability': prob_mixture,
+                    'probability': probabilities[idx] / n_states,
                     'amplitude': amplitudes[idx],
-                    'state_id': state_id
+                    'state_id': state_id,
                 })
-            
-            # Find overlap with important FCI determinants if provided
+
             overlaps = []
             if important_determinants is not None:
                 important_configs = {det.config: det for det in important_determinants}
@@ -273,584 +315,334 @@ class QSENSEAnalyzer:
                     if config in important_configs:
                         fci_det = important_configs[config]
                         overlaps.append((fci_det, qsense_prob, fci_det.fci_probability))
-            
-            # Create QSENSEState object
+
             qsense_state = QSENSEState(
                 state_id=state_id,
                 determinants_pmf=det_distribution,
-                determinants_amplitudes={config: amplitudes[idx] for idx, config in enumerate(det_distribution.keys())},
+                determinants_amplitudes={
+                    config: amplitudes[idx]
+                    for idx, config in enumerate(det_distribution.keys())
+                },
                 overlap_with_important=overlaps,
-                n_spin_orbitals=n_spin_orbitals
+                n_spin_orbitals=n_spin_orbitals,
             )
-            
             self.qsense_states[state_id] = qsense_state
-            
+
             if important_determinants is not None:
                 print(f"  State {state_id}: {len(overlaps)} overlapping determinants, "
                       f"total overlap: {qsense_state.get_total_overlap():.4f}")
-        
-        # Create combined DataFrame
+
         self.df_qsense = pd.DataFrame(all_qsense_dets)
-        self.df_qsense['both spins'] = self.df_qsense['spin-up'] + self.df_qsense['spin-down']
-        
-        # Check for duplicates
+        self.df_qsense['both spins'] = (self.df_qsense['spin-up']
+                                        + self.df_qsense['spin-down'])
+
         duplicates = self.df_qsense.duplicated(subset=['spin-up', 'spin-down'], keep=False)
         if duplicates.any():
             print(f"Warning: Found {duplicates.sum()} duplicate determinants across states")
         else:
-            print(f"✓ No duplicate determinants found")
-        
+            print("No duplicate determinants found")
+
         print(f"\nQSENSE DataFrame created with {len(self.df_qsense)} determinants")
         print(f"Total probability: {self.df_qsense['probability'].sum():.10f}")
-        
         return self.qsense_states, self.df_qsense
-    
+
     def compute_overlap_with_fci(self, important_determinants: List[Determinant]):
-        """Compute overlap between QSENSE states and important FCI determinants."""
         print("\nComputing overlap with FCI important determinants...")
-        
         important_configs = {det.config: det for det in important_determinants}
         overlapping_states = {}
-        
+
         for state_id, state in self.qsense_states.items():
             overlaps = []
             for config, qsense_prob in state.determinants_pmf.items():
                 if config in important_configs:
                     fci_det = important_configs[config]
                     overlaps.append((fci_det, qsense_prob, fci_det.fci_probability))
-            
+
             state.overlap_with_important = overlaps
             if overlaps:
                 overlapping_states[state_id] = state
                 print(f"  State {state_id}: {len(overlaps)} overlapping determinants, "
                       f"total overlap: {state.get_total_overlap():.4f}")
-        
+
         self.qsense_states_with_overlap = overlapping_states
         return overlapping_states
-    
 
 
 # ============================================================================
-# VISUALIZATION FUNCTIONS
+# VISUALIZATION FUNCTIONS  (refactored to thesis style guide)
 # ============================================================================
-
 
 def extract_molecule_info(fcidump_path):
-    """
-    Extract molecule name, stretch distance, and basis set from FCIDUMP filename.
-    
-    Expected format: n2_X_XX_basis_YoYe_FCIDUMP or N2_X_XX_basis_YoYe_FCIDUMP
-    Returns: (molecule_name, stretch_distance_str, stretch_distance_float, basis_set)
-    """
-    from pathlib import Path
-    
+    """Extract molecule name, stretch distance, and basis set from FCIDUMP filename."""
     filename = Path(fcidump_path).name
     parts = filename.split('_')
-    
+
     if len(parts) >= 4 and parts[0].lower() in ['n2', 'h2', 'lih', 'h2o', 'co', 'nh3']:
-        molecule = parts[0].upper()  # N2, H2, etc.
-        
-        # Extract stretch distance (e.g., "1_10" -> "1.10")
+        molecule = parts[0].upper()
         if len(parts) >= 3:
-            dist_part1 = parts[1]
-            dist_part2 = parts[2]
-            stretch_str = f"{dist_part1}.{dist_part2}"
-            
-            # Extract basis set if available
+            stretch_str = f"{parts[1]}.{parts[2]}"
             basis_set = parts[3] if len(parts) > 3 else "unknown"
-            
             try:
                 stretch_float = float(stretch_str)
                 return molecule, stretch_str, stretch_float, basis_set
             except ValueError:
                 pass
-    
-    # Fallback: just return filename
+
     return filename, "unknown", None, "unknown"
 
-def compare_probability_distributions(qsense_df, ucj_df, fci_df, 
-                                     threshold=1e-8, figsize=(15, 10)):
+
+def compare_probability_distributions(qsense_df, ucj_df, fci_df,
+                                      threshold=1e-8, save_dir=None, suffix=""):
     """
-    Create comprehensive comparison plots of three probability distributions
-    
-    Args:
-        qsense_df, ucj_df, fci_df: DataFrames with columns [spin-up, spin-down, probability]
-        threshold: minimum probability to include in plots
-        figsize: figure size
+    Two-row, three-column comparison of probability distributions.
+
+    Row 1: sorted log-scale probability for each method.
+    Row 2: cumulative probability for each method.
     """
-    fig, axes = plt.subplots(2, 3, figsize=figsize)
-    
-    # Filter to important determinants
-    qsense_filtered = qsense_df[qsense_df['probability'] > threshold].copy()
-    ucj_filtered = ucj_df[ucj_df['probability'] > threshold].copy()
-    fci_filtered = fci_df[fci_df['probability'] > threshold].copy()
-    
-    # Sort by probability descending
-    qsense_filtered = qsense_filtered.sort_values('probability', ascending=False).reset_index(drop=True)
-    ucj_filtered = ucj_filtered.sort_values('probability', ascending=False).reset_index(drop=True)
-    fci_filtered = fci_filtered.sort_values('probability', ascending=False).reset_index(drop=True)
-    
+    fig, axes = plt.subplots(2, 3, figsize=(7.0, 5.0))
+
+    # Filter and sort
+    dfs = {}
+    for name, df in [('QSENSE', qsense_df), ('UCJ', ucj_df), ('FCI', fci_df)]:
+        filtered = df[df['probability'] > threshold].copy()
+        dfs[name] = filtered.sort_values('probability', ascending=False).reset_index(drop=True)
+
     methods = [
-        ('QSENSE', qsense_filtered, 'blue'),
-        ('UCJ', ucj_filtered, 'green'),
-        ('FCI', fci_filtered, 'red')
+        ('QSENSE', dfs['QSENSE'], COLOR_QSENSE, MARKER_QSENSE),
+        ('UCJ',    dfs['UCJ'],    COLOR_UCJ,    MARKER_UCJ),
+        ('FCI',    dfs['FCI'],    COLOR_FCI,    MARKER_FCI),
     ]
-    
-    # Row 1: Probability distributions (log scale)
-    for idx, (name, df, color) in enumerate(methods):
+
+    # Row 1: log-scale probability
+    for idx, (name, df, color, marker) in enumerate(methods):
         ax = axes[0, idx]
-        ax.plot(df['probability'].values, 'o-', color=color, alpha=0.6, markersize=3)
+        _panel_label(ax, chr(ord('a') + idx))
+        ax.plot(df['probability'].values, marker=marker, color=color,
+                alpha=0.85, markersize=2, linewidth=1, label=name)
         ax.set_yscale('log')
-        ax.set_xlabel('Determinant Index (sorted)')
-        ax.set_ylabel('Probability')
-        ax.set_title(f'{name}\n{len(df)} determinants > {threshold}')
-        ax.grid(True, alpha=0.3)
-    
-    # Row 2: Cumulative probability
-    for idx, (name, df, color) in enumerate(methods):
+        ax.set_xlabel("Determinant index (sorted)")
+        ax.set_ylabel("Probability")
+        # Move the title higher to avoid overlap with panel label
+        ax.set_title(f"{name} ({len(df)} dets > {threshold:.0e})", y=1.18)
+
+    # Row 2: cumulative probability
+    for idx, (name, df, color, marker) in enumerate(methods):
         ax = axes[1, idx]
+        _panel_label(ax, chr(ord('d') + idx))
         cumsum = np.cumsum(df['probability'].values)
-        ax.plot(cumsum, color=color, linewidth=2)
-        ax.axhline(y=0.95, color='black', linestyle='--', alpha=0.5, label='95%')
-        ax.axhline(y=0.99, color='gray', linestyle='--', alpha=0.5, label='99%')
-        ax.set_xlabel('Number of Determinants')
-        ax.set_ylabel('Cumulative Probability')
-        ax.set_title(f'{name} Cumulative Distribution')
-        ax.legend()
-        ax.grid(True, alpha=0.3)
-        
-        # Add text showing N for 95% and 99%
-        n_95 = np.argmax(cumsum >= 0.95) + 1
-        n_99 = np.argmax(cumsum >= 0.99) + 1
-        ax.text(0.02, 0.5, f'N(95%) = {n_95}\nN(99%) = {n_99}', 
-                transform=ax.transAxes, fontsize=9, verticalalignment='center',
-                bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
-    
-    plt.tight_layout()
+        ax.plot(cumsum, color=color, linewidth=1.5)
+        ax.axhline(y=0.95, color="grey", linestyle="--", linewidth=0.6, label="95 %")
+        ax.axhline(y=0.99, color="grey", linestyle=":",  linewidth=0.6, label="99 %")
+        ax.set_xlabel("Number of determinants")
+        ax.set_ylabel("Cumulative probability")
+        # Move the title higher to avoid overlap with panel label
+        ax.set_title(f"{name} cumulative", y=1.18)
+        ax.legend(**_method_legend_kwargs(), loc="lower right")
+
+        # Annotation: N for 95 % and 99 %
+        n_95 = int(np.argmax(cumsum >= 0.95)) + 1
+        n_99 = int(np.argmax(cumsum >= 0.99)) + 1
+        ax.text(0.1, 0.60, f"N(95 %) = {n_95}\nN(99 %) = {n_99}",
+                transform=ax.transAxes, fontsize=8, va="center")
+
+    fig.tight_layout()
+    _save_figure(fig, f"pmfs_qsense_fci_ucj_{suffix}", save_dir)
     return fig
 
+
 def compare_top_determinants(qsense_df, ucj_df, fci_df, n_top=20):
-    """
-    Compare the top N determinants across methods
-    
-    Returns a comparison DataFrame showing which determinants appear in top N for each method
-    """
-    # Get top N for each method
+    """Compare the top N determinants across methods.  (No plotting — data only.)"""
     qsense_top = set(zip(qsense_df.nlargest(n_top, 'probability')['spin-up'],
-                        qsense_df.nlargest(n_top, 'probability')['spin-down']))
+                         qsense_df.nlargest(n_top, 'probability')['spin-down']))
     ucj_top = set(zip(ucj_df.nlargest(n_top, 'probability')['spin-up'],
-                     ucj_df.nlargest(n_top, 'probability')['spin-down']))
+                      ucj_df.nlargest(n_top, 'probability')['spin-down']))
     fci_top = set(zip(fci_df.nlargest(n_top, 'probability')['spin-up'],
-                     fci_df.nlargest(n_top, 'probability')['spin-down']))
-    
-    # Find overlaps
+                      fci_df.nlargest(n_top, 'probability')['spin-down']))
+
     all_dets = qsense_top | ucj_top | fci_top
-    
     comparison_data = []
     for det in all_dets:
         comparison_data.append({
-            'spin-up': det[0],
-            'spin-down': det[1],
+            'spin-up': det[0], 'spin-down': det[1],
             'in_QSENSE': det in qsense_top,
             'in_UCJ': det in ucj_top,
             'in_FCI': det in fci_top,
-            'prob_QSENSE': qsense_df[(qsense_df['spin-up']==det[0]) & 
-                                     (qsense_df['spin-down']==det[1])]['probability'].values[0] 
-                          if det in qsense_top else 0,
-            'prob_UCJ': ucj_df[(ucj_df['spin-up']==det[0]) & 
-                              (ucj_df['spin-down']==det[1])]['probability'].values[0] 
-                       if det in ucj_top else 0,
-            'prob_FCI': fci_df[(fci_df['spin-up']==det[0]) & 
-                              (fci_df['spin-down']==det[1])]['probability'].values[0] 
-                       if det in fci_top else 0,
+            'prob_QSENSE': qsense_df.loc[
+                (qsense_df['spin-up'] == det[0]) & (qsense_df['spin-down'] == det[1]),
+                'probability'].values[0] if det in qsense_top else 0,
+            'prob_UCJ': ucj_df.loc[
+                (ucj_df['spin-up'] == det[0]) & (ucj_df['spin-down'] == det[1]),
+                'probability'].values[0] if det in ucj_top else 0,
+            'prob_FCI': fci_df.loc[
+                (fci_df['spin-up'] == det[0]) & (fci_df['spin-down'] == det[1]),
+                'probability'].values[0] if det in fci_top else 0,
         })
-    
+
     comparison_df = pd.DataFrame(comparison_data)
-    
-    # Count overlaps
+
     print(f"\n=== Top {n_top} Determinant Overlap ===")
     print(f"QSENSE ∩ UCJ: {len(qsense_top & ucj_top)}")
     print(f"QSENSE ∩ FCI: {len(qsense_top & fci_top)}")
     print(f"UCJ ∩ FCI: {len(ucj_top & fci_top)}")
     print(f"All three: {len(qsense_top & ucj_top & fci_top)}")
     print(f"Total unique: {len(all_dets)}")
-    
     return comparison_df
 
 
-def plot_determinant_probabilities(comparison_df, figsize=(12, 6)):
-    """
-    Plot probabilities of important FCI determinants across all three methods
-    
-    Args:
-        comparison_df: Output from compare_important_fci_determinants
-        figsize: Figure size
-    
-    Returns:
-        matplotlib figure
-    """
-    fig, ax = plt.subplots(figsize=figsize)
-    
+def plot_determinant_probabilities(comparison_df, save_dir=None):
+    """Single-panel log-scale comparison of important determinant probabilities."""
+    fig, ax = plt.subplots(figsize=(3.5, 3.0))
     x = np.arange(len(comparison_df))
-    
-    # Plot probabilities
-    ax.plot(x, comparison_df['prob_FCI'].values, 'o-', label='FCI', 
-            color='red', alpha=0.7, markersize=4, linewidth=2)
-    ax.plot(x, comparison_df['prob_QSENSE'].values, 's-', label='QSENSE', 
-            color='blue', alpha=0.7, markersize=3, linewidth=1.5)
-    ax.plot(x, comparison_df['prob_UCJ'].values, '^-', label='UCJ', 
-            color='green', alpha=0.7, markersize=3, linewidth=1.5)
-    
+
+    ax.plot(x, comparison_df['prob_FCI'].values,
+            marker=MARKER_FCI, color=COLOR_FCI, alpha=0.85,
+            markersize=4, linewidth=1.5, label="FCI")
+    ax.plot(x, comparison_df['prob_QSENSE'].values,
+            marker=MARKER_QSENSE, color=COLOR_QSENSE, alpha=0.85,
+            markersize=3, linewidth=1.2, label="QSENSE")
+    ax.plot(x, comparison_df['prob_UCJ'].values,
+            marker=MARKER_UCJ, color=COLOR_UCJ, alpha=0.85,
+            markersize=3, linewidth=1.2, label="UCJ")
+
     ax.set_yscale('log')
-    ax.set_xlabel('Important FCI Determinant Index (sorted by FCI probability)', fontsize=11)
-    ax.set_ylabel('Probability', fontsize=11)
-    ax.set_title('Probability of Important FCI Determinants Across Methods', 
-                 fontsize=12, fontweight='bold')
-    ax.legend(fontsize=10)
-    ax.grid(True, alpha=0.3)
-    
-    plt.tight_layout()
+    ax.set_xlabel("Important FCI determinant index (sorted)")
+    ax.set_ylabel("Probability")
+    ax.legend(**_method_legend_kwargs(), loc="upper right")
+
+    fig.tight_layout()
+    _save_figure(fig, "det_probabilities", save_dir)
     return fig
 
 
-def superimpose_probability_distributions(qsense_df, ucj_df, fci_df, epsilon=1e-4,
-                                          figsize=(14, 6), log_scale=True,
-                                          methods_to_plot=None):
+def superimpose_probability_distributions(qsense_df, ucj_df, fci_df,
+                                          epsilon=1e-4, epsilon_2=0.0,
+                                          log_scale=True,
+                                          methods_to_plot=None,
+                                          save_dir=None,
+                                          suffix=""):
     """
-    Superimpose probability distributions from multiple ansätze on a single plot.
-    
-    For each determinant with FCI probability > epsilon, plots the probability
-    of measuring that determinant in each ansatz. Determinants are identified
-    by their 'both spins' value (spin-up + spin-down), not distinguishing
-    between spin-up and spin-down separately. Determinants are sorted by
-    FCI probability (descending).
-    
-    Note: If 'both spins' column doesn't exist, it will be computed as 
-    spin-up + spin-down.
-    
-    Args:
-        qsense_df: QSENSE probability DataFrame with columns [spin-up, spin-down, probability]
-        ucj_df: UCJ probability DataFrame with columns [spin-up, spin-down, probability]
-        fci_df: FCI probability DataFrame with columns [spin-up, spin-down, probability]
-        epsilon: Probability cutoff - only FCI determinants with prob > epsilon are plotted
-        figsize: Figure size tuple
-        log_scale: If True, use log scale for y-axis
-        methods_to_plot: List of methods to include, e.g. ['QSENSE', 'UCJ', 'FCI']. 
-                         Default is all three.
-    
-    Returns:
-        fig: matplotlib figure
-        comparison_df: DataFrame with probabilities for all methods
+    Superimpose probability distributions from multiple ansätze.
+
+    Single-panel figure; determinants sorted by FCI probability (descending).
     """
     if methods_to_plot is None:
         methods_to_plot = ['QSENSE', 'UCJ', 'FCI']
-    
-    # Ensure 'both spins' column exists in all dataframes
-    def ensure_both_spins(df):
+
+    # Ensure 'both spins' column
+    for df in (qsense_df, ucj_df, fci_df):
         if 'both spins' not in df.columns:
-            df = df.copy()
             df['both spins'] = df['spin-up'] + df['spin-down']
-        return df
-    
-    qsense_df = ensure_both_spins(qsense_df)
-    ucj_df = ensure_both_spins(ucj_df)
-    fci_df = ensure_both_spins(fci_df)
-    
+
     # Filter FCI to important determinants
-    important_fci = fci_df[fci_df['probability'] > epsilon].copy()
-    important_fci = important_fci.sort_values('probability', ascending=False).reset_index(drop=True)
-    
+    important_fci = (fci_df[fci_df['probability'] > epsilon]
+                     .sort_values('probability', ascending=False)
+                     .reset_index(drop=True))
     n_important = len(important_fci)
     total_prob_captured = important_fci['probability'].sum()
-    
-    # Create lookup dictionaries using 'both spins' as key
+
     qsense_prob_dict = dict(zip(qsense_df['both spins'], qsense_df['probability']))
-    ucj_prob_dict = dict(zip(ucj_df['both spins'], ucj_df['probability']))
-    
-    # Build comparison data
+    ucj_prob_dict    = dict(zip(ucj_df['both spins'],    ucj_df['probability']))
+
     comparison_data = []
-    for idx, row in important_fci.iterrows():
-        both_spins = row['both spins']
+    for _, row in important_fci.iterrows():
+        bs = row['both spins']
         comparison_data.append({
-            'index': len(comparison_data),
-            'both spins': both_spins,
-            'prob_FCI': row['probability'],
-            'prob_QSENSE': qsense_prob_dict.get(both_spins, 0.0),
-            'prob_UCJ': ucj_prob_dict.get(both_spins, 0.0)
+            'both spins': bs,
+            'prob_FCI':    row['probability'],
+            'prob_QSENSE': qsense_prob_dict.get(bs, 0.0),
+            'prob_UCJ':    ucj_prob_dict.get(bs, 0.0),
         })
-    
     comparison_df = pd.DataFrame(comparison_data)
-    
-    # Create figure
-    fig, ax = plt.subplots(figsize=figsize)
-    
+
+    # ── Plot ──
+    fig, ax = plt.subplots(figsize=(5, 3.0))
     x = np.arange(n_important)
-    
-    # Color and marker settings
-    style_config = {
-        'FCI': {'color': 'red', 'marker': 'o', 'markersize': 2, 'linewidth': 2, 'alpha': 0.8},
-        'QSENSE': {'color': 'blue', 'marker': 's', 'markersize': 2, 'linewidth': 0.5, 'alpha': 0.7},
-        'UCJ': {'color': 'green', 'marker': '^', 'markersize': 2, 'linewidth': 0.5, 'alpha': 0.7}
+
+    style_cfg = {
+        'FCI':    dict(color=COLOR_FCI,    marker=MARKER_FCI,    markersize=2, linewidth=1.2, alpha=0.85),
+        'QSENSE': dict(color=COLOR_QSENSE, marker=MARKER_QSENSE, markersize=1.5, linewidth=0.9, alpha=0.85),
+        'UCJ':    dict(color=COLOR_UCJ,    marker=MARKER_UCJ,    markersize=2, linewidth=1, alpha=0.85),
     }
-    
-    # Plot each method
+
     for method in methods_to_plot:
         col = f'prob_{method}'
         if col in comparison_df.columns:
-            style = style_config[method]
-            ax.plot(x, comparison_df[col].values, 
-                    marker=style['marker'], 
-                    markersize=style['markersize'],
-                    linewidth=style['linewidth'],
-                    alpha=style['alpha'],
-                    color=style['color'],
-                    label=method)
-    
+            s = style_cfg[method]
+            ax.plot(x, comparison_df[col].values, label=method, **s)
+
     if log_scale:
         ax.set_yscale('log')
-    
-    ax.set_xlabel('Important FCI Determinant Index (sorted by FCI probability)', fontsize=11)
-    ax.set_ylabel('Probability', fontsize=11)
-    ax.set_title(f'Superimposed Probability Distributions\n'
-                 f'{n_important} FCI determinants with prob > {epsilon:.0e} '
-                 f'(captures {100*total_prob_captured:.10f}% of FCI probability)', 
-                 fontsize=12, fontweight='bold')
-    ax.legend(fontsize=10, loc='upper right')
-    ax.grid(True, alpha=0.3)
-    
-    # Add statistics text box
-    n_in_qsense = (comparison_df['prob_QSENSE'] > 0).sum()
-    n_in_ucj = (comparison_df['prob_UCJ'] > 0).sum()
-    
-    stats_text = (f"Coverage of FCI determinants:\n"
-                  f"  QSENSE: {n_in_qsense}/{n_important} ({100*n_in_qsense/n_important:.10f}%)\n"
-                  f"  UCJ: {n_in_ucj}/{n_important} ({100*n_in_ucj/n_important:.10f}%)")
-    
-    ax.text(0.98, 0.02, stats_text, transform=ax.transAxes, fontsize=9,
-            verticalalignment='bottom', horizontalalignment='right',
-            bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
-    
-    plt.tight_layout()
-    
+
+    ax.set_xlabel("Important FCI determinant index (sorted)")
+    ax.set_ylabel("Probability")
+    #fig.suptitle(
+    #    f"{n_important} FCI dets with prob > {epsilon:.0e} "
+    #    f"({100 * total_prob_captured:.1f} % captured)"
+    #)
+    ax.legend(**_method_legend_kwargs(), loc="upper right", bbox_to_anchor=(1.25, 1.0))
+
+    fig.tight_layout()
+    _save_figure(fig, f"superimposed_pmfs_qsense_fci_ucj_eps{epsilon:.0e}_{suffix}", save_dir)
     return fig, comparison_df
 
 
-
-
-def superimpose_probability_distributions(qsense_df, ucj_df, fci_df, epsilon=1e-4,
-                                          epsilon_2=0.0, figsize=(14, 6), log_scale=True,
-                                          methods_to_plot=None):
-    """
-    Superimpose probability distributions from multiple ansätze on a single plot.
-    
-    For each determinant with FCI probability > epsilon, plots the probability
-    of measuring that determinant in each ansatz. Determinants are identified
-    by their 'both spins' value (spin-up + spin-down), not distinguishing
-    between spin-up and spin-down separately. Determinants are sorted by
-    FCI probability (descending).
-    
-    Args:
-        qsense_df: QSENSE probability DataFrame with columns [spin-up, spin-down, probability, both spins]
-        ucj_df: UCJ probability DataFrame with columns [spin-up, spin-down, probability, both spins]
-        fci_df: FCI probability DataFrame with columns [spin-up, spin-down, probability, both spins]
-        epsilon: Probability cutoff for FCI - only FCI determinants with prob > epsilon are plotted
-        epsilon_2: Probability cutoff for QSENSE/UCJ - counts how many FCI determinants are 
-                   present in QSENSE/UCJ with probability > epsilon_2
-        figsize: Figure size tuple
-        log_scale: If True, use log scale for y-axis
-        methods_to_plot: List of methods to include, e.g. ['QSENSE', 'UCJ', 'FCI']. 
-                         Default is all three.
-    
-    Returns:
-        fig: matplotlib figure
-        comparison_df: DataFrame with probabilities for all methods
-    """
-    if methods_to_plot is None:
-        methods_to_plot = ['QSENSE', 'UCJ', 'FCI']
-    
-    # Filter FCI to important determinants
-    important_fci = fci_df[fci_df['probability'] > epsilon].copy()
-    important_fci = important_fci.sort_values('probability', ascending=False).reset_index(drop=True)
-    
-    n_important = len(important_fci)
-    total_prob_captured = important_fci['probability'].sum()
-    
-    # Create lookup dictionaries using 'both spins' as key
-    qsense_prob_dict = dict(zip(qsense_df['both spins'], qsense_df['probability']))
-    ucj_prob_dict = dict(zip(ucj_df['both spins'], ucj_df['probability']))
-    
-    # Build comparison data
-    comparison_data = []
-    for idx, row in important_fci.iterrows():
-        both_spins = row['both spins']
-        comparison_data.append({
-            'index': len(comparison_data),
-            'both spins': both_spins,
-            'prob_FCI': row['probability'],
-            'prob_QSENSE': qsense_prob_dict.get(both_spins, 0.0),
-            'prob_UCJ': ucj_prob_dict.get(both_spins, 0.0)
-        })
-    
-    comparison_df = pd.DataFrame(comparison_data)
-    
-    # Create figure
-    fig, ax = plt.subplots(figsize=figsize)
-    
-    x = np.arange(n_important)
-    
-    # Color and marker settings
-    style_config = {
-        'FCI': {'color': 'red', 'marker': 'o', 'markersize': 6, 'linewidth': 2, 'alpha': 0.8},
-        'QSENSE': {'color': 'blue', 'marker': 's', 'markersize': 4, 'linewidth': 1.5, 'alpha': 0.7},
-        'UCJ': {'color': 'green', 'marker': '^', 'markersize': 4, 'linewidth': 1.5, 'alpha': 0.7}
-    }
-    
-    # Plot each method
-    for method in methods_to_plot:
-        col = f'prob_{method}'
-        if col in comparison_df.columns:
-            style = style_config[method]
-            ax.plot(x, comparison_df[col].values, 
-                    marker=style['marker'], 
-                    markersize=style['markersize'],
-                    linewidth=style['linewidth'],
-                    alpha=style['alpha'],
-                    color=style['color'],
-                    label=method)
-    
-    if log_scale:
-        ax.set_yscale('log')
-    
-    ax.set_xlabel('Important FCI Determinant Index (sorted by FCI probability)', fontsize=11)
-    ax.set_ylabel('Probability', fontsize=11)
-    ax.set_title(f'Superimposed Probability Distributions\n'
-                 f'{n_important} FCI determinants with prob > {epsilon:.0e} '
-                 f'(captures {100*total_prob_captured:.1f}% of FCI probability)', 
-                 fontsize=12, fontweight='bold')
-    ax.legend(fontsize=10, loc='upper right')
-    ax.grid(True, alpha=0.3)
-    
-    # Compute coverage statistics with epsilon_2 threshold
-    n_in_qsense = (comparison_df['prob_QSENSE'] > epsilon_2).sum()
-    n_in_ucj = (comparison_df['prob_UCJ'] > epsilon_2).sum()
-    
-    if epsilon_2 > 0:
-        stats_text = (f"FCI dets (prob > {epsilon:.0e}) present with prob > {epsilon_2:.0e}:\n"
-                      f"  QSENSE: {n_in_qsense}/{n_important} ({100*n_in_qsense/n_important:.1f}%)\n"
-                      f"  UCJ: {n_in_ucj}/{n_important} ({100*n_in_ucj/n_important:.1f}%)")
-    else:
-        stats_text = (f"Coverage of FCI determinants:\n"
-                      f"  QSENSE: {n_in_qsense}/{n_important} ({100*n_in_qsense/n_important:.1f}%)\n"
-                      f"  UCJ: {n_in_ucj}/{n_important} ({100*n_in_ucj/n_important:.1f}%)")
-    
-    ax.text(0.98, 0.02, stats_text, transform=ax.transAxes, fontsize=9,
-            verticalalignment='bottom', horizontalalignment='right',
-            bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
-    
-    plt.tight_layout()
-    
-    return fig, comparison_df
-
+# ── Half-determinant analysis (data only, unchanged logic) ──
 
 def compute_half_determinant_cartesian_product_space(fci_df, epsilon=1e-4):
-    """
-    Compute the half-determinant Cartesian product space.
-    
-    This is the space PySCF effectively diagonalizes: take all unique spin-up 
-    configurations and all unique spin-down configurations from determinants 
-    with probability > epsilon, then form their Cartesian product.
-    
-    Args:
-        fci_df: FCI probability DataFrame with columns [spin-up, spin-down, probability]
-        epsilon: Probability threshold for "important" determinants
-    
-    Returns:
-        dict with keys:
-            - 'spin_up_configs': set of unique spin-up configurations
-            - 'spin_down_configs': set of unique spin-down configurations
-            - 'cartesian_product_size': total size of Cartesian product space
-            - 'original_determinants': set of (spin-up, spin-down) tuples from FCI
-            - 'coverage_ratio': original_size / cartesian_product_size
-    """
-    # Filter to important determinants
+    """Compute the half-determinant Cartesian product space."""
     important_fci = fci_df[fci_df['probability'] > epsilon].copy()
-    
-    # Extract unique half-determinants
-    spin_up_configs = set(important_fci['spin-up'].unique())
+    spin_up_configs  = set(important_fci['spin-up'].unique())
     spin_down_configs = set(important_fci['spin-down'].unique())
-    
-    # Original determinants
     original_dets = set(zip(important_fci['spin-up'], important_fci['spin-down']))
-    
-    # Cartesian product size
     cartesian_size = len(spin_up_configs) * len(spin_down_configs)
-    
+
     result = {
         'spin_up_configs': spin_up_configs,
         'spin_down_configs': spin_down_configs,
         'cartesian_product_size': cartesian_size,
         'original_determinants': original_dets,
         'n_original': len(original_dets),
-        'coverage_ratio': len(original_dets) / cartesian_size if cartesian_size > 0 else 0
+        'coverage_ratio': len(original_dets) / cartesian_size if cartesian_size > 0 else 0,
     }
-    
-    print(f"\n{'='*60}")
-    print(f"HALF-DETERMINANT CARTESIAN PRODUCT SPACE (ε = {epsilon:.0e})")
-    print(f"{'='*60}")
+
+    print(f"\n{'=' * 60}")
+    print(f"HALF-DETERMINANT CARTESIAN PRODUCT SPACE (epsilon = {epsilon:.0e})")
+    print(f"{'=' * 60}")
     print(f"Unique spin-up configurations:   {len(spin_up_configs)}")
     print(f"Unique spin-down configurations: {len(spin_down_configs)}")
     print(f"Cartesian product space size:    {cartesian_size}")
     print(f"Original FCI determinants:       {len(original_dets)}")
-    print(f"Coverage ratio:                  {100*result['coverage_ratio']:.2f}%")
+    print(f"Coverage ratio:                  {100 * result['coverage_ratio']:.2f} %")
     print(f"Sparsity (unused combinations):  {cartesian_size - len(original_dets)}")
-    
     return result
 
 
-def compare_cartesian_product_coverage(qsense_df, ucj_df, fci_df, epsilon=1e-4, epsilon_2=0.0):
-    """
-    Compare how well QSENSE and UCJ cover the half-determinant Cartesian product space
-    defined by important FCI determinants.
-    
-    This analysis shows whether the ansätze include all the "building blocks" 
-    (half-determinants) that PySCF would use in its diagonalization.
-    
-    Args:
-        qsense_df, ucj_df, fci_df: Probability DataFrames
-        epsilon: Probability threshold for important FCI determinants
-        epsilon_2: Probability threshold for QSENSE/UCJ - only counts half-determinants
-                   that appear in determinants with prob > epsilon_2
-    
-    Returns:
-        dict with coverage statistics for both methods
-    """
-    # Get the FCI Cartesian product space
+def compare_cartesian_product_coverage(qsense_df, ucj_df, fci_df,
+                                       epsilon=1e-4, epsilon_2=0.0):
+    """Compare half-determinant Cartesian product space coverage."""
     fci_space = compute_half_determinant_cartesian_product_space(fci_df, epsilon)
-    
-    fci_spin_up = fci_space['spin_up_configs']
+
+    fci_spin_up  = fci_space['spin_up_configs']
     fci_spin_down = fci_space['spin_down_configs']
-    fci_dets = fci_space['original_determinants']
-    
-    # Filter QSENSE/UCJ by epsilon_2 threshold before extracting half-determinants
-    qsense_filtered = qsense_df[qsense_df['probability'] > epsilon_2]
-    ucj_filtered = ucj_df[ucj_df['probability'] > epsilon_2]
-    
-    # Get half-determinants from filtered QSENSE and UCJ
-    qsense_spin_up = set(qsense_filtered['spin-up'].unique())
-    qsense_spin_down = set(qsense_filtered['spin-down'].unique())
-    qsense_dets = set(zip(qsense_filtered['spin-up'], qsense_filtered['spin-down']))
-    
-    ucj_spin_up = set(ucj_filtered['spin-up'].unique())
-    ucj_spin_down = set(ucj_filtered['spin-down'].unique())
-    ucj_dets = set(zip(ucj_filtered['spin-up'], ucj_filtered['spin-down']))
-    
-    # Compute coverage
+    fci_dets      = fci_space['original_determinants']
+
+    qsense_filt = qsense_df[qsense_df['probability'] > epsilon_2]
+    ucj_filt    = ucj_df[ucj_df['probability'] > epsilon_2]
+
+    qsense_spin_up  = set(qsense_filt['spin-up'].unique())
+    qsense_spin_down = set(qsense_filt['spin-down'].unique())
+    qsense_dets      = set(zip(qsense_filt['spin-up'], qsense_filt['spin-down']))
+
+    ucj_spin_up  = set(ucj_filt['spin-up'].unique())
+    ucj_spin_down = set(ucj_filt['spin-down'].unique())
+    ucj_dets      = set(zip(ucj_filt['spin-up'], ucj_filt['spin-down']))
+
     results = {
         'fci': {
             'n_spin_up': len(fci_spin_up),
             'n_spin_down': len(fci_spin_down),
             'cartesian_size': fci_space['cartesian_product_size'],
-            'n_determinants': len(fci_dets)
+            'n_determinants': len(fci_dets),
         },
         'qsense': {
             'spin_up_coverage': len(fci_spin_up & qsense_spin_up) / len(fci_spin_up),
@@ -858,7 +650,7 @@ def compare_cartesian_product_coverage(qsense_df, ucj_df, fci_df, epsilon=1e-4, 
             'determinant_coverage': len(fci_dets & qsense_dets) / len(fci_dets),
             'missing_spin_up': fci_spin_up - qsense_spin_up,
             'missing_spin_down': fci_spin_down - qsense_spin_down,
-            'missing_determinants': fci_dets - qsense_dets
+            'missing_determinants': fci_dets - qsense_dets,
         },
         'ucj': {
             'spin_up_coverage': len(fci_spin_up & ucj_spin_up) / len(fci_spin_up),
@@ -866,353 +658,630 @@ def compare_cartesian_product_coverage(qsense_df, ucj_df, fci_df, epsilon=1e-4, 
             'determinant_coverage': len(fci_dets & ucj_dets) / len(fci_dets),
             'missing_spin_up': fci_spin_up - ucj_spin_up,
             'missing_spin_down': fci_spin_down - ucj_spin_down,
-            'missing_determinants': fci_dets - ucj_dets
-        }
+            'missing_determinants': fci_dets - ucj_dets,
+        },
     }
-    
-    print(f"\n{'='*70}")
-    print(f"CARTESIAN PRODUCT SPACE COVERAGE ANALYSIS")
-    print(f"FCI threshold: ε = {epsilon:.0e}, QSENSE/UCJ threshold: ε₂ = {epsilon_2:.0e}")
-    print(f"{'='*70}")
+
+    print(f"\n{'=' * 70}")
+    print("CARTESIAN PRODUCT SPACE COVERAGE ANALYSIS")
+    print(f"FCI threshold: epsilon = {epsilon:.0e}, "
+          f"QSENSE/UCJ threshold: epsilon_2 = {epsilon_2:.0e}")
+    print(f"{'=' * 70}")
     print(f"\nFCI defines the target space:")
-    print(f"  {len(fci_spin_up)} spin-up × {len(fci_spin_down)} spin-down = "
+    print(f"  {len(fci_spin_up)} spin-up x {len(fci_spin_down)} spin-down = "
           f"{fci_space['cartesian_product_size']} possible combinations")
     print(f"  Actual FCI determinants: {len(fci_dets)}")
-    
+
     for method, data in [('QSENSE', results['qsense']), ('UCJ', results['ucj'])]:
         print(f"\n{method} coverage (using dets with prob > {epsilon_2:.0e}):")
-        print(f"  Spin-up half-dets:   {100*data['spin_up_coverage']:.1f}% "
+        print(f"  Spin-up half-dets:   {100 * data['spin_up_coverage']:.1f} % "
               f"({len(fci_spin_up) - len(data['missing_spin_up'])}/{len(fci_spin_up)})")
-        print(f"  Spin-down half-dets: {100*data['spin_down_coverage']:.1f}% "
+        print(f"  Spin-down half-dets: {100 * data['spin_down_coverage']:.1f} % "
               f"({len(fci_spin_down) - len(data['missing_spin_down'])}/{len(fci_spin_down)})")
-        print(f"  Full determinants:   {100*data['determinant_coverage']:.1f}% "
+        print(f"  Full determinants:   {100 * data['determinant_coverage']:.1f} % "
               f"({len(fci_dets) - len(data['missing_determinants'])}/{len(fci_dets)})")
-    
+
     return results
 
 
-def plot_cartesian_product_coverage(qsense_df, ucj_df, fci_df, epsilon=1e-4, epsilon_2=0.0, 
-                                    figsize=(8, 6)):
-    """
-    Create bar chart visualization of half-determinant Cartesian product space coverage.
-    
-    Args:
-        qsense_df, ucj_df, fci_df: Probability DataFrames
-        epsilon: Probability threshold for FCI
-        epsilon_2: Probability threshold for QSENSE/UCJ
-        figsize: Figure size
-    
-    Returns:
-        matplotlib figure
-    """
-    coverage_data = compare_cartesian_product_coverage(qsense_df, ucj_df, fci_df, epsilon, epsilon_2)
-    
-    fig, ax = plt.subplots(figsize=figsize)
-    
-    categories = ['Spin-Up\nHalf-Dets', 'Spin-Down\nHalf-Dets', 'Full\nDeterminants']
-    qsense_coverage = [
-        coverage_data['qsense']['spin_up_coverage'] * 100,
-        coverage_data['qsense']['spin_down_coverage'] * 100,
-        coverage_data['qsense']['determinant_coverage'] * 100
-    ]
-    ucj_coverage = [
-        coverage_data['ucj']['spin_up_coverage'] * 100,
-        coverage_data['ucj']['spin_down_coverage'] * 100,
-        coverage_data['ucj']['determinant_coverage'] * 100
-    ]
-    
+def plot_cartesian_product_coverage(qsense_df, ucj_df, fci_df,
+                                    epsilon=1e-4, epsilon_2=0.0,
+                                    save_dir=None, suffix=""):
+    """Bar chart of half-determinant Cartesian product space coverage."""
+    coverage_data = compare_cartesian_product_coverage(
+        qsense_df, ucj_df, fci_df, epsilon, epsilon_2)
+
+    fig, ax = plt.subplots(figsize=(3.5, 3.0))
+
+    categories = ['Spin-up\nhalf-dets', 'Spin-down\nhalf-dets', 'Full\ndeterminants']
+    qsense_cov = [coverage_data['qsense'][k] * 100
+                   for k in ('spin_up_coverage', 'spin_down_coverage', 'determinant_coverage')]
+    ucj_cov = [coverage_data['ucj'][k] * 100
+               for k in ('spin_up_coverage', 'spin_down_coverage', 'determinant_coverage')]
+
     x = np.arange(len(categories))
-    width = 0.35
-    
-    bars1 = ax.bar(x - width/2, qsense_coverage, width, label='QSENSE', color='blue', alpha=0.7)
-    bars2 = ax.bar(x + width/2, ucj_coverage, width, label='UCJ', color='green', alpha=0.7)
-    
-    ax.set_ylabel('Coverage (%)', fontsize=11)
-    title = f'Coverage of FCI Half-Determinant Space\n(FCI ε={epsilon:.0e}'
-    if epsilon_2 > 0:
-        title += f', QSENSE/UCJ ε₂={epsilon_2:.0e})'
-    else:
-        title += ')'
-    ax.set_title(title, fontsize=12, fontweight='bold')
+    width = 0.32
+
+    bars_q = ax.bar(x - width / 2, qsense_cov, width,
+                    color=COLOR_QSENSE, alpha=0.85, label="QSENSE",
+                    edgecolor=COLOR_QSENSE, linewidth=0.5)
+    bars_u = ax.bar(x + width / 2, ucj_cov, width,
+                    color=COLOR_UCJ, alpha=0.85, label="UCJ",
+                    edgecolor=COLOR_UCJ, linewidth=0.5, hatch="//")
+
+    ax.set_ylabel("Coverage (%)")
     ax.set_xticks(x)
     ax.set_xticklabels(categories)
-    ax.legend()
-    ax.set_ylim(0, 105)
-    ax.axhline(y=100, color='red', linestyle='--', alpha=0.5)
-    ax.grid(True, alpha=0.3, axis='y')
-    
-    # Add percentage labels on bars
-    for bar in bars1 + bars2:
-        height = bar.get_height()
-        ax.annotate(f'{height:.1f}%',
-                    xy=(bar.get_x() + bar.get_width() / 2, height),
-                    xytext=(0, 3), textcoords="offset points",
-                    ha='center', va='bottom', fontsize=8)
-    
-    plt.tight_layout()
+    ax.set_ylim(0, 110)
+    ax.axhline(y=100, color="grey", linestyle="--", linewidth=0.6)
+    legend = ax.legend(**_method_legend_kwargs(), bbox_to_anchor=(1.05, 1.0))
+
+    title_eps = f"FCI $\\varepsilon = ${epsilon:.0e}"
+    if epsilon_2 > 0:
+        title_eps += f", $\\varepsilon_2 = ${epsilon_2:.0e}"
+
+    # Place the title_eps annotation just below and aligned with the legend
+    # The legend is at (1.05, 1.0) in axes coordinates, so place the text just below (e.g., y=0.93)
+    ax.text(1.05, 0.93, title_eps, transform=ax.transAxes, fontsize=7,
+            va="top", ha="right", alpha=0.85)
+    #fig.suptitle(f"Half-determinant space coverage ({title_eps})")
+
+    # Percentage labels
+    for bar in list(bars_q) + list(bars_u):
+        h = bar.get_height()
+        ax.annotate(f'{h:.0f} %', xy=(bar.get_x() + bar.get_width() / 2, h),
+                    xytext=(0, 2), textcoords="offset points",
+                    ha='center', va='bottom', fontsize=7)
+
+    fig.tight_layout()
+    _save_figure(fig, f"cartesian_coverage_{suffix}", save_dir)
     return fig
 
 
-def superimpose_marginal_distributions(qsense_df, ucj_df, fci_df, epsilon=1e-4,
-                                       epsilon_2=0.0, figsize=(14, 6), log_scale=True):
+def superimpose_marginal_distributions(qsense_df, ucj_df, fci_df,
+                                       epsilon=1e-4, epsilon_2=0.0,
+                                       log_scale=True, save_dir=None, suffix=""):
     """
-    Plot superimposed marginal (half-determinant) probability distributions.
-    
-    Creates two subplots:
-    - Left: Spin-up marginal probabilities for all three methods
-    - Right: Spin-down marginal probabilities for all three methods
-    
-    This tests whether QSENSE solves the exponentially small tail problem of FCI:
-    whether its higher-probability states provide the building blocks to more 
-    easily reach the states that the FCI wavefunction has damped.
-    
-    Args:
-        qsense_df, ucj_df, fci_df: Probability DataFrames with [spin-up, spin-down, probability]
-        epsilon: Probability threshold for FCI marginals - only plots half-determinants
-                 that appear in FCI determinants with prob > epsilon
-        epsilon_2: Probability threshold for QSENSE/UCJ - only includes half-determinants
-                   from determinants with prob > epsilon_2
-        figsize: Figure size tuple
-        log_scale: If True, use log scale for y-axis
-    
-    Returns:
-        fig: matplotlib figure
-        spin_up_comparison: DataFrame comparing spin-up marginal probabilities
-        spin_down_comparison: DataFrame comparing spin-down marginal probabilities
+    Two-panel figure: spin-up and spin-down marginal probability distributions.
     """
-    
-    def compute_marginals(df, threshold=0.0):
-        """Compute marginal probabilities for spin-up and spin-down configurations."""
+
+    def _compute_marginals(df, threshold=0.0):
         filtered = df[df['probability'] > threshold]
-        spin_up_marginal = filtered.groupby('spin-up')['probability'].sum()
-        spin_down_marginal = filtered.groupby('spin-down')['probability'].sum()
-        return spin_up_marginal, spin_down_marginal
-    
-    # Compute marginals for FCI (using epsilon threshold)
-    fci_up, fci_down = compute_marginals(fci_df, epsilon)
-    
-    # Compute marginals for QSENSE and UCJ (using epsilon_2 threshold)
-    qsense_up, qsense_down = compute_marginals(qsense_df, epsilon_2)
-    ucj_up, ucj_down = compute_marginals(ucj_df, epsilon_2)
-    
-    # Get the set of important FCI half-determinants
-    fci_up_configs = set(fci_up.index)
+        up   = filtered.groupby('spin-up')['probability'].sum()
+        down = filtered.groupby('spin-down')['probability'].sum()
+        return up, down
+
+    fci_up, fci_down         = _compute_marginals(fci_df, epsilon)
+    qsense_up, qsense_down  = _compute_marginals(qsense_df, epsilon_2)
+    ucj_up, ucj_down         = _compute_marginals(ucj_df, epsilon_2)
+
+    fci_up_configs  = set(fci_up.index)
     fci_down_configs = set(fci_down.index)
-    
-    # Build comparison DataFrames for spin-up
-    spin_up_data = []
-    for config in sorted(fci_up_configs, key=lambda x: fci_up.get(x, 0), reverse=True):
-        spin_up_data.append({
-            'config': config,
-            'prob_FCI': fci_up.get(config, 0.0),
-            'prob_QSENSE': qsense_up.get(config, 0.0),
-            'prob_UCJ': ucj_up.get(config, 0.0)
-        })
-    spin_up_comparison = pd.DataFrame(spin_up_data)
-    
-    # Build comparison DataFrames for spin-down
-    spin_down_data = []
-    for config in sorted(fci_down_configs, key=lambda x: fci_down.get(x, 0), reverse=True):
-        spin_down_data.append({
-            'config': config,
-            'prob_FCI': fci_down.get(config, 0.0),
-            'prob_QSENSE': qsense_down.get(config, 0.0),
-            'prob_UCJ': ucj_down.get(config, 0.0)
-        })
-    spin_down_comparison = pd.DataFrame(spin_down_data)
-    
-    # Create figure with two subplots
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=figsize)
-    
-    # Style configuration
-    style_config = {
-        'FCI': {'color': 'red', 'marker': 'o', 'markersize': 5, 'linewidth': 1.5, 'alpha': 0.8},
-        'QSENSE': {'color': 'blue', 'marker': 's', 'markersize': 4, 'linewidth': 1.2, 'alpha': 0.7},
-        'UCJ': {'color': 'green', 'marker': '^', 'markersize': 4, 'linewidth': 1.2, 'alpha': 0.7}
+
+    # Build comparison DataFrames
+    def _build_comparison(fci_marg, qsense_marg, ucj_marg):
+        rows = []
+        for cfg in sorted(fci_marg.index, key=lambda c: fci_marg.get(c, 0), reverse=True):
+            rows.append({
+                'config': cfg,
+                'prob_FCI':    fci_marg.get(cfg, 0.0),
+                'prob_QSENSE': qsense_marg.get(cfg, 0.0),
+                'prob_UCJ':    ucj_marg.get(cfg, 0.0),
+            })
+        return pd.DataFrame(rows)
+
+    spin_up_comparison   = _build_comparison(fci_up, qsense_up, ucj_up)
+    spin_down_comparison = _build_comparison(fci_down, qsense_down, ucj_down)
+
+    # ── Figure ──
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.0, 3.2))
+    _panel_label(ax1, "a")
+    _panel_label(ax2, "b")
+
+    style_cfg = {
+        'FCI':    dict(color=COLOR_FCI,    marker=MARKER_FCI,    markersize=4, linewidth=1.5, alpha=0.85),
+        'QSENSE': dict(color=COLOR_QSENSE, marker=MARKER_QSENSE, markersize=3, linewidth=1.2, alpha=0.85),
+        'UCJ':    dict(color=COLOR_UCJ,    marker=MARKER_UCJ,    markersize=3, linewidth=1.2, alpha=0.85),
     }
-    
-    # Plot spin-up marginals
-    x_up = np.arange(len(spin_up_comparison))
+
     for method in ['FCI', 'QSENSE', 'UCJ']:
-        style = style_config[method]
+        s = style_cfg[method]
+        x_up = np.arange(len(spin_up_comparison))
         ax1.plot(x_up, spin_up_comparison[f'prob_{method}'].values,
-                 marker=style['marker'], markersize=style['markersize'],
-                 linewidth=style['linewidth'], alpha=style['alpha'],
-                 color=style['color'], label=method)
-    
-    if log_scale:
-        ax1.set_yscale('log')
-    ax1.set_xlabel('Spin-Up Config Index (sorted by FCI marginal prob)', fontsize=11)
-    ax1.set_ylabel('Marginal Probability', fontsize=11)
-    ax1.set_title(f'Spin-Up Marginal Distribution\n({len(fci_up_configs)} configs from FCI)', 
-                  fontsize=12, fontweight='bold')
-    ax1.legend(fontsize=9)
-    ax1.grid(True, alpha=0.3)
-    
-    # Add coverage stats for spin-up
-    n_up_qsense = (spin_up_comparison['prob_QSENSE'] > 0).sum()
-    n_up_ucj = (spin_up_comparison['prob_UCJ'] > 0).sum()
-    stats_up = (f"Coverage:\n"
-                f"QSENSE: {n_up_qsense}/{len(fci_up_configs)}\n"
-                f"UCJ: {n_up_ucj}/{len(fci_up_configs)}")
-    ax1.text(0.97, 0.97, stats_up, transform=ax1.transAxes, fontsize=8,
-             verticalalignment='top', horizontalalignment='right',
-             bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
-    
-    # Plot spin-down marginals
-    x_down = np.arange(len(spin_down_comparison))
-    for method in ['FCI', 'QSENSE', 'UCJ']:
-        style = style_config[method]
+                 label=method, **s)
+
+        x_down = np.arange(len(spin_down_comparison))
         ax2.plot(x_down, spin_down_comparison[f'prob_{method}'].values,
-                 marker=style['marker'], markersize=style['markersize'],
-                 linewidth=style['linewidth'], alpha=style['alpha'],
-                 color=style['color'], label=method)
-    
-    if log_scale:
-        ax2.set_yscale('log')
-    ax2.set_xlabel('Spin-Down Config Index (sorted by FCI marginal prob)', fontsize=11)
-    ax2.set_ylabel('Marginal Probability', fontsize=11)
-    ax2.set_title(f'Spin-Down Marginal Distribution\n({len(fci_down_configs)} configs from FCI)', 
-                  fontsize=12, fontweight='bold')
-    ax2.legend(fontsize=9)
-    ax2.grid(True, alpha=0.3)
-    
-    # Add coverage stats for spin-down
-    n_down_qsense = (spin_down_comparison['prob_QSENSE'] > 0).sum()
-    n_down_ucj = (spin_down_comparison['prob_UCJ'] > 0).sum()
-    stats_down = (f"Coverage:\n"
-                  f"QSENSE: {n_down_qsense}/{len(fci_down_configs)}\n"
-                  f"UCJ: {n_down_ucj}/{len(fci_down_configs)}")
-    ax2.text(0.97, 0.97, stats_down, transform=ax2.transAxes, fontsize=8,
-             verticalalignment='top', horizontalalignment='right',
-             bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.8))
-    
-    # Add overall title
+                 label=method, **s)
+
+    for ax, label, n_cfgs in [
+        (ax1, "Spin-up config index (sorted)", len(fci_up_configs)),
+        (ax2, "Spin-down config index (sorted)", len(fci_down_configs)),
+    ]:
+        if log_scale:
+            ax.set_yscale('log')
+        ax.set_xlabel(label)
+        ax.set_ylabel("Marginal probability")
+        ax.legend(**_method_legend_kwargs(), loc="upper right")
+
+    # Coverage annotations
+    n_up_q = (spin_up_comparison['prob_QSENSE'] > 0).sum()
+    n_up_u = (spin_up_comparison['prob_UCJ'] > 0).sum()
+    ax1.text(0.97, 0.97,
+             f"QSENSE {n_up_q}/{len(fci_up_configs)}\nUCJ {n_up_u}/{len(fci_up_configs)}",
+             transform=ax1.transAxes, fontsize=7, va="top", ha="right")
+
+    n_dn_q = (spin_down_comparison['prob_QSENSE'] > 0).sum()
+    n_dn_u = (spin_down_comparison['prob_UCJ'] > 0).sum()
+    ax2.text(0.97, 0.97,
+             f"QSENSE {n_dn_q}/{len(fci_down_configs)}\nUCJ {n_dn_u}/{len(fci_down_configs)}",
+             transform=ax2.transAxes, fontsize=7, va="top", ha="right")
+
+    title = f"Half-determinant marginal distributions (FCI $\\varepsilon = ${epsilon:.0e}"
     if epsilon_2 > 0:
-        fig.suptitle(f'Half-Determinant Marginal Distributions\n'
-                     f'(FCI ε={epsilon:.0e}, QSENSE/UCJ ε₂={epsilon_2:.0e})', 
-                     fontsize=13, fontweight='bold', y=1.02)
-    else:
-        fig.suptitle(f'Half-Determinant Marginal Distributions (FCI ε={epsilon:.0e})', 
-                     fontsize=13, fontweight='bold', y=1.02)
-    
-    plt.tight_layout()
-    
-    # Print summary statistics
-    print(f"\n{'='*70}")
-    print(f"MARGINAL DISTRIBUTION ANALYSIS")
-    print(f"FCI threshold: ε = {epsilon:.0e}, QSENSE/UCJ threshold: ε₂ = {epsilon_2:.0e}")
-    print(f"{'='*70}")
-    
+        title += f", $\\varepsilon_2 = ${epsilon_2:.0e}"
+    title += ")"
+    fig.suptitle(title)
+    fig.tight_layout()
+    _save_figure(fig, f"marginal_distributions_{suffix}", save_dir)
+
+    # Console summary
+    print(f"\n{'=' * 70}")
+    print("MARGINAL DISTRIBUTION ANALYSIS")
+    print(f"FCI threshold: epsilon = {epsilon:.0e}, "
+          f"QSENSE/UCJ threshold: epsilon_2 = {epsilon_2:.0e}")
+    print(f"{'=' * 70}")
     print(f"\nSpin-Up Marginals ({len(fci_up_configs)} FCI configs):")
-    print(f"  QSENSE coverage: {n_up_qsense}/{len(fci_up_configs)} ({100*n_up_qsense/len(fci_up_configs):.1f}%)")
-    print(f"  UCJ coverage:    {n_up_ucj}/{len(fci_up_configs)} ({100*n_up_ucj/len(fci_up_configs):.1f}%)")
-    
-    # Check if QSENSE has higher probability on average for covered configs
+    print(f"  QSENSE coverage: {n_up_q}/{len(fci_up_configs)} "
+          f"({100 * n_up_q / len(fci_up_configs):.1f} %)")
+    print(f"  UCJ coverage:    {n_up_u}/{len(fci_up_configs)} "
+          f"({100 * n_up_u / len(fci_up_configs):.1f} %)")
+
     covered_up = spin_up_comparison[spin_up_comparison['prob_QSENSE'] > 0]
     if len(covered_up) > 0:
         ratio_up = (covered_up['prob_QSENSE'] / covered_up['prob_FCI'].replace(0, np.nan)).mean()
         print(f"  Avg QSENSE/FCI ratio (covered): {ratio_up:.2f}x")
-    
+
     print(f"\nSpin-Down Marginals ({len(fci_down_configs)} FCI configs):")
-    print(f"  QSENSE coverage: {n_down_qsense}/{len(fci_down_configs)} ({100*n_down_qsense/len(fci_down_configs):.1f}%)")
-    print(f"  UCJ coverage:    {n_down_ucj}/{len(fci_down_configs)} ({100*n_down_ucj/len(fci_down_configs):.1f}%)")
-    
-    covered_down = spin_down_comparison[spin_down_comparison['prob_QSENSE'] > 0]
-    if len(covered_down) > 0:
-        ratio_down = (covered_down['prob_QSENSE'] / covered_down['prob_FCI'].replace(0, np.nan)).mean()
-        print(f"  Avg QSENSE/FCI ratio (covered): {ratio_down:.2f}x")
-    
+    print(f"  QSENSE coverage: {n_dn_q}/{len(fci_down_configs)} "
+          f"({100 * n_dn_q / len(fci_down_configs):.1f} %)")
+    print(f"  UCJ coverage:    {n_dn_u}/{len(fci_down_configs)} "
+          f"({100 * n_dn_u / len(fci_down_configs):.1f} %)")
+
+    covered_dn = spin_down_comparison[spin_down_comparison['prob_QSENSE'] > 0]
+    if len(covered_dn) > 0:
+        ratio_dn = (covered_dn['prob_QSENSE'] / covered_dn['prob_FCI'].replace(0, np.nan)).mean()
+        print(f"  Avg QSENSE/FCI ratio (covered): {ratio_dn:.2f}x")
+
     return fig, spin_up_comparison, spin_down_comparison
 
 
-def analyze_tail_amplification(qsense_df, ucj_df, fci_df, epsilon=1e-4):
-    """
-    Analyze whether QSENSE/UCJ amplify the exponentially small tail of FCI.
-    
-    For each important FCI half-determinant, computes the ratio of marginal 
-    probability in QSENSE/UCJ vs FCI. A ratio > 1 indicates the ansatz gives
-    more weight to that half-determinant than FCI does.
-    
-    Args:
-        qsense_df, ucj_df, fci_df: Probability DataFrames
-        epsilon: Probability threshold for important FCI determinants
-    
-    Returns:
-        dict with analysis results
-    """
-    def compute_marginals(df):
-        spin_up = df.groupby('spin-up')['probability'].sum()
-        spin_down = df.groupby('spin-down')['probability'].sum()
-        return spin_up, spin_down
-    
-    # Filter FCI to important determinants for defining the target space
+def analyze_tail_amplification(qsense_df, ucj_df, fci_df, epsilon=1e-4, save_dir=None, suffix=""):
+    """Analyze whether QSENSE/UCJ amplify the exponentially small FCI tail."""
+
+    def _marginals(df):
+        return (df.groupby('spin-up')['probability'].sum(),
+                df.groupby('spin-down')['probability'].sum())
+
     important_fci = fci_df[fci_df['probability'] > epsilon]
-    fci_up_important, fci_down_important = compute_marginals(important_fci)
-    
-    # Get full marginals for all methods
-    fci_up, fci_down = compute_marginals(fci_df)
-    qsense_up, qsense_down = compute_marginals(qsense_df)
-    ucj_up, ucj_down = compute_marginals(ucj_df)
-    
-    # Compute ratios for spin-up
-    up_ratios_qsense = []
-    up_ratios_ucj = []
-    for config in fci_up_important.index:
-        fci_prob = fci_up.get(config, 0)
-        if fci_prob > 0:
-            qsense_prob = qsense_up.get(config, 0)
-            ucj_prob = ucj_up.get(config, 0)
-            if qsense_prob > 0:
-                up_ratios_qsense.append(qsense_prob / fci_prob)
-            if ucj_prob > 0:
-                up_ratios_ucj.append(ucj_prob / fci_prob)
-    
-    # Compute ratios for spin-down
-    down_ratios_qsense = []
-    down_ratios_ucj = []
-    for config in fci_down_important.index:
-        fci_prob = fci_down.get(config, 0)
-        if fci_prob > 0:
-            qsense_prob = qsense_down.get(config, 0)
-            ucj_prob = ucj_down.get(config, 0)
-            if qsense_prob > 0:
-                down_ratios_qsense.append(qsense_prob / fci_prob)
-            if ucj_prob > 0:
-                down_ratios_ucj.append(ucj_prob / fci_prob)
-    
-    results = {
-        'spin_up': {
-            'qsense_ratios': np.array(up_ratios_qsense),
-            'ucj_ratios': np.array(up_ratios_ucj),
-            'n_fci_configs': len(fci_up_important)
-        },
-        'spin_down': {
-            'qsense_ratios': np.array(down_ratios_qsense),
-            'ucj_ratios': np.array(down_ratios_ucj),
-            'n_fci_configs': len(fci_down_important)
+    fci_up_imp, fci_down_imp = _marginals(important_fci)
+    fci_up, fci_down         = _marginals(fci_df)
+    qsense_up, qsense_down  = _marginals(qsense_df)
+    ucj_up, ucj_down         = _marginals(ucj_df)
+
+    def _ratios(target_marg, method_marg, fci_full_marg):
+        ratios = []
+        for cfg in target_marg.index:
+            fp = fci_full_marg.get(cfg, 0)
+            mp = method_marg.get(cfg, 0)
+            if fp > 0 and mp > 0:
+                ratios.append(mp / fp)
+        return np.array(ratios)
+
+    results = {}
+    for spin, target, fci_full, q_marg, u_marg in [
+        ('spin_up',   fci_up_imp,   fci_up,   qsense_up,   ucj_up),
+        ('spin_down', fci_down_imp, fci_down, qsense_down, ucj_down),
+    ]:
+        results[spin] = {
+            'qsense_ratios': _ratios(target, q_marg, fci_full),
+            'ucj_ratios':    _ratios(target, u_marg, fci_full),
+            'n_fci_configs': len(target),
         }
-    }
-    
-    print(f"\n{'='*70}")
-    print(f"TAIL AMPLIFICATION ANALYSIS (ε = {epsilon:.0e})")
-    print(f"{'='*70}")
-    print(f"Ratio > 1 means the ansatz gives MORE weight to that half-det than FCI")
-    
+
+    print(f"\n{'=' * 70}")
+    print(f"TAIL AMPLIFICATION ANALYSIS (epsilon = {epsilon:.0e})")
+    print(f"{'=' * 70}")
+    print("Ratio > 1 means the ansatz gives MORE weight to that half-det than FCI")
+
     for spin, data in results.items():
         print(f"\n{spin.replace('_', '-').title()} half-determinants:")
         print(f"  FCI configs: {data['n_fci_configs']}")
-        
-        if len(data['qsense_ratios']) > 0:
-            print(f"  QSENSE - mean ratio: {data['qsense_ratios'].mean():.2f}, "
-                  f"median: {np.median(data['qsense_ratios']):.2f}, "
-                  f"max: {data['qsense_ratios'].max():.2f}")
-            print(f"           configs with ratio > 1: {(data['qsense_ratios'] > 1).sum()}")
-        
-        if len(data['ucj_ratios']) > 0:
-            print(f"  UCJ    - mean ratio: {data['ucj_ratios'].mean():.2f}, "
-                  f"median: {np.median(data['ucj_ratios']):.2f}, "
-                  f"max: {data['ucj_ratios'].max():.2f}")
-            print(f"           configs with ratio > 1: {(data['ucj_ratios'] > 1).sum()}")
-    
+        for tag, arr in [("QSENSE", data['qsense_ratios']), ("UCJ", data['ucj_ratios'])]:
+            if len(arr) > 0:
+                print(f"  {tag:7s} - mean: {arr.mean():.2f}, "
+                      f"median: {np.median(arr):.2f}, max: {arr.max():.2f}")
+                print(f"           configs with ratio > 1: {(arr > 1).sum()}")
+
     return results
+
+
+# ============================================================================
+# PROPOSED EXTENSIONS — epsilon parameter-space sweeps
+# ============================================================================
+
+def analyze_coverage_vs_epsilon(qsense_df, ucj_df, fci_df,
+                                epsilon_values, epsilon_2=1e-6):
+    """Sweep FCI threshold and record coverage metrics.
+
+    Parameters
+    ----------
+    qsense_df, ucj_df, fci_df : pd.DataFrame
+        Probability DataFrames for each method.
+    epsilon_values : list[float]
+        FCI probability thresholds to sweep.
+    epsilon_2 : float
+        Fixed ansatz-side threshold forwarded to
+        :func:`compare_cartesian_product_coverage`.
+
+    Returns
+    -------
+    dict  with keys ``epsilon``, ``qsense_spin_up``, … ready for plotting.
+    """
+    results = {
+        'epsilon': epsilon_values,
+        'qsense_spin_up': [], 'qsense_spin_down': [], 'qsense_determinants': [],
+        'ucj_spin_up': [],    'ucj_spin_down': [],    'ucj_determinants': [],
+        'fci_determinants': [], 'total_probability': [],
+    }
+    for eps in epsilon_values:
+        cov = compare_cartesian_product_coverage(
+            qsense_df, ucj_df, fci_df, epsilon=eps, epsilon_2=epsilon_2)
+
+        results['qsense_spin_up'].append(cov['qsense']['spin_up_coverage'] * 100)
+        results['qsense_spin_down'].append(cov['qsense']['spin_down_coverage'] * 100)
+        results['qsense_determinants'].append(cov['qsense']['determinant_coverage'] * 100)
+        results['ucj_spin_up'].append(cov['ucj']['spin_up_coverage'] * 100)
+        results['ucj_spin_down'].append(cov['ucj']['spin_down_coverage'] * 100)
+        results['ucj_determinants'].append(cov['ucj']['determinant_coverage'] * 100)
+
+        fci_imp = fci_df[fci_df['probability'] > eps]
+        results['fci_determinants'].append(len(fci_imp))
+        results['total_probability'].append(fci_imp['probability'].sum() * 100)
+    return results
+
+
+def plot_coverage_vs_epsilon(coverage_results, label,
+                             save_dir=None, suffix=""):
+    """Four-panel figure summarising a coverage-vs-ε sweep.
+
+    Parameters
+    ----------
+    coverage_results : dict
+        Output of :func:`analyze_coverage_vs_epsilon`.
+    label : str
+        System label (e.g. ``"1.10"``).
+    """
+    from matplotlib.colors import TwoSlopeNorm  # local import for safety
+
+    cr = coverage_results
+    fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(7.0, 5.5))
+    _panel_label(ax1, "a"); _panel_label(ax2, "b")
+    _panel_label(ax3, "c"); _panel_label(ax4, "d")
+
+    eps = cr['epsilon']
+
+    # (a) Coverage percentages
+    ax1.semilogx(eps, cr['qsense_spin_up'],
+                 color=COLOR_QSENSE, linestyle="-", marker="o", markersize=4,
+                 label="QSENSE spin-up")
+    ax1.semilogx(eps, cr['qsense_spin_down'],
+                 color=COLOR_QSENSE, linestyle="--", marker="s", markersize=4,
+                 label="QSENSE spin-down")
+    ax1.semilogx(eps, cr['qsense_determinants'],
+                 color=COLOR_QSENSE, linestyle=":", marker="D", markersize=4,
+                 label="QSENSE full dets")
+    ax1.semilogx(eps, cr['ucj_spin_up'],
+                 color=COLOR_UCJ, linestyle="-", marker="o", markersize=4,
+                 label="UCJ spin-up")
+    ax1.semilogx(eps, cr['ucj_spin_down'],
+                 color=COLOR_UCJ, linestyle="--", marker="s", markersize=4,
+                 label="UCJ spin-down")
+    ax1.semilogx(eps, cr['ucj_determinants'],
+                 color=COLOR_UCJ, linestyle=":", marker="D", markersize=4,
+                 label="UCJ full dets")
+    ax1.set_xlabel(r"FCI threshold ($\varepsilon$)")
+    ax1.set_ylabel("Coverage (%)")
+    ax1.legend(**_method_legend_kwargs(), loc="lower left", ncol=2)
+
+    # (b) FCI determinant count
+    ax2.loglog(eps, cr['fci_determinants'],
+               color=COLOR_FCI, marker=MARKER_FCI, markersize=4, linewidth=1.2,
+               label="FCI dets")
+    ax2.set_xlabel(r"FCI threshold ($\varepsilon$)")
+    ax2.set_ylabel("Number of determinants")
+    ax2.legend(**_method_legend_kwargs(), loc="upper right")
+
+    # (c) Probability captured
+    ax3.semilogx(eps, cr['total_probability'],
+                 color=CB_PURPLE, marker="o", linewidth=1.2,
+                 label="Total probability")
+    ax3.set_xlabel(r"FCI threshold ($\varepsilon$)")
+    ax3.set_ylabel("Probability captured (%)")
+    ax3.legend(**_method_legend_kwargs(), loc="lower left")
+
+    # (d) Coverage efficiency
+    eff_q = np.array(cr['qsense_determinants']) / np.array(cr['fci_determinants'])
+    eff_u = np.array(cr['ucj_determinants']) / np.array(cr['fci_determinants'])
+    ax4.semilogx(eps, eff_q,
+                 color=COLOR_QSENSE, marker=MARKER_QSENSE, markersize=4,
+                 linewidth=1.2, label="QSENSE")
+    ax4.semilogx(eps, eff_u,
+                 color=COLOR_UCJ, marker=MARKER_UCJ, markersize=4,
+                 linewidth=1.2, linestyle="--", label="UCJ")
+    ax4.set_xlabel(r"FCI threshold ($\varepsilon$)")
+    ax4.set_ylabel("Coverage per FCI determinant")
+    ax4.legend(**_method_legend_kwargs(), loc="upper right")
+
+    fig.suptitle(f"Coverage vs FCI threshold — r = {label}")
+    fig.tight_layout()
+    _save_figure(fig, f"coverage_vs_epsilon_{suffix}", save_dir)
+
+    print(f"[r = {label}] Key observations:")
+    print(f"  eps=1e-4: QSENSE covers {cr['qsense_determinants'][2]:.1f} %")
+    print(f"  eps=1e-8: QSENSE covers {cr['qsense_determinants'][-1]:.1f} %")
+    print(f"  FCI det count range: "
+          f"{min(cr['fci_determinants'])} – {max(cr['fci_determinants'])}")
+    return fig
+
+
+# ── Two-parameter grid search ──────────────────────────────────────────────
+
+def grid_search_coverage(qsense_df, ucj_df, fci_df,
+                         epsilon_values, epsilon_2_values):
+    """Grid search over (ε, ε₂) parameter space.
+
+    Returns
+    -------
+    dict  with 2-D arrays ``qsense_coverage``, ``ucj_coverage`` and 1-D
+    ``fci_size``.
+    """
+    n_eps  = len(epsilon_values)
+    n_eps2 = len(epsilon_2_values)
+    results = {
+        'epsilon': epsilon_values,
+        'epsilon_2': epsilon_2_values,
+        'qsense_coverage': np.zeros((n_eps, n_eps2)),
+        'ucj_coverage':    np.zeros((n_eps, n_eps2)),
+        'fci_size':        np.zeros(n_eps),
+    }
+    for i, ep in enumerate(epsilon_values):
+        results['fci_size'][i] = len(fci_df[fci_df['probability'] > ep])
+        for j, ep2 in enumerate(epsilon_2_values):
+            cov = compare_cartesian_product_coverage(
+                qsense_df, ucj_df, fci_df, epsilon=ep, epsilon_2=ep2)
+            results['qsense_coverage'][i, j] = cov['qsense']['determinant_coverage'] * 100
+            results['ucj_coverage'][i, j]    = cov['ucj']['determinant_coverage'] * 100
+    return results
+
+
+def plot_grid_search_coverage(grid_results, label,
+                              epsilon_grid, epsilon_2_grid,
+                              save_dir=None, suffix=""):
+    """Three-panel heatmap of the 2-D threshold sweep."""
+    from matplotlib.colors import TwoSlopeNorm
+
+    gr = grid_results
+    eps_labels  = [f"1e{int(np.log10(e))}" for e in epsilon_grid]
+    eps2_labels = ["0"] + [f"1e{int(np.log10(e))}" for e in epsilon_2_grid[1:]]
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(7.0, 2.6))
+    _panel_label(ax1, "a"); _panel_label(ax2, "b"); _panel_label(ax3, "c")
+
+    # (a) QSENSE
+    im1 = ax1.imshow(gr['qsense_coverage'], cmap="Blues",
+                     aspect="auto", vmin=0, vmax=100, origin="lower")
+    ax1.set_title("QSENSE det. coverage (%)")
+
+    # (b) UCJ
+    im2 = ax2.imshow(gr['ucj_coverage'], cmap="Oranges",
+                     aspect="auto", vmin=0, vmax=100, origin="lower")
+    ax2.set_title("UCJ det. coverage (%)")
+
+    # (c) Difference
+    diff = gr['qsense_coverage'] - gr['ucj_coverage']
+    d_max = max(abs(diff.min()), abs(diff.max()), 1)
+    norm = TwoSlopeNorm(vmin=-d_max, vcenter=0, vmax=d_max)
+    im3 = ax3.imshow(diff, cmap="RdBu_r", aspect="auto",
+                     norm=norm, origin="lower")
+    ax3.set_title(r"QSENSE$-$UCJ (%)")
+
+    for ax, im in [(ax1, im1), (ax2, im2), (ax3, im3)]:
+        ax.set_xlabel(r"$\varepsilon_2$")
+        ax.set_ylabel(r"$\varepsilon$ (FCI)")
+        ax.set_xticks(range(len(epsilon_2_grid)))
+        ax.set_xticklabels(eps2_labels, rotation=45)
+        ax.set_yticks(range(len(epsilon_grid)))
+        ax.set_yticklabels(eps_labels)
+        fig.colorbar(im, ax=ax, shrink=0.75, pad=0.03)
+
+    # Text annotations
+    for i in range(len(epsilon_grid)):
+        for j in range(len(epsilon_2_grid)):
+            for ax, arr, thresh in [
+                (ax1, gr['qsense_coverage'], 50),
+                (ax2, gr['ucj_coverage'], 50),
+                (ax3, diff, 15),
+            ]:
+                val = arr[i, j]
+                if ax is ax3:
+                    clr = "w" if abs(val) > thresh else "k"
+                else:
+                    clr = "w" if val < thresh else "k"
+                ax.text(j, i, f"{val:.0f}", ha="center", va="center",
+                        color=clr, fontsize=7)
+
+    fig.suptitle(f"2-D threshold sweep — r = {label}")
+    fig.tight_layout()
+    _save_figure(fig, f"grid_search_coverage_{suffix}", save_dir)
+
+    best_q = np.unravel_index(np.argmax(gr['qsense_coverage']),
+                               gr['qsense_coverage'].shape)
+    best_u = np.unravel_index(np.argmax(gr['ucj_coverage']),
+                               gr['ucj_coverage'].shape)
+    print(f"[r = {label}]")
+    print(f"  Best QSENSE: {np.max(gr['qsense_coverage']):.1f} % "
+          f"at eps={epsilon_grid[best_q[0]]:.0e}, eps2={epsilon_2_grid[best_q[1]]:.0e}")
+    print(f"  Best UCJ:    {np.max(gr['ucj_coverage']):.1f} % "
+          f"at eps={epsilon_grid[best_u[0]]:.0e}, eps2={epsilon_2_grid[best_u[1]]:.0e}")
+    print(f"  Largest QSENSE advantage: {np.max(diff):.1f} %")
+    print(f"  Largest UCJ advantage:    {-np.min(diff):.1f} %")
+    return fig
+
+
+# ── Tail behaviour across thresholds ──────────────────────────────────────
+
+def analyze_tail_behavior_across_thresholds(qsense_df, ucj_df, fci_df,
+                                            epsilon_values):
+    """Characterise how methods handle rare determinants across regimes.
+
+    For each ε the *tail* is defined as FCI determinants with probability
+    in $[\\varepsilon/100,\\, \\varepsilon]$.
+    """
+    qsense_dict = dict(zip(qsense_df['both spins'], qsense_df['probability']))
+    ucj_dict    = dict(zip(ucj_df['both spins'],    ucj_df['probability']))
+
+    results = {
+        'epsilon': epsilon_values,
+        'tail_regimes': [],
+        'qsense_tail_coverage': [], 'ucj_tail_coverage': [],
+        'tail_amplification_qsense': [], 'tail_amplification_ucj': [],
+    }
+    for ep in epsilon_values:
+        fci_high = fci_df[fci_df['probability'] > ep * 10]
+        fci_mid  = fci_df[(fci_df['probability'] <= ep * 10)
+                          & (fci_df['probability'] > ep)]
+        fci_tail = fci_df[(fci_df['probability'] <= ep)
+                          & (fci_df['probability'] > ep / 100)]
+
+        if len(fci_tail) > 0:
+            q_found = sum(1 for d in fci_tail['both spins'] if qsense_dict.get(d, 0) > 0)
+            u_found = sum(1 for d in fci_tail['both spins'] if ucj_dict.get(d, 0) > 0)
+            tc_q = q_found / len(fci_tail) * 100
+            tc_u = u_found / len(fci_tail) * 100
+        else:
+            tc_q = tc_u = 0
+
+        ratios_q, ratios_u = [], []
+        for _, row in fci_tail.iterrows():
+            det, fp = row['both spins'], row['probability']
+            qp = qsense_dict.get(det, 0)
+            up = ucj_dict.get(det, 0)
+            if qp > 0:
+                ratios_q.append(qp / fp)
+            if up > 0:
+                ratios_u.append(up / fp)
+
+        results['tail_regimes'].append({
+            'high': len(fci_high), 'mid': len(fci_mid), 'tail': len(fci_tail)})
+        results['qsense_tail_coverage'].append(tc_q)
+        results['ucj_tail_coverage'].append(tc_u)
+        results['tail_amplification_qsense'].append(
+            np.mean(ratios_q) if ratios_q else 0)
+        results['tail_amplification_ucj'].append(
+            np.mean(ratios_u) if ratios_u else 0)
+    return results
+
+
+def plot_tail_behavior(tail_results, label,
+                       save_dir=None, suffix=""):
+    """Four-panel tail-behaviour figure."""
+    tr = tail_results
+    fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(7.0, 5.5))
+    _panel_label(ax1, "a"); _panel_label(ax2, "b")
+    _panel_label(ax3, "c"); _panel_label(ax4, "d")
+
+    eps_arr = tr['epsilon']
+
+    # (a) Tail coverage
+    ax1.semilogx(eps_arr, tr['qsense_tail_coverage'],
+                 color=COLOR_QSENSE, marker=MARKER_QSENSE, linewidth=1.2,
+                 markersize=5, label="QSENSE")
+    ax1.semilogx(eps_arr, tr['ucj_tail_coverage'],
+                 color=COLOR_UCJ, marker=MARKER_UCJ, linewidth=1.2,
+                 markersize=5, linestyle="--", label="UCJ")
+    ax1.set_xlabel(r"FCI threshold ($\varepsilon$)")
+    ax1.set_ylabel("Tail coverage (%)")
+    ax1.set_title(r"Coverage of FCI tail ($p \in [\varepsilon/100,\,\varepsilon]$)")
+    ax1.legend(**_method_legend_kwargs(), loc="upper right")
+
+    # (b) Tail amplification
+    ax2.semilogx(eps_arr, tr['tail_amplification_qsense'],
+                 color=COLOR_QSENSE, marker=MARKER_QSENSE, linewidth=1.2,
+                 markersize=5, label="QSENSE")
+    ax2.semilogx(eps_arr, tr['tail_amplification_ucj'],
+                 color=COLOR_UCJ, marker=MARKER_UCJ, linewidth=1.2,
+                 markersize=5, linestyle="--", label="UCJ")
+    ax2.set_xlabel(r"FCI threshold ($\varepsilon$)")
+    ax2.set_ylabel("Avg amplification factor")
+    ax2.set_title("Tail state amplification (method / FCI)")
+    ax2.legend(**_method_legend_kwargs(), loc="upper right")
+
+    # (c) Regime sizes
+    regime_data = np.array([[r['high'], r['mid'], r['tail']]
+                             for r in tr['tail_regimes']])
+    ax3.loglog(eps_arr, regime_data[:, 0],
+               color=CB_VERMIL, marker="o", markersize=4, linewidth=1.2,
+               label=r"High ($>10\varepsilon$)")
+    ax3.loglog(eps_arr, regime_data[:, 1],
+               color=CB_ORANGE, marker="s", markersize=4, linewidth=1.2,
+               linestyle="--", label=r"Mid ($\varepsilon$–$10\varepsilon$)")
+    ax3.loglog(eps_arr, regime_data[:, 2],
+               color=CB_PURPLE, marker="D", markersize=4, linewidth=1.2,
+               linestyle=":", label=r"Tail ($\varepsilon/100$–$\varepsilon$)")
+    ax3.set_xlabel(r"FCI threshold ($\varepsilon$)")
+    ax3.set_ylabel("Number of determinants")
+    ax3.set_title("FCI probability regime sizes")
+    ax3.legend(**_method_legend_kwargs(), loc="lower left")
+
+    # (d) Coverage vs amplification scatter
+    for i, ep in enumerate(eps_arr):
+        ax4.scatter(tr['qsense_tail_coverage'][i],
+                    tr['tail_amplification_qsense'][i],
+                    color=COLOR_QSENSE, s=35, alpha=0.85,
+                    marker=MARKER_QSENSE,
+                    edgecolors="k", linewidths=0.3, zorder=3,
+                    label="QSENSE" if i == 0 else "")
+        ax4.scatter(tr['ucj_tail_coverage'][i],
+                    tr['tail_amplification_ucj'][i],
+                    color=COLOR_UCJ, s=35, alpha=0.85,
+                    marker=MARKER_UCJ,
+                    edgecolors="k", linewidths=0.3, zorder=3,
+                    label="UCJ" if i == 0 else "")
+        if tr['qsense_tail_coverage'][i] > 0:
+            ax4.annotate(f"{ep:.0e}",
+                         (tr['qsense_tail_coverage'][i],
+                          tr['tail_amplification_qsense'][i]),
+                         xytext=(4, 4), textcoords="offset points", fontsize=7)
+
+    ax4.set_xlabel("Tail coverage (%)")
+    ax4.set_ylabel("Avg amplification factor")
+    ax4.set_title("Coverage vs amplification")
+    ax4.legend(**_method_legend_kwargs(), loc="upper left")
+
+    fig.suptitle(f"Tail behaviour — r = {label}")
+    fig.tight_layout()
+    _save_figure(fig, f"tail_behaviour_{suffix}", save_dir)
+
+    print(f"[r = {label}] Tail insights:")
+    for i, ep in enumerate(eps_arr):
+        parts = []
+        if tr['qsense_tail_coverage'][i] > 0:
+            parts.append(f"QSENSE {tr['qsense_tail_coverage'][i]:.1f} % "
+                         f"({tr['tail_amplification_qsense'][i]:.1f}x)")
+        if tr['ucj_tail_coverage'][i] > 0:
+            parts.append(f"UCJ {tr['ucj_tail_coverage'][i]:.1f} % "
+                         f"({tr['tail_amplification_ucj'][i]:.1f}x)")
+        if parts:
+            print(f"  eps={ep:.0e}: {', '.join(parts)}")
+    return fig

@@ -554,7 +554,7 @@ def estimate_optimal_sample_allocation_boltzmann(
         tagged_qsense_states: List[Tuple[Any, str]],
         total_shots: int,
         Enuc: float, obt: np.ndarray, tbt: np.ndarray,
-        beta_de: float = 16.7) -> Dict[str, int]:
+        beta_de: float = 17.5507) -> Dict[str, int]:
     """
     Boltzmann sample allocator.
 
@@ -565,7 +565,6 @@ def estimate_optimal_sample_allocation_boltzmann(
     Args:
         beta_de: dimensionless steepness parameter (β · ΔE). Larger
                  = steeper preference for low-energy sectors.
-                 Universal fit: β·ΔE ≈ 16.7
     """
     all_uids = [uid for _, uid in tagged_qsense_states]
 
