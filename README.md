@@ -9,14 +9,11 @@ Research codebase for **sample-efficient quantum subspace methods**, with a focu
 
 ## Overview
 
-QSENSE-SQD tackles a central bottleneck in **Sample-based Quantum Diagonalization (SQD)**:
-deciding *which* quantum states to measure and *how many shots* to assign to each.
-
 The standard SQD approach prepares a single Unitary Cluster Jastrow (UCJ) ansatz,
 samples Slater determinants from it, and diagonalizes the molecular Hamiltonian in
 the resulting subspace.  QSENSE replaces the UCJ state with a family of
 states built from Configuration State Functions (CSFs), and MP2 (or variationally optimized)
-pair excitations.  This produces a richer
+pair excitations.  This produces a richer set of
 determinants and opens the door to **adaptive multi-round sampling**, where shot
 budgets are reallocated across states based on scoring functions
 (diagonal energy, Epstein–Nesbet, string novelty, etc.).
@@ -102,21 +99,6 @@ python make_fcidump_and_ccsd.py n2_output --mol "N 0 0 0; N 0 0 1.2" \
 
 Key flags: `--mol`, `--spin`, `--basis`, `--ncas`, `--nelecas`, `--run_casci`,
 `--fcidump_file`.
-
-
-
-### Experiment drivers & notebooks
-
-| Path | Purpose |
-|---|---|
-| `experiments/parameter_sweep_naive_grid_search.py` | Brute-force grid search over QSENSE hyperparameters |
-| `experiments/orchestrate_N2_bond_breaking_simulations.ipynb` | Orchestrate N₂ bond-breaking experiments across geometries |
-| `experiments/analyze_N2_bond_breaking_simulations.ipynb` | Analyze and plot N₂ bond-breaking results |
-| `experiments/parameter_sweep.ipynb` | Interactive parameter-sweep exploration |
-| `notebooks/adaptive_sampling_final.ipynb` | Main adaptive-sampling experiment notebook |
-| `notebooks/comparing_probability_distributions.ipynb` | Compare QSENSE vs. UCJ probability distributions |
-| `notebooks/gamma_universality_N2_stretch_v3.ipynb` | Universality of γ parameter across N₂ geometries |
-
 
 
 ## Environment
