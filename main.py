@@ -94,7 +94,8 @@ def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=Fa
 
 
 def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
-                   Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal, excluded_mo=()):
+                   Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal, excluded_mo=(),
+                   l_include_ia_in_CAS=True):
     
     list_act_orb = list(range(actmo_start, actmo_end + 1))
 
@@ -127,7 +128,7 @@ def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
     list_list_pair_ex_space, list_list_ia, list_list_genmat, list_sym_CSF_vec = \
         select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF, list_SOMO_DMO,
                                                 group_mp2_iapair, Enuc, obt,
-                                                tbt, True,
+                                                tbt, l_include_ia_in_CAS,
                                                 actmo_start, actmo_end,
                                                 False, list_sym_sign=[], Ethrsh=0.0,
                                                 list_mo_exclud=excluded_mo, nparal=nparal,
@@ -315,6 +316,7 @@ def pretty_print_SD(sd: np.array) -> None:
 
 
 def seniority(sd: np.array) -> int:
+    
     if sd.shape[0] % 2 != 0:
         raise ValueError("a Slater determinant must have an even number of spin-orbitals")
     s = 0
