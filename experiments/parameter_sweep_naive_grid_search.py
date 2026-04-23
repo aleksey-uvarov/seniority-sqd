@@ -587,9 +587,13 @@ def load_completed_configs(results_file):
     sweep was started in one hour-slot and is being resumed in a later one.
 
     Returns:
-        set: Set of config keys that have been completed
+        tuple: (completed_set, failed_set) where
+            - completed_set: Set of config keys whose status was 'success'
+            - failed_set:    Set of config keys whose status was not 'success'
+                             (these will be re-run)
     """
     completed = set()
+    failed = set()
 
     results_path = Path(results_file)
 
@@ -624,7 +628,7 @@ def load_completed_configs(results_file):
     existing_files = [f for f in candidate_files if f.exists()]
 
     if not existing_files:
-        return completed
+        return completed, failed
 
     if len(existing_files) == 1:
         print(f"Loading existing results from {existing_files[0]}...")
@@ -641,31 +645,62 @@ def load_completed_configs(results_file):
                     try:
                         result = json.loads(line)
                         config_key = config_to_key(result['config'])
-                        completed.add(config_key)
+                        if result.get('status') == 'success':
+                            completed.add(config_key)
+                        else:
+                            failed.add(config_key)
                     except json.JSONDecodeError as e:
                         print(f"Warning: Skipping malformed line {line_num} in {candidate.name}: {e}")
                     except KeyError as e:
                         print(f"Warning: Skipping line {line_num} in {candidate.name} missing 'config': {e}")
 
-    print(f"Found {len(completed)} already-completed configurations.")
-    return completed
+    print(f"Found {len(completed)} successful and {len(failed)} failed configurations.")
+    return completed, failed
 
 
-def filter_pending_configs(all_configs, completed_configs):
-    """Filter out configs that have already been run.
-    
+def filter_pending_configs(all_configs, completed_configs, failed_configs=None):
+    """Filter out configs that have already been run successfully.
+
+    Configs whose previous run failed are included in the returned list and
+    flagged for relaunch.  A summary is printed so the caller can see which
+    configs are brand-new and which are being retried.
+
     Args:
         all_configs: List of all config dicts
-        completed_configs: Set of config keys that are done
-        
+        completed_configs: Set of config keys that finished with status 'success'
+        failed_configs: Set of config keys that finished with a non-success status
+                        (will be relaunched). Defaults to empty set.
+
     Returns:
         List of configs that still need to be run
     """
-    pending = []
+    if failed_configs is None:
+        failed_configs = set()
+
+    pending_new = []
+    pending_relaunch = []
+
     for config in all_configs:
-        if config_to_key(config) not in completed_configs:
-            pending.append(config)
-    return pending
+        key = config_to_key(config)
+        if key in completed_configs:
+            continue  # already done successfully
+        elif key in failed_configs:
+            pending_relaunch.append(config)
+        else:
+            pending_new.append(config)
+
+    if pending_relaunch:
+        print(f"\n  Relaunching {len(pending_relaunch)} previously-failed configuration(s):")
+        for cfg in pending_relaunch:
+            mol = Path(cfg.get('input_molecule', 'unknown')).name
+            print(f"    - {mol}  csf=[{cfg.get('lowest_mo_csf')}-{cfg.get('highest_mo_csf')}]"
+                  f"  ucsf=[{cfg.get('lowest_mo_ucsf')}-{cfg.get('highest_mo_ucsf')}]"
+                  f"  sen={cfg.get('max_seniority')}  shots={cfg.get('shots')}")
+
+    if pending_new:
+        print(f"\n  New (unseen) configurations to run: {len(pending_new)}")
+
+    return pending_relaunch + pending_new
 
 
 def load_results(jsonl_file):
@@ -1168,7 +1203,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     seed_list = [None] if args.seed is None else parse_int_list(args.seed)
 
     # Build mutually exclusive allocation modes
-    clairvoyant_cutoff_list = parse_float_list(args.clairvoyant_cutoff) if hasattr(args, 'clairvoyant_cutoff') else [1e-4]
+    clairvoyant_cutoff_list = parse_float_list(args.clairvoyant_cutoff) if hasattr(args, 'clairvoyant_cutoff') else [1e-10]
     exp_gamma_list = parse_float_list(args.exp_gamma) if hasattr(args, 'exp_gamma') else [-11.1]
     boltzmann_beta_list = parse_float_list(args.boltzmann_beta) if hasattr(args, 'boltzmann_beta') else [4.638282]
 
@@ -1491,23 +1526,24 @@ if __name__ == "__main__":
             # ============================================
             # CRASH RECOVERY: Check for existing results
             # ============================================
-            completed_configs = load_completed_configs(str(results_file))
-            
-            if completed_configs:
+            completed_configs, failed_configs = load_completed_configs(str(results_file))
 
-                # `completed_configs` is already a set of tuples produced by config_to_key,
-                # which only includes the keys that matter for comparison (export_allocation
-                # and output_dir are excluded by design).  filter_pending_configs calls
-                # config_to_key on each distance_config before checking membership, so we
-                # can pass the sets directly without any intermediate stripping.
+            if completed_configs or failed_configs:
+
+                # `completed_configs` / `failed_configs` are sets of tuples produced by
+                # config_to_key, which only includes the keys that matter for comparison
+                # (export_allocation and output_dir are excluded by design).
+                # filter_pending_configs calls config_to_key on each distance_config before
+                # checking membership, so we can pass the sets directly.
                 original_count = len(distance_configs)
-                distance_configs = filter_pending_configs(distance_configs, completed_configs)
+                distance_configs = filter_pending_configs(distance_configs, completed_configs, failed_configs)
                 print(f"\n{'='*60}")
                 print(f"🔄 RESUMING FROM PREVIOUS RUN")
                 print(f"{'='*60}")
-                print(f"Original configs: {original_count}")
-                print(f"Already completed: {len(completed_configs)}")
-                print(f"Remaining to run: {len(distance_configs)}")
+                print(f"Original configs:         {original_count}")
+                print(f"Already completed:        {len(completed_configs)}")
+                print(f"Failed (will relaunch):   {len(failed_configs)}")
+                print(f"Pending (new + relaunch): {len(distance_configs)}")
                 print(f"{'='*60}\n")
                 
                 if len(distance_configs) == 0:
