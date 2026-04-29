@@ -288,12 +288,13 @@ def parse_split_spins_from_stdout(stdout: str) -> tuple:
     return unique_single, total_post
 
 
-def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = None) -> Dict[str, Any]:
+def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = None, timeout_s: Optional[float] = 28_800) -> Dict[str, Any]:
     """Run a single experiment with given configuration.
     
     Args:
         config: Configuration dictionary
         results_dir: Directory where sampled SD files should be saved (optional)
+        timeout_s: Timeout specification for the experiment in seconds (optional)
     """
 
     # Use absolute path to workspace and main.py
@@ -394,7 +395,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
     print(f"Running command: {' '.join(cmd)}\n")
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, cwd=workspace_dir)
+        result = subprocess.run(cmd, capture_output=True, text=True, cwd=workspace_dir, timeout=timeout_s)
 
         success = result.returncode == 0
         stdout = result.stdout

@@ -12,6 +12,8 @@ from __future__ import annotations
 import numpy as np
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+import os
+from concurrent.futures import j
 
 from utilcsf import Helm_between_SDs
 
@@ -94,6 +96,7 @@ def _distribute_weighted(uids: List[str], w: np.ndarray,
                          budget: int) -> Dict[str, int]:
     """
     Distribute `budget` shots across `uids` according to weights `w`.
+    
     Returns dict {uid: shots} summing to budget."""
     if budget <= 0 or len(uids) == 0:
         return {u: 0 for u in uids}
@@ -139,7 +142,7 @@ def adaptive_sample(
     trust_prior = 1.0 - exploration - adaptation
     if trust_prior < -1e-9:
         raise ValueError(f"exploration ({exploration}) + adaptation ({adaptation}) > 1 " f"-- no room left for wisdom" )
-    
+
     assert 0.0 <= exploration <= 1.0
     assert 0.0 <= adaptation <= 1.0
     assert 0.0 <= trust_prior <= 1.0
@@ -168,10 +171,17 @@ def adaptive_sample(
             f"Probabilities for state {uid} do not sum to 1 (sum={prob_sum:.10f})"
         )
         probs = probs / prob_sum  # renormalise so rng.choice never gets a dusty sum
+        # Pre-convert det_decimals to a numpy array.  The vectorized novelty
+        # check in the sampling phase needs array indexing (`arr[unique_idx]`),
+        # and doing the list->array conversion once here saves it being redone
+        # every round at high round counts.
+        det_decimals_arr = np.fromiter(
+            (int(d) for d in state[1]), dtype=np.int64, count=len(state[1])
+        )
         info[uid] = dict(
             state=state, probs=probs,
             det_arrays=state[0],
-            det_decimals=[int(d) for d in state[1]],
+            det_decimals=det_decimals_arr,
             seen=set(), k=0,
         )
 
@@ -185,7 +195,7 @@ def adaptive_sample(
     adapt_per_round   = _split_budget(adapt_total,   n_rounds)
 
     # ── collection ──
-    unique_decs: Set[int] = set()
+    unique_decimal_repr_of_sampled_states: Set[int] = set()
     unique_sds: List[Any] = []
     diag_cache: Dict[str, Any] = {} # for storing expensive diag results across rounds, like E0 and ground state vector for EN scorer
     total_shots_used: Dict[str, int] = {u: 0 for u in all_uids}
@@ -219,7 +229,7 @@ def adaptive_sample(
         else:
             ctx = GlobalContext(
                 all_discovered_sds=unique_sds,
-                all_discovered_decimals=unique_decs,
+                all_discovered_decimals=unique_decimal_repr_of_sampled_states,
                 round_number=r, total_rounds=n_rounds,
                 Enuc=scorer_args.Enuc,
                 obt=scorer_args.obt, tbt=scorer_args.tbt,
@@ -231,22 +241,22 @@ def adaptive_sample(
                 ctx.extra['product_space_info'] = diag_cache['_product_info']
 
             scores = {}
-            for idx, uid in enumerate(all_uids):
-                si = info[uid] # unpack the info dict for this state to construct the snapshot
+            for i, uid in enumerate(all_uids):
+                curr_state_info = info[uid] # unpack the info dict for this state to construct the snapshot
                 snap = StateSnapshot(
-                    uid=uid, state=si["state"],
-                    seen_indices=si["seen"],
+                    uid=uid, state=curr_state_info["state"],
+                    seen_indices=curr_state_info["seen"],
                     unseen_probs={
-                        dec: float(si["probs"][j])
-                        for j, dec in enumerate(si["det_decimals"])
-                        if dec not in si["seen"]
-                        and si["probs"][j] > scorer_args.p_min
+                        int(dec): float(curr_state_info["probs"][j])
+                        for j, dec in enumerate(curr_state_info["det_decimals"])
+                        if int(dec) not in curr_state_info["seen"]
+                        and curr_state_info["probs"][j] > scorer_args.p_min
                     },
-                    samples_drawn=si["k"], # k is how many times we've sampled from this state so far
-                    prior_weight=float(w_norm[idx]),
-                    probabilities=si["probs"],
-                    det_arrays=si["det_arrays"],
-                    det_decimals=si["det_decimals"],
+                    samples_drawn=curr_state_info["k"], # k is how many times we've sampled from this state so far
+                    prior_weight=float(w_norm[i]),
+                    probabilities=curr_state_info["probs"],
+                    det_arrays=curr_state_info["det_arrays"],
+                    det_decimals=[int(d) for d in curr_state_info["det_decimals"]],
                 )
                 scores[uid] = scorer(snap, ctx)
 
@@ -276,19 +286,38 @@ def adaptive_sample(
 
         new_this_round = 0
         for _, uid in tagged_states:
-            n = budget[uid]
-            if n <= 0:
+            sample_budget_for_curr_state_for_curr_round = budget[uid]
+            if sample_budget_for_curr_state_for_curr_round <= 0:
                 continue
-            si = info[uid]
-            indices = rng.choice(len(si["probs"]), size=n, p=si["probs"])
-            si["k"] += n # update how many times we've sampled from this state
-            for idx in indices:
-                dec = si["det_decimals"][idx]
-                si["seen"].add(dec)
-                if dec not in unique_decs:
-                    unique_decs.add(dec)
+            curr_state_info = info[uid]
+            indices = rng.choice(
+                len(curr_state_info["probs"]),
+                size=sample_budget_for_curr_state_for_curr_round,
+                p=curr_state_info["probs"],
+            )
+            curr_state_info["k"] += sample_budget_for_curr_state_for_curr_round # update how many times we've sampled from this state
+
+            unique_indices_drawn = np.unique(indices)  # collapse 10^8 -> ~hundreds in C
+            if unique_indices_drawn.size == 0:
+                continue
+
+            # Vectorized gather: which det_decimal does each unique index correspond to?
+            decimals_drawn = curr_state_info["det_decimals"][unique_indices_drawn]
+
+            # Update per-state seen set in one shot (set.update beats per-element set.add)
+            curr_state_info["seen"].update(int(d) for d in decimals_drawn)
+
+            # Globally novel dets are the ones that weren't already in the bag.
+            # We have to walk these in Python because we need the corresponding
+            # det_array from curr_state_info["det_arrays"], and we have to grow
+            # `unique_sds` / `unique_decimal_repr_of_sampled_states` together.
+            # But the loop is now over O(unique outcomes) ~ few hundred, not O(n).
+            for i, decinal_repr_of_sampled_SD in zip(unique_indices_drawn, decimals_drawn):
+                decinal_repr_of_sampled_SD = int(decinal_repr_of_sampled_SD)
+                if decinal_repr_of_sampled_SD not in unique_decimal_repr_of_sampled_states:
+                    unique_decimal_repr_of_sampled_states.add(decinal_repr_of_sampled_SD)
                     unique_sds.append(
-                        [[si["det_arrays"][idx]], [dec], np.array([1.0])])
+                        [[curr_state_info["det_arrays"][i]], [decinal_repr_of_sampled_SD], np.array([1.0])])
                     new_this_round += 1
 
         print(f"     +{new_this_round} new determinants"

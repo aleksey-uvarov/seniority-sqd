@@ -413,7 +413,7 @@ def calculate_optimal_sample_allocation(fci_state_df: Any, tagged_qsense_states:
         n_states = len(tagged_qsense_states)
         if n_states == 0:
             return {}
-        shots_per_state = total_shots // n_states
+        shots_per_state = total_shots // n_states 
         allocation = {uid: shots_per_state for uid in all_uids}
         # Distribute remainder
         for uid in all_uids[:total_shots % n_states]:
@@ -715,7 +715,7 @@ if __name__=="__main__":
                                         highest_mo_csf, 
                                         args.max_seniority,
                                         l_pair_ex=False)
-
+        print(f"Generated {len(list_CSF)} CSFs")
         unique_somo_dmo_sets = set()
         filtered_CSFs = []
         filtered_SOMO_DMO = []
