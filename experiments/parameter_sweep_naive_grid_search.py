@@ -26,7 +26,7 @@ warnings.filterwarnings(
     module="joblib",
 )
 
-TIME_WINDOW_HOURS = 24 * 7
+TIME_WINDOW_HOURS = 24 * 8
 
 def discover_molecule_paths(molecule_input: Union[str, List[str]]) -> List[Path]:
     """
@@ -288,7 +288,7 @@ def parse_split_spins_from_stdout(stdout: str) -> tuple:
     return unique_single, total_post
 
 
-def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = None, timeout_s: Optional[float] = 28_800) -> Dict[str, Any]:
+def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = None, timeout_s: Optional[float] = 38_800) -> Dict[str, Any]:
     """Run a single experiment with given configuration.
     
     Args:
