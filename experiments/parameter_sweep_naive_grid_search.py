@@ -288,7 +288,7 @@ def parse_split_spins_from_stdout(stdout: str) -> tuple:
     return unique_single, total_post
 
 
-def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = None, timeout_s: Optional[float] = 38_800) -> Dict[str, Any]:
+def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = None, timeout_s: Optional[float] = 64_800) -> Dict[str, Any]:
     """Run a single experiment with given configuration.
     
     Args:

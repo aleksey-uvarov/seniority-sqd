@@ -1,4 +1,6 @@
 import argparse
+import csv
+import os
 import sys
 import numpy as np
 import pyci
@@ -97,6 +99,8 @@ if __name__ == "__main__":
                         help="MP2 amplitude threshold; pairs below this are discarded")
     parser.add_argument("--n-parallel",        type=int,   default=8,
                         help="Number of parallel workers")
+    parser.add_argument("--output-csv",         default=None,
+                        help="Path to CSV file where results and configuration are saved")
     args = parser.parse_args()
 
     FCIDUMP_PATH    = args.fcidump
@@ -108,6 +112,7 @@ if __name__ == "__main__":
     COEFFS_METHOD   = args.coeffs_method
     MP2_AMPLD_THRSH = args.mp2_ampld_thrsh
     N_PARALLEL      = args.n_parallel
+    OUTPUT_CSV      = args.output_csv
 
     # ── Step 1: Load molecular data ───────────────────────────────────────────────
     print("Loading molecular data...")
@@ -160,7 +165,8 @@ if __name__ == "__main__":
         print("\nNote: CSF and UCSF windows are identical — intra-active pairs will be "
               "screened by energy lowering (l_include_ia_in_CAS=False).")
 
-    ucsfs_by_maxsen = {}
+    ucsfs_by_maxsen  = {}
+    n_csfs_by_maxsen = {}
 
     for max_sen in MAX_SENIORITY:
         print(f"\n{'='*60}")
@@ -172,6 +178,7 @@ if __name__ == "__main__":
         for s in range(0, max_sen + 1, 2):
             csfs.extend(csfs_by_seniority.get(s, []))
             somos.extend(somos_by_seniority.get(s, []))
+        n_csfs_by_maxsen[max_sen] = len(csfs)
         print(f"  CSFs: {len(csfs)}")
 
         if COEFFS_METHOD == 'mp2':
@@ -235,16 +242,19 @@ if __name__ == "__main__":
         print(f"  dim(H) = {H.shape[0]},  E_ground = {E0:.10f} Ha  "
               f"(err = {E0 - fci_ground_state_energy:.6f})")
 
+        sen_weights = {}
         for s in range(0, max_sen + 1, 2):
             mask   = np.array([seniority(ucsfs[i][0][np.argmax(np.abs(ucsfs[i][2]))]) == s
                                for i in range(len(ucsfs))])
             weight = np.sum(c0[mask] ** 2)
+            sen_weights[s] = weight
             print(f"    Seniority {s}: weight = {weight:.8f}")
 
         results_by_maxsen[max_sen] = {
             'eigenvalues': evals, 'eigenvectors': evecs,
             'E_ground': E0, 'c0': c0,
             'ucsfs': ucsfs, 'dim_H': H.shape[0],
+            'sen_weights': sen_weights,
         }
 
     # ── Summary table ─────────────────────────────────────────────────────────────
@@ -287,7 +297,7 @@ if __name__ == "__main__":
 
     fci_weight_by_sen = {}
     for i in range(n_fci_dets):
-        a_str, b_str = int(det_array[i, 0]), int(det_array[i, 1])
+        a_str, b_str = det_array[i, 0].item(), det_array[i, 1].item()
         sd  = ab_bitstrings_to_spinorb(a_str, b_str, norb)
         sen = seniority(sd)
         fci_weight_by_sen[sen] = fci_weight_by_sen.get(sen, 0.0) + psi_fci[i] ** 2
@@ -301,5 +311,48 @@ if __name__ == "__main__":
         cumul += w
         print(f"  {sen:>9d}  {w:>12.8f}  {cumul:>12.8f}")
     print(f"\n  Total weight: {sum(fci_weight_by_sen.values()):.10f}")
+
+    # ── Save results to CSV ───────────────────────────────────────────────────────
+    if OUTPUT_CSV is not None:
+        all_sen_levels = sorted({s for max_sen in MAX_SENIORITY
+                                   for s in results_by_maxsen[max_sen]['sen_weights']})
+        fieldnames = [
+            'fcidump', 'lowest_mo_csf', 'highest_mo_csf',
+            'lowest_mo_ucsf', 'highest_mo_ucsf',
+            'coeffs_method', 'mp2_ampld_thrsh', 'n_parallel',
+            'fci_energy', 'max_seniority', 'n_csfs', 'dim_H',
+            'E_ground', 'error_ha', 'fidelity',
+        ] + [f'qsense_sen_weight_{s}' for s in all_sen_levels]
+
+        rows = []
+        for max_sen in MAX_SENIORITY:
+            r = results_by_maxsen[max_sen]
+            row = {
+                'fcidump':         FCIDUMP_PATH,
+                'lowest_mo_csf':   LOWEST_MO_CSF,
+                'highest_mo_csf':  HIGHEST_MO_CSF,
+                'lowest_mo_ucsf':  LOWEST_MO_UCSF,
+                'highest_mo_ucsf': HIGHEST_MO_UCSF,
+                'coeffs_method':   COEFFS_METHOD,
+                'mp2_ampld_thrsh': MP2_AMPLD_THRSH,
+                'n_parallel':      N_PARALLEL,
+                'fci_energy':      fci_ground_state_energy,
+                'max_seniority':   max_sen,
+                'n_csfs':          n_csfs_by_maxsen[max_sen],
+                'dim_H':           r['dim_H'],
+                'E_ground':        r['E_ground'],
+                'error_ha':        r['E_ground'] - fci_ground_state_energy,
+                'fidelity':        r.get('fidelity', float('nan')),
+            }
+            for s in all_sen_levels:
+                row[f'qsense_sen_weight_{s}'] = r['sen_weights'].get(s, 0.0)
+            rows.append(row)
+
+        os.makedirs(os.path.dirname(os.path.abspath(OUTPUT_CSV)), exist_ok=True)
+        with open(OUTPUT_CSV, 'w', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(rows)
+        print(f"\nResults saved to: {OUTPUT_CSV}")
 
 
