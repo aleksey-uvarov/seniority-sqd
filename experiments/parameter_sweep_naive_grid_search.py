@@ -1422,22 +1422,36 @@ if __name__ == "__main__":
     # Expand allocation_mode tuples into individual config keys
     configs = [expand_allocation_mode(c) for c in configs]
 
-    # Drop adaptive-sampling configs whose allocation resolved to uniform
-    # (the grid product creates these when uniform is in the allocation_modes
-    # list alongside a proper prior)
+    # Drop adaptive-sampling configs that are invalid or redundant:
+    #
+    # Case 1 (wisdom > 0): adaptive + uniform prior is invalid — the wisdom
+    #   budget would just replay the uniform prior, giving no benefit.  Keep
+    #   only configs that have a meaningful non-uniform prior.
+    #
+    # Case 2 (wisdom == 0, i.e. exploration + adaptation == 1.0): the prior is
+    #   completely ignored at runtime (wisdom budget = 0, round-0 adaptation
+    #   falls back to uniform regardless of the prior).  So all non-uniform
+    #   prior variants are *identical* to the uniform one — keep only the
+    #   uniform-prior config and drop the duplicates.
     pre_filter = len(configs)
+
+    def _wisdom_zero(c):
+        return (c.get('exploration', 0.0) + c.get('adaptation', 0.0)) >= 1.0 - 1e-10
+
+    def _has_nonuniform_prior(c):
+        return c.get('clairvoyant') or c.get('approx_clairvoyance_exp') or c.get('approx_clairvoyance_boltzmann')
+
     configs = [
         c for c in configs
-        if not c.get('adaptive_sampling')
-        or c.get('clairvoyant')
-        or c.get('approx_clairvoyance_exp')
-        or c.get('approx_clairvoyance_boltzmann')
-        or (c.get('exploration', 0.0) + c.get('adaptation', 0.0) == 1.0)
+        if not c.get('adaptive_sampling')          # not adaptive → always keep
+        or (not _wisdom_zero(c) and _has_nonuniform_prior(c))  # wisdom > 0 → needs non-uniform prior
+        or (_wisdom_zero(c) and not _has_nonuniform_prior(c))  # wisdom == 0 → keep only the uniform-prior variant
     ]
     n_dropped = pre_filter - len(configs)
     if n_dropped:
-        print(f"Dropped {n_dropped} invalid config(s): adaptive_sampling requires "
-              f"a non-uniform prior (clairvoyant / exp / boltzmann)")
+        print(f"Dropped {n_dropped} redundant/invalid adaptive config(s):")
+        print(f"  - adaptive + uniform prior + wisdom > 0  (prior has no role without wisdom budget)")
+        print(f"  - adaptive + non-uniform prior + wisdom == 0  (prior is unused; kept uniform variant instead)")
 
     print(f"Generated {len(configs)} valid configurations.")
         
@@ -1522,7 +1536,6 @@ if __name__ == "__main__":
                 results_file = results_dir / args.results_file
             else:
                 results_file = results_dir / f"param_sweep_results_{sweep_descriptor}_{timestamp}.jsonl"
-            summary_file = results_dir / f"param_sweep_summary_{sweep_descriptor}_{timestamp}.json"
             
             # ============================================
             # CRASH RECOVERY: Check for existing results
@@ -1658,11 +1671,8 @@ if __name__ == "__main__":
                 'molecules': [str(p) for p in molecule_paths if extract_stretch_distance(p) == distance_label]
             }
             
-            with open(summary_file, "w") as f:
-                json.dump(summary, f, indent=2)
             
             print(f"\n{'='*60}")
             print(f"Sweep complete for {distance_label} (replicate {replicate_idx}/{n_replicates})!")
             print(f"Results: {results_file}")
-            print(f"Summary: {summary_file}")
             print(f"{'='*60}")
