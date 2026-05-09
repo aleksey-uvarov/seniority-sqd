@@ -7,8 +7,8 @@ import pyci
 from multiprocessing import Pool
 from scipy.linalg import eigh
 
-# Add path to your local utilities
-sys.path.append('../')
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from utilcsf import *
 from main import (
