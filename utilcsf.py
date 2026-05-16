@@ -3780,6 +3780,8 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
                 if l_ia_exclud:
                     print(f'{ia_pair} contains mo in list_mo_exclud: {list_mo_exclud}. Next.')
                     continue
+                
+
                 UCSF1, Uvec1, list_pair_ex_space1, Umat1, _ = \
                   prepare_UCSF_for_one_CSF(CSF1,[ia_pair],[0.0],False)
                 UCSF2, Uvec2, list_pair_ex_space2, Umat2, _ = \
@@ -3846,6 +3848,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF,list_SOMO_DMO,grouped_ia_pa
                 if l_ia_exclud:
                 #     print(f'{ia_pair} contain mo in list_mo_exclud: {list_mo_exclud}. Next.')
                     continue
+
                 UCSF, Uvec, list_pair_ex_space, Umat, _ = \
                   prepare_UCSF_for_one_CSF(CSF,[ia_pair],[0.0],False)
                 if len(list_pair_ex_space) == 1: 
@@ -7724,3 +7727,5 @@ def check_and_enrich_ucsf(sd:list[np.ndarray[float], List[int], np.ndarray[float
     
     
 
+from select_ia_pairs_parallel import select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel
+select_ia_pairs_for_CSF_E0_with_sym_CSF = select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel
