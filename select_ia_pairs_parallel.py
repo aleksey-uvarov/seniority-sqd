@@ -94,6 +94,10 @@ def _worker_init(list_CSF, list_SOMO_DMO, Hmat_CSF, E0_CSF,
                  l_axial_sym, list_sym_sign,
                  Ethrsh, list_mo_exclud, debug):
     """Initialise per-worker read-only state (called once per worker process)."""
+    import os
+    for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+                 "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
+        os.environ[_var] = "2"  # Avoid nested parallelism inside workers (inefficient and can deadlock)
     _W['list_CSF']            = list_CSF
     _W['list_SOMO_DMO']       = list_SOMO_DMO
     _W['Hmat_CSF']            = Hmat_CSF
@@ -114,7 +118,7 @@ def _worker_init(list_CSF, list_SOMO_DMO, Hmat_CSF, E0_CSF,
     # Import utilscsf functions inside the worker so we don't have to pass
     # them as arguments (they're not picklable).
     # Adjust the import path if utilscsf lives elsewhere.
-    import utilscsf as _u
+    import utilcsf as _u
     _W['prepare_UCSF_for_one_CSF']         = _u.prepare_UCSF_for_one_CSF
     _W['combine_two_list_ex_spaces']        = _u.combine_two_list_ex_spaces
     _W['construct_Hmat_CSFs']              = _u.construct_Hmat_CSFs
@@ -331,9 +335,9 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel(
       2. Main process opens a new Pool(nparal) to dispatch CSF workers.
       3. Each CSF worker uses serial H builds internally (no sub-pools).
     """
-    # Lazy import so this file can be imported without utilscsf on the path
+    # Lazy import so this file can be imported without utilcsf on the path
     # (the workers import it themselves).
-    import utilscsf as _u
+    import utilcsf as _u
 
     if debug:
         print('\nIn select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel')
