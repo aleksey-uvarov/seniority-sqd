@@ -37,18 +37,24 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
+import utilcsf as _utilcsf
 from utilcsf import (
     construct_Hmat_CSFs,
     construct_Hmat_CSFs_paral_triu,
     get_ground_state,
-    select_ia_pairs_for_CSF_E0_with_sym_CSF,   # original
     prepare_mp2_amplitudes_actmo,
     sort_mp2_amplitudes,
     remove_mp2_amplitudes,
     group_mp2_amplitudes,
 )
-from select_ia_pairs_parallel import (
-    select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel,  # new
+from select_ia_pairs_parallel import select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel
+
+# Reach into utilcsf's module dict to get the *original* function,
+# even if the bottom-of-file alias has overwritten the public name.
+# We stored it under _select_ia_pairs_original if available, else fall back.
+_original_select = _utilcsf.__dict__.get(
+    '_select_ia_pairs_original',
+    _utilcsf.__dict__['select_ia_pairs_for_CSF_E0_with_sym_CSF']
 )
 from main import (
     load_molecular_data,
@@ -124,7 +130,7 @@ def prepare_inputs(fcidump_path, lowest_mo_csf, highest_mo_csf,
 def run_original(inputs, nparal):
     """Run the original serial implementation."""
     t0 = time.perf_counter()
-    result = select_ia_pairs_for_CSF_E0_with_sym_CSF(
+    result = _original_select(
         list_CSF            = inputs['list_CSF'],
         list_SOMO_DMO       = inputs['list_SOMO_DMO'],
         grouped_ia_pairs    = inputs['grouped_ia_pairs'],

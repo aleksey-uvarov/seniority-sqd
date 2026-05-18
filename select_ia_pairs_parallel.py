@@ -81,7 +81,7 @@ IMPORTANT NOTES
 
 import sys
 import numpy as np
-from multiprocessing import Pool
+from multiprocessing import Pool, get_context
 
 # ── Module-level globals used by worker processes ─────────────────────────────
 # Populated by _worker_init; never written after that.
@@ -111,10 +111,10 @@ def _worker_init(list_CSF, list_SOMO_DMO, Hmat_CSF, E0_CSF,
     _W['list_mo_exclud']      = list_mo_exclud
     _W['debug']               = debug
 
-    # Import utilcsf functions inside the worker so we don't have to pass
+    # Import utilscsf functions inside the worker so we don't have to pass
     # them as arguments (they're not picklable).
-    # Adjust the import path if utilcsf lives elsewhere.
-    import utilcsf as _u
+    # Adjust the import path if utilscsf lives elsewhere.
+    import utilscsf as _u
     _W['prepare_UCSF_for_one_CSF']         = _u.prepare_UCSF_for_one_CSF
     _W['combine_two_list_ex_spaces']        = _u.combine_two_list_ex_spaces
     _W['construct_Hmat_CSFs']              = _u.construct_Hmat_CSFs
@@ -331,9 +331,9 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel(
       2. Main process opens a new Pool(nparal) to dispatch CSF workers.
       3. Each CSF worker uses serial H builds internally (no sub-pools).
     """
-    # Lazy import so this file can be imported without utilcsf on the path
+    # Lazy import so this file can be imported without utilscsf on the path
     # (the workers import it themselves).
-    import utilcsf as _u
+    import utilscsf as _u
 
     if debug:
         print('\nIn select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel')
@@ -367,7 +367,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel(
     print(f'  Dispatching {len(csf_indices)} CSFs across {nparal} workers ...')
 
     if nparal > 1:
-        with Pool(
+        with get_context('forkserver').Pool(
             processes=nparal,
             initializer=_worker_init,
             initargs=(
