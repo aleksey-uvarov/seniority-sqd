@@ -338,6 +338,15 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel(
     if debug:
         print('\nIn select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel')
 
+    # ── Step 0: Normalise grouped_ia_pairs once ───────────────────────────────
+    # group_mp2_amplitudes with l_no_groupping=True may return numpy arrays
+    # (e.g. array([3., 7.])) instead of plain Python int lists.  Convert once
+    # here so workers never see numpy scalars when iterating over pairs.
+    grouped_ia_pairs = [
+        [[int(p[0]), int(p[1])] for p in group]
+        for group in grouped_ia_pairs
+    ]
+
     # ── Step 1: Build the base Hmat_CSF (parallel, as in original) ───────────
     if nparal > 1:
         Hmat_CSF = _u.construct_Hmat_CSFs_paral_triu(list_CSF, Enuc, obt, tbt, nparal)
@@ -413,12 +422,3 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel(
     print(f'Number of sym-adapted CSF basis: {len(list_list_ex_space)}')
 
     return list_list_ex_space, list_list_ia_pair, list_list_genmat, list_sym_CSF_vec
-
-
-# Convenience alias matching the original function name exactly,
-# so you can do a one-line swap in utilscsf.py:
-#
-#   from select_ia_pairs_parallel import select_ia_pairs_for_CSF_E0_with_sym_CSF
-#
-select_ia_pairs_for_CSF_E0_with_sym_CSF = \
-    select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel

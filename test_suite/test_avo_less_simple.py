@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+import os
 import numpy as np
 from openfermion import FermionOperator, hermitian_conjugated
 import pyscf
@@ -29,7 +30,14 @@ parameters_to_test = [fermionOperatorParameters(h_10=np.pi/2,
                                                 name="less_simple")]
 
 def compute_exact_expected_theta(h_0132, h_23, h_10):
-    return np.arctan2(h_0132, (h_23 + h_10)) / 2
+    """Analytical optimal theta for a 2-CSF energy minimisation.
+
+    Derived from dE/dtheta = 0 where
+        E(theta) = (E1+E2)/2 + (E1-E2)/2 * cos(2*theta) + V12 * sin(2*theta)
+    with E1 = 2*h_10, E2 = 2*h_23, V12 = h_0132.
+    Choosing the branch that is the energy minimum (not maximum).
+    """
+    return (np.arctan2(h_0132, h_10 - h_23) - np.pi) / 2
 
 
 
@@ -37,9 +45,8 @@ re_generate_fci_dump = False
 @pytest.mark.parametrize("expected_theta", [ compute_exact_expected_theta(param.h_0132, param.h_23, param.h_10) for param in parameters_to_test])
 @pytest.mark.parametrize("max_seniority", [0])
 
-def test_avo_only_one_pair_excitation(max_seniority, expected_theta):    
-    expected_theta = - np.pi / 4
-    fcidump_data = pyscf.tools.fcidump.read(f"/workspace/fcidump_test_less_simple.dat")
+def test_avo_only_one_pair_excitation(max_seniority, expected_theta):
+    fcidump_data = pyscf.tools.fcidump.read(os.path.join(os.path.dirname(__file__), "fcidump_test_less_simple.dat"))
     print(f"FCIDUMP data: {fcidump_data}")
     Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
     obt = obt_phys_spatial_to_spin(obt_spatial) # one-body integrals in spin-orbital basis
@@ -54,7 +61,7 @@ def test_avo_only_one_pair_excitation(max_seniority, expected_theta):
     print(f"Number of CSFs generated: {len(CSF_list)}")
     list_Uext_CSFs, list_list_theta = ucsfs_from_avo(list_CSF=CSF_list,
                            actmo_start=0,
-                           actmo_end=2,
+                           actmo_end=1,
                            obt=obt,
                           tbt=tbt,
                           orbene=orbene,
