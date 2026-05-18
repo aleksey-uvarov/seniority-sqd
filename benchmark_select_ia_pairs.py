@@ -94,7 +94,7 @@ def prepare_inputs(fcidump_path, lowest_mo_csf, highest_mo_csf,
     remove_mp2_amplitudes(
         sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr,
         mp2_ampld_thrsh, list_act_orb=list_act_orb, l_remove_actorb_pair=False)
-    group_mp2_iapair, _, __ = group_mp2_amplitudes(
+    _, group_mp2_iapair, __ = group_mp2_amplitudes(
         sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr, l_no_groupping=True)
     print(f"  MP2 ia-pair groups: {len(group_mp2_iapair)}")
 
