@@ -925,6 +925,21 @@ if __name__=="__main__":
             write_shot_allocation(shot_allocator, args.output_dir, _alloc_fname)
 
         unique_sds = list(unique_sd_map.values())
+
+        # Apply enrichment after sampling (both adaptive and non-adaptive paths).
+        # Non-adaptive path already applies it per-batch above; we skip it here
+        # to avoid double-enriching.  Adaptive path never applied it, so we do it now.
+        if args.enrich_samples and args.adaptive_sampling:
+            enriched = []
+            for sd in unique_sds:
+                enriched.extend(check_and_enrich_ucsf(sd))
+            unique_sd_map = {}
+            for sd in enriched:
+                key = sd[1][0]
+                if key not in unique_sd_map:
+                    unique_sd_map[key] = sd
+            unique_sds = list(unique_sd_map.values())
+
         seniorities = []
 
         print("===== unique SDs ======") # flashy signals makes parsing easier
@@ -944,10 +959,24 @@ if __name__=="__main__":
             exit(0)
     else:
         unique_sds = read_sds_from_file(args.read_from)
+
+        # Apply enrichment to the read SDs (post-read, before energy computation)
+        if args.enrich_samples:
+            enriched = []
+            for sd in unique_sds:
+                enriched.extend(check_and_enrich_ucsf(sd))
+            # Deduplicate: keep only the first occurrence of each SD key
+            seen = {}
+            for sd in enriched:
+                key = sd[1][0]
+                if key not in seen:
+                    seen[key] = sd
+            unique_sds = list(seen.values())
+
         print("===== unique SDs ======") # flashy signals makes parsing easier
         print("Total", len(unique_sds))
         print("="*20)
-    
+
     # Now we have unique_sds either from sampling or from reading a file
     if not args.split_spins:
         ham = pyci.hamiltonian(args.input)
