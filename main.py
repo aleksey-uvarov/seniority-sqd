@@ -862,13 +862,6 @@ if __name__=="__main__":
                     beta=args.en_bandit_beta,
                 )
 
-            elif args.adaptive_sampling_scorer == "product_space_en":
-                scorer_args.diagonalize_fn = make_product_space_diagonalizer(args.input, nelec)
-                scorer = make_product_space_en_scorer(scorer_args)
-
-            elif args.adaptive_sampling_scorer == "string_novelty":
-                scorer = make_string_novelty_scorer(scorer_args)
-
             else:
                 raise ValueError(
                     f"Unknown adaptive scorer: {args.adaptive_sampling_scorer}")
