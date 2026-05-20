@@ -364,6 +364,11 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             cmd.extend(['--adaptation', str(config['adaptation'])])
         if config.get('adaptive_n_rounds') is not None:
             cmd.extend(['--adaptive_n_rounds', str(config['adaptive_n_rounds'])])
+        if config.get('adaptive_sampling_scorer') == 'en_bandit':
+            if config.get('en_bandit_window') is not None:
+                cmd.extend(['--en_bandit_window', str(config['en_bandit_window'])])
+            if config.get('en_bandit_beta') is not None:
+                cmd.extend(['--en_bandit_beta', str(config['en_bandit_beta'])])
 
     if config.get('export_allocation') and results_dir:
         cmd.extend(['--output_dir', str(results_dir)])
@@ -574,7 +579,8 @@ def config_to_key(config):
                   'approx_clairvoyance_exp', 'exp_gamma',
                   'approx_clairvoyance_boltzmann', 'boltzmann_beta',
                   'adaptive_sampling', 'adaptive_sampling_scorer',
-                  'exploration', 'adaptation', 'adaptive_n_rounds']
+                  'exploration', 'adaptation', 'adaptive_n_rounds',
+                  'en_bandit_window', 'en_bandit_beta']
     return tuple(config.get(k, None) for k in key_params)
 
 
@@ -1035,6 +1041,7 @@ Examples:
                        help='Comma-separated true/false for enrich_samples (default: "false,true")')
     parser.add_argument('--avo', type=str, default='false',
                        help='Comma-separated true/false for avo (default: "false")')
+    
     # Allocation modes (mutually exclusive; each creates separate grid entries)
     parser.add_argument('--clairvoyant', action='store_true',
                        help='Include clairvoyant (exact FCI) allocation mode in the sweep')
@@ -1059,7 +1066,7 @@ Examples:
                             'other than uniform as prior distribution)')
     parser.add_argument('--adaptive-sampling-scorer', type=str, default='diagonal',
                        help='Comma-separated scorer(s) for adaptive reallocation: '
-                            'diagonal, en, product_space_en (default: "diagonal")')
+                            'diagonal, en, product_space_en, en_bandit (default: "diagonal")')
     parser.add_argument('--exploration', type=str, default='0.05',
                        help='Comma-separated exploration fraction(s) for adaptive sampling '
                             '(default: "0.05")')
@@ -1069,6 +1076,16 @@ Examples:
     parser.add_argument('--adaptive-n-rounds', type=str, default='4',
                        help='Comma-separated number(s) of rounds for adaptive sampling '
                             '(default: "4")')
+    parser.add_argument('--en-bandit-window', type=str, default='3',
+                       help='Comma-separated sliding-window length(s) W for the EN-bandit UCB '
+                            'average: only the last W rounds contribute to G_hat, so the scorer '
+                            'forgets stale estimates as the budget landscape shifts. '
+                            'Only used when --adaptive-sampling-scorer=en_bandit (default: "3")')
+    parser.add_argument('--en-bandit-beta', type=str, default='1.0',
+                       help='Comma-separated UCB exploration coefficient(s) beta for EN-bandit: '
+                            'UCB_alpha = G_alpha + beta*sqrt(ln T / n_alpha). Higher beta = more '
+                            'exploration of under-sampled states; beta=0 is pure greedy. '
+                            'Only used when --adaptive-sampling-scorer=en_bandit (default: "1.0")')
 
     # Execution settings
     parser.add_argument('--n-jobs', type=int, default=8,
@@ -1225,11 +1242,15 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         exploration_list = parse_float_list(args.exploration)
         adaptation_list = parse_float_list(args.adaptation)
         adaptive_n_rounds_list = parse_int_list(args.adaptive_n_rounds)
+        en_bandit_window_list = parse_int_list(args.en_bandit_window)
+        en_bandit_beta_list = parse_float_list(args.en_bandit_beta)
     else:
         adaptive_scorer_list = None
         exploration_list = None
         adaptation_list = None
         adaptive_n_rounds_list = None
+        en_bandit_window_list = None
+        en_bandit_beta_list = None
 
     if not args.sample_only:
         param_ranges = {
@@ -1254,6 +1275,9 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['exploration'] = exploration_list
             param_ranges['adaptation'] = adaptation_list
             param_ranges['adaptive_n_rounds'] = adaptive_n_rounds_list
+            if 'en_bandit' in adaptive_scorer_list:
+                param_ranges['en_bandit_window'] = en_bandit_window_list
+                param_ranges['en_bandit_beta'] = en_bandit_beta_list
 
     elif args.sample_only:
         print("Constructing without enrich_samples and split_spins since --sample-only was specified")
@@ -1278,6 +1302,9 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['exploration'] = exploration_list
             param_ranges['adaptation'] = adaptation_list
             param_ranges['adaptive_n_rounds'] = adaptive_n_rounds_list
+            if 'en_bandit' in adaptive_scorer_list:
+                param_ranges['en_bandit_window'] = en_bandit_window_list
+                param_ranges['en_bandit_beta'] = en_bandit_beta_list
 
     return param_ranges
 
@@ -1348,26 +1375,26 @@ if __name__ == "__main__":
         n_replicates = args.replicates
     else:
 
-        output_base_dir = "/workspace/experiments/claivoyance_and_its_approximations/Adaptive_Sampling_FINAL"
+        output_base_dir = "/workspace/experiments/claivoyance_and_its_approximations/Adaptive_Sampling_no_oracle"
         PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
-        N_JOBS = 6
+        N_JOBS = 2
         use_per_distance_folders = True
         n_replicates = 5
 
         # Config mode
         param_ranges = {
-            'csf_active_space': [(2, 8)],  # list of (lowest_mo_csf, highest_mo_csf) tuples
+            'csf_active_space': [(0, 9)],  # list of (lowest_mo_csf, highest_mo_csf) tuples
             'lowest_mo_ucsf': [0],
             'highest_mo_ucsf': [9],
-            'max_seniority': [6],
+            'max_seniority': [4],
             'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
             'no_pairs': [False],
-            #'split_spins': [True, False],
-            #'enrich_samples': [False, True],
+            'split_spins': [False],
+            'enrich_samples': [True],
             'avo': [False],
-            'sample_only': [True],
+            'sample_only': [False],
             'seed': [42],
-            'nparal': [1],
+            'nparal': [4],
             'allocation_mode': build_allocation_mode_list(
                 clairvoyant=False, clairvoyant_cutoff_list=[1e-10],
                 approx_exp=False, exp_gamma_list=[-5],
@@ -1377,10 +1404,12 @@ if __name__ == "__main__":
             'export_allocation': [False],
             'output_dir': [output_base_dir],
             'adaptive_sampling': [True],
-            'adaptive_sampling_scorer': ["en", "string_novelty", "diagonal"],
-            'exploration': [0.2],
-            'adaptation': [0.8],
-            'adaptive_n_rounds': [5, 50],
+            'adaptive_sampling_scorer': ["en_bandit"],
+            'exploration': [0],
+            'adaptation': [1.0],
+            'adaptive_n_rounds': [4, 8],
+            'en_bandit_window': [1, 3],   # sliding-window length W; only used when scorer='en_bandit'
+            'en_bandit_beta': [0.0, 0.5, 1.0, 1.41, 2.0],   # UCB exploration coefficient β; only used when scorer='en_bandit'
         }
 
     # ============================================
@@ -1393,6 +1422,12 @@ if __name__ == "__main__":
                   "--approx-clairvoyance-exp / --approx-clairvoyance-boltzmann), "
                   "or exploration + adaptation == 1.0")
             sys.exit(1)
+        if 'en_bandit' in param_ranges.get('adaptive_sampling_scorer', []):
+            bad_rounds = [n for n in param_ranges.get('adaptive_n_rounds', [4]) if n < 2]
+            if bad_rounds:
+                print(f"WARNING: en_bandit scorer with adaptive_n_rounds={bad_rounds} — "
+                      "UCB never fires when n_rounds=1 (round 0 always falls back to uniform). "
+                      "Consider using adaptive_n_rounds >= 2.")
 
     # ============================================
     # CONFIGURATION GENERATION OPTIONS

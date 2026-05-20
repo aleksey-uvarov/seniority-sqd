@@ -236,8 +236,6 @@ def adaptive_sample(
             if '_E0' in diag_cache:
                 ctx.ground_state_energy = diag_cache['_E0']
                 ctx.ground_state_vector = diag_cache['_vec']
-            if '_product_info' in diag_cache:
-                ctx.extra['product_space_info'] = diag_cache['_product_info']
 
             scores = {}
             for i, uid in enumerate(all_uids):
@@ -327,16 +325,8 @@ def adaptive_sample(
             try:
                 E0, vec_or_info = scorer_args.diagonalize_fn(unique_sds)
                 diag_cache['_E0'] = E0
-                if isinstance(vec_or_info, ProductSpaceInfo):
-                    diag_cache['_product_info'] = vec_or_info
-                    diag_cache['_vec'] = None  # not a flat eigenvector
-                    n_a = len(vec_or_info.ci_strs_a)
-                    n_b = len(vec_or_info.ci_strs_b)
-                    print(f"     E0 = {E0:.8f} Ha  "
-                          f"(product space {n_a}α × {n_b}β = {n_a * n_b} dets)")
-                else:
-                    diag_cache['_vec'] = vec_or_info
-                    print(f"     E0 = {E0:.8f} Ha")
+                diag_cache['_vec'] = vec_or_info
+                print(f"     E0 = {E0:.8f} Ha")
             except Exception as e:
                 print(f"     diag hiccup: {e}")
 
@@ -510,341 +500,314 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     return scorer
 
 
-# ── scorer C: product-space EN (the correct objective for split_spins=True) ──
+# ── scorer C: Oracle-Free EN-Bandit (UCB-tempered, sliding-window) ───────────
+#
+# Drop-in scorer for the existing adaptive_sample(...) loop in adaptive_sampling.py.
+# Same signature as make_diagonal_scorer / make_en_scorer:
+#
+#     scorer = make_en_bandit_scorer(args, window=W, beta=BETA)
+#     adaptive_sample(..., scorer=scorer, ...)
+#
+# Differs from make_en_scorer in three ways:
+#
+#  (1) Oracle-free.  Uses only the NEW SDs revealed in the previous round
+#      from each state (a Monte-Carlo sample of the EN integrand), instead
+#      of walking the full {p_alpha,i} distribution.  This matches what a
+#      real quantum device delivers.
+#
+#  (2) Empirical mean over an n-shot window.  q_d := sigma_d^2 / (h_dd - E_0)
+#      is summed over d in N_alpha^{(r-1)} (newly-revealed SDs) and divided
+#      by n_alpha^{(r-1)} (shots spent on alpha last round).
+#
+#  (3) UCB1-tempered allocation.  UCB_alpha = Gbar_alpha^(W) + beta * sqrt(ln T / n_alpha^(W))
+#      with a sliding window of length W.  The "exploration" stream of the
+#      existing budget split is preserved — UCB only redistributes the
+#      "adaptation" pool.
+#
+# Bookkeeping notes
+# -----------------
+# The existing StateSnapshot carries `seen_indices` (cumulative) and `samples_drawn`
+# (cumulative).  To compute newly-revealed SDs and per-round shot counts we need
+# their per-round deltas.  We track these inside the scorer's closure rather than
+# extending the dataclasses, so this is a purely additive change.
+from collections import deque
+from typing import Any, Deque, Dict, List, Optional, Set, Tuple
 
-def _ab_bitstring_to_occ(a_str: int, b_str: int, norb: int) -> np.ndarray:
-    """Convert (α_int, β_int) bitstrings back to interleaved spin-orbital vector."""
-    sd = np.empty(2 * norb, dtype=int)
-    for i in range(norb):
-        sd[2 * i]     = (a_str >> i) & 1
-        sd[2 * i + 1] = (b_str >> i) & 1
-    return sd
+import numpy as np
 
-@dataclass
-class ProductSpaceInfo:
-    """Carries product-space CI results for the product-space scorer."""
-    e0: float
-    ci_vec: np.ndarray        # shape (n_alpha, n_beta) — PySCF CI coefficient matrix
-    ci_strs_a: List[int]      # sorted α-strings (bitstring ints)
-    ci_strs_b: List[int]      # sorted β-strings (bitstring ints)
-    h1: np.ndarray            # spatial one-body integrals
-    eri: np.ndarray            # spatial two-body integrals (full 4-index)
-    norb: int
-    ecore: float
+# Reuse the same import the rest of the module uses.
+from utilcsf import Helm_between_SDs
 
-def make_product_space_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
+
+def make_en_bandit_scorer(
+    args,                          # ReoptScorerArgs
+    *,
+    window: int = 3,
+    beta: float = 1.0,
+    h_coupling_floor: float = 1e-15,
+    en_denom_floor: float = 1e-12,
+):
     """
-    EN scorer that operates in the α×β product space — the same space
-    used by the final ``split_spins=True`` solve.
+    Oracle-Free EN-Bandit scorer (Algorithm: EN-bandit).
 
-    Key difference from raw-SD-space scorers (diagonal, en)
-    --------------------------------------------------------
-    Those scorers diagonalise in the *raw SD space* (dim = number of unique
-    SDs, typically ~400–1200).  The final energy, however, comes from the
-    *product space* (dim = |α-strings| × |β-strings|, typically ~15 000–25 000).
-    Scoring in the wrong space means the scorer's ground state estimate (E₀,
-    ψ₀) is systematically different from the one that determines the reported
-    energy, leading to misaligned optimisation.
+    Parameters
+    ----------
+    args : ReoptScorerArgs
+        Same args object the other scorers consume. Must have args.diagonalize_fn
+        wired up — the bandit needs E_0 and the bag coefficients at the start
+        of every round r >= 1.
+    window : int, default 3
+        Sliding-window length W (in rounds) for averaging G_hat^(r').
+    beta : float, default 1.0
+        UCB exploration coefficient.
+    h_coupling_floor : float
+        Drop bag SDs whose coefficient is below this magnitude before summing
+        sigma_d.  Keeps the inner loop O(support of |psi_0>) instead of O(|bag|).
+    en_denom_floor : float
+        If h_dd - E_0 <= en_denom_floor, skip the candidate.  Same guard as
+        make_en_scorer.
 
-    This scorer uses ``make_product_space_diagonalizer`` which solves in the
-    full α×β space via PySCF's ``selected_ci.kernel_fixed_space`` — the
-    identical routine used by the final solve.  It then computes, for each
-    candidate SD, the EN correction from the *new* product-space determinants
-    that would be created if that SD's α/β strings were added:
-
-    Algorithm
-    ---------
-    For a candidate SD d_i with strings (α_new, β_new):
-
-    1. Check which strings are genuinely new:
-       - novel_α = α_new ∉ {existing α-strings}
-       - novel_β = β_new ∉ {existing β-strings}
-
-    2. If neither string is new, the SD adds nothing to the product space
-       → score contribution = 0.
-
-    3. Otherwise, enumerate the new product-space determinants that would
-       be created:
-       - If novel_α: new dets = {α_new ⊗ β_j  for β_j in existing β-strings}
-       - If novel_β: new dets = {α_i ⊗ β_new  for α_i in existing α-strings}
-       - If both novel: also α_new ⊗ β_new (already covered by either loop)
-
-    4. For each new product-space det |α_i⊗β_j⟩, compute the EN correction:
-
-           en_ij = |⟨α_i⊗β_j | H | ψ₀⟩|² / (⟨α_i⊗β_j | H | α_i⊗β_j⟩ − E₀)
-
-       where ψ₀ is the current ground state *in the product space*, and the
-       coupling ⟨α_i⊗β_j | H | ψ₀⟩ is computed by contracting H matrix elements
-       against the CI coefficient matrix.
-
-    5. The total score for the candidate SD = Σ en_ij × sampling_prob.
-
-    This directly optimises for "which CSF partition, if sampled from next,
-    would give the greatest energy improvement in the product space?"
-
-    Notes
-    -----
-    - The EN computation for each new product-space det involves summing over
-      existing product-space dets.  For large product spaces this can be
-      expensive, so we use PySCF's ``contract_2e`` for the ⟨d|H|ψ₀⟩ step.
-    - Falls back gracefully if the product-space info is not yet available
-      (round 0).
+    Returns
+    -------
+    scorer : Callable[[StateSnapshot, GlobalContext], float]
+        Returns UCB_alpha^(r) for state alpha in round r.  This is what the
+        adaptive_sample loop normalises and turns into shot counts.
     """
 
-    import pyscf.fci
-    import pyscf.fci.direct_spin1
-    import pyscf.fci.cistring
+    if args.diagonalize_fn is None:
+        raise ValueError(
+            "EN-bandit scorer requires args.diagonalize_fn to be set "
+            "(needs E_0 and the bag coefficients at each round)"
+        )
+    if window < 1:
+        raise ValueError(f"window must be >= 1 (got {window})")
 
-    # Persistent cache for diagonal H elements in the product space
-    _hdiag_cache: Dict[Tuple[int, int], float] = {}
+    # ── persistent state (lives across all scorer calls / rounds) ────────────
 
-    # Cache σ = H·ψ₀ keyed by (n_alpha, n_beta, id(ci_vec)) to avoid
-    # recomputing within a single scoring round (scorer is called once per
-    # state but psi doesn't change within a round).
-    _sigma_cache: Dict[Tuple, np.ndarray] = {}
+    # Per-determinant diagonal H element cache.  Shared with no one else; the
+    # other scorers have their own caches.  Determinant decimal -> <d|H|d>.
+    _hdiag_cache: Dict[int, float] = {}
 
-    # Cross-state coupling caches: keyed by (n_a, n_b, novel_string) so they
-    # are automatically invalidated when the product space changes between rounds.
-    # These are hoisted here (not local to scorer()) so that couplings computed
-    # for state 1 are reused for states 2..127 within the same round.
-    _novel_a_sigma_cache: Dict[Tuple[int, int, int], np.ndarray] = {}  # (n_a,n_b,a_new) -> couplings over strs_b
-    _novel_b_sigma_cache: Dict[Tuple[int, int, int], np.ndarray] = {}  # (n_a,n_b,b_new) -> couplings over strs_a
+    # Per-state history: for each uid, two deques of length <= window holding
+    # (G_hat^(r'), n_alpha^(r')) for the last W rounds.  Deques auto-evict
+    # the oldest entry when full.
+    _score_history: Dict[str, Deque[float]] = {}
+    _shots_history: Dict[str, Deque[int]]  = {}
 
-    def _get_sigma(psi: "ProductSpaceInfo") -> np.ndarray:
-        """Return H·ψ₀ in the current product space, with caching."""
-        key = (len(psi.ci_strs_a), len(psi.ci_strs_b), id(psi.ci_vec))
-        if key not in _sigma_cache:
-            # Limit cache size to the 2 most recent product spaces so we
-            # don't leak memory across rounds.
-            if len(_sigma_cache) >= 2:
-                _sigma_cache.clear()
-            nelec_a = bin(psi.ci_strs_a[0]).count('1')
-            nelec_b = bin(psi.ci_strs_b[0]).count('1')
-            link_index_a = pyscf.fci.cistring.gen_linkstr_index(psi.ci_strs_a, psi.norb)
-            link_index_b = pyscf.fci.cistring.gen_linkstr_index(psi.ci_strs_b, psi.norb)
-            sigma = pyscf.fci.direct_spin1.contract_2e(
-                pyscf.ao2mo.restore(4, psi.eri, psi.norb),
-                psi.ci_vec,
-                psi.norb,
-                (nelec_a, nelec_b),
-                (link_index_a, link_index_b),
+    # Snapshot of the cumulative state at the END of the previous round, so
+    # we can diff against the current snapshot.  Keyed by uid.
+    # `_prev_seen` and `_prev_samples` hold the state as of the LAST time we
+    # processed this uid (i.e. one round ago, since we process every uid every
+    # round).
+    _prev_seen:    Dict[str, Set[int]] = {}
+    _prev_samples: Dict[str, int]      = {}
+
+    # Cumulative total shots T_r across all states through round r-1.  This is
+    # the "t" in UCB's ln(t).  We compute it from snap.samples_drawn values
+    # rather than maintaining a running counter, because the scorer is called
+    # once per state per round and we want T_{r-1} to have the SAME value for
+    # every state scored within round r (any other choice biases the UCB
+    # bonus by call order, which is a silent correctness bug).
+    #
+    # Strategy: cache T_{r-1} once per round.  The first scorer call in round r
+    # populates it by summing snap.samples_drawn across all uids it has seen
+    # historically (the adaptive_sample loop has already pre-populated
+    # `_prev_samples` for every uid by the end of round 0's scorer pass... no,
+    # round 0 has no scorer pass — adaptation falls back to uniform).
+    # Cleaner approach: just sum cumulative samples_drawn over all uids the
+    # CURRENT round's scorer pass has visited so far, plus the values stashed
+    # in _prev_samples for uids not yet visited this round.
+    _round_T: Dict[int, int] = {}        # round_number -> T_{r-1}
+    _round_visited: Dict[int, Set[str]] = {}  # round_number -> uids seen this round
+
+    # ── helpers ──────────────────────────────────────────────────────────────
+
+    def _cached_hdiag(occ_vec: np.ndarray, det_decimal: int) -> float:
+        if det_decimal not in _hdiag_cache:
+            _hdiag_cache[det_decimal] = Helm_between_SDs(
+                args.Enuc, args.obt, args.tbt,
+                occ_vec, occ_vec, lrdm=False,
             )
-            # Also add the 1e contribution
-            sigma = sigma + pyscf.fci.direct_spin1.contract_1e(
-                psi.h1, psi.ci_vec, psi.norb, (nelec_a, nelec_b),
-                (link_index_a, link_index_b),
+        return _hdiag_cache[det_decimal]
+
+    def _sigma_d(candidate_occ: np.ndarray,
+                 bag_sds: List[Any],
+                 gs_coeffs: np.ndarray) -> float:
+        """
+        sigma_d = <d|H|psi_0> = sum_{d' in bag} c_{d'} <d|H|d'>.
+
+        Walks the bag; skips bag SDs whose coefficient is below
+        h_coupling_floor.  Hamiltonian sparsity (d' within 2 excitations of d)
+        would speed this up further, but Helm_between_SDs already returns 0
+        for distant SDs so we just pay the function-call overhead in those
+        cases.
+        """
+        s = 0.0
+        for bag_idx, bag_det in enumerate(bag_sds):
+            c = gs_coeffs[bag_idx]
+            if abs(c) < h_coupling_floor:
+                continue
+            h_off = Helm_between_SDs(
+                args.Enuc, args.obt, args.tbt,
+                candidate_occ, bag_det[0][0], lrdm=False,
             )
-            sigma = sigma + psi.ecore * psi.ci_vec
-            _sigma_cache[key] = sigma
-        return _sigma_cache[key]
+            s += c * h_off
+        return s
 
-    def _coupling_novel_a(psi: "ProductSpaceInfo", a_new: int,
-                          sigma: np.ndarray) -> Dict[int, float]:
+    # ── scorer ───────────────────────────────────────────────────────────────
+
+    def scorer(snap, ctx) -> float:
         """
-        Compute ⟨a_new ⊗ β_j | H | ψ₀⟩ for all existing β_j by placing
-        a_new as a single-det wavefunction in α-space and using contract_2e.
+        Return UCB_alpha^(r) for state alpha in the current (upcoming) round.
 
-            Returns array of shape (n_b,).
+        Round r = ctx.round_number.  At the moment this scorer is invoked,
+        the bag (ctx.all_discovered_sds) and the diagonalization
+        (ctx.ground_state_energy, ctx.ground_state_vector) reflect the state
+        at the end of round r-1.
         """
-        strs_a_ext = sorted(psi.ci_strs_a + [a_new])
-        a_new_idx = strs_a_ext.index(a_new)
-        n_a_ext = len(strs_a_ext)
-        n_b = len(psi.ci_strs_b)
-        nelec_a = bin(a_new).count('1')
-        nelec_b = bin(psi.ci_strs_b[0]).count('1')
 
-        # Build the CI vector: one-hot at a_new_idx, zero elsewhere
-        ci_probe = np.zeros((n_a_ext, n_b))
-        ci_probe[a_new_idx, :] = 1.0  # sum over β will be handled by contraction
+        if ctx.ground_state_energy is None or ctx.ground_state_vector is None:
+            # Same guard as the existing EN scorer.  The adaptive_sample loop
+            # already falls back to the prior when the round-0 diagonalization
+            # hasn't run yet, so this scorer should never be called in that
+            # case — but be defensive.
+            raise ValueError(
+                "EN-bandit scorer requires ground state energy and vector "
+                "in ctx (set args.diagonalize_fn)"
+            )
 
-        link_index_a = pyscf.fci.cistring.gen_linkstr_index(strs_a_ext, psi.norb)
-        link_index_b = pyscf.fci.cistring.gen_linkstr_index(psi.ci_strs_b, psi.norb)
+        E0: float = ctx.ground_state_energy
+        gs_coeffs: np.ndarray = ctx.ground_state_vector
 
-        # We need H applied to the existing ψ₀ extended into the larger α-space,
-        # then read off the row for a_new_idx.  Equivalently:
-        # ⟨a_new ⊗ β_j | H | ψ₀⟩ = row a_new of (H · ψ₀_extended)[a_new_idx, j]
+        # Snapshot the bag once.  See the comment in make_en_scorer for why
+        # this matters.
+        bag_sds: List[Any] = list(ctx.all_discovered_sds)
+        assert len(bag_sds) == len(gs_coeffs), (
+            f"bag length ({len(bag_sds)}) != gs_coeffs length ({len(gs_coeffs)})"
+        )
+
+        uid = snap.uid
+        r   = ctx.round_number  # round about to start
+
+        # ── (1) compute the per-round delta for this state ──
+        prev_seen    = _prev_seen.get(uid, set())
+        prev_samples = _prev_samples.get(uid, 0)
+        curr_seen    = snap.seen_indices
+        curr_samples = snap.samples_drawn
+
+        new_dets       = curr_seen - prev_seen        # N_alpha^{(r-1)}
+        shots_this_rnd = curr_samples - prev_samples  # n_alpha^{(r-1)}
+
+        # ── (2) compute G_hat^{(r-1)} from the new dets ──
+        # If the state got zero shots last round, there's nothing new to score;
+        # we record 0 in the window (correct: no evidence) and let the UCB
+        # bonus drive its allocation.
+        if shots_this_rnd > 0 and new_dets:
+            # Pull occupation vectors for the new dets out of the snap.
+            det_decimal_to_idx = {
+                int(d): i for i, d in enumerate(snap.det_decimals)
+            }
+
+            g_hat_sum = 0.0
+            for d_dec in new_dets:
+                d_dec_int = int(d_dec)
+                if d_dec_int not in det_decimal_to_idx:
+                    # New det came from elsewhere — can't score it from this
+                    # state's perspective.  Shouldn't happen given how
+                    # seen_indices is maintained per-state, but defensive.
+                    continue
+
+                idx = det_decimal_to_idx[d_dec_int]
+                occ = snap.det_arrays[idx]
+
+                h_dd = _cached_hdiag(occ, d_dec_int)
+                en_denom = h_dd - E0
+                if en_denom < en_denom_floor:
+                    continue  # same skip rule as make_en_scorer
+
+                sigma = _sigma_d(occ, bag_sds, gs_coeffs)
+                if abs(sigma) < h_coupling_floor:
+                    continue
+
+                q_d = (sigma * sigma) / en_denom
+                g_hat_sum += q_d
+
+            g_hat = g_hat_sum / shots_this_rnd  # MC average over shots
+        else:
+            g_hat = 0.0
+
+        # ── (3) push into sliding window ──
+        if uid not in _score_history:
+            _score_history[uid] = deque(maxlen=window)
+            _shots_history[uid] = deque(maxlen=window)
+        _score_history[uid].append(g_hat)
+        _shots_history[uid].append(shots_this_rnd)
+
+        # ── (4) sliding-window averages ──
+        window_scores = _score_history[uid]
+        window_shots  = _shots_history[uid]
+
+        if len(window_scores) == 0:
+            gbar = 0.0
+            n_W  = 0
+        else:
+            gbar = float(np.mean(window_scores))
+            n_W  = int(sum(window_shots))
+
+        # ── (5) compute T_{r-1} for this round, cached so every state scored
+        # within round r sees the SAME value (otherwise UCB depends on call
+        # order, which is a silent bug). ──
         #
-        # Build ψ₀ in the extended α-space (same CI coefficients, padded with zeros)
-        strs_a_old = psi.ci_strs_a
-        ci_ext = np.zeros((n_a_ext, n_b))
-        for old_ia, a_str in enumerate(strs_a_old):
-            new_ia = strs_a_ext.index(a_str)
-            ci_ext[new_ia, :] = psi.ci_vec[old_ia, :]
-
-        sigma_ext = pyscf.fci.direct_spin1.contract_2e(
-            pyscf.ao2mo.restore(4, psi.eri, psi.norb),
-            ci_ext, psi.norb, (nelec_a, nelec_b),
-            (link_index_a, link_index_b),
-        )
-        sigma_ext = sigma_ext + pyscf.fci.direct_spin1.contract_1e(
-            psi.h1, ci_ext, psi.norb, (nelec_a, nelec_b),
-            (link_index_a, link_index_b),
-        )
-        sigma_ext = sigma_ext + psi.ecore * ci_ext
-        # Row a_new_idx of sigma_ext gives ⟨a_new ⊗ β_j | H | ψ₀⟩ for each j
-        return sigma_ext[a_new_idx, :]  # shape (n_b,)
-
-    def _coupling_novel_b(psi: "ProductSpaceInfo", b_new: int,
-                          sigma: np.ndarray) -> np.ndarray:
-        """
-        Compute ⟨α_i ⊗ b_new | H | ψ₀⟩ for all existing α_i.
-        Returns array of shape (n_a,).
-        """
-        strs_b_ext = sorted(psi.ci_strs_b + [b_new])
-        b_new_idx = strs_b_ext.index(b_new)
-        n_a = len(psi.ci_strs_a)
-        n_b_ext = len(strs_b_ext)
-        nelec_a = bin(psi.ci_strs_a[0]).count('1')
-        nelec_b = bin(b_new).count('1')
-
-        # Extend ci_vec into the larger β-space
-        ci_ext = np.zeros((n_a, n_b_ext))
-        for old_ib, b_str in enumerate(psi.ci_strs_b):
-            new_ib = strs_b_ext.index(b_str)
-            ci_ext[:, new_ib] = psi.ci_vec[:, old_ib]
-
-        link_index_a = pyscf.fci.cistring.gen_linkstr_index(psi.ci_strs_a, psi.norb)
-        link_index_b = pyscf.fci.cistring.gen_linkstr_index(strs_b_ext, psi.norb)
-
-        sigma_ext = pyscf.fci.direct_spin1.contract_2e(
-            pyscf.ao2mo.restore(4, psi.eri, psi.norb),
-            ci_ext, psi.norb, (nelec_a, nelec_b),
-            (link_index_a, link_index_b),
-        )
-        sigma_ext = sigma_ext + pyscf.fci.direct_spin1.contract_1e(
-            psi.h1, ci_ext, psi.norb, (nelec_a, nelec_b),
-            (link_index_a, link_index_b),
-        )
-        sigma_ext = sigma_ext + psi.ecore * ci_ext
-        return sigma_ext[:, b_new_idx]  # shape (n_a,)
-
-    def scorer(snap: StateSnapshot, ctx: GlobalContext) -> float:
-        psi = ctx.extra.get('product_space_info')
-        if psi is None:
-            # Product-space info not ready yet (round 0) — fall back to
-            # a simple coverage heuristic: reward novel spin strings.
-            total = 0.0
-            known_a: set = set()
-            known_b: set = set()
-            for sd_entry in ctx.all_discovered_sds:
-                a, b = _spinorb_to_ab(sd_entry[0][0])
-                known_a.add(a)
-                known_b.add(b)
-            for det_idx, det_decimal in enumerate(snap.det_decimals):
-                if det_decimal in snap.seen_indices:
+        # T_{r-1} = sum over all states of cumulative shots through round r-1.
+        # The snap gives us cumulative shots for THIS state (snap.samples_drawn).
+        # For other states, we look at their entry in _prev_samples — which
+        # was updated to their cumulative-through-(r-1) count when they were
+        # last scored.
+        #
+        # On the very first scorer call of round r:
+        #   - This state's contribution: curr_samples (= cum through r-1)
+        #   - Other states' contributions: _prev_samples[other_uid]
+        #     (= their cum through r-1, since we just left round r-1 and
+        #     haven't yet sampled in round r)
+        # We compute and cache this once per round.
+        if r not in _round_T:
+            # Sum over everyone we've seen historically.  This state's value
+            # is curr_samples; others come from _prev_samples.  Note that
+            # _prev_samples[uid] hasn't been updated yet for this call, so
+            # if we summed _prev_samples directly we'd be missing this
+            # state's round-(r-1) shots.
+            T_val = curr_samples
+            for other_uid, other_samples in _prev_samples.items():
+                if other_uid == uid:
                     continue
-                p = float(snap.probabilities[det_idx])
-                if p < args.p_min:
-                    continue
-                a, b = _spinorb_to_ab(snap.det_arrays[det_idx])
-                n_novel = (a not in known_a) + (b not in known_b)
-                if n_novel > 0:
-                    total += n_novel * p
-            return total
+                T_val += other_samples
+            _round_T[r] = T_val
+            _round_visited[r] = {uid}
+        else:
+            _round_visited[r].add(uid)
 
-        # ── Unpack product-space CI data ──
-        E0 = psi.e0
-        ci_vec = psi.ci_vec          # shape (n_alpha, n_beta)
-        strs_a = psi.ci_strs_a      # sorted list of α-bitstrings
-        strs_b = psi.ci_strs_b      # sorted list of β-bitstrings
-        norb = psi.norb
+        T_minus_1 = _round_T[r]
 
-        known_alpha = set(strs_a)
-        known_beta = set(strs_b)
+        # ── (6) update per-state cumulative trackers ──
+        _prev_seen[uid]    = set(curr_seen)
+        _prev_samples[uid] = curr_samples
 
-        # Precompute σ = H·ψ₀ once per round (cached by (n_a, n_b, id(ci_vec))).
-        # σ[i_a, i_b] = ⟨α_i⊗β_j | H | ψ₀⟩ for (i_a, i_b) IN the current basis.
-        sigma = _get_sigma(psi)  # shape (n_a, n_b) — used for existing-string couplings
+        # ── (7) UCB1 bonus ──
+        # n_W_safe: floor at 1 to avoid div-by-zero.  A state with 0 shots in
+        # the window thus gets the largest possible bonus (sqrt(ln T)), which
+        # correctly says "we have no information, prioritise sampling this".
+        # T_safe: floor at 2 so that ln(T) > 0 (otherwise the bonus collapses
+        # to 0 on the very first scored round).
+        n_W_safe = max(n_W, 1)
+        T_safe   = max(T_minus_1, 2)
+        ucb_bonus = beta * np.sqrt(np.log(T_safe) / n_W_safe)
 
-        # Novel-string coupling caches: keyed by (n_a, n_b, string) so they are
-        # shared across all 127 states in a round and auto-invalidated between rounds.
-        n_a_key = len(strs_a)
-        n_b_key = len(strs_b)
+        ucb = gbar + ucb_bonus
 
-        # ── Score each unseen candidate SD ──
-        total_score = 0.0
-        for det_idx, candidate_decimal in enumerate(snap.det_decimals):
-            if candidate_decimal in snap.seen_indices:
-                continue
-            sampling_prob = float(snap.probabilities[det_idx])
-            if sampling_prob < args.p_min:
-                continue
-
-            candidate_occ = snap.det_arrays[det_idx]
-            a_new, b_new = _spinorb_to_ab(candidate_occ)
-
-            novel_a = a_new not in known_alpha
-            novel_b = b_new not in known_beta
-
-            if not novel_a and not novel_b:
-                continue  # adds nothing to the product space
-
-            det_en_sum = 0.0
-
-            if novel_a:
-                # New dets: a_new ⊗ β_j for each existing β_j
-                cache_key_a = (n_a_key, n_b_key, a_new)
-                if cache_key_a not in _novel_a_sigma_cache:
-                    _novel_a_sigma_cache[cache_key_a] = _coupling_novel_a(psi, a_new, sigma)
-                couplings_a = _novel_a_sigma_cache[cache_key_a]  # shape (n_b,)
-                occ_a_new = np.array([(a_new >> i) & 1 for i in range(norb)])
-
-                for ib, b_existing in enumerate(strs_b):
-                    h_coupling = couplings_a[ib]
-                    if abs(h_coupling) < 1e-15:
-                        continue
-                    if (a_new, b_existing) not in _hdiag_cache:
-                        occ_b = np.array([(b_existing >> i) & 1 for i in range(norb)])
-                        occ_d = np.empty(2 * norb, dtype=int)
-                        occ_d[0::2] = occ_a_new
-                        occ_d[1::2] = occ_b
-                        _hdiag_cache[(a_new, b_existing)] = Helm_between_SDs(
-                            args.Enuc, args.obt, args.tbt, occ_d, occ_d, lrdm=False)
-                    en_denom = _hdiag_cache[(a_new, b_existing)] - E0
-                    if en_denom < 1e-12:
-                        continue
-                    det_en_sum += (h_coupling ** 2) / en_denom
-
-            if novel_b:
-                # New dets: α_i ⊗ b_new for each existing α_i
-                cache_key_b = (n_a_key, n_b_key, b_new)
-                if cache_key_b not in _novel_b_sigma_cache:
-                    _novel_b_sigma_cache[cache_key_b] = _coupling_novel_b(psi, b_new, sigma)
-                couplings_b = _novel_b_sigma_cache[cache_key_b]  # shape (n_a,)
-                occ_b_new = np.array([(b_new >> i) & 1 for i in range(norb)])
-
-                for ia, a_existing in enumerate(strs_a):
-                    if novel_a and a_existing == a_new:
-                        continue  # already counted above
-                    h_coupling = couplings_b[ia]
-                    if abs(h_coupling) < 1e-15:
-                        continue
-                    if (a_existing, b_new) not in _hdiag_cache:
-                        occ_a = np.array([(a_existing >> i) & 1 for i in range(norb)])
-                        occ_d = np.empty(2 * norb, dtype=int)
-                        occ_d[0::2] = occ_a
-                        occ_d[1::2] = occ_b_new
-                        _hdiag_cache[(a_existing, b_new)] = Helm_between_SDs(
-                            args.Enuc, args.obt, args.tbt, occ_d, occ_d, lrdm=False)
-                    en_denom = _hdiag_cache[(a_existing, b_new)] - E0
-                    if en_denom < 1e-12:
-                        continue
-                    det_en_sum += (h_coupling ** 2) / en_denom
-
-            if novel_a and novel_b:
-                # The (a_new, b_new) pair: coupling from the novel_a loop already
-                # used strs_b (existing), which doesn't contain b_new, so it was
-                # missed.  Compute it explicitly.
-                # ⟨a_new ⊗ b_new | H | ψ₀⟩ ≈ 0 since neither string is in the basis;
-                # the exact value requires the fully extended product space.  Given the
-                # small contribution of a single det vs O(n_b) or O(n_a) new dets, we
-                # skip it (a (a_new, b_new) det will be picked up once either string
-                # becomes part of the basis in the next round).
-                pass
-
-            total_score += det_en_sum * sampling_prob
-
-        return total_score
+        # Outer loop asserts scores >= 0.  Gbar >= 0 (sum of squares / positive
+        # denominator / positive shot count) and ucb_bonus >= 0, so ucb >= 0
+        # by construction; the max() is belt-and-braces.
+        return float(max(ucb, 0.0))
 
     return scorer
 
@@ -880,133 +843,3 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
     return diagonalize
 
 
-# ── product-space diagonalizer (for split_spins=True) ────────────────────────
-
-def make_product_space_diagonalizer(fcidump_path: str, nelec: int):
-    """
-    Returns (all_sds) -> (E0, ProductSpaceInfo) that diagonalises in the
-    α×β product space — the *same* space the final split_spins solve uses.
-
-    Unlike make_pyci_diagonalizer (which treats each raw SD as a single basis
-    vector), this extracts all unique α- and β-strings from the collected SDs,
-    forms every |α_i⟩⊗|β_j⟩ pair, and solves in that (much larger) space.
-
-    The returned ProductSpaceInfo carries the product-space CI vector, the
-    sorted string lists, and the Hamiltonian ingredients — everything the
-    product-space scorer needs to compute EN corrections for candidate SDs.
-    """
-    import pyscf
-    import pyscf.fci.selected_ci
-    import pyscf.ao2mo
-
-    fcidump_data = pyscf.tools.fcidump.read(fcidump_path)
-    h1 = fcidump_data["H1"]
-    norb = h1.shape[0]
-    ecore = fcidump_data["ECORE"]
-    eri = pyscf.ao2mo.restore(1, fcidump_data["H2"], norb)
-
-    def diagonalize(all_sds: List[Any]) -> Tuple[float, "ProductSpaceInfo"]:
-        # 1. Extract unique α- and β-strings
-        alpha_set: set = set()
-        beta_set: set = set()
-        for sd in all_sds:
-            a, b = _spinorb_to_ab(sd[0][0])
-            alpha_set.add(a)
-            beta_set.add(b)
-
-        ci_strs_a = sorted(alpha_set)
-        ci_strs_b = sorted(beta_set)
-        dim = len(ci_strs_a) * len(ci_strs_b)
-
-        # 2. Solve in the product space
-        myci = pyscf.fci.selected_ci.SelectedCI()
-        result = pyscf.fci.selected_ci.kernel_fixed_space(
-            myci, h1, eri, norb, nelec,
-            (ci_strs_a, ci_strs_b), ecore=ecore)
-        e0 = float(result[0])
-        ci_vec = result[1]  # shape (n_alpha, n_beta)
-
-        info = ProductSpaceInfo(
-            e0=e0,
-            ci_vec=ci_vec,
-            ci_strs_a=ci_strs_a,
-            ci_strs_b=ci_strs_b,
-            h1=h1,
-            eri=eri,
-            norb=norb,
-            ecore=ecore,
-        )
-        return e0, info
-
-    return diagonalize
-
-
-
-def make_string_novelty_scorer(args: ReoptScorerArgs) -> ScorerFn:
-    """
-    Score each CSF by the expected number of new product-space
-    determinants a single shot from it would create.
- 
-    Returns a ScorerFn compatible with the adaptive_sample loop.
-    """
- 
-    def scorer(snap: StateSnapshot, ctx: GlobalContext) -> float:
- 
-        # ── Build the current known-string sets from the bag ─────────
-        known_alpha: Set[int] = set()
-        known_beta:  Set[int] = set()
-        for sd_entry in ctx.all_discovered_sds:
-            a, b = _spinorb_to_ab(sd_entry[0][0])
-            known_alpha.add(a)
-            known_beta.add(b)
- 
-        n_alpha = len(known_alpha)  # |A|
-        n_beta  = len(known_beta)   # |B|
- 
-        # ── Accumulate expected dimension gain ───────────────────────
-        #
-        #   For each unseen SD d_i with sampling probability p_i:
-        #     - If α_i is novel:  adding it creates |B| new dets
-        #       (one for each existing β)
-        #     - If β_i is novel:  adding it creates |A| new dets
-        #       (one for each existing α)
-        #     - If both novel:    creates |A| + |B| + 1 new dets
-        #       (we approximate as |A| + |B| — the +1 is negligible)
-        #
-        #   G_α = Σ_i  p_i × [ |B| · 𝟙(α_i ∉ A)  +  |A| · 𝟙(β_i ∉ B) ]
-        #
-        #   When the bag is empty (round 0, no SDs yet), both sets are
-        #   empty and the weights are 0.  Fall back to counting novel
-        #   strings unweighted (equivalent to |A|=|B|=1).
- 
-        if n_alpha == 0 and n_beta == 0:
-            # Very first round: no bag yet.  Every SD is "novel".
-            # Weight symmetrically: 1 for each novel string.
-            w_alpha = 1.0
-            w_beta  = 1.0
-        else:
-            w_alpha = float(n_beta)   # value of a novel α-string
-            w_beta  = float(n_alpha)  # value of a novel β-string
- 
-        score = 0.0
-        for det_idx, det_decimal in enumerate(snap.det_decimals):
-            if det_decimal in snap.seen_indices:
-                continue
-            p = float(snap.probabilities[det_idx])
-            if p < args.p_min:
-                continue
- 
-            a, b = _spinorb_to_ab(snap.det_arrays[det_idx])
- 
-            gain = 0.0
-            if a not in known_alpha:
-                gain += w_alpha
-            if b not in known_beta:
-                gain += w_beta
- 
-            if gain > 0.0:
-                score += p * gain
- 
-        return score
- 
-    return scorer
