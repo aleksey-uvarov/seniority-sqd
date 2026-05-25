@@ -13,6 +13,38 @@ from scipy.optimize import minimize
 from joblib import Parallel, delayed
 from typing import List, Tuple
 
+# ── Module-level state for the parallel Hmat builder ──────────────────────────
+# Populated once per worker; under loky's default it's sent once at pool
+# construction, NOT re-pickled per task.
+_HMAT_W = {}
+
+def _hmat_worker_init(list_CSF, Enuc, obt, tbt, lrdm):
+    """Runs once per worker process. Stashes the big read-only data so each
+    task's payload is just a list of [i,j] indices, not a copy of list_CSF/obt/tbt."""
+    _HMAT_W['list_CSF'] = list_CSF
+    _HMAT_W['Enuc']     = Enuc
+    _HMAT_W['obt']      = obt
+    _HMAT_W['tbt']      = tbt
+    _HMAT_W['lrdm']     = lrdm
+
+
+def _hmat_chunk(index_pairs):
+    """Compute a CHUNK of upper-triangle elements in one task. Reads the big
+    arrays from the worker global — nothing large is pickled into the task."""
+    list_CSF = _HMAT_W['list_CSF']
+    Enuc, obt, tbt = _HMAT_W['Enuc'], _HMAT_W['obt'], _HMAT_W['tbt']
+    lrdm = _HMAT_W['lrdm']
+    out = []
+    for (i, j) in index_pairs:
+        CSFbra, CSFket = list_CSF[i], list_CSF[j]
+        if lrdm:
+            Helm, r1, r2 = Helm_between_CSFs(Enuc, obt, tbt, CSFbra, CSFket, lrdm)
+            out.append([Helm, r1, r2])
+        else:
+            out.append(Helm_between_CSFs(Enuc, obt, tbt, CSFbra, CSFket))
+    return out
+
+
 def get_kappa_isig_asigprim(i_sig,a_sig,debug=False):
     """
     i_sig is the spin orbital with spatial orbital i and spinor sig
@@ -7257,49 +7289,73 @@ def construct_Hmat_CSFs(list_CSF,Enuc,obt,tbt,lrdm=False):
         return Hmat_CSF, list_list_rdm1, list_list_rdm2
     else:
         return Hmat_CSF
+    
+def construct_Hmat_CSFs_paral_triu(list_CSF, Enuc, obt, tbt, nparal=1, lrdm=False):
+    """Build the symmetric CSF Hamiltonian, parallel over the upper triangle.
 
-def construct_Hmat_CSFs_paral_triu(list_CSF,Enuc,obt,tbt,nparal=1,lrdm=False):
+    Fixed version: large read-only data (list_CSF/obt/tbt) is handed to each
+    worker ONCE via an initializer, and the ~n^2/2 elements are dispatched in
+    `nparal` coarse chunks instead of one task per element. This removes the
+    QueueFeederThread serialization bottleneck that hung sen>=8."""
 
     ndim_CSF = len(list_CSF)
-    Hmat_CSF = np.zeros([ndim_CSF,ndim_CSF])
+    Hmat_CSF = np.zeros([ndim_CSF, ndim_CSF])
 
     i_upper = np.triu_indices(ndim_CSF)
-   #print(f'Upper diagonal indices including diagonal: {i_upper}')
-    i_upper_list = []
-    for i in range(len(i_upper[0])):
-       #print(i_upper[0][i],i_upper[1][i])
-        i_upper_list.append([i_upper[0][i],i_upper[1][i]])
+    i_upper_list = [[int(i_upper[0][k]), int(i_upper[1][k])]
+                    for k in range(len(i_upper[0]))]
+
+    if nparal <= 1:
+        results = _hmat_chunk_serial(i_upper_list, list_CSF, Enuc, obt, tbt, lrdm)
+    else:
+        n_tasks = len(i_upper_list)
+        chunk_size = (n_tasks + nparal - 1) // nparal      # ceil division
+        chunks = [i_upper_list[c:c + chunk_size]
+                  for c in range(0, n_tasks, chunk_size)]
+        print(f'  construct_Hmat: {n_tasks} elements in {len(chunks)} chunks '
+              f'across {nparal} workers')
+
+        # initializer/initargs run ONCE per worker. With the default loky
+        # backend the big args are pickled once at pool spin-up, not per task.
+        chunk_results = Parallel(
+            n_jobs=nparal, backend='loky',
+            initializer=_hmat_worker_init,
+            initargs=(list_CSF, Enuc, obt, tbt, lrdm),
+        )(delayed(_hmat_chunk)(chunk) for chunk in chunks)
+
+        results = [r for chunk in chunk_results for r in chunk]
 
     if lrdm:
-        list_list_rdm1 = []
-        list_list_rdm2 = []
-   #for ind_braket in i_upper_list:
-   #    output = Helm_for_one_pair_braket(ind_braket,list_CSF,Enuc,obt,tbt,lrdm)
-   #    if lrdm:
-   #        Hmat_CSF[ind_braket[0],ind_braket[1]] = output[0]
-   #        list_list_rdm1.append(output[1])
-   #        list_list_rdm2.append(output[2])
-   #    else:
-   #        Hmat_CSF[ind_braket[0],ind_braket[1]] = output
+        list_list_rdm1, list_list_rdm2 = [], []
+        for k, (i, j) in enumerate(i_upper_list):
+            Hmat_CSF[i, j] = results[k][0]
+            list_list_rdm1.append(results[k][1])
+            list_list_rdm2.append(results[k][2])
+    else:
+        for k, (i, j) in enumerate(i_upper_list):
+            Hmat_CSF[i, j] = results[k]
 
-    list_outcome = Parallel(n_jobs=nparal)(delayed(Helm_for_one_pair_braket)(ind_braket,list_CSF,Enuc,obt,tbt,lrdm) for ind_braket in i_upper_list)
-
-    for ii, ind_braket in enumerate(i_upper_list):
-        output = list_outcome[ii]
-        if lrdm:
-            Hmat_CSF[ind_braket[0],ind_braket[1]] = output[0]
-            list_list_rdm1.append(output[1])
-            list_list_rdm2.append(output[2])
-        else:
-            Hmat_CSF[ind_braket[0],ind_braket[1]] = output
-
-    i_lower = np.tril_indices(ndim_CSF,-1)
+    i_lower = np.tril_indices(ndim_CSF, -1)
     Hmat_CSF[i_lower] = Hmat_CSF.T[i_lower]
 
     if lrdm:
-        return Hmat_CSF, list_list_rdm1,list_list_rdm2
+        return Hmat_CSF, list_list_rdm1, list_list_rdm2
     else:
         return Hmat_CSF
+
+
+def _hmat_chunk_serial(i_upper_list, list_CSF, Enuc, obt, tbt, lrdm):
+    """Serial computation of all upper-triangle elements (no workers)."""
+    out = []
+    for (i, j) in i_upper_list:
+        CSFbra, CSFket = list_CSF[i], list_CSF[j]
+        if lrdm:
+            Helm, r1, r2 = Helm_between_CSFs(Enuc, obt, tbt, CSFbra, CSFket, lrdm)
+            out.append([Helm, r1, r2])
+        else:
+            out.append(Helm_between_CSFs(Enuc, obt, tbt, CSFbra, CSFket))
+    return out
+
 
 def Helm_for_one_pair_braket(ind_braket,list_CSF,Enuc,obt,tbt,lrdm=False):
 

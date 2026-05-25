@@ -24,7 +24,8 @@ from utils_sampple_reallocation import (
     ReoptScorerArgs,
     make_diagonal_scorer,
     make_en_scorer,
-    make_en_bandit_scorer,
+    make_en_bandit_loo_scorer,
+    make_en_bandit_block_scorer,
     make_pyci_diagonalizer
 )
 
@@ -660,7 +661,8 @@ def make_parser():
     parser.add_argument("--adaptive_sampling_scorer",
                         help="scorer for adaptive reallocation: 'diagonal' (Hii-based), "
                              "'en' (Epstein-Nesbet with intermediate diag), "
-                             "'en_bandit' (oracle-free EN-bandit with UCB, sliding window), "
+                             "'en_bandit_loo' (oracle-free EN-bandit, deflated leave-one-out variant), "
+                             "'en_bandit_block' (oracle-free EN-bandit, block leave-out variant), "
                              "'product_space_en' (EN in α×β product space — use with --split_spins), "
                              "'string_novelty' (expected new product-space dets per shot)",
                         type=str, default="diagonal")
@@ -678,14 +680,14 @@ def make_parser():
                              "only the last W rounds contribute to G_hat, so the scorer forgets "
                              "stale estimates as the budget landscape shifts. Larger W = more "
                              "stable estimates but slower to adapt. Only used when "
-                             "--adaptive_sampling_scorer=en_bandit.",
+                             "--adaptive_sampling_scorer=en_bandit_loo or en_bandit_block.",
                         type=int, default=3)
     parser.add_argument("--en_bandit_beta",
                         help="UCB exploration coefficient β for the EN-bandit scorer: "
                              "UCB_α = Ḡ_α + β·√(ln T / n_α). Higher β = more exploration "
                              "of states with few samples (widens confidence intervals); "
                              "β=0 reduces to a pure greedy (exploitation-only) policy. "
-                             "Only used when --adaptive_sampling_scorer=en_bandit.",
+                             "Only used when --adaptive_sampling_scorer=en_bandit_loo or en_bandit_block.",
                         type=float, default=1.0)
 
     return parser
@@ -850,13 +852,25 @@ if __name__=="__main__":
                 scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
                 scorer = make_en_scorer(scorer_args)
 
-            elif args.adaptive_sampling_scorer == "en_bandit":
+            elif args.adaptive_sampling_scorer == "en_bandit_loo":
                 if args.adaptive_n_rounds < 2:
-                    print("WARNING: en_bandit scorer with adaptive_n_rounds=1 — "
+                    print("WARNING: en_bandit_loo scorer with adaptive_n_rounds=1 — "
                           "UCB never fires (round 0 always falls back to uniform). "
                           "Consider adaptive_n_rounds >= 2.")
                 scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
-                scorer = make_en_bandit_scorer(
+                scorer = make_en_bandit_loo_scorer(
+                    scorer_args,
+                    window=args.en_bandit_window,
+                    beta=args.en_bandit_beta,
+                )
+
+            elif args.adaptive_sampling_scorer == "en_bandit_block":
+                if args.adaptive_n_rounds < 2:
+                    print("WARNING: en_bandit_block scorer with adaptive_n_rounds=1 — "
+                          "UCB never fires (round 0 always falls back to uniform). "
+                          "Consider adaptive_n_rounds >= 2.")
+                scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
+                scorer = make_en_bandit_block_scorer(
                     scorer_args,
                     window=args.en_bandit_window,
                     beta=args.en_bandit_beta,
