@@ -1,0 +1,100 @@
+Parsing fe2s2_10e10o
+Freeze 0 electrons in irreps []
+    10 free electrons in irreps IR1
+Overwritten attributes  get_hcore get_ovlp  of <class 'pyscf.scf.hf_symm.SymAdaptedRHF'>
+/opt/anaconda3/envs/24_05_16_ffsim/lib/python3.10/site-packages/pyscf/gto/mole.py:1294: UserWarning: Function mol.dumps drops attribute energy_nuc because it is not JSON-serializable
+  warnings.warn(msg)
+/opt/anaconda3/envs/24_05_16_ffsim/lib/python3.10/site-packages/pyscf/gto/mole.py:1294: UserWarning: Function mol.dumps drops attribute intor_symmetric because it is not JSON-serializable
+  warnings.warn(msg)
+converged SCF energy = -116.154925541542
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    10 free electrons in irreps IR1
+converged SCF energy = -116.154925541562
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    10 free electrons in irreps IR1
+converged SCF energy = -116.154925541576
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    10 free electrons in irreps IR1
+converged SCF energy = -116.154925541588
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    10 free electrons in irreps IR1
+converged SCF energy = -116.154925541597
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    10 free electrons in irreps IR1
+converged SCF energy = -116.154925541604
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    10 free electrons in irreps IR1
+converged SCF energy = -116.154925541611
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    10 free electrons in irreps IR1
+converged SCF energy = -116.154925541616
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    10 free electrons in irreps IR1
+converged SCF energy = -116.154925541621
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    10 free electrons in irreps IR1
+converged SCF energy = -116.154925541625
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    10 free electrons in irreps IR1
+converged SCF energy = -116.154925541628
+
+******** <class 'pyscf.mcscf.mc1step.CASSCF'> ********
+CAS (5e+5e, 10o), ncore = 0, nvir = 0
+max_cycle_macro = 50
+max_cycle_micro = 4
+conv_tol = 1e-07
+conv_tol_grad = None
+orbital rotation max_stepsize = 0.02
+orbital rotation threshold for CI restart = 0.01
+augmented hessian ah_max_cycle = 30
+augmented hessian ah_conv_tol = 1e-12
+augmented hessian ah_linear dependence = 1e-14
+augmented hessian ah_level shift = 1e-08
+augmented hessian ah_start_tol = 2.5
+augmented hessian ah_start_cycle = 3
+augmented hessian ah_grad_trust_region = 3
+kf_trust_region = 3
+kf_interval = 4
+ci_response_space = 4
+ci_grad_trust_region = 3
+with_dep4 0
+natorb = False
+canonicalization = True
+sorting_mo_energy = False
+ao2mo_level = 2
+chkfile = /var/folders/63/53frywc94ksf09c7_7sd0g6c0000gn/T/tmp7y09lz_6
+max_memory 4000 MB (current use 0 MB)
+internal_rotation = False
+******** <class 'pyscf.fci.addons.SpinPenaltyFCISolver'> ********
+max. cycles = 50
+conv_tol = 1e-08
+davidson only = True
+linear dependence = 1e-12
+level shift = 0.001
+max iter space = 12
+max_memory 4000 MB
+nroots = 1
+pspace_size = 400
+spin = None
+CASCI E = -115.866685795826  S^2 = 1.2810980
+Set conv_tol_grad to 0.000316228
+macro iter   1 (  1 JK    1 micro), CASSCF E = -116.517180296308  dE = -6.50494500e-01  S^2 = 0.0000000
+               |grad[o]|=    0  |grad[c]|=0.428  |ddm|= 0.47  |maxRot[o]|=    0
+macro iter   2 (  1 JK    1 micro), CASSCF E = -116.517180298364  dE = -2.05602646e-09  S^2 = 0.0000000
+               |grad[o]|=    0  |grad[c]|=8.57e-05  |ddm|=    0  |maxRot[o]|=    0
+1-step CASSCF converged in   2 macro (  2 JK   2 micro) steps
+CASSCF canonicalization
+Density matrix diagonal elements [1.08811809 0.91312898 1.02028899 1.00706434 1.3545322  0.64475963
+ 1.22060636 0.95764983 1.04224414 0.75160744]
+CASSCF energy = -116.517180298364
+CASCI E = -116.517180298364  E(CI) = -20.9674463333670  S^2 = 0.0000000
