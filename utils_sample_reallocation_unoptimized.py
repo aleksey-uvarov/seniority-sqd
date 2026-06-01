@@ -96,6 +96,8 @@ def _distribute_weighted(uids: List[str], w: np.ndarray,
                          budget: int) -> Dict[str, int]:
     """
     Distribute `budget` shots across `uids` according to weights `w`.
+    here is how it workd:
+    number
     
     Returns dict {uid: shots} summing to budget."""
     if budget <= 0 or len(uids) == 0:
@@ -227,13 +229,21 @@ def adaptive_sample(
             for u, v in _distribute_uniform(all_uids, adapt_per_round[r]).items():
                 budget[u] += v
         else:
+            # `total_shots_used` is incremented only AFTER the sampling step
+            # below, so at this point it holds the cumulative shot count
+            # through round r-1 -- exactly the T_{r-1} that UCB1's ln(t) term
+            # needs.  We hand it to the scorer through ctx.extra so the
+            # EN-bandit variants do not have to reconstruct it (and so every
+            # state scored within round r sees the SAME value).
             ctx = GlobalContext(
                 all_discovered_sds=unique_sds,
                 all_discovered_decimals=unique_decimal_repr_of_sampled_states,
                 round_number=r, total_rounds=n_rounds,
                 Enuc=scorer_args.Enuc,
                 obt=scorer_args.obt, tbt=scorer_args.tbt,
+                extra={'total_shots_so_far': int(sum(total_shots_used.values()))},
             )
+            
             if '_E0' in diag_cache:
                 ctx.ground_state_energy = diag_cache['_E0']
                 ctx.ground_state_vector = diag_cache['_vec']

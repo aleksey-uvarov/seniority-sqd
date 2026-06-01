@@ -165,16 +165,36 @@ def validate_config(config, n_orbitals, n_electrons):
     return True
 
 
+_ADAPTIVE_ONLY_PARAMS = frozenset({
+    'adaptive_sampling_scorer',
+    'exploration',
+    'adaptation',
+    'adaptive_n_rounds',
+    'en_bandit_window',
+    'en_bandit_beta',
+})
+
+
 def generate_parameter_grid(molecule_path, param_ranges) -> List[Dict[str, Any]]:
     """Generate valid parameter combinations for a single molecule."""
     n_orbitals, n_electrons = read_molecule_info(molecule_path)
     
     configs = []
+    seen_keys: set = set()
     print(f"Configs for molecule {molecule_path.name} (n_orbitals={n_orbitals}, n_electrons={n_electrons}):")
     for values in product(*param_ranges.values()):
         print(f"  Trying combination: {values}")
 
         config = dict(zip(param_ranges.keys(), values))
+
+        # When adaptive_sampling is False, all adaptive-only parameters are
+        # irrelevant at runtime (they are never forwarded to main.py).
+        # Normalise them to None so that the many Cartesian-product variants
+        # that differ only in those fields collapse to a single config.
+        if not config.get('adaptive_sampling'):
+            for k in _ADAPTIVE_ONLY_PARAMS:
+                if k in config:
+                    config[k] = None
 
         # Expand csf_active_space tuple into individual keys so the rest of the
         # pipeline (validate_config, run_single_experiment, …) always works with
@@ -186,6 +206,13 @@ def generate_parameter_grid(molecule_path, param_ranges) -> List[Dict[str, Any]]
 
         # Store absolute path to avoid issues when loading from different working directories
         config['input_molecule'] = str(molecule_path.absolute())
+
+        # Deduplicate: skip configs whose effective key was already added
+        # (can happen after normalising adaptive params above).
+        dedup_key = tuple(sorted(config.items()))
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
 
         if validate_config(config, n_orbitals, n_electrons):
             configs.append(config)
@@ -364,7 +391,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             cmd.extend(['--adaptation', str(config['adaptation'])])
         if config.get('adaptive_n_rounds') is not None:
             cmd.extend(['--adaptive_n_rounds', str(config['adaptive_n_rounds'])])
-        if config.get('adaptive_sampling_scorer') == 'en_bandit':
+        if config.get('adaptive_sampling_scorer') in ('en_bandit_loo', 'en_bandit_block'):
             if config.get('en_bandit_window') is not None:
                 cmd.extend(['--en_bandit_window', str(config['en_bandit_window'])])
             if config.get('en_bandit_beta') is not None:
@@ -587,11 +614,10 @@ def config_to_key(config):
 def load_completed_configs(results_file):
     """Load configurations that have already been run from the results file.
 
-    In addition to the exact file, also scans sibling files in the same
-    directory that share the same name prefix (everything before the
-    ``_YYYYMMDDHH`` timestamp suffix) and whose timestamp is within 10 hours
-    of the target file's timestamp.  This handles the common case where a
-    sweep was started in one hour-slot and is being resumed in a later one.
+    Scans all JSONL files in the same directory as ``results_file``, regardless
+    of filename prefix.  This ensures that re-runs with a different sweep
+    descriptor (e.g. an expanded shots range) still pick up previously
+    completed configurations and avoid redundant work.
 
     Returns:
         tuple: (completed_set, failed_set) where
@@ -604,31 +630,13 @@ def load_completed_configs(results_file):
 
     results_path = Path(results_file)
 
-    # Build list of candidate files to load from.
-    candidate_files = []
+    # Collect all JSONL files in the same directory.
+    if results_path.parent.exists():
+        candidate_files = list(results_path.parent.glob("*.jsonl"))
+    else:
+        candidate_files = []
 
-    # Pattern: <prefix>_YYYYMMDDHH.jsonl
-    _ts_re = re.compile(r'^(.+)_(\d{10})\.jsonl$')
-    match = _ts_re.match(results_path.name)
-
-    if match and results_path.parent.exists():
-        prefix = match.group(1)
-        target_ts_str = match.group(2)
-        try:
-            target_dt = datetime.strptime(target_ts_str, "%Y%m%d%H")
-            for sibling in results_path.parent.glob(f"{prefix}_*.jsonl"):
-                sib_m = _ts_re.match(sibling.name)
-                if sib_m and sib_m.group(1) == prefix:
-                    try:
-                        sib_dt = datetime.strptime(sib_m.group(2), "%Y%m%d%H")
-                        if abs((sib_dt - target_dt).total_seconds()) <= TIME_WINDOW_HOURS * 3600:
-                            candidate_files.append(sibling)
-                    except ValueError:
-                        pass
-        except ValueError:
-            pass
-
-    # Always include the exact target (even if the pattern didn't match)
+    # Always include the exact target (even if the directory doesn't exist yet)
     if results_path not in candidate_files:
         candidate_files.append(results_path)
 
@@ -640,8 +648,7 @@ def load_completed_configs(results_file):
     if len(existing_files) == 1:
         print(f"Loading existing results from {existing_files[0]}...")
     else:
-        print(f"Loading existing results from {len(existing_files)} matching file(s) "
-              f"(timestamps within {TIME_WINDOW_HOURS} h of target):")
+        print(f"Loading existing results from {len(existing_files)} file(s) in {results_path.parent}:")
         for f in sorted(existing_files):
             print(f"  - {f.name}")
 
@@ -713,12 +720,9 @@ def filter_pending_configs(all_configs, completed_configs, failed_configs=None):
 def load_results(jsonl_file):
     """Load results from JSON Lines file.
 
-    Like :func:`load_completed_configs`, this also scans sibling files in the
-    same directory whose name prefix matches and whose ``_YYYYMMDDHH``
-    timestamp is within 10 hours of the target file's timestamp.  This handles
-    the common case where a sweep was started in one hour-slot and is being
-    resumed (or analysed) in a later one – the exact target path may not exist,
-    but a nearby-timestamped file does.
+    Scans all JSONL files in the same directory as ``jsonl_file``, regardless
+    of filename prefix, so that results spread across multiple sweep runs
+    (e.g. after a shots-range change) are all returned together.
 
     Args:
         jsonl_file: Path to .jsonl file with one JSON object per line
@@ -728,29 +732,13 @@ def load_results(jsonl_file):
     """
     results_path = Path(jsonl_file)
 
-    # --- discover candidate files (same logic as load_completed_configs) ---
-    candidate_files = []
-    _ts_re = re.compile(r'^(.+)_(\d{10})\.jsonl$')
-    match = _ts_re.match(results_path.name)
+    # Collect all JSONL files in the same directory.
+    if results_path.parent.exists():
+        candidate_files = list(results_path.parent.glob("*.jsonl"))
+    else:
+        candidate_files = []
 
-    if match and results_path.parent.exists():
-        prefix = match.group(1)
-        target_ts_str = match.group(2)
-        try:
-            target_dt = datetime.strptime(target_ts_str, "%Y%m%d%H")
-            for sibling in results_path.parent.glob(f"{prefix}_*.jsonl"):
-                sib_m = _ts_re.match(sibling.name)
-                if sib_m and sib_m.group(1) == prefix:
-                    try:
-                        sib_dt = datetime.strptime(sib_m.group(2), "%Y%m%d%H")
-                        if abs((sib_dt - target_dt).total_seconds()) <= TIME_WINDOW_HOURS * 3600:
-                            candidate_files.append(sibling)
-                    except ValueError:
-                        pass
-        except ValueError:
-            pass
-
-    # Always include the exact target (even if the pattern didn't match)
+    # Always include the exact target (even if the directory doesn't exist yet)
     if results_path not in candidate_files:
         candidate_files.append(results_path)
 
@@ -1066,7 +1054,7 @@ Examples:
                             'other than uniform as prior distribution)')
     parser.add_argument('--adaptive-sampling-scorer', type=str, default='diagonal',
                        help='Comma-separated scorer(s) for adaptive reallocation: '
-                            'diagonal, en, product_space_en, en_bandit (default: "diagonal")')
+                            'diagonal, en, en_bandit_loo, en_bandit_block (default: "diagonal")')
     parser.add_argument('--exploration', type=str, default='0.05',
                        help='Comma-separated exploration fraction(s) for adaptive sampling '
                             '(default: "0.05")')
@@ -1080,12 +1068,12 @@ Examples:
                        help='Comma-separated sliding-window length(s) W for the EN-bandit UCB '
                             'average: only the last W rounds contribute to G_hat, so the scorer '
                             'forgets stale estimates as the budget landscape shifts. '
-                            'Only used when --adaptive-sampling-scorer=en_bandit (default: "3")')
+                            'Only used when --adaptive-sampling-scorer=en_bandit_loo or en_bandit_block (default: "3")')
     parser.add_argument('--en-bandit-beta', type=str, default='1.0',
                        help='Comma-separated UCB exploration coefficient(s) beta for EN-bandit: '
                             'UCB_alpha = G_alpha + beta*sqrt(ln T / n_alpha). Higher beta = more '
                             'exploration of under-sampled states; beta=0 is pure greedy. '
-                            'Only used when --adaptive-sampling-scorer=en_bandit (default: "1.0")')
+                            'Only used when --adaptive-sampling-scorer=en_bandit_loo or en_bandit_block (default: "1.0")')
 
     # Execution settings
     parser.add_argument('--n-jobs', type=int, default=8,
@@ -1275,7 +1263,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['exploration'] = exploration_list
             param_ranges['adaptation'] = adaptation_list
             param_ranges['adaptive_n_rounds'] = adaptive_n_rounds_list
-            if 'en_bandit' in adaptive_scorer_list:
+            if any(s in ('en_bandit_loo', 'en_bandit_block') for s in adaptive_scorer_list):
                 param_ranges['en_bandit_window'] = en_bandit_window_list
                 param_ranges['en_bandit_beta'] = en_bandit_beta_list
 
@@ -1302,7 +1290,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['exploration'] = exploration_list
             param_ranges['adaptation'] = adaptation_list
             param_ranges['adaptive_n_rounds'] = adaptive_n_rounds_list
-            if 'en_bandit' in adaptive_scorer_list:
+            if any(s in ('en_bandit_loo', 'en_bandit_block') for s in adaptive_scorer_list):
                 param_ranges['en_bandit_window'] = en_bandit_window_list
                 param_ranges['en_bandit_beta'] = en_bandit_beta_list
 
@@ -1330,7 +1318,7 @@ if __name__ == "__main__":
         # molecule_input = "hamiltonians/N2_2A_10o10e_FCIDUMP"
         
         # Option 2: Directory containing FCIDUMP files
-        molecule_input ="/workspace/hamiltonians/N2_at_different_stretch_distances/10O/minimal_examples/"
+        molecule_input = "/workspace/hamiltonians/Fe2S2/fe2s2_10e10o_FCIDUMP" # "/workspace/hamiltonians/N2_at_different_stretch_distances/10O/minimal_examples/"
         
         # Option 3: List of specific molecule paths
         # molecule_input = [
@@ -1375,18 +1363,18 @@ if __name__ == "__main__":
         n_replicates = args.replicates
     else:
 
-        output_base_dir = "/workspace/experiments/claivoyance_and_its_approximations/Adaptive_Sampling_no_oracle"
+        output_base_dir = "Fe2S2_sen10_v2" # "/workspace/experiments/claivoyance_and_its_approximations/Adaptive_Sampling_no_oracle_smoke_tests/"
         PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
-        N_JOBS = 2
+        N_JOBS = 1 
         use_per_distance_folders = True
-        n_replicates = 5
+        n_replicates = 3
 
         # Config mode
         param_ranges = {
             'csf_active_space': [(0, 9)],  # list of (lowest_mo_csf, highest_mo_csf) tuples
             'lowest_mo_ucsf': [0],
             'highest_mo_ucsf': [9],
-            'max_seniority': [4],
+            'max_seniority': [10],
             'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
             'no_pairs': [False],
             'split_spins': [False],
@@ -1394,7 +1382,7 @@ if __name__ == "__main__":
             'avo': [False],
             'sample_only': [False],
             'seed': [42],
-            'nparal': [4],
+            'nparal': [8],
             'allocation_mode': build_allocation_mode_list(
                 clairvoyant=False, clairvoyant_cutoff_list=[1e-10],
                 approx_exp=False, exp_gamma_list=[-5],
@@ -1403,13 +1391,13 @@ if __name__ == "__main__":
             ),
             'export_allocation': [False],
             'output_dir': [output_base_dir],
-            'adaptive_sampling': [True],
-            'adaptive_sampling_scorer': ["en_bandit"],
+            'adaptive_sampling': [False, True],
+            'adaptive_sampling_scorer': ["en"],
             'exploration': [0],
             'adaptation': [1.0],
-            'adaptive_n_rounds': [4, 8],
-            'en_bandit_window': [1, 3],   # sliding-window length W; only used when scorer='en_bandit'
-            'en_bandit_beta': [0.0, 0.5, 1.0, 1.41, 2.0],   # UCB exploration coefficient β; only used when scorer='en_bandit'
+            'adaptive_n_rounds': [4],
+            'en_bandit_window': [3],   # sliding-window length W; only used when scorer='en_bandit_loo' or 'en_bandit_block'
+            'en_bandit_beta': [0.0],   # UCB exploration coefficient β; only used when scorer='en_bandit_loo' or 'en_bandit_block'
         }
 
     # ============================================
@@ -1422,7 +1410,7 @@ if __name__ == "__main__":
                   "--approx-clairvoyance-exp / --approx-clairvoyance-boltzmann), "
                   "or exploration + adaptation == 1.0")
             sys.exit(1)
-        if 'en_bandit' in param_ranges.get('adaptive_sampling_scorer', []):
+        if any(s in ('en_bandit_loo', 'en_bandit_block') for s in param_ranges.get('adaptive_sampling_scorer', [])):
             bad_rounds = [n for n in param_ranges.get('adaptive_n_rounds', [4]) if n < 2]
             if bad_rounds:
                 print(f"WARNING: en_bandit scorer with adaptive_n_rounds={bad_rounds} — "
@@ -1487,6 +1475,34 @@ if __name__ == "__main__":
         print(f"Dropped {n_dropped} redundant/invalid adaptive config(s):")
         print(f"  - adaptive + uniform prior + wisdom > 0  (prior has no role without wisdom budget)")
         print(f"  - adaptive + non-uniform prior + wisdom == 0  (prior is unused; kept uniform variant instead)")
+
+    # Normalise en_bandit_window / en_bandit_beta to None for the plain 'en'
+    # scorer: main.py ignores those two parameters when scorer='en', so every
+    # (en, window=w, beta=β) variant is functionally identical.  Setting them
+    # to None and then deduplicating by config key collapses all such variants
+    # to a single canonical entry.
+    # None is safe downstream:
+    #   - run_single_experiment guards --en_bandit_window/--en_bandit_beta
+    #     behind `scorer in ('en_bandit_loo', 'en_bandit_block')`, so None is
+    #     never forwarded to the CLI.
+    #   - config_to_key already uses config.get(k, None) as its default.
+    #   - JSONL serialises None as null; pd.to_numeric(..., errors='coerce')
+    #     in the analysis notebook converts null → NaN cleanly.
+    _pre_en_dedup = len(configs)
+    _seen_keys: set = set()
+    _deduped = []
+    for _c in configs:
+        if _c.get('adaptive_sampling') and _c.get('adaptive_sampling_scorer') == 'en':
+            _c = {**_c, 'en_bandit_window': None, 'en_bandit_beta': None}
+        _key = config_to_key(_c)
+        if _key not in _seen_keys:
+            _seen_keys.add(_key)
+            _deduped.append(_c)
+    configs = _deduped
+    _en_dedup_dropped = _pre_en_dedup - len(configs)
+    if _en_dedup_dropped:
+        print(f"Dropped {_en_dedup_dropped} duplicate 'en'-scorer config(s) "
+              f"(en_bandit_window/beta normalised to None — ignored by the 'en' scorer).")
 
     print(f"Generated {len(configs)} valid configurations.")
         
