@@ -19,7 +19,7 @@ from utilcsf import *
 from util_CSF_and_UCSF_2 import select_ia_pairs_AVO_1by1
 from notebooks.utils_comparing_prob_dist import FCIAnalyzer
 from util_CSF_and_UCSF_2 import Helm_between_CSFs
-from utils_sampple_reallocation import (
+from utils_sample_reallocation_optimized import (
     adaptive_sample,
     ReoptScorerArgs,
     make_diagonal_scorer,

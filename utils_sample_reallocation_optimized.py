@@ -914,7 +914,6 @@ def make_en_bandit_block_scorer(
     loop's end-of-round full refresh.  The reduced subspaces are only slightly
     smaller than S^{(r-1)} and are embarrassingly parallel across alpha, so with
     enough cores the wall-clock cost is closer to one diagonalisation than S+1.
- 
     Parameters
     ----------
     args : ReoptScorerArgs
