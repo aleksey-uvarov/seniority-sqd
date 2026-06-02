@@ -1067,8 +1067,10 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
         """Ground-state solve.  The 1x1 CI matrix is handled without ARPACK."""
         if ndet == 1:
             # 1-SD case: the single determinant IS the ground state, with
-            # energy <d|H|d>.  No iterative solver (and no valid ncv) exists.
-            return float(op.get_element(0, 0)), np.array([1.0])
+            # energy <d|H|d>.  op.get_element returns the bare matrix element;
+            # add ham.ecore so the result is consistent with op.solve(), which
+            # includes the core energy.
+            return float(op.get_element(0, 0)) + _get_ham().ecore, np.array([1.0])
         if c0 is not None:
             e_vals, e_vecs = op.solve(n=1, c0=c0, tol=tol)
         else:

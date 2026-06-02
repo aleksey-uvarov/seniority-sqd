@@ -994,9 +994,11 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
 
         # 1-SD case: the Hamiltonian is a 1×1 matrix — no iterative solver needed.
         # The ground state is trivially the single determinant with energy <d|H|d>.
+        # op.get_element returns the bare matrix element; add ham.ecore so the
+        # result is consistent with op.solve(), which includes the core energy.
         if len(all_sds) == 1:
             op = pyci.sparse_op(ham, wfn)
-            e0 = float(op.get_element(0, 0))
+            e0 = float(op.get_element(0, 0)) + ham.ecore
             return e0, np.array([1.0])
 
         op = pyci.sparse_op(ham, wfn)

@@ -265,11 +265,12 @@ def call_diag(diag: Callable, sds: List[Any], tol: float):
 def build_op(pyci, fcidump_path: str, nelec: int, sds: List[Any], spinorb_to_ab):
     occs = (nelec // 2, nelec - nelec // 2)
     ham = pyci.hamiltonian(fcidump_path)
+    ecore = getattr(ham, "ecore", 0.0)  # nuclear repulsion / frozen-core constant
     wfn = pyci.fullci_wfn(ham.nbasis, *occs)
     for sd in sds:
         a, b = spinorb_to_ab(sd[0][0])
         wfn.add_det([a, b])
-    return pyci.sparse_op(ham, wfn)
+    return pyci.sparse_op(ham, wfn), ecore
 
 
 def residual_inf(op, E: float, v) -> float:
@@ -334,9 +335,9 @@ def correctness_pass(mk_base, mk_opt, pyci, fcidump, nelec, bag, checkpoints,
 
         rb = ro = float("nan")
         if size in resid_at and size > 1:
-            op = build_op(pyci, fcidump, nelec, sub, spinorb_to_ab)
-            rb = residual_inf(op, E_b, v_b)
-            ro = residual_inf(op, E_o, v_o)
+            op, ecore = build_op(pyci, fcidump, nelec, sub, spinorb_to_ab)
+            rb = residual_inf(op, E_b - ecore, v_b)
+            ro = residual_inf(op, E_o - ecore, v_o)
             worst_resid = max(worst_resid, rb, ro)
             if rb > resid_tol or ro > resid_tol:
                 ok = False
