@@ -19,6 +19,7 @@ from utilcsf import *
 from util_CSF_and_UCSF_2 import select_ia_pairs_AVO_1by1
 from notebooks.utils_comparing_prob_dist import FCIAnalyzer
 from util_CSF_and_UCSF_2 import Helm_between_CSFs
+from fcidump_orbene import fcidump_to_utilcsf as _fcidump_to_utilcsf_fixed
 from utils_sample_reallocation_optimized import (
     adaptive_sample,
     ReoptScorerArgs,
@@ -36,7 +37,10 @@ def make_hashable(obj: Any) -> Any:
 
 
 def fcidump_to_utilcsf(dump_data: dict):
-    """Converts the data from FCIDUMP into the format used by functions in utilscf"""
+    """DEPRECATED HF reconstruction. Unused: load_molecular_data now resolves orbital
+    energies via fcidump_orbene (sidecar -> generalized-Fock proxy -> diag H1).
+    Kept only for reference; its orbital energies are wrong for open-shell/active-space
+    FCIDUMPs (see fcidump_orbene.py)."""
     g = pyscf.ao2mo.restore(1, dump_data["H2"], dump_data["NORB"])
     g_transformed = 0.5 * g.transpose(0, 2, 3, 1)
     g_pqii_pop = g[:, :, :dump_data["NELEC"] // 2, :dump_data["NELEC"] // 2]
@@ -46,7 +50,6 @@ def fcidump_to_utilcsf(dump_data: dict):
     np.diag(fock_mo)
 
     return dump_data["ECORE"], dump_data["H1"], g_transformed, np.diag(fock_mo), dump_data["NELEC"]
-
 
 def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=False, debug=False, lazy_eval_of_pair_excitations=True) -> tuple[list, list]:
     """
@@ -375,10 +378,61 @@ def read_sds_from_file(input_file: str) -> List[Any]:
             unique_sds.append([[sd_array], [int(np.sum(sd_array))], np.array([1.])])
     return unique_sds
 
-def load_molecular_data(input_file: str) -> Tuple[Any, float, np.ndarray, np.ndarray, np.ndarray, int, np.ndarray]:
-    """Load and convert FCIDUMP data."""
+def load_molecular_data(input_file: str,
+                        mo_energy_file: str = None,
+                        recompute_fallback: bool = True,
+                        spin: int = 0,
+                        orbene_source: str = "auto",
+                        ) -> Tuple[Any, float, np.ndarray, np.ndarray, np.ndarray, int, np.ndarray]:
+    """Load and convert FCIDUMP data.
+ 
+    `orbene` feeds only the MP2 pair-amplitude denominators downstream.
+    `orbene_source` selects how it is obtained:
+      "auto"      : sidecar (<input>_mo_energy.npy or --mo_energy_file) -> Path-2 proxy -> Path 3.
+      "sidecar"   : require the sidecar (Path 1, exact mycas.mo_energy). Error if absent.
+      "recompute" : ignore any sidecar; force the Path-2 generalized-Fock proxy.
+      "broken"    : reproduce the ORIGINAL HF reconstruction (deprecated; A/B comparison only).
+    `spin` is 2S for the Path-2 FCI solve (0 = singlet, e.g. [2Fe-2S]).
+    """
     fcidump_data = pyscf.tools.fcidump.read(input_file)
-    Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
+ 
+    if orbene_source == "broken":
+        warnings.warn("orbene_source='broken': using the deprecated HF reconstruction "
+                      "(closed-shell occupation assumptions are invalid for this system; "
+                      "use only for explicit before/after comparison).")
+        Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
+    else:
+        if orbene_source in ("auto", "sidecar"):
+            if mo_energy_file is None:
+                _cand = f"{input_file}_mo_energy.npy"
+                mo_energy_file = _cand if os.path.exists(_cand) else None
+            if orbene_source == "sidecar" and mo_energy_file is None:
+                raise FileNotFoundError(
+                    f"orbene_source='sidecar' but no sidecar found (looked for "
+                    f"'{input_file}_mo_energy.npy' and --mo_energy_file). Regenerate the "
+                    "FCIDUMP with a saved mycas.mo_energy[active] sidecar.")
+            recompute = (orbene_source == "auto" and recompute_fallback and mo_energy_file is None)
+            if mo_energy_file is None and orbene_source == "auto":
+                warnings.warn(
+                    f"No orbital-energy sidecar found (looked for '{input_file}_mo_energy.npy'). "
+                    "Falling back to a recomputed proxy; for exact values regenerate the sidecar.")
+        elif orbene_source == "recompute":
+            mo_energy_file = None
+            recompute = True
+        elif orbene_source == "diag_h1":
+            mo_energy_file = None       # force Path 3 (eigenvalues of H1)
+            recompute = False
+        else:
+            raise ValueError(f"unknown orbene_source={orbene_source!r}")
+ 
+        Enuc, obt_spatial, tbt_spatial, orbene, nelec = _fcidump_to_utilcsf_fixed(
+            fcidump_data,
+            mo_energy_file=mo_energy_file,
+            recompute=recompute,
+            nelec_recompute=fcidump_data["NELEC"],
+            spin_recompute=spin,
+            verbose=True,
+        )
     obt = obt_phys_spatial_to_spin(obt_spatial)
     tbt = tbt_phys_spatial_to_spin(tbt_spatial)
     return fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial
@@ -601,6 +655,20 @@ def estimate_optimal_sample_allocation_boltzmann(
 def make_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument("input", help="Path to the input file (FCIDUMP format as written by PySCF)")
+    parser.add_argument("--mo_energy_file",
+                        help="Path to a .npy sidecar holding the active-window orbital "
+                             "energies (mycas.mo_energy[active]). If omitted, "
+                             "'<input.replace(FCIDUMP, "")>_mo_energy.npy' is tried; otherwise a recomputed "
+                             "proxy is used.",
+                        type=str, default=None)
+    
+    parser.add_argument("--orbene_source",
+                        choices=["auto", "sidecar", "recompute", "diag_h1", "broken"],
+                        default="auto",
+                        help="How to obtain orbital energies: auto (sidecar->proxy), "
+                             "sidecar (require .npy), recompute (Path-2 proxy), "
+                             "diag_h1 (Path-3 fallback), or broken (original HF "
+                             "reconstruction, for A/B comparison).")
 
     # parser.add_argument("input_fcidump", help="Path to the input FCIDUMP file")
     parser.add_argument("lowest_mo_csf", help="Lowest active MO for creating CSFs", type=int)
@@ -661,7 +729,7 @@ def make_parser():
     parser.add_argument("--adaptive_sampling_scorer",
                         help="scorer for adaptive reallocation: 'diagonal' (Hii-based), "
                              "'en' (Epstein-Nesbet with intermediate diag), "
-                             "'en_bandit_loo' (oracle-free EN-bandit, deflated leave-one-out variant), "
+                             "'' (oracle-free EN-bandit, deflated leave-one-out variant), "
                              "'en_bandit_block' (oracle-free EN-bandit, block leave-out variant), "
                              "'product_space_en' (EN in α×β product space — use with --split_spins), "
                              "'string_novelty' (expected new product-space dets per shot)",
@@ -719,7 +787,7 @@ if __name__=="__main__":
     lowest_mo_ucsf = args.lowest_mo_ucsf
     highest_mo_ucsf = args.highest_mo_ucsf
 
-    fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial = load_molecular_data(args.input)
+    fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial = load_molecular_data(args.input, mo_energy_file=args.mo_energy_file)
     
     if not args.read_only:
         rng = np.random.default_rng(args.seed)
@@ -958,6 +1026,7 @@ if __name__=="__main__":
         print("Seniority = 2: ", len(np.where(seniorities == 2)[0]))
         print("Seniority = 4: ", len(np.where(seniorities == 4)[0]))
         print("Seniority = 6: ", len(np.where(seniorities == 6)[0]))
+        print("Seniority = 8: ", len(np.where(seniorities == 8)[0]))
         print("Total", len(unique_sds))
         print("="*20)
 

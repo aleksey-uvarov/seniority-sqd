@@ -175,7 +175,7 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
 })
 
 
-def generate_parameter_grid(molecule_path, param_ranges) -> List[Dict[str, Any]]:
+def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = None, orbene_source: str = None) -> List[Dict[str, Any]]:
     """Generate valid parameter combinations for a single molecule."""
     n_orbitals, n_electrons = read_molecule_info(molecule_path)
     
@@ -206,6 +206,10 @@ def generate_parameter_grid(molecule_path, param_ranges) -> List[Dict[str, Any]]
 
         # Store absolute path to avoid issues when loading from different working directories
         config['input_molecule'] = str(molecule_path.absolute())
+        if orbene_input is not None:
+            config['orbene_input'] = str(orbene_input)
+        if orbene_source is not None:
+            config['orbene_source'] = str(orbene_source)
 
         # Deduplicate: skip configs whose effective key was already added
         # (can happen after normalising adaptive params above).
@@ -220,7 +224,7 @@ def generate_parameter_grid(molecule_path, param_ranges) -> List[Dict[str, Any]]
     return configs
 
 
-def generate_parameter_grid_multi_molecule(molecule_input: Union[str, List[str]], param_ranges: Dict[str, List[Any]]) -> List[Dict[str, Any]]:
+def generate_parameter_grid_multi_molecule(molecule_input: Union[str, List[str]], param_ranges: Dict[str, List[Any]], orbene_input: str = None, orbene_source: str = None) -> List[Dict[str, Any]]:
     """
     Generate valid parameter combinations across multiple molecules.
     
@@ -246,7 +250,7 @@ def generate_parameter_grid_multi_molecule(molecule_input: Union[str, List[str]]
         print(f"Processing molecule: {mol_path.name}")
         try:
             print(f"  Reading molecule info...")
-            configs = generate_parameter_grid(mol_path, param_ranges)
+            configs = generate_parameter_grid(mol_path, param_ranges, orbene_input=orbene_input, orbene_source=orbene_source)
             all_configs.extend(configs)
             print(f"  Generated {len(configs)} valid configurations")
         except Exception as e:
@@ -364,6 +368,12 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         '--max_seniority', str(config.get('max_seniority', 4)),
         '--nparal', str(config.get('nparal', 2)),
     ]
+
+    # Add orbital energies sidecar if specified
+    if config.get('orbene_input') is not None:
+        cmd.extend(['--mo_energy_file', str(config['orbene_input'])])
+    if config.get('orbene_source') and config['orbene_source'] != 'auto':
+        cmd.extend(['--orbene_source', str(config['orbene_source'])])
 
     # Add seed if specified
     if 'seed' in config and config['seed'] is not None:
@@ -977,6 +987,17 @@ Examples:
     # Input/Output
     parser.add_argument('--molecule-input', type=str, default=None,
                        help='Path to molecule file, directory, or comma-separated list')
+    parser.add_argument('--orbene-input', type=str, default=None,
+                       help='Path to a .npy sidecar holding active-window orbital energies '
+                            '(mycas.mo_energy[active]). Passed as --mo_energy_file to main.py. '
+                            'If omitted, main.py falls back to its own auto-detection.')
+    parser.add_argument('--orbene-source', type=str, default='auto',
+                       choices=['auto', 'sidecar', 'recompute', 'diag_h1', 'broken'],
+                       help='Forwarded to main.py --orbene_source. Use "sidecar" for the '
+                            'fixed (correct) orbital energies and "broken" to reproduce the '
+                            'original HF reconstruction, for an A/B comparison.')
+    parser.add_argument("--orbitals-dir", type=str, default=None,
+                       help="Directory containing .n_orbitals files for each molecule (optional)")
     parser.add_argument('--output-dir', type=str, default='experiments',
                        help='Base output directory for results (default: experiments)')
     parser.add_argument('--results-file', type=str, default=None,
@@ -1312,13 +1333,15 @@ if __name__ == "__main__":
     if args and args.molecule_input:
         # CLI mode: use command-line arguments
         molecule_input = args.molecule_input
+        orbene_input = args.orbene_input  # None if not provided
+        orbene_source = args.orbene_source
     else:
         # Config mode: use default configuration
         # Option 1: Single molecule file
         # molecule_input = "hamiltonians/N2_2A_10o10e_FCIDUMP"
         
         # Option 2: Directory containing FCIDUMP files
-        molecule_input = "/workspace/hamiltonians/Fe2S2/fe2s2_10e10o_FCIDUMP" # "/workspace/hamiltonians/N2_at_different_stretch_distances/10O/minimal_examples/"
+        molecule_input = "/workspace/hamiltonians/Fe2S2/FFP/fe2s2_10e10o_FCIDUMP" # "/workspace/hamiltonians/N2_at_different_stretch_distances/10O/minimal_examples/"
         
         # Option 3: List of specific molecule paths
         # molecule_input = [
@@ -1327,6 +1350,9 @@ if __name__ == "__main__":
         #     "hamiltonians/LiH_FCIDUMP",
         # ]
     
+        orbene_input = "/workspace/hamiltonians/Fe2S2/FFP/fe2s2_10e10o_mo_energy.npy"
+        orbene_source = 'auto'
+
     # Discover all molecule paths to sweep over
     molecule_paths = discover_molecule_paths(molecule_input)
     print(f"Discovered {len(molecule_paths)} molecule(s) for parameter sweep!")
@@ -1363,7 +1389,7 @@ if __name__ == "__main__":
         n_replicates = args.replicates
     else:
 
-        output_base_dir = "Fe2S2_sen10_v2" # "/workspace/experiments/claivoyance_and_its_approximations/Adaptive_Sampling_no_oracle_smoke_tests/"
+        output_base_dir = "experiments/Fe2S2_new_orbenes" # "/workspace/experiments/claivoyance_and_its_approximations/Adaptive_Sampling_no_oracle_smoke_tests/"
         PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
         N_JOBS = 1 
         use_per_distance_folders = True
@@ -1392,7 +1418,7 @@ if __name__ == "__main__":
             'export_allocation': [False],
             'output_dir': [output_base_dir],
             'adaptive_sampling': [False, True],
-            'adaptive_sampling_scorer': ["en"],
+            'adaptive_sampling_scorer': ["en", "en_bandit_loo", "en_bandit_block"] ,  # only relevant when adaptive_sampling=True; ignored otherwise
             'exploration': [0],
             'adaptation': [1.0],
             'adaptive_n_rounds': [4],
@@ -1440,7 +1466,7 @@ if __name__ == "__main__":
     else:
         # Option A: Generate fresh parameter grid across multiple molecules
         print(f"Generating parameter grid for sample only mode across multiple molecules...")
-        configs = generate_parameter_grid_multi_molecule(molecule_input, param_ranges)
+        configs = generate_parameter_grid_multi_molecule(molecule_input, param_ranges, orbene_input=orbene_input, orbene_source=orbene_source)
 
     # Expand allocation_mode tuples into individual config keys
     configs = [expand_allocation_mode(c) for c in configs]
