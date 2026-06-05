@@ -1,9 +1,37 @@
 {
     "version": "0.2.0",
     "configurations": [
+    
+
         {
             "name": "Debug N2 Simulation",
-            "type": "python",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/main.py",
+            "args": [
+                "/workspace/hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP",
+                "0",
+                "9",
+                "2",
+                "7",
+                "--mp2_ampld_thrsh",
+                "0.0",
+                "--shots",
+                "10000",
+                "--max_seniority",
+                "4",
+                "--enrich_samples",
+                "--clairvoyant"
+            ],
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "justMyCode": false,
+            "subProcess": false,
+            "stopOnEntry": false
+        },
+        {
+            "name": "Debug N2 Simulation Full Single Excitation Space",
+            "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/main.py",
             "args": [
@@ -17,14 +45,15 @@
                 "--shots",
                 "10000",
                 "--max_seniority",
-                "6",
-                "--split_spins",
+                "2",
                 "--enrich_samples",
-                "--avo"
+                "--clairvoyant"
             ],
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
-            "justMyCode": false
+            "justMyCode": false,
+            "subProcess": false,
+            "stopOnEntry": false
         }
     ]
 }

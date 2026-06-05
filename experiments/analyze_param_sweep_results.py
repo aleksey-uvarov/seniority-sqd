@@ -796,6 +796,7 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
                            segregate_by_avo=False, segregate_by_csf_pp=False, segregate_by_active_space=False,
                            segregate_by_max_seniority=False, marker_alpha=0.7, marker_size=10,
                            segregate_by_clairvoyant=False,
+                           total_dimension=None,
                            save_dir=None, molecule_label=""):
     """
     Plot ground state energy vs number of unique sampled SDs.
@@ -1187,12 +1188,17 @@ def plot_energy_vs_num_sds(dfs_just_no_pairs_false_only_numerical_cols, referenc
             # Set consistent y-limits across all plots
             ax.set_ylim(y_limits)
             
+            # Total Hilbert space dimension reference line
+            if total_dimension is not None:
+                ax.axvline(x=total_dimension, color='black', linestyle=':', linewidth=1.0,
+                           label='Full space dim.')
+
             # Formatting
             ax.set_xlabel('Final problem dimension')
             ax.set_ylabel('Energy (Ha)' if not log_scale_in_y else 'Absolute energy error (Ha)')
         
         # Place legend outside the plot area
-        first_ax = axes.flat[0] if hasattr(axes, 'flat') else axes if isinstance(axes, plt.Axes) else axes[0]
+        first_ax = axes_list[0]
         handles, labels = first_ax.get_legend_handles_labels()
         fig.legend(handles, labels, loc='lower center',
                    bbox_to_anchor=(0.5, -0.02),
@@ -1209,6 +1215,7 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
                                                           segregate_by_avo=False, subtitle=None,
                                                           segregate_by_seniority=True,
                                                           seniorities_to_show=None,
+                                                          total_dimension=None,
                                                           save_dir=None, molecule_label=""):
     """
     Plot ground state energy vs number of unique SDs, showing both split_spins values together.
@@ -1359,6 +1366,11 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
                 if 'Chem. accuracy' not in all_labels:
                     all_handles.append(_rl); all_labels.append('Chem. accuracy')
             ax.set_ylim(y_limits)
+            if total_dimension is not None:
+                _vl = ax.axvline(x=total_dimension, color='black', linestyle=':', linewidth=1.0,
+                                 label='Full space dim.')
+                if 'Full space dim.' not in all_labels:
+                    all_handles.append(_vl); all_labels.append('Full space dim.')
             ax.set_xlabel('Final problem dimension')
             ax.set_ylabel(
                 'Energy (Ha)' if not log_scale_in_y
@@ -1489,6 +1501,13 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
             # Set consistent y-limits across all plots
             ax.set_ylim(y_limits)
             
+            # Total Hilbert space dimension reference line
+            if total_dimension is not None:
+                _vl = ax.axvline(x=total_dimension, color='black', linestyle=':', linewidth=1.0,
+                                 label='Full space dim.')
+                if 'Full space dim.' not in all_labels:
+                    all_handles.append(_vl); all_labels.append('Full space dim.')
+
             # Formatting
             ax.set_xlabel('Final problem dimension')
             ax.set_ylabel('Energy (Ha)' if not log_scale_in_y else 'Absolute energy error (Ha)')
@@ -1499,14 +1518,21 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
     else:
         # Side-by-side subplots: one per max_seniority value present in the data
         _sen_vals = sorted(dfs_just_no_pairs_false_only_numerical_cols["max_seniority"].dropna().unique().astype(int))
-        _ncols = len(_sen_vals)
-        fig, axes = plt.subplots(1, _ncols, figsize=(3.5 * _ncols, 3.2), sharey=True, squeeze=False)
-        _sen_to_col = {s: i for i, s in enumerate(_sen_vals)}
-        
+        _n_sen = len(_sen_vals)
+        # Use a 2×2 grid when there are exactly 4 seniorities, otherwise a single row
+        if _n_sen == 4:
+            _grid_nrows, _grid_ncols = 2, 2
+            fig, axes = plt.subplots(_grid_nrows, _grid_ncols, figsize=(7.0, 6.4), sharey=True, squeeze=False)
+        else:
+            _grid_nrows, _grid_ncols = 1, _n_sen
+            fig, axes = plt.subplots(_grid_nrows, _grid_ncols, figsize=(3.5 * _n_sen, 3.2), sharey=True, squeeze=False)
+        _sen_to_pos = {s: (i // _grid_ncols, i % _grid_ncols) for i, s in enumerate(_sen_vals)}
+
         group_keys = ["max_seniority"]
         _panel_idx_2x2 = 0
         for max_seniority, df_group in dfs_just_no_pairs_false_only_numerical_cols.groupby("max_seniority"):
-            ax = axes[0, _sen_to_col[int(max_seniority)]]
+            _row, _col = _sen_to_pos[int(max_seniority)]
+            ax = axes[_row, _col]
             _panel_label(ax, chr(ord('a') + _panel_idx_2x2)); _panel_idx_2x2 += 1
             ax.set_title(f'Max seniority: {max_seniority}', fontsize=10)
             
@@ -1611,6 +1637,13 @@ def plot_energy_error_vs_num_sds_and_seniority_both_split_spins(dfs_just_no_pair
             # Set consistent y-limits across all plots
             ax.set_ylim(y_limits)
             
+            # Total Hilbert space dimension reference line
+            if total_dimension is not None:
+                _vl = ax.axvline(x=total_dimension, color='black', linestyle=':', linewidth=1.0,
+                                 label='Full space dim.')
+                if 'Full space dim.' not in all_labels:
+                    all_handles.append(_vl); all_labels.append('Full space dim.')
+
             # Formatting
             ax.set_xlabel('Final problem dimension')
             ax.set_ylabel('Energy (Ha)' if not log_scale_in_y else 'Absolute energy error (Ha)')
@@ -1847,6 +1880,292 @@ def plot_num_sds_vs_shots_both_split_spins(dfs_just_no_pairs_false_only_numerica
                    handlelength=2.0, columnspacing=1.5)
         if save_dir:
             fig.savefig(Path(save_dir) / f"plot_num_sds_vs_shots_both_split_spins_{molecule_label}.pdf", bbox_inches='tight')
+        plt.show()
+
+
+def plot_avo_effect_by_active_space(
+    dfs_just_no_pairs_false_only_numerical_cols,
+    reference_energy,
+    chemical_accuracy,
+    log_scale_in_x=True,
+    log_scale_in_y=True,
+    group_by_shots=True,
+    enrich_samples_filter=None,
+    total_dimension=None,
+    save_dir=None,
+    molecule_label="",
+):
+    """
+    Two-column figure isolating the effect of AVO:
+
+      - Column (a): absolute energy error vs shots
+      - Column (b): absolute energy error vs problem dimension (# SDs)
+
+    Rows correspond to active spaces (lowest_mo_csf, highest_mo_csf).
+    One figure is produced per split_spins value present in the data.
+
+    Encoding
+    --------
+    - AVO=True  → solid line,  circle marker
+    - AVO=False → dashed line, square marker
+    - max_seniority → color (semantic Wong palette: SENIORITY_COLORS)
+
+    Parameters
+    ----------
+    dfs_just_no_pairs_false_only_numerical_cols : pd.DataFrame
+        Cleaned numerical results DataFrame (no_pairs=False rows only).
+    reference_energy : float
+        FCI/reference ground-state energy (Ha).
+    chemical_accuracy : float
+        Target accuracy threshold (Ha), e.g. 0.0016 Ha.
+    log_scale_in_x : bool
+        Logarithmic x-axis (default True).
+    log_scale_in_y : bool
+        Logarithmic y-axis showing |error| (default True).
+    group_by_shots : bool
+        If True, aggregate SDs by grouping on shots first so that each
+        (shots, avo, seniority) combination yields a single (x, y) point
+        with error bars.  If False, group directly by the SD count.
+    enrich_samples_filter : bool or None
+        If None, all enrich_samples values are included (averaged together).
+        If True/False, only rows with that enrich_samples value are used.
+    save_dir : str or Path, optional
+        Directory in which to save PDF figures.
+    molecule_label : str
+        Suffix appended to saved file names.
+    """
+    df = dfs_just_no_pairs_false_only_numerical_cols.copy()
+
+    # Optional filter on enrich_samples
+    if enrich_samples_filter is not None:
+        df = df[df["enrich_samples"] == enrich_samples_filter]
+
+    # Active spaces and seniority values present in the data
+    active_spaces = sorted(df.groupby(["lowest_mo_csf", "highest_mo_csf"]).groups.keys())
+    has_seniority = "max_seniority" in df.columns
+    seniorities = (
+        sorted(df["max_seniority"].dropna().unique().astype(int))
+        if has_seniority else [None]
+    )
+
+    y_limits = calculate_y_limits(df, reference_energy, chemical_accuracy, log_scale_in_y)
+
+    for split_spins_value, df_ss in df.groupby("split_spins"):
+        sd_col = (
+            "Total SDs (post-split-spins)"
+            if split_spins_value
+            else "Total SDs (pre-split-spins)"
+        )
+
+        n_as = len(active_spaces)
+        fig, axes = plt.subplots(
+            n_as, 2,
+            figsize=(7.0, 3.0 * n_as),
+            sharey=True,
+            squeeze=False,
+        )
+
+        panel_idx = 0
+        for row_idx, (lo, hi) in enumerate(active_spaces):
+            df_as = df_ss[
+                (df_ss["lowest_mo_csf"] == lo) & (df_ss["highest_mo_csf"] == hi)
+            ]
+
+            ax_shots = axes[row_idx, 0]
+            ax_dims  = axes[row_idx, 1]
+            _panel_label(ax_shots, chr(ord('a') + panel_idx)); panel_idx += 1
+            _panel_label(ax_dims,  chr(ord('a') + panel_idx)); panel_idx += 1
+
+            ax_shots.set_title(f"AS [{lo},{hi}] — error vs shots",     fontsize=10)
+            ax_dims.set_title( f"AS [{lo},{hi}] — error vs dimension",  fontsize=10)
+
+            # Grouping keys
+            group_keys = ["avo", "max_seniority"] if has_seniority else ["avo"]
+
+            for gk, df_grp in df_as.groupby(group_keys):
+                if has_seniority:
+                    avo_val, sen = gk
+                else:
+                    avo_val = gk
+                    sen = None
+
+                color  = SENIORITY_COLORS.get(sen, CB_BLUE)   if sen is not None else CB_BLUE
+                marker = SENIORITY_MARKERS.get(sen, "o")       if sen is not None else "o"
+                ls     = AVO_LINESTYLES[avo_val]
+                alpha  = 0.85
+
+                label_parts = [f"AVO={'On' if avo_val else 'Off'}"]
+                if sen is not None:
+                    label_parts.append(f"Sen.={int(sen)}")
+                label = ", ".join(label_parts)
+
+                # ── panel (a): energy error vs shots ──────────────────────
+                agg_shots = (
+                    df_grp.groupby("shots")
+                    .agg(mean_E=("calculated_ground_state_energy", "mean"),
+                         std_E=("calculated_ground_state_energy",  "std"),
+                         n=("calculated_ground_state_energy", "count"))
+                    .sort_index()
+                )
+                y_shots = (
+                    agg_shots["mean_E"] if not log_scale_in_y
+                    else (agg_shots["mean_E"] - reference_energy).abs()
+                )
+                ax_shots.errorbar(
+                    agg_shots.index, y_shots,
+                    yerr=agg_shots["std_E"],
+                    linestyle=ls, marker=marker, markersize=5, capsize=3,
+                    alpha=alpha, linewidth=1.2, color=color, label=label,
+                )
+                for x_val, y_val, n_val in zip(agg_shots.index, y_shots, agg_shots["n"]):
+                    ax_shots.annotate(
+                        f"n={n_val}",
+                        xy=(x_val, y_val), xycoords="data",
+                        xytext=(0, 5), textcoords="offset points",
+                        ha="center", va="bottom", fontsize=5, color=color, alpha=0.8,
+                    )
+
+                # ── panel (b): energy error vs # SDs ──────────────────────
+                if group_by_shots:
+                    agg_d = (
+                        df_grp.groupby("shots")
+                        .agg(mean_E=("calculated_ground_state_energy", "mean"),
+                             std_E=("calculated_ground_state_energy",  "std"),
+                             mean_SD=(sd_col, "mean"),
+                             std_SD=(sd_col,  "std"),
+                             n=("calculated_ground_state_energy", "count"))
+                        .sort_index()
+                        .dropna(subset=["mean_SD"])
+                    )
+                    x_d    = agg_d["mean_SD"]
+                    xerr_d = agg_d["std_SD"]
+                    y_d    = (
+                        agg_d["mean_E"] if not log_scale_in_y
+                        else (agg_d["mean_E"] - reference_energy).abs()
+                    )
+                    ax_dims.errorbar(
+                        x_d, y_d,
+                        yerr=agg_d["std_E"], xerr=xerr_d,
+                        linestyle=ls, marker=marker, markersize=5, capsize=3,
+                        alpha=alpha, linewidth=1.2, color=color, label=label,
+                    )
+                    for x_val, y_val, n_val in zip(x_d, y_d, agg_d["n"]):
+                        ax_dims.annotate(
+                            f"n={n_val}",
+                            xy=(x_val, y_val), xycoords="data",
+                            xytext=(0, 5), textcoords="offset points",
+                            ha="center", va="bottom", fontsize=5, color=color, alpha=0.8,
+                        )
+                else:
+                    df_dim = df_grp.dropna(subset=[sd_col])
+                    agg_d  = (
+                        df_dim.groupby(sd_col)
+                        .agg(mean_E=("calculated_ground_state_energy", "mean"),
+                             std_E=("calculated_ground_state_energy",  "std"),
+                             n=("calculated_ground_state_energy", "count"))
+                        .sort_index()
+                    )
+                    y_d = (
+                        agg_d["mean_E"] if not log_scale_in_y
+                        else (agg_d["mean_E"] - reference_energy).abs()
+                    )
+                    ax_dims.errorbar(
+                        agg_d.index, y_d,
+                        yerr=agg_d["std_E"],
+                        linestyle=ls, marker=marker, markersize=5, capsize=3,
+                        alpha=alpha, linewidth=1.2, color=color, label=label,
+                    )
+                    for x_val, y_val, n_val in zip(agg_d.index, y_d, agg_d["n"]):
+                        ax_dims.annotate(
+                            f"n={n_val}",
+                            xy=(x_val, y_val), xycoords="data",
+                            xytext=(0, 5), textcoords="offset points",
+                            ha="center", va="bottom", fontsize=5, color=color, alpha=0.8,
+                        )
+
+            # ── Axis formatting ───────────────────────────────────────────
+            for ax in [ax_shots, ax_dims]:
+                if log_scale_in_x:
+                    ax.set_xscale("log")
+                if log_scale_in_y:
+                    ax.set_yscale("log")
+                    ax.axhline(chemical_accuracy, color="grey", linestyle="--",
+                               linewidth=0.6, zorder=1)
+                else:
+                    ax.axhline(reference_energy, color="k", linestyle="--",
+                               linewidth=0.9, zorder=1)
+                ax.set_ylim(y_limits)
+
+            ax_shots.set_xlabel("Shots")
+            ax_dims.set_xlabel("Problem dimension (# SDs)")
+            if total_dimension is not None:
+                ax_dims.axvline(x=total_dimension, color='black', linestyle=':', linewidth=1.0)
+            ax_shots.set_ylabel(
+                "Energy (Ha)" if not log_scale_in_y else "Absolute energy error (Ha)"
+            )
+
+        # ── Unified legend ────────────────────────────────────────────────
+        # Remove per-panel auto-legends
+        for ax_row in axes:
+            for ax in ax_row:
+                leg = ax.get_legend()
+                if leg is not None:
+                    leg.remove()
+
+        # AVO encoding (linestyle)
+        avo_handles = [
+            Line2D([0], [0], color="grey", linestyle="-",  linewidth=1.2,
+                   label="AVO = On"),
+            Line2D([0], [0], color="grey", linestyle="--", linewidth=1.2,
+                   label="AVO = Off"),
+        ]
+        # Seniority encoding (color + marker)
+        sen_handles = []
+        if has_seniority:
+            for s in seniorities:
+                c = SENIORITY_COLORS.get(s, CB_BLUE)
+                m = SENIORITY_MARKERS.get(s, "o")
+                sen_handles.append(
+                    Line2D([0], [0], color=c, marker=m, markersize=5,
+                           linestyle="None", label=f"Seniority {int(s)}")
+                )
+        # Reference line
+        ref_label = "Chem. accuracy" if log_scale_in_y else "FCI GS"
+        ref_color = "grey" if log_scale_in_y else "k"
+        ref_ls    = "--"
+        ref_lw    = 0.6 if log_scale_in_y else 0.9
+        ref_handle = Line2D([0], [0], color=ref_color, linestyle=ref_ls,
+                            linewidth=ref_lw, label=ref_label)
+
+        # Total dimension reference line handle
+        dim_handles = []
+        if total_dimension is not None:
+            dim_handles = [Line2D([0], [0], color='black', linestyle=':', linewidth=1.0,
+                                  label='Full space dim.')]
+
+        all_legend_handles = avo_handles + sen_handles + [ref_handle] + dim_handles
+        all_legend_labels  = [h.get_label() for h in all_legend_handles]
+
+        fig.legend(
+            all_legend_handles, all_legend_labels,
+            loc="lower center", bbox_to_anchor=(0.5, -0.02),
+            ncol=min(len(all_legend_handles), 5), fontsize=8, frameon=False,
+            handlelength=2.0, columnspacing=1.5,
+        )
+
+        ss_str = "split" if split_spins_value else "no-split"
+        fig.suptitle(
+            f"AVO effect by active space  (split_spins={split_spins_value})",
+            fontsize=12, fontweight="bold",
+        )
+        plt.tight_layout(rect=[0, 0.06, 1, 0.96])
+
+        if save_dir:
+            fname = (
+                f"avo_effect_by_active_space_{molecule_label}"
+                f"_ss_{split_spins_value}.pdf"
+            )
+            fig.savefig(Path(save_dir) / fname, bbox_inches="tight")
         plt.show()
 
 

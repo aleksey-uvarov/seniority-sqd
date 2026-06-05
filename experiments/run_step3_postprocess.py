@@ -13,7 +13,7 @@ import threading
 
 # ── Configuration ────────────────────────────────────────────────────────────
 MOLECULE_INPUT   = "/workspace/hamiltonians/Fe2S2/"
-RESULTS_DIR      = Path("/workspace/experiments/FeS2/adaptive_sampling/")
+RESULTS_DIR      = Path("/workspace/experiments/FeS2/adaptive_sampling/")  # where to find Results_*_stretch directories
 
 # Jobs handed to parameter_sweep_naive_grid_search.py per replicate.
 # Each replicate runs in its own process, so keep this modest to avoid
@@ -26,7 +26,7 @@ SCORER_FILTER = None   # e.g. "product_space_en" or "en"
 
 # split_spins / enrich_samples combinations to sweep over in step 3.
 SPLIT_SPINS    = "true,false"
-ENRICH_SAMPLES = "false,true"
+ENRICH_SAMPLES = "true"
 # ─────────────────────────────────────────────────────────────────────────────
 
 _print_lock = threading.Lock()
