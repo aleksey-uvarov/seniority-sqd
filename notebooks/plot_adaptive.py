@@ -128,7 +128,7 @@ def plot_convergence_faceted(
             df_adaptive["adaptive_n_rounds"] == n_rounds
         ]
         # Each panel sees this round's adaptive data + all baselines
-        df_panel_pool = df_round._append(df_baselines, ignore_index=True)
+        df_panel_pool = pd.concat([df_round, df_baselines], ignore_index=True)
 
         for col_idx, geom in enumerate(geometries):
             ax = axes[row_idx, col_idx]
