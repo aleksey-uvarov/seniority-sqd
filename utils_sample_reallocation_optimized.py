@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Deque, Dict, List, Optional, Set, Tuple
 import os
 
 from utilcsf import Helm_between_SDs
@@ -231,7 +231,7 @@ def adaptive_sample(
         else:
             # `total_shots_used` is incremented only AFTER the sampling step
             # below, so at this point it holds the cumulative shot count
-            # through round r-1 -- exactly the T_{r-1} that UCB1's ln(t) term
+            # through round r-1 -- exactly the T_{r-1} that SW-UCB's ln(t) term
             # needs.  We hand it to the scorer through ctx.extra so the
             # EN-bandit variants do not have to reconstruct it (and so every
             # state scored within round r sees the SAME value).
@@ -524,7 +524,7 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     return scorer
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  SCORER C: Oracle-Free EN-Bandit  (UCB-tempered, sliding-window)
+#  SCORER C: Oracle-Free EN-Bandit  (SW-UCB tempered, sliding-window)
 # ══════════════════════════════════════════════════════════════════════════════
 #
 # Two variants of the oracle-free Epstein-Nesbet bandit scorer.  Both are
@@ -555,16 +555,17 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
 #
 # References
 # ----------
-#   Auer, Cesa-Bianchi & Fischer, "Finite-time Analysis of the Multiarmed
-#       Bandit Problem", Machine Learning 47 (2002)  -- the UCB1 ln(t) bonus.
-#   Levine, Crammer & Mannor, "Rotting Bandits", NeurIPS 30 (2017)
-#       -- formalises arms whose reward decays with the number of pulls.
-#   Seznec, Locatelli, Carpentier, Lazaric & Valko, "Rotting Bandits are No
-#       Harder than Stochastic Ones", AISTATS (2019)  -- justifies the
-#       sliding-window-mean + UCB combination used here.
+#   Auer, Cesa-Bianchi & Fischer, Machine Learning 47 (2002) -- origin of the
+#       UCB confidence radius sqrt(ln t / n).  UCB1 itself is stationary and is
+#       NOT used here; only its confidence-radius idea is borrowed.
+#   Garivier & Moulines, ALT (2011) -- sliding-window UCB (SW-UCB): the bonus
+#       this core implements (windowed count, log capped at Theta_W).
+#   Levine, Crammer & Mannor, NeurIPS 30 (2017) -- rotting bandits; motivates
+#       the sliding window (theta_alpha decays, their Assumption 2.1).
+#   Seznec et al., AISTATS (2019) -- justifies the window-mean + bonus combo.
 #
 # The two variants differ ONLY in how G_hat_alpha^{(r-1)} is formed; the
-# window / UCB1 / T_{r-1} machinery is identical and lives in the shared core
+# window / SW-UCB / T_{r-1} machinery is identical and lives in the shared core
 # _make_en_bandit_core below.
 #
 #   Variant 1 -- Deflated leave-one-out (make_en_bandit_loo_scorer)
@@ -593,7 +594,7 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
 # scorer's closure rather than by extending the dataclasses, so this remains a
 # purely additive change.
 #
-# T_{r-1} (the "t" in UCB1's ln t) is supplied exactly by the adaptive_sample
+# T_{r-1} (the "t" in SW-UCB's ln t) is supplied exactly by the adaptive_sample
 # loop through ctx.extra['total_shots_so_far'].  A self-contained fallback is
 # kept for safety if the scorer is ever driven by an un-patched loop.
  
@@ -607,13 +608,17 @@ def _make_en_bandit_core(
     name: str,
 ) -> ScorerFn:
     """
-    Shared UCB1 / sliding-window machinery for the EN-bandit scorers.
- 
-    Both variants plug a `g_hat_fn` into this core.  The core handles:
-      * diffing the cumulative snapshot to get N_alpha^{(r-1)} and n_alpha^{(r-1)},
-      * pushing G_hat into a length-W sliding window,
-      * forming G_bar^{(W)} and n_alpha^{(W)},
-      * the UCB1 confidence bonus  beta * sqrt(ln T_{r-1} / n_alpha^{(W)}).
+    Shared SW-UCB / sliding-window machinery for the EN-bandit scorers.
+
+    Not UCB1 (which is stationary: lifetime mean, arg-max, global ln t).  This is
+    the sliding-window UCB of Garivier & Moulines (2011): windowed mean (theta_alpha
+    rots), proportional allocation, and a confidence log capped at the window.
+
+    Each variant plugs a `g_hat_fn` into this core, which diffs the cumulative
+    snapshot for N_alpha^{(r-1)} / n_alpha^{(r-1)}, maintains the length-W window
+    (G_bar^{(W)}, n_alpha^{(W)}), and adds the SW-UCB bonus
+        beta * sqrt( ln( min(T_{r-1}, Theta_W) ) / n_alpha^{(W)} ),
+    with Theta_W = T_{r-1} - T_{max(0, r-1-W)} the shots fired in the last W rounds.
  
     Parameters
     ----------
@@ -644,8 +649,13 @@ def _make_en_bandit_core(
     _last_cum: Dict[str, int] = {}
     _round_T_fallback: Dict[int, int] = {}
  
+    # SW-UCB: per-round record of the cumulative total T_{r-1}, keyed by round,
+    # so Theta_W = T_{r-1} - T_{(r-1)-W} caps the bonus log at the window in shots.
+    # Same value for every state in a round -> call-order-independent.
+    _cum_total_at_round: Dict[int, int] = {}
+ 
     def scorer(snap: "StateSnapshot", ctx: "GlobalContext") -> float:
-        """Return UCB_alpha^{(r)} for state alpha in the upcoming round r."""
+        """Return SWO_alpha^{(r)} for state alpha in the upcoming round r."""
         if ctx.ground_state_energy is None:
             # adaptive_sample falls back to the prior when the round-0
             # diagonalisation has not run, so this scorer should never be
@@ -684,7 +694,7 @@ def _make_en_bandit_core(
             gbar = float(np.mean(_score_history[uid]))
             n_W = int(sum(_shots_history[uid]))
  
-        # ── (5) cumulative total shots T_{r-1} (the "t" in UCB1's ln t) ──
+        # ── (5) cumulative total shots T_{r-1} (the "t" in SW-UCB's ln t) ──
         # Exact value handed in by adaptive_sample; fall back to a per-round
         # cached reconstruction (gives T_{r-2}, also exact and self-contained)
         # only if the loop did not supply it.
@@ -696,26 +706,33 @@ def _make_en_bandit_core(
                 _round_T_fallback[r] = int(sum(_last_cum.values()))
             T_minus_1 = _round_T_fallback[r]
  
+        # Record T_{r-1} so later rounds can look back W rounds to build Theta_W.
+        _cum_total_at_round[r] = T_minus_1
+ 
         # ── (6) update per-state cumulative trackers (AFTER reading them) ──
         _prev_seen[uid] = set(curr_seen)
         _prev_samples[uid] = curr_samples
         _last_cum[uid] = curr_samples
  
-        # ── (7) UCB1 confidence bonus ──
-        # n_W floored at 1: a state with zero shots in the window then gets
-        #   the maximal bonus sqrt(ln T) -- "no information, prioritise me".
-        # T floored at 2: keeps ln(T) > 0 so the bonus does not collapse on
-        #   the first scored round.
+        # ── (7) SW-UCB confidence bonus (Garivier-Moulines) ──
+        # Log capped at the window length in shots Theta_W = T_{r-1} - T_{(r-1)-W},
+        # not the lifetime T_{r-1}.  T_lookback is 0 when the window reaches before
+        # the first scored round (T_0 = 0), so Theta_W then collapses to T_{r-1}.
+        T_lookback = _cum_total_at_round.get(r - window, 0)
+        Theta_W = T_minus_1 - T_lookback
+        log_arg = min(T_minus_1, Theta_W)          # == Theta_W, since Theta_W <= T_{r-1}
+
+        # n_W floored at 1 (no shots in window -> max bonus); log_arg at 2 (keeps
+        # ln > 0 on the first round and absorbs the Theta_W in {0,1} edge cases).
         n_W_safe = max(n_W, 1)
-        T_safe = max(T_minus_1, 2)
-        ucb_bonus = beta * float(np.sqrt(np.log(T_safe) / n_W_safe))
- 
-        ucb = gbar + ucb_bonus
- 
-        # G_bar >= 0 (every variant returns G_hat >= 0) and ucb_bonus >= 0, so
-        # ucb >= 0 by construction; the max() is belt-and-braces for the
-        # adaptive_sample loop's non-negativity assertion.
-        return float(max(ucb, 0.0))
+        log_arg_safe = max(log_arg, 2)
+        sw_ucb_bonus = beta * float(np.sqrt(np.log(log_arg_safe) / n_W_safe))
+
+        swo = gbar + sw_ucb_bonus  # SWO_alpha^{(r)}: sliding-window optimistic score
+
+        # G_bar >= 0 and sw_ucb_bonus >= 0, so swo >= 0; the max() is belt-and-braces
+        # for the adaptive_sample loop's non-negativity assertion.
+        return float(max(swo, 0.0))
  
     return scorer
  
@@ -729,6 +746,7 @@ def make_en_bandit_loo_scorer(
     beta: float = 1.0,
     h_coupling_floor: float = 1e-15,
     en_denom_floor: float = 1e-12,
+    deflation_norm_floor: float = 1e-12,
 ) -> ScorerFn:
     """
     Oracle-Free EN-Bandit scorer, Variant 1 -- Deflated leave-one-out.
@@ -740,10 +758,10 @@ def make_en_bandit_loo_scorer(
         c_d            = <d|psi_0^{(r-1)}>                         (amplitude already in hand)
         sigma_d        = <d|H|psi_0^{(r-1)}> = sum_{d' in S} c_{d'} <d|H|d'>
         sigma_tilde_d  = sigma_d - c_d * h_dd                      (deflation: drop d's self-term)
-        q_d            = sigma_tilde_d^2 / (h_dd - E_0^{(r-1)})
- 
+        q_d            = sigma_tilde_d^2 / [ (1 - c_d^2) (h_dd - E_0^{(r-1)}) ]
+
         G_hat_alpha^{(r-1)} = (1 / n_alpha^{(r-1)}) * sum_{d in N_alpha^{(r-1)}} q_d
- 
+
     The deflation is the crux: d is no longer an *unseen* candidate (as it is
     in make_en_scorer) -- it was diagonalised into |psi_0^{(r-1)}> already, so
     its bare coupling sigma_d double-counts the self-term c_d * h_dd.  Removing
@@ -751,6 +769,12 @@ def make_en_bandit_loo_scorer(
     leave-one-out signal of how much d still pulls on the rest of the space.
     No re-diagonalisation: c_d and the bag coefficients come straight from the
     round's existing ground-state vector.
+
+    Normalisation (the (1 - c_d^2) factor): with |psi_0> = c_d|d> + |phi_d>,
+    sigma_tilde_d = <d|H|phi_d>, but ||phi_d|| = sqrt(1 - c_d^2) < 1, so the EN
+    lowering into the normalised residual carries a 1/(1 - c_d^2) rescaling --
+    exact and free.  Omitting it under-weights every d, worst for high-amplitude
+    ones (c_d^2 -> 1).  Variant 2 measures the lift directly and is unaffected.
  
     G_hat treats the batch ADDITIVELY (each d scored independently); use
     Variant 2 (make_en_bandit_block_scorer) as the additivity audit.
@@ -763,7 +787,7 @@ def make_en_bandit_loo_scorer(
     window : int, default 3
         Sliding-window length W (in rounds) for averaging G_hat^{(r')}.
     beta : float, default 1.0
-        UCB1 exploration coefficient.
+        SW-UCB exploration coefficient.
     h_coupling_floor : float
         Skip bag SDs whose ground-state coefficient is below this magnitude
         when accumulating sigma_d -- keeps the inner loop O(support of |psi_0>)
@@ -771,6 +795,11 @@ def make_en_bandit_loo_scorer(
     en_denom_floor : float
         If h_dd - E_0 <= en_denom_floor the EN denominator is (near-)zero or
         negative -- skip d, same guard as make_en_scorer.
+    deflation_norm_floor : float, default 1e-12
+        Floor on the deflation-norm factor (1 - c_d^2).  Guards the degenerate
+        case |d> = |psi_0> (c_d^2 -> 1, residual norm -> 0) and finite
+        eigensolver tolerance; without it a determinant that nearly *is* the
+        ground state would blow up or (with c_d^2 numerically > 1) flip sign.
     """
     if args.diagonalize_fn is None:
         raise ValueError(
@@ -818,7 +847,7 @@ def make_en_bandit_loo_scorer(
     def g_hat_fn(snap: "StateSnapshot", ctx: "GlobalContext",
                  new_dets: Set[int], shots_this_rnd: int) -> float:
         # Nothing new to score -> no evidence this round.  Recording 0 in the
-        # window is correct; the UCB bonus still drives the state's allocation.
+        # window is correct; the SW-UCB bonus still drives the state's allocation.
         if shots_this_rnd <= 0 or not new_dets:
             return 0.0
  
@@ -872,9 +901,15 @@ def make_en_bandit_loo_scorer(
             # measures d's coupling to S \ {d} (leave-one-out).
             c_d = float(gs_coeffs[bag_dec_to_idx[d]]) if d in bag_dec_to_idx else 0.0
             sigma_tilde = sigma - c_d * h_dd
- 
+
+            # Deflation-norm: residual |phi_d> has norm sqrt(1-c_d^2), so q_d
+            # carries a 1/(1-c_d^2) factor.  Floor it for the |d>=|psi_0> case.
+            deflation_norm = 1.0 - c_d * c_d
+            if deflation_norm < deflation_norm_floor:
+                deflation_norm = deflation_norm_floor
+
             # q_d >= 0 always (square / strictly-positive denominator).
-            g_hat_sum += (sigma_tilde * sigma_tilde) / en_denom
+            g_hat_sum += (sigma_tilde * sigma_tilde) / (deflation_norm * en_denom)
  
         return g_hat_sum / shots_this_rnd  # MC average over the shots spent
  
@@ -922,7 +957,7 @@ def make_en_bandit_block_scorer(
     window : int, default 3
         Sliding-window length W (in rounds) for averaging G_hat^{(r')}.
     beta : float, default 1.0
-        UCB1 exploration coefficient.
+        SW-UCB exploration coefficient.
     en_lift_floor : float, default 0.0
         E_alpha^- - E_0 is clamped up to this floor.  The variational principle
         guarantees the lift is >= 0; a tolerance-limited iterative solver can
@@ -947,7 +982,7 @@ def make_en_bandit_block_scorer(
     def g_hat_fn(snap: "StateSnapshot", ctx: "GlobalContext",
                  new_dets: Set[int], shots_this_rnd: int) -> float:
         # No shots / no new SDs -> the reduced set equals the full set, the
-        # lift is exactly 0.  Record 0; the UCB bonus still drives allocation.
+        # lift is exactly 0.  Record 0; the SW-UCB bonus still drives allocation.
         if shots_this_rnd <= 0 or not new_dets:
             return 0.0
  
@@ -967,7 +1002,7 @@ def make_en_bandit_block_scorer(
         if len(reduced) == 0:
             # alpha revealed the ENTIRE pool -- an empty subspace cannot be
             # diagonalised.  Edge case for tiny systems / very early rounds;
-            # record 0 and let the UCB bonus surface the state.
+            # record 0 and let the SW-UCB bonus surface the state.
             if not _warned_empty[0]:
                 print("     | EN-bandit (block): a state's batch is the whole "
                       "pooled set; reduced subspace empty -- scoring 0")
@@ -1166,5 +1201,3 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
         return e0, vec
 
     return diagonalize
-
-
