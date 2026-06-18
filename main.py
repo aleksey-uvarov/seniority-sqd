@@ -403,18 +403,19 @@ def load_molecular_data(input_file: str,
         Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
     else:
         if orbene_source in ("auto", "sidecar"):
+            root_input_file_name = input_file.replace("_FCIDUMP", "").strip()
             if mo_energy_file is None:
-                _cand = f"{input_file}_mo_energy.npy"
+                _cand = f"{root_input_file_name}_mo_energy.npy"
                 mo_energy_file = _cand if os.path.exists(_cand) else None
             if orbene_source == "sidecar" and mo_energy_file is None:
                 raise FileNotFoundError(
                     f"orbene_source='sidecar' but no sidecar found (looked for "
-                    f"'{input_file}_mo_energy.npy' and --mo_energy_file). Regenerate the "
+                    f"'{root_input_file_name}_mo_energy.npy' and --mo_energy_file). Regenerate the "
                     "FCIDUMP with a saved mycas.mo_energy[active] sidecar.")
             recompute = (orbene_source == "auto" and recompute_fallback and mo_energy_file is None)
             if mo_energy_file is None and orbene_source == "auto":
                 warnings.warn(
-                    f"No orbital-energy sidecar found (looked for '{input_file}_mo_energy.npy'). "
+                    f"No orbital-energy sidecar found (looked for '{root_input_file_name}_mo_energy.npy'). "
                     "Falling back to a recomputed proxy; for exact values regenerate the sidecar.")
         elif orbene_source == "recompute":
             mo_energy_file = None
