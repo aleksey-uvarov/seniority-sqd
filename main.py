@@ -30,11 +30,27 @@ from utils_sample_reallocation_optimized import (
     make_pyci_diagonalizer
 )
 
+def _resolve_sidecar_path(input_file: str, mo_energy_file: Optional[str]) -> Optional[str]:
+    """Return an existing sidecar .npy path, or None.
+
+    Accepts both dataset conventions:
+      '<FCIDUMP_name>_mo_energy.npy'  (N2: _FCIDUMP retained)
+      '<base>_mo_energy.npy'          (Fe2S2: _FCIDUMP stripped)
+    An explicit --mo_energy_file always wins.
+    """
+    if mo_energy_file is not None:
+        return mo_energy_file
+    stripped: str = input_file.replace("_FCIDUMP", "").strip()
+    candidates: List[str] = [
+        f"{input_file}_mo_energy.npy",  # retains _FCIDUMP (N2)
+        f"{stripped}_mo_energy.npy",    # strips  _FCIDUMP (Fe2S2)
+    ]
+    return next((c for c in candidates if os.path.exists(c)), None)
+
 def make_hashable(obj: Any) -> Any:
     if isinstance(obj, list) or isinstance(obj, np.ndarray):
         return tuple(make_hashable(e) for e in obj)
     return obj
-
 
 def fcidump_to_utilcsf(dump_data: dict):
     """DEPRECATED HF reconstruction. Unused: load_molecular_data now resolves orbital
@@ -403,19 +419,16 @@ def load_molecular_data(input_file: str,
         Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
     else:
         if orbene_source in ("auto", "sidecar"):
-            root_input_file_name = input_file.replace("_FCIDUMP", "").strip()
-            if mo_energy_file is None:
-                _cand = f"{root_input_file_name}_mo_energy.npy"
-                mo_energy_file = _cand if os.path.exists(_cand) else None
+            mo_energy_file = _resolve_sidecar_path(input_file, mo_energy_file)
             if orbene_source == "sidecar" and mo_energy_file is None:
                 raise FileNotFoundError(
                     f"orbene_source='sidecar' but no sidecar found (looked for "
-                    f"'{root_input_file_name}_mo_energy.npy' and --mo_energy_file). Regenerate the "
+                    f"'{input_file}_mo_energy.npy' and --mo_energy_file). Regenerate the "
                     "FCIDUMP with a saved mycas.mo_energy[active] sidecar.")
             recompute = (orbene_source == "auto" and recompute_fallback and mo_energy_file is None)
             if mo_energy_file is None and orbene_source == "auto":
                 warnings.warn(
-                    f"No orbital-energy sidecar found (looked for '{root_input_file_name}_mo_energy.npy'). "
+                    f"No orbital-energy sidecar found (looked for '{input_file}_mo_energy.npy'). "
                     "Falling back to a recomputed proxy; for exact values regenerate the sidecar.")
         elif orbene_source == "recompute":
             mo_energy_file = None
@@ -758,6 +771,7 @@ def make_parser():
                              "β=0 reduces to a pure greedy (exploitation-only) policy. "
                              "Only used when --adaptive_sampling_scorer=en_bandit_loo or en_bandit_block.",
                         type=float, default=1.0)
+    
 
     return parser
     
@@ -788,8 +802,12 @@ if __name__=="__main__":
     lowest_mo_ucsf = args.lowest_mo_ucsf
     highest_mo_ucsf = args.highest_mo_ucsf
 
-    fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial = load_molecular_data(args.input, mo_energy_file=args.mo_energy_file)
-    
+    fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial = load_molecular_data(
+    args.input,
+    mo_energy_file=args.mo_energy_file,
+    orbene_source=args.orbene_source,
+    )
+
     if not args.read_only:
         rng = np.random.default_rng(args.seed)
 
