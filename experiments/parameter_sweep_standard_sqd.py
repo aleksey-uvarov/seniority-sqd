@@ -234,7 +234,7 @@ if __name__ == "__main__":
     parser.add_argument("--output_dir", help="Directory to save results")
     parser.add_argument(
         "--shots", 
-        default="1000,10000,100000,1000000,10000000",
+        default="1000,10000,100000,1000000",
         help="Comma-separated list of shot values (default: 1000,10000,100000,1000000,10000000)"
     )
     parser.add_argument(

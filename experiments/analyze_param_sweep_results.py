@@ -76,6 +76,13 @@ SENIORITY_MARKERS = {
     6: "^", 8: "v", 10: "P",
 }
 
+def find_result_csv_files(base_dir: Path):
+    csv_files = []
+    for item in base_dir.rglob("*.csv"):
+        if "merged" not in item.name and "sampleonly" not in item.name:
+            csv_files.append(item)
+    return sorted(csv_files)
+
 # ── Panel label helper ───────────────────────────────────────────────────────
 def _panel_label(ax, label, x=-0.12, y=1.06):
     """Add a bold (a), (b), … label to a panel."""

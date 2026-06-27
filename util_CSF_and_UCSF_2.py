@@ -5768,6 +5768,7 @@ def opt_flexible_U_for_one_CSF(CSF,group_mp2_ia_pairs,group_mp2_ampld,Enuc,obt,t
 
     return Ustate_opt, list_pair_ex_space, list_genmat_save, list_theta_save, list_ia_train
 
+# Intentionally shadows utilcsf's 4-arg prepare_UCSF_for_one_CSF; MUST stay after `from utilcsf import *` or the nparal-passing callers (AVO) break
 def prepare_UCSF_for_one_CSF(CSF,group_mp2_ia_pairs,group_mp2_ampld,nparal=1,debug=False):
     """
     Prepare U|CSF> for one CSF

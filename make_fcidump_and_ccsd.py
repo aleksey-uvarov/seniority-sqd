@@ -7,12 +7,16 @@ It performs:
     2. Coupled Cluster Singles and Doubles (CCSD) with frozen orbitals
     3. Optional Complete Active Space Configuration Interaction (CASCI)
     4. FCIDUMP file generation for quantum algorithms
+    5. An orbital-energy sidecar (<outname>_FCIDUMP_mo_energy.npy) holding the
+       active-window orbital energies, consumed by the MP2 pair-amplitude
+       stage downstream (loaded as the exact "Path 1" orbene).
 
 The script uses an active space approach to reduce computational cost by freezing
 core and high-energy virtual molecular orbitals.
 
 Example usage:
-    python make_fcidump_and_ccsd.py "N 0 0 0; N 0 0 1.1" 0 6 6 n2_output --basis cc-pvdz
+    python make_fcidump_and_ccsd.py --mol "N 0 0 0; N 0 0 1.1" --spin 0 \
+        --ncas 6 --nelecas 6 --outname n2_output --basis cc-pvdz
 """
 
 import argparse
@@ -60,8 +64,10 @@ def parse_arguments():
         help="Number of active space electrons"
     )
     parser.add_argument(
-        "outname",
-        help="Output file prefix (will generate <outname>_FCIDUMP, <outname>_t1.txt, <outname>_t2.npy)"
+        "--outname",
+        required=True,
+        help="Output file prefix (will generate <outname>_FCIDUMP, <outname>_t1.txt, "
+             "<outname>_t2.npy, <outname>_FCIDUMP_mo_energy.npy)"
     )
     parser.add_argument(
         "--basis",
@@ -161,27 +167,76 @@ def run_ccsd(scf_result, frozen_orbitals):
     return ccsd, ccsd.t1, ccsd.t2
 
 
-def setup_casci(scf_result, ncas, nelecas):
+def setup_casci(scf_result, ncas, nelecas, spin=0):
     """
     Set up Complete Active Space Configuration Interaction calculation.
-    
+
     Args:
         scf_result (pyscf.scf.RHF): Converged RHF object
         ncas (int): Number of active space orbitals
         nelecas (int): Number of active space electrons
-    
+        spin (int): 2S of the target state; pins the FCI solver to S(S+1) so the
+            CASCI energy is the requested spin state, not whatever root happens
+            to be lowest (low-/high-spin states cross at stretched geometries).
+
     Returns:
         pyscf.mcscf.CASCI: CASCI object (not yet converged)
+
+    Note: this only constrains the CI solve performed by .kernel() (run_casci=True),
+    affecting the printed reference energy and the canonicalized mo_energy sidecar.
+    It has NO effect on the FCIDUMP integrals or the CCSD t2, which never use a CI
+    solution. With run_casci=False it is a no-op.
     """
-    return mcscf.CASCI(scf_result, ncas, nelecas)
+    cas = mcscf.CASCI(scf_result, ncas, nelecas)
+    S = spin / 2.0
+    cas.fix_spin_(ss=S * (S + 1.0))
+    return cas
 
 
-def save_results(casci_obj, t1, t2, output_prefix):
+def get_active_orbital_energies(casci_obj, scf_result):
     """
-    Save FCIDUMP Hamiltonian and CCSD amplitudes to files.
+    Active-window orbital energies matching the FCIDUMP that from_mcscf writes.
+
+    from_mcscf dumps the active block [ncore, ncore+ncas) of casci_obj.mo_coeff.
+    The orbital energies must use the SAME orbitals in the SAME order:
+      - After CASCI.kernel() (run_casci=True), casci_obj.mo_energy is populated
+        and consistent with the (canonicalized) casci_obj.mo_coeff that is dumped.
+      - Without kernel (run_casci=False), the CAS object keeps the mean-field MOs
+        untouched, so the matching energies are the RHF eigenvalues
+        scf_result.mo_energy.
+
+    Returns
+    -------
+    np.ndarray, shape (ncas,)
+        Active-window orbital energies, index-consistent with the FCIDUMP.
+        This is the sidecar the MP2 pipeline loads as Path 1 (exact orbene).
+    """
+    ncore = casci_obj.ncore
+    ncas = casci_obj.ncas
+
+    mo_e = getattr(casci_obj, "mo_energy", None)
+    if mo_e is None:
+        # CASCI not kernel'd: orbitals are the untouched RHF MOs.
+        mo_e = scf_result.mo_energy
+    mo_e = np.asarray(mo_e)
+
+    orbene = mo_e[ncore:ncore + ncas].copy()
+    if orbene.shape != (ncas,):
+        raise ValueError(
+            f"active orbital-energy slice has shape {orbene.shape}, expected "
+            f"({ncas},). mo_energy length was {mo_e.shape}; check ncore/ncas."
+        )
+    return orbene
+
+
+def save_results(casci_obj, scf_result, t1, t2, output_prefix):
+    """
+    Save FCIDUMP Hamiltonian, CCSD amplitudes, and the orbital-energy sidecar.
     
     Args:
         casci_obj (pyscf.mcscf.CASCI): CASCI object with active space info
+        scf_result (pyscf.scf.RHF): Converged mean-field, source of orbital
+            energies when CASCI has not been kernel'd
         t1 (np.ndarray): T1 CCSD amplitudes
         t2 (np.ndarray): T2 CCSD amplitudes
         output_prefix (str): Prefix for output filenames
@@ -190,10 +245,19 @@ def save_results(casci_obj, t1, t2, output_prefix):
         - <output_prefix>_FCIDUMP: Full CI dump with Hamiltonian integrals
         - <output_prefix>_t1.txt: T1 amplitudes in text format
         - <output_prefix>_t2.npy: T2 amplitudes in NumPy binary format
+        - <output_prefix>_FCIDUMP_mo_energy.npy: active-window orbital energies
+          (the MP2 pipeline auto-resolves '<FCIDUMP path>_mo_energy.npy')
     """
     pyscf.tools.fcidump.from_mcscf(casci_obj, output_prefix + "_FCIDUMP")
     np.savetxt(output_prefix + "_t1.txt", t1)
     np.save(output_prefix + "_t2", t2)
+
+    # Orbital-energy sidecar. The name MUST be the FCIDUMP path plus
+    # "_mo_energy.npy", since load_molecular_data -> fcidump_orbene resolves it
+    # as f"{fcidump_path}_mo_energy.npy" (Path 1, the exact orbene the pipeline
+    # was designed around). np.save appends the .npy extension.
+    orbene = get_active_orbital_energies(casci_obj, scf_result)
+    np.save(output_prefix + "_FCIDUMP_mo_energy", orbene)
 
 
 if __name__ == "__main__":
@@ -242,15 +306,17 @@ if __name__ == "__main__":
     print(f"CCSD correlation energy: {ccsd_result.e_corr:.8f} Ha")
     
     # Run optional CASCI calculation
-    casci_result = setup_casci(scf_result, args.ncas, args.nelecas)
+    casci_result = setup_casci(scf_result, args.ncas, args.nelecas,
+                               spin=(args.spin if args.spin is not None else 0))
     if args.run_casci:
         print("Running CASCI calculation...")
         casci_result.kernel()
         print(f"CASCI energy: {casci_result.e_tot:.8f} Ha")
     
     # Save results
-    save_results(casci_result, t1, t2, args.outname)
+    save_results(casci_result, scf_result, t1, t2, args.outname)
     print(f"\nResults saved:")
     print(f"  - {args.outname}_FCIDUMP (Hamiltonian)")
     print(f"  - {args.outname}_t1.txt (CCSD T1 amplitudes)")
     print(f"  - {args.outname}_t2.npy (CCSD T2 amplitudes)")
+    print(f"  - {args.outname}_FCIDUMP_mo_energy.npy (active orbital energies)")

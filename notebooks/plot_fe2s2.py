@@ -53,9 +53,9 @@ CSF_METHOD_STYLES: dict = {
     "en_r4_enr": {"color": CB_ORANGE, "marker": "^", "ls": "--", "label": "Adaptive [en, 4r, +sym] (n=3)"},
     "en_r20":    {"color": CB_GREEN,  "marker": "s", "ls": "-",  "label": "Adaptive [en, 20r] (n=3)"},
     "en_r20_enr":{"color": CB_GREEN,  "marker": "D", "ls": "--", "label": "Adaptive [en, 20r, +sym] (n=3)"},
-    # en_bandit_loo scorer — β controls exploration/exploitation trade-off
-    "en_bandit_loo_b0_r4_enr": {"color": CB_VERMIL, "marker": "v", "ls": "-",  "label": r"Adaptive [en_bandit_loo, $\beta$=0, 4r, +sym]"},
-    "en_bandit_loo_b1_r4_enr": {"color": CB_PURPLE, "marker": "P", "ls": "--", "label": r"Adaptive [en_bandit_loo, $\beta$=1, 4r, +sym]"},
+    # sidecar orbital energies — improved pair-excitation orbital energies
+    "en_r4_sc":     {"color": CB_YELLOW, "marker": "o", "ls": "-",  "label": "Adaptive [en, 4r, sidecar] (n=3)"},
+    "en_r4_enr_sc": {"color": CB_YELLOW, "marker": "^", "ls": "--", "label": "Adaptive [en, 4r, +sym, sidecar] (n=3)"},
 }
 
 UCJ_REP_STYLES: dict = {
@@ -384,7 +384,7 @@ def plot_per_seniority(
                 if not ucj_sub.empty:
                     ucj_agg = (
                         ucj_sub.groupby(["shots", "reps"])
-                        .agg({"E": ["mean", "std"]})
+                        .agg({"E": ["mean", "std"], "SDs_final": "mean"})
                         .reset_index()
                     )
                     for reps_val in [1, 2, 3]:
@@ -396,7 +396,8 @@ def plot_per_seniority(
                             continue
                         e_mean = rep_sub[("E", "mean")]
                         e_std  = rep_sub[("E", "std")]
-                        x_vals = rep_sub["shots"]
+                        x_vals = (rep_sub["shots"] if x_mode == "shots"
+                                  else rep_sub[("SDs_final", "mean")])
                         h = ax.errorbar(
                             x_vals, abs(e_mean - fci_energy), yerr=e_std,
                             fmt=f"{sty['marker']}{sty['ls']}",
