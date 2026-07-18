@@ -217,3 +217,12 @@ make Toby RHF data.ipynb
 pyscf sci.ipynb
 test_fcidump
 
+# Generated run output / results data — not source, shouldn't be committed.
+# Already-tracked files of these types (e.g. .vscode/*.json) are unaffected;
+# this only stops NEW ones from being picked up by a bare `git add`.
+/output/
+*.csv
+*.json
+*.jsonl
+*.txt
+

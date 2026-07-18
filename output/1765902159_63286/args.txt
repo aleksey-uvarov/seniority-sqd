@@ -1,1 +1,0 @@
-{"fcidump": "hamiltonians/N2_2A_10o10e_FCIDUMP", "lowest_mo_csf": 0, "highest_mo_csf": 9, "lowest_mo_ucsf": 0, "highest_mo_ucsf": 9, "shots": 2000, "mp2_ampld_thrsh": 0.0, "nparal": 2, "max_seniority": 6, "seed": null, "coeffs_method": "mp2", "save_state_pdfs": true}
