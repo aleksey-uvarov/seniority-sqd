@@ -228,4 +228,12 @@ test_fcidump
 *.txt
 *.png
 *.pdf
+*.xlsx
+
+# Editor/OS/tool scratch files — never intentional.
+nohup.out
+*.bak
+*.tmp
+*.lnk
+~$*
 
