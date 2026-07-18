@@ -68,6 +68,11 @@ import sys
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+# repo root, so name-based imports (e.g. utils_sample_reallocation_optimized,
+# utilcsf, main) still resolve now that this script lives one level down in
+# benchmark_parallelizations/.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+
 
 # ── the two implementations under comparison ─────────────────────────────────
 #
@@ -85,7 +90,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 # are CLI-configurable, and (b) --self-test installs a mock `pyci`/`utilcsf`
 # into sys.modules first, and these modules import those at load time.
 
-DEFAULT_UNOPT = "utils_sample_reallocation_unoptimized"
+DEFAULT_UNOPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "utils_sample_reallocation_unoptimized.py")
 DEFAULT_OPT = "utils_sample_reallocation_optimized"
 
 

@@ -1,4 +1,7 @@
+import os
+import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'experiments'))
 from parameter_sweep_naive_grid_search import run_single_experiment, generate_parameter_grid, read_molecule_info
 import random
 import pandas as pd

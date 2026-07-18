@@ -34,8 +34,8 @@ import pyscf.tools.fcidump
 from tqdm import tqdm
 from joblib import Parallel, delayed
 
-# Reuse helpers from the parameter sweep script
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+# Reuse helpers from the parameter sweep script (lives in experiments/)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "experiments"))
 from parameter_sweep_naive_grid_search import (
     discover_molecule_paths,
     read_molecule_info,
@@ -120,8 +120,8 @@ def run_single_generation(config: Dict[str, Any], output_base_dir: str,
                           qsense_output_dir: str = "output",
                           qsense_output_template: str = None) -> Dict[str, Any]:
     """Run generate_qsense_states.py for a single configuration."""
-    workspace_dir = Path(__file__).resolve().parent.parent  # /workspace
-    script_path = workspace_dir / "generate_qsense_states.py"
+    workspace_dir = Path(__file__).resolve().parent.parent  # repo root (used as subprocess cwd)
+    script_path = Path(__file__).resolve().parent / "generate_qsense_states.py"  # now a sibling
 
     molecule_path = Path(config["input_molecule"]).resolve()
 

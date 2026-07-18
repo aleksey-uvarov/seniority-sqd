@@ -27,7 +27,7 @@ import numpy as np
 import pyci
 from scipy.linalg import eigh
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from utilcsf import Helm_between_CSFs
 from main import (

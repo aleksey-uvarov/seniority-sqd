@@ -37,7 +37,6 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
-import utilcsf as _utilcsf
 from utilcsf import (
     construct_Hmat_CSFs,
     construct_Hmat_CSFs_paral_triu,
@@ -49,13 +48,11 @@ from utilcsf import (
 )
 from select_ia_pairs_parallel import select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel
 
-# Reach into utilcsf's module dict to get the *original* function,
-# even if the bottom-of-file alias has overwritten the public name.
-# We stored it under _select_ia_pairs_original if available, else fall back.
-_original_select = _utilcsf.__dict__.get(
-    '_select_ia_pairs_original',
-    _utilcsf.__dict__['select_ia_pairs_for_CSF_E0_with_sym_CSF']
-)
+# The original serial implementation, extracted out of utilcsf.py (where it had
+# become dead code, shadowed by a bottom-of-file reassignment to the parallel
+# version) into legacy_serial_implementations.py precisely so this benchmark
+# has a real baseline to compare against.
+from legacy_serial_implementations import select_ia_pairs_for_CSF_E0_with_sym_CSF as _original_select
 from main import (
     load_molecular_data,
     CSFs,

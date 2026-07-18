@@ -14,7 +14,7 @@ from typing import Tuple, Any, List
 
 import numpy as np
 
-sys.path.append('../')
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from utilcsf import *
 
 from main import (load_molecular_data, CSFs,
