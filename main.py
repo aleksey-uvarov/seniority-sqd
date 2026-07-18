@@ -10,6 +10,7 @@ import pickle
 import pyci
 import warnings
 from typing import Dict, List, Tuple, Optional, Union, Any
+from collections.abc import Callable
 from scipy.sparse import SparseEfficiencyWarning
 
 warnings.filterwarnings("ignore", category=SparseEfficiencyWarning)
@@ -30,6 +31,25 @@ from utils_sample_reallocation_optimized import (
     make_en_bandit_block_scorer,
     make_pyci_diagonalizer
 )
+
+def _sd_to_decimal(sd_array: np.ndarray) -> int:
+    """Convert a binary spin-orbital occupation vector to a unique integer.
+ 
+    Uses the same (α_str << norb) | β_str packing as spinorb_to_ab_bitstrings
+    so the fingerprint is consistent with the rest of the codebase.
+ 
+    Args:
+        sd_array: 1-D binary occupation vector of length 2*norb.
+ 
+    Returns:
+        A non-negative integer that uniquely identifies this determinant.
+    """
+    norb: int = len(sd_array) // 2
+    mask: np.ndarray = 1 << np.arange(norb, dtype=np.uint64)
+    a_str: int = int(mask @ sd_array[0::2].astype(np.uint64))
+    b_str: int = int(mask @ sd_array[1::2].astype(np.uint64))
+    return (a_str << norb) | b_str
+ 
 
 def _resolve_sidecar_path(input_file: str, mo_energy_file: Optional[str]) -> Optional[str]:
     """Return an existing sidecar .npy path, or None.
@@ -373,6 +393,8 @@ def validate_arguments(args: Any) -> None:
         raise ValueError("--read_only requires --read_from")
     if args.read_only and args.sample_only:
         raise ValueError("Cannot use both --read_only and --sample_only")
+    if args.sen_greater_than is not None and not args.read_only:
+        raise ValueError("--sen_greater_than only applies on the --read_only path")
     
 def write_sampled_sds(unique_sds: List[Any], output_file: str) -> None:
     """Write sampled Slater determinants to file."""
@@ -381,18 +403,60 @@ def write_sampled_sds(unique_sds: List[Any], output_file: str) -> None:
         for sd in unique_sds:
             np.savetxt(f, sd[0][0].reshape(1, -1), fmt='%.1f')
 
-def read_sds_from_file(input_file: str) -> List[Any]:
-    """Read Slater determinants from file.
-    
-    Expected format: one SD per line as array:
-    [1. 1. 1. 1. 1. 1. 0. 0. 0. 0.]
+def seniority_greater_than(sd: np.ndarray, sen: int) -> bool:
+    assert sd.ndim == 1, (
+        f"seniority_greater_than expects a 1-D spin-orbital array, got shape {sd.shape}. "
+        "Did you accidentally pass the whole SD matrix?"
+    )
+    return seniority(sd) > sen
+
+
+def read_sds_from_file(
+    input_file: str,
+    sd_filter: Optional[Callable[..., bool]] = None,
+    *filter_args: Any,
+) -> List[Any]:
+    """Read Slater determinants from file, optionally filtering by a predicate.
+
+    Expected format: one SD per line as a flat array:
+        1. 1. 1. 1. 1. 1. 0. 0. 0. 0.
+
+    Args:
+        input_file:   Path to the file.
+        sd_filter:    Optional predicate ``f(sd_array, *filter_args) -> bool``.
+                      SDs for which it returns *False* are skipped.
+        *filter_args: Extra positional arguments forwarded verbatim to sd_filter.
     """
-    unique_sds = []
+    unique_sds: List[Any] = []
+    n_total: int = 0
+    n_kept: int = 0
+ 
     with open(input_file, "r") as f:
         for line in f:
-            sd_str = line.strip()
-            sd_array = np.fromstring(sd_str.strip("[]"), sep=" ")
-            unique_sds.append([[sd_array], [int(np.sum(sd_array))], np.array([1.])])
+            line = line.strip()
+            if not line:
+                continue
+            sd_array: np.ndarray = np.fromstring(line.strip("[]"), sep=" ")
+            n_total += 1
+ 
+            if sd_filter is not None and not sd_filter(sd_array, *filter_args):
+                continue
+ 
+            n_kept += 1
+            decimal: int = _sd_to_decimal(sd_array)   # BUG 1 FIX: was int(np.sum(sd_array))
+            unique_sds.append([[sd_array], [decimal], np.array([1.0])])
+ 
+    # BUG 2 FIX: always print how many SDs were read / kept
+    if sd_filter is not None:
+        n_dropped: int = n_total - n_kept
+        pct_dropped: float = 100.0 * n_dropped / n_total if n_total > 0 else 0.0
+        print(
+            f"  [filter] {n_total} SDs read → {n_kept} kept, "
+            f"{n_dropped} dropped ({pct_dropped:.1f}% reduction)"
+        )
+    else:
+        print(f"  [read] {n_total} SDs read (no filter applied)")
+ 
     return unique_sds
 
 def load_molecular_data(input_file: str,
@@ -772,9 +836,20 @@ def make_parser():
                              "β=0 reduces to a pure greedy (exploitation-only) policy. "
                              "Only used when --adaptive_sampling_scorer=en_bandit_loo or en_bandit_block.",
                         type=float, default=1.0)
-    
+
+    parser.add_argument(
+        "--sen_greater_than",
+        help=(
+            "When reading SDs from file (--read_only / --read_from), keep only SDs "
+            "whose seniority is strictly greater than this value. "
+            "E.g. --sen_greater_than 0 drops all seniority-0 (fully paired) determinants."
+        ),
+        type=int,
+        default=None,
+    )
 
     return parser
+    
     
 def write_shot_allocation(shot_allocator: Dict[str, int], output_dir: str, filename: str = "shot_allocation.txt") -> None:
     """Write the shot allocation dictionary to a human-readable text file."""
@@ -1054,7 +1129,13 @@ if __name__=="__main__":
             write_sampled_sds(unique_sds, args.sample_output)
             exit(0)
     else:
-        unique_sds = read_sds_from_file(args.read_from)
+        unique_sds = read_sds_from_file(
+            args.read_from,
+            seniority_greater_than if args.sen_greater_than is not None else None,
+            *([args.sen_greater_than] if args.sen_greater_than is not None else []),
+        )
+        if args.sen_greater_than is not None:
+            print(f"Filtered to SDs with seniority > {args.sen_greater_than}")
 
         # Apply enrichment to the read SDs (post-read, before energy computation)
         if args.enrich_samples:

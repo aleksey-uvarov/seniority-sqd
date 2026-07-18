@@ -1,0 +1,306 @@
+Parsing fe2s2
+Freeze 0 electrons in irreps []
+    30 free electrons in irreps IR1
+SCF not converged.
+SCF energy = -116.135032625338
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction has an internal instability
+Freeze 0 electrons in irreps []
+    30 free electrons in irreps IR1
+SCF not converged.
+SCF energy = -116.205422812292
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    30 free electrons in irreps IR1
+SCF not converged.
+SCF energy = -116.205816012214
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    30 free electrons in irreps IR1
+converged SCF energy = -116.20581609745
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    30 free electrons in irreps IR1
+converged SCF energy = -116.205816097692
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    30 free electrons in irreps IR1
+converged SCF energy = -116.205816097927
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    30 free electrons in irreps IR1
+converged SCF energy = -116.205816098156
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    30 free electrons in irreps IR1
+converged SCF energy = -116.205816098382
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    30 free electrons in irreps IR1
+converged SCF energy = -116.205816098603
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    30 free electrons in irreps IR1
+converged SCF energy = -116.205816098821
+<class 'pyscf.scf.hf_symm.SymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+Freeze 0 electrons in irreps []
+    30 free electrons in irreps IR1
+converged SCF energy = -116.205816099036
+
+******** <class 'pyscf.mcscf.casci.CASCI'> ********
+CAS (5e+5e, 10o), ncore = 10, nvir = 0
+natorb = False
+canonicalization = True
+sorting_mo_energy = False
+max_memory 4000 MB (current use 110 MB)
+******** <class 'pyscf.fci.addons.SpinPenaltyFCISolver'> ********
+max. cycles = 200
+conv_tol = 1e-08
+davidson only = True
+linear dependence = 1e-12
+level shift = 0.001
+max iter space = 12
+max_memory 4000 MB
+nroots = 1
+pspace_size = 400
+spin = None
+Density matrix diagonal elements [0.99999981 0.99999297 0.99995777 0.99996946 1.00002265 1.00002188
+ 1.00005778 0.99998565 0.9999923  0.99999974]
+CASCI converged
+CASCI E = -115.956257121013  E(CI) = -27.8876432356982  S^2 = 0.0000000
+
+******** <class 'pyscf.mcscf.mc1step.CASSCF'> ********
+CAS (5e+5e, 10o), ncore = 10, nvir = 0
+max_cycle_macro = 50
+max_cycle_micro = 4
+conv_tol = 1e-07
+conv_tol_grad = None
+orbital rotation max_stepsize = 0.02
+orbital rotation threshold for CI restart = 0.01
+augmented hessian ah_max_cycle = 30
+augmented hessian ah_conv_tol = 1e-12
+augmented hessian ah_linear dependence = 1e-14
+augmented hessian ah_level shift = 1e-08
+augmented hessian ah_start_tol = 2.5
+augmented hessian ah_start_cycle = 3
+augmented hessian ah_grad_trust_region = 3
+kf_trust_region = 3
+kf_interval = 4
+ci_response_space = 4
+ci_grad_trust_region = 3
+with_dep4 0
+natorb = False
+canonicalization = True
+sorting_mo_energy = False
+ao2mo_level = 2
+chkfile = /tmp/tmpumb6x44g
+max_memory 4000 MB (current use 120 MB)
+internal_rotation = False
+******** <class 'pyscf.fci.addons.SpinPenaltyFCISolver'> ********
+max. cycles = 50
+conv_tol = 1e-08
+davidson only = True
+linear dependence = 1e-12
+level shift = 0.001
+max iter space = 12
+max_memory 4000 MB
+nroots = 1
+pspace_size = 400
+spin = None
+CASCI E = -115.956257121013  S^2 = 0.0000000
+Set conv_tol_grad to 0.000316228
+macro iter   1 ( 21 JK    4 micro), CASSCF E = -116.480595750878  dE = -5.24338630e-01  S^2 = 0.0000000
+               |grad[o]|=0.281  |grad[c]|=0.394  |ddm|=0.427  |maxRot[o]|=0.261
+macro iter   2 ( 12 JK    4 micro), CASSCF E = -116.516931879387  dE = -3.63361285e-02  S^2 = 0.0000000
+               |grad[o]|=0.131  |grad[c]|=0.0372  |ddm|=0.252  |maxRot[o]|=0.0768
+macro iter   3 ( 10 JK    4 micro), CASSCF E = -116.517179141831  dE = -2.47262444e-04  S^2 = 0.0000000
+               |grad[o]|=0.0091  |grad[c]|=0.00174  |ddm|=0.0285  |maxRot[o]|=0.00831
+macro iter   4 (  7 JK    3 micro), CASSCF E = -116.517180276982  dE = -1.13515073e-06  S^2 = 0.0000000
+               |grad[o]|=0.000491  |grad[c]|=0.000147  |ddm|=0.00256  |maxRot[o]|=0.000688
+macro iter   5 (  3 JK    1 micro), CASSCF E = -116.517180298093  dE = -2.11107647e-08  S^2 = 0.0000000
+               |grad[o]|=6.41e-05  |grad[c]|=0.000106  |ddm|=0.000192  |maxRot[o]|=6.02e-05
+1-step CASSCF converged in   5 macro ( 53 JK  16 micro) steps
+CASSCF canonicalization
+Density matrix diagonal elements [0.9999762  1.0001421  1.00010632 0.99988259 0.99979713 1.00006223
+ 0.9996193  1.00012913 1.0002034  1.00008159]
+CASSCF energy = -116.517180298093
+CASCI E = -116.517180298093  E(CI) = -20.9674380549855  S^2 = 0.0000000
+
+=== Fe2S2 10o10e -> qsense phys pickle ===
+CASSCF e_tot         : -116.5171802981 Ha
+<S^2>, 2S+1          : 0.000000, 1.0000
+energy self-check    : -116.5171802984 Ha  (|diff| = 3.45e-10)
+ecore (Enuc)         : -95.5497422431 Ha
+obt_spatial shape    : (10, 10)
+tbt_spatial shape    : (10, 10, 10, 10)
+nelec/nactmo/nactel  : 10 / 10 / 10
+wrote: hamiltonians/fe2s2_10o10e_phys_spatial
+wrote: fe2s2_10e10o_FCIDUMP
+wrote: fe2s2_10e10o_mo_energy.npy
+qsense args          : -f hamiltonians/fe2s2_10o10e_phys_spatial --act_start 0 --act_end 9 --S_x2 0
+
+=== FCIDUMP-SCF Fock matrix (active block, MO basis) ===
+    0.170282     0.002195     0.000098    -0.001955     0.009427     0.000024
+    0.002195    -0.086670    -0.054415     0.033604     0.000974    -0.013911
+    0.000098    -0.054415    -0.102482     0.033748    -0.009643    -0.007924
+   -0.001955     0.033604     0.033748    -1.672481    -0.014230    -0.046755
+    0.009427     0.000974    -0.009643    -0.014230    -1.592710    -0.003213
+    0.000024    -0.013911    -0.007924    -0.046755    -0.003213    -1.008906
+   -0.019976    -0.010212    -0.009364    -0.001717     0.024544     0.011133
+   -0.007422    -0.005483    -0.006569    -0.023087    -0.031645     0.016275
+    0.022859     0.085679     0.069393     0.052921    -0.019131     0.035070
+   -0.027384     0.071963     0.080741     0.044035     0.046871     0.000396
+
+   -0.019976    -0.007422     0.022859    -0.027384
+   -0.010212    -0.005483     0.085679     0.071963
+   -0.009364    -0.006569     0.069393     0.080741
+   -0.001717    -0.023087     0.052921     0.044035
+    0.024544    -0.031645    -0.019131     0.046871
+    0.011133     0.016275     0.035070     0.000396
+   -0.965944     0.017152     0.043704    -0.057323
+    0.017152    -1.014043    -0.056555     0.056325
+    0.043704    -0.056555    -0.717561    -0.053824
+   -0.057323     0.056325    -0.053824    -0.765592
+
+=== effective 1e integrals h1e_cas (obt_spatial) ===
+   -3.891853    -0.140875     0.008991    -0.023773    -0.000768    -0.001127
+   -0.140875    -3.889358    -0.048461     0.040277     0.016983    -0.006339
+    0.008991    -0.048461    -3.568822    -0.056270    -0.104583     0.050689
+   -0.023773     0.040277    -0.056270    -3.578843    -0.088287     0.051293
+   -0.000768     0.016983    -0.104583    -0.088287    -3.868498    -0.169812
+   -0.001127    -0.006339     0.050689     0.051293    -0.169812    -3.874301
+    0.047466    -0.040816     0.067053    -0.149579    -0.038452     0.063405
+    0.005418     0.059560    -0.137183    -0.026344    -0.060794     0.120129
+    0.113930    -0.055190     0.018154    -0.069830    -0.004268     0.013296
+   -0.046390     0.112344    -0.043611     0.009825    -0.003337    -0.000508
+
+    0.047466     0.005418     0.113930    -0.046390
+   -0.040816     0.059560    -0.055190     0.112344
+    0.067053    -0.137183     0.018154    -0.043611
+   -0.149579    -0.026344    -0.069830     0.009825
+   -0.038452    -0.060794    -0.004268    -0.003337
+    0.063405     0.120129     0.013296    -0.000508
+   -3.534836    -0.037546     0.064246    -0.007049
+   -0.037546    -3.613146    -0.028573     0.015869
+    0.064246    -0.028573    -3.891825    -0.139423
+   -0.007049     0.015869    -0.139423    -3.894520
+
+=== active 1-RDM (spatial) ===
+    0.999976    -0.000029    -0.000033     0.000025    -0.000204    -0.003549
+   -0.000029     1.000142    -0.000157    -0.000078    -0.000286    -0.009853
+   -0.000033    -0.000157     1.000106     0.000275     0.001038     0.010439
+    0.000025    -0.000078     0.000275     0.999883     0.001272     0.011607
+   -0.000204    -0.000286     0.001038     0.001272     0.999797     0.282803
+   -0.003549    -0.009853     0.010439     0.011607     0.282803     1.000062
+   -0.067988     0.105195    -0.151869     0.192528     0.006352    -0.000799
+    0.037998    -0.048712     0.117870    -0.053749    -0.020343    -0.001408
+   -0.107911     0.028607    -0.083871     0.080532    -0.011282    -0.000439
+    0.007838    -0.102949     0.049562    -0.056069    -0.000982    -0.000176
+
+   -0.067988     0.037998    -0.107911     0.007838
+    0.105195    -0.048712     0.028607    -0.102949
+   -0.151869     0.117870    -0.083871     0.049562
+    0.192528    -0.053749     0.080532    -0.056069
+    0.006352    -0.020343    -0.011282    -0.000982
+   -0.000799    -0.001408    -0.000439    -0.000176
+    0.999619     0.000297     0.000036     0.000011
+    0.000297     1.000129     0.000126     0.000005
+    0.000036     0.000126     1.000203    -0.000020
+    0.000011     0.000005    -0.000020     1.000082
+
+=== CASSCF active orbital energies & active-block coefficients ===
+   -0.031135    -0.031622    -0.020546    -0.019825    -0.027400
+
+   -0.008471    -0.192391    -0.080821     0.040500    -0.007795
+    0.038317    -0.025878    -0.000609    -0.119613    -0.156583
+   -0.028096     0.059438    -0.123039     0.007837    -0.146558
+    0.001451     0.002097    -0.006109    -0.006238     0.056359
+   -0.011695     0.019440    -0.035911     0.053150     0.006031
+    0.004959    -0.011905     0.038417    -0.007052     0.005798
+   -0.030771     0.009442    -0.016092     0.017366    -0.000056
+    0.006258    -0.029927     0.008002    -0.008923     0.000332
+    0.003427     0.006422    -0.006851    -0.005692    -0.016597
+    0.004852     0.004086    -0.006895    -0.006352    -0.014092
+
+   -0.028205    -0.011915    -0.029248    -0.032195    -0.031219
+
+    0.010409    -0.043100     0.052046    -0.019465    -0.201212
+    0.161316     0.333660    -0.020067     0.147343    -0.069075
+    0.141897    -0.220308     0.252040    -0.118782     0.122867
+    0.918616    -0.016599    -0.029330    -0.003798    -0.000415
+   -0.014034     0.878083     0.038084    -0.019202     0.004334
+   -0.024492     0.038561     0.939103     0.008313    -0.003796
+   -0.001992    -0.017821     0.009699     0.936533     0.038573
+    0.001264     0.005078    -0.001971     0.038100     0.937571
+    0.186970    -0.056682     0.175052     0.136677    -0.164126
+    0.156234     0.181825     0.046867    -0.152925     0.170470
+
+=== CASSCF natural-orbital occupations (eig of active 1-RDM) ===
+   [1.35475 1.28417 1.09035 1.05365 1.04285 0.95712 0.94661 0.90972 0.71605
+ 0.64473]
+
+=== active orbital energies & occupations (feed the MP2 angles) ===
+active global MO  orb energy (Ha)   diag occ
+     0        10        -0.031135     1.0000
+     1        11        -0.031622     1.0001
+     2        12        -0.020546     1.0001
+     3        13        -0.019825     0.9999
+     4        14        -0.027400     0.9998
+     5        15        -0.028205     1.0001
+     6        16        -0.011915     0.9996
+     7        17        -0.029248     1.0001
+     8        18        -0.032195     1.0002
+     9        19        -0.031219     1.0001
+orb-energy spread (Ha)                 : 0.0203
+NOONs                                  : [1.3547 1.2842 1.0904 1.0536 1.0429 0.9571 0.9466 0.9097 0.7160 0.6447]
+orbitals partially occupied (0.1<n<1.9): 10 / 10
+
+=== seniority distribution (Omega = # singly-occupied) ===
+  seniority  0 :  0.0000  
+  seniority  2 :  0.0000  
+  seniority  4 :  0.0002  
+  seniority  6 :  0.0140  #
+  seniority  8 :  0.0786  #####
+  seniority 10 :  0.9072  ######################################################
+  cumulative weight seniority <= 4 : 0.0002
+
+=== dominant spatial configurations (2=doubly 1=singly 0=empty, orb 0..9) ===
+  weight  Omega  occupation
+  0.9072     10  1111111111
+  0.0133      8  1111021111
+  0.0132      8  1111201111
+  0.0067      8  1110112111
+  0.0066      8  1112110111
+  0.0042      8  1121110111
+  0.0041      8  1101112111
+  0.0025      8  1121111011
+leading config: weight 0.9072  seniority 10  n_doubly 0  n_singlet_CSF 42
+
+=== leading Slater determinants (|coeff| > 0.03) ===
+  weight     coeff   alpha-occ / beta-occ (active idx)   #doubly
+  0.1506   -0.3880   a=[0, 1, 2, 3, 4] b=[5, 6, 7, 8, 9]   0
+  0.1506   -0.3880   a=[5, 6, 7, 8, 9] b=[0, 1, 2, 3, 4]   0
+  0.0102   -0.1010   a=[0, 1, 2, 3, 5] b=[4, 6, 7, 8, 9]   0
+  0.0102   -0.1010   a=[4, 6, 7, 8, 9] b=[0, 1, 2, 3, 5]   0
+  0.0069   -0.0828   a=[0, 1, 2, 4, 6] b=[3, 5, 7, 8, 9]   0
+  0.0068   -0.0828   a=[3, 5, 7, 8, 9] b=[0, 1, 2, 4, 6]   0
+
+=== spin ladder S=0..5 (vertical CASCI @ CASSCF orbitals) ===
+  S   (na,nb)           E (Ha)   dE (cm^-1)    <S^2>
+  0     (5,5)    -116.51718030          0.0    0.000
+  1     (6,4)    -116.51619854        215.5    2.000
+  2     (7,3)    -116.51417077        660.5    6.000
+  3     (8,2)    -116.51098802       1359.0   12.000
+  4     (9,1)    -116.50659658       2322.9   20.000
+  5    (10,0)    -116.50140334       3462.6   30.000
+lowest spin (vertical) : S = 0
+
+=== state-specific ladder (CASSCF per spin) ===
+  S           E (Ha)   dE (cm^-1)    <S^2>
+  0    -116.51718024          0.0    0.000
+  1    -116.51621808        211.2    2.000
+  2    -116.51436000        619.0    6.000
+  3    -116.51181527       1177.5   12.000
+  4    -116.50909767       1773.9   20.000
+  5    -116.50713225       2205.3   30.000
+Heisenberg J (E(S)=E0+J*S(S+1)) : 0.000342 Ha = 75.0 cm^-1
+lowest spin (state-specific)    : S = 0

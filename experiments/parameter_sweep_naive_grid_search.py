@@ -6,6 +6,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Any, Tuple, Union, Optional
+from collections.abc import Callable
 import numpy as np
 from itertools import product
 import pyscf.tools.fcidump
@@ -427,11 +428,15 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         else:
             sample_output_path = Path(f'sampled_sds_{unique_id_for_this_run}.txt')
         cmd.extend(['--sample_only', '--sample_output', str(sample_output_path)])
-    
+
     if config.get('read_only'):
         cmd.append('--read_only')
     if config.get('read_from'):
         cmd.extend(['--read_from', str(config['read_from'])])
+    
+    if config.get('sen_greater_than') is not None: # extend this to mean that we only build CSFs greater than some seniority; right now this option only controls post sample fltering
+            cmd.extend(['--sen_greater_than', str(config['sen_greater_than'])])
+    
 
     start_time = time.time()
     print(f"Running command: {' '.join(cmd)}\n")
@@ -617,7 +622,7 @@ def config_to_key(config):
                   'approx_clairvoyance_boltzmann', 'boltzmann_beta',
                   'adaptive_sampling', 'adaptive_sampling_scorer',
                   'exploration', 'adaptation', 'adaptive_n_rounds',
-                  'en_bandit_window', 'en_bandit_beta']
+                  'en_bandit_window', 'en_bandit_beta', "sen_greater_than"]
     return tuple(config.get(k, None) for k in key_params)
 
 
@@ -795,7 +800,7 @@ def matchmaker(jsonl_dir, text_dir, scorer_filter: Optional[str] = None):
         raise FileNotFoundError(f"Text directory not found: {text_dir_path}")
     
     # Find all JSONL files in the directory
-    jsonl_files = list(jsonl_dir_path.glob("*.jsonl"))
+    jsonl_files = sorted(jsonl_dir_path.rglob("*.jsonl"))
     
     if not jsonl_files:
         print(f"Warning: No .jsonl files found in {jsonl_dir_path}")
@@ -883,7 +888,10 @@ def matchmaker(jsonl_dir, text_dir, scorer_filter: Optional[str] = None):
     return couples
 
 
-def couples_therapist(couples: List[Tuple]) -> List[Dict[str, Any]]:
+def couples_therapist(
+    couples: List[Tuple],
+    path_remapper: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
     """
     Given a list of tuples (config_dict, sd_file_path), this function will generate a list of config_dicts
     (a la generate_parameter_grid) that can be used to run the full experiments.
@@ -911,6 +919,9 @@ def couples_therapist(couples: List[Tuple]) -> List[Dict[str, Any]]:
         # Add read_only and read_from fields
         full_config['read_only'] = True
         full_config['read_from'] = str(sd_file_path.resolve())
+
+        if path_remapper is not None:          # ← new
+            full_config = path_remapper(full_config)
         
         full_configs.append(full_config)
     
@@ -919,18 +930,14 @@ def couples_therapist(couples: List[Tuple]) -> List[Dict[str, Any]]:
     
     return full_configs
 
-def generate_param_grid_from_samples(jsonl_dir: str, text_dir: str,
-                                      scorer_filter: Optional[str] = None) -> List[Dict[str, Any]]:
-    """
-    Given a directory with JSONL files from sample_only runs, and a directory with the associated SD files,
-    generate a list of full experiment configurations that can be run.
-
-    Args:
-        scorer_filter: If set, only include entries whose config has
-            adaptive_sampling_scorer == scorer_filter.
-    """
+def generate_param_grid_from_samples(
+    jsonl_dir: str,
+    text_dir: str,
+    scorer_filter: Optional[str] = None,
+    path_remapper: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
     couples = matchmaker(jsonl_dir, text_dir, scorer_filter=scorer_filter)
-    full_configs = couples_therapist(couples)
+    full_configs = couples_therapist(couples, path_remapper=path_remapper)
     return full_configs
 
 def augment_param_grid(base_configs: List[Dict[str, Any]], extra_param_ranges: Dict[str, List[Any]], keys_to_override: List[str]) -> List[Dict[str, Any]]:
@@ -1008,6 +1015,14 @@ Examples:
                        help='Only sample SDs without computing eigenvalues (Step 2)')
     parser.add_argument('--from-samples', action='store_true',
                        help='Load from existing samples and compute eigenvalues (Step 3)')
+    parser.add_argument('--path-pattern', type=str, default=None,
+                       help='Regex pattern applied to path fields (input_molecule, orbene_input) '
+                            'in configs loaded from JSONL. Use with --path-replacement to translate '
+                            'cluster-absolute paths to local ones, e.g. '
+                            '--path-pattern "^/cluster/scratch" --path-replacement "/local/workspace"')
+    parser.add_argument('--path-replacement', type=str, default='',
+                       help='Replacement string for --path-pattern (supports regex backreferences). '
+                            'Default: empty string (i.e. strip the matched prefix).')
     parser.add_argument('--jsonl-dir', type=str, default=None,
                        help='Directory with JSONL files from sample_only runs (for --from-samples)')
     parser.add_argument('--sds-dir', type=str, default=None,
@@ -1016,6 +1031,10 @@ Examples:
                        help='Only process sample-only entries whose adaptive_sampling_scorer matches '
                             'this value (e.g. "product_space_en"). Useful with --from-samples to '
                             'target a specific scorer and skip older runs. (default: None = all scorers)')
+    parser.add_argument('--sen-greater-than', type=int, default=None,
+                       help='In --from-samples mode, keep only SDs whose seniority is strictly '
+                            'greater than this value. Forwarded as --sen_greater_than to main.py. '
+                            '(default: None = keep all SDs)')
     
     # Parameter ranges (comma-separated lists)
     parser.add_argument('--lowest-mo-csf', type=str, default='2,4',
@@ -1101,8 +1120,11 @@ Examples:
                        help='Number of parallel jobs (default: 8)')
     parser.add_argument('--sequential', action='store_true',
                        help='Run sequentially instead of parallel')
-    parser.add_argument('--per-distance-folders', action='store_true', default=True,
-                       help='Organize results by stretch distance (default: True)')
+    parser.add_argument('--per-distance-folders',
+                        action=argparse.BooleanOptionalAction, default=True,
+                        help='Organize results into per-stretch-distance subfolders '
+                             '(default: True). Pass --no-per-distance-folders to write '
+                             'everything directly into --output-dir.')
     parser.add_argument("--replicates", type=int, default=1,
                        help="Number of replicates for each parameter combination (default: 1)")
     parser.add_argument('--nparal', type=int, default=None,
@@ -1277,6 +1299,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'nparal': [args.nparal if args.nparal is not None else 1],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
+            'sen_greater_than': [getattr(args, 'sen_greater_than', None)],
         }
         if getattr(args, 'adaptive_sampling', False):
             param_ranges['adaptive_sampling'] = [True]
@@ -1303,6 +1326,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'nparal': [args.nparal if args.nparal is not None else 1],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
+            'sen_greater_than': [getattr(args, 'sen_greater_than', None)],
         }
         param_ranges['sample_only'] = [True]
         if getattr(args, 'adaptive_sampling', False):
@@ -1317,6 +1341,34 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
 
     return param_ranges
 
+def remap_config_paths(
+    config: Dict[str, Any],
+    pattern: str,
+    replacement: str,
+    fields: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Apply re.sub(pattern, replacement) to path-valued fields in a config dict.
+
+    Useful when SD files were generated on a cluster with different absolute
+    paths and need to be replayed locally.
+
+    Args:
+        config:      Config dict to patch (shallow-copied; original is not mutated).
+        pattern:     Regex pattern to match inside path strings.
+        replacement: Replacement string (supports backreferences like \\1).
+        fields:      Which fields to remap. Defaults to the two that carry
+                     cluster-absolute paths: ['input_molecule', 'orbene_input'].
+                     'read_from' is intentionally excluded — couples_therapist
+                     already sets it to the local sd_file_path.
+    """
+    if fields is None:
+        fields = ['input_molecule', 'orbene_input']
+    config = config.copy()
+    for field in fields:
+        val = config.get(field)
+        if val is not None:
+            config[field] = re.sub(pattern, replacement, str(val))
+    return config
 
 if __name__ == "__main__":
     
@@ -1424,6 +1476,7 @@ if __name__ == "__main__":
             'adaptive_n_rounds': [4],
             'en_bandit_window': [3],   # sliding-window length W; only used when scorer='en_bandit_loo' or 'en_bandit_block'
             'en_bandit_beta': [0.0],   # UCB exploration coefficient β; only used when scorer='en_bandit_loo' or 'en_bandit_block'
+            'sen_greater_than': [8],
         }
 
     # ============================================
@@ -1456,13 +1509,29 @@ if __name__ == "__main__":
         if scorer_filter:
             print(f"Scorer filter active: only processing entries with adaptive_sampling_scorer='{scorer_filter}'")
         print(f"Loading configurations from existing sample in {args.jsonl_dir} and {args.sds_dir}...")
-        configs = generate_param_grid_from_samples(args.jsonl_dir, args.sds_dir,
-                                                   scorer_filter=scorer_filter)
+
+        path_remapper: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None
+        if args.path_pattern is not None:
+            _pat, _rep = args.path_pattern, args.path_replacement
+            path_remapper = lambda cfg: remap_config_paths(cfg, _pat, _rep)
+
+        configs = generate_param_grid_from_samples(
+            args.jsonl_dir, args.sds_dir,
+            scorer_filter=scorer_filter,
+            path_remapper=path_remapper,
+        )
+
         print(f"Loaded {len(configs)} configurations from samples.")
-        keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them = ['split_spins', 'enrich_samples']
+        keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them = ['split_spins', 'enrich_samples', "sen_greater_than"]
         configs = augment_param_grid(configs, 
                                      {k: param_ranges[k] for k in keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them}, 
                                      keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them)
+        # Override nparal from CLI — JSONL configs carry the cluster value (e.g. 42)
+        # which OOMs locally. Must happen after augment_param_grid since that
+        # rebuilds configs from scratch and would restore the cluster value.
+        if args.nparal is not None:
+            for cfg in configs:
+                cfg['nparal'] = args.nparal
     else:
         # Option A: Generate fresh parameter grid across multiple molecules
         print(f"Generating parameter grid for sample only mode across multiple molecules...")
