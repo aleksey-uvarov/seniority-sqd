@@ -68,9 +68,19 @@ python main.py hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP 0 9 0 9 \
     --split_spins --adaptive_sampling --adaptive_n_rounds 5
 ```
 
-Key flags: `--shots`, `--max_seniority`, `--mp2_ampld_thrsh`, `--split_spins`,
-`--avo`, `--adaptive_sampling`, `--adaptive_n_rounds`,
-`--adaptive_sampling_scorer`, `--clairvoyant`, `--sample_only`, `--read_only`.
+Key flags: `--shots`, `--max_seniority`, `--seniorities`, `--mp2_ampld_thrsh`,
+`--split_spins`, `--avo`, `--adaptive_sampling`, `--adaptive_n_rounds`,
+`--adaptive_sampling_scorer` (`diagonal`, `en`, `en_bandit_loo`,
+`en_bandit_block`, `product_space_en`, `string_novelty`), `--clairvoyant`,
+`--sample_only`, `--read_only`, `--cache_dir`.
+
+- `--seniorities` requests an explicit, possibly non-contiguous set of target
+  seniorities (e.g. `--seniorities 8,10`) instead of `--max_seniority`'s
+  contiguous `0..max_seniority` range, without generating and discarding the
+  seniorities in between.
+- `--cache_dir` points at an on-disk cache (see [Caching](#caching-csfucsf-generation)
+  below) so repeated (molecule, active-space, seniority, ...) combinations
+  across many runs — e.g. a parameter sweep — are generated once and reused.
 
 
 #### `standard_sqd.py` — Standard SQD (UCJ ansatz) pipeline
@@ -98,8 +108,74 @@ python make_fcidump_and_ccsd.py n2_output --mol "N 0 0 0; N 0 0 1.2" \
 ```
 
 Key flags: `--mol`, `--spin`, `--basis`, `--ncas`, `--nelecas`, `--run_casci`,
-`--fcidump_file`.
+`--fcidump_file`, `--freeze_orbitals`.
 
+`--freeze_orbitals` (only with `--fcidump_file`) skips the HF
+re-optimization and runs CCSD on the FCIDUMP's own orbital basis exactly as
+given. This matters for FCIDUMPs whose orbitals were deliberately rotated
+away from canonical HF (e.g. a local-seniority rotation): the default
+`mf.kernel()` re-converges to canonical HF and silently undoes the rotation,
+since HF's stationary point depends only on the occupied subspace, not the
+specific basis used to represent it. It writes CCSD amplitudes plus a
+`*_ccsd_reference_fock_diag.npy` diagnostic (the frozen-basis Fock diagonal)
+for comparing energies before vs. after an orbital rotation, without
+touching the FCIDUMP or its orbital-energy sidecar.
+
+#### `experiments/parameter_sweep_naive_grid_search.py` — Parameter sweep driver
+
+Runs `main.py` (or `standard_sqd.py`) across a grid of shots / seniority /
+active-space / sampling-mode combinations as subprocesses, collecting results
+into a `param_sweep_results_*.jsonl` file. Supports multi-molecule sweeps,
+resumes from where it left off if interrupted (skips already-completed
+jobs), and forwards `--cache-dir` to `main.py` so CSF/UCSF generation is
+shared across the many jobs that only differ in shots/seed/etc.
+
+```bash
+python experiments/parameter_sweep_naive_grid_search.py \
+    --molecule-input hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP \
+    --max-seniority 0,2,4,6 --shots 1000,10000,100000 \
+    --adaptive-sampling true,false --cache-dir experiments/my_run/ucsf_cache
+```
+
+Key flags: `--molecule-input`, `--max-seniority` / `--seniorities-sets`,
+`--shots`, `--split-spins`, `--avo`, `--adaptive-sampling`,
+`--adaptive-sampling-scorer`, `--cache-dir`, `--output-dir`, `--sample-only`.
+
+### Analysis notebooks
+
+- `notebooks/plot_fe2s2.py` — shared plotting helpers (method styling, ranking
+  tables) used by the Fe₂S₂ benchmark notebooks.
+- `notebooks/shot_allocation_analysis.ipynb` — parses `main.py
+  --export_allocation`'s `shot_allocation_*.txt` files and visualizes how
+  adaptive scorers reallocate shots across UCSF/CSF states relative to the
+  uniform baseline (rank-sorted allocation profiles, Shannon-entropy
+  concentration, per-state Δshots by seniority class, cross-replicate
+  reproducibility). Driven entirely by an `EXPERIMENT_DIR` variable, so it
+  works unchanged against any sweep that used `--export_allocation`.
+- `notebooks/n2_seniority_chemical_accuracy.ipynb` — extends the shot-allocation
+  analysis across a multi-geometry N₂ sweep and cross-references allocations
+  against chemical accuracy (1 kcal/mol vs. FCI) per run.
+
+### Caching CSF/UCSF generation
+
+`csf_ucsf_cache.py` is a content-addressed, on-disk cache for CSF/UCSF
+generation results (plain `.npy` arrays + a JSON manifest — never pickle).
+Enable it with `--cache_dir` (`main.py`) / `--cache-dir`
+(`experiments/parameter_sweep_naive_grid_search.py`): identical (molecule,
+active-space, seniority, `mp2_ampld_thrsh`, `avo`) combinations are generated
+once and reused, keyed off a content fingerprint of the input FCIDUMP (and
+orbital-energy sidecar, if any) so edits correctly invalidate stale entries.
+Cache directories are treated as regenerable scratch data, not source — see
+`.gitignore`.
+
+### Benchmarks & tests
+
+- `benchmark_parallelizations/` — standalone scripts benchmarking CSF
+  generation and pair-excitation selection under serial vs. parallel
+  execution (`benchmark_csf_generation.py`, `benchmark_select_ia_pairs*.py`).
+- `test_suite/` — unit tests (`pytest test_suite/` or
+  `python -m unittest discover test_suite`), covering CSF generation/seniority
+  targeting, AVO pair selection, and orbital-energy resolution.
 
 ## Environment
 
@@ -109,5 +185,14 @@ A Docker-based environment is provided in `env/`.  Key dependencies:
 - NumPy, SciPy, PySCF, OpenFermion, ffsim, PyCI
 - Jupyter, matplotlib, seaborn, scikit-learn, joblib
 
-See `env/Dockerfile` for the full recipe.
+See `env/Dockerfile` for the full recipe, and `env/README.md` for build/run
+instructions.
+
+**VS Code Dev Container (recommended):** `.devcontainer/devcontainer.json`
+builds the same `Dockerfile`, mounts the repo, sets `PYTHONPATH`, and sizes
+memory/shared-memory appropriately (`--memory=16g --memory-swap=20g`, needed
+to avoid OOM kills on large seniority/shots jobs). Install the **Dev
+Containers** VS Code extension, then **Dev Containers: Reopen in Container**.
+See `env/README.md` for details, including memory/shm sizing guidance and the
+`claude` CLI login flow.
 
