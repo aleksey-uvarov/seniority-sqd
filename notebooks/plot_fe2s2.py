@@ -46,16 +46,51 @@ HILBERT_DIM: int = _comb(_NORB, _NALPHA) * _comb(_NORB, _NBETA)  # 63 504
 
 # ── Method style maps ─────────────────────────────────────────────────────────
 # Color encodes n_rounds (orange=4r, green=20r).
-# Line style encodes enrichment (solid=no enrich, dashed=+symmetry enrichment).
+# Line style encodes post-processing CSF completion (solid=no completion,
+# dashed=+symmetry-based CSF completion — filling in the spin-permutation
+# partners so each sampled UCSF becomes a symmetry-complete CSF).
 # n=3 replicates for all CSF methods.
 CSF_METHOD_STYLES: dict = {
     "en_r4":     {"color": CB_ORANGE, "marker": "o", "ls": "-",  "label": "Adaptive [en, 4r] (n=3)"},
-    "en_r4_enr": {"color": CB_ORANGE, "marker": "^", "ls": "--", "label": "Adaptive [en, 4r, +sym] (n=3)"},
+    "en_r4_enr": {"color": CB_ORANGE, "marker": "^", "ls": "--", "label": "Adaptive [en, 4r, +CSF-complete] (n=3)"},
     "en_r20":    {"color": CB_GREEN,  "marker": "s", "ls": "-",  "label": "Adaptive [en, 20r] (n=3)"},
-    "en_r20_enr":{"color": CB_GREEN,  "marker": "D", "ls": "--", "label": "Adaptive [en, 20r, +sym] (n=3)"},
+    "en_r20_enr":{"color": CB_GREEN,  "marker": "D", "ls": "--", "label": "Adaptive [en, 20r, +CSF-complete] (n=3)"},
     # sidecar orbital energies — improved pair-excitation orbital energies
     "en_r4_sc":     {"color": CB_YELLOW, "marker": "o", "ls": "-",  "label": "Adaptive [en, 4r, sidecar] (n=3)"},
-    "en_r4_enr_sc": {"color": CB_YELLOW, "marker": "^", "ls": "--", "label": "Adaptive [en, 4r, +sym, sidecar] (n=3)"},
+    "en_r4_enr_sc": {"color": CB_YELLOW, "marker": "^", "ls": "--", "label": "Adaptive [en, 4r, +CSF-complete, sidecar] (n=3)"},
+    # post-sampling seniority filter (--sen-greater-than 6): diagonalizes only
+    # SDs with seniority > 6, a different subspace than the unfiltered runs above
+    "en_r4_enr_sengt6":  {"color": CB_PURPLE, "marker": "v", "ls": ":", "label": "Adaptive [en, 4r, +CSF-complete, sen>6] (n=3)"},
+    "en_r20_enr_sengt6": {"color": CB_VERMIL, "marker": "P", "ls": ":", "label": "Adaptive [en, 20r, +CSF-complete, sen>6] (n=3)"},
+    # Uniform (oblivious) baseline sampling — no adaptive scorer, keyed only by
+    # max_seniority. Grey tones + dotted line distinguish "no adaptivity" from
+    # the colored adaptive methods above.
+    "uniform_sen0":  {"color": "#BBBBBB", "marker": "x", "ls": ":", "label": "Uniform (sen = 0)"},
+    "uniform_sen2":  {"color": "#999999", "marker": "x", "ls": ":", "label": "Uniform (sen ≤ 2)"},
+    "uniform_sen4":  {"color": "#777777", "marker": "x", "ls": ":", "label": "Uniform (sen ≤ 4)"},
+    "uniform_sen6":  {"color": "#555555", "marker": "x", "ls": ":", "label": "Uniform (sen ≤ 6)"},
+    "uniform_sen8":  {"color": "#333333", "marker": "x", "ls": ":", "label": "Uniform (sen ≤ 8)"},
+    "uniform_sen10": {"color": "#111111", "marker": "x", "ls": ":", "label": "Uniform (sen ≤ 10)"},
+    # Pre-sampling explicit seniority-target restriction (main.py --seniorities
+    # 8,10): ONLY seniority-8 and seniority-10 dets are ever generated — a
+    # different, non-contiguous subspace from the ordinary max_seniority=10
+    # sweep above, even though it shares the same nominal seniority. Purple/red
+    # tones + dash-dot line distinguish this restriction mechanism from the
+    # grey uniform baselines and from the post-sampling sen>6 filter (dotted).
+    "uniform_sen10_senset8-10":            {"color": "#5B2C6F", "marker": "x", "ls": "-.", "label": "Uniform (sen ∈ {8,10}) (n=3)"},
+    "en_r4_enr_senset8-10":                {"color": "#8E44AD", "marker": "*", "ls": "-.", "label": "Adaptive [en, 4r, +CSF-complete, sen∈{8,10}] (n=3)"},
+    "en_bandit_block_r4_enr_senset8-10":   {"color": "#C0392B", "marker": "h", "ls": "-.", "label": "Adaptive [en_bandit_block, 4r, +CSF-complete, sen∈{8,10}] (n=3)"},
+    "en_bandit_loo_b0_r4_enr_senset8-10":  {"color": "#E74C3C", "marker": "d", "ls": "-.", "label": "Adaptive [en_bandit_loo, β=0, 4r, +CSF-complete, sen∈{8,10}] (n=3)"},
+    # Same (active-space, seniority) subspace as the four entries directly
+    # above, but with UCSFs built via variationally-optimized (AVO) pair
+    # selection (main.py --avo) instead of MP2-amplitude-ranked pair
+    # selection — a different UCSF construction, not a different subspace.
+    # Same hues, lighter tint + dashed line (vs. dash-dot) so AVO variants
+    # read as "same family, different pair-selection method" at a glance.
+    "uniform_sen10_senset8-10_avo":            {"color": "#A569BD", "marker": "x", "ls": "--", "label": "Uniform (sen ∈ {8,10}, AVO) (n=3)"},
+    "en_r4_enr_senset8-10_avo":                {"color": "#BB8FCE", "marker": "*", "ls": "--", "label": "Adaptive [en, 4r, +CSF-complete, sen∈{8,10}, AVO] (n=3)"},
+    "en_bandit_block_r4_enr_senset8-10_avo":   {"color": "#EC7063", "marker": "h", "ls": "--", "label": "Adaptive [en_bandit_block, 4r, +CSF-complete, sen∈{8,10}, AVO] (n=3)"},
+    "en_bandit_loo_b0_r4_enr_senset8-10_avo":  {"color": "#F1948A", "marker": "d", "ls": "--", "label": "Adaptive [en_bandit_loo, β=0, 4r, +CSF-complete, sen∈{8,10}, AVO] (n=3)"},
 }
 
 UCJ_REP_STYLES: dict = {
@@ -99,7 +134,7 @@ def _draw_panel(
     Parameters
     ----------
     ax : target Axes.
-    qsense_df : pre-filtered QSENSE DataFrame (already filtered by seniority / enrich).
+    qsense_df : pre-filtered QSENSE DataFrame (already filtered by seniority / CSF completion).
     ucj_df : UCJ DataFrame, or None to skip.
     hci_dfs : list of (df, label, marker, color) tuples, or None.  Used only in dim mode.
     ref_energy : FCI reference energy (Ha).
@@ -468,17 +503,28 @@ def build_ranking_table(
     CSF rows are restricted to ``seniority_val`` when provided; UCJ rows
     (nan seniority) are always included as a baseline.
 
+    Each method is ranked at its OWN maximum available shot count, not a
+    single shot count shared across every method in ``df``. Different sources
+    reach different max shots (e.g. UCJ tops out at 1e7, some CSF sweeps reach
+    1e8, the seniority-restricted sweeps only reach 1e7) — pre-filtering to one
+    global max shots before calling this function silently drops every method
+    that never reaches it (which used to be most of them, including UCJ).
+
     Parameters
     ----------
     df : unified error table with columns
-         method, split_spins, abs_error, max_seniority, final_dim.
+         method, split_spins, shots, abs_error, max_seniority, final_dim.
+         Pass the FULL table (all shot counts) — do not pre-filter to a single
+         shots value.
     split_spins_val : which split_spins group to analyse.
     seniority_val : restrict CSF rows to this seniority; None = all seniorities.
 
     Returns
     -------
     DataFrame sorted by arithmetic mean rank, with columns
-    method, arith_mean, geom_mean, mean_final_dim, rank_arith, rank_geom.
+    method, shots, arith_mean, geom_mean, mean_final_dim, rank_arith, rank_geom.
+    'shots' is the shot count each row's numbers were computed at (may differ
+    row to row).
     """
     if seniority_val is not None:
         sub = df[
@@ -489,9 +535,13 @@ def build_ranking_table(
     else:
         sub = df[(df["split_spins"] == split_spins_val) & (df["abs_error"] > 0)]
 
+    _top_shots_per_method = sub.groupby("method")["shots"].transform("max")
+    sub = sub[sub["shots"] == _top_shots_per_method]
+
     agg = (
         sub.groupby("method")
         .agg(
+            shots=("shots", "first"),
             arith_mean=("abs_error", "mean"),
             geom_mean=("abs_error", lambda x: gmean(x)),
             mean_final_dim=("final_dim", "mean"),

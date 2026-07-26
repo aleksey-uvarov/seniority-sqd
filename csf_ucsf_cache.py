@@ -1,0 +1,236 @@
+"""On-disk, content-addressed cache for CSF/UCSF generation results.
+
+Both `list_CSF` (from `CSFs()`/`generate_CASCI_space`) and the final UCSF
+list (from `UCSFs_from_mp2()`/`ucsfs_from_avo()`) share the same per-entry
+shape: a list of `[dets, decimals, coeffs]` triplets, where `dets` is a list
+of 1-D float occupation vectors (all the same length), `decimals` is a list
+of plain Python ints (`get_on_idx`'s output — unbounded precision, so it is
+never forced into a fixed-width numpy int array), and `coeffs` is a 1-D
+float array.
+
+Each cache entry is stored as plain `.npy` arrays plus a small JSON
+manifest — never pickle — so a cache directory can be inspected or copied
+with nothing but `numpy`/`json`, and never executes arbitrary code on load.
+
+    <cache_dir>/<prefix>__<hash8>/
+        manifest.json   # version, key fields (for auditing), n_entries,
+                         # norb2, offsets, decimals, and (CSF-level only)
+                         # somo_dmo
+        dets.npy         # float64, shape (total_dets, norb2)
+        coeffs.npy       # float64, shape (total_dets,)
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import warnings
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+CACHE_VERSION = 1
+
+
+def file_fingerprint(path: str) -> str:
+    """sha256 hex digest of a file's bytes.
+
+    Used instead of path/mtime so an in-place edit of a FCIDUMP or sidecar
+    .npy (same path, new content) correctly invalidates the cache.
+    """
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _key_digest(prefix: str, fields: Dict[str, Any]) -> str:
+    canonical = json.dumps(fields, sort_keys=True, default=str)
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:8]
+    return f"{prefix}__{digest}"
+
+
+def csf_cache_key(
+    molecule_fingerprint: str,
+    nelec: int,
+    n_spatialmo: int,
+    lowest_mo_csf: int,
+    highest_mo_csf: int,
+    seniorities: Optional[Sequence[int]],
+    max_seniority: int,
+    mol_stem: str = "mol",
+) -> Tuple[str, Dict[str, Any]]:
+    """Cache key for `CSFs()` output. Mirrors `CSFs()`'s `target_seniorities`
+    logic (`main.py`): explicit `seniorities` overrides the contiguous
+    `0..max_seniority` range when given.
+    """
+    seniority_spec = (
+        sorted(int(s) for s in seniorities) if seniorities is not None
+        else ["max", int(max_seniority)]
+    )
+    fields = {
+        "cache_version": CACHE_VERSION,
+        "kind": "csf",
+        "molecule_fingerprint": molecule_fingerprint,
+        "nelec": nelec,
+        "n_spatialmo": n_spatialmo,
+        "lowest_mo_csf": lowest_mo_csf,
+        "highest_mo_csf": highest_mo_csf,
+        "seniority_spec": seniority_spec,
+        # main.py always calls CSFs() with these; recorded so a future code
+        # change that actually varies them can't silently collide with old
+        # cache entries.
+        "l_pair_ex": False,
+        "l_single_spin_coupling": True,
+    }
+    sen_tag = (
+        "-".join(str(s) for s in seniority_spec) if seniorities is not None
+        else f"max{max_seniority}"
+    )
+    prefix = f"csf__{mol_stem}__csf{lowest_mo_csf}-{highest_mo_csf}__sen{sen_tag}"
+    return _key_digest(prefix, fields), fields
+
+
+def ucsf_cache_key(
+    csf_fields: Dict[str, Any],
+    orbene_source: str,
+    mo_energy_fingerprint: Optional[str],
+    lowest_mo_ucsf: int,
+    highest_mo_ucsf: int,
+    mp2_ampld_thrsh: float,
+    avo: bool,
+    mol_stem: str = "mol",
+) -> Tuple[str, Dict[str, Any]]:
+    """Cache key for `UCSFs_from_mp2()`/`ucsfs_from_avo()` output.
+
+    Extends the CSF-level fields (the UCSF generation always starts from a
+    `list_CSF`) with everything additional that feeds `orbene`/MP2 pair
+    selection. `nparal` is deliberately excluded: it only controls internal
+    worker-process count and must not affect the result.
+    """
+    fields = dict(csf_fields)
+    fields.update({
+        "cache_version": CACHE_VERSION,
+        "kind": "ucsf",
+        "orbene_source": orbene_source,
+        "mo_energy_fingerprint": mo_energy_fingerprint,
+        "lowest_mo_ucsf": lowest_mo_ucsf,
+        "highest_mo_ucsf": highest_mo_ucsf,
+        "mp2_ampld_thrsh": mp2_ampld_thrsh,
+        "avo": bool(avo),
+    })
+    prefix = (
+        f"ucsf__{mol_stem}__csf{fields['lowest_mo_csf']}-{fields['highest_mo_csf']}"
+        f"__ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}__mp2{mp2_ampld_thrsh}__avo{avo}"
+    )
+    return _key_digest(prefix, fields), fields
+
+
+def _flatten_entries(
+    entries: List[Any],
+) -> Tuple[np.ndarray, np.ndarray, List[int], List[int], int]:
+    """Flatten a list of [dets, decimals, coeffs] triplets into stacked
+    arrays plus CSR-style offsets marking each entry's determinant range."""
+    offsets = [0]
+    flat_dets: List[np.ndarray] = []
+    flat_decimals: List[int] = []
+    flat_coeffs: List[float] = []
+    norb2 = 0
+    for dets, decimals, coeffs in entries:
+        if flat_dets == [] and norb2 == 0 and len(dets) > 0:
+            norb2 = int(len(dets[0]))
+        flat_dets.extend(np.asarray(d, dtype=np.float64) for d in dets)
+        flat_decimals.extend(int(d) for d in decimals)
+        flat_coeffs.extend(float(c) for c in coeffs)
+        offsets.append(offsets[-1] + len(dets))
+
+    dets_arr = (
+        np.asarray(flat_dets, dtype=np.float64) if flat_dets
+        else np.zeros((0, norb2), dtype=np.float64)
+    )
+    coeffs_arr = np.asarray(flat_coeffs, dtype=np.float64)
+    return dets_arr, coeffs_arr, flat_decimals, offsets, norb2
+
+
+def save_entries(
+    cache_dir: str,
+    key: str,
+    fields: Dict[str, Any],
+    entries: List[Any],
+    somo_dmo: Optional[List[Any]] = None,
+) -> None:
+    """Write a cache entry. No-op if it already exists (another process may
+    have won a concurrent write race — a rare double-compute, not a bug)."""
+    entry_dir = os.path.join(cache_dir, key)
+    if os.path.isdir(entry_dir):
+        return
+
+    dets_arr, coeffs_arr, flat_decimals, offsets, norb2 = _flatten_entries(entries)
+    manifest: Dict[str, Any] = {
+        "cache_version": CACHE_VERSION,
+        "key_fields": fields,
+        "n_entries": len(entries),
+        "norb2": norb2,
+        "offsets": offsets,
+        "decimals": flat_decimals,
+    }
+    if somo_dmo is not None:
+        manifest["somo_dmo"] = [[list(s), list(d)] for s, d in somo_dmo]
+
+    os.makedirs(cache_dir, exist_ok=True)
+    tmp_dir = tempfile.mkdtemp(prefix=f".tmp_{key}_", dir=cache_dir)
+    try:
+        np.save(os.path.join(tmp_dir, "dets.npy"), dets_arr)
+        np.save(os.path.join(tmp_dir, "coeffs.npy"), coeffs_arr)
+        with open(os.path.join(tmp_dir, "manifest.json"), "w") as f:
+            json.dump(manifest, f)
+        if os.path.isdir(entry_dir):
+            # Another process finished writing this exact entry while we
+            # were computing/serializing it.
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            return
+        os.rename(tmp_dir, entry_dir)
+    except Exception:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+
+
+def load_entries(
+    cache_dir: str, key: str
+) -> Optional[Tuple[List[Any], Optional[List[Any]]]]:
+    """Load a cache entry. Returns None on any miss (absent, unreadable, or
+    stale cache_version) — logged as a warning for anything but a plain
+    absent entry, never raised."""
+    entry_dir = os.path.join(cache_dir, key)
+    manifest_path = os.path.join(entry_dir, "manifest.json")
+    if not os.path.isfile(manifest_path):
+        return None
+
+    try:
+        with open(manifest_path) as f:
+            manifest = json.load(f)
+        if manifest.get("cache_version") != CACHE_VERSION:
+            warnings.warn(f"Cache entry '{entry_dir}' has a stale cache_version; regenerating.")
+            return None
+
+        dets_arr = np.load(os.path.join(entry_dir, "dets.npy"))
+        coeffs_arr = np.load(os.path.join(entry_dir, "coeffs.npy"))
+        offsets = manifest["offsets"]
+        decimals = manifest["decimals"]
+
+        entries = []
+        for i in range(manifest["n_entries"]):
+            lo, hi = offsets[i], offsets[i + 1]
+            dets = [dets_arr[j] for j in range(lo, hi)]
+            entries.append([dets, decimals[lo:hi], coeffs_arr[lo:hi]])
+
+        somo_dmo = manifest.get("somo_dmo")
+        if somo_dmo is not None:
+            somo_dmo = [[tuple(s), tuple(d)] for s, d in somo_dmo]
+
+        return entries, somo_dmo
+    except Exception as e:
+        warnings.warn(f"Failed to load cache entry '{entry_dir}': {e}. Treating as a miss.")
+        return None

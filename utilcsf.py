@@ -1147,7 +1147,8 @@ def make_pair_ex_space(list_ref_SD,list_ref_idx,list_ref_coef,hdmo,lvmo,nmo,debu
 
     return list_ex_space
 
-def prepare_mp2_amplitudes_actmo(hole_upbound,part_lowbound,orbene,tbt,l_no_sym=False,debug=False):
+def prepare_mp2_amplitudes_actmo(hole_upbound,part_lowbound,orbene,tbt,l_no_sym=False,debug=False,
+                                  near_degenerate_thrsh=1e-4):
     """
     Prepare MP2 amplitudes and correlation energies for interaction pairs (i,a).
     
@@ -1182,7 +1183,14 @@ def prepare_mp2_amplitudes_actmo(hole_upbound,part_lowbound,orbene,tbt,l_no_sym=
         Handle degenerate orbital pairs specially
     debug : bool
         Print debugging information
-        
+    near_degenerate_thrsh : float
+        Orbital pairs with 0 < abs(orbene[i]-orbene[a]) < near_degenerate_thrsh (Hartree)
+        get their amplitude clipped to sign(ampld)*min(abs(ampld), 0.25*pi) instead of the
+        raw numerator/denominator ratio, since a small-but-nonzero denominator can otherwise
+        produce an arbitrarily large amplitude (used downstream as a rotation angle, where
+        nothing else in the pipeline bounds its magnitude). A warning is printed whenever this
+        fires so callers (e.g. parameter_sweep_naive_grid_search.py) can pick it up from stdout.
+
     Returns:
     --------
     mp2_ampld_list : list
@@ -1223,6 +1231,12 @@ def prepare_mp2_amplitudes_actmo(hole_upbound,part_lowbound,orbene,tbt,l_no_sym=
                     continue
                     
             ampld = numerator/denominator
+            if abs(denominator) < near_degenerate_thrsh:
+                clipped_ampld = np.sign(ampld) * min(abs(ampld), 0.25*np.pi)
+                print(f'WARNING: near-degenerate MP2 pair i={i} a={a} '
+                      f'deltaE={denominator:.6e} thrsh={near_degenerate_thrsh:.1e} '
+                      f'ampld_raw={ampld:.6f} ampld_clipped={clipped_ampld:.6f}')
+                ampld = clipped_ampld
             ia_pair_list.append([i,a])
             Ecorr_1pair = (2.0*numerator)**2/(2.0*denominator) # MP2 correlation energy for this pair
             mp2_ampld_list.append(ampld)
@@ -5060,19 +5074,28 @@ def SD_CSF_CoupCoef(S_by2,M_by2,tN_by2,sigma_by2):
     return CoupCoef
 
     
-def generate_CASCI_space(Norb_total, 
+def generate_CASCI_space(Norb_total,
                          Nel_total,
                          Nactorb,
                          Nactel,
                          S_by2,
-                         list_seniority=[],
+                         list_seniority=None,
                          list_mo_exclud=[],
                          l_pair_ex=True,
+                         l_single_spin_coupling=False,
                          debug=False) -> tuple[list, list]:
     """
     Generate all CSFs in a CAS space with total spin S. The integral SX2 is read-in
     as S_by2. S_by2 also gives the minimum number of singly occupied orbitals
     in the CAS space.
+
+    l_single_spin_coupling: if True, only the first genealogically-coupled spin
+        function is generated for each SOMO/DMO orbital assignment, instead of
+        all f(s) (Catalan-related) spin-coupling prototypes. Use this when the
+        caller only wants one canonical CSF per orbital-occupation pattern (e.g.
+        main.py, which used to generate all f(s) and immediately discard all but
+        the first via a post-hoc filter). Defaults to False to preserve the
+        historical behavior of returning every spin-coupling prototype.
 
     returns: list_CSF: list of CSFs in the CAS space
              list_SOMO_DMO: list of SOMO and DMO orbitals for each CSF
@@ -5080,6 +5103,9 @@ def generate_CASCI_space(Norb_total,
 
     from itertools import combinations
     import copy
+
+    if list_seniority is None:
+        list_seniority = []
 
     if debug: print('\nIn generate_CASCI_space')
 
@@ -5137,7 +5163,9 @@ def generate_CASCI_space(Norb_total,
         if N_SOMO != 0: 
             l_opensh = True
             list_CSF_prototype = geneological_SD_CSF(N_alpha, N_beta,False)
-            if debug: 
+            if l_single_spin_coupling:
+                list_CSF_prototype = list_CSF_prototype[:1]
+            if debug:
                 print(f'\n# of SOMOs: {N_SOMO}')
                 print(f'Dimension of list_CSF_prototype {len(list_CSF_prototype)}')
                 print('Compare it with Fig 2.1 of Helgaker book')
@@ -5177,14 +5205,24 @@ def generate_CASCI_space(Norb_total,
             for SOMO in SOMO_comb:
                 list_left_orb.remove(SOMO)
            #print(f'SOMOs: {SOMO_comb}, left over orbitals: {list_left_orb}')
-            list_DMO_comb = list(combinations(list_left_orb,Ndmo))
-            dmo_sum_1st = np.sum(list_DMO_comb[0])
+            if l_pair_ex:
+                # All DMO assignments are needed, so materialize the full list and
+                # sanity-check that itertools.combinations yields it in ascending
+                # (smallest-sum-first) order, as the rest of this loop assumes.
+                list_DMO_comb = list(combinations(list_left_orb,Ndmo))
+                dmo_sum_1st = np.sum(list_DMO_comb[0])
+            else:
+                # Only the first (lowest-index) DMO assignment is ever used below
+                # (the loop breaks after one iteration), so avoid materializing
+                # every combination just to discard all but the first.
+                list_DMO_comb = [next(combinations(list_left_orb,Ndmo))]
             for DMO_comb in list_DMO_comb:
-                dmo_sum = np.sum(DMO_comb)
-                if dmo_sum < dmo_sum_1st:
-                    print('The 0th DOM_comb does not give the smallest summation. Watching out!!!')
-                    print(list_DMO_comb[0],DMO_comb)
-                    sys.exit()
+                if l_pair_ex:
+                    dmo_sum = np.sum(DMO_comb)
+                    if dmo_sum < dmo_sum_1st:
+                        print('The 0th DOM_comb does not give the smallest summation. Watching out!!!')
+                        print(list_DMO_comb[0],DMO_comb)
+                        sys.exit()
                 list_VMO = copy.deepcopy(list_left_orb)
                 for MO in DMO_comb:
                     list_VMO.remove(MO)
@@ -7434,14 +7472,23 @@ def recursive_flips(
     """
     if depth == 0:
         return states
-    
+
     next_generation_states = []
     for state in states:
         new_configs = generate_pairwise_flips_that_conserve_total_spin(
             state, indices_to_flip
         )
         next_generation_states.extend(new_configs)
-    
+
+    # Collapse duplicate states before recursing further: different flip orders
+    # reach the same configuration, and without deduplication the frontier size
+    # grows combinatorially with depth (e.g. ~9.7M raw states for 10 unpaired
+    # orbitals, vs. 252 distinct ones) instead of staying bounded.
+    next_generation_states = [
+        np.array(state_tuple) for state_tuple in
+        {tuple(state) for state in next_generation_states}
+    ]
+
     return recursive_flips(next_generation_states, indices_to_flip, depth - 1)
 
         

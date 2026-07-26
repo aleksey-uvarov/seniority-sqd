@@ -1,0 +1,64 @@
+{
+  "name": "seniority-sqd",
+  "build": {
+    "dockerfile": "../env/Dockerfile",
+    "context": "../env"
+  },
+
+  // Bind the repo at /workspace, matching the path every script's
+  // default args already assume (see PYTHONPATH below).
+  "workspaceFolder": "/workspace",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached",
+
+  "containerEnv": {
+    "PYTHONPATH": "/workspace",
+    // Cuts down on non-essential outbound calls (telemetry/update checks)
+    // so Claude Code has less to fail on if the network is restrictive.
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+  },
+
+  // Memory/shm sized per env/README.md's "Memory & shared-memory sizing"
+  // section — joblib parallel sweeps get OOM-killed under Docker's defaults.
+  "runArgs": [
+    "--shm-size=2g",
+    "--memory=16g",
+    "--memory-swap=20g"
+  ],
+
+  "features": {
+    // Pulls in Node (a dependency of the Claude Code CLI) if the base
+    // image doesn't already have it.
+    "ghcr.io/devcontainers/features/node:1": {},
+    // Installs the `claude` CLI itself.
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {}
+  },
+
+  // Persist `claude login` across rebuilds. A named volume (not a bind
+  // mount of the host's ~/.claude) so the container gets its own
+  // credential store instead of inheriting host state.
+  // Hardcoded to /root/.claude (not ${containerEnv:HOME}) because this
+  // extension version passes that variable through unsubstituted to
+  // `docker run --mount`, which then rejects it as a non-absolute path.
+  // env/Dockerfile has no USER directive, so the container always runs
+  // as root, i.e. HOME is always /root.
+  "mounts": [
+    "source=claude-code-config-${devcontainerId},target=/root/.claude,type=volume"
+  ],
+
+  "forwardPorts": [8888],
+  "portsAttributes": {
+    "8888": { "label": "JupyterLab" }
+  },
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-toolsai.jupyter"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/usr/bin/python3"
+      }
+    }
+  }
+}

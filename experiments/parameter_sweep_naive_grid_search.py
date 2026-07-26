@@ -79,6 +79,17 @@ def discover_molecule_paths(molecule_input: Union[str, List[str]]) -> List[Path]
         raise FileNotFoundError(f"Path not found: {molecule_input}")
 
 
+def project_onto_max_seniority(civec, strs_a, strs_b):
+    """Zero out all determinants that aren't all-singly-occupied."""
+    proj = civec.copy()
+    for ia, A in enumerate(strs_a):
+        for ib, B in enumerate(strs_b):
+            doubly = int(A) & int(B)   # doubly-occupied orbitals
+            if doubly != 0:            # any doubly-occupied? kill it
+                proj[ia, ib] = 0.0
+    norm = np.linalg.norm(proj)
+    return proj / norm, norm**2        # normalized state, and the weight W10
+
 def extract_stretch_distance(fcidump_path: Path) -> str:
     """Extract stretch distance from filename for organizing results.
     
@@ -131,6 +142,22 @@ def read_molecule_info(fcidump_path):
                          f"Error: {str(e)}\n"
                          f"Make sure you've run Step 1 to generate Hamiltonians first.")
 
+def format_max_seniority(config: Dict[str, Any]) -> str:
+    """Human-readable max_seniority value for display/reporting.
+
+    config['max_seniority'] is always a real int under the hood — generate_
+    parameter_grid sets it to max(config['seniorities']) for seniorities-set
+    configs, since validate_config, config_to_key, and the --max_seniority
+    forward to main.py all need a plain int. This only affects how the value
+    is *displayed*, flagging that it was derived from --seniorities-sets
+    (and is ignored by main.py in favor of --seniorities) rather than set
+    directly by the user.
+    """
+    if config.get('seniorities'):
+        return f"{config['max_seniority']} (superseded by seniorities-sets: {list(config['seniorities'])})"
+    return str(config.get('max_seniority'))
+
+
 def validate_config(config, n_orbitals, n_electrons):
     """Check if configuration respects molecular constraints."""
     # Basic range checks
@@ -154,7 +181,7 @@ def validate_config(config, n_orbitals, n_electrons):
     max_unpaired = min(n_active_electrons, n_active_orbitals * 2 - n_active_electrons)
     
     if config['max_seniority'] > max_unpaired:
-        print(f"Invalid max_seniority: {config['max_seniority']} exceeds max unpaired electrons {max_unpaired} in CSF space")
+        print(f"Invalid max_seniority: {format_max_seniority(config)} exceeds max unpaired electrons {max_unpaired} in CSF space")
         print("More info: ")
         print(f"n_active_orbitals={n_active_orbitals}")
         print(f"n_orbitals={n_orbitals}")
@@ -162,7 +189,21 @@ def validate_config(config, n_orbitals, n_electrons):
         print(f"n_electrons_before_active_space={n_electrons_before_active}")
         print(f"n_active_electrons={n_active_electrons}")
         return False
-    
+
+    # When an explicit seniorities set is used (main.py --seniorities), validate
+    # every individual target seniority: main.py only builds singlet CSFs, so
+    # each value must be a non-negative even integer within max_unpaired.
+    if config.get('seniorities'):
+        for s in config['seniorities']:
+            if s < 0 or s % 2 != 0:
+                print(f"Invalid seniority {s} in seniorities set {config['seniorities']}: "
+                      "must be a non-negative even integer (singlet CSFs only)")
+                return False
+            if s > max_unpaired:
+                print(f"Invalid seniority {s} in seniorities set {config['seniorities']}: "
+                      f"exceeds max unpaired electrons {max_unpaired} in CSF space")
+                return False
+
     return True
 
 
@@ -176,7 +217,7 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
 })
 
 
-def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = None, orbene_source: str = None) -> List[Dict[str, Any]]:
+def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = None, orbene_source: str = None, cache_dir: str = None) -> List[Dict[str, Any]]:
     """Generate valid parameter combinations for a single molecule."""
     n_orbitals, n_electrons = read_molecule_info(molecule_path)
     
@@ -205,12 +246,22 @@ def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = Non
             config['lowest_mo_csf'] = lo
             config['highest_mo_csf'] = hi
 
+        # When an explicit seniorities set (main.py --seniorities) is used instead
+        # of a max_seniority sweep, 'max_seniority' is a [None] placeholder in
+        # param_ranges. Derive a real value here purely for validate_config/
+        # naming/display — main.py itself ignores --max_seniority once
+        # --seniorities is forwarded.
+        if config.get('seniorities'):
+            config['max_seniority'] = max(config['seniorities'])
+
         # Store absolute path to avoid issues when loading from different working directories
         config['input_molecule'] = str(molecule_path.absolute())
         if orbene_input is not None:
             config['orbene_input'] = str(orbene_input)
         if orbene_source is not None:
             config['orbene_source'] = str(orbene_source)
+        if cache_dir is not None:
+            config['cache_dir'] = str(cache_dir)
 
         # Deduplicate: skip configs whose effective key was already added
         # (can happen after normalising adaptive params above).
@@ -225,7 +276,7 @@ def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = Non
     return configs
 
 
-def generate_parameter_grid_multi_molecule(molecule_input: Union[str, List[str]], param_ranges: Dict[str, List[Any]], orbene_input: str = None, orbene_source: str = None) -> List[Dict[str, Any]]:
+def generate_parameter_grid_multi_molecule(molecule_input: Union[str, List[str]], param_ranges: Dict[str, List[Any]], orbene_input: str = None, orbene_source: str = None, cache_dir: str = None) -> List[Dict[str, Any]]:
     """
     Generate valid parameter combinations across multiple molecules.
     
@@ -251,7 +302,7 @@ def generate_parameter_grid_multi_molecule(molecule_input: Union[str, List[str]]
         print(f"Processing molecule: {mol_path.name}")
         try:
             print(f"  Reading molecule info...")
-            configs = generate_parameter_grid(mol_path, param_ranges, orbene_input=orbene_input, orbene_source=orbene_source)
+            configs = generate_parameter_grid(mol_path, param_ranges, orbene_input=orbene_input, orbene_source=orbene_source, cache_dir=cache_dir)
             all_configs.extend(configs)
             print(f"  Generated {len(configs)} valid configurations")
         except Exception as e:
@@ -298,6 +349,39 @@ def parse_sds_from_stdout(stdout: str) -> tuple:
             pass
     
     return full_info, total_pre
+
+def parse_filter_reduction_from_stdout(stdout: str) -> Optional[Tuple[int, int]]:
+    """Return (n_total, n_kept) from the [filter] line, or None if absent."""
+    import re
+    match = re.search(r"\[filter\]\s+(\d+)\s+SDs read\s+→\s+(\d+)\s+kept", stdout)
+    if match:
+        return int(match.group(1)), int(match.group(2))
+    return None
+
+_NEAR_DEGENERATE_MP2_RE = re.compile(
+    r"near-degenerate MP2 pair i=(\d+) a=(\d+) "
+    r"deltaE=([\-\d.eE+]+) thrsh=([\-\d.eE+]+) "
+    r"ampld_raw=([\-\d.eE+]+) ampld_clipped=([\-\d.eE+]+)"
+)
+
+
+def parse_near_degenerate_mp2_warnings_from_stdout(stdout: str) -> List[Dict[str, Any]]:
+    """Return one dict per near-degenerate MP2 pair warning found in stdout.
+
+    These warnings come from utilcsf.py's prepare_mp2_amplitudes_actmo, which
+    clips the MP2 amplitude for orbital pairs with a small-but-nonzero energy
+    gap (see near_degenerate_thrsh there) instead of letting a near-zero
+    denominator blow up the amplitude unbounded.
+    """
+    warnings_found = []
+    for match in _NEAR_DEGENERATE_MP2_RE.finditer(stdout):
+        i, a, delta_e, thrsh, ampld_raw, ampld_clipped = match.groups()
+        warnings_found.append({
+            'i': int(i), 'a': int(a),
+            'deltaE': float(delta_e), 'threshold': float(thrsh),
+            'ampld_raw': float(ampld_raw), 'ampld_clipped': float(ampld_clipped),
+        })
+    return warnings_found
 
 
 def parse_split_spins_from_stdout(stdout: str) -> tuple:
@@ -347,8 +431,12 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
 
 
 
+    sen_tag = (
+        '-'.join(str(s) for s in config['seniorities']) if config.get('seniorities')
+        else str(config['max_seniority'])
+    )
     unique_id_for_this_run = (f"{molecule_path.stem}_csf{config['lowest_mo_csf']}-{config['highest_mo_csf']}"
-                              + f"_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{config['max_seniority']}"
+                              + f"_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{sen_tag}"
                               + f"_shots{config['shots']}_avo{config.get('avo', False)}")
     if 'seed' in config and config['seed'] is not None:
         unique_id_for_this_run += f"_seed{config['seed']}"
@@ -370,11 +458,25 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         '--nparal', str(config.get('nparal', 2)),
     ]
 
+    # Explicit seniority targets (main.py --seniorities) override --max_seniority's
+    # contiguous 0..max_seniority range: only the requested seniorities are ever
+    # generated, e.g. seniority 10 alone without also generating 0, 2, 4, 6, 8.
+    if config.get('seniorities'):
+        cmd.extend(['--seniorities', ','.join(str(s) for s in config['seniorities'])])
+
     # Add orbital energies sidecar if specified
     if config.get('orbene_input') is not None:
         cmd.extend(['--mo_energy_file', str(config['orbene_input'])])
     if config.get('orbene_source') and config['orbene_source'] != 'auto':
         cmd.extend(['--orbene_source', str(config['orbene_source'])])
+
+    # Forward the CSF/UCSF generation cache dir, if configured (see
+    # csf_ucsf_cache.py) — lets identical (molecule, active-space, seniority,
+    # mp2_ampld_thrsh, avo) combinations be generated once and reused across
+    # the many subprocess invocations that only vary shots/seed/split_spins/
+    # enrich_samples/allocation-mode, none of which affect CSF/UCSF content.
+    if config.get('cache_dir'):
+        cmd.extend(['--cache_dir', str(config['cache_dir'])])
 
     # Add seed if specified
     if 'seed' in config and config['seed'] is not None:
@@ -450,6 +552,11 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         energy = parse_energy_from_stdout(stdout) if success and not config.get('sample_only') else None
         num_csfs = parse_csfs_from_stdout(stdout) if success else None
         full_info_sds, total_sds_pre = parse_sds_from_stdout(stdout) if success else ("", None)
+        filter_reduction = parse_filter_reduction_from_stdout(stdout) if success else None
+        near_degenerate_mp2_warnings = parse_near_degenerate_mp2_warnings_from_stdout(stdout)
+        if near_degenerate_mp2_warnings:
+            print(f"WARNING: {len(near_degenerate_mp2_warnings)} near-degenerate MP2 pair(s) "
+                  f"clipped in this run (config: {unique_id_for_this_run})")
 
         unique_single_spin, total_sds_post = (
             parse_split_spins_from_stdout(stdout)
@@ -466,8 +573,11 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             'num CSFs': num_csfs,
             'full info SDs': full_info_sds,
             'Total SDs (pre-split-spins)': total_sds_pre,
+            'SDs before filter': filter_reduction[0] if filter_reduction else None,
+            'SDs after filter': filter_reduction[1] if filter_reduction else None,
             'unique single-spin SDs': unique_single_spin,
             'Total SDs (post-split-spins)': total_sds_post,
+            'near_degenerate_mp2_warnings': near_degenerate_mp2_warnings,
             'stderr': result.stderr,
             'associated SDs file': f'sampled_sds_{unique_id_for_this_run}.txt' if config.get('sample_only') else None
         }
@@ -491,7 +601,7 @@ def format_error_output(result: Dict[str, Any]) -> Dict[str, Any]:
             'molecule': Path(cfg['input_molecule']).name,
             'CSF_range': f"[{cfg['lowest_mo_csf']}-{cfg['highest_mo_csf']}]",
             'UCSF_range': f"[{cfg['lowest_mo_ucsf']}-{cfg['highest_mo_ucsf']}]",
-            'seniority': cfg['max_seniority'],
+            'seniority': format_max_seniority(cfg),
             'shots': cfg['shots'],
             'mp2_ampld_thrsh': cfg.get('mp2_ampld_thrsh', 0.0),
             'options': {k: v for k, v in cfg.items() if k in ['no_pairs', 'split_spins', 'enrich_samples', 'avo'] and v}
@@ -544,7 +654,14 @@ def analyze_results(results):
     print(f"Successful: {len(successful)} ({100*len(successful)/len(results):.1f}%)")
     print(f"Failed: {len(failed)} ({100*len(failed)/len(results):.1f}%)")
     print(f"Errors: {len(errors)} ({100*len(errors)/len(results):.1f}%)")
-    
+
+    runs_with_near_degenerate = [r for r in results if r.get('near_degenerate_mp2_warnings')]
+    if runs_with_near_degenerate:
+        total_pairs_clipped = sum(len(r['near_degenerate_mp2_warnings']) for r in runs_with_near_degenerate)
+        print(f"\n⚠️  Near-degenerate MP2 pairs clipped: {total_pairs_clipped} pair(s) "
+              f"across {len(runs_with_near_degenerate)}/{len(results)} run(s) "
+              f"(see 'near_degenerate_mp2_warnings' in the JSONL results for details)")
+
     # Group results by molecule
     molecules_in_results = set()
     for r in results:
@@ -573,7 +690,7 @@ def analyze_results(results):
             print(f"  Molecule: {Path(best_config['input_molecule']).name}")
             print(f"  CSF range: [{best_config['lowest_mo_csf']}-{best_config['highest_mo_csf']}]")
             print(f"  UCSF range: [{best_config['lowest_mo_ucsf']}-{best_config['highest_mo_ucsf']}]")
-            print(f"  Seniority: {best_config['max_seniority']}")
+            print(f"  Seniority: {format_max_seniority(best_config)}")
             print(f"  Shots: {best_config['shots']}")
             
             # If multiple molecules, show best for each
@@ -615,7 +732,7 @@ def config_to_key(config):
     completion detection (each replicate assigns a fresh seed to every config).
     """
     key_params = ['input_molecule', 'lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
-                  'max_seniority', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins',
+                  'max_seniority', 'seniorities', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins',
                   'enrich_samples', 'avo',
                   'clairvoyant', 'clairvoyant_cutoff',
                   'approx_clairvoyance_exp', 'exp_gamma',
@@ -623,7 +740,12 @@ def config_to_key(config):
                   'adaptive_sampling', 'adaptive_sampling_scorer',
                   'exploration', 'adaptation', 'adaptive_n_rounds',
                   'en_bandit_window', 'en_bandit_beta', "sen_greater_than"]
-    return tuple(config.get(k, None) for k in key_params)
+    def _hashable(v):
+        # 'seniorities' is a tuple in freshly-generated configs but comes back
+        # as an unhashable JSON list when a config is round-tripped through a
+        # JSONL results file (json.loads has no tuple type).
+        return tuple(v) if isinstance(v, list) else v
+    return tuple(_hashable(config.get(k, None)) for k in key_params)
 
 
 def load_completed_configs(results_file):
@@ -724,7 +846,7 @@ def filter_pending_configs(all_configs, completed_configs, failed_configs=None):
             mol = Path(cfg.get('input_molecule', 'unknown')).name
             print(f"    - {mol}  csf=[{cfg.get('lowest_mo_csf')}-{cfg.get('highest_mo_csf')}]"
                   f"  ucsf=[{cfg.get('lowest_mo_ucsf')}-{cfg.get('highest_mo_ucsf')}]"
-                  f"  sen={cfg.get('max_seniority')}  shots={cfg.get('shots')}")
+                  f"  sen={format_max_seniority(cfg)}  shots={cfg.get('shots')}")
 
     if pending_new:
         print(f"\n  New (unseen) configurations to run: {len(pending_new)}")
@@ -855,6 +977,11 @@ def matchmaker(jsonl_dir, text_dir, scorer_filter: Optional[str] = None):
                     
                     # Check if file exists
                     if not sd_file_path.exists():
+                        # 'associated SDs file' is recorded unconditionally for sample_only
+                        # configs regardless of whether the run succeeded (see
+                        # run_single_experiment), so a missing file here usually just means
+                        # that run's main.py crashed before it got to sampling (e.g. an
+                        # import error on the cluster) rather than the file being lost.
                         print(f"  Warning: SD file not found: {sd_filename}")
                         missing_count += 1
                         continue
@@ -1005,6 +1132,13 @@ Examples:
                             'original HF reconstruction, for an A/B comparison.')
     parser.add_argument("--orbitals-dir", type=str, default=None,
                        help="Directory containing .n_orbitals files for each molecule (optional)")
+    parser.add_argument('--cache-dir', type=str, default=None,
+                       help='Directory for the on-disk CSF/UCSF generation cache (forwarded to '
+                            'main.py --cache_dir; see csf_ucsf_cache.py). When set, configs that '
+                            'differ only in shots/seed/split_spins/enrich_samples/allocation-mode '
+                            '(none of which affect CSF/UCSF content) reuse a single generated '
+                            'result instead of regenerating it per subprocess. Disabled (default) '
+                            'when omitted.')
     parser.add_argument('--output-dir', type=str, default='experiments',
                        help='Base output directory for results (default: experiments)')
     parser.add_argument('--results-file', type=str, default=None,
@@ -1053,6 +1187,13 @@ Examples:
                        help='Comma-separated values for highest_mo_ucsf (default: "auto" = n_orbitals-1)')
     parser.add_argument('--max-seniority', type=str, default='2',
                        help='Comma-separated values for max_seniority (default: "2")')
+    parser.add_argument('--seniorities-sets', type=str, default=None,
+                       help='JSON-encoded list of explicit seniority-target lists, '
+                            'e.g. "[[10],[0,4,10]]". When provided, supersedes '
+                            '--max-seniority as the seniority dimension of the grid: '
+                            'each inner list is forwarded directly as main.py '
+                            '--seniorities (only those seniorities are generated, '
+                            'instead of the contiguous 0..max_seniority range).')
     parser.add_argument('--shots', type=str, default='1000,10000,100000,1000000',
                        help='Comma-separated values for shots (default: "1000,10000,100000,1000000")')
     parser.add_argument('--mp2-ampld-thrsh', type=str, default='0.0',
@@ -1089,9 +1230,12 @@ Examples:
                        help='Export the shot allocation dictionary to a text file in the results directory')
 
     # Adaptive sampling options
-    parser.add_argument('--adaptive-sampling', action='store_true',
-                       help='Enable adaptive sample reallocation (requires an allocation mode '
-                            'other than uniform as prior distribution)')
+    parser.add_argument('--adaptive-sampling', type=str, default='false',
+                       help='Comma-separated true/false values for adaptive_sampling (default: '
+                            '"false"). Pass "true,false" to sweep both the uniform baseline and '
+                            'adaptive reallocation (one config per --adaptive-sampling-scorer) in '
+                            'the same run. Adaptive reallocation requires an allocation mode other '
+                            'than uniform as prior distribution unless exploration+adaptation == 1.0.')
     parser.add_argument('--adaptive-sampling-scorer', type=str, default='diagonal',
                        help='Comma-separated scorer(s) for adaptive reallocation: '
                             'diagonal, en, en_bandit_loo, en_bandit_block (default: "diagonal")')
@@ -1156,6 +1300,20 @@ def parse_csf_active_spaces(s: str) -> List[Tuple[int, int]]:
     """
     parsed = json.loads(s)
     return [(int(lo), int(hi)) for lo, hi in parsed]
+
+
+def parse_seniorities_sets(s: str) -> List[Tuple[int, ...]]:
+    """Parse a JSON-encoded list of explicit seniority-target lists.
+
+    Expected format: "[[10],[0,4,10]]"
+    Each inner list is one set of target seniorities, forwarded directly as
+    main.py's --seniorities (comma-joined). This supersedes --max-seniority's
+    contiguous 0..max_seniority range for that grid entry — only the listed
+    seniorities are ever generated (e.g. seniority 10 alone, without also
+    generating 0, 2, 4, 6, 8).
+    """
+    parsed = json.loads(s)
+    return [tuple(int(x) for x in group) for group in parsed]
 
 
 def build_allocation_mode_list(clairvoyant=False, clairvoyant_cutoff_list=None,
@@ -1243,7 +1401,16 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         highest_mo_csf_list = parse_int_list(args.highest_mo_csf)
         csf_active_space_list = list(product(lowest_mo_csf_list, highest_mo_csf_list))
     highest_mo_ucsf_list = [n_orbitals - 1] if args.highest_mo_ucsf == 'auto' else parse_int_list(args.highest_mo_ucsf)
-    max_seniority_list = parse_int_list(args.max_seniority)
+
+    # Explicit seniorities sets (--seniorities-sets) supersede --max-seniority as
+    # the seniority dimension of the grid. When present, 'max_seniority' becomes
+    # a single-element [None] placeholder — generate_parameter_grid derives a
+    # real value from each seniorities tuple purely for validation/naming, since
+    # main.py ignores --max_seniority once --seniorities is forwarded.
+    seniorities_sets_list = (
+        parse_seniorities_sets(args.seniorities_sets) if getattr(args, 'seniorities_sets', None) else None
+    )
+    max_seniority_list = [None] if seniorities_sets_list is not None else parse_int_list(args.max_seniority)
     shots_list = parse_int_list(args.shots)
     mp2_ampld_thrsh_list = parse_float_list(args.mp2_ampld_thrsh)
     enrich_samples_list = parse_bool_list(args.enrich_samples)
@@ -1267,8 +1434,11 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
 
     export_allocation = getattr(args, 'export_allocation', False)
 
-    # Build adaptive sampling dimension
-    if getattr(args, 'adaptive_sampling', False):
+    # Build adaptive sampling dimension. --adaptive-sampling is a comma-separated
+    # bool list (like --split-spins/--avo/--enrich-samples) so "true,false" sweeps
+    # both the uniform baseline and adaptive reallocation in the same grid.
+    adaptive_sampling_list = parse_bool_list(getattr(args, 'adaptive_sampling', 'false'))
+    if True in adaptive_sampling_list:
         adaptive_scorer_list = [s.strip() for s in args.adaptive_sampling_scorer.split(',')]
         exploration_list = parse_float_list(args.exploration)
         adaptation_list = parse_float_list(args.adaptation)
@@ -1301,8 +1471,10 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'export_allocation': [export_allocation],
             'sen_greater_than': [getattr(args, 'sen_greater_than', None)],
         }
-        if getattr(args, 'adaptive_sampling', False):
-            param_ranges['adaptive_sampling'] = [True]
+        if seniorities_sets_list is not None:
+            param_ranges['seniorities'] = seniorities_sets_list
+        param_ranges['adaptive_sampling'] = adaptive_sampling_list
+        if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
             param_ranges['exploration'] = exploration_list
             param_ranges['adaptation'] = adaptation_list
@@ -1329,8 +1501,10 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'sen_greater_than': [getattr(args, 'sen_greater_than', None)],
         }
         param_ranges['sample_only'] = [True]
-        if getattr(args, 'adaptive_sampling', False):
-            param_ranges['adaptive_sampling'] = [True]
+        if seniorities_sets_list is not None:
+            param_ranges['seniorities'] = seniorities_sets_list
+        param_ranges['adaptive_sampling'] = adaptive_sampling_list
+        if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
             param_ranges['exploration'] = exploration_list
             param_ranges['adaptation'] = adaptation_list
@@ -1387,23 +1561,37 @@ if __name__ == "__main__":
         molecule_input = args.molecule_input
         orbene_input = args.orbene_input  # None if not provided
         orbene_source = args.orbene_source
+        cache_dir = args.cache_dir  # None if not provided (caching disabled)
     else:
         # Config mode: use default configuration
         # Option 1: Single molecule file
         # molecule_input = "hamiltonians/N2_2A_10o10e_FCIDUMP"
         
         # Option 2: Directory containing FCIDUMP files
-        molecule_input = "/workspace/hamiltonians/Fe2S2/FFP/fe2s2_10e10o_FCIDUMP" # "/workspace/hamiltonians/N2_at_different_stretch_distances/10O/minimal_examples/"
-        
+        molecule_input = "/workspace/hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_with_orbenes_and_orbital_rotations"
+
         # Option 3: List of specific molecule paths
         # molecule_input = [
         #     "hamiltonians/N2_2A_10o10e_FCIDUMP",
         #     "hamiltonians/H2O_FCIDUMP",
         #     "hamiltonians/LiH_FCIDUMP",
         # ]
-    
-        orbene_input = "/workspace/hamiltonians/Fe2S2/FFP/fe2s2_10e10o_mo_energy.npy"
-        orbene_source = 'auto'
+
+        # Per-molecule sidecar auto-detection: each rotated-basis FCIDUMP in this
+        # directory has its own "<...>_orbenes.npy" sidecar (a non-standard name),
+        # symlinked to the "<FCIDUMP path>_mo_energy.npy" convention main.py's
+        # auto-detection looks for, so orbene_input is left unset here (a single
+        # global path wouldn't be correct across the 3 different geometries).
+        orbene_input = None
+        # 'sidecar' (not 'auto'): main.py raises FileNotFoundError instead of
+        # silently falling back to the recomputed-proxy orbital energies if any
+        # geometry's "_mo_energy.npy" sidecar symlink is ever missing/broken —
+        # fail loudly rather than quietly using approximate orbene.
+        orbene_source = 'sidecar'
+        # Kept alongside the sweep's own results (not the shared top-level default)
+        # so the whole experiment — results + the CSF/UCSF cache that produced
+        # them — is self-contained under one folder for later analysis.
+        cache_dir = "experiments/N2_compare_all_new_orbenes_and_rotated/ucsf_cache"
 
     # Discover all molecule paths to sweep over
     molecule_paths = discover_molecule_paths(molecule_input)
@@ -1441,18 +1629,30 @@ if __name__ == "__main__":
         n_replicates = args.replicates
     else:
 
-        output_base_dir = "experiments/Fe2S2_new_orbenes" # "/workspace/experiments/claivoyance_and_its_approximations/Adaptive_Sampling_no_oracle_smoke_tests/"
+        output_base_dir = "experiments/N2_compare_all_new_orbenes_and_rotated"
         PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
-        N_JOBS = 1 
+        # Verified via /proc thread-level CPU-tick sampling that nparal=8 is idle
+        # during the adaptive-sampling/EN-scoring phase (single-threaded Python
+        # loop) — it only matters for CSF/UCSF generation, which the cache now
+        # skips almost every run. So concurrency across configs, not nparal, is
+        # what actually uses the 12 available cores. Capped at 4 (not 8-12) to
+        # leave memory headroom: ~4.5GB free and large-shots (up to 10M) configs
+        # can spike per-worker RSS well above the ~230MB seen at shots=1000.
+        N_JOBS = 4
         use_per_distance_folders = True
-        n_replicates = 3
+        n_replicates = 3  # replicate_1/replicate_2 already completed; resume logic skips
+                          # both, this run adds replicate_3 with fresh seeds.
 
         # Config mode
         param_ranges = {
             'csf_active_space': [(0, 9)],  # list of (lowest_mo_csf, highest_mo_csf) tuples
             'lowest_mo_ucsf': [0],
             'highest_mo_ucsf': [9],
-            'max_seniority': [10],
+            # Explicit seniorities sets (main.py --seniorities) supersede max_seniority's
+            # contiguous 0..max_seniority range (see generate_parameter_grid). Sweeping
+            # both the full contiguous range and a seniority-6-only set here for comparison.
+            'max_seniority': [None],
+            'seniorities': [(8,10), (6, 8, 10)],
             'shots': [1000, 10_000, 100_000, 1_000_000, 10_000_000],
             'no_pairs': [False],
             'split_spins': [False],
@@ -1464,25 +1664,28 @@ if __name__ == "__main__":
             'allocation_mode': build_allocation_mode_list(
                 clairvoyant=False, clairvoyant_cutoff_list=[1e-10],
                 approx_exp=False, exp_gamma_list=[-5],
-                approx_boltz=False, 
+                approx_boltz=False,
                 boltzmann_beta_list=[17.5507],
             ),
-            'export_allocation': [False],
+            'export_allocation': [True],
             'output_dir': [output_base_dir],
             'adaptive_sampling': [False, True],
             'adaptive_sampling_scorer': ["en", "en_bandit_loo", "en_bandit_block"] ,  # only relevant when adaptive_sampling=True; ignored otherwise
             'exploration': [0],
             'adaptation': [1.0],
-            'adaptive_n_rounds': [4],
-            'en_bandit_window': [3],   # sliding-window length W; only used when scorer='en_bandit_loo' or 'en_bandit_block'
+            'adaptive_n_rounds': [4, 12],
+            'en_bandit_window': [3, 1],   # sliding-window length W; only used when scorer='en_bandit_loo' or 'en_bandit_block'
             'en_bandit_beta': [0.0],   # UCB exploration coefficient β; only used when scorer='en_bandit_loo' or 'en_bandit_block'
-            'sen_greater_than': [8],
+            # sen_greater_than only applies on the --read_only path (main.py:417-418)
+            # and this is a fresh grid (not --from-samples), so it must be None here
+            # — forwarding a non-None value would make every run fail validation.
+            'sen_greater_than': [None],
         }
 
     # ============================================
     # VALIDATE ADAPTIVE SAMPLING PREREQUISITES
     # ============================================
-    if param_ranges.get('adaptive_sampling', [False])[0]:
+    if True in param_ranges.get('adaptive_sampling', [False]):
         _has_prior = any(m[0] != 'uniform' for m in param_ranges.get('allocation_mode', [('uniform',)]))
         if not _has_prior and (param_ranges.get('exploration', [0.0])[0] + param_ranges.get('adaptation', [1.0])[0] != 1.0):
             print("ERROR: --adaptive-sampling requires a non-uniform prior (--clairvoyant / "
@@ -1535,7 +1738,7 @@ if __name__ == "__main__":
     else:
         # Option A: Generate fresh parameter grid across multiple molecules
         print(f"Generating parameter grid for sample only mode across multiple molecules...")
-        configs = generate_parameter_grid_multi_molecule(molecule_input, param_ranges, orbene_input=orbene_input, orbene_source=orbene_source)
+        configs = generate_parameter_grid_multi_molecule(molecule_input, param_ranges, orbene_input=orbene_input, orbene_source=orbene_source, cache_dir=cache_dir)
 
     # Expand allocation_mode tuples into individual config keys
     configs = [expand_allocation_mode(c) for c in configs]

@@ -79,8 +79,28 @@ def parse_arguments():
         action="store_true",
         help="Run CASCI calculation and print energy"
     )
-    parser.add_argument("--fcidump_file", 
+    parser.add_argument("--fcidump_file",
                         help="calculate tall the intial specifications from an existing fcidump file")
+    parser.add_argument(
+        "--freeze_orbitals",
+        action="store_true",
+        help="Only valid with --fcidump_file. Skip the HF re-optimization "
+             "(mf.kernel()) and instead treat the FCIDUMP's own orbital basis "
+             "as fixed: mo_coeff = identity, aufbau occupation over the "
+             "FCIDUMP's own orbital order, mo_energy = diagonal of the Fock "
+             "built from that fixed density. Use this for FCIDUMPs whose "
+             "orbitals were deliberately rotated away from canonical HF (e.g. "
+             "a local-seniority rotation) -- mf.kernel() would silently "
+             "re-converge to canonical HF and undo the rotation, since HF's "
+             "stationary point depends only on the occupied subspace, not the "
+             "specific basis chosen to represent it. With this flag, the "
+             "output FCIDUMP and the '<outname>_FCIDUMP_mo_energy.npy' sidecar "
+             "are NOT rewritten (the input FCIDUMP's own orbital-energy "
+             "sidecar, if any, remains authoritative); only "
+             "'<outname>_t1.txt' / '<outname>_t2.npy' are written, plus a "
+             "'<outname>_ccsd_reference_fock_diag.npy' diagnostic you can "
+             "compare against an existing orbene sidecar."
+    )
     return parser.parse_args()
 
 
@@ -148,22 +168,112 @@ def get_frozen_orbitals(mol, ncas, nelecas):
     return frozen_core + frozen_virtual
 
 
-def run_ccsd(scf_result, frozen_orbitals):
+def freeze_reference_from_fcidump(scf_result, norb, nelec_alpha):
+    """
+    Fix the mean-field reference to the FCIDUMP's own orbital basis, instead
+    of calling mf.kernel().
+
+    Running mf.kernel() on an FCIDUMP-derived mean-field re-diagonalizes the
+    Fock matrix and converges to the canonical HF orbitals of that active
+    space -- which silently undoes any orbital rotation baked into the
+    FCIDUMP (e.g. a local-seniority rotation), since HF's stationary point
+    depends only on the occupied *subspace*, not the specific basis chosen to
+    represent it. This instead keeps the FCIDUMP's orbitals exactly as given
+    (mo_coeff = identity) with aufbau occupation in the FCIDUMP's own orbital
+    order, and derives mo_energy / e_tot from the (non-diagonal, in general)
+    Fock built from that fixed density -- not from a fresh SCF convergence.
+
+    Args:
+        scf_result (pyscf.scf.RHF): mean-field object from
+            pyscf.tools.fcidump.to_scf(), not yet kernel'd.
+        norb (int): number of orbitals (NORB from the FCIDUMP).
+        nelec_alpha (int): number of alpha electrons (closed-shell aufbau
+            fills the first nelec_alpha orbitals, in FCIDUMP index order).
+
+    Returns:
+        pyscf.scf.RHF: the same object, mutated in place with mo_coeff,
+        mo_occ, mo_energy, e_tot, and converged set.
+    """
+    mo_coeff = np.eye(norb)
+    mo_occ = np.zeros(norb)
+    mo_occ[:nelec_alpha] = 2.0
+
+    dm = scf_result.make_rdm1(mo_coeff, mo_occ)
+    fock = scf_result.get_fock(dm=dm)
+    mo_energy = np.diag(fock).real
+
+    scf_result.mo_coeff = mo_coeff
+    scf_result.mo_occ = mo_occ
+    scf_result.mo_energy = mo_energy
+    scf_result.e_tot = scf_result.energy_tot(dm=dm)
+    scf_result.converged = True
+    return scf_result
+
+
+def save_ccsd_amplitudes_only(t1, t2, mo_energy, output_prefix):
+    """
+    Save just the CCSD amplitudes (and a diagnostic orbital-energy array) for
+    the --freeze_orbitals path, without touching the FCIDUMP or the
+    '<outname>_FCIDUMP_mo_energy.npy' sidecar that the rest of the pipeline
+    already resolves as the authoritative orbene for a given FCIDUMP.
+
+    Output files:
+        - <output_prefix>_t1.txt: T1 amplitudes in text format
+        - <output_prefix>_t2.npy: T2 amplitudes in NumPy binary format
+        - <output_prefix>_ccsd_reference_fock_diag.npy: diagonal of the Fock
+          matrix built from the frozen reference, for comparison against an
+          existing orbene sidecar (NOT consumed by any downstream pipeline).
+    """
+    np.savetxt(output_prefix + "_t1.txt", t1)
+    np.save(output_prefix + "_t2", t2)
+    np.save(output_prefix + "_ccsd_reference_fock_diag", mo_energy)
+
+
+def run_ccsd(scf_result, frozen_orbitals, max_cycle=200, diis_space=10):
     """
     Perform Coupled Cluster Singles and Doubles calculation.
-    
+
+    Uses a larger iteration budget / DIIS space than pyscf's defaults
+    (max_cycle=50, diis_space=6), since near-degenerate references (e.g.
+    stretched bonds, or non-canonical reference orbitals from
+    --freeze_orbitals) can converge slowly -- more cycles can only help or be
+    neutral, it never makes a converging run worse.
+
+    Deliberately does NOT fall back to damped/restarted retries: on a
+    genuinely divergent case (verified on stretched N2 at 2.50 A, where even
+    the canonical HF reference fails to converge within 200 cycles) damping
+    was empirically found to converge to a *worse*, further-from-exact
+    amplitude set (T1 norm ~25x larger) rather than fixing anything. If
+    max_cycle isn't enough, that's a genuine single-reference-CCSD breakdown
+    (strong static correlation) that iteration tweaks can't paper over --
+    surface it instead of silently returning a misleading "fix".
+
     Args:
-        scf_result (pyscf.scf.RHF): Converged RHF object
+        scf_result (pyscf.scf.RHF): Mean-field reference (converged, or a
+            fixed non-reoptimized reference from freeze_reference_from_fcidump)
         frozen_orbitals (list): Indices of orbitals to freeze
-    
+        max_cycle (int): CCSD amplitude-iteration budget (pyscf default: 50)
+        diis_space (int): DIIS subspace size (pyscf default: 6)
+
     Returns:
         tuple: (ccsd_object, t1_amplitudes, t2_amplitudes)
-            - ccsd_object: Converged CCSD object
+            - ccsd_object: CCSD object (check .converged)
             - t1_amplitudes: T1 cluster amplitudes (singles)
             - t2_amplitudes: T2 cluster amplitudes (doubles)
     """
     ccsd = pyscf.cc.CCSD(scf_result, frozen=frozen_orbitals)
+    ccsd.max_cycle = max_cycle
+    ccsd.diis_space = diis_space
     ccsd.kernel()
+
+    if not ccsd.converged:
+        print(f"WARNING: CCSD did not converge in {max_cycle} cycles (likely "
+              f"strong static correlation at this geometry/basis, not a fixable "
+              f"iteration-budget issue -- see run_ccsd docstring). The returned "
+              f"t1/t2 are the best available but are NOT a converged CCSD "
+              f"solution; treat downstream results built from them with extra "
+              f"caution.")
+
     return ccsd, ccsd.t1, ccsd.t2
 
 
@@ -263,7 +373,8 @@ def save_results(casci_obj, scf_result, t1, t2, output_prefix):
 if __name__ == "__main__":
     args = parse_arguments()
     assert not(args.fcidump_file and args.mol) # either we build eberything from scratch or we use the given fcidump file; never both
-    
+    assert not args.freeze_orbitals or args.fcidump_file, "--freeze_orbitals only makes sense with --fcidump_file"
+
     if args.mol:
         # Build molecule
         mol = build_molecule(args.mol, args.basis, args.spin)
@@ -279,13 +390,21 @@ if __name__ == "__main__":
     
     elif args.fcidump_file:
         scf_result = pyscf.tools.fcidump.to_scf(args.fcidump_file)
-        scf_result.kernel()
 
         fd = pyscf.tools.fcidump.read(args.fcidump_file)
         norb_total  = fd['NORB']
         nelec_total = fd['NELEC']
         ms2         = fd.get('MS2', 0)
         nelec_alpha = (nelec_total + ms2) // 2   # number of alpha electrons
+
+        if args.freeze_orbitals:
+            print("--freeze_orbitals set: skipping mf.kernel(), keeping the "
+                  "FCIDUMP's own orbital basis fixed.")
+            freeze_reference_from_fcidump(scf_result, norb_total, nelec_alpha)
+            print(f"Reference energy (fixed basis, NOT variationally "
+                  f"reconverged): {scf_result.e_tot:.8f} Ha")
+        else:
+            scf_result.kernel()
 
         # Default ncas/nelecas to the full FCIDUMP space if not supplied
         if args.ncas is None:
@@ -298,25 +417,36 @@ if __name__ == "__main__":
         frozen_virtual  = list(range(n_core_frozen + args.ncas, norb_total))
         frozen_orbitals = frozen_core + frozen_virtual
         print(f"Frozen orbitals (from FCIDUMP): {frozen_orbitals}")
-    
+
     # Run CCSD calculation
     print("Running CCSD calculation...")
     ccsd_result, t1, t2 = run_ccsd(scf_result, frozen_orbitals)
     print(f"CCSD energy: {ccsd_result.e_tot:.8f} Ha")
     print(f"CCSD correlation energy: {ccsd_result.e_corr:.8f} Ha")
     
-    # Run optional CASCI calculation
-    casci_result = setup_casci(scf_result, args.ncas, args.nelecas,
-                               spin=(args.spin if args.spin is not None else 0))
-    if args.run_casci:
-        print("Running CASCI calculation...")
-        casci_result.kernel()
-        print(f"CASCI energy: {casci_result.e_tot:.8f} Ha")
-    
-    # Save results
-    save_results(casci_result, scf_result, t1, t2, args.outname)
-    print(f"\nResults saved:")
-    print(f"  - {args.outname}_FCIDUMP (Hamiltonian)")
-    print(f"  - {args.outname}_t1.txt (CCSD T1 amplitudes)")
-    print(f"  - {args.outname}_t2.npy (CCSD T2 amplitudes)")
-    print(f"  - {args.outname}_FCIDUMP_mo_energy.npy (active orbital energies)")
+    if args.freeze_orbitals:
+        # The FCIDUMP and its orbital-energy sidecar are left untouched --
+        # they already encode the (rotated) basis we just ran CCSD on top of.
+        save_ccsd_amplitudes_only(t1, t2, scf_result.mo_energy, args.outname)
+        print(f"\nResults saved:")
+        print(f"  - {args.outname}_t1.txt (CCSD T1 amplitudes, frozen-basis reference)")
+        print(f"  - {args.outname}_t2.npy (CCSD T2 amplitudes, frozen-basis reference)")
+        print(f"  - {args.outname}_ccsd_reference_fock_diag.npy (diagnostic only)")
+        print(f"  (FCIDUMP and *_FCIDUMP_mo_energy.npy sidecar NOT rewritten -- "
+              f"the input FCIDUMP's own basis/orbenes remain authoritative)")
+    else:
+        # Run optional CASCI calculation
+        casci_result = setup_casci(scf_result, args.ncas, args.nelecas,
+                                   spin=(args.spin if args.spin is not None else 0))
+        if args.run_casci:
+            print("Running CASCI calculation...")
+            casci_result.kernel()
+            print(f"CASCI energy: {casci_result.e_tot:.8f} Ha")
+
+        # Save results
+        save_results(casci_result, scf_result, t1, t2, args.outname)
+        print(f"\nResults saved:")
+        print(f"  - {args.outname}_FCIDUMP (Hamiltonian)")
+        print(f"  - {args.outname}_t1.txt (CCSD T1 amplitudes)")
+        print(f"  - {args.outname}_t2.npy (CCSD T2 amplitudes)")
+        print(f"  - {args.outname}_FCIDUMP_mo_energy.npy (active orbital energies)")

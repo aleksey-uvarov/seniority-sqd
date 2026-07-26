@@ -9,6 +9,20 @@ This repository contains tools for quantum chemistry and quantum simulation, wit
 
 ## 🐳 Docker Setup
 
+### 0. Option: VS Code Dev Container (recommended)
+
+The repo root has `.devcontainer/devcontainer.json`, which builds this same `Dockerfile`, mounts the repo at `/workspace`, sets `PYTHONPATH`, sizes memory/shm per the [Memory & shared-memory sizing](#-memory--shared-memory-sizing) section below, and installs the `claude` CLI.
+
+1. Install the **Dev Containers** extension in VS Code.
+2. `Ctrl+Shift+P` → **Dev Containers: Reopen in Container**.
+3. First time only: run `claude login` inside the container's integrated terminal. Credentials are stored in a named Docker volume (not your host `~/.claude`), so they persist across rebuilds — you only need to log in once.
+
+If `claude` still can't authenticate, it's almost always one of:
+- **Stale/no credentials** — rerun `claude login`.
+- **Corporate proxy/VPN/firewall** blocking `api.anthropic.com` or `claude.ai` from inside Docker's network. Test with `curl -I https://api.anthropic.com` inside the container; if that fails, the host's proxy needs to be passed through (`HTTP_PROXY`/`HTTPS_PROXY` build args or `containerEnv` entries), not something fixable from inside the container alone.
+
+Skip to Section 1 below if you'd rather build/run the container manually instead.
+
 ### 1. Build the Docker Image
 From the project root, run:
 
@@ -31,7 +45,8 @@ This setup ensures that your VS Code notebooks can connect to the container kern
 # Start the container with JupyterLab and PYTHONPATH
 docker run -d -p 8888:8888 `
     --shm-size=2g `
-    --memory=8g `
+    --memory=16g `
+    --memory-swap=20g `
     -v "${PWD}:/workspace" `
     -e PYTHONPATH=/workspace `
     --name sqd-dev `
@@ -44,7 +59,8 @@ docker run -d -p 8888:8888 `
 # Start the container with JupyterLab and PYTHONPATH
 docker run -d -p 8888:8888 \
     --shm-size=2g \
-    --memory=8g \
+    --memory=16g \
+    --memory-swap=20g \
     -v "${PWD}:/workspace" \
     -e PYTHONPATH=/workspace \
     --name sqd-dev \
@@ -57,7 +73,7 @@ docker run -d -p 8888:8888 \
 - `-e PYTHONPATH=/workspace` sets the Python path to include your project files.
 - `-p 8888:8888` exposes the JupyterLab port.
 - `--shm-size=2g` increases shared memory to 2GB (required for multiprocessing/joblib).
-- `--memory=8g` sets the container memory limit to 8GB.
+- `--memory=16g` / `--memory-swap=20g` set the container memory limit — see [Memory & shared-memory sizing](#-memory--shared-memory-sizing) for why.
 - Use `docker logs sqd-dev` to get the Jupyter token URL.
 - In VS Code, open your notebook → Select Kernel → Existing Jupyter Server → paste the URL from the logs.
 
@@ -122,6 +138,23 @@ docker rm sqd-dev
 !free -h
 ```
 
+### 📈 Memory & shared-memory sizing
+
+Jobs with `seniority=2` and `shots=10M` have been observed getting SIGKILL'd (OOM) under ~12GB RAM / 3GB swap. 16GB+ is needed for comfortable parallel execution — that's what `.devcontainer/devcontainer.json`'s `runArgs` and the `docker run` command in Section 2 both use (`--shm-size=2g --memory=16g --memory-swap=20g`; bump higher if you still see OOM kills).
+
+> ⚠️ For a manually-created container (Section 2/3), these settings are fixed at creation time — recreate the container to change them (see above). For the dev container, edit `runArgs` in `devcontainer.json` and **Dev Containers: Rebuild Container**. On Docker Desktop, the *host's* total memory budget is set separately under Settings → Resources → Memory.
+
+Already-applied job-level optimizations (see `experiments/parameter_sweep_naive_grid_search.py`): joblib capped at 5GB/worker, temp folder on `/tmp/joblib` with cleanup, 2GB max memmapping threshold, limited pre-dispatch, and crash recovery so a killed sweep resumes rather than restarting.
+
+**If you still can't get enough memory**, split the sweep into batches by shot count — the script skips already-completed jobs on rerun:
+```bash
+# Batch 1: low memory
+--shots "1000,10000,100000,1000000"
+# Batch 2: higher memory, after batch 1 completes
+--shots "10000000" --max-seniority "0,2"
+# Batch 3: highest memory
+--shots "10000000" --max-seniority "4,6"
+```
 
 For long-running parameter sweeps, running directly from Python avoids Jupyter's subprocess overhead:
 

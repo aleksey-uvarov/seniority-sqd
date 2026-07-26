@@ -229,6 +229,14 @@ test_fcidump
 *.png
 *.pdf
 *.xlsx
+!.devcontainer/*.json
+
+# On-disk CSF/UCSF generation cache (see csf_ucsf_cache.py) — regenerable
+# local speedup data, not source. Callers pass cache_dir values both with
+# and without a leading dot (e.g. root ".ucsf_cache/" vs. per-experiment
+# "experiments/.../ucsf_cache/"), so match both.
+.ucsf_cache/
+ucsf_cache/
 
 # Editor/OS/tool scratch files — never intentional.
 nohup.out

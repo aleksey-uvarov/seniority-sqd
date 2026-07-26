@@ -1,4 +1,5 @@
 import os
+import time
 import sqd
 import argparse
 import pyscf
@@ -22,6 +23,13 @@ from select_ia_pairs_avo_parallel import select_ia_pairs_AVO_1by1_parallel as se
 from notebooks.utils_comparing_prob_dist import FCIAnalyzer
 from util_CSF_and_UCSF_2 import Helm_between_CSFs
 from fcidump_orbene import fcidump_to_utilcsf as _fcidump_to_utilcsf_fixed
+from csf_ucsf_cache import (
+    csf_cache_key,
+    ucsf_cache_key,
+    save_entries as cache_save_entries,
+    load_entries as cache_load_entries,
+    file_fingerprint as cache_file_fingerprint,
+)
 from utils_sample_reallocation_optimized import (
     adaptive_sample,
     ReoptScorerArgs,
@@ -88,7 +96,9 @@ def fcidump_to_utilcsf(dump_data: dict):
 
     return dump_data["ECORE"], dump_data["H1"], g_transformed, np.diag(fock_mo), dump_data["NELEC"]
 
-def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=False, debug=False, lazy_eval_of_pair_excitations=True) -> tuple[list, list]:
+def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=False, debug=False,
+         lazy_eval_of_pair_excitations=True, l_single_spin_coupling=False,
+         seniorities: Optional[List[int]] = None) -> tuple[list, list]:
     """
     Build a list of CSFs (configuration state functions) for a given active space.
 
@@ -103,9 +113,19 @@ def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=Fa
     actmo_end : int
         Index of the last active orbital (inclusive).
     max_seniority : int
-        Maximum seniority (number of unpaired electrons allowed).
+        Maximum seniority (number of unpaired electrons allowed). Ignored if
+        `seniorities` is given.
     l_pair_ex : bool
         Whether to allow pair excitations within CAS.
+    l_single_spin_coupling : bool
+        If True, only one canonical genealogically-coupled CSF is generated per
+        SOMO/DMO orbital-occupation pattern, instead of all Catalan-related f(s)
+        spin-coupling prototypes. See `generate_CASCI_space`.
+    seniorities : list[int], optional
+        Explicit target seniorities to generate. When given, overrides
+        `max_seniority`'s contiguous `range(0, max_seniority+1, 2)` behavior,
+        allowing e.g. only seniority 10 to be generated without also generating
+        0, 2, 4, 6, 8.
 
     Returns
     -------
@@ -117,7 +137,7 @@ def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=Fa
     nactorb = actmo_end - actmo_start + 1
     nelact = nelec - (actmo_start * 2)
     S_by2 = 0  # Only singlets here
-    seniorities = list(range(0, max_seniority + 1, 2))
+    target_seniorities = list(seniorities) if seniorities is not None else list(range(0, max_seniority + 1, 2))
 
     if nelact < 0 or nelact > 2 * nactorb: # RRF
         raise ValueError(f'Computed nelact={nelact} inconsistent with nactorb={nactorb}. '
@@ -126,7 +146,8 @@ def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=Fa
 
     list_CSF, list_SOMO_DMO = generate_CASCI_space(
         n_spatialmo, nelec, nactorb, nelact,
-        S_by2, seniorities, l_pair_ex=l_pair_ex, debug=debug
+        S_by2, target_seniorities, l_pair_ex=l_pair_ex,
+        l_single_spin_coupling=l_single_spin_coupling, debug=debug
     )
     return list_CSF, list_SOMO_DMO
 
@@ -763,6 +784,12 @@ def make_parser():
                         type=int, default=1000)
     parser.add_argument("--max_seniority", help="Maximum seniority of CSFs",
                         type=int, default=4)
+    parser.add_argument("--seniorities",
+                        help="Comma-separated list of exact target seniorities to generate "
+                             "(e.g. '10' or '0,4,10'), instead of the contiguous "
+                             "0..max_seniority range. When given, overrides --max_seniority "
+                             "and only the requested seniorities are ever generated.",
+                        type=str, default=None)
     parser.add_argument("--seed", help="RNG seed",
                         type=int, default=None)
     parser.add_argument("--no_pairs", help="skip making UCSFs and sample from CSFs instead",
@@ -838,6 +865,19 @@ def make_parser():
                         type=float, default=1.0)
 
     parser.add_argument(
+        "--cache_dir",
+        help=(
+            "Directory for the on-disk CSF/UCSF generation cache (see "
+            "csf_ucsf_cache.py). When set, identical (molecule, active-space, "
+            "seniority, mp2_ampld_thrsh, avo) combinations are generated once "
+            "and reused across invocations instead of being regenerated every "
+            "time. Disabled (current behavior) when omitted."
+        ),
+        type=str,
+        default=None,
+    )
+
+    parser.add_argument(
         "--sen_greater_than",
         help=(
             "When reading SDs from file (--read_only / --read_from), keep only SDs "
@@ -871,6 +911,18 @@ if __name__=="__main__":
     args = parser.parse_args()
     validate_arguments(args)
 
+    # Lightweight stage timing, printed to stderr (never stdout) so it can't
+    # disturb the "last stdout line is the bare energy float" convention that
+    # downstream tooling (e.g. parameter_sweep_naive_grid_search.py) parses
+    # main.py's output with. Each call reports elapsed time since the previous
+    # checkpoint (or since start, for the first call).
+    _t_ckpt = [time.perf_counter()]
+    _t_start = _t_ckpt[0]
+    def _checkpoint(stage: str) -> None:
+        now = time.perf_counter()
+        print(f"[TIMING] {stage}: {now - _t_ckpt[0]:.3f}s", file=sys.stderr)
+        _t_ckpt[0] = now
+
     lowest_mo_csf = args.lowest_mo_csf # lowest active MO
     highest_mo_csf = args.highest_mo_csf # highest active MO
     mp2_ampld_thrsh = args.mp2_ampld_thrsh # threshold to remove small amps, use 0.00
@@ -883,24 +935,59 @@ if __name__=="__main__":
     mo_energy_file=args.mo_energy_file,
     orbene_source=args.orbene_source,
     )
+    _checkpoint("load_molecular_data")
 
     if not args.read_only:
         rng = np.random.default_rng(args.seed)
 
-        list_CSF, list_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
-                                        lowest_mo_csf, 
-                                        highest_mo_csf, 
-                                        args.max_seniority,
-                                        l_pair_ex=False)
-        print(f"Generated {len(list_CSF)} CSFs")
-        unique_somo_dmo_sets = set()
-        filtered_CSFs = []
-        filtered_SOMO_DMO = []
-        for i, somo_dmo in enumerate(list_SOMO_DMO):
-            if (somo_dmo[0], somo_dmo[1]) not in unique_somo_dmo_sets:
-                unique_somo_dmo_sets.add((somo_dmo[0], somo_dmo[1]))
-                filtered_CSFs.append(list_CSF[i])
-                filtered_SOMO_DMO.append(somo_dmo)
+        target_seniorities = (
+            [int(s) for s in args.seniorities.split(",")] if args.seniorities is not None else None
+        )
+
+        # Cache setup: identical (molecule, active-space, seniority, ...)
+        # combinations recur constantly across a parameter sweep (different
+        # shots/seed/split_spins/enrich_samples/allocation-mode never affect
+        # CSF/UCSF content) — see csf_ucsf_cache.py. csf_fields is computed
+        # whenever caching is on, since ucsf_cache_key extends it below.
+        cache_dir = args.cache_dir
+        _mol_stem = os.path.splitext(os.path.basename(args.input))[0]
+        csf_fields = None
+        cached_csfs = None
+        if cache_dir:
+            csf_key, csf_fields = csf_cache_key(
+                molecule_fingerprint=cache_file_fingerprint(args.input),
+                nelec=nelec,
+                n_spatialmo=obt_spatial.shape[0],
+                lowest_mo_csf=lowest_mo_csf,
+                highest_mo_csf=highest_mo_csf,
+                seniorities=target_seniorities,
+                max_seniority=args.max_seniority,
+                mol_stem=_mol_stem,
+            )
+            cached_csfs = cache_load_entries(cache_dir, csf_key)
+
+        if cached_csfs is not None:
+            filtered_CSFs, filtered_SOMO_DMO = cached_csfs
+            print(f"Loaded {len(filtered_CSFs)} CSFs from cache")
+            _checkpoint("csf_generation (cache hit)")
+        else:
+            # l_single_spin_coupling=True: generate exactly one canonical CSF per
+            # SOMO/DMO orbital-occupation pattern instead of every genealogical
+            # spin-coupling prototype, since sampling only ever wants one. This
+            # makes the previous post-hoc unique_somo_dmo_sets filter unnecessary —
+            # generation is dedup-by-construction now.
+            filtered_CSFs, filtered_SOMO_DMO = CSFs(obt_spatial.shape[0], nelec,
+                                            lowest_mo_csf,
+                                            highest_mo_csf,
+                                            args.max_seniority,
+                                            l_pair_ex=False,
+                                            l_single_spin_coupling=True,
+                                            seniorities=target_seniorities)
+            print(f"Generated {len(filtered_CSFs)} CSFs")
+            _checkpoint("csf_generation" + (" (cache miss)" if cache_dir else ""))
+            if cache_dir:
+                cache_save_entries(cache_dir, csf_key, csf_fields, filtered_CSFs,
+                                    somo_dmo=filtered_SOMO_DMO)
 
         if args.clairvoyant:
 
@@ -914,7 +1001,9 @@ if __name__=="__main__":
 
             # Convert wavefunction to DataFrame
             df_fci = fci_analyzer.wavefunction_to_dataframe()
+            _checkpoint("clairvoyant_fci_solve")
 
+        cached_ucsfs = None
         if args.no_pairs:
             if args.shots / len(filtered_CSFs) < 1:
                 raise ValueError("Fewer shots than CSFs to sample from")
@@ -932,7 +1021,29 @@ if __name__=="__main__":
         else:
             excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))
 
-            if args.avo:
+            if cache_dir:
+                mo_energy_path = None
+                if args.orbene_source in ("auto", "sidecar"):
+                    mo_energy_path = _resolve_sidecar_path(args.input, args.mo_energy_file)
+                mo_energy_fp = cache_file_fingerprint(mo_energy_path) if mo_energy_path else None
+                ucsf_key, ucsf_fields = ucsf_cache_key(
+                    csf_fields=csf_fields,
+                    orbene_source=args.orbene_source,
+                    mo_energy_fingerprint=mo_energy_fp,
+                    lowest_mo_ucsf=lowest_mo_ucsf,
+                    highest_mo_ucsf=highest_mo_ucsf,
+                    mp2_ampld_thrsh=mp2_ampld_thrsh,
+                    avo=args.avo,
+                    mol_stem=_mol_stem,
+                )
+                loaded = cache_load_entries(cache_dir, ucsf_key)
+                if loaded is not None:
+                    cached_ucsfs, _ = loaded
+
+            if cached_ucsfs is not None:
+                ucsfs = cached_ucsfs
+                print("Loaded", len(ucsfs), "UCSFs from cache")
+            elif args.avo:
                 ucsfs = ucsfs_from_avo(filtered_CSFs, lowest_mo_csf,
                                     highest_mo_csf, Enuc, obt, tbt, orbene,
                                     mp2_ampld_thrsh, nparal)
@@ -940,6 +1051,9 @@ if __name__=="__main__":
                 ucsfs = UCSFs_from_mp2(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
                                     highest_mo_csf, Enuc, obt, tbt, orbene,
                                     mp2_ampld_thrsh, nparal, excluded_mo)
+
+            if cache_dir and cached_ucsfs is None:
+                cache_save_entries(cache_dir, ucsf_key, ucsf_fields, ucsfs)
 
             print("Qty of UCSFs", len(ucsfs))
             if args.shots / len(ucsfs) < 1:
@@ -953,6 +1067,14 @@ if __name__=="__main__":
                 for i, ucsf in enumerate(ucsfs)
             ]
             _ucsf_infix = f"_ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}"
+
+        if args.no_pairs:
+            _ucsf_ckpt_label = "no_pairs_skip"
+        elif cache_dir:
+            _ucsf_ckpt_label = "ucsf_generation (cache hit)" if cached_ucsfs is not None else "ucsf_generation (cache miss)"
+        else:
+            _ucsf_ckpt_label = "ucsf_generation"
+        _checkpoint(_ucsf_ckpt_label)
 
         if args.approx_clairvoyance_exp:
             shot_allocator = estimate_optimal_sample_allocation_exp(
@@ -970,6 +1092,7 @@ if __name__=="__main__":
             shot_allocator = calculate_optimal_sample_allocation(fci_state_df=df_fci, tagged_qsense_states=tagged_states, total_shots=args.shots, clairvoyant_cutoff=clairvoyant_cutoff)
 
         print("Shot allocation (pre-adaptive):", shot_allocator)
+        _checkpoint("shot_allocation")
 
         # ------------------------------------------------------------------
         # Memory-efficient sampling: deduplicate on the fly to avoid storing
@@ -984,13 +1107,14 @@ if __name__=="__main__":
                 n_shots = shot_allocator.get(uid, 0)
                 sampled_sds = sample_from_csf(state, n_shots=n_shots, method="honest", rng=rng)
 
-                if args.enrich_samples:
-                    enriched_batch = []
-                    for sampled_sd in sampled_sds:
-                        enriched_batch.extend(check_and_enrich_ucsf(sampled_sd))
-                    sampled_sds = enriched_batch
-
-                # Deduplicate immediately — only keep novel SDs
+                # Deduplicate immediately — only keep novel SDs. Enrichment
+                # (check_and_enrich_ucsf) is applied later, once, on this
+                # deduped set (see below) rather than per raw sample: at large
+                # --shots the same handful of high-probability determinants get
+                # drawn repeatedly, and enrichment is expensive per call (up to
+                # O(C(seniority, seniority//2)) flip variants) — enriching every
+                # raw draw made this stage scale O(shots) instead of O(unique
+                # raw dets).
                 for sd in sampled_sds:
                     key = sd[1][0]
                     if key not in unique_sd_map:
@@ -1055,10 +1179,12 @@ if __name__=="__main__":
                 n_rounds=args.adaptive_n_rounds,
             )
 
-            for sd in unique_sds_adaptive: 
+            for sd in unique_sds_adaptive:
                 key = sd[1][0]
                 if key not in unique_sd_map:
                     unique_sd_map[key] = sd
+
+        _checkpoint("adaptive_sampling" if args.adaptive_sampling else "sampling")
 
         if args.export_allocation:
             _mol_stem = os.path.splitext(os.path.basename(args.input))[0]
@@ -1077,16 +1203,30 @@ if __name__=="__main__":
                     f"_adapt{args.adaptation}"
                     f"_rounds{args.adaptive_n_rounds}"
                 )
+                # en_bandit_loo/en_bandit_block are parameterized by window and beta;
+                # without these in the filename, different window/beta runs of the
+                # same scorer collide and silently overwrite each other's exported
+                # shot_allocation file.
+                if args.adaptive_sampling_scorer in ("en_bandit_loo", "en_bandit_block"):
+                    _adaptive_sampling_infix += (
+                        f"_window{args.en_bandit_window}"
+                        f"_beta{args.en_bandit_beta}"
+                    )
             else:
                 _adaptive_sampling_infix = ""
 
+
+            _sen_infix = (
+                "-".join(str(s) for s in target_seniorities) if target_seniorities is not None
+                else str(args.max_seniority)
+            )
 
             _alloc_fname = (
                 f"shot_allocation"
                 f"_{_mol_stem}"
                 f"_csf{lowest_mo_csf}-{highest_mo_csf}"
                 f"{_ucsf_infix}"
-                f"_sen{args.max_seniority}"
+                f"_sen{_sen_infix}"
                 f"_shots{args.shots}"
                 f"_{_alloc_method}"
                 f"{_adaptive_sampling_infix}"
@@ -1096,10 +1236,9 @@ if __name__=="__main__":
 
         unique_sds = list(unique_sd_map.values())
 
-        # Apply enrichment after sampling (both adaptive and non-adaptive paths).
-        # Non-adaptive path already applies it per-batch above; we skip it here
-        # to avoid double-enriching.  Adaptive path never applied it, so we do it now.
-        if args.enrich_samples and args.adaptive_sampling:
+        # Apply enrichment once, after sampling+dedup, for both adaptive and
+        # non-adaptive paths — never per raw sample (see comment above).
+        if args.enrich_samples:
             enriched = []
             for sd in unique_sds:
                 enriched.extend(check_and_enrich_ucsf(sd))
@@ -1109,6 +1248,7 @@ if __name__=="__main__":
                 if key not in unique_sd_map:
                     unique_sd_map[key] = sd
             unique_sds = list(unique_sd_map.values())
+            _checkpoint("post_sample_enrichment")
 
         seniorities = []
 
@@ -1117,16 +1257,14 @@ if __name__=="__main__":
             seniorities.append(seniority(sd[0][0]))
 
         seniorities = np.array(seniorities, dtype="int32")
-        print("Seniority = 0: ", len(np.where(seniorities == 0)[0]))
-        print("Seniority = 2: ", len(np.where(seniorities == 2)[0]))
-        print("Seniority = 4: ", len(np.where(seniorities == 4)[0]))
-        print("Seniority = 6: ", len(np.where(seniorities == 6)[0]))
-        print("Seniority = 8: ", len(np.where(seniorities == 8)[0]))
+        for sen in sorted(set(seniorities.tolist())):
+            print(f"Seniority = {sen}: ", len(np.where(seniorities == sen)[0]))
         print("Total", len(unique_sds))
         print("="*20)
 
         if args.sample_only:
             write_sampled_sds(unique_sds, args.sample_output)
+            print(f"[TIMING] total: {time.perf_counter() - _t_start:.3f}s", file=sys.stderr)
             exit(0)
     else:
         unique_sds = read_sds_from_file(
@@ -1134,6 +1272,7 @@ if __name__=="__main__":
             seniority_greater_than if args.sen_greater_than is not None else None,
             *([args.sen_greater_than] if args.sen_greater_than is not None else []),
         )
+        _checkpoint("read_sds_from_file")
         if args.sen_greater_than is not None:
             print(f"Filtered to SDs with seniority > {args.sen_greater_than}")
 
@@ -1149,12 +1288,23 @@ if __name__=="__main__":
                 if key not in seen:
                     seen[key] = sd
             unique_sds = list(seen.values())
+            _checkpoint("read_only_enrichment")
 
         print("===== unique SDs ======") # flashy signals makes parsing easier
         print("Total", len(unique_sds))
         print("="*20)
 
     # Now we have unique_sds either from sampling or from reading a file
+    if len(unique_sds) < 2:
+        # Both solvers below need at least 2 determinants (pyci's op.solve(n=1, ...)
+        # requires nev <= n-1, i.e. n >= 2). This happens when --shots is too small
+        # to reliably sample any determinant above --sen_greater_than, not from a bug
+        # in filtering/enrichment: it's a legitimate empty/singleton subspace.
+        print(f"ERROR: only {len(unique_sds)} determinant(s) survived sampling/filtering "
+              f"(need at least 2 to solve for an eigenvalue). This usually means --shots "
+              f"is too small for the --sen_greater_than cutoff used. Exiting.", file=sys.stderr)
+        sys.exit(1)
+
     if not args.split_spins:
         ham = pyci.hamiltonian(args.input)
         occs = (fcidump_data["NELEC"] // 2, fcidump_data["NELEC"] - fcidump_data["NELEC"] // 2)
@@ -1166,6 +1316,8 @@ if __name__=="__main__":
         op = pyci.sparse_op(ham, wfn)
         e_vals, e_vecs5 = op.solve(n=1, tol=1.0e-9)
         print(f"Number of determinants: {len(wfn)}")
+        _checkpoint("diagonalization")
+        print(f"[TIMING] total: {time.perf_counter() - _t_start:.3f}s", file=sys.stderr)
         print(e_vals[0])
     else:
         myci = pyscf.fci.selected_ci.SelectedCI()
@@ -1189,4 +1341,6 @@ if __name__=="__main__":
                                                      obt_spatial.shape[0], nelec,
                                                      (ci_strs_a, ci_strs_b),
                                                      ecore=fcidump_data["ECORE"])
+        _checkpoint("diagonalization")
+        print(f"[TIMING] total: {time.perf_counter() - _t_start:.3f}s", file=sys.stderr)
         print(w[0])

@@ -32,10 +32,14 @@ import sys
 import os
 import unittest
 from math import comb
+from itertools import combinations
+
+import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from main import CSFs, seniority
+from utilcsf import generate_CASCI_space
 
 
 # ---------------------------------------------------------------------------
@@ -323,6 +327,135 @@ class TestCSFMaxSeniorityCapAtNactel(unittest.TestCase):
         counts = count_by_seniority(list_csf)
         for s in counts:
             self.assertLessEqual(s, 4)
+
+
+class TestSingleSpinCoupling(unittest.TestCase):
+    """l_single_spin_coupling=True must reproduce exactly what the historical
+    generate-everything-then-filter-by-unique-SOMO/DMO approach used to keep,
+    without ever materializing the discarded genealogical spin-coupling
+    prototypes (f(s)-1 out of every f(s) generated per SOMO/DMO pattern)."""
+
+    @staticmethod
+    def _dedupe_by_somo_dmo(list_csf, list_somo_dmo):
+        """Reproduce main.py's old unique_somo_dmo_sets post-hoc filter."""
+        seen = set()
+        kept_csf, kept_somo_dmo = [], []
+        for csf, somo_dmo in zip(list_csf, list_somo_dmo):
+            key = (somo_dmo[0], somo_dmo[1])
+            if key not in seen:
+                seen.add(key)
+                kept_csf.append(csf)
+                kept_somo_dmo.append(somo_dmo)
+        return kept_csf, kept_somo_dmo
+
+    def test_count_matches_C_nactorb_s(self):
+        """count(s) with l_single_spin_coupling=True is exactly C(nactorb, s),
+        i.e. f(s) forced to 1, for a spread of seniorities including 10."""
+        cases = [
+            (8, 8, 0, 7, 4),
+            (10, 10, 0, 9, 6),
+            (10, 10, 0, 9, 10),
+            (12, 10, 0, 11, 10),
+        ]
+        for n_spatialmo, nelec, actmo_start, actmo_end, s in cases:
+            nactorb = actmo_end - actmo_start + 1
+            with self.subTest(nactorb=nactorb, s=s):
+                list_csf, _ = CSFs(n_spatialmo=n_spatialmo, nelec=nelec,
+                                   actmo_start=actmo_start, actmo_end=actmo_end,
+                                   max_seniority=s, seniorities=[s],
+                                   l_single_spin_coupling=True)
+                self.assertEqual(len(list_csf), comb(nactorb, s))
+
+    def test_equivalent_to_legacy_post_hoc_filter(self):
+        """The lean path must reproduce exactly what dedup-after-generate used
+        to keep: same SOMO/DMO keys in the same order, same CSF occupation
+        vectors — proving it's the same filtered result, not just the same
+        count."""
+        cases = [
+            (8, 8, 0, 7, 4),
+            (10, 10, 0, 9, 6),
+        ]
+        for n_spatialmo, nelec, actmo_start, actmo_end, s in cases:
+            with self.subTest(n_spatialmo=n_spatialmo, nelec=nelec, s=s):
+                list_csf_full, list_somo_dmo_full = CSFs(
+                    n_spatialmo=n_spatialmo, nelec=nelec,
+                    actmo_start=actmo_start, actmo_end=actmo_end,
+                    max_seniority=s, seniorities=[s], l_single_spin_coupling=False)
+                list_csf_lean, list_somo_dmo_lean = CSFs(
+                    n_spatialmo=n_spatialmo, nelec=nelec,
+                    actmo_start=actmo_start, actmo_end=actmo_end,
+                    max_seniority=s, seniorities=[s], l_single_spin_coupling=True)
+
+                kept_csf, kept_somo_dmo = self._dedupe_by_somo_dmo(
+                    list_csf_full, list_somo_dmo_full)
+
+                self.assertEqual(
+                    [(sd[0], sd[1]) for sd in kept_somo_dmo],
+                    [(sd[0], sd[1]) for sd in list_somo_dmo_lean],
+                )
+                self.assertEqual(len(kept_csf), len(list_csf_lean))
+                for legacy_csf, lean_csf in zip(kept_csf, list_csf_lean):
+                    self.assertEqual(len(legacy_csf[0]), len(lean_csf[0]))
+                    for legacy_on, lean_on in zip(legacy_csf[0], lean_csf[0]):
+                        self.assertTrue(np.array_equal(legacy_on, lean_on))
+
+
+class TestTargetedSeniorities(unittest.TestCase):
+    """CSFs(seniorities=[...]) must generate only the requested seniorities,
+    without generating (and discarding) the seniorities in between."""
+
+    def test_seniority_10_only(self):
+        n_spatialmo, nelec, actmo_start, actmo_end = 10, 10, 0, 9
+        nactorb = actmo_end - actmo_start + 1
+        list_csf, _ = CSFs(n_spatialmo=n_spatialmo, nelec=nelec,
+                           actmo_start=actmo_start, actmo_end=actmo_end,
+                           max_seniority=10, seniorities=[10],
+                           l_single_spin_coupling=True)
+        counts = count_by_seniority(list_csf)
+        self.assertEqual(set(counts.keys()), {10})
+        self.assertEqual(counts[10], comb(nactorb, 10))
+
+    def test_matches_seniority_10_subset_of_full_run(self):
+        """Requesting only seniority 10 must give the same CSF content as
+        filtering seniority-10 CSFs out of a full max_seniority=10 run."""
+        n_spatialmo, nelec, actmo_start, actmo_end = 10, 10, 0, 9
+        list_csf_full, _ = CSFs(
+            n_spatialmo=n_spatialmo, nelec=nelec,
+            actmo_start=actmo_start, actmo_end=actmo_end,
+            max_seniority=10, l_single_spin_coupling=True)
+        list_csf_targeted, _ = CSFs(
+            n_spatialmo=n_spatialmo, nelec=nelec,
+            actmo_start=actmo_start, actmo_end=actmo_end,
+            max_seniority=10, seniorities=[10], l_single_spin_coupling=True)
+
+        sen10_from_full = [csf for csf in list_csf_full if seniority(csf[0][0]) == 10]
+        self.assertEqual(len(sen10_from_full), len(list_csf_targeted))
+        for a, b in zip(sen10_from_full, list_csf_targeted):
+            for on_a, on_b in zip(a[0], b[0]):
+                self.assertTrue(np.array_equal(on_a, on_b))
+
+
+class TestDMOMaterializationFix(unittest.TestCase):
+    """With l_pair_ex=False (every live caller), the DMO assignment picked must
+    still be the lowest-index combination of leftover orbitals — the same one
+    the old `list(combinations(...))[0]` approach picked — even though the new
+    code path never materializes the rest of the combinations via
+    `next(combinations(...))` instead."""
+
+    def test_dmo_assignment_is_lowest_index_combo(self):
+        n_spatialmo, nelec, actmo_start, actmo_end = 10, 10, 0, 9
+        nactorb = actmo_end - actmo_start + 1
+        nactel = nelec - actmo_start * 2
+        list_csf, list_somo_dmo = generate_CASCI_space(
+            n_spatialmo, nelec, nactorb, nactel, S_by2=0,
+            list_seniority=[6], l_pair_ex=False, l_single_spin_coupling=True)
+
+        list_actmo = list(range(actmo_start, actmo_start + nactorb))
+        for somo, dmo in list_somo_dmo:
+            list_left_orb = [orb for orb in list_actmo if orb not in somo]
+            ndmo = len(dmo)
+            expected_dmo = next(combinations(list_left_orb, ndmo))
+            self.assertEqual(dmo, expected_dmo)
 
 
 if __name__ == "__main__":
