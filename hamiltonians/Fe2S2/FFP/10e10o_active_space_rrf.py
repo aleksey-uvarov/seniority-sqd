@@ -15,6 +15,9 @@ two_electron_integrals_ao = ao2mo.restore(1,mf_as._eri,norb)  # takes in compres
 mf_as.kernel()
 for stability_iteration in range(10):
     internally_stable_mo,externally_stable_mo,is_internally_stable,is_externally_stable  = mf_as.stability(return_status=True)
+    # SCF.kernel(dm0=None) reruns the SCF driver to self-consistency; here dm0 is seeded
+    # from the internally-stable orbitals so each stability iteration restarts SCF from
+    # that guess density instead of the (possibly saddle-point) solution just found.
     scf_energy = mf_as.kernel(mf_as.make_rdm1(internally_stable_mo,mf_as.mo_occ))
 
 # CASCI calculation
