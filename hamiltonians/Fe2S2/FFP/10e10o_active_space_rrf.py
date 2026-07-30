@@ -1,38 +1,38 @@
 import numpy as np
 from pyscf import gto, scf, mcscf, ao2mo, tools, fci, cc, mp, ci
-from scipy import linalg as LA
+from scipy import linalg
 import math
 import itertools
 import sys
 
 norb = 20 # we start with 20 spatial orbitals
-ci0 = None
+initial_ci_vector = None
 
 mf_as = tools.fcidump.to_scf('fe2s2')
 mf_as.mol.verbose = 4
-h1e = mf_as.get_hcore()
-h2e = ao2mo.restore(1,mf_as._eri,norb)  # takes in compressed representation of 2e integrals and restores to 4-fold symmetry
+core_hamiltonian_ao = mf_as.get_hcore()
+two_electron_integrals_ao = ao2mo.restore(1,mf_as._eri,norb)  # takes in compressed representation of 2e integrals and restores to 4-fold symmetry
 mf_as.kernel()
-for i in range(10):
-    moi,moe,si,se  = mf_as.stability(return_status=True)
-    E = mf_as.kernel(mf_as.make_rdm1(moi,mf_as.mo_occ))
+for stability_iteration in range(10):
+    internally_stable_mo,externally_stable_mo,is_internally_stable,is_externally_stable  = mf_as.stability(return_status=True)
+    scf_energy = mf_as.kernel(mf_as.make_rdm1(internally_stable_mo,mf_as.mo_occ))
 
 # CASCI calculation
-# why are we doing CASCI *AND* CASSCF? 
+# why are we doing CASCI *AND* CASSCF?
 mf_as.mo_coeff = np.eye(norb)
 mf_as.mol.symmetry = False
 mycas = mcscf.CASCI(mf_as, 10, (5,5))
-mo = mycas.sort_mo([2,3,4,5,6]+[13,14,15,16,17],base=0) # pick out the 10 active orbitals (5 alpha and 5 beta) from the 20 orbitals in the SCF calculation
+active_space_mo_coeff = mycas.sort_mo([2,3,4,5,6]+[13,14,15,16,17],base=0) # pick out the 10 active orbitals (5 alpha and 5 beta) from the 20 orbitals in the SCF calculation
 mycas.fix_spin_(ss=0)
-mycas.kernel(mo)
+mycas.kernel(active_space_mo_coeff)
 
 # CASSCF calculation
 mf_as.mo_coeff = np.eye(norb)
 mf_as.mol.symmetry = False
 mycas = mcscf.CASSCF(mf_as, 10, (5,5))
-mo = mycas.sort_mo([2,3,4,5,6]+[13,14,15,16,17],base=0) # pick out the 10 active orbitals (5 alpha and 5 beta) from the 20 orbitals in the SCF calculation
+active_space_mo_coeff = mycas.sort_mo([2,3,4,5,6]+[13,14,15,16,17],base=0) # pick out the 10 active orbitals (5 alpha and 5 beta) from the 20 orbitals in the SCF calculation
 mycas.fix_spin_(ss=0)
-mycas.kernel(mo)
+mycas.kernel(active_space_mo_coeff)
 np.save('casscf_orbitals.npy',mycas.mo_coeff)
 
 # extraction of integrals
@@ -53,10 +53,8 @@ _eps = mycas.mo_energy[_active]
 _occ = np.diag(mycas.fcisolver.make_rdm1(mycas.ci, mycas.ncas, mycas.nelecas))
 print('\n=== active orbital energies & occupations (these feed the MP2 angles) ===')
 print(f"{'active':>6} {'global MO':>9} {'orb energy (Ha)':>16} {'occupation':>11}")
-for _i, (_e, _n) in enumerate(zip(_eps, _occ)):
-    print(f'{_i:>6d} {mycas.ncore + _i:>9d} {_e:>16.6f} {_n:>11.6f}')
+for orbital_index, (orbital_energy, orbital_occupation) in enumerate(zip(_eps, _occ)):
+    print(f'{orbital_index:>6d} {mycas.ncore + orbital_index:>9d} {orbital_energy:>16.6f} {orbital_occupation:>11.6f}')
 print(f'orb-energy spread = {np.ptp(_eps):.4f} Ha (near-degenerate Fe[3d]); '
       f'occupations sum = {_occ.sum():.4f} (= {sum(mycas.nelecas)} active electrons); '
       f'all ~1.0 => AFM singlet, no doubly-occupied/empty orbital')
- 
- 
