@@ -34,13 +34,12 @@ def apply_style() -> None:
     plt.rcParams.update({
         # ── Typography ──
         "font.family":          "serif",
-        "font.size":            10,
-        "axes.titlesize":       12,
-        "axes.labelsize":       12,
-        "xtick.labelsize":      10,
-        "ytick.labelsize":      10,
-        "legend.fontsize":      9.5,
-        "figure.titlesize":     14,
+        "font.size":            12,
+        "axes.titlesize":       13,
+        "axes.labelsize":       14,
+        "xtick.labelsize":      11,
+        "ytick.labelsize":      11,
+        "legend.fontsize":      11,
         # ── Lines & markers ──
         "lines.linewidth":      1.2,
         "lines.markersize":     5,
@@ -135,13 +134,20 @@ def method_style(scorer: str, approx_type: str) -> dict:
 # ║  4.  FIGURE SIZING CONSTANTS                                                ║
 # ╚═══════════════════════════════════════════════════════════════════════════════╝
 
-FIGSIZE_2PANEL = (7.0, 3.2)
-FIGSIZE_3PANEL = (7.0, 2.6)
-FIGSIZE_1PANEL = (3.5, 3.0)
-FIGSIZE_TALL2  = (3.5, 5.5)
+FIGSIZE_2PANEL = (8.0, 3.7)
+FIGSIZE_3PANEL = (8.0, 3.0)
+FIGSIZE_1PANEL = (4.0, 3.4)
+FIGSIZE_TALL2  = (4.0, 6.3)
 
-COL_WIDTH  = 3.5   # inches per geometry column
-ROW_HEIGHT = 2.8   # inches per n_rounds row
+COL_WIDTH  = 4.0   # inches per geometry column
+ROW_HEIGHT = 3.2   # inches per n_rounds row
+
+# ── Fe2S2-specific panel/figure sizes (plot_fe2s2.py, fe2s2_0-9.ipynb) ────────
+PANEL_WIDTH_2X2   = 4.6   # per-column width, plot_main_comparison_2x2
+PANEL_HEIGHT_2X2  = 6.8   # total height, plot_main_comparison_2x2
+PANEL_WIDTH_PERSEN  = 5.2  # per-seniority-panel width, plot_per_seniority
+PANEL_HEIGHT_PERSEN = 4.6  # per-seniority-panel height, plot_per_seniority
+FIGSIZE_SINGLE_LARGE = (8.0, 5.6)  # single-axes Fe2S2 figures (rotated-basis plots)
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════════╗

@@ -30,6 +30,8 @@ from plot_style import (
     CB_BLUE, CB_ORANGE, CB_GREEN, CB_VERMIL, CB_PURPLE, CB_SKY, CB_YELLOW,
     panel_label,
     CHEM_ACCURACY_HA,
+    PANEL_WIDTH_2X2, PANEL_HEIGHT_2X2,
+    PANEL_WIDTH_PERSEN, PANEL_HEIGHT_PERSEN,
 )
 
 # ── Alias so internal code stays readable ────────────────────────────────────
@@ -44,54 +46,130 @@ CHEMICAL_ACCURACY = CHEM_ACCURACY_HA
 _NORB, _NALPHA, _NBETA = 10, 5, 5
 HILBERT_DIM: int = _comb(_NORB, _NALPHA) * _comb(_NORB, _NBETA)  # 63 504
 
+
+def seniority_sector_dim(
+    omegas,
+    norb: int = _NORB,
+    nalpha: int = _NALPHA,
+    nbeta: int = _NBETA,
+) -> int:
+    """Exact number of Slater determinants whose seniority is in ``omegas``.
+
+    Seniority Ω = number of singly-occupied spatial orbitals. For a fixed Ω,
+    the number of doubly-occupied orbitals is nd = (nalpha+nbeta-Ω)/2, and
+    the Ω singly-occupied orbitals must split into (nalpha-nd) holding an
+    alpha electron and (nbeta-nd) holding a beta electron — spin is NOT a
+    free choice, it's fixed by Sz = nalpha-nbeta, contributing a binomial
+    factor C(Ω, nalpha-nd) on top of "which orbitals are unpaired". Summing
+    over every Ω in {0,2,...,norb} reproduces C(norb,nalpha)*C(norb,nbeta)
+    (== HILBERT_DIM for the default norb/nalpha/nbeta) exactly, which is how
+    this formula was verified.
+    """
+    nelec = nalpha + nbeta
+    total = 0
+    for omega in omegas:
+        if omega < 0 or omega > norb or (nelec - omega) % 2 != 0:
+            continue
+        nd = (nelec - omega) // 2
+        ne = norb - nd - omega
+        ns_a = nalpha - nd
+        if ne < 0 or ns_a < 0 or ns_a > omega:
+            continue
+        total += _comb(norb, nd) * _comb(norb - nd, omega) * _comb(omega, ns_a)
+    return total
+
 # ── Method style maps ─────────────────────────────────────────────────────────
+# Color/marker/ls ONLY — legend text is not stored here. Labels are generated
+# by fe2s2_0-9.ipynb's _build_method_label() (mirrors _build_method_key) and
+# merged in at plot time via the csf_method_styles= override param, so the
+# human-readable text always tracks the same row fields that built the key
+# instead of living in a second, hand-maintained copy.
+#
 # Color encodes n_rounds (orange=4r, green=20r).
 # Line style encodes post-processing CSF completion (solid=no completion,
 # dashed=+symmetry-based CSF completion — filling in the spin-permutation
 # partners so each sampled UCSF becomes a symmetry-complete CSF).
 # n=3 replicates for all CSF methods.
 CSF_METHOD_STYLES: dict = {
-    "en_r4":     {"color": CB_ORANGE, "marker": "o", "ls": "-",  "label": "Adaptive [en, 4r] (n=3)"},
-    "en_r4_enr": {"color": CB_ORANGE, "marker": "^", "ls": "--", "label": "Adaptive [en, 4r, +CSF-complete] (n=3)"},
-    "en_r20":    {"color": CB_GREEN,  "marker": "s", "ls": "-",  "label": "Adaptive [en, 20r] (n=3)"},
-    "en_r20_enr":{"color": CB_GREEN,  "marker": "D", "ls": "--", "label": "Adaptive [en, 20r, +CSF-complete] (n=3)"},
+    "en_r4":     {"color": CB_ORANGE, "marker": "o", "ls": "-"},
+    "en_r4_enr": {"color": CB_ORANGE, "marker": "^", "ls": "--"},
+    "en_r20":    {"color": CB_GREEN,  "marker": "s", "ls": "-"},
+    "en_r20_enr":{"color": CB_GREEN,  "marker": "D", "ls": "--"},
     # sidecar orbital energies — improved pair-excitation orbital energies
-    "en_r4_sc":     {"color": CB_YELLOW, "marker": "o", "ls": "-",  "label": "Adaptive [en, 4r, sidecar] (n=3)"},
-    "en_r4_enr_sc": {"color": CB_YELLOW, "marker": "^", "ls": "--", "label": "Adaptive [en, 4r, +CSF-complete, sidecar] (n=3)"},
+    "en_r4_sc":     {"color": CB_YELLOW, "marker": "o", "ls": "-"},
+    "en_r4_enr_sc": {"color": CB_YELLOW, "marker": "^", "ls": "--"},
     # post-sampling seniority filter (--sen-greater-than 6): diagonalizes only
     # SDs with seniority > 6, a different subspace than the unfiltered runs above
-    "en_r4_enr_sengt6":  {"color": CB_PURPLE, "marker": "v", "ls": ":", "label": "Adaptive [en, 4r, +CSF-complete, sen>6] (n=3)"},
-    "en_r20_enr_sengt6": {"color": CB_VERMIL, "marker": "P", "ls": ":", "label": "Adaptive [en, 20r, +CSF-complete, sen>6] (n=3)"},
+    "en_r4_enr_sengt6":  {"color": CB_PURPLE, "marker": "v", "ls": ":"},
+    "en_r20_enr_sengt6": {"color": CB_VERMIL, "marker": "P", "ls": ":"},
     # Uniform (oblivious) baseline sampling — no adaptive scorer, keyed only by
     # max_seniority. Grey tones + dotted line distinguish "no adaptivity" from
     # the colored adaptive methods above.
-    "uniform_sen0":  {"color": "#BBBBBB", "marker": "x", "ls": ":", "label": "Uniform (sen = 0)"},
-    "uniform_sen2":  {"color": "#999999", "marker": "x", "ls": ":", "label": "Uniform (sen ≤ 2)"},
-    "uniform_sen4":  {"color": "#777777", "marker": "x", "ls": ":", "label": "Uniform (sen ≤ 4)"},
-    "uniform_sen6":  {"color": "#555555", "marker": "x", "ls": ":", "label": "Uniform (sen ≤ 6)"},
-    "uniform_sen8":  {"color": "#333333", "marker": "x", "ls": ":", "label": "Uniform (sen ≤ 8)"},
-    "uniform_sen10": {"color": "#111111", "marker": "x", "ls": ":", "label": "Uniform (sen ≤ 10)"},
+    "uniform_sen0":  {"color": "#BBBBBB", "marker": "x", "ls": ":"},
+    "uniform_sen2":  {"color": "#999999", "marker": "x", "ls": ":"},
+    "uniform_sen4":  {"color": "#777777", "marker": "x", "ls": ":"},
+    "uniform_sen6":  {"color": "#555555", "marker": "x", "ls": ":"},
+    "uniform_sen8":  {"color": "#333333", "marker": "x", "ls": ":"},
+    "uniform_sen10": {"color": "#111111", "marker": "x", "ls": ":"},
     # Pre-sampling explicit seniority-target restriction (main.py --seniorities
     # 8,10): ONLY seniority-8 and seniority-10 dets are ever generated — a
     # different, non-contiguous subspace from the ordinary max_seniority=10
     # sweep above, even though it shares the same nominal seniority. Purple/red
     # tones + dash-dot line distinguish this restriction mechanism from the
     # grey uniform baselines and from the post-sampling sen>6 filter (dotted).
-    "uniform_sen10_senset8-10":            {"color": "#5B2C6F", "marker": "x", "ls": "-.", "label": "Uniform (sen ∈ {8,10}) (n=3)"},
-    "en_r4_enr_senset8-10":                {"color": "#8E44AD", "marker": "*", "ls": "-.", "label": "Adaptive [en, 4r, +CSF-complete, sen∈{8,10}] (n=3)"},
-    "en_bandit_block_r4_enr_senset8-10":   {"color": "#C0392B", "marker": "h", "ls": "-.", "label": "Adaptive [en_bandit_block, 4r, +CSF-complete, sen∈{8,10}] (n=3)"},
-    "en_bandit_loo_b0_r4_enr_senset8-10":  {"color": "#E74C3C", "marker": "d", "ls": "-.", "label": "Adaptive [en_bandit_loo, β=0, 4r, +CSF-complete, sen∈{8,10}] (n=3)"},
+    "uniform_sen10_senset8-10":            {"color": "#5B2C6F", "marker": "x", "ls": "-."},
+    "en_r4_enr_senset8-10":                {"color": "#8E44AD", "marker": "*", "ls": "-."},
+    # en_bandit_* keys now carry an explicit window (w1/w3) suffix — this
+    # source only ever ran window=3, so these are just the old keys renamed
+    # to match _build_method_key's fixed collision (window=1 vs 3 used to
+    # silently pool together; see fe2s2_0-9.ipynb's _build_method_key).
+    "en_bandit_block_w3_r4_enr_senset8-10":   {"color": "#C0392B", "marker": "h", "ls": "-."},
+    "en_bandit_loo_b0_w3_r4_enr_senset8-10":  {"color": "#E74C3C", "marker": "d", "ls": "-."},
     # Same (active-space, seniority) subspace as the four entries directly
     # above, but with UCSFs built via variationally-optimized (AVO) pair
     # selection (main.py --avo) instead of MP2-amplitude-ranked pair
     # selection — a different UCSF construction, not a different subspace.
     # Same hues, lighter tint + dashed line (vs. dash-dot) so AVO variants
     # read as "same family, different pair-selection method" at a glance.
-    "uniform_sen10_senset8-10_avo":            {"color": "#A569BD", "marker": "x", "ls": "--", "label": "Uniform (sen ∈ {8,10}, AVO) (n=3)"},
-    "en_r4_enr_senset8-10_avo":                {"color": "#BB8FCE", "marker": "*", "ls": "--", "label": "Adaptive [en, 4r, +CSF-complete, sen∈{8,10}, AVO] (n=3)"},
-    "en_bandit_block_r4_enr_senset8-10_avo":   {"color": "#EC7063", "marker": "h", "ls": "--", "label": "Adaptive [en_bandit_block, 4r, +CSF-complete, sen∈{8,10}, AVO] (n=3)"},
-    "en_bandit_loo_b0_r4_enr_senset8-10_avo":  {"color": "#F1948A", "marker": "d", "ls": "--", "label": "Adaptive [en_bandit_loo, β=0, 4r, +CSF-complete, sen∈{8,10}, AVO] (n=3)"},
+    "uniform_sen10_senset8-10_avo":            {"color": "#A569BD", "marker": "x", "ls": "--"},
+    "en_r4_enr_senset8-10_avo":                {"color": "#BB8FCE", "marker": "*", "ls": "--"},
+    "en_bandit_block_w3_r4_enr_senset8-10_avo":   {"color": "#EC7063", "marker": "h", "ls": "--"},
+    "en_bandit_loo_b0_w3_r4_enr_senset8-10_avo":  {"color": "#F1948A", "marker": "d", "ls": "--"},
 }
+
+def _rotated_basis_family_styles(senset_tag: str) -> dict:
+    """CSF_METHOD_STYLES entries (color/marker/ls only) for one --seniorities
+    target set sampled on the seniority-ROTATED basis (orbene_source=sidecar
+    always set for this experiment, hence the fixed '_sc' infix). Colors
+    encode method/scorer (teal=en, indigo=en_bandit_block, pink=en_bandit_loo,
+    dark teal=uniform) so the three seniority-set families below are visually
+    IDENTICAL except for the '_senset...' key suffix — deliberately, since
+    each is plotted on its own axes (one per seniority set) rather than
+    overlaid together, and only the dedicated cross-senset comparison plot
+    needs to tell them apart (which it does by a separate senset->color
+    mapping, not these entries). Marker shape encodes rounds (o=4r, s=12r);
+    line style encodes bandit window (solid=w3, dashed=w1), matching the AVO
+    solid/dashed convention used elsewhere in this dict.
+    """
+    tag = senset_tag
+    return {
+        f"uniform_sen10_sc_senset{tag}":  {"color": "#2C7873", "marker": "x", "ls": ":"},
+        f"en_r4_enr_sc_senset{tag}":      {"color": CB_SKY,    "marker": "o", "ls": "-"},
+        f"en_r12_enr_sc_senset{tag}":     {"color": CB_SKY,    "marker": "s", "ls": "-"},
+        f"en_bandit_block_w3_r4_enr_sc_senset{tag}":   {"color": "#7570B3", "marker": "o", "ls": "-"},
+        f"en_bandit_block_w1_r4_enr_sc_senset{tag}":   {"color": "#7570B3", "marker": "o", "ls": "--"},
+        f"en_bandit_block_w3_r12_enr_sc_senset{tag}":  {"color": "#7570B3", "marker": "s", "ls": "-"},
+        f"en_bandit_block_w1_r12_enr_sc_senset{tag}":  {"color": "#7570B3", "marker": "s", "ls": "--"},
+        f"en_bandit_loo_b0_w3_r4_enr_sc_senset{tag}":  {"color": "#E7298A", "marker": "o", "ls": "-"},
+        f"en_bandit_loo_b0_w1_r4_enr_sc_senset{tag}":  {"color": "#E7298A", "marker": "o", "ls": "--"},
+        f"en_bandit_loo_b0_w3_r12_enr_sc_senset{tag}": {"color": "#E7298A", "marker": "s", "ls": "-"},
+        f"en_bandit_loo_b0_w1_r12_enr_sc_senset{tag}": {"color": "#E7298A", "marker": "s", "ls": "--"},
+    }
+
+# Three explicit --seniorities target sets sampled on the rotated basis:
+# two TRUNCATED sweeps run earlier, plus the FULL/untruncated sweep.
+for _tag in ["8-10", "6-8-10", "0-2-4-6-8-10"]:
+    CSF_METHOD_STYLES.update(_rotated_basis_family_styles(_tag))
 
 UCJ_REP_STYLES: dict = {
     1: {"color": "#6BAED6", "marker": "s", "ls": "--", "label": "UCJ (reps=1, n=5)"},
@@ -157,6 +235,7 @@ def _draw_panel(
         if method_key not in _styles:
             continue
         sty = _styles[method_key]
+        label = sty.get("label", method_key)
         method_df = csf_sub[csf_sub["method_key"] == method_key]
         if method_df.empty:
             continue
@@ -175,9 +254,9 @@ def _draw_panel(
             x_vals, abs(e_mean - ref_energy), yerr=e_std,
             fmt=f"{sty['marker']}{sty['ls']}",
             markersize=4, linewidth=1.2, capsize=3,
-            color=sty["color"], alpha=0.85, label=sty["label"],
+            color=sty["color"], alpha=0.85, label=label,
         )
-        legend_entries.setdefault(sty["label"], h)
+        legend_entries.setdefault(label, h)
 
     # ── UCJ ──────────────────────────────────────────────────────────────
     if ucj_df is not None:
@@ -253,7 +332,6 @@ def plot_main_comparison_2x2(
     methods_to_plot: List[str],
     ucj_reps: List[int],
     show_split_spins: bool = True,
-    suptitle: str = "",
     save_stem: Optional[str] = None,
     csf_method_styles: Optional[dict] = None,
 ) -> Tuple[plt.Figure, np.ndarray]:
@@ -268,7 +346,6 @@ def plot_main_comparison_2x2(
     methods_to_plot : method_key strings to include.
     ucj_reps : UCJ rep counts to include.
     show_split_spins : if False, only the no-split-spins column is shown (2×1 grid).
-    suptitle : figure super-title.
     save_stem : if given, saves ``{save_stem}.pdf`` and ``{save_stem}.png``.
 
     Returns
@@ -284,7 +361,7 @@ def plot_main_comparison_2x2(
 
     fig, axes = plt.subplots(
         n_rows, n_cols,
-        figsize=(4.0 * n_cols + 0.5 * (n_cols - 1), 6.0),
+        figsize=(PANEL_WIDTH_2X2 * n_cols + 0.5 * (n_cols - 1), PANEL_HEIGHT_2X2),
         squeeze=False,
     )
     legend_entries: dict = {}
@@ -319,8 +396,6 @@ def plot_main_comparison_2x2(
         ncol=min(len(handles), 4), fontsize=9,
         frameon=False, handlelength=2.0, columnspacing=1.5,
     )
-    if suptitle:
-        fig.suptitle(suptitle, fontsize=12)
     fig.tight_layout()
 
     if save_stem:
@@ -339,6 +414,8 @@ def plot_per_seniority(
     all_methods_to_plot: List[str],
     show_split_spins: bool = True,
     save_stem_prefix: Optional[str] = None,
+    csf_method_styles: Optional[dict] = None,
+    hci_series: Optional[list] = None,
 ) -> List[Tuple[plt.Figure, np.ndarray]]:
     """Per-seniority breakdown: one figure per (split_spins × x_mode) combination.
 
@@ -352,18 +429,24 @@ def plot_per_seniority(
     save_stem_prefix : if given, figures are saved as
         ``{save_stem_prefix}_{ss_str}.pdf/png`` and
         ``{save_stem_prefix}_dim_{ss_str}.pdf/png``.
+    csf_method_styles : optional {method_key: {color, marker, ls, label}}
+        override map (e.g. with generated legend labels merged in). Falls
+        back to module-level CSF_METHOD_STYLES when not given.
+    hci_series : optional list of (df, label, marker, color) tuples, each df
+        having "energy" and "num_sds" columns — drawn identically on every
+        seniority panel (dim mode only, same convention as _draw_panel).
 
     Returns
     -------
     List of (fig, axes) tuples in the order they were created.
     """
     apply_style()
+    _styles = csf_method_styles if csf_method_styles is not None else CSF_METHOD_STYLES
 
     ss_values = [False, True] if show_split_spins else [False]
     figures = []
 
     for ss in ss_values:
-        ss_tag = "split spins" if ss else "no split spins"
         ss_str = "ss" if ss else "nss"
         sd_col = "Total SDs (post-split-spins)" if ss else "Total SDs (pre-split-spins)"
 
@@ -378,7 +461,7 @@ def plot_per_seniority(
         for x_mode in ["shots", "dim"]:
             fig, axes = plt.subplots(
                 1, n_sen,
-                figsize=(4.5 * n_sen, 4.0),
+                figsize=(PANEL_WIDTH_PERSEN * n_sen, PANEL_HEIGHT_PERSEN),
                 sharey=True,
                 squeeze=False,
             )
@@ -391,9 +474,10 @@ def plot_per_seniority(
                     (_csf_df["max_seniority"] == sen)
                 ]
                 for method_key in all_methods_to_plot:
-                    if method_key not in CSF_METHOD_STYLES:
+                    if method_key not in _styles:
                         continue
-                    sty = CSF_METHOD_STYLES[method_key]
+                    sty = _styles[method_key]
+                    label = sty.get("label", method_key)
                     method_df = csf_sub[csf_sub["method_key"] == method_key]
                     if method_df.empty:
                         continue
@@ -410,9 +494,9 @@ def plot_per_seniority(
                         x_vals, abs(e_mean - fci_energy), yerr=e_std,
                         fmt=f"{sty['marker']}{sty['ls']}",
                         markersize=4, linewidth=1.2, capsize=3,
-                        color=sty["color"], alpha=0.85, label=sty["label"],
+                        color=sty["color"], alpha=0.85, label=label,
                     )
-                    legend_entries.setdefault(sty["label"], h)
+                    legend_entries.setdefault(label, h)
 
                 # UCJ overlay (no seniority dimension)
                 ucj_sub = ucj_df[ucj_df["split_spins"] == ss].copy()
@@ -442,6 +526,16 @@ def plot_per_seniority(
                         legend_entries.setdefault(sty["label"], h)
 
                 if x_mode == "dim":
+                    if hci_series:
+                        for hci_df, hci_label, hci_marker, hci_color in hci_series:
+                            hci_copy = hci_df.copy()
+                            hci_copy["energy_error"] = (hci_copy["energy"] - fci_energy).abs()
+                            (h,) = ax.plot(
+                                hci_copy["num_sds"], hci_copy["energy_error"],
+                                marker=hci_marker, linestyle=":", markersize=4, linewidth=1.2,
+                                alpha=0.85, color=hci_color, label=hci_label,
+                            )
+                            legend_entries.setdefault(hci_label, h)
                     ax.axvline(x=HILBERT_DIM, color="black", linestyle=":",
                                linewidth=0.8, zorder=1)
                     legend_entries.setdefault(
@@ -468,11 +562,6 @@ def plot_per_seniority(
             labels  = list(legend_entries.keys())
             fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, -0.14),
                        ncol=min(len(handles), 4), fontsize=9, frameon=False)
-            dim_tag = ", dim" if x_mode == "dim" else ""
-            fig.suptitle(
-                fr"Fe$_2$S$_2$ (10e, 10o, MO 0–9) — Per-seniority{dim_tag} ({ss_tag})",
-                fontsize=12,
-            )
             fig.tight_layout()
 
             if save_stem_prefix:
@@ -551,3 +640,235 @@ def build_ranking_table(
     agg["rank_arith"] = agg["arith_mean"].rank()
     agg["rank_geom"]  = agg["geom_mean"].rank()
     return agg.sort_values("rank_arith")
+
+
+# ╔═══════════════════════════════════════════════════════════════════════════════╗
+# ║  ROUNDS × SCORER FIGURES (rotated-basis Fe₂S₂)                             ║
+# ╚═══════════════════════════════════════════════════════════════════════════════╝
+#
+# Two figures for the rounds × scorer effect (Fe₂S₂, rotated basis).
+#
+# Figure 1 (fig_rounds_convergence): convergence curves — one panel per
+#     seniority set, color = scorer, line style = R.  Shows the crossover
+#     directly.
+#
+# Figure 2 (fig_rounds_forest): forest plot — one row per scorer, showing
+#     the R=12/R=4 multiplicative fold change with 95% CI from an OLS
+#     interaction model.  Vertical line at 1 = no effect.
+#
+# Both reuse this module's style infra (apply_style, panel_label, the Wong
+# palette, CHEMICAL_ACCURACY) rather than redefining it.
+
+def fig_rounds_convergence(csv_path="Fe2S2_Adaptive_Sampling_rotated.csv",
+                           save_stem="Fe2S2_rounds_by_scorer"):
+    """Convergence curves faceted by seniority set; color = scorer, ls = R.
+
+    Reads the SUMMARY CSV (geometric means already computed) rather than
+    a per-replicate DataFrame.
+    """
+    apply_style()
+    rot = pd.read_csv(csv_path)
+
+    SCORER_STYLE = {
+        "en":              dict(color=CB_VERMIL, marker="D", label="Oracle EN"),
+        "en_bandit_block": dict(color=CB_BLUE,   marker="o", label="Block LOO"),
+        "en_bandit_loo":   dict(color=CB_GREEN,  marker="s", label="Defl. LOO"),
+    }
+    ROUND_LS = {4: "-", 12: "--"}
+    W = 3  # fix window for oracle-free
+
+    sen_specs = [
+        ("0-2-4-6-8-10", r"sen $\in \{0,2,\dots,10\}$"),
+        ("6-8-10",       r"sen $\in \{6,8,10\}$"),
+        ("8-10",         r"sen $\in \{8,10\}$"),
+    ]
+
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.2), sharey=True)
+
+    for ci, (sen_tag, sen_title) in enumerate(sen_specs):
+        ax = axes[ci]
+        panel_label(ax, chr(ord("a") + ci))
+        ax.set_title(sen_title, fontsize=10)
+
+        for scorer_key, sty in SCORER_STYLE.items():
+            for R, ls in ROUND_LS.items():
+                # Filter
+                m = ((rot["adaptive_sampling_scorer"] == scorer_key) &
+                     (rot["adaptive_n_rounds"] == R) &
+                     (rot["seniorities"] == sen_tag))
+                if scorer_key != "en":
+                    m &= rot["en_bandit_window"] == W
+                sub = rot[m].sort_values("shots")
+                if sub.empty:
+                    continue
+
+                ax.plot(sub["shots"], sub["geom_mean"],
+                        color=sty["color"], marker=sty["marker"],
+                        ls=ls, ms=4, lw=1.2, alpha=0.9)
+
+        ax.axhline(CHEMICAL_ACCURACY, color="grey", ls="--", lw=0.8)
+        ax.set_xscale("log"); ax.set_yscale("log")
+        ax.set_xlabel("Shots")
+
+    axes[0].set_ylabel("Abs. energy error (Ha)")
+
+    # Build legend: scorer colors + R line styles
+    handles = []
+    for scorer_key, sty in SCORER_STYLE.items():
+        handles.append(Line2D([], [], color=sty["color"], marker=sty["marker"],
+                              ls="-", ms=4, lw=1.2, label=sty["label"]))
+    handles.append(Line2D([], [], color="dimgray", ls="-", lw=1.2,
+                          label="$R = 4$"))
+    handles.append(Line2D([], [], color="dimgray", ls="--", lw=1.2,
+                          label="$R = 12$"))
+    handles.append(Line2D([], [], color="grey", ls="--", lw=0.8,
+                          label="Chem. accuracy"))
+
+    fig.legend(handles=handles, loc="lower center",
+               bbox_to_anchor=(0.5, -0.13), ncol=6,
+               fontsize=8, frameon=False, handlelength=2.0)
+
+    fig.suptitle(r"[2Fe–2S] — effect of round count by scorer"
+                 f" ($W = {W}$ for oracle-free)",
+                 fontsize=12, y=1.02)
+    fig.tight_layout(rect=[0, 0.06, 1, 0.98])
+    fig.savefig(f"{save_stem}_shots.pdf", dpi=300, bbox_inches="tight")
+    fig.savefig(f"{save_stem}_shots.png", dpi=300, bbox_inches="tight")
+    plt.show()
+    print(f"Saved {save_stem}_shots.{{pdf,png}}")
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# FIGURE 2: Forest plot of per-scorer R=12/R=4 fold change
+# ═══════════════════════════════════════════════════════════════════════
+#
+# Reads the PER-REPLICATE DataFrame and fits the OLS interaction model
+# internally, then plots the total rounds effect per scorer with 95% CI.
+
+def fig_rounds_forest(per_replicate_df,
+                      save_stem="Fe2S2_rounds_forest"):
+    """
+    per_replicate_df: the raw per-replicate DataFrame (e.g. qsense_rotated_df)
+        with columns: energy_error, adaptive_sampling_scorer,
+        adaptive_n_rounds, en_bandit_window, method_key, shots
+    """
+    import statsmodels.formula.api as smf
+
+    apply_style()
+
+    SCORERS = ["en", "en_bandit_block", "en_bandit_loo"]
+    ROUNDS  = [4, 12]
+    W       = 3
+    SENSETS = ["0-2-4-6-8-10", "6-8-10"]
+
+    SCORER_LABELS = {
+        "en":              "Oracle EN",
+        "en_bandit_block": "Block LOO",
+        "en_bandit_loo":   "Defl. LOO",
+    }
+    SCORER_COLORS = {
+        "en":              CB_VERMIL,
+        "en_bandit_block": CB_BLUE,
+        "en_bandit_loo":   CB_GREEN,
+    }
+
+    # ── Assemble analysis data ────────────────────────────────────────
+    frames = []
+    for scorer in SCORERS:
+        m = ((per_replicate_df["adaptive_sampling_scorer"] == scorer) &
+             (per_replicate_df["adaptive_n_rounds"].isin(ROUNDS)) &
+             (per_replicate_df["energy_error"] > 0))
+        if scorer != "en":
+            m &= per_replicate_df["en_bandit_window"] == W
+        frames.append(per_replicate_df[m].copy())
+
+    rdf = pd.concat(frames, ignore_index=True)
+    rdf["senset"] = rdf["method_key"].str.extract(r"_senset([\d\-]+)$")[0]
+    rdf = rdf[rdf["senset"].isin(SENSETS)].copy()
+
+    rdf["log_error"] = np.log(rdf["energy_error"])
+    rdf["log_shots"] = np.log(rdf["shots"])
+    rdf["scorer"]    = rdf["adaptive_sampling_scorer"].astype("category")
+    rdf["rounds"]    = rdf["adaptive_n_rounds"].astype(int).astype("category")
+    rdf["senset_f"]  = rdf["senset"].astype("category")
+
+    # ── Fit interaction model ─────────────────────────────────────────
+    formula = ("log_error ~ C(scorer, Treatment(reference='en'))"
+               " * C(rounds, Treatment(reference=4))"
+               " + C(senset_f) + log_shots")
+    model = smf.ols(formula, data=rdf).fit()
+
+    # ── Extract per-scorer total rounds effect + CI ───────────────────
+    rounds_main = "C(rounds, Treatment(reference=4))[T.12]"
+    base_gamma = model.params[rounds_main]
+
+    # Use the model's variance-covariance matrix to get proper CIs
+    # for the linear combination (main + interaction)
+    vcov = model.cov_params()
+
+    plot_data = []
+    for scorer in SCORERS:
+        if scorer == "en":
+            gamma_total = base_gamma
+            # CI from the main effect alone
+            se = np.sqrt(vcov.loc[rounds_main, rounds_main])
+        else:
+            int_name = (f"C(scorer, Treatment(reference='en'))[T.{scorer}]"
+                        f":C(rounds, Treatment(reference=4))[T.12]")
+            gamma_int = model.params.get(int_name, 0.0)
+            gamma_total = base_gamma + gamma_int
+            # SE of the sum: Var(a+b) = Var(a) + Var(b) + 2Cov(a,b)
+            var_sum = (vcov.loc[rounds_main, rounds_main]
+                       + vcov.loc[int_name, int_name]
+                       + 2 * vcov.loc[rounds_main, int_name])
+            se = np.sqrt(var_sum)
+
+        fold = np.exp(gamma_total)
+        ci_lo = np.exp(gamma_total - 1.96 * se)
+        ci_hi = np.exp(gamma_total + 1.96 * se)
+
+        plot_data.append(dict(
+            scorer=scorer, label=SCORER_LABELS[scorer],
+            color=SCORER_COLORS[scorer],
+            fold=fold, ci_lo=ci_lo, ci_hi=ci_hi,
+        ))
+
+    # ── Plot ──────────────────────────────────────────────────────────
+    fig, ax = plt.subplots(figsize=(5, 3))
+
+    y_positions = list(range(len(plot_data)))[::-1]  # top to bottom
+    for yi, d in zip(y_positions, plot_data):
+        ax.errorbar(d["fold"], yi,
+                    xerr=[[d["fold"] - d["ci_lo"]], [d["ci_hi"] - d["fold"]]],
+                    fmt="o", color=d["color"], ms=7, capsize=4,
+                    elinewidth=1.5, capthick=1.5, zorder=3)
+
+    ax.axvline(1.0, color="grey", ls="--", lw=0.8, zorder=1)
+
+    # Shade regions
+    xlims = ax.get_xlim()
+    ax.axvspan(xlims[0], 1.0, alpha=0.04, color=CB_GREEN, zorder=0)
+    ax.axvspan(1.0, xlims[1], alpha=0.04, color=CB_VERMIL, zorder=0)
+    ax.set_xlim(xlims)
+
+    ax.text(0.98, -0.6, "more rounds help", ha="right", fontsize=7,
+            color=CB_GREEN, style="italic", transform=ax.get_xaxis_transform())
+    ax.text(1.02, -0.6, "more rounds hurt", ha="left", fontsize=7,
+            color=CB_VERMIL, style="italic", transform=ax.get_xaxis_transform())
+
+    ax.set_yticks(y_positions)
+    ax.set_yticklabels([d["label"] for d in plot_data])
+    ax.set_xlabel(r"$R{=}12$ / $R{=}4$ energy error fold change")
+    ax.set_title(r"[2Fe–2S] — rounds effect by scorer", fontsize=11)
+
+    # Annotate with numeric values
+    for yi, d in zip(y_positions, plot_data):
+        ax.annotate(f"{d['fold']:.2f}×",
+                    xy=(d["ci_hi"] + 0.02, yi), va="center", fontsize=8,
+                    color=d["color"])
+
+    fig.tight_layout()
+    fig.savefig(f"{save_stem}.pdf", dpi=300, bbox_inches="tight")
+    fig.savefig(f"{save_stem}.png", dpi=300, bbox_inches="tight")
+    plt.show()
+    print(f"Saved {save_stem}.{{pdf,png}}")
