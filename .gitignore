@@ -241,7 +241,13 @@ ucsf_cache/
 # Editor/OS/tool scratch files — never intentional.
 nohup.out
 *.bak
+*.bak_*
 *.tmp
 *.lnk
 ~$*
+
+# Old N2 sampled-SD result dump, deliberately untracked (see "Untrack the
+# old sampled-SD dump and xlsx results" commit) — keeps reappearing on disk
+# from local reruns.
+experiments/old/
 

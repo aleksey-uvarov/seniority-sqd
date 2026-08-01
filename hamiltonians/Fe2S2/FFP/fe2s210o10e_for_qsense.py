@@ -424,6 +424,36 @@ assert abs(E_recon - mycas.e_tot) < 1e-7, \
     f'Integral self-check failed: {E_recon} vs {mycas.e_tot}'
 
 # ---------------------------------------------------------------------------
+# 4b) DIAGNOSTIC: is mycas.mo_energy[active] a set of true (semicanonical)
+#     orbital energies, or the raw diagonal of a non-diagonal generalized
+#     Fock block? And how catastrophic are the resulting MP2 denominators?
+#     These only PRINT; they change nothing that gets written.
+# ---------------------------------------------------------------------------
+print('\n=== DIAGNOSTIC: nature of the sidecar orbital energies ===')
+
+# (A) Active-block off-diagonality of the generalized Fock matrix.
+mo = np.asarray(mycas.mo_coeff)
+fock_ao = np.asarray(mycas.get_fock())        # generalized Fock (AO basis)
+fock_mo = mo.T @ fock_ao @ mo                 # -> MO basis
+A = fock_mo[active, active]
+offdiag = np.abs(A - np.diag(np.diag(A)))
+print(f'active-block max |F_off-diag|      : {offdiag.max():.3e} Ha')
+print(f'orbene == diag(F_active)?          : {np.allclose(orbene, np.diag(A), atol=1e-8)}')
+if offdiag.max() < 1e-6:
+    print('  -> active block IS (semi)canonical; orbene are genuine orbital energies.')
+else:
+    print('  -> active block is NOT diagonal; orbene are generalized-Fock diagonals,')
+    print('     NOT eigenvalues. MP2 denominators are only heuristic in this frame.')
+
+# (B) How small are the MP2 denominators these orbene produce?
+gaps = np.abs(np.subtract.outer(orbene, orbene))
+nz = gaps[gaps > 1e-8]
+print(f'orbital-energy spread (Ha)         : {np.ptp(orbene):.4f}')
+print(f'smallest nonzero |eps_s - eps_r|   : {nz.min():.3e} Ha')
+print(f'number of pairs with gap < 1e-3 Ha : {int((nz < 1e-3).sum())} / {nz.size}')
+print('=========================================================\n')
+
+# ---------------------------------------------------------------------------
 # 5) Write the qsense 'MCSCF' phys_spatial pickle
 #    [Enuc, obt_spatial, tbt_spatial, orbene, nelec, nactmo, nactel]
 #    For this effective active-space Hamiltonian the whole orbital window IS the
@@ -598,9 +628,145 @@ if ANALYZE_GROUND_STATE:
             if SAVE_LADDER_PLOT:
                 plot_spin_ladder(E_ss, HA2CM, LADDER_PLOT_PATH,
                                  title_tag=r"Fe$_2$S$_2$ (10e,10o) CASSCF")
+    
+    # ---------------------------------------------------------------------------
+    # A. Per-orbital odd-parity weights, joint all-odd weight,
+    #    and dominant parity bit-strings within Omega=8 and Omega=6
+    # ---------------------------------------------------------------------------
+    print('\n=== Per-orbital odd-parity probabilities w_p^(-) ===')
+    # w_p^(-) = probability that orbital p is singly occupied
+    w_odd = np.zeros(ncas)
+    for ia, A in enumerate(strs_a):
+        row = civec[ia]
+        for ib, B in enumerate(strs_b):
+            w = row[ib] ** 2
+            if w < 1e-15:
+                continue
+            singly = int(A) ^ int(B)
+            for p in range(ncas):
+                if (singly >> p) & 1:
+                    w_odd[p] += w
+
+    print(f"{'orbital':>8} {'w_p^(-)':>10}")
+    for p in range(ncas):
+        print(f'{p:>8d} {w_odd[p]:>10.6f}')
+    print(f'{"product":>8} {np.prod(w_odd):>10.6f}  (not the joint weight)')
+
+    # Joint all-odd weight = W_{Omega=10} (cross-check)
+    w_all_odd = sen_w.get(10, 0.0)
+    print(f'\nJoint all-odd weight (= W_{{Omega=10}}): {w_all_odd:.6f}')
+    print(f'Sum of w_p^(-): {np.sum(w_odd):.6f}  (should equal <Omega> = {sum(k*v for k,v in sen_w.items()):.6f})')
+
+    # Dominant parity bit-string sectors within Omega=8 and Omega=6
+    # A "parity bit-string" is the 10-bit pattern of singly(1) vs doubly/empty(0)
+    print('\n=== Dominant local-seniority bit-string sectors within Omega=8 ===')
+    bitstring_w = {}  # key = (Omega, singly_pattern_as_int) -> weight
+    for ia, A in enumerate(strs_a):
+        row = civec[ia]
+        for ib, B in enumerate(strs_b):
+            w = row[ib] ** 2
+            if w < 1e-15:
+                continue
+            singly = int(A) ^ int(B)
+            Om = bin(singly).count('1')
+            bitstring_w[(Om, singly)] = bitstring_w.get((Om, singly), 0.0) + w
+
+    for target_Om in [8, 6]:
+        entries = [(pat, wt) for (Om, pat), wt in bitstring_w.items() if Om == target_Om]
+        entries.sort(key=lambda x: -x[1])
+        n_sectors = len(entries)
+        # expected: C(10,8)=45 for Om=8, C(10,6)=210 for Om=6
+        print(f'\nOmega={target_Om}: {n_sectors} populated sectors '
+            f'(max possible: {math.comb(ncas, target_Om)}), '
+            f'total weight = {sum(w for _, w in entries):.6f}')
+        print(f"{'rank':>5} {'pattern':>12} {'weight':>10}  doubly/empty orbitals")
+        for rank, (pat, wt) in enumerate(entries[:10], 1):
+            bits = ''.join('1' if (pat >> p) & 1 else '0' for p in range(ncas))
+            non_singly = [p for p in range(ncas) if not ((pat >> p) & 1)]
+            print(f'{rank:>5d} {bits:>12s} {wt:>10.6f}  orbs {non_singly}')
 
 
-# ---------------------------------------------------------------------------
+    # ---------------------------------------------------------------------------
+    # B. Number of local-seniority bit-string sectors per global seniority
+    # ---------------------------------------------------------------------------
+    print('\n=== Local-seniority sector count per global seniority ===')
+    print(f"{'Omega':>6} {'C(10,Omega)':>12} {'W_Omega':>10}")
+    for Om in range(0, ncas + 1, 2):
+        n_patterns = math.comb(ncas, Om)
+        print(f'{Om:>6d} {n_patterns:>12d} {sen_w.get(Om, 0.0):>10.4e}')
+
+    
+    # ---------------------------------------------------------------------------
+    # C. Seniority (especially Omega=max) weight for each spin-ladder state
+    # ---------------------------------------------------------------------------
+    if STATE_SPECIFIC_LADDER:
+        print('\n=== Seniority weights across the spin ladder ===')
+        print(f"{'S':>3} {'E (Ha)':>16} {'W_Omega=max':>12} {'<Omega>':>8}")
+        na0 = sum(nelecas) // 2
+        for S in range(6):
+            ne_s = (na0 + S, na0 - S)
+            cas_s = mcscf.CASSCF(mf_as, ncas, ne_s)
+            cas_s.verbose = 0
+            cas_s.kernel(mycas.mo_coeff)  # start from S=0 CASSCF orbitals
+
+            ci_s = np.asarray(cas_s.ci)
+            strs_a_s = fci.cistring.make_strings(range(ncas), ne_s[0])
+            strs_b_s = fci.cistring.make_strings(range(ncas), ne_s[1])
+            ci_s = ci_s.reshape(len(strs_a_s), len(strs_b_s))
+
+            max_om = min(sum(ne_s), 2 * ncas - sum(ne_s))  # max possible seniority for this (na, nb)
+            sen_w_s = {}
+            for ia, A in enumerate(strs_a_s):
+                row = ci_s[ia]
+                for ib, B in enumerate(strs_b_s):
+                    w = row[ib] ** 2
+                    if w < 1e-15:
+                        continue
+                    Om = bin(int(A) ^ int(B)).count('1')
+                    sen_w_s[Om] = sen_w_s.get(Om, 0.0) + w
+
+            w_max = sen_w_s.get(max_om, 0.0)
+            avg_om = sum(k * v for k, v in sen_w_s.items())
+            print(f'{S:>3d} {cas_s.e_tot:>16.8f} {w_max:>12.6f} {avg_om:>8.4f}')
+
+            # Print full distribution for each spin
+            for Om in sorted(sen_w_s):
+                print(f'      Omega={Om:>2d}: {sen_w_s[Om]:.6f}')
+
+    # ---------------------------------------------------------------------------
+    # F. Fe3d weight for each spin-ladder state (state-specific CASSCF)
+    # ---------------------------------------------------------------------------
+    if STATE_SPECIFIC_LADDER:
+        print('\n=== Fe3d weight across the state-specific spin ladder ===')
+        print(f"{'S':>3} {'E (Ha)':>16} {'mean w_3d':>10} {'min w_3d':>10} {'max w_3d':>10}")
+        na0 = sum(nelecas) // 2
+        for S in range(6):
+            ne_s = (na0 + S, na0 - S)
+            cas_s = mcscf.CASSCF(mf_as, ncas, ne_s)
+            cas_s.verbose = 0
+            cas_s.kernel(mycas.mo_coeff)
+            w_s = fe3d_weight(cas_s.mo_coeff, cas_s.ncore, cas_s.ncas)
+            print(f'{S:>3d} {cas_s.e_tot:>16.8f} {w_s.mean():>10.4f} '
+                f'{w_s.min():>10.4f} {w_s.max():>10.4f}')
+            
+    # ---------------------------------------------------------------------------
+    # G. Characterization of the 10 inactive (nominally S3p) orbitals
+    #    Fe3d weight of inactive MOs: how pure is the Fe3d/S3p separation?
+    # ---------------------------------------------------------------------------
+    print('\n=== Fe3d character of INACTIVE (core) orbitals ===')
+    print('  (low values confirm these are predominantly S3p)')
+    C_core = np.asarray(mycas.mo_coeff)[:, :ncore]   # (20, ncore)
+    print(f"{'core idx':>9} {'global MO':>10} {'Fe3d weight':>12} {'S3p weight':>12}")
+    for i in range(ncore):
+        w3d = np.sum(C_core[fe3d_idx, i] ** 2)
+        w3p = np.sum(C_core[other_idx, i] ** 2)
+        print(f'{i:>9d} {i:>10d} {w3d:>12.4f} {w3p:>12.4f}')
+
+    w3d_core_mean = np.mean([np.sum(C_core[fe3d_idx, i]**2) for i in range(ncore)])
+    print(f'\nMean Fe3d weight of inactive orbitals: {w3d_core_mean:.4f}')
+    print(f'Mean S3p  weight of inactive orbitals: {1 - w3d_core_mean:.4f}')
+
+    # ---------------------------------------------------------------------------
 # LaTeX summary (copy-pastable into a paper/SI)
 # ---------------------------------------------------------------------------
 if PRINT_LATEX:
