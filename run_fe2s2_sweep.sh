@@ -164,14 +164,18 @@ for METHOD in "${METHODS[@]}"; do
             N_JOBS_TARGET=5
             ;;
         en)
-            METHOD_ARGS=(--adaptive-sampling --adaptive-sampling-scorer en
+            # --adaptive-sampling is type=str (comma-separated true/false), not a
+            # store_true flag -- must pass an explicit value or argparse treats the
+            # next token (--adaptive-sampling-scorer) as its missing argument and
+            # exits 2.
+            METHOD_ARGS=(--adaptive-sampling "true" --adaptive-sampling-scorer en
                          --exploration 0.0 --adaptation 1.0
                          --adaptive-n-rounds "$NROUNDS_ADAPT")
             CELLS_PER_DIST=$(( N_SHOTS * N_ROUNDS * N_SEN ))
             N_JOBS_TARGET=10
             ;;
         en_bandit_loo)
-            METHOD_ARGS=(--adaptive-sampling --adaptive-sampling-scorer en_bandit_loo
+            METHOD_ARGS=(--adaptive-sampling "true" --adaptive-sampling-scorer en_bandit_loo
                          --exploration 0.0 --adaptation 1.0
                          --adaptive-n-rounds "$NROUNDS_ADAPT"
                          --en-bandit-window "$WINDOWS" --en-bandit-beta "$BETAS")
@@ -179,7 +183,7 @@ for METHOD in "${METHODS[@]}"; do
             N_JOBS_TARGET=10
             ;;
         en_bandit_block)
-            METHOD_ARGS=(--adaptive-sampling --adaptive-sampling-scorer en_bandit_block
+            METHOD_ARGS=(--adaptive-sampling "true" --adaptive-sampling-scorer en_bandit_block
                          --exploration 0.0 --adaptation 1.0
                          --adaptive-n-rounds "$NROUNDS_ADAPT"
                          --en-bandit-window "$WINDOWS" --en-bandit-beta "$BETAS")
