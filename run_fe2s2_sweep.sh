@@ -70,13 +70,22 @@ python -c "import pyscf, pyci, openfermion, joblib, tqdm; print('Packages OK')" 
     echo "ERROR: venv not set up properly"; exit 1
 }
 
-# -- FCIDUMP frames: must match warmup_fe2s2_cache.sh exactly ----------------
-UNROTATED_FCIDUMP="PATH/TO/UNROTATED_FE2S2_FCIDUMP"   # TODO: fill in
-ROTATED_FCIDUMP="PATH/TO/ROTATED_FE2S2_FCIDUMP"       # TODO: fill in
+# -- FCIDUMP frames: must match warmup_fe2s2_cache.sh exactly (same shared
+# cache dir, keyed on molecule fingerprint) -----------------------------------
+UNROTATED_FCIDUMP="hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805"
+UNROTATED_MO_ENERGY="hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_mo_energy_20260805.npy"
+ROTATED_FCIDUMP="hamiltonians/Fe2S2/with_orbital_rotations/fe2s2_10e10o_FCIDUMP_local_seniority_NC_fci_attempt4_rotated_FCIDUMP"
 
 case "$FRAME_IDX" in
-    0) MOLECULE="$UNROTATED_FCIDUMP"; FRAME_NAME="unrotated" ;;
-    1) MOLECULE="$ROTATED_FCIDUMP";   FRAME_NAME="rotated" ;;
+    0) MOLECULE="$UNROTATED_FCIDUMP"; FRAME_NAME="unrotated"
+       # See warmup_fe2s2_cache.sh: FFP's sidecar filename doesn't match
+       # main.py's auto-discovery convention, so point at it explicitly.
+       ORBENE_ARGS=(--orbene-input "$UNROTATED_MO_ENERGY")
+       ;;
+    1) MOLECULE="$ROTATED_FCIDUMP"; FRAME_NAME="rotated"
+       # Sidecar auto-discovers correctly here (see warmup_fe2s2_cache.sh).
+       ORBENE_ARGS=()
+       ;;
     *) echo "ERROR: bad frame_idx $FRAME_IDX"; exit 1 ;;
 esac
 
@@ -219,6 +228,7 @@ for METHOD in "${METHODS[@]}"; do
         --export-allocation \
         --orbene-source "sidecar" \
         --cache-dir "$CACHE_DIR" \
+        "${ORBENE_ARGS[@]}" \
         "${METHOD_ARGS[@]}" \
         > "$METHOD_LOG" 2>&1 &
 

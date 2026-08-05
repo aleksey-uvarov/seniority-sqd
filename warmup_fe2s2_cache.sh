@@ -55,16 +55,33 @@ python -c "import pyscf, pyci, openfermion, joblib, tqdm; print('Packages OK')" 
     echo "ERROR: venv not set up properly"; exit 1
 }
 
-# -- FCIDUMP frames: fill in with cluster-specific paths ---------------------
-# Each needs an orbital-energy sidecar for --orbene-source sidecar, named
-# "<FCIDUMP path>_mo_energy.npy" (or a symlink to it) -- see the convention
-# in hamiltonians/Fe2S2/with_orbital_rotations/.
-UNROTATED_FCIDUMP="PATH/TO/UNROTATED_FE2S2_FCIDUMP"   # TODO: fill in
-ROTATED_FCIDUMP="PATH/TO/ROTATED_FE2S2_FCIDUMP"       # TODO: fill in
+# -- FCIDUMP frames -----------------------------------------------------------
+# Paths are relative to $SCRATCH/seniority-sqd (the cd target above). Adjust
+# if your cluster checkout differs.
+UNROTATED_FCIDUMP="hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805"
+UNROTATED_MO_ENERGY="hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_mo_energy_20260805.npy"
+ROTATED_FCIDUMP="hamiltonians/Fe2S2/with_orbital_rotations/fe2s2_10e10o_FCIDUMP_local_seniority_NC_fci_attempt4_rotated_FCIDUMP"
 
 case "$FRAME_IDX" in
-    0) MOLECULE="$UNROTATED_FCIDUMP"; FRAME_NAME="unrotated" ;;
-    1) MOLECULE="$ROTATED_FCIDUMP";   FRAME_NAME="rotated" ;;
+    0) MOLECULE="$UNROTATED_FCIDUMP"; FRAME_NAME="unrotated"
+       # FFP's sidecar filename doesn't match either pattern main.py's
+       # _resolve_sidecar_path (main.py:62-77) auto-discovers ("<FCIDUMP
+       # path>_mo_energy.npy" or that with "_FCIDUMP" stripped) -- the date
+       # suffix sits in the wrong place ("..._mo_energy_20260805.npy" vs the
+       # expected "..._20260805_mo_energy.npy"). Point at it explicitly
+       # instead of renaming the generated file; an explicit --mo_energy_file
+       # (forwarded from --orbene-input) always wins over auto-discovery
+       # (main.py:70-71), so this is safe to combine with --orbene-source sidecar.
+       ORBENE_ARGS=(--orbene-input "$UNROTATED_MO_ENERGY")
+       ;;
+    1) MOLECULE="$ROTATED_FCIDUMP"; FRAME_NAME="rotated"
+       # Sidecar auto-discovers correctly here: this FCIDUMP's name contains
+       # "_FCIDUMP" twice, and the existing symlink
+       # (with_orbital_rotations/..._rotated_FCIDUMP_mo_energy.npy) matches
+       # the "retain _FCIDUMP" candidate exactly -- verified directly against
+       # _resolve_sidecar_path's logic. No override needed.
+       ORBENE_ARGS=()
+       ;;
     *) echo "ERROR: bad frame_idx $FRAME_IDX"; exit 1 ;;
 esac
 
@@ -126,7 +143,8 @@ python experiments/parameter_sweep_naive_grid_search.py \
     --n-jobs "$N_JOBS" --nparal "$NPARAL" \
     --seed "42" \
     --orbene-source "sidecar" \
-    --cache-dir "$CACHE_DIR"
+    --cache-dir "$CACHE_DIR" \
+    "${ORBENE_ARGS[@]}"
 
 EXIT_CODE=$?
 echo "=========================================="
