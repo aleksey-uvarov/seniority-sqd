@@ -69,6 +69,7 @@ import math
 import pickle
 import numpy as np
 from pyscf import mcscf, ao2mo, tools, fci
+import datetime
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -94,9 +95,12 @@ PRINT_LATEX            = True      # append a copy-pastable LaTeX summary at the
 SAVE_LADDER_PLOT        = True      # save a spin-ladder plot to the run directory
 LADDER_PLOT_PATH = "Figures/"
 
-fcidump_out  = f'{moltag}_10e10o_FCIDUMP'
-pickle_out   = os.path.join(outdir, f'{moltag}_10o10e_phys_spatial')
-orbene_npy   = f'{moltag}_10e10o_mo_energy.npy'
+date_str     = datetime.date.today().strftime('%Y%m%d')
+fcidump_out  = f'{moltag}_10e10o_casscf_FCIDUMP_{date_str}'
+pickle_out   = os.path.join(outdir, f'{moltag}_10o10e_phys_spatial_{date_str}')
+orbene_npy   = f'{moltag}_10e10o_casscf_mo_energy_{date_str}.npy'
+casscf_orbitals_npy = f'casscf_orbitals_{date_str}.npy'
+ladder_plot_out = os.path.join(LADDER_PLOT_PATH, f'{moltag}_10o10e_spin_ladder_{date_str}.png')
 
 os.makedirs(outdir, exist_ok=True)
 
@@ -248,7 +252,7 @@ mycas = mcscf.CASSCF(mf_as, nact, nelec_act)
 mo = mycas.sort_mo(active_pick, base=0)
 mycas.fix_spin_(ss=0)
 mycas.kernel(mo)
-np.save('casscf_orbitals.npy', mycas.mo_coeff)
+np.save(casscf_orbitals_npy, mycas.mo_coeff)
 
 ncore = mycas.ncore                 # 10 doubly-occupied inactive orbitals
 ncas  = mycas.ncas                  # 10
@@ -487,6 +491,7 @@ print(f'nelec/nactmo/nactel  : {nelec} / {nactmo} / {nactel}')
 print(f'wrote: {pickle_out}')
 print(f'wrote: {fcidump_out}')
 print(f'wrote: {orbene_npy}')
+print(f'wrote: {casscf_orbitals_npy}')
 print(f'qsense args          : -f {pickle_out} --act_start 0 --act_end {ncas-1} --S_x2 0')
 
 # ---------------------------------------------------------------------------
@@ -626,7 +631,8 @@ if ANALYZE_GROUND_STATE:
             hb = heisenberg_analysis(E_ss, HA2CM)     # residual table + J_gap/J_low/J_all/K
             print(f'lowest spin (state-specific)    : S = {int(np.argmin(E_ss))}')
             if SAVE_LADDER_PLOT:
-                plot_spin_ladder(E_ss, HA2CM, LADDER_PLOT_PATH,
+                os.makedirs(LADDER_PLOT_PATH, exist_ok=True)
+                plot_spin_ladder(E_ss, HA2CM, ladder_plot_out,
                                  title_tag=r"Fe$_2$S$_2$ (10e,10o) CASSCF")
     
     # ---------------------------------------------------------------------------
