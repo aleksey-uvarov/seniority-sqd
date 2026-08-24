@@ -1,7 +1,7 @@
 """
 select_ia_pairs_AVO_parallel.py
 ===============================
-Drop-in replacement for `select_ia_pairs_AVO_1by1` from util_CSF_and_UCSF_2.
+Drop-in replacement for `select_ia_pairs_AVO_1by1` from avo_utils.
 
 WHY THIS EXISTS
 ---------------
@@ -104,7 +104,7 @@ def _worker_init(group_mp2_iapair, group_mp2_ampld,
     # Import the AVO module inside the worker so we don't pickle functions.
     # Every helper the original calls (overlap_CSFs, Helm_between_CSFs, etc.)
     # resolves in this module's namespace, so we grab them all from here.
-    import util_CSF_and_UCSF_2 as _u
+    import avo_utils as _u
     _W['_u'] = _u
 
 

@@ -60,9 +60,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
-from util_CSF_and_UCSF_2 import (
+from avo_utils import (
     select_ia_pairs_AVO_1by1,        # original (serial reference)
-    Helm_between_CSFs,               # for energy verification
 )
 from select_ia_pairs_avo_parallel import (
     select_ia_pairs_AVO_1by1_parallel,   # new (parallel over CSFs)
@@ -72,6 +71,7 @@ from utilcsf import (
     sort_mp2_amplitudes,
     remove_mp2_amplitudes,
     group_mp2_amplitudes,
+    Helm_between_CSFs,               # for energy verification
 )
 from main import load_molecular_data, CSFs
 

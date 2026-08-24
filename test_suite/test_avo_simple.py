@@ -7,8 +7,7 @@ from openfermion import FermionOperator, hermitian_conjugated, get_fermion_opera
 import sys, os
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from main import fcidump_to_utilcsf, ucsfs_from_avo, CSFs
-from util_CSF_and_UCSF_2 import Helm_between_CSFs
-from utilcsf import obt_phys_spatial_to_spin, tbt_phys_spatial_to_spin
+from utilcsf import Helm_between_CSFs, obt_phys_spatial_to_spin, tbt_phys_spatial_to_spin
 import pytest
 from test_suite.utils_test_suite import check_identity_of_two_nested_iterables, write_fcidump
 

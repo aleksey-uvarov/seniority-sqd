@@ -19,10 +19,8 @@ warnings.filterwarnings("ignore", category=SparseEfficiencyWarning)
 
 sys.path.append('../')
 from utilcsf import *
-#from util_CSF_and_UCSF_2 import select_ia_pairs_AVO_1by1
 from select_ia_pairs_avo_parallel import select_ia_pairs_AVO_1by1_parallel as select_ia_pairs_AVO_1by1
 from notebooks.utils_comparing_prob_dist import FCIAnalyzer
-from util_CSF_and_UCSF_2 import Helm_between_CSFs
 from fcidump_orbene import fcidump_to_utilcsf as _fcidump_to_utilcsf_fixed
 from csf_ucsf_cache import (
     csf_cache_key,

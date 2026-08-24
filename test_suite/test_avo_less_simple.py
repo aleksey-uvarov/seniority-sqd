@@ -7,7 +7,7 @@ from main import CSFs, fcidump_to_utilcsf, ucsfs_from_avo
 from test_suite.utils_test_suite import check_identity_of_two_nested_iterables, fermion_operator_to_spatial_integrals, write_fcidump
 import pytest
 
-from util_CSF_and_UCSF_2 import obt_phys_spatial_to_spin, tbt_phys_spatial_to_spin
+from utilcsf import obt_phys_spatial_to_spin, tbt_phys_spatial_to_spin
 
 
 
