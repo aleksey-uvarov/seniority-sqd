@@ -1,0 +1,27 @@
+[project]
+name = "seniority-sqd"
+version = "0.1.0"
+description = "Research toolbox for sample-efficient quantum subspace methods (QSENSE / SQD)"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "scipy",
+    "pytest",
+    "pycodestyle",
+    "pydocstyle",
+    "jupyterlab",
+    "pyscf",
+    "matplotlib",
+    "ipykernel",
+    "jupyter",
+    "seaborn",
+    "pandas",
+    "scikit-learn",
+    "openfermion",
+    "qiskit",
+    "optimparallel",
+    "ffsim",
+]
+
+[tool.uv]
+package = false
