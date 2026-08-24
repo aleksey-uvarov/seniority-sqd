@@ -2871,3 +2871,49 @@ def generate_hci_dataframe(
     df_hci = pd.DataFrame(all_rows)
     return df_hci
 
+
+def generate_hci_convergence_dataframe(
+    hamiltonian_dir,
+    occs=(5, 5),
+    eps_list=(1e-2, 1e-3, 1e-4, 1e-5),
+) -> pd.DataFrame:
+    """
+    Run HCI to convergence at each threshold in eps_list and return only the
+    converged (final-iteration) subspace dimension and energy for each —
+    i.e. one point per eps, not the full per-iteration trajectory.
+
+    Assumes hamiltonian_dir contains a single FCIDUMP file (single geometry);
+    use generate_hci_dataframe directly for multi-geometry directories.
+
+    Parameters
+    ----------
+    hamiltonian_dir : Path or str
+        Directory containing exactly one FCIDUMP file.
+    occs : tuple
+        (alpha, beta) occupation numbers.
+    eps_list : sequence of float
+        HCI epsilon thresholds to sweep.
+
+    Returns
+    -------
+    pd.DataFrame
+        Columns: ['eps', 'num_sds', 'energy'], one row per eps, sorted by
+        descending eps (ascending num_sds) so consecutive rows trace out a
+        dimension-vs-eps convergence curve.
+    """
+    rows = []
+    for eps in eps_list:
+        traj = generate_hci_dataframe(hamiltonian_dir, occs=occs, eps=eps)
+        n_geometries = traj["stretch_distance"].nunique(dropna=False)
+        assert n_geometries == 1, (
+            f"generate_hci_convergence_dataframe expects a single-geometry "
+            f"hamiltonian_dir, found {n_geometries} in {hamiltonian_dir}"
+        )
+        converged = traj.loc[traj["num_sds"].idxmax()]
+        rows.append({
+            "eps": eps,
+            "num_sds": converged["num_sds"],
+            "energy": converged["energy"],
+        })
+    return pd.DataFrame(rows).sort_values("eps", ascending=False).reset_index(drop=True)
+

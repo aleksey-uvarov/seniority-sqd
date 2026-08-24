@@ -7,6 +7,39 @@ This repository contains tools for quantum chemistry and quantum simulation, wit
 - Dockerized environment with **NumPy, SciPy, Matplotlib, Seaborn, and Qiskit**
 
 
+## 🍎 Native macOS Setup (uv)
+
+If you'd rather not run Docker, `pyproject.toml` at the repo root defines a
+[uv](https://docs.astral.sh/uv/) project with the same Python dependencies as
+`env/Dockerfile` (numpy, scipy, pyscf, ffsim, openfermion, qiskit, jupyterlab,
+etc.), pinned to Python 3.11+.
+
+```bash
+brew install uv          # if you don't have it
+uv sync                  # creates .venv/ and installs everything from PyPI
+```
+
+**PyCI needs one extra step.** It has no macOS wheels on PyPI (only
+manylinux/musllinux), so `uv sync` can't install it — it must be built from
+source, the same way `env/Dockerfile` does (`git clone` + `make` + install).
+Two macOS-specific compiler issues also need working around (see comments in
+the script for details: a real `uint64_t`/`unsigned long` type mismatch
+under Apple's libc++, and a newer-clang incompatibility with PyCI's custom
+sort iterator that Homebrew's GCC doesn't hit). Run:
+
+```bash
+brew install gcc         # if you don't have it — used only to build PyCI
+./env/install_pyci_macos.sh
+```
+
+This clones PyCI into `.pyci-build/` (gitignored), patches and builds it
+with `gcc-16`, and installs it into `.venv`. **Re-run it after every
+`uv sync`** — since PyCI isn't a declared PyPI dependency, `uv sync` treats
+it as extraneous and uninstalls it.
+
+Then use `.venv/bin/python3` (or `uv run python3 ...`, `source .venv/bin/activate`)
+in place of `/usr/bin/python3` throughout this doc and the main README.
+
 ## 🐳 Docker Setup
 
 ### 0. Option: VS Code Dev Container (recommended)

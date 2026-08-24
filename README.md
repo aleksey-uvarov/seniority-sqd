@@ -179,16 +179,32 @@ Cache directories are treated as regenerable scratch data, not source — see
 
 ## Environment
 
-A Docker-based environment is provided in `env/`.  Key dependencies:
+Two ways to get a working environment: a Docker-based one in `env/`, or a
+native [uv](https://docs.astral.sh/uv/) virtualenv at the repo root. Key
+dependencies either way:
 
-- Python ≥ 3.10
+- Python ≥ 3.10 (Docker) / ≥ 3.11 (uv)
 - NumPy, SciPy, PySCF, OpenFermion, ffsim, PyCI
 - Jupyter, matplotlib, seaborn, scikit-learn, joblib
 
-See `env/Dockerfile` for the full recipe, and `env/README.md` for build/run
-instructions.
+**Native uv setup (macOS):**
 
-**VS Code Dev Container (recommended):** `.devcontainer/devcontainer.json`
+```bash
+brew install uv
+uv sync                        # installs everything from PyPI into .venv/
+brew install gcc               # needed only to build PyCI from source
+./env/install_pyci_macos.sh    # PyCI has no macOS wheels — builds + installs it
+```
+
+PyCI isn't a declared PyPI dependency (no macOS wheels exist for it), so
+`uv sync` will uninstall it as extraneous on every run — re-run
+`env/install_pyci_macos.sh` afterwards. See `env/README.md`'s "Native macOS
+Setup (uv)" section for why the extra build step is needed.
+
+**Docker / Dev Container:** see `env/Dockerfile` for the full recipe, and
+`env/README.md` for build/run instructions.
+
+**VS Code Dev Container (recommended for Docker):** `.devcontainer/devcontainer.json`
 builds the same `Dockerfile`, mounts the repo, sets `PYTHONPATH`, and sizes
 memory/shared-memory appropriately (`--memory=16g --memory-swap=20g`, needed
 to avoid OOM kills on large seniority/shots jobs). Install the **Dev

@@ -121,9 +121,19 @@ def ucsf_cache_key(
         "mp2_ampld_thrsh": mp2_ampld_thrsh,
         "avo": bool(avo),
     })
+    # seniority_spec is inherited from csf_fields (either ["max", N] or a
+    # sorted explicit list) -- mirror csf_cache_key's sen_tag so UCSF cache
+    # dirs are as distinguishable at a glance as CSF ones, instead of only
+    # differing in their trailing hash.
+    seniority_spec = fields["seniority_spec"]
+    sen_tag = (
+        f"max{seniority_spec[1]}" if seniority_spec[0] == "max"
+        else "-".join(str(s) for s in seniority_spec)
+    )
     prefix = (
         f"ucsf__{mol_stem}__csf{fields['lowest_mo_csf']}-{fields['highest_mo_csf']}"
-        f"__ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}__mp2{mp2_ampld_thrsh}__avo{avo}"
+        f"__ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}__sen{sen_tag}"
+        f"__mp2{mp2_ampld_thrsh}__avo{avo}"
     )
     return _key_digest(prefix, fields), fields
 

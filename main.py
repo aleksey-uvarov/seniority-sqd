@@ -1,4 +1,5 @@
 import os
+import csv
 import time
 import sqd
 import argparse
@@ -416,7 +417,10 @@ def validate_arguments(args: Any) -> None:
         raise ValueError("Cannot use both --read_only and --sample_only")
     if args.sen_greater_than is not None and not args.read_only:
         raise ValueError("--sen_greater_than only applies on the --read_only path")
-    
+    if args.export_round_history and not args.adaptive_sampling:
+        raise ValueError("--export_round_history requires --adaptive_sampling "
+                          "(non-adaptive allocation has no rounds to record)")
+
 def write_sampled_sds(unique_sds: List[Any], output_file: str) -> None:
     """Write sampled Slater determinants to file."""
     print(f"Writing {len(unique_sds)} unique sampled SDs to {output_file}")
@@ -829,7 +833,14 @@ def make_parser():
 
     parser.add_argument("--export_allocation", help="export the shot allocation dictionary to a text file", action="store_true")
 
-    parser.add_argument("--output_dir", help="directory for output files (shot allocation export, etc.)", type=str, default=".")
+    parser.add_argument("--export_round_history",
+                        help="export the per-round, per-state scores and shot allocations "
+                             "(explore/wisdom/adapt breakdown, plus cumulative shots) to a "
+                             "CSV file. Only valid with --adaptive_sampling, since "
+                             "non-adaptive allocation has no rounds to record.",
+                        action="store_true")
+
+    parser.add_argument("--output_dir", help="directory for output files (shot allocation export, round history, etc.)", type=str, default=".")
 
     parser.add_argument("--adaptive_sampling", action="store_true")
     parser.add_argument("--adaptive_sampling_scorer",
@@ -903,6 +914,40 @@ def write_shot_allocation(shot_allocator: Dict[str, int], output_dir: str, filen
         f.write("-" * 90 + "\n")
         f.write(f"{'TOTAL':<80}  {sum(shot_allocator.values()):>8}\n")
     print(f"Shot allocation written to {filepath}")
+
+
+def write_round_history(round_history: List[Dict[str, Any]], output_dir: str, filename: str = "round_history.csv") -> None:
+    """Write per-round, per-state scores and shot allocations to a CSV file.
+
+    One row per (round, state): the scorer's output for that state that round
+    (blank if adaptation fell back to prior/uniform, i.e. no scorer call), the
+    explore/wisdom/adapt shot breakdown, their sum, and the state's cumulative
+    shots through that round. See `adaptive_sample`'s docstring for field
+    semantics.
+    """
+    os.makedirs(output_dir, exist_ok=True)
+    filepath = os.path.join(output_dir, filename)
+    fieldnames = ["round", "uid", "score", "shots_explore", "shots_wisdom",
+                  "shots_adapt", "shots_round_total", "shots_cumulative"]
+    with open(filepath, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(fieldnames)
+        for row in round_history:
+            # 15 sig figs is the IEEE-754 double round-trip guarantee -- every
+            # digit up to there came out of the actual computation, not just
+            # float-arithmetic noise. Only the (meaningless) 16th/17th digits
+            # that Python's full repr sometimes appends (e.g. 0.1+0.2 ->
+            # "0.30000000000000004") get dropped; nothing the scorer computed
+            # is lost. That's still bounded per row, unlike raw repr, which
+            # matters since this file has rounds * states rows.
+            score = row["score"]
+            writer.writerow((
+                row["round"], row["uid"],
+                f"{score:.15g}" if score is not None else "",
+                row["shots_explore"], row["shots_wisdom"], row["shots_adapt"],
+                row["shots_round_total"], row["shots_cumulative"],
+            ))
+    print(f"Round history written to {filepath}")
 
 
 if __name__=="__main__":
@@ -1101,6 +1146,7 @@ if __name__=="__main__":
         # fingerprint, which typically stays at a few hundred entries.
         # ------------------------------------------------------------------
         unique_sd_map = {}  # sd_decimal -> sd object
+        round_history: Optional[List[Dict[str, Any]]] = None  # only populated on the adaptive path
 
         if not args.adaptive_sampling:
             for state, uid in tagged_states:
@@ -1167,7 +1213,7 @@ if __name__=="__main__":
                 raise ValueError(
                     f"Unknown adaptive scorer: {args.adaptive_sampling_scorer}")
 
-            unique_sds_adaptive, shot_allocator = adaptive_sample(
+            unique_sds_adaptive, shot_allocator, round_history = adaptive_sample(
                 tagged_states=tagged_states,
                 total_shots=args.shots,
                 wisdom=wisdom,
@@ -1186,7 +1232,7 @@ if __name__=="__main__":
 
         _checkpoint("adaptive_sampling" if args.adaptive_sampling else "sampling")
 
-        if args.export_allocation:
+        if args.export_allocation or args.export_round_history:
             _mol_stem = os.path.splitext(os.path.basename(args.input))[0]
             _alloc_method = (
                 f"clairvoyant_cut{args.clairvoyant_cutoff}" if args.clairvoyant
@@ -1221,8 +1267,7 @@ if __name__=="__main__":
                 else str(args.max_seniority)
             )
 
-            _alloc_fname = (
-                f"shot_allocation"
+            _fname_stem = (
                 f"_{_mol_stem}"
                 f"_csf{lowest_mo_csf}-{highest_mo_csf}"
                 f"{_ucsf_infix}"
@@ -1230,11 +1275,34 @@ if __name__=="__main__":
                 f"_shots{args.shots}"
                 f"_{_alloc_method}"
                 f"{_adaptive_sampling_infix}"
-                f".txt"
             )
-            write_shot_allocation(shot_allocator, args.output_dir, _alloc_fname)
+
+            if args.export_allocation:
+                write_shot_allocation(shot_allocator, args.output_dir,
+                                       f"shot_allocation{_fname_stem}.txt")
+
+            if args.export_round_history:
+                # validate_arguments guarantees --adaptive_sampling is set here,
+                # so round_history was populated by adaptive_sample() above.
+                write_round_history(round_history, args.output_dir,
+                                     f"round_history{_fname_stem}.csv")
 
         unique_sds = list(unique_sd_map.values())
+
+        # Pre-enrichment composition, logged unconditionally (cheap: just
+        # counting seniorities of an already-computed list). check_and_enrich_ucsf's
+        # recursive_flips cost is combinatorial in EACH SD's own unpaired-orbital
+        # count, so it depends on this pre-enrichment mix, not on shots or the
+        # final post-enrichment set size below -- logging it lets that be
+        # correlated against the post_sample_enrichment TIMING line downstream.
+        _pre_enrich_seniorities = np.array(
+            [seniority(sd[0][0]) for sd in unique_sds], dtype="int32"
+        )
+        print("===== unique SDs (pre-enrichment) ======")
+        for sen in sorted(set(_pre_enrich_seniorities.tolist())):
+            print(f"Seniority = {sen}: ", len(np.where(_pre_enrich_seniorities == sen)[0]))
+        print("Total", len(unique_sds))
+        print("="*20)
 
         # Apply enrichment once, after sampling+dedup, for both adaptive and
         # non-adaptive paths — never per raw sample (see comment above).

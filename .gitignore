@@ -256,3 +256,8 @@ nohup.out
 # from local reruns.
 experiments/old/
 
+# Local PyCI build tree (see env/install_pyci_macos.sh) — third-party
+# GPL-licensed source + compiled artifacts, not ours to track. PyCI has no
+# macOS PyPI wheels, so it's built from source here and reinstalled into
+# .venv after every `uv sync` (which prunes it as an undeclared dependency).
+.pyci-build/

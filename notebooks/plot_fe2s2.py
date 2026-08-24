@@ -171,6 +171,42 @@ def _rotated_basis_family_styles(senset_tag: str) -> dict:
 for _tag in ["8-10", "6-8-10", "0-2-4-6-8-10"]:
     CSF_METHOD_STYLES.update(_rotated_basis_family_styles(_tag))
 
+
+def _dmrg_rotated_basis_family_styles(senset_tag: str) -> dict:
+    """Same shape as _rotated_basis_family_styles, for the newer DMRG-cost-
+    optimized rotation (attempt5, hamiltonians/Fe2S2/with_orbital_rotations_
+    dmrg_ref/) used by notebooks/fe2s2_0-9_dmrg_rotated.ipynb. That sweep's
+    round grid is {3, 9}, not the {4, 12} the earlier FCI-cost rotation
+    (attempt4) used -- kept as a separate function (rather than
+    parameterizing rounds into _rotated_basis_family_styles) so the original
+    attempt4 entries stay valid for fe2s2_0-9.ipynb, which still reads them.
+    Distinct hues from the attempt4 family so the two are never visually
+    ambiguous if ever inspected side by side.
+    """
+    tag = senset_tag
+    return {
+        f"uniform_sen10_sc_senset{tag}":  {"color": "#1B4D3E", "marker": "x", "ls": ":"},
+        f"en_r3_enr_sc_senset{tag}":      {"color": CB_VERMIL, "marker": "o", "ls": "-"},
+        f"en_r9_enr_sc_senset{tag}":      {"color": CB_VERMIL, "marker": "s", "ls": "-"},
+        f"en_r15_enr_sc_senset{tag}":     {"color": CB_VERMIL, "marker": "D", "ls": "-"},
+        f"en_bandit_block_w3_r3_enr_sc_senset{tag}":  {"color": "#4C72B0", "marker": "o", "ls": "-"},
+        f"en_bandit_block_w1_r3_enr_sc_senset{tag}":  {"color": "#4C72B0", "marker": "o", "ls": "--"},
+        f"en_bandit_block_w3_r9_enr_sc_senset{tag}":  {"color": "#4C72B0", "marker": "s", "ls": "-"},
+        f"en_bandit_block_w1_r9_enr_sc_senset{tag}":  {"color": "#4C72B0", "marker": "s", "ls": "--"},
+        f"en_bandit_block_w3_r15_enr_sc_senset{tag}": {"color": "#4C72B0", "marker": "D", "ls": "-"},
+        f"en_bandit_block_w1_r15_enr_sc_senset{tag}": {"color": "#4C72B0", "marker": "D", "ls": "--"},
+        f"en_bandit_loo_b0_w3_r3_enr_sc_senset{tag}": {"color": "#DD8452", "marker": "o", "ls": "-"},
+        f"en_bandit_loo_b0_w1_r3_enr_sc_senset{tag}": {"color": "#DD8452", "marker": "o", "ls": "--"},
+        f"en_bandit_loo_b0_w3_r9_enr_sc_senset{tag}": {"color": "#DD8452", "marker": "s", "ls": "-"},
+        f"en_bandit_loo_b0_w1_r9_enr_sc_senset{tag}": {"color": "#DD8452", "marker": "s", "ls": "--"},
+        f"en_bandit_loo_b0_w3_r15_enr_sc_senset{tag}": {"color": "#DD8452", "marker": "D", "ls": "-"},
+        f"en_bandit_loo_b0_w1_r15_enr_sc_senset{tag}": {"color": "#DD8452", "marker": "D", "ls": "--"},
+    }
+
+# Same three seniority target sets, swept on the DMRG-cost-rotated basis.
+for _tag in ["8-10", "6-8-10", "0-2-4-6-8-10"]:
+    CSF_METHOD_STYLES.update(_dmrg_rotated_basis_family_styles(_tag))
+
 UCJ_REP_STYLES: dict = {
     1: {"color": "#6BAED6", "marker": "s", "ls": "--", "label": "UCJ (reps=1, n=5)"},
     2: {"color": "#2171B5", "marker": "D", "ls": "--", "label": "UCJ (reps=2, n=5)"},
@@ -660,21 +696,30 @@ def build_ranking_table(
 # palette, CHEMICAL_ACCURACY) rather than redefining it.
 
 def fig_rounds_convergence(csv_path="Fe2S2_Adaptive_Sampling_rotated.csv",
-                           save_stem="Fe2S2_rounds_by_scorer"):
+                           save_stem="Fe2S2_rounds_by_scorer",
+                           rounds=(4, 12)):
     """Convergence curves faceted by seniority set; color = scorer, ls = R.
 
     Reads the SUMMARY CSV (geometric means already computed) rather than
     a per-replicate DataFrame.
+
+    rounds : adaptive_n_rounds values to contrast, 2 or more, low to high --
+        defaults to the FCI-cost-rotation sweep's grid; pass (3, 9, 15) for
+        the DMRG-cost-rotation sweep (notebooks/fe2s2_0-9_dmrg_rotated.ipynb).
     """
     apply_style()
     rot = pd.read_csv(csv_path)
 
     SCORER_STYLE = {
-        "en":              dict(color=CB_VERMIL, marker="D", label="Oracle EN"),
-        "en_bandit_block": dict(color=CB_BLUE,   marker="o", label="Block LOO"),
-        "en_bandit_loo":   dict(color=CB_GREEN,  marker="s", label="Defl. LOO"),
+        "en":              dict(color=CB_VERMIL, marker="D", label="Exact PT"),
+        "en_bandit_block": dict(color=CB_BLUE,   marker="o", label="Full Batch Leave-out rediagonalization"),
+        "en_bandit_loo":   dict(color=CB_GREEN,  marker="s", label="deflated PT estimator"),
     }
-    ROUND_LS = {4: "-", 12: "--"}
+    _LS_CYCLE = ["-", "--", ":", "-."]
+    if len(rounds) > len(_LS_CYCLE):
+        raise ValueError(f"fig_rounds_convergence supports up to {len(_LS_CYCLE)} "
+                          f"round values, got {len(rounds)}: {rounds}")
+    ROUND_LS = {R: ls for R, ls in zip(rounds, _LS_CYCLE)}
     W = 3  # fix window for oracle-free
 
     sen_specs = [
@@ -717,15 +762,14 @@ def fig_rounds_convergence(csv_path="Fe2S2_Adaptive_Sampling_rotated.csv",
     for scorer_key, sty in SCORER_STYLE.items():
         handles.append(Line2D([], [], color=sty["color"], marker=sty["marker"],
                               ls="-", ms=4, lw=1.2, label=sty["label"]))
-    handles.append(Line2D([], [], color="dimgray", ls="-", lw=1.2,
-                          label="$R = 4$"))
-    handles.append(Line2D([], [], color="dimgray", ls="--", lw=1.2,
-                          label="$R = 12$"))
+    for R, ls in ROUND_LS.items():
+        handles.append(Line2D([], [], color="dimgray", ls=ls, lw=1.2,
+                              label=f"$R = {R}$"))
     handles.append(Line2D([], [], color="grey", ls="--", lw=0.8,
                           label="Chem. accuracy"))
 
     fig.legend(handles=handles, loc="lower center",
-               bbox_to_anchor=(0.5, -0.13), ncol=6,
+               bbox_to_anchor=(0.5, -0.13), ncol=len(handles),
                fontsize=8, frameon=False, handlelength=2.0)
 
     fig.suptitle(r"[2Fe–2S] — effect of round count by scorer"
@@ -746,25 +790,33 @@ def fig_rounds_convergence(csv_path="Fe2S2_Adaptive_Sampling_rotated.csv",
 # internally, then plots the total rounds effect per scorer with 95% CI.
 
 def fig_rounds_forest(per_replicate_df,
-                      save_stem="Fe2S2_rounds_forest"):
+                      save_stem="Fe2S2_rounds_forest",
+                      rounds=(4, 12)):
     """
     per_replicate_df: the raw per-replicate DataFrame (e.g. qsense_rotated_df)
         with columns: energy_error, adaptive_sampling_scorer,
         adaptive_n_rounds, en_bandit_window, method_key, shots
+    rounds: adaptive_n_rounds values to contrast, 2 or more, low to high --
+        the first (lowest) is the reference every other level is compared
+        against. Defaults to the FCI-cost-rotation sweep's grid; pass
+        (3, 9, 15) for the DMRG-cost-rotation sweep
+        (notebooks/fe2s2_0-9_dmrg_rotated.ipynb).
     """
     import statsmodels.formula.api as smf
 
     apply_style()
 
     SCORERS = ["en", "en_bandit_block", "en_bandit_loo"]
-    ROUNDS  = [4, 12]
+    ROUNDS  = list(rounds)
+    r_ref   = ROUNDS[0]
+    r_others = ROUNDS[1:]
     W       = 3
     SENSETS = ["0-2-4-6-8-10", "6-8-10"]
 
     SCORER_LABELS = {
-        "en":              "Oracle EN",
-        "en_bandit_block": "Block LOO",
-        "en_bandit_loo":   "Defl. LOO",
+        "en":              "Exact PT",
+        "en_bandit_block": "Full Batch Leave-out rediagonalization",
+        "en_bandit_loo":   "deflated PT estimator",
     }
     SCORER_COLORS = {
         "en":              CB_VERMIL,
@@ -793,48 +845,54 @@ def fig_rounds_forest(per_replicate_df,
     rdf["senset_f"]  = rdf["senset"].astype("category")
 
     # ── Fit interaction model ─────────────────────────────────────────
+    # Patsy handles any number of non-reference `rounds` levels natively --
+    # one dummy (and one scorer-interaction dummy) per level in r_others,
+    # all relative to the same reference r_ref.
     formula = ("log_error ~ C(scorer, Treatment(reference='en'))"
-               " * C(rounds, Treatment(reference=4))"
+               f" * C(rounds, Treatment(reference={r_ref}))"
                " + C(senset_f) + log_shots")
     model = smf.ols(formula, data=rdf).fit()
-
-    # ── Extract per-scorer total rounds effect + CI ───────────────────
-    rounds_main = "C(rounds, Treatment(reference=4))[T.12]"
-    base_gamma = model.params[rounds_main]
 
     # Use the model's variance-covariance matrix to get proper CIs
     # for the linear combination (main + interaction)
     vcov = model.cov_params()
 
+    # ── Extract, per scorer AND per non-reference round level, the total
+    # fold change vs the reference round -- one row per (scorer, r_other)
+    # pair, so e.g. R=15/R=3 and R=9/R=3 are both visible per scorer. ─────
     plot_data = []
     for scorer in SCORERS:
-        if scorer == "en":
-            gamma_total = base_gamma
-            # CI from the main effect alone
-            se = np.sqrt(vcov.loc[rounds_main, rounds_main])
-        else:
-            int_name = (f"C(scorer, Treatment(reference='en'))[T.{scorer}]"
-                        f":C(rounds, Treatment(reference=4))[T.12]")
-            gamma_int = model.params.get(int_name, 0.0)
-            gamma_total = base_gamma + gamma_int
-            # SE of the sum: Var(a+b) = Var(a) + Var(b) + 2Cov(a,b)
-            var_sum = (vcov.loc[rounds_main, rounds_main]
-                       + vcov.loc[int_name, int_name]
-                       + 2 * vcov.loc[rounds_main, int_name])
-            se = np.sqrt(var_sum)
+        for r_other in r_others:
+            rounds_main = f"C(rounds, Treatment(reference={r_ref}))[T.{r_other}]"
+            base_gamma = model.params[rounds_main]
+            if scorer == "en":
+                gamma_total = base_gamma
+                # CI from the main effect alone
+                se = np.sqrt(vcov.loc[rounds_main, rounds_main])
+            else:
+                int_name = (f"C(scorer, Treatment(reference='en'))[T.{scorer}]"
+                            f":C(rounds, Treatment(reference={r_ref}))[T.{r_other}]")
+                gamma_int = model.params.get(int_name, 0.0)
+                gamma_total = base_gamma + gamma_int
+                # SE of the sum: Var(a+b) = Var(a) + Var(b) + 2Cov(a,b)
+                var_sum = (vcov.loc[rounds_main, rounds_main]
+                           + vcov.loc[int_name, int_name]
+                           + 2 * vcov.loc[rounds_main, int_name])
+                se = np.sqrt(var_sum)
 
-        fold = np.exp(gamma_total)
-        ci_lo = np.exp(gamma_total - 1.96 * se)
-        ci_hi = np.exp(gamma_total + 1.96 * se)
+            fold = np.exp(gamma_total)
+            ci_lo = np.exp(gamma_total - 1.96 * se)
+            ci_hi = np.exp(gamma_total + 1.96 * se)
 
-        plot_data.append(dict(
-            scorer=scorer, label=SCORER_LABELS[scorer],
-            color=SCORER_COLORS[scorer],
-            fold=fold, ci_lo=ci_lo, ci_hi=ci_hi,
-        ))
+            plot_data.append(dict(
+                scorer=scorer, r_other=r_other,
+                label=f"{SCORER_LABELS[scorer]} (R={r_other})",
+                color=SCORER_COLORS[scorer],
+                fold=fold, ci_lo=ci_lo, ci_hi=ci_hi,
+            ))
 
     # ── Plot ──────────────────────────────────────────────────────────
-    fig, ax = plt.subplots(figsize=(5, 3))
+    fig, ax = plt.subplots(figsize=(5, max(3, 0.6 * len(plot_data))))
 
     y_positions = list(range(len(plot_data)))[::-1]  # top to bottom
     for yi, d in zip(y_positions, plot_data):
@@ -858,7 +916,7 @@ def fig_rounds_forest(per_replicate_df,
 
     ax.set_yticks(y_positions)
     ax.set_yticklabels([d["label"] for d in plot_data])
-    ax.set_xlabel(r"$R{=}12$ / $R{=}4$ energy error fold change")
+    ax.set_xlabel(rf"Energy error fold change vs.\ $R{{=}}{r_ref}$")
     ax.set_title(r"[2Fe–2S] — rounds effect by scorer", fontsize=11)
 
     # Annotate with numeric values

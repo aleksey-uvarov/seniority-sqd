@@ -23,17 +23,29 @@ from io import StringIO
 # ═══════════════════════════════════════════════════════════════════════
 
 # Which conditions appear in Tables A, B, and the oracle-free columns of D
-DEFAULT_N_ROUNDS   = 4      # R used for the "main" tables (A, B, D)
+# R=3/9 (not 4/12) since notebooks/fe2s2_0-9_dmrg_rotated.ipynb's rotated
+# basis is the DMRG-cost-optimized rotation (attempt5), swept at rounds
+# {3, 9} -- the earlier FCI-cost rotation's {4, 12} grid doesn't apply here.
+DEFAULT_N_ROUNDS   = 3      # R used for the "main" tables (A, B, D)
 DEFAULT_WINDOW     = 3      # W used for oracle-free scorers in Tables B and D
 
-# Round-count comparison (Table C): the two R values to contrast
-ROUND_COMPARE      = (4, 12)
+# Round-count comparison (Table C): the R values to contrast, ascending --
+# the first is the reference every ratio column is computed against. Table C
+# scales to any number of values here (2, 3, ...).
+ROUND_COMPARE      = (3, 9, 15)
 
 # Window-size comparison (Table D): the two W values to contrast
 WINDOW_COMPARE     = (1, 3)
 
-# Shot budgets that define the rows of every table
-SHOTS              = [1_000, 10_000, 100_000, 1_000_000, 10_000_000]
+# Shot budgets that define the rows of every table. Keep in sync with
+# MIN_SHOTS_TO_ANALYZE in fe2s2_0-9_dmrg_rotated.ipynb's Configuration cell:
+# that notebook's summary CSV simply won't have rows below its floor, and
+# without the matching filter here, row_at() would return None for those
+# shot values and print a table row full of "---" placeholders instead of
+# cleanly omitting it.
+MIN_SHOTS_TO_ANALYZE = 10_000  # matches the notebook's Configuration cell
+SHOTS              = [s for s in [1_000, 10_000, 100_000, 1_000_000, 10_000_000]
+                      if s >= MIN_SHOTS_TO_ANALYZE]
 
 # Reference constants
 CHEM_ACC_MHA       = 1.6
@@ -124,48 +136,90 @@ def row_at(sub: pd.DataFrame, shots: int):
     return row.iloc[0] if len(row) > 0 else None
 
 
+def replicate_count_str(subset: pd.DataFrame, col: str) -> str:
+    """Format the actual replicate count(s) found in subset[col] for a
+    caption -- '$5$' when uniform across every row, '$3$--$5$' when it
+    varies -- so captions reflect what the data actually contains instead
+    of a stale hand-written number (replicate counts change as sweeps
+    grow; a hardcoded "3" silently goes wrong the moment they don't)."""
+    vals = sorted(int(v) for v in subset[col].dropna().unique())
+    if not vals:
+        return "?"
+    if len(vals) == 1:
+        return f"${vals[0]}$"
+    return f"${vals[0]}$--${vals[-1]}$"
+
+
 # ═══════════════════════════════════════════════════════════════════════
 # Table A : Headline dual-axis
 # ═══════════════════════════════════════════════════════════════════════
 
 def table_A(df: pd.DataFrame) -> str:
     n_rounds = DEFAULT_N_ROUNDS
+    sen_labels = {
+        "0-2-4-6-8-10": r"$\{0,2,\!\dots\!,10\}$",
+        "6-8-10":       r"$\{6,8,10\}$",
+        "8-10":         r"$\{8,10\}$",
+    }
+    _headline_sub = select(df, scorer="en", n_rounds=n_rounds)
+    _headline_sub = _headline_sub[_headline_sub["seniorities"].isin(sen_labels)]
+    adapt_n_str = replicate_count_str(_headline_sub, "n")
+    ucj_n_str   = replicate_count_str(_headline_sub, "ucj_n")
+
+    # First pass: collect every row's fold values so the caption can report
+    # the actual observed range instead of a per-row column -- the table
+    # body only shows |Delta E| and D directly now.
+    _fold_e_vals, _fold_d_vals = [], []
+    for sen_tag in sen_labels:
+        sub = select(df, scorer="en", n_rounds=n_rounds, sen=sen_tag)
+        if sub.empty:
+            continue
+        for shots in SHOTS:
+            row = row_at(sub, shots)
+            if row is None:
+                continue
+            _fold_e_vals.append(row["ucj_geom_mean"] / row["geom_mean"])
+            _fold_d_vals.append(row["mean_sds"] / row["ucj_mean_sds"])
+
+    def _fold_range_str(vals):
+        lo, hi = min(vals), max(vals)
+        fmt = lambda v: f"{v:,.0f}" if v >= 1000 else f"{v:.0f}"
+        return f"{fmt(lo)}\\text{{--}}{fmt(hi)}" if lo != hi else fmt(lo)
+
+    fold_e_range = _fold_range_str(_fold_e_vals)
+    fold_d_range = _fold_range_str(_fold_d_vals)
+
     buf = StringIO()
     write_line = lambda line: buf.write(line + "\n")
 
     write_line(r"\begin{table}[htbp]")
     write_line(r"\centering")
     write_line(r"\caption{[2Fe--2S] (10e,10o, seniority-rotated orbitals, sidecar orbital")
-    write_line(r"energies, oracle EN scorer $R{=}" + str(n_rounds) + r"$): adaptive QSENSE vs.\ UCJ-SQD on both")
+    write_line(r"energies, Exact PT scorer $R{=}" + str(n_rounds) + r"$): adaptive QSENSE vs.\ UCJ-SQD on both")
     write_line(r"cost axes, by seniority target set. $|\Delta E|$ is the geometric mean")
     write_line(r"of the absolute energy error in mHa; the parenthesized factor is the")
-    write_line(r"geometric SEM ($3$ replicates for adaptive, $5$ for UCJ) --- the")
+    write_line(rf"geometric SEM ({adapt_n_str} replicates for adaptive, {ucj_n_str} for UCJ) --- the")
     write_line(r"one-sigma interval is $[\,|\Delta E|/s_g,\;|\Delta E|\cdot s_g\,]$.")
     write_line(r"$D$ is the arithmetic mean $\pm$ standard deviation of unique sampled SDs")
     write_line(r"(full Hilbert space $= 63{,}504$).")
-    write_line(r"Fold$_E = |\Delta E|_{\mathrm{UCJ}}/|\Delta E|_{\mathrm{adapt}}$;")
-    write_line(r"Fold$_D = D_{\mathrm{adapt}}/D_{\mathrm{UCJ}}$.")
+    write_line(rf"Across the shot budgets and seniority sets shown, adaptive QSENSE's energy")
+    write_line(rf"error is $\mathrm{{Fold}}_E = |\Delta E|_{{\mathrm{{UCJ}}}}/|\Delta E|_{{\mathrm{{adapt}}}} = "
+               rf"{fold_e_range}\times$ lower than UCJ-SQD's, at a diagonalized-subspace size")
+    write_line(rf"$\mathrm{{Fold}}_D = D_{{\mathrm{{adapt}}}}/D_{{\mathrm{{UCJ}}}} = {fold_d_range}\times$ larger.")
     write_line(r"\textbf{UCJ-SQD is always in the unrotated CASSCF basis.}")
     write_line(r"Underlined entries are below chemical accuracy ($1.6$~mHa).}")
     write_line(r"\label{tab:fe2s2-rotated-headline}")
     write_line(r"\footnotesize")
     write_line(r"\setlength{\tabcolsep}{2.5pt}")
     write_line(r"\renewcommand{\arraystretch}{0.93}")
-    write_line(r"\begin{tabular}{@{}lc rl rl rr@{}}")
+    write_line(r"\begin{tabular}{@{}lc rl rl@{}}")
     write_line(r"\toprule")
     write_line(r" & & \multicolumn{2}{c}{Adaptive (oracle EN, $R{=}" + str(n_rounds) + r"$)}"
-      r" & \multicolumn{2}{c}{UCJ-SQD (reps$=$3)}"
-      r" & \multicolumn{2}{c}{Fold} \\")
-    write_line(r"\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}")
+      r" & \multicolumn{2}{c}{UCJ-SQD (reps$=$3)} \\")
+    write_line(r"\cmidrule(lr){3-4}\cmidrule(lr){5-6}")
     write_line(r"Sen.\ set & $N$ & $|\Delta E|$ (mHa) & $D$"
-      r" & $|\Delta E|$ (mHa) & $D$ & $E$ & $D$ \\")
+      r" & $|\Delta E|$ (mHa) & $D$ \\")
     write_line(r"\midrule")
-
-    sen_labels = {
-        "0-2-4-6-8-10": r"$\{0,2,\!\dots\!,10\}$",
-        "6-8-10":       r"$\{6,8,10\}$",
-        "8-10":         r"$\{8,10\}$",
-    }
 
     first_block = True
     for sen_tag, sen_tex in sen_labels.items():
@@ -173,7 +227,7 @@ def table_A(df: pd.DataFrame) -> str:
         if sub.empty:
             continue
         if not first_block:
-            write_line(r"\cmidrule(lr){1-8}")
+            write_line(r"\cmidrule(lr){1-6}")
         first_block = False
 
         for shot_idx, shots in enumerate(SHOTS):
@@ -184,16 +238,12 @@ def table_A(df: pd.DataFrame) -> str:
             dim_adaptive    = fmt_dim(row["mean_sds"], row["std_sds"])
             energy_ucj      = fmt_energy(row["ucj_geom_mean"], row["ucj_sg"], underline=False)
             dim_ucj         = fmt_dim(row["ucj_mean_sds"], row["ucj_std_sds"])
-            fold_energy     = row["ucj_geom_mean"] / row["geom_mean"]
-            fold_dim        = row["mean_sds"] / row["ucj_mean_sds"]
-            fold_energy_str = f"{fold_energy:,.0f}" if fold_energy >= 1000 else f"{fold_energy:.0f}"
             label = (r"\multirow{" + str(len(SHOTS)) + r"}{*}{" + sen_tex + r"}"
                      if shot_idx == 0 else "")
             write_line(f" {label}")
             write_line(f" & {shots_label(shots)}"
               f" & {energy_adaptive} & {dim_adaptive}"
-              f" & {energy_ucj} & {dim_ucj}"
-              f" & {fold_energy_str} & {fold_dim:.0f} \\\\")
+              f" & {energy_ucj} & {dim_ucj} \\\\")
 
     write_line(r"\bottomrule")
     write_line(r"\end{tabular}")
@@ -212,10 +262,14 @@ def table_B(df: pd.DataFrame) -> str:
 
     configs = [
         ("Uniform",       select(df, adaptive=False, sen=SEN)),
-        ("Oracle EN",     select(df, scorer="en", n_rounds=n_rounds, sen=SEN)),
-        ("Block LOO",     select(df, scorer="en_bandit_block", n_rounds=n_rounds, window=window, sen=SEN)),
-        ("Defl.\\ EN",    select(df, scorer="en_bandit_loo",   n_rounds=n_rounds, window=window, sen=SEN)),
+        ("Exact PT",     select(df, scorer="en", n_rounds=n_rounds, sen=SEN)),
+        (r"\shortstack{Full Batch Leave-out\\rediagonalization}",
+                          select(df, scorer="en_bandit_block", n_rounds=n_rounds, window=window, sen=SEN)),
+        (r"\shortstack{deflated PT\\estimator}",
+                          select(df, scorer="en_bandit_loo",   n_rounds=n_rounds, window=window, sen=SEN)),
     ]
+    _configs_n_str = replicate_count_str(
+        pd.concat([sub for _, sub in configs], ignore_index=True), "n")
 
     buf = StringIO()
     write_line = lambda line: buf.write(line + "\n")
@@ -224,7 +278,7 @@ def table_B(df: pd.DataFrame) -> str:
     write_line(r"\centering")
     write_line(r"\caption{[2Fe--2S], rotated orbitals, full seniority")
     write_line(r"$\Omega\in\{0,2,\dots,10\}$, $R{=}" + str(n_rounds) + r"$: absolute energy error $|\Delta E|$")
-    write_line(r"(mHa, geometric mean, $3$ replicates) with geometric SEM factor, and")
+    write_line(rf"(mHa, geometric mean, {_configs_n_str} replicates) with geometric SEM factor, and")
     write_line(r"mean subspace size $D \pm$ std, for every sampling strategy. Underlined")
     write_line(r"entries are below chemical accuracy ($1.6$~mHa). The oracle-free scorers")
     write_line(r"use $W{=}" + str(window) + r"$, $\beta{=}0$.}")
@@ -268,7 +322,14 @@ def table_B(df: pd.DataFrame) -> str:
 # ═══════════════════════════════════════════════════════════════════════
 
 def table_C(df: pd.DataFrame) -> str:
-    rounds_a, rounds_b = ROUND_COMPARE
+    """N-way round-count comparison (N = len(ROUND_COMPARE), ascending).
+    The lowest round count is the reference every ratio column is computed
+    against -- scales to any N >= 2, not just a pair."""
+    rounds_list = list(ROUND_COMPARE)
+    r_ref = rounds_list[0]
+    r_others = rounds_list[1:]
+    n_rounds = len(rounds_list)
+    n_ratio = len(r_others)
 
     sen_labels = {
         "0-2-4-6-8-10": r"$\{0,\!\dots\!,10\}$",
@@ -281,48 +342,70 @@ def table_C(df: pd.DataFrame) -> str:
 
     write_line(r"\begin{table}[htbp]")
     write_line(r"\centering")
-    write_line(r"\caption{Effect of round count on the oracle EN scorer for [2Fe--2S]")
+    write_line(r"\caption{Effect of round count on the Exact PT scorer for [2Fe--2S]")
     write_line(r"(rotated orbitals). $|\Delta E|$ in mHa (geometric mean, $\times\!s_g$);")
     write_line(r"$D$ is arithmetic mean $\pm$ std.")
-    write_line(r"Ratio $= |\Delta E|_{R=" + str(rounds_b) + r"}/|\Delta E|_{R=" + str(rounds_a) + r"}$;")
+    _ratio_terms = ", ".join(rf"$R{{=}}{r}$" for r in r_others)
+    write_line(rf"Ratio columns are $|\Delta E|_R/|\Delta E|_{{R={r_ref}}}$ for {_ratio_terms};")
     write_line(r"values $\le 1$ mean more rounds help or are neutral.}")
     write_line(r"\label{tab:fe2s2-round-scaling}")
     write_line(r"\footnotesize")
-    write_line(r"\setlength{\tabcolsep}{2.5pt}")
-    write_line(r"\renewcommand{\arraystretch}{0.93}")
-    write_line(r"\begin{tabular}{@{}lc rl rl c@{}}")
+    write_line(r"\setlength{\tabcolsep}{2pt}")
+    write_line(r"\renewcommand{\arraystretch}{0.90}")
+
+    col_spec = "lc" + " rl" * n_rounds + " c" * n_ratio
+    write_line(r"\begin{tabular}{@{}" + col_spec + r"@{}}")
     write_line(r"\toprule")
-    write_line(r" & & \multicolumn{2}{c}{$R{=}" + str(rounds_a) + r"$}"
-      r" & \multicolumn{2}{c}{$R{=}" + str(rounds_b) + r"$} & \\")
-    write_line(r"\cmidrule(lr){3-4}\cmidrule(lr){5-6}")
-    write_line(r"Sen.\ set & $N$ & $|\Delta E|$ & $D$ & $|\Delta E|$ & $D$ & Ratio \\")
+
+    group_hdr = " & ".join(rf"\multicolumn{{2}}{{c}}{{$R{{=}}{r}$}}" for r in rounds_list)
+    if n_ratio:
+        group_hdr += rf" & \multicolumn{{{n_ratio}}}{{c}}{{Ratio (vs.\ $R{{=}}{r_ref}$)}}"
+    write_line(r" & & " + group_hdr + r" \\")
+
+    col = 3
+    cmidrules = []
+    for _ in rounds_list:
+        cmidrules.append(rf"\cmidrule(lr){{{col}-{col + 1}}}")
+        col += 2
+    if n_ratio:
+        cmidrules.append(rf"\cmidrule(lr){{{col}-{col + n_ratio - 1}}}")
+    write_line("".join(cmidrules))
+
+    de_hdr = " & ".join(r"$|\Delta E|$ & $D$" for _ in rounds_list)
+    ratio_hdr = " & ".join(rf"$R{{=}}{r}$" for r in r_others)
+    write_line(r"Sen.\ set & $N$ & " + de_hdr + (r" & " + ratio_hdr if n_ratio else "") + r" \\")
     write_line(r"\midrule")
 
+    n_cols_total = 2 + 2 * n_rounds + n_ratio
     first_block = True
     for sen_tag, sen_tex in sen_labels.items():
-        sub_a = select(df, scorer="en", n_rounds=rounds_a, sen=sen_tag)
-        sub_b = select(df, scorer="en", n_rounds=rounds_b, sen=sen_tag)
-        if sub_a.empty or sub_b.empty:
+        subs = [select(df, scorer="en", n_rounds=r, sen=sen_tag) for r in rounds_list]
+        if any(s.empty for s in subs):
             continue
         if not first_block:
-            write_line(r"\cmidrule(lr){1-7}")
+            write_line(rf"\cmidrule(lr){{1-{n_cols_total}}}")
         first_block = False
 
         for shot_idx, shots in enumerate(SHOTS):
-            row_a = row_at(sub_a, shots)
-            row_b = row_at(sub_b, shots)
-            if row_a is None or row_b is None:
+            rows = [row_at(s, shots) for s in subs]
+            if any(r is None for r in rows):
                 continue
-            ratio = row_b["geom_mean"] / row_a["geom_mean"] if row_a["geom_mean"] > 0 else 0.0
+            ref_row = rows[0]
+            de_parts = []
+            for r in rows:
+                de_parts.append(fmt_energy(r["geom_mean"], r["sg"]))
+                de_parts.append(fmt_dim(r["mean_sds"], r["std_sds"]))
+            ratio_parts = [
+                f"{(r['geom_mean'] / ref_row['geom_mean']) if ref_row['geom_mean'] > 0 else 0.0:.2f}"
+                for r in rows[1:]
+            ]
             label = (r"\multirow{" + str(len(SHOTS)) + r"}{*}{" + sen_tex + r"}"
                      if shot_idx == 0 else "")
             write_line(f" {label}")
-            write_line(f" & {shots_label(shots)}"
-              f" & {fmt_energy(row_a['geom_mean'], row_a['sg'])}"
-              f" & {fmt_dim(row_a['mean_sds'], row_a['std_sds'])}"
-              f" & {fmt_energy(row_b['geom_mean'], row_b['sg'])}"
-              f" & {fmt_dim(row_b['mean_sds'], row_b['std_sds'])}"
-              f" & {ratio:.2f} \\\\")
+            line = f" & {shots_label(shots)} & " + " & ".join(de_parts)
+            if ratio_parts:
+                line += " & " + " & ".join(ratio_parts)
+            write_line(line + r" \\")
 
     write_line(r"\bottomrule")
     write_line(r"\end{tabular}")
@@ -339,8 +422,8 @@ def table_D(df: pd.DataFrame) -> str:
     window_a, window_b = WINDOW_COMPARE
 
     scorer_specs = [
-        ("en_bandit_block", r"Block LOO"),
-        ("en_bandit_loo",   r"Defl.\ EN"),
+        ("en_bandit_block", r"Full Batch\\Leave-out\\rediagonalization"),
+        ("en_bandit_loo",   r"deflated PT\\estimator"),
     ]
     sen_specs = [
         ("0-2-4-6-8-10", r"$\{0,\!\dots\!,10\}$"),

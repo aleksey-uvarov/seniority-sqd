@@ -214,6 +214,7 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
     'adaptive_n_rounds',
     'en_bandit_window',
     'en_bandit_beta',
+    'export_round_history',
 })
 
 
@@ -334,20 +335,27 @@ def parse_csfs_from_stdout(stdout: str) -> int:
     return None
 
 
-def parse_sds_from_stdout(stdout: str) -> tuple:
-    """Extract SD information from stdout."""
+def parse_sds_from_stdout(stdout: str, marker: str = "===== unique SDs ======") -> tuple:
+    """Extract SD seniority-breakdown info from stdout for the given section marker.
+
+    main.py prints two such blocks when --enrich_samples is set: an
+    unconditional pre-enrichment one ("===== unique SDs (pre-enrichment) ======",
+    the composition check_and_enrich_ucsf's combinatorial cost actually
+    depends on) and the always-present final/post-enrichment one
+    ("===== unique SDs ======", this function's default marker).
+    """
     full_info = ""
     total_pre = None
-    
-    if "===== unique SDs ======" in stdout:
+
+    if marker in stdout:
         try:
-            start = stdout.find("===== unique SDs ======") + len("===== unique SDs ======")
+            start = stdout.find(marker) + len(marker)
             end = stdout.find("="*20, start)
             full_info = stdout[start:end].strip()
             total_pre = full_info.split("Total")[-1].strip()
         except (ValueError, IndexError):
             pass
-    
+
     return full_info, total_pre
 
 def parse_filter_reduction_from_stdout(stdout: str) -> Optional[Tuple[int, int]]:
@@ -491,6 +499,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         ('approx_clairvoyance_exp', '--approx_clairvoyance_exp'),
         ('approx_clairvoyance_boltzmann', '--approx_clairvoyance_boltzmann'),
         ('export_allocation', '--export_allocation'),
+        ('export_round_history', '--export_round_history'),
         ('adaptive_sampling', '--adaptive_sampling'),
     ]
     cmd.extend([flag for key, flag in flag_map if config.get(key)])
@@ -510,7 +519,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             if config.get('en_bandit_beta') is not None:
                 cmd.extend(['--en_bandit_beta', str(config['en_bandit_beta'])])
 
-    if config.get('export_allocation') and results_dir:
+    if (config.get('export_allocation') or config.get('export_round_history')) and results_dir:
         cmd.extend(['--output_dir', str(results_dir)])
 
     if config.get('clairvoyant') and config.get('clairvoyant_cutoff') is not None:
@@ -552,6 +561,10 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         energy = parse_energy_from_stdout(stdout) if success and not config.get('sample_only') else None
         num_csfs = parse_csfs_from_stdout(stdout) if success else None
         full_info_sds, total_sds_pre = parse_sds_from_stdout(stdout) if success else ("", None)
+        full_info_sds_pre_enrichment, total_sds_pre_enrichment = (
+            parse_sds_from_stdout(stdout, marker="===== unique SDs (pre-enrichment) ======")
+            if success else ("", None)
+        )
         filter_reduction = parse_filter_reduction_from_stdout(stdout) if success else None
         near_degenerate_mp2_warnings = parse_near_degenerate_mp2_warnings_from_stdout(stdout)
         if near_degenerate_mp2_warnings:
@@ -573,6 +586,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             'num CSFs': num_csfs,
             'full info SDs': full_info_sds,
             'Total SDs (pre-split-spins)': total_sds_pre,
+            'full info SDs (pre-enrichment)': full_info_sds_pre_enrichment,
+            'Total SDs (pre-enrichment)': total_sds_pre_enrichment,
             'SDs before filter': filter_reduction[0] if filter_reduction else None,
             'SDs after filter': filter_reduction[1] if filter_reduction else None,
             'unique single-spin SDs': unique_single_spin,
@@ -1228,6 +1243,12 @@ Examples:
     # Output options
     parser.add_argument('--export-allocation', action='store_true',
                        help='Export the shot allocation dictionary to a text file in the results directory')
+    parser.add_argument('--export-round-history', action='store_true',
+                       help='Export per-round, per-state adaptive scores and shot-allocation '
+                            'breakdown to a CSV file in the results directory. Forwarded as '
+                            '--export_round_history to main.py; only valid when '
+                            '--adaptive-sampling is true (main.py raises otherwise, since '
+                            'non-adaptive allocation has no rounds to record).')
 
     # Adaptive sampling options
     parser.add_argument('--adaptive-sampling', type=str, default='false',
@@ -1433,6 +1454,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     )
 
     export_allocation = getattr(args, 'export_allocation', False)
+    export_round_history = getattr(args, 'export_round_history', False)
 
     # Build adaptive sampling dimension. --adaptive-sampling is a comma-separated
     # bool list (like --split-spins/--avo/--enrich-samples) so "true,false" sweeps
@@ -1469,6 +1491,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'nparal': [args.nparal if args.nparal is not None else 1],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
+            'export_round_history': [export_round_history],
             'sen_greater_than': [getattr(args, 'sen_greater_than', None)],
         }
         if seniorities_sets_list is not None:
@@ -1498,6 +1521,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'nparal': [args.nparal if args.nparal is not None else 1],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
+            'export_round_history': [export_round_history],
             'sen_greater_than': [getattr(args, 'sen_greater_than', None)],
         }
         param_ranges['sample_only'] = [True]
@@ -1629,7 +1653,7 @@ if __name__ == "__main__":
         n_replicates = args.replicates
     else:
 
-        output_base_dir = "experiments/N2_compare_all_new_orbenes_and_rotated"
+        output_base_dir = "experiments/fe2s2_rotated_dmrg_ref"
         PARALLELIZATION = "joblib-loky"  # Options: "joblib-loky", "sequential"
         # Verified via /proc thread-level CPU-tick sampling that nparal=8 is idle
         # during the adaptive-sampling/EN-scoring phase (single-threaded Python

@@ -124,7 +124,7 @@ def adaptive_sample(
     exploration: float = 0.05,
     adaptation: float = 0.30,
     n_rounds: int = 4,
-) -> Tuple[List[Any], Dict[str, int]]:
+) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
 
@@ -140,6 +140,16 @@ def adaptive_sample(
         Unique SDs collected across all rounds in the standard triplet format.
     total_shots_used : dict {uid: int}
         Cumulative shots allocated to each state across all rounds.
+    round_history : list of dict
+        One record per (round, state), in round order, with keys:
+        ``round`` (1-indexed), ``uid``, ``score`` (the scorer's output for
+        that state this round, or ``None`` when adaptation fell back to the
+        prior/uniform for the round -- e.g. round 0, or before the ground
+        state was available), ``shots_explore``, ``shots_wisdom``,
+        ``shots_adapt`` (the three budget components actually allocated to
+        the state this round), ``shots_round_total`` (their sum), and
+        ``shots_cumulative`` (total shots allocated to the state so far,
+        through this round).
     """
     trust_prior = 1.0 - exploration - adaptation
     if trust_prior < -1e-9:
@@ -201,6 +211,7 @@ def adaptive_sample(
     unique_sds: List[Any] = []
     diag_cache: Dict[str, Any] = {} # for storing expensive diag results across rounds, like E0 and ground state vector for EN scorer
     total_shots_used: Dict[str, int] = {u: 0 for u in all_uids}
+    round_history: List[Dict[str, Any]] = []
 
     for r in range(n_rounds):
         print(f"\n  -- round {r+1}/{n_rounds} ", end="")
@@ -208,14 +219,20 @@ def adaptive_sample(
         budget: Dict[str, int] = {u: 0 for u in all_uids}
 
         # (a) exploration -- uniform; same every round to keep rescuing zero-prior states
-        for u, v in _distribute_uniform(all_uids, explore_per_round[r]).items():
+        explore_alloc = _distribute_uniform(all_uids, explore_per_round[r])
+        for u, v in explore_alloc.items():
             budget[u] += v
 
         # (b) wisdom -- trust the prior (but still have to turn it into integer shots)
-        for u, v in _distribute_weighted(all_uids, w_norm, wisdom_per_round[r]).items():
+        wisdom_alloc = _distribute_weighted(all_uids, w_norm, wisdom_per_round[r])
+        for u, v in wisdom_alloc.items():
             budget[u] += v
 
         # (c) adaptation -- scorer-driven (round 0: no data yet, use prior)
+        # scores_this_round stays None per-uid whenever adaptation falls back
+        # to prior/uniform (no scorer call this round) -- exported as-is so
+        # the round history makes that fallback visible downstream.
+        scores_this_round: Dict[str, Optional[float]] = {u: None for u in all_uids}
         _diag_needed = scorer_args.diagonalize_fn is not None
         _diag_ready  = '_E0' in diag_cache
         if r == 0 or adapt_per_round[r] == 0 or (_diag_needed and not _diag_ready):
@@ -226,7 +243,8 @@ def adaptive_sample(
                 # inside the EN scorer.
                 print("     | ground state not yet available (diag hiccup?), "
                       "falling back to uniform for adaptation")
-            for u, v in _distribute_uniform(all_uids, adapt_per_round[r]).items():
+            adapt_alloc = _distribute_uniform(all_uids, adapt_per_round[r])
+            for u, v in adapt_alloc.items():
                 budget[u] += v
         else:
             # `total_shots_used` is incremented only AFTER the sampling step
@@ -271,23 +289,34 @@ def adaptive_sample(
             assert all(u in scores for u in all_uids), "Scorer did not return a score for every state"
             assert all(s >= 0 for s in scores.values()), "Scorer returned negative scores, which is not allowed"
             sarr = np.array([scores[u] for u in all_uids], dtype=float)
+            scores_this_round = scores
 
             if sarr.sum() > 0:
-                ada = _distribute_weighted(all_uids, sarr / sarr.sum(),
+                adapt_alloc = _distribute_weighted(all_uids, sarr / sarr.sum(),
                                            adapt_per_round[r])
             else:
                 print("     | all scores zero, using prior for adaptation")
-                ada = _distribute_weighted(all_uids, w_norm, adapt_per_round[r])
-            for u, v in ada.items():
+                adapt_alloc = _distribute_weighted(all_uids, w_norm, adapt_per_round[r])
+            for u, v in adapt_alloc.items():
                 budget[u] += v
 
-            rescued = [u for u in all_uids if wisdom.get(u, 0.0) == 0 and ada.get(u, 0) > 0]
+            rescued = [u for u in all_uids if wisdom.get(u, 0.0) == 0 and adapt_alloc.get(u, 0) > 0]
             if rescued:
                 print(f"| {len(rescued)} zero-prior states rescued ", end="")
 
         # ── sample ──
         for u in all_uids:
             total_shots_used[u] += budget[u]
+            round_history.append({
+                "round": r + 1,
+                "uid": u,
+                "score": scores_this_round.get(u),
+                "shots_explore": explore_alloc.get(u, 0),
+                "shots_wisdom": wisdom_alloc.get(u, 0),
+                "shots_adapt": adapt_alloc.get(u, 0),
+                "shots_round_total": budget[u],
+                "shots_cumulative": total_shots_used[u],
+            })
         round_total = sum(budget.values())
         n_active = sum(1 for v in budget.values() if v > 0)
         print(f"| {round_total} shots -> {n_active}/{S} states")
@@ -357,7 +386,7 @@ def adaptive_sample(
     print(f"\n{'='*60}")
     print(f"  DONE -- {len(unique_sds)} unique determinants collected")
     print(f"{'='*60}\n")
-    return unique_sds, total_shots_used
+    return unique_sds, total_shots_used, round_history
 
 
 # ══════════════════════════════════════════════════════════════════════════════
