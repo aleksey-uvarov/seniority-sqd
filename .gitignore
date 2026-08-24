@@ -138,11 +138,16 @@ celerybeat.pid
 .env
 .envrc
 .venv
-env/
 venv/
-ENV/
 env.bak/
 venv.bak/
+# NOTE: no bare `env/` or `ENV/` entry here -- this repo's own env/ directory
+# (Dockerfile, README.md, install_pyci_macos.sh) is real tracked source, not
+# a Python virtualenv. `ENV/` alone used to blanket-ignore it too: git's
+# ignore matching is case-insensitive on this repo's (APFS) filesystem, so
+# `ENV/` silently matched `env/` and swallowed new files added there (e.g.
+# install_pyci_macos.sh never showed up in `git status`) until this note
+# was added.
 
 # Spyder project settings
 .spyderproject
