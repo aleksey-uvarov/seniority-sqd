@@ -33,7 +33,7 @@ from utilcsf import Helm_between_CSFs
 from main import (
     load_molecular_data,
     CSFs,
-    UCSFs_from_mp2,
+    UCSFs_from_pair_amplitudes,
     ucsfs_from_avo,
     spinorb_to_ab_bitstrings,
     seniority,
@@ -215,7 +215,7 @@ def run_sweep(
 
             # ── Generate UCSFs ──
             if coeffs_method == "mp2":
-                ucsfs_f = UCSFs_from_mp2(
+                ucsfs_f = UCSFs_from_pair_amplitudes(
                     list_CSF=csfs_filt,
                     list_SOMO_DMO=somos_filt,
                     actmo_start=lowest_mo_csf,
@@ -231,7 +231,7 @@ def run_sweep(
                 )
                 ucsfs_u = None
                 if unfiltered_ucsfs:
-                    ucsfs_u = UCSFs_from_mp2(
+                    ucsfs_u = UCSFs_from_pair_amplitudes(
                         list_CSF=csfs_unfilt,
                         list_SOMO_DMO=somos_unfilt,
                         actmo_start=lowest_mo_csf,

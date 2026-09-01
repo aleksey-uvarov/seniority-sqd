@@ -204,6 +204,15 @@ def validate_config(config, n_orbitals, n_electrons):
                       f"exceeds max unpaired electrons {max_unpaired} in CSF space")
                 return False
 
+    # "en" builds a closed-shell Aufbau reference (build_closed_shell_onvec in
+    # utilcsf.py), which requires an even electron count; main.py would reject
+    # this deterministically on every replicate/seed, so skip it here instead
+    # of burning a subprocess launch per occurrence.
+    if config.get('pair_amplitude_source') == 'en' and n_electrons % 2 != 0:
+        print(f"Invalid pair_amplitude_source='en': n_electrons={n_electrons} is odd, "
+              "but the closed-shell reference it requires needs an even electron count")
+        return False
+
     return True
 
 
@@ -215,6 +224,11 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
     'en_bandit_window',
     'en_bandit_beta',
     'export_round_history',
+})
+
+_ROTATION_ONLY_PARAMS = frozenset({
+    'rotation_gradient_method',
+    'rotation_max_macro',
 })
 
 
@@ -236,6 +250,13 @@ def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = Non
         # that differ only in those fields collapse to a single config.
         if not config.get('adaptive_sampling'):
             for k in _ADAPTIVE_ONLY_PARAMS:
+                if k in config:
+                    config[k] = None
+
+        # Same normalisation for rotation-only parameters: irrelevant (never
+        # forwarded to main.py) when rotate_orbitals is False.
+        if not config.get('rotate_orbitals'):
+            for k in _ROTATION_ONLY_PARAMS:
                 if k in config:
                     config[k] = None
 
@@ -366,6 +387,52 @@ def parse_filter_reduction_from_stdout(stdout: str) -> Optional[Tuple[int, int]]
         return int(match.group(1)), int(match.group(2))
     return None
 
+_ROTATION_ENERGY_RE = re.compile(
+    r"\[ROTATION\] E_before=([\-\d.eE+]+)\s+E_after=([\-\d.eE+]+)\s+dE=([\-\d.eE+]+)"
+    r"\s+n_macro=(\d+)\s+converged=(True|False)"
+)
+_ROTATION_FCIDUMP_RE = re.compile(r"\[ROTATION\] Rotated FCIDUMP:\s*(\S+)")
+
+
+def parse_rotation_info_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
+    """Extract main.py's --rotate_orbitals [ROTATION] summary from stderr, if present."""
+    energy_match = _ROTATION_ENERGY_RE.search(stderr)
+    if not energy_match:
+        return None
+    fcidump_match = _ROTATION_FCIDUMP_RE.search(stderr)
+    return {
+        'E_before': float(energy_match.group(1)),
+        'E_after': float(energy_match.group(2)),
+        'dE': float(energy_match.group(3)),
+        'n_macro': int(energy_match.group(4)),
+        'converged': energy_match.group(5) == 'True',
+        'rotated_fcidump': fcidump_match.group(1) if fcidump_match else None,
+    }
+
+
+_SPIN_RE = re.compile(
+    r"\[SPIN\]\s+<S\^2>=([\-\d.eE+]+)\s+2S\+1=([\-\d.eE+]+)\s+<Sz>=([\-\d.eE+]+)"
+)
+
+
+def parse_spin_info_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
+    """Extract main.py's [SPIN] <S^2>/2S+1/<Sz> summary (of the state diagonalized
+    in the sampled subspace) from stderr. main.py always prints this line after a
+    successful diagonalization (both the pyci and --split_spins paths), except when
+    it skips the computation because the active space is too large for the dense
+    FCI-vector embedding spin_square needs -- in which case (or on any run that
+    never reached diagonalization, e.g. --sample_only) this returns None.
+    """
+    match = _SPIN_RE.search(stderr)
+    if not match:
+        return None
+    return {
+        'S2': float(match.group(1)),
+        'multiplicity': float(match.group(2)),
+        'Sz': float(match.group(3)),
+    }
+
+
 _NEAR_DEGENERATE_MP2_RE = re.compile(
     r"near-degenerate MP2 pair i=(\d+) a=(\d+) "
     r"deltaE=([\-\d.eE+]+) thrsh=([\-\d.eE+]+) "
@@ -445,7 +512,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
     )
     unique_id_for_this_run = (f"{molecule_path.stem}_csf{config['lowest_mo_csf']}-{config['highest_mo_csf']}"
                               + f"_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{sen_tag}"
-                              + f"_shots{config['shots']}_avo{config.get('avo', False)}")
+                              + f"_shots{config['shots']}_avo{config.get('avo', False)}"
+                              + f"_amp{config.get('pair_amplitude_source', 'mp2')}")
     if 'seed' in config and config['seed'] is not None:
         unique_id_for_this_run += f"_seed{config['seed']}"
     if config.get("sample_only"):
@@ -454,6 +522,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             unique_id_for_this_run += f"_scorer{config.get('adaptive_sampling_scorer', 'diagonal')}"
     else:
         unique_id_for_this_run += f"split_spins{config.get('split_spins', False)}_complete_CSFs{config.get('enrich_samples', False)}"
+    if config.get('rotate_orbitals'):
+        unique_id_for_this_run += f"_rot{config.get('rotation_gradient_method', 'fd')}mm{config.get('rotation_max_macro', 1)}"
     unique_id_for_this_run += f"_{uuid.uuid4().hex[:8]}"  # Ensure uniqueness
 
     cmd = [
@@ -477,12 +547,15 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         cmd.extend(['--mo_energy_file', str(config['orbene_input'])])
     if config.get('orbene_source') and config['orbene_source'] != 'auto':
         cmd.extend(['--orbene_source', str(config['orbene_source'])])
+    if config.get('pair_amplitude_source') and config['pair_amplitude_source'] != 'mp2':
+        cmd.extend(['--pair_amplitude_source', str(config['pair_amplitude_source'])])
 
     # Forward the CSF/UCSF generation cache dir, if configured (see
     # csf_ucsf_cache.py) — lets identical (molecule, active-space, seniority,
-    # mp2_ampld_thrsh, avo) combinations be generated once and reused across
-    # the many subprocess invocations that only vary shots/seed/split_spins/
-    # enrich_samples/allocation-mode, none of which affect CSF/UCSF content.
+    # mp2_ampld_thrsh, avo, pair_amplitude_source) combinations be generated
+    # once and reused across the many subprocess invocations that only vary
+    # shots/seed/split_spins/enrich_samples/allocation-mode, none of which
+    # affect CSF/UCSF content.
     if config.get('cache_dir'):
         cmd.extend(['--cache_dir', str(config['cache_dir'])])
 
@@ -500,7 +573,9 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         ('approx_clairvoyance_boltzmann', '--approx_clairvoyance_boltzmann'),
         ('export_allocation', '--export_allocation'),
         ('export_round_history', '--export_round_history'),
+        ('export_pair_amplitudes', '--export_pair_amplitudes'),
         ('adaptive_sampling', '--adaptive_sampling'),
+        ('rotate_orbitals', '--rotate_orbitals'),
     ]
     cmd.extend([flag for key, flag in flag_map if config.get(key)])
 
@@ -519,7 +594,16 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             if config.get('en_bandit_beta') is not None:
                 cmd.extend(['--en_bandit_beta', str(config['en_bandit_beta'])])
 
-    if (config.get('export_allocation') or config.get('export_round_history')) and results_dir:
+    if config.get('rotate_orbitals'):
+        if config.get('rotation_gradient_method') is not None:
+            cmd.extend(['--rotation_gradient_method', str(config['rotation_gradient_method'])])
+        if config.get('rotation_max_macro') is not None:
+            cmd.extend(['--rotation_max_macro', str(config['rotation_max_macro'])])
+        if results_dir:
+            cmd.extend(['--rotation_output_dir', str(results_dir)])
+
+    if (config.get('export_allocation') or config.get('export_round_history')
+            or config.get('export_pair_amplitudes')) and results_dir:
         cmd.extend(['--output_dir', str(results_dir)])
 
     if config.get('clairvoyant') and config.get('clairvoyant_cutoff') is not None:
@@ -577,6 +661,14 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             else ("N/A", "N/A")
         )
 
+        rotation_info = (
+            parse_rotation_info_from_stderr(result.stderr)
+            if success and config.get('rotate_orbitals')
+            else None
+        )
+
+        spin_info = parse_spin_info_from_stderr(result.stderr) if success else None
+
         return {
             'config': config,
             'status': 'success' if success else 'failed',
@@ -593,6 +685,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             'unique single-spin SDs': unique_single_spin,
             'Total SDs (post-split-spins)': total_sds_post,
             'near_degenerate_mp2_warnings': near_degenerate_mp2_warnings,
+            'rotation_info': rotation_info,
+            'spin_info': spin_info,
             'stderr': result.stderr,
             'associated SDs file': f'sampled_sds_{unique_id_for_this_run}.txt' if config.get('sample_only') else None
         }
@@ -619,6 +713,7 @@ def format_error_output(result: Dict[str, Any]) -> Dict[str, Any]:
             'seniority': format_max_seniority(cfg),
             'shots': cfg['shots'],
             'mp2_ampld_thrsh': cfg.get('mp2_ampld_thrsh', 0.0),
+            'pair_amplitude_source': cfg.get('pair_amplitude_source', 'mp2'),
             'options': {k: v for k, v in cfg.items() if k in ['no_pairs', 'split_spins', 'enrich_samples', 'avo'] and v}
         }
     }
@@ -748,13 +843,14 @@ def config_to_key(config):
     """
     key_params = ['input_molecule', 'lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
                   'max_seniority', 'seniorities', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins',
-                  'enrich_samples', 'avo',
+                  'enrich_samples', 'avo', 'pair_amplitude_source',
                   'clairvoyant', 'clairvoyant_cutoff',
                   'approx_clairvoyance_exp', 'exp_gamma',
                   'approx_clairvoyance_boltzmann', 'boltzmann_beta',
                   'adaptive_sampling', 'adaptive_sampling_scorer',
                   'exploration', 'adaptation', 'adaptive_n_rounds',
-                  'en_bandit_window', 'en_bandit_beta', "sen_greater_than"]
+                  'en_bandit_window', 'en_bandit_beta', "sen_greater_than",
+                  'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro']
     def _hashable(v):
         # 'seniorities' is a tuple in freshly-generated configs but comes back
         # as an unhashable JSON list when a config is round-tripped through a
@@ -1141,7 +1237,7 @@ Examples:
                             '(mycas.mo_energy[active]). Passed as --mo_energy_file to main.py. '
                             'If omitted, main.py falls back to its own auto-detection.')
     parser.add_argument('--orbene-source', type=str, default='auto',
-                       choices=['auto', 'sidecar', 'recompute', 'diag_h1', 'broken'],
+                       choices=['auto', 'sidecar', 'diag_h1', 'broken'],
                        help='Forwarded to main.py --orbene_source. Use "sidecar" for the '
                             'fixed (correct) orbital energies and "broken" to reproduce the '
                             'original HF reconstruction, for an A/B comparison.')
@@ -1225,6 +1321,10 @@ Examples:
                        help='Comma-separated true/false for enrich_samples (default: "false,true")')
     parser.add_argument('--avo', type=str, default='false',
                        help='Comma-separated true/false for avo (default: "false")')
+    parser.add_argument('--pair-amplitude-source', type=str, default='mp2',
+                       help='Comma-separated mp2/en values for main.py --pair_amplitude_source '
+                            '(default: "mp2"). "en" needs an even-electron-count molecule '
+                            '(closed-shell reference; see build_closed_shell_onvec in utilcsf.py).')
     
     # Allocation modes (mutually exclusive; each creates separate grid entries)
     parser.add_argument('--clairvoyant', action='store_true',
@@ -1249,6 +1349,26 @@ Examples:
                             '--export_round_history to main.py; only valid when '
                             '--adaptive-sampling is true (main.py raises otherwise, since '
                             'non-adaptive allocation has no rounds to record).')
+    parser.add_argument('--export-pair-amplitudes', action='store_true',
+                       help='Export the global (i,a) pair-amplitude pool and each CSF\'s '
+                            'selected-pair/rotation-angle table to CSV files in the results '
+                            'directory. Forwarded as --export_pair_amplitudes to main.py; '
+                            'debug/investigative use, unavailable on a UCSF cache hit.')
+
+    # Orbital rotation options
+    parser.add_argument('--rotate-orbitals', type=str, default='false',
+                       help='Comma-separated true/false for rotate_orbitals (default: "false"). '
+                            'Pass "true,false" to sweep both rotated and unrotated runs in the '
+                            'same grid. Forwarded as main.py --rotate_orbitals.')
+    parser.add_argument('--rotation-gradient-method', type=str, default='fd',
+                       help='Comma-separated gradient method(s) for the rotation optimizer: '
+                            'fd, analytical (default: "fd"). Only used when --rotate-orbitals '
+                            'includes true.')
+    parser.add_argument('--rotation-max-macro', type=str, default='1',
+                       help='Comma-separated max micro-CASSCF (rotate + re-diag) cycle count(s) '
+                            '(default: "1", the original single-shot behavior). Only used when '
+                            '--rotate-orbitals includes true. Forwarded as main.py '
+                            '--rotation_max_macro.')
 
     # Adaptive sampling options
     parser.add_argument('--adaptive-sampling', type=str, default='false',
@@ -1311,6 +1431,16 @@ def parse_int_list(int_str: str) -> List[int]:
 def parse_float_list(float_str: str) -> List[float]:
     """Parse comma-separated float string."""
     return [float(s.strip()) for s in float_str.split(',')]
+
+
+def parse_str_list(str_str: str, choices: Optional[Tuple[str, ...]] = None) -> List[str]:
+    """Parse comma-separated string list, optionally validated against choices."""
+    values = [s.strip() for s in str_str.split(',')]
+    if choices is not None:
+        bad = [v for v in values if v not in choices]
+        if bad:
+            raise ValueError(f"Invalid value(s) {bad}; must be one of {choices}")
+    return values
 
 
 def parse_csf_active_spaces(s: str) -> List[Tuple[int, int]]:
@@ -1437,6 +1567,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     enrich_samples_list = parse_bool_list(args.enrich_samples)
     split_spins = parse_bool_list(args.split_spins)
     avo_list = parse_bool_list(args.avo)
+    pair_amplitude_source_list = parse_str_list(args.pair_amplitude_source, choices=('mp2', 'en'))
     seed_list = [None] if args.seed is None else parse_int_list(args.seed)
 
     # Build mutually exclusive allocation modes
@@ -1455,6 +1586,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
 
     export_allocation = getattr(args, 'export_allocation', False)
     export_round_history = getattr(args, 'export_round_history', False)
+    export_pair_amplitudes = getattr(args, 'export_pair_amplitudes', False)
 
     # Build adaptive sampling dimension. --adaptive-sampling is a comma-separated
     # bool list (like --split-spins/--avo/--enrich-samples) so "true,false" sweeps
@@ -1475,6 +1607,18 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         en_bandit_window_list = None
         en_bandit_beta_list = None
 
+    # Build orbital-rotation dimension, same "true,false" sweep pattern as
+    # adaptive_sampling above. Not offered for --sample-only: main.py exits
+    # (after writing the sample file) before it ever reaches diagonalization,
+    # so --rotate_orbitals has nothing to act on in that mode.
+    rotate_orbitals_list = parse_bool_list(getattr(args, 'rotate_orbitals', 'false'))
+    if True in rotate_orbitals_list:
+        rotation_gradient_method_list = [s.strip() for s in args.rotation_gradient_method.split(',')]
+        rotation_max_macro_list = parse_int_list(args.rotation_max_macro)
+    else:
+        rotation_gradient_method_list = None
+        rotation_max_macro_list = None
+
     if not args.sample_only:
         param_ranges = {
             'csf_active_space': csf_active_space_list,
@@ -1486,12 +1630,14 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'no_pairs': [args.no_pairs],
             'enrich_samples': enrich_samples_list,
             'avo': avo_list,
+            'pair_amplitude_source': pair_amplitude_source_list,
             'split_spins': split_spins,
             'seed': seed_list,
             'nparal': [args.nparal if args.nparal is not None else 1],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
             'export_round_history': [export_round_history],
+            'export_pair_amplitudes': [export_pair_amplitudes],
             'sen_greater_than': [getattr(args, 'sen_greater_than', None)],
         }
         if seniorities_sets_list is not None:
@@ -1505,6 +1651,10 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             if any(s in ('en_bandit_loo', 'en_bandit_block') for s in adaptive_scorer_list):
                 param_ranges['en_bandit_window'] = en_bandit_window_list
                 param_ranges['en_bandit_beta'] = en_bandit_beta_list
+        param_ranges['rotate_orbitals'] = rotate_orbitals_list
+        if True in rotate_orbitals_list:
+            param_ranges['rotation_gradient_method'] = rotation_gradient_method_list
+            param_ranges['rotation_max_macro'] = rotation_max_macro_list
 
     elif args.sample_only:
         print("Constructing without enrich_samples and split_spins since --sample-only was specified")
@@ -1517,11 +1667,13 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'mp2_ampld_thrsh': mp2_ampld_thrsh_list,
             'no_pairs': [args.no_pairs],
             'avo': avo_list,
+            'pair_amplitude_source': pair_amplitude_source_list,
             'seed': seed_list,
             'nparal': [args.nparal if args.nparal is not None else 1],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
             'export_round_history': [export_round_history],
+            'export_pair_amplitudes': [export_pair_amplitudes],
             'sen_greater_than': [getattr(args, 'sen_greater_than', None)],
         }
         param_ranges['sample_only'] = [True]
@@ -1608,9 +1760,9 @@ if __name__ == "__main__":
         # global path wouldn't be correct across the 3 different geometries).
         orbene_input = None
         # 'sidecar' (not 'auto'): main.py raises FileNotFoundError instead of
-        # silently falling back to the recomputed-proxy orbital energies if any
-        # geometry's "_mo_energy.npy" sidecar symlink is ever missing/broken —
-        # fail loudly rather than quietly using approximate orbene.
+        # silently falling back to the Path-2 (diag_h1) approximate orbital
+        # energies if any geometry's "_mo_energy.npy" sidecar symlink is ever
+        # missing/broken — fail loudly rather than quietly using approximate orbene.
         orbene_source = 'sidecar'
         # Kept alongside the sweep's own results (not the shared top-level default)
         # so the whole experiment — results + the CSF/UCSF cache that produced
@@ -1749,8 +1901,20 @@ if __name__ == "__main__":
         )
 
         print(f"Loaded {len(configs)} configurations from samples.")
-        keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them = ['split_spins', 'enrich_samples', "sen_greater_than"]
-        configs = augment_param_grid(configs, 
+        # rotate_orbitals/rotation_gradient_method are diagonalization-only knobs
+        # (main.py applies them after SD sampling), same category as split_spins/
+        # enrich_samples above -- but unlike those two, --sample-only runs never
+        # populate them in param_ranges (see the "Not offered for --sample-only"
+        # branch above), so the loaded configs never carry them either. Without
+        # adding them here, config.get('rotate_orbitals') is always falsy and
+        # --rotate-orbitals/--rotation-gradient-method silently have no effect
+        # in --from-samples mode.
+        keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them = ['split_spins', 'enrich_samples', "sen_greater_than", 'rotate_orbitals']
+        if 'rotation_gradient_method' in param_ranges:
+            keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them.append('rotation_gradient_method')
+        if 'rotation_max_macro' in param_ranges:
+            keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them.append('rotation_max_macro')
+        configs = augment_param_grid(configs,
                                      {k: param_ranges[k] for k in keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them}, 
                                      keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them)
         # Override nparal from CLI — JSONL configs carry the cluster value (e.g. 42)
@@ -1810,12 +1974,18 @@ if __name__ == "__main__":
     #   - config_to_key already uses config.get(k, None) as its default.
     #   - JSONL serialises None as null; pd.to_numeric(..., errors='coerce')
     #     in the analysis notebook converts null → NaN cleanly.
+    # Same idea for rotation_gradient_method/rotation_max_macro: both are
+    # no-ops unless rotate_orbitals is True, so every (rotate_orbitals=False,
+    # rotation_gradient_method=X, rotation_max_macro=Y) variant is
+    # functionally identical -- normalise both to None and dedup below.
     _pre_en_dedup = len(configs)
     _seen_keys: set = set()
     _deduped = []
     for _c in configs:
         if _c.get('adaptive_sampling') and _c.get('adaptive_sampling_scorer') == 'en':
             _c = {**_c, 'en_bandit_window': None, 'en_bandit_beta': None}
+        if not _c.get('rotate_orbitals'):
+            _c = {**_c, 'rotation_gradient_method': None, 'rotation_max_macro': None}
         _key = config_to_key(_c)
         if _key not in _seen_keys:
             _seen_keys.add(_key)
@@ -1823,8 +1993,10 @@ if __name__ == "__main__":
     configs = _deduped
     _en_dedup_dropped = _pre_en_dedup - len(configs)
     if _en_dedup_dropped:
-        print(f"Dropped {_en_dedup_dropped} duplicate 'en'-scorer config(s) "
-              f"(en_bandit_window/beta normalised to None — ignored by the 'en' scorer).")
+        print(f"Dropped {_en_dedup_dropped} duplicate config(s) "
+              f"(en_bandit_window/beta normalised to None for the 'en' scorer, "
+              f"rotation_gradient_method/rotation_max_macro normalised to None "
+              f"when rotate_orbitals=False).")
 
     print(f"Generated {len(configs)} valid configurations.")
         

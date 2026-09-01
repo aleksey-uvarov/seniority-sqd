@@ -75,5 +75,42 @@ def test_avo_only_one_pair_excitation(max_seniority, expected_theta):
     assert np.isclose(list_list_theta[0][0], expected_theta), f"Expected theta: {expected_theta}, got: {list_list_theta[0][0]}"
 
 
+@pytest.mark.parametrize("max_seniority", [0])
+def test_avo_return_thetas_and_pair_diagnostics_together_is_a_flat_tuple(max_seniority):
+    """return_thetas and return_pair_diagnostics are independent opt-ins that
+    each append one element to the return tuple -- confirms that combining
+    both never produces a nested tuple a caller would have to unpack twice
+    (a previously untested code path)."""
+    fcidump_data = pyscf.tools.fcidump.read(os.path.join(os.path.dirname(__file__), "fcidump_test_less_simple.dat"))
+    Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
+    obt = obt_phys_spatial_to_spin(obt_spatial)
+    tbt = tbt_phys_spatial_to_spin(tbt_spatial)
+
+    CSF_list, _ = CSFs(obt_spatial.shape[0], nelec, 0, 1, max_seniority, l_pair_ex=False)
+
+    result = ucsfs_from_avo(list_CSF=CSF_list,
+                            actmo_start=0,
+                            actmo_end=1,
+                            obt=obt,
+                            tbt=tbt,
+                            orbene=orbene,
+                            mp2_ampld_thrsh=0,
+                            lazy_eval_of_pair_excitations=False,
+                            nparal=1,
+                            Enuc=Enuc,
+                            return_thetas=True,
+                            return_pair_diagnostics=True)
+
+    assert len(result) == 3, f"expected a flat 3-tuple, got {len(result)} elements: {result}"
+    list_Uext_CSFs, list_list_theta, (pool_rows, selection_rows) = result
+    assert isinstance(list_Uext_CSFs, list)
+    assert isinstance(list_list_theta, list)
+    assert len(pool_rows) > 0
+    assert len(selection_rows) > 0
+    for row in selection_rows:
+        csf_index, sen, i, a, theta = row
+        assert 0 <= csf_index < len(CSF_list)
+
+
 if __name__ == "__main__":
     test_avo_only_one_pair_excitation(H_parameters=parameters_to_test[0], max_seniority=0, expected_theta=compute_exact_expected_theta(parameters_to_test[0].h_0132, parameters_to_test[0].h_23, parameters_to_test[0].h_10))

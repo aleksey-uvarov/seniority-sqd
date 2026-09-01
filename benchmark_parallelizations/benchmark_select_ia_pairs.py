@@ -82,7 +82,7 @@ def prepare_inputs(fcidump_path, lowest_mo_csf, highest_mo_csf,
     )
     print(f"  Total CSFs: {len(list_CSF)}")
 
-    # Build MP2 ia-pair list (same as UCSFs_from_mp2)
+    # Build MP2 ia-pair list (same as UCSFs_from_pair_amplitudes)
     list_act_orb = list(range(lowest_mo_csf, highest_mo_csf + 1))
     mp2_ampld_list, mp2_Ecorr_list, ia_pair_list = prepare_mp2_amplitudes_actmo(
         hole_upbound   = highest_mo_csf,

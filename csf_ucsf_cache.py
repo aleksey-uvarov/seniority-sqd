@@ -1,7 +1,7 @@
 """On-disk, content-addressed cache for CSF/UCSF generation results.
 
 Both `list_CSF` (from `CSFs()`/`generate_CASCI_space`) and the final UCSF
-list (from `UCSFs_from_mp2()`/`ucsfs_from_avo()`) share the same per-entry
+list (from `UCSFs_from_pair_amplitudes()`/`ucsfs_from_avo()`) share the same per-entry
 shape: a list of `[dets, decimals, coeffs]` triplets, where `dets` is a list
 of 1-D float occupation vectors (all the same length), `decimals` is a list
 of plain Python ints (`get_on_idx`'s output — unbounded precision, so it is
@@ -102,13 +102,17 @@ def ucsf_cache_key(
     mp2_ampld_thrsh: float,
     avo: bool,
     mol_stem: str = "mol",
+    pair_amplitude_source: str = "mp2",
 ) -> Tuple[str, Dict[str, Any]]:
-    """Cache key for `UCSFs_from_mp2()`/`ucsfs_from_avo()` output.
+    """Cache key for `UCSFs_from_pair_amplitudes()`/`ucsfs_from_avo()` output.
 
     Extends the CSF-level fields (the UCSF generation always starts from a
-    `list_CSF`) with everything additional that feeds `orbene`/MP2 pair
-    selection. `nparal` is deliberately excluded: it only controls internal
-    worker-process count and must not affect the result.
+    `list_CSF`) with everything additional that feeds pair-amplitude
+    generation and selection. `nparal` is deliberately excluded: it only
+    controls internal worker-process count and must not affect the result.
+    `orbene_source`/`mo_energy_fingerprint` only matter for
+    `pair_amplitude_source="mp2"`, but are always included: harmless for
+    "en" (constant across those runs) and keeps the key trivially exact.
     """
     fields = dict(csf_fields)
     fields.update({
@@ -120,6 +124,7 @@ def ucsf_cache_key(
         "highest_mo_ucsf": highest_mo_ucsf,
         "mp2_ampld_thrsh": mp2_ampld_thrsh,
         "avo": bool(avo),
+        "pair_amplitude_source": pair_amplitude_source,
     })
     # seniority_spec is inherited from csf_fields (either ["max", N] or a
     # sorted explicit list) -- mirror csf_cache_key's sen_tag so UCSF cache
@@ -133,7 +138,7 @@ def ucsf_cache_key(
     prefix = (
         f"ucsf__{mol_stem}__csf{fields['lowest_mo_csf']}-{fields['highest_mo_csf']}"
         f"__ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}__sen{sen_tag}"
-        f"__mp2{mp2_ampld_thrsh}__avo{avo}"
+        f"__mp2{mp2_ampld_thrsh}__avo{avo}__amp{pair_amplitude_source}"
     )
     return _key_digest(prefix, fields), fields
 

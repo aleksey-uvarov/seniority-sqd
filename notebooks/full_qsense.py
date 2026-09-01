@@ -14,7 +14,7 @@ from utilcsf import *
 from main import (
     load_molecular_data,
     CSFs,
-    UCSFs_from_mp2,
+    UCSFs_from_pair_amplitudes,
     ucsfs_from_avo,
     spinorb_to_ab_bitstrings,
     ab_bitstrings_to_spinorb,
@@ -182,7 +182,7 @@ if __name__ == "__main__":
         print(f"  CSFs: {len(csfs)}")
 
         if COEFFS_METHOD == 'mp2':
-            ucsfs_by_maxsen[max_sen] = UCSFs_from_mp2(
+            ucsfs_by_maxsen[max_sen] = UCSFs_from_pair_amplitudes(
                 list_CSF            = csfs,
                 list_SOMO_DMO       = somos,
                 actmo_start         = LOWEST_MO_CSF,

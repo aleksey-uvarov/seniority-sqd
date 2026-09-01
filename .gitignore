@@ -244,12 +244,27 @@ test_fcidump
 ucsf_cache/
 
 # Editor/OS/tool scratch files — never intentional.
+.DS_Store
 nohup.out
 *.bak
 *.bak_*
 *.tmp
 *.lnk
 ~$*
+
+# Subprocess stdout/stderr dumps from parameter_sweep_naive_grid_search.py-style
+# sweep launchers (e.g. experiments/ref_scripts/*.sh) — regenerable run output,
+# not source. *.log (Django section above) already covers same-named .log files;
+# this repo's sweep scripts use .out instead.
+*.out
+
+# Full sweep result trees from experiments/ref_scripts/*.sh (results, ucsf_cache,
+# subprocess logs) — multi-GB regenerable run output, not source. Unlike the
+# extension-based rules above, FCIDUMP/.npy/.log files inside these specific
+# directories aren't caught by any blanket rule, so they're named explicitly.
+/experiments/Fe2S2_sweep/
+/experiments/N2_sweep/
+/logs/
 
 # Old N2 sampled-SD result dump, deliberately untracked (see "Untrack the
 # old sampled-SD dump and xlsx results" commit) — keeps reappearing on disk

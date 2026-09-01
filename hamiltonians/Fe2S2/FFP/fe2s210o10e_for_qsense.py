@@ -62,11 +62,39 @@ changes no converged result, but (a) sorting orbene without permuting obt/tbt, o
 (b) sorting this pickle while leaving the FCIDUMP/npy in native order, will
 silently corrupt the Hamiltonian / the MP2 denominators. One canonical order
 across every artifact, or none.
+
+------------------------------------------------------------------------------
+ORBITAL-ENERGY SOURCE -- --no-cheating-orbenes
+------------------------------------------------------------------------------
+Default: orbene = diagonal of the MCSCF Fock built from the TRUE CASSCF 1-RDM
+(needs mycas.ci -- "cheating"). --no-cheating-orbenes swaps this for a CI-free
+ROHF Fock instead, target spin via --rohf5 (default: all 10 active orbitals
+alpha-occupied, the only occupation a literal open-shell determinant can
+represent here -- the true S=0 state is inherently multiconfigurational, why
+CASSCF/CI is used at all) or --rohf0 (closed-shell; empirically pathological,
+included only for comparison -- see RHF_vs_ROHF.ipynb). Built from
+h1e_cas/eri_chem directly (never touches mycas.ci), with genuine unrestricted
+J/K -- NOT mycas.get_fock(), whose "-0.5K" formula underweights same-spin
+exchange by 2x.
+
+orbene is the RAW DIAGONAL of the Roothaan Fc=(F_alpha+F_beta)/2 in the
+frozen CASSCF basis, not its eigenvalues (PySCF's literal ROHF mo_energy,
+verified to match in RHF_vs_ROHF.ipynb). Diagonalizing would rotate the
+active orbitals, forcing h1e_cas/eri_chem/tbt_phys/the FCIDUMP to rotate too
+(see the sort-consistency warning above) -- and buys nothing anyway: for a
+symmetric matrix, diag(Fc)[j] = sum_i C[j,i]^2 * eigenvalue_i, i.e. the raw
+diagonal already IS orbital j's population-weighted share of the true
+eigenvalues. Same "heuristic, not eigenvalues" caveat the default method has.
+
+Orbitals stay frozen either way, so h1e_cas/eri_chem/the FCIDUMP are
+unaffected; only orbene_npy/the pickle's orbene differ, tagged "_rohf5" on
+disk so the two are never confused.
 """
 
 import os
 import math
 import pickle
+import argparse
 import numpy as np
 from pyscf import mcscf, ao2mo, tools, fci
 import datetime
@@ -74,6 +102,33 @@ import datetime
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
+parser = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument('--no-cheating-orbenes', action='store_true',
+                     help='Compute orbene from a CI-free ROHF construction '
+                          '(frozen CASSCF orbitals, hand-built density) instead '
+                          'of the true CASSCF 1-RDM. Target spin: --rohf0/--rohf5 '
+                          '(default S=5). See the module docstring '
+                          '"ORBITAL-ENERGY SOURCE" section.')
+spin_group = parser.add_mutually_exclusive_group()
+spin_group.add_argument('--rohf5', action='store_true',
+                         help='--no-cheating-orbenes target S=5 (default): all 10 '
+                              'active orbitals alpha-occupied, zero degrees of '
+                              'freedom -- the unique open-shell occupation.')
+spin_group.add_argument('--rohf0', action='store_true',
+                         help='--no-cheating-orbenes target S=0: closed-shell '
+                              '(5 doubly-occ + 5 empty, native CASSCF order, no '
+                              'orbital optimization). WARNING: pathological -- '
+                              'orbital-energy spread ~4 Ha, mixed sign (same '
+                              'naive-pairing construction test_orbene.py flags '
+                              'as pathological); included for comparison, not '
+                              'recommended.')
+args = parser.parse_args()
+NO_CHEATING_ORBENES = args.no_cheating_orbenes
+if (args.rohf0 or args.rohf5) and not NO_CHEATING_ORBENES:
+    parser.error('--rohf0/--rohf5 require --no-cheating-orbenes')
+ROHF_TARGET_SPIN = 0 if args.rohf0 else 5
+
 fcidump_in   = 'fe2s2_fresh_download'          # input FCIDUMP (20 spatial orbitals, 30 electrons)
 norb         = 20               # spatial orbitals in the FCIDUMP
 nact         = 10               # active spatial orbitals
@@ -96,9 +151,10 @@ SAVE_LADDER_PLOT        = True      # save a spin-ladder plot to the run directo
 LADDER_PLOT_PATH = "Figures/"
 
 date_str     = datetime.date.today().strftime('%Y%m%d')
+orbene_tag   = f'_rohf{ROHF_TARGET_SPIN}' if NO_CHEATING_ORBENES else ''   # traceable on disk: which orbene source made this
 fcidump_out  = f'{moltag}_10e10o_casscf_FCIDUMP_{date_str}'
-pickle_out   = os.path.join(outdir, f'{moltag}_10o10e_phys_spatial_{date_str}')
-orbene_npy   = f'{moltag}_10e10o_casscf_mo_energy_{date_str}.npy'
+pickle_out   = os.path.join(outdir, f'{moltag}_10o10e_phys_spatial{orbene_tag}_{date_str}')
+orbene_npy   = f'{moltag}_10e10o_casscf_mo_energy{orbene_tag}_{date_str}.npy'
 casscf_orbitals_npy = f'casscf_orbitals_{date_str}.npy'
 ladder_plot_out = os.path.join(LADDER_PLOT_PATH, f'{moltag}_10o10e_spin_ladder_{date_str}.png')
 
@@ -411,7 +467,37 @@ tbt_phys = 0.5 * np.einsum('adbc->abcd', eri_chem)
 #     eri_chem = eri_chem[np.ix_(perm, perm, perm, perm)]   # rebuild tbt_phys after
 # (and re-dump the FCIDUMP from the permuted integrals so all artifacts agree).
 active = slice(ncore, ncore + ncas)
-orbene = np.asarray(mycas.mo_energy[active]).copy()
+if NO_CHEATING_ORBENES:
+    # CI-free ROHF (target spin: --rohf0/--rohf5): see module docstring
+    # "ORBITAL-ENERGY SOURCE". Raw diagonal of the Roothaan Fc=(Fa+Fb)/2,
+    # frozen basis -- diagonalizing would need h1e_cas/eri_chem/tbt_phys/
+    # FCIDUMP rotated too, and buys nothing anyway (diag(Fc)[j] already
+    # equals orbital j's population-weighted share of the true eigenvalues).
+    if ROHF_TARGET_SPIN == 5:
+        assert n_active_elec == ncas, (
+            'ROHF(S=5) assumes one electron per active orbital (fully open '
+            'shell); revisit if nelecas/ncas changes.'
+        )
+        occ_a, occ_b = np.ones(ncas), np.zeros(ncas)
+    else:
+        assert n_active_elec == ncas and ncas % 2 == 0, (
+            'ROHF(S=0) assumes an even, fully-filled active space; '
+            'revisit if nelecas/ncas changes.'
+        )
+        occ = np.zeros(ncas); occ[:ncas // 2] = 1.0   # native order, first half doubly occ
+        occ_a, occ_b = occ, occ
+
+    dm_a, dm_b = np.diag(occ_a), np.diag(occ_b)
+    J_ab = np.einsum('pqrs,sr->pq', eri_chem, dm_a + dm_b)
+    K_a  = np.einsum('psrq,sr->pq', eri_chem, dm_a)
+    K_b  = np.einsum('psrq,sr->pq', eri_chem, dm_b)
+    fock_alpha_rohf = h1e_cas + J_ab - K_a
+    fock_beta_rohf  = h1e_cas + J_ab - K_b
+    fock_active_rohf = 0.5 * (fock_alpha_rohf + fock_beta_rohf)
+    orbene = np.diag(fock_active_rohf).copy()
+else:
+    orbene = np.asarray(mycas.mo_energy[active]).copy()
+
 np.save(orbene_npy, orbene)
 
 # ---------------------------------------------------------------------------
@@ -434,12 +520,18 @@ assert abs(E_recon - mycas.e_tot) < 1e-7, \
 #     These only PRINT; they change nothing that gets written.
 # ---------------------------------------------------------------------------
 print('\n=== DIAGNOSTIC: nature of the sidecar orbital energies ===')
+print(f'orbene source                      : '
+      f'{f"ROHF(S={ROHF_TARGET_SPIN}), CI-free" if NO_CHEATING_ORBENES else "true CASSCF 1-RDM (needs mycas.ci)"}')
 
-# (A) Active-block off-diagonality of the generalized Fock matrix.
-mo = np.asarray(mycas.mo_coeff)
-fock_ao = np.asarray(mycas.get_fock())        # generalized Fock (AO basis)
-fock_mo = mo.T @ fock_ao @ mo                 # -> MO basis
-A = fock_mo[active, active]
+# (A) Active-block off-diagonality of the effective Fock matrix ACTUALLY
+#     used to build orbene above (not necessarily the CASSCF-density Fock).
+if NO_CHEATING_ORBENES:
+    A = fock_active_rohf                      # already sized (ncas, ncas)
+else:
+    mo = np.asarray(mycas.mo_coeff)
+    fock_ao = np.asarray(mycas.get_fock())        # generalized Fock (AO basis)
+    fock_mo = mo.T @ fock_ao @ mo                 # -> MO basis
+    A = fock_mo[active, active]
 offdiag = np.abs(A - np.diag(np.diag(A)))
 print(f'active-block max |F_off-diag|      : {offdiag.max():.3e} Ha')
 print(f'orbene == diag(F_active)?          : {np.allclose(orbene, np.diag(A), atol=1e-8)}')
@@ -490,7 +582,8 @@ print(f'tbt_spatial shape    : {tbt_spatial.shape}')
 print(f'nelec/nactmo/nactel  : {nelec} / {nactmo} / {nactel}')
 print(f'wrote: {pickle_out}')
 print(f'wrote: {fcidump_out}')
-print(f'wrote: {orbene_npy}')
+print(f'wrote: {orbene_npy}  '
+      f'(orbene source: {f"ROHF(S={ROHF_TARGET_SPIN}), CI-free" if NO_CHEATING_ORBENES else "true CASSCF 1-RDM"})')
 print(f'wrote: {casscf_orbitals_npy}')
 print(f'qsense args          : -f {pickle_out} --act_start 0 --act_end {ncas-1} --S_x2 0')
 

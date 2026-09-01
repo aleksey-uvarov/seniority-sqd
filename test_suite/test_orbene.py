@@ -7,8 +7,8 @@ Layout note: this file lives in test_suite/ and imports fcidump_orbene from the
 repository root, so it adds the parent directory to sys.path first.
 
 Two tiers:
-  * Fast (default): build a tiny H4/STO-3G FCIDUMP in a tmp dir and exercise all
-    three paths. No CASSCF, runs in well under a second.
+  * Fast (default): build a tiny H4/STO-3G FCIDUMP in a tmp dir and exercise both
+    paths. No CASSCF, runs in well under a second.
   * Slow ([2Fe-2S]): regenerate the (10e,10o) FCIDUMP from the 20-orbital `fe2s2`
     dump and check the FCI/CASSCF anchor, exact sidecar round-trip, and that the
     old HF reconstruction is pathological. Marked `slow` and skipped automatically
@@ -76,16 +76,9 @@ def test_path1_wrong_shape_falls_through(tiny_dump, tmp_path):
     assert orbene.shape == (tiny_dump["norb"],) and np.all(np.isfinite(orbene))
 
 
-def test_path2_recompute_runs(tiny_dump):
+def test_path2_diag_h1_runs(tiny_dump):
     dump = tools.fcidump.read(tiny_dump["path"])
-    orbene = get_orbital_energies(dump, recompute=True,
-                                  nelec_recompute=dump["NELEC"], verbose=False)
-    assert orbene.shape == (tiny_dump["norb"],) and np.all(np.isfinite(orbene))
-
-
-def test_path3_diag_h1_runs(tiny_dump):
-    dump = tools.fcidump.read(tiny_dump["path"])
-    orbene = get_orbital_energies(dump, verbose=False)  # no sidecar, no recompute
+    orbene = get_orbital_energies(dump, verbose=False)  # no sidecar -> Path 2 (diag_h1)
     assert orbene.shape == (tiny_dump["norb"],) and np.all(np.isfinite(orbene))
 
 

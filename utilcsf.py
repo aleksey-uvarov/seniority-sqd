@@ -869,8 +869,24 @@ def make_pair_ex_space_fast(list_ref_SD,list_ref_idx,list_ref_coef,mp2_ia_pair,l
     return list_ex_space, list_collected_ex
             
 
+def _clip_near_degenerate_amplitude(ampld, denominator, thrsh, label, i, a):
+    """
+    Shared near-degeneracy guard for prepare_mp2_amplitudes_actmo and
+    prepare_en_amplitudes_actmo: ampld is used directly as a rotation angle
+    downstream (not passed through arctan), so a small-but-nonzero
+    denominator can otherwise blow it up arbitrarily. Returns ampld
+    unchanged when |denominator| >= thrsh.
+    """
+    if abs(denominator) >= thrsh:
+        return ampld
+    clipped_ampld = np.sign(ampld) * min(abs(ampld), 0.25*np.pi)
+    print(f'WARNING: near-degenerate {label} pair i={i} a={a} '
+          f'deltaE={denominator:.6e} thrsh={thrsh:.1e} '
+          f'ampld_raw={ampld:.6f} ampld_clipped={clipped_ampld:.6f}')
+    return clipped_ampld
+
 def prepare_mp2_amplitudes_actmo(hole_upbound,part_lowbound,orbene,tbt,l_no_sym=False,debug=False,
-                                  near_degenerate_thrsh=1e-4):
+                                  near_degenerate_thrsh=1e-5):
     """
     Prepare MP2 amplitudes and correlation energies for interaction pairs (i,a).
     
@@ -953,12 +969,7 @@ def prepare_mp2_amplitudes_actmo(hole_upbound,part_lowbound,orbene,tbt,l_no_sym=
                     continue
                     
             ampld = numerator/denominator
-            if abs(denominator) < near_degenerate_thrsh:
-                clipped_ampld = np.sign(ampld) * min(abs(ampld), 0.25*np.pi)
-                print(f'WARNING: near-degenerate MP2 pair i={i} a={a} '
-                      f'deltaE={denominator:.6e} thrsh={near_degenerate_thrsh:.1e} '
-                      f'ampld_raw={ampld:.6f} ampld_clipped={clipped_ampld:.6f}')
-                ampld = clipped_ampld
+            ampld = _clip_near_degenerate_amplitude(ampld, denominator, near_degenerate_thrsh, 'MP2', i, a)
             ia_pair_list.append([i,a])
             Ecorr_1pair = (2.0*numerator)**2/(2.0*denominator) # MP2 correlation energy for this pair
             mp2_ampld_list.append(ampld)
@@ -991,6 +1002,164 @@ def sort_mp2_amplitudes(mp2_ampld_list,mp2_Ecorr_list,ia_pair_list,debug=False):
         print(sorted_Ecorr_list)
 
     return sorted_ampld_list, sorted_ia_pair_list, sorted_Ecorr_list
+
+def build_closed_shell_onvec(n_spatialmo, nelec):
+    """
+    Spin-orbital occupation vector of the closed-shell (seniority-0) Aufbau
+    determinant: the lowest nelec//2 spatial orbitals doubly occupied,
+    everything above empty.
+
+    This is the only reference prepare_en_amplitudes_actmo is wired up with
+    today. EXTENSION POINT (beyond closed-shell): dressing an open-shell or
+    higher-seniority CSF correctly needs an onvec_ref that reflects *that*
+    CSF's own occupation (e.g. built from its SOMO/DMO pattern) instead of
+    this single global vector, since prepare_en_amplitudes_actmo only proposes
+    (i,a) pairs where i is occupied / a is empty in whatever onvec_ref it is
+    given. prepare_en_amplitudes_actmo's own signature already takes onvec_ref
+    as a plain argument, so it needs no change -- but its caller,
+    prepare_grouped_ia_pair_amplitudes, is currently invoked once per whole
+    list_CSF batch with one shared onvec_ref/pair pool (see
+    UCSFs_from_pair_amplitudes / ucsfs_from_avo in main.py). Per-CSF
+    references would mean calling it once
+    per CSF instead, inside their loops -- a contained but real restructuring,
+    not a one-line swap.
+    """
+    if nelec % 2 != 0:
+        raise ValueError(
+            f"build_closed_shell_onvec requires a closed-shell (even) electron "
+            f"count, got nelec={nelec}")
+    onvec_ref = np.zeros(2 * n_spatialmo)
+    onvec_ref[0:nelec] = 1.0
+    return onvec_ref
+
+def prepare_en_amplitudes_actmo(hole_upbound,
+                                part_lowbound,
+                                Enuc, obt, tbt,
+                                onvec_ref,
+                                l_no_sym=False, debug=False,
+                                near_degenerate_thrsh=1e-5):
+    """
+    Epstein-Nesbet amplitudes for paired double excitations i -> a.
+
+    Same output signature as prepare_mp2_amplitudes_actmo:
+      (ampld_list, Ecorr_list, ia_pair_list)
+
+    No orbital energies needed. The reference determinant onvec_ref
+    (spin-orbital occupation vector) defines the diagonal energies
+    via exact Slater-Condon rules, and only pairs where i is doubly
+    occupied and a is empty *in onvec_ref* are proposed -- unlike
+    prepare_mp2_amplitudes_actmo, which sweeps every i<a in range
+    regardless of occupation. See build_closed_shell_onvec's docstring
+    for what that means for CSFs whose occupation differs from onvec_ref.
+
+    Parameters
+    ----------
+    hole_upbound : int
+        Highest spatial orbital index that can be a hole.
+    part_lowbound : int
+        Lowest spatial orbital index that can be a particle.
+    Enuc : float
+        Nuclear (core) energy.
+    obt : ndarray, shape (2*nmo, 2*nmo)
+        One-body integrals in spin-orbital physicist notation.
+    tbt : ndarray, shape (2*nmo,)*4
+        Two-body integrals in spin-orbital physicist notation (with 1/2 absorbed).
+    onvec_ref : ndarray, shape (2*nmo,)
+        Spin-orbital occupation vector of the reference determinant.
+    near_degenerate_thrsh : float
+        Mirrors prepare_mp2_amplitudes_actmo's clipping: when
+        0 < |E_ref-E_ia| < near_degenerate_thrsh, the amplitude used as a
+        rotation angle downstream is clipped to sign(ampld)*min(|ampld|,
+        0.25*pi). Ecorr always reports the true, unclipped second-order
+        pair energy.
+    """
+    if onvec_ref is None:
+        raise ValueError(
+            "prepare_en_amplitudes_actmo requires onvec_ref (got None) -- e.g. "
+            "build_closed_shell_onvec(n_spatialmo, nelec)")
+
+    nmo = obt.shape[0] // 2
+    ia_pair_list = []
+    ampld_list = []
+    Ecorr_list = []
+
+    # Reference diagonal energy (computed once)
+    E_ref = Helm_between_SDs(Enuc, obt, tbt, onvec_ref, onvec_ref, lrdm=False)
+
+    for i in range(hole_upbound + 1):
+        for a in range(part_lowbound, nmo):
+            if i >= a:
+                continue
+            # Check that spatial orbital i is doubly occupied in the reference
+            if onvec_ref[2*i] < 0.5 or onvec_ref[2*i+1] < 0.5:
+                continue
+            # Check that spatial orbital a is empty in the reference
+            if onvec_ref[2*a] > 0.5 or onvec_ref[2*a+1] > 0.5:
+                continue
+
+            # Build the excited determinant
+            onvec_ia = onvec_ref.copy()
+            onvec_ia[2*i]   = 0.0
+            onvec_ia[2*i+1] = 0.0
+            onvec_ia[2*a]   = 1.0
+            onvec_ia[2*a+1] = 1.0
+
+            E_ia = Helm_between_SDs(Enuc, obt, tbt, onvec_ia, onvec_ia, lrdm=False)
+            H_ia = Helm_between_SDs(Enuc, obt, tbt, onvec_ref, onvec_ia, lrdm=False)
+
+            denominator = E_ref - E_ia
+            if np.isclose(denominator, 0.0):
+                if l_no_sym:
+                    ampld_list.append(0.25 * np.pi)
+                    Ecorr_list.append(-1.0)
+                    ia_pair_list.append([i, a])
+                continue
+
+            ampld = H_ia / denominator
+            Ecorr_1pair = H_ia * ampld  # true (uncapped) EN second-order pair energy
+            ampld = _clip_near_degenerate_amplitude(ampld, denominator, near_degenerate_thrsh, 'EN', i, a)
+            ia_pair_list.append([i, a])
+            ampld_list.append(ampld)
+            Ecorr_list.append(Ecorr_1pair)
+
+    return ampld_list, Ecorr_list, ia_pair_list
+
+def prepare_grouped_ia_pair_amplitudes(pair_amplitude_source, actmo_start, actmo_end,
+                                        Enuc, obt, tbt, orbene, onvec_ref,
+                                        mp2_ampld_thrsh, list_act_orb):
+    """
+    Generate and threshold the (i,a) pair amplitudes shared by
+    UCSFs_from_pair_amplitudes and ucsfs_from_avo. `pair_amplitude_source`
+    selects the physical model:
+
+      "mp2": orbital-energy-denominator MP2 estimate (needs `orbene`).
+      "en" : exact Epstein-Nesbet estimate relative to a single reference
+             determinant (needs `onvec_ref`; see build_closed_shell_onvec's
+             docstring for its closed-shell-only scope today).
+
+    Returns the sorted, small-amplitude-filtered (ampld, ia_pair, Ecorr)
+    lists; callers group them themselves (typically with l_no_groupping=True).
+    """
+    if pair_amplitude_source == "mp2":
+        ampld_list, Ecorr_list, ia_pair_list = prepare_mp2_amplitudes_actmo(
+            hole_upbound=actmo_end, part_lowbound=actmo_start,
+            orbene=orbene, tbt=tbt, l_no_sym=True, debug=False)
+    elif pair_amplitude_source == "en":
+        ampld_list, Ecorr_list, ia_pair_list = prepare_en_amplitudes_actmo(
+            hole_upbound=actmo_end, part_lowbound=actmo_start,
+            Enuc=Enuc, obt=obt, tbt=tbt, onvec_ref=onvec_ref,
+            l_no_sym=True, debug=False)
+    else:
+        raise ValueError(f"Unknown pair_amplitude_source: {pair_amplitude_source!r}")
+
+    sorted_ampld, sorted_ia_pair, sorted_Ecorr = sort_mp2_amplitudes(
+        ampld_list, Ecorr_list, ia_pair_list, False)
+
+    remove_mp2_amplitudes(sorted_ampld, sorted_ia_pair, sorted_Ecorr,
+                          mp2_ampld_thrsh, list_act_orb=list_act_orb,
+                          l_remove_actorb_pair=False)
+
+    return sorted_ampld, sorted_ia_pair, sorted_Ecorr
 
 def remove_mp2_amplitudes(sorted_ampld_list,sorted_ia_pair_list,sorted_Ecorr_list,small_thrsh,list_mo_exclud=[],list_act_orb=[],l_remove_actorb_pair=False):
     """             
@@ -4091,7 +4260,7 @@ def recursive_flips(
     depth: int
 ) -> List[np.ndarray]:
     """
-    Recursively apply pairwise spin flips to generate all possible configurations.
+    Recursively apply pairwise spin flips to generate all possible determinants with conserved total spin.
     
     Parameters
     ----------
@@ -4106,7 +4275,7 @@ def recursive_flips(
     Returns
     -------
     List[np.ndarray]
-        All configurations generated after applying pairwise flips recursively.
+        All Slater determinants generated after applying pairwise flips recursively.
     
     Notes
     -----

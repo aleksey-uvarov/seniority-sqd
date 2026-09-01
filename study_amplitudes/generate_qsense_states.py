@@ -18,7 +18,7 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from utilcsf import *
 
 from main import (load_molecular_data, CSFs,
-                  sample_from_csf, UCSFs_from_mp2,
+                  sample_from_csf, UCSFs_from_pair_amplitudes,
                   ucsfs_from_avo, spinorb_to_ab_bitstrings)
 
 
@@ -92,7 +92,7 @@ if __name__=="__main__":
     elif args.coeffs_method == "mp2":
         excluded_mo = (list(range(args.lowest_mo_ucsf))
                        + list(range(args.highest_mo_ucsf + 1, obt_spatial.shape[0])))
-        ucsfs = UCSFs_from_mp2(filtered_CSFs, filtered_SOMO_DMO,
+        ucsfs = UCSFs_from_pair_amplitudes(filtered_CSFs, filtered_SOMO_DMO,
                                args.lowest_mo_csf,
                                args.highest_mo_csf, Enuc, obt, tbt, orbene,
                                args.mp2_ampld_thrsh, args.nparal, excluded_mo)

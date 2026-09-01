@@ -4,9 +4,13 @@ and save results to /workspace/experiments/Fe2S2_orbene_comparison/<source>/.
 
 Orbital-energy sources tested:
   sidecar    -- exact mycas.mo_energy from the .npy sidecar file
-  recompute  -- generalised-Fock proxy (recomputed from FCIDUMP)
   diag_h1    -- eigenvalues of the one-body Hamiltonian H1
   broken     -- original (deprecated) HF reconstruction
+
+(A former "recompute" source -- an FCI-based generalised-Fock proxy -- was
+removed from main.py/fcidump_orbene.py: it paid the same "uses exact FCI"
+cost as regenerating a real sidecar while measurably underperforming one;
+see fcidump_orbene.py's module docstring.)
 
 Shots: 1e4, 1e5, 1e6, 1e7
 Allocation: uniform only
@@ -29,7 +33,6 @@ NPARAL      = 2   # threads per worker forwarded to main.py
 # (orbene_source, needs_sidecar_path)
 ORBENE_SOURCES = [
     ("sidecar",   True),
-    ("recompute", False),
     ("diag_h1",   False),
     ("broken",    False),
 ]

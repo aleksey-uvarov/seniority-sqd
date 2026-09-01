@@ -83,10 +83,11 @@ fi
 # -- replicate count and shot grid (override via env vars, e.g. for a quick
 # local smoke test: REPLICATES=1 SHOTS="1000,10000" ./run_n2_dmrg_ref_sweep_local.sh) --
 REPLICATES="${REPLICATES:-5}"
-SHOTS="${SHOTS:-1000,10000,100000,1000000,10000000}"
+SHOTS="${SHOTS:-10000,100000,1000000,10000000}"
 NROUNDS_ADAPT="${NROUNDS_ADAPT:-3,9}"
-WINDOWS="${WINDOWS:-1,3}"
+WINDOWS="${WINDOWS:-1}"
 BETAS="${BETAS:-0.0}"
+SAMPLE_ONLY_ARGS=(--sample-only)
 
 # -- FCIDUMP frames: must match warmup_n2_dmrg_ref_cache_local.sh exactly
 # (same shared cache dir, keyed on molecule fingerprint) ---------------------
@@ -177,7 +178,7 @@ for (( REP=1; REP<=REPLICATES; REP++ )); do
 
         for METHOD in "${METHODS[@]}"; do
 
-            OUTPUT_DIR="experiments/N2_sweep/dmrg_ref_rotated/${MOL_NAME}/replicate_${REP}/${METHOD}"
+            OUTPUT_DIR="experiments/N2_sweep/dmrg_ref_rotated_sample-only/${MOL_NAME}/replicate_${REP}/${METHOD}"
             mkdir -p "$OUTPUT_DIR"
 
             # Per-method cells/distance and n_jobs target -- same cost-model targets
@@ -274,6 +275,7 @@ for (( REP=1; REP<=REPLICATES; REP++ )); do
                 --orbene-source "sidecar" \
                 --cache-dir "$CACHE_DIR" \
                 "${ORBENE_ARGS[@]}" \
+                "${SAMPLE_ONLY_ARGS[@]}" \
                 "${METHOD_ARGS[@]+"${METHOD_ARGS[@]}"}" \
                 > "$METHOD_LOG" 2>&1 &
 

@@ -254,7 +254,7 @@ def main():
                     help="Energy threshold for AVO selection (matches ucsfs_from_avo).")
     ap.add_argument("--mo-energy-file", default=None)
     ap.add_argument("--orbene-source", default="auto",
-                    choices=["auto", "sidecar", "recompute", "diag_h1", "broken"])
+                    choices=["auto", "sidecar", "diag_h1", "broken"])
     ap.add_argument("--no-lazy", action="store_true",
                     help="Disable lazy_eval_of_pair_excitations.")
     ap.add_argument("--repeats", type=int, default=1,

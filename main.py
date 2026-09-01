@@ -1,6 +1,7 @@
 import os
 import csv
 import time
+import uuid
 import sqd
 import argparse
 import pyscf
@@ -37,6 +38,14 @@ from utils_sample_reallocation_optimized import (
     make_en_bandit_loo_scorer,
     make_en_bandit_block_scorer,
     make_pyci_diagonalizer
+)
+from orbital_rotation_utils import (
+    extract_rdms_from_pyci,
+    optimize_orbitals_for_sqd,
+    rediag_in_rotated_frame,
+    micro_casscf,
+    write_rotated_fcidump,
+    compute_rotated_orbital_energies,
 )
 
 def _sd_to_decimal(sd_array: np.ndarray) -> int:
@@ -152,32 +161,18 @@ def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=Fa
 
 
 
-def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
+def UCSFs_from_pair_amplitudes(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
                    Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal, excluded_mo=(),
-                   l_include_ia_in_CAS=True):
-    
+                   l_include_ia_in_CAS=True, pair_amplitude_source="mp2", onvec_ref=None,
+                   return_pair_diagnostics=False):
+    # ia pairs: i (hole) ranges 0..actmo_end, a (particle) ranges actmo_start..nmo-1,
+    # i<a only. See prepare_mp2_amplitudes_actmo's / prepare_en_amplitudes_actmo's
+    # own docstrings for what "hole"/"particle" mean for each pair_amplitude_source.
     list_act_orb = list(range(actmo_start, actmo_end + 1))
 
-    # Get all the MP2 amplitudes for interaction pairs
-    # IMPORTANT: Despite confusing parameter names, this generates ia pairs where:
-    # - i (hole) ranges from 0 to actmo_end (includes core + active orbitals)  
-    # - a (particle) ranges from actmo_start to nmo-1 (includes active + virtual orbitals)
-    # - Only pairs with i < a are included (proper excitation direction)
-    mp2_ampld_list, mp2_Ecorr_list, ia_pair_list = prepare_mp2_amplitudes_actmo(
-        hole_upbound=actmo_end,    # Highest orbital that can be a hole (confusing name!)
-        part_lowbound=actmo_start, # Lowest orbital that can be a particle  
-        orbene=orbene, 
-        tbt=tbt, 
-        l_no_sym=True, 
-        debug=False)
-
-    # MP2 pairs are sorted ascending in the amplitude
-    sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr = sort_mp2_amplitudes(
-        mp2_ampld_list, mp2_Ecorr_list, ia_pair_list, False)
-
-    remove_mp2_amplitudes(sorted_mp2_ampld,sorted_ia_pair,sorted_mp2_Ecorr,
-                          mp2_ampld_thrsh,list_act_orb=list_act_orb,
-                          l_remove_actorb_pair=False)
+    sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr = prepare_grouped_ia_pair_amplitudes(
+        pair_amplitude_source, actmo_start, actmo_end, Enuc, obt, tbt, orbene,
+        onvec_ref, mp2_ampld_thrsh, list_act_orb)
 
     group_mp2_ampld, group_mp2_iapair, group_mp2_Ecorr = group_mp2_amplitudes(
         sorted_mp2_ampld,sorted_ia_pair,sorted_mp2_Ecorr,l_no_groupping=True)
@@ -237,42 +232,43 @@ def UCSFs_from_mp2(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
     for item in list_list_Uext_mp2_CSF:
         list_Uext_CSFs += item
 
-    return list_Uext_CSFs
+    if not return_pair_diagnostics:
+        return list_Uext_CSFs
+
+    # Debug/investigative export (see --export_pair_amplitudes): the global
+    # (i,a,ampld,ecorr) pool, plus which pairs got selected for each CSF and
+    # the theta actually used to build it -- both discarded after this point
+    # in the normal path, so callers that want to inspect them must opt in.
+    pool_rows = list(zip(sorted_ia_pair, sorted_mp2_ampld, sorted_mp2_Ecorr))
+    selection_rows = []
+    for idx, (pair_groups, thetas) in enumerate(zip(list_list_ia, list_list_mp2_ampld_for_Uext)):
+        sen = seniority(list_CSF[idx][0][0])
+        for pair_group, theta in zip(pair_groups, thetas):
+            i, a = pair_group[0]
+            selection_rows.append((idx, sen, i, a, theta))
+
+    return list_Uext_CSFs, (pool_rows, selection_rows)
 
 
-def ucsfs_from_avo(list_CSF, 
-                   actmo_start, 
+def ucsfs_from_avo(list_CSF,
+                   actmo_start,
                    actmo_end,
-                   Enuc, 
-                   obt, 
-                   tbt, 
-                   orbene, 
-                   mp2_ampld_thrsh, 
+                   Enuc,
+                   obt,
+                   tbt,
+                   orbene,
+                   mp2_ampld_thrsh,
                    nparal,
                    lazy_eval_of_pair_excitations=True,
-                   return_thetas=False):
+                   return_thetas=False,
+                   pair_amplitude_source="mp2",
+                   onvec_ref=None,
+                   return_pair_diagnostics=False):
     list_act_orb = list(range(actmo_start, actmo_end + 1))
 
-    # Get all the MP2 amplitudes for interaction pairs (same confusing naming as above)
-    mp2_ampld_list, mp2_Ecorr_list, ia_pair_list = prepare_mp2_amplitudes_actmo(
-        hole_upbound=actmo_end,    # Highest orbital that can be a "hole" (who even came up with these names?)
-        part_lowbound=actmo_start, # Lowest orbital that can be an electron
-        orbene=orbene, 
-        tbt=tbt, #
-        l_no_sym=True, 
-        debug=False)
-
-    # MP2 pairs are sorted ascending in the amplitude
-    sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr = sort_mp2_amplitudes(
-        mp2_ampld_list, mp2_Ecorr_list, ia_pair_list, False)
-
-    remove_mp2_amplitudes(sorted_ampld_list=sorted_mp2_ampld, 
-                          sorted_ia_pair_list=sorted_ia_pair, 
-                          sorted_Ecorr_list=sorted_mp2_Ecorr,
-                          small_thrsh=mp2_ampld_thrsh,
-                          list_mo_exclud=[],
-                          list_act_orb=list_act_orb,
-                          l_remove_actorb_pair=False)
+    sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr = prepare_grouped_ia_pair_amplitudes(
+        pair_amplitude_source, actmo_start, actmo_end, Enuc, obt, tbt, orbene,
+        onvec_ref, mp2_ampld_thrsh, list_act_orb)
 
     group_mp2_ampld, group_mp2_iapair, group_mp2_Ecorr = group_mp2_amplitudes(
         sorted_mp2_ampld, sorted_ia_pair, sorted_mp2_Ecorr, l_no_groupping=True)
@@ -307,7 +303,33 @@ def ucsfs_from_avo(list_CSF,
     for item in list_list_Uext_avo_CSF:
         list_Uext_CSFs += item
 
-    return list_Uext_CSFs if not return_thetas else (list_Uext_CSFs, list_list_theta)
+    # Both return_thetas and return_pair_diagnostics are independent opt-ins,
+    # each appending one more element to a flat return tuple -- never nesting
+    # one on top of the other -- so a caller passing both never has to guess
+    # whether it's unpacking once or twice. With neither set (the default),
+    # this preserves the original bare list_Uext_CSFs return exactly.
+    outputs = [list_Uext_CSFs]
+    if return_thetas:
+        outputs.append(list_list_theta)
+    if return_pair_diagnostics:
+        # Debug/investigative export (see --export_pair_amplitudes). Mirrors
+        # UCSFs_from_pair_amplitudes's diagnostics shape. Guard: when the pool
+        # is empty, select_ia_pairs_AVO_1by1_parallel's early return gives flat
+        # empty lists for list_list_ia/list_list_theta (not per-CSF nested
+        # ones, preserved from the original implementation) -- indexing into
+        # that shape as if it were per-CSF would be wrong, so skip building
+        # selection_rows.
+        pool_rows = list(zip(sorted_ia_pair, sorted_mp2_ampld, sorted_mp2_Ecorr))
+        selection_rows = []
+        if len(sorted_ia_pair) > 0:
+            for idx, (pair_groups, thetas) in enumerate(zip(list_list_ia, list_list_theta)):
+                sen = seniority(list_CSF[idx][0][0])
+                for pair_group, theta in zip(pair_groups, thetas):
+                    i, a = pair_group[0]
+                    selection_rows.append((idx, sen, i, a, theta))
+        outputs.append((pool_rows, selection_rows))
+
+    return outputs[0] if len(outputs) == 1 else tuple(outputs)
 
 
 def sample_from_csf(csf: List[Any], n_shots: int = 1, method: str = "honest", rng: Optional[np.random.Generator] = None) -> List[List[Any]]:
@@ -405,6 +427,43 @@ def ab_bitstrings_to_spinorb(a_str: int, b_str: int, norb: int) -> np.ndarray:
     sd[1::2] = occ_b
     return sd
 
+def compute_spin_expectation(
+    sds: List[np.ndarray], coeffs: np.ndarray, norb: int, neleca: int, nelecb: int,
+    max_dense_elems: int = 20_000_000,
+) -> Optional[Tuple[float, float]]:
+    """<S^2> and <S_z> of the state diagonalized in the sampled/projected subspace.
+
+    `sds` (spin-orbital occupation vectors) and `coeffs` must be in the same
+    order (coeffs[i] is the amplitude of sds[i]) and share a single (neleca,
+    nelecb) sector -- true of both main diagonalization paths (the pyci
+    determinant list and the pyscf SelectedCI space).
+
+    S^2 doesn't decompose over an arbitrary determinant subspace the way the
+    energy does (S+/S- mix in determinants outside the sampled set), so this
+    embeds the subspace's coefficients into a dense PySCF FCI vector (shape
+    (C(norb,neleca), C(norb,nelecb)), mostly zero) and reuses
+    pyscf.fci.spin_op.spin_square -- exact, and avoids re-deriving S^2's
+    second-quantized cross terms by hand. That dense array is what limits
+    this to modest active spaces; max_dense_elems skips (returns None) rather
+    than risk exhausting memory on a large one.
+
+    Returns (ss, multiplicity) i.e. (<S^2>, 2S+1), or None if skipped.
+    """
+    na = pyscf.fci.cistring.num_strings(norb, neleca)
+    nb = pyscf.fci.cistring.num_strings(norb, nelecb)
+    if na * nb > max_dense_elems:
+        return None
+
+    civec = np.zeros((na, nb))
+    for sd, c in zip(sds, coeffs):
+        a_str, b_str = spinorb_to_ab_bitstrings(sd)
+        addr_a = pyscf.fci.cistring.str2addr(norb, neleca, a_str)
+        addr_b = pyscf.fci.cistring.str2addr(norb, nelecb, b_str)
+        civec[addr_a, addr_b] = c
+
+    ss, multiplicity = pyscf.fci.spin_op.spin_square(civec, norb, (neleca, nelecb))
+    return float(ss), float(multiplicity)
+
 def validate_arguments(args: Any) -> None:
     """Validate command-line arguments."""
     if args.sample_only and args.sample_output is None:
@@ -418,6 +477,8 @@ def validate_arguments(args: Any) -> None:
     if args.export_round_history and not args.adaptive_sampling:
         raise ValueError("--export_round_history requires --adaptive_sampling "
                           "(non-adaptive allocation has no rounds to record)")
+    if args.rotate_orbitals and args.split_spins:
+        raise NotImplementedError("--rotate_orbitals is not implemented for --split_spins")
 
 def write_sampled_sds(unique_sds: List[Any], output_file: str) -> None:
     """Write sampled Slater determinants to file."""
@@ -484,22 +545,22 @@ def read_sds_from_file(
 
 def load_molecular_data(input_file: str,
                         mo_energy_file: str = None,
-                        recompute_fallback: bool = True,
-                        spin: int = 0,
                         orbene_source: str = "auto",
                         ) -> Tuple[Any, float, np.ndarray, np.ndarray, np.ndarray, int, np.ndarray]:
     """Load and convert FCIDUMP data.
- 
+
     `orbene` feeds only the MP2 pair-amplitude denominators downstream.
     `orbene_source` selects how it is obtained:
-      "auto"      : sidecar (<input>_mo_energy.npy or --mo_energy_file) -> Path-2 proxy -> Path 3.
+      "auto"      : sidecar (<input>_mo_energy.npy or --mo_energy_file) -> Path 2 (diag_h1).
       "sidecar"   : require the sidecar (Path 1, exact mycas.mo_energy). Error if absent.
-      "recompute" : ignore any sidecar; force the Path-2 generalized-Fock proxy.
+      "diag_h1"   : force Path 2 (eigenvalues of H1) even if a sidecar exists.
       "broken"    : reproduce the ORIGINAL HF reconstruction (deprecated; A/B comparison only).
-    `spin` is 2S for the Path-2 FCI solve (0 = singlet, e.g. [2Fe-2S]).
+    (A former "recompute" choice -- an FCI-based generalized-Fock proxy -- was removed:
+    it paid the same "uses exact FCI" cost as a real sidecar while measurably
+    underperforming one; see fcidump_orbene.py's module docstring.)
     """
     fcidump_data = pyscf.tools.fcidump.read(input_file)
- 
+
     if orbene_source == "broken":
         warnings.warn("orbene_source='broken': using the deprecated HF reconstruction "
                       "(closed-shell occupation assumptions are invalid for this system; "
@@ -513,26 +574,18 @@ def load_molecular_data(input_file: str,
                     f"orbene_source='sidecar' but no sidecar found (looked for "
                     f"'{input_file}_mo_energy.npy' and --mo_energy_file). Regenerate the "
                     "FCIDUMP with a saved mycas.mo_energy[active] sidecar.")
-            recompute = (orbene_source == "auto" and recompute_fallback and mo_energy_file is None)
             if mo_energy_file is None and orbene_source == "auto":
                 warnings.warn(
                     f"No orbital-energy sidecar found (looked for '{input_file}_mo_energy.npy'). "
-                    "Falling back to a recomputed proxy; for exact values regenerate the sidecar.")
-        elif orbene_source == "recompute":
-            mo_energy_file = None
-            recompute = True
+                    "Falling back to Path 2 (diag_h1); for exact values regenerate the sidecar.")
         elif orbene_source == "diag_h1":
-            mo_energy_file = None       # force Path 3 (eigenvalues of H1)
-            recompute = False
+            mo_energy_file = None       # force Path 2 (eigenvalues of H1)
         else:
             raise ValueError(f"unknown orbene_source={orbene_source!r}")
- 
+
         Enuc, obt_spatial, tbt_spatial, orbene, nelec = _fcidump_to_utilcsf_fixed(
             fcidump_data,
             mo_energy_file=mo_energy_file,
-            recompute=recompute,
-            nelec_recompute=fcidump_data["NELEC"],
-            spin_recompute=spin,
             verbose=True,
         )
     obt = obt_phys_spatial_to_spin(obt_spatial)
@@ -760,17 +813,25 @@ def make_parser():
     parser.add_argument("--mo_energy_file",
                         help="Path to a .npy sidecar holding the active-window orbital "
                              "energies (mycas.mo_energy[active]). If omitted, "
-                             "'<input.replace(FCIDUMP, "")>_mo_energy.npy' is tried; otherwise a recomputed "
-                             "proxy is used.",
+                             "'<input.replace(FCIDUMP, "")>_mo_energy.npy' is tried; otherwise "
+                             "falls back to Path 2 (diag_h1).",
                         type=str, default=None)
-    
+
     parser.add_argument("--orbene_source",
-                        choices=["auto", "sidecar", "recompute", "diag_h1", "broken"],
+                        choices=["auto", "sidecar", "diag_h1", "broken"],
                         default="auto",
-                        help="How to obtain orbital energies: auto (sidecar->proxy), "
-                             "sidecar (require .npy), recompute (Path-2 proxy), "
-                             "diag_h1 (Path-3 fallback), or broken (original HF "
-                             "reconstruction, for A/B comparison).")
+                        help="How to obtain orbital energies: auto (sidecar->diag_h1 fallback), "
+                             "sidecar (require .npy), diag_h1 (force Path 2, eigenvalues of H1), "
+                             "or broken (original HF reconstruction, for A/B comparison).")
+
+    parser.add_argument("--pair_amplitude_source",
+                        choices=["mp2", "en"],
+                        default="mp2",
+                        help="Model for the (i,a) pair amplitudes seeding UCSF/AVO pair "
+                             "excitations: mp2 (orbital-energy-denominator estimate) or en "
+                             "(exact Epstein-Nesbet estimate, no orbital energies needed; "
+                             "assumes a closed-shell seniority-0 reference -- see "
+                             "build_closed_shell_onvec in utilcsf.py).")
 
     # parser.add_argument("input_fcidump", help="Path to the input FCIDUMP file")
     parser.add_argument("lowest_mo_csf", help="Lowest active MO for creating CSFs", type=int)
@@ -838,6 +899,16 @@ def make_parser():
                              "non-adaptive allocation has no rounds to record.",
                         action="store_true")
 
+    parser.add_argument("--export_pair_amplitudes",
+                        help="export the global (i,a) pair-amplitude pool and each CSF's "
+                             "selected-pair/rotation-angle table to CSV files. Debug/"
+                             "investigative use -- e.g. comparing which pairs get selected "
+                             "under different --orbene_source/--pair_amplitude_source "
+                             "choices. Unavailable on a UCSF cache hit (prints a warning "
+                             "and skips writing in that case), since the underlying "
+                             "generator function is never called for a cached result.",
+                        action="store_true")
+
     parser.add_argument("--output_dir", help="directory for output files (shot allocation export, round history, etc.)", type=str, default=".")
 
     parser.add_argument("--adaptive_sampling", action="store_true")
@@ -864,7 +935,7 @@ def make_parser():
                              "stale estimates as the budget landscape shifts. Larger W = more "
                              "stable estimates but slower to adapt. Only used when "
                              "--adaptive_sampling_scorer=en_bandit_loo or en_bandit_block.",
-                        type=int, default=3)
+                        type=int, default=1)
     parser.add_argument("--en_bandit_beta",
                         help="UCB exploration coefficient β for the EN-bandit scorer: "
                              "UCB_α = Ḡ_α + β·√(ln T / n_α). Higher β = more exploration "
@@ -895,6 +966,45 @@ def make_parser():
         ),
         type=int,
         default=None,
+    )
+
+    parser.add_argument(
+        "--rotate_orbitals",
+        help=(
+            "After the final diagonalization, extract RDMs, optimize an orbital "
+            "rotation minimizing the frozen-RDM energy, and re-diagonalize in the "
+            "same sampled subspace with the rotated integrals (guaranteed to not "
+            "increase the energy). Writes a rotated FCIDUMP + orbital-energy "
+            "sidecar to --rotation_output_dir. The energy printed to stdout is "
+            "still the unrotated one; the rotated result is logged to stderr. "
+            "Not implemented with --split_spins."
+        ),
+        action="store_true",
+    )
+    parser.add_argument(
+        "--rotation_gradient_method",
+        help=(
+            "Gradient for the orbital-rotation optimizer. 'fd' (default, "
+            "recommended): scipy's numerical differentiation of the exact "
+            "frozen-RDM energy. 'analytical': the generalized-Fock gradient, "
+            "exact only at kappa=0 -- never increases the energy (line-search "
+            "safe) but can converge to a materially worse local minimum than "
+            "'fd' on realistic (non-contiguous) determinant subspaces."
+        ),
+        type=str, choices=["fd", "analytical"], default="fd",
+    )
+    parser.add_argument(
+        "--rotation_max_macro",
+        help="Max micro-CASSCF (rotate + re-diag) cycles. Default 1 reproduces "
+             "the original single-shot rotate-then-re-diag behavior; pass a "
+             "larger value to alternate multiple cycles (each logged to stderr "
+             "as it runs), monotonically lowering the energy further.",
+        type=int, default=1,
+    )
+    parser.add_argument(
+        "--rotation_output_dir",
+        help="Directory for the rotated FCIDUMP + orbital-energy sidecar (only used with --rotate_orbitals).",
+        type=str, default=".",
     )
 
     return parser
@@ -948,6 +1058,47 @@ def write_round_history(round_history: List[Dict[str, Any]], output_dir: str, fi
     print(f"Round history written to {filepath}")
 
 
+def write_pair_amplitude_pool(pool_rows: List[Tuple[List[int], float, float]], output_dir: str,
+                              filename: str = "pair_amplitude_pool.csv") -> None:
+    """Write the global (i,a) pair-amplitude pool to a CSV file.
+
+    One row per pool pair, independent of any specific CSF -- see
+    UCSFs_from_pair_amplitudes'/ucsfs_from_avo's return_pair_diagnostics.
+    """
+    os.makedirs(output_dir, exist_ok=True)
+    filepath = os.path.join(output_dir, filename)
+    with open(filepath, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["i", "a", "ampld", "ecorr"])
+        for (i, a), ampld, ecorr in pool_rows:
+            writer.writerow([i, a, f"{ampld:.15g}", f"{ecorr:.15g}"])
+    print(f"Pair-amplitude pool written to {filepath}")
+
+
+def write_csf_pair_selection(selection_rows: List[Tuple[int, int, int, int, float]], output_dir: str,
+                             pair_amplitude_source: str, orbene_source: str,
+                             filename: str = "csf_pair_selection.csv") -> None:
+    """Write the per-CSF selected-pair/theta table to a CSV file.
+
+    One row per (CSF, selected pair): which (i,a) pairs from the global pool
+    got applied to that CSF, and the rotation angle theta actually used to
+    build its UCSF -- see UCSFs_from_pair_amplitudes'/ucsfs_from_avo's
+    return_pair_diagnostics. pair_amplitude_source/orbene_source are stamped
+    onto every row so CSVs from different conditions/runs can be concatenated
+    and compared directly (e.g. in pandas) without parsing filenames.
+    """
+    os.makedirs(output_dir, exist_ok=True)
+    filepath = os.path.join(output_dir, filename)
+    with open(filepath, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["csf_index", "seniority", "i", "a", "theta",
+                          "pair_amplitude_source", "orbene_source"])
+        for csf_index, sen, i, a, theta in selection_rows:
+            writer.writerow([csf_index, sen, i, a, f"{theta:.15g}",
+                              pair_amplitude_source, orbene_source])
+    print(f"CSF pair selection written to {filepath}")
+
+
 if __name__=="__main__":
     parser = make_parser()
 
@@ -973,12 +1124,22 @@ if __name__=="__main__":
     lowest_mo_ucsf = args.lowest_mo_ucsf
     highest_mo_ucsf = args.highest_mo_ucsf
 
+    # prepare_en_amplitudes_actmo (utilcsf.py) never reads orbene -- only
+    # prepare_mp2_amplitudes_actmo does -- but "auto"'s worst case is now Path 2
+    # (diag_h1, a trivial H1 eigendecomposition) rather than the removed
+    # Path-2 FCI proxy, so pair_amplitude_source="en" no longer needs to
+    # override orbene_source: there's no expensive path left to avoid.
     fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial = load_molecular_data(
     args.input,
     mo_energy_file=args.mo_energy_file,
     orbene_source=args.orbene_source,
     )
     _checkpoint("load_molecular_data")
+
+    # Only built (and only required to succeed) when actually selected --
+    # build_closed_shell_onvec rejects odd nelec, which is fine for mp2 mode
+    # on an open-shell system but must not block it.
+    onvec_ref = (build_closed_shell_onvec(obt_spatial.shape[0], nelec) if args.pair_amplitude_source == "en" else None)
 
     if not args.read_only:
         rng = np.random.default_rng(args.seed)
@@ -1051,6 +1212,11 @@ if __name__=="__main__":
             if args.shots / len(filtered_CSFs) < 1:
                 raise ValueError("Fewer shots than CSFs to sample from")
 
+            if args.export_pair_amplitudes:
+                print("[export_pair_amplitudes] diagnostics unavailable: --no_pairs "
+                      "samples directly from CSFs, so no UCSFs (and no pair-amplitude "
+                      "pool/selection) are ever built.", file=sys.stderr)
+
             tagged_states = [
                 (csf,
                  f"csf_{i}"
@@ -1066,7 +1232,9 @@ if __name__=="__main__":
 
             if cache_dir:
                 mo_energy_path = None
-                if args.orbene_source in ("auto", "sidecar"):
+                # Irrelevant to "en" (it never reads orbene) -- skip resolving/hashing
+                # the sidecar file so its content can't spuriously bust the UCSF cache.
+                if args.pair_amplitude_source == "mp2" and args.orbene_source in ("auto", "sidecar"):
                     mo_energy_path = _resolve_sidecar_path(args.input, args.mo_energy_file)
                 mo_energy_fp = cache_file_fingerprint(mo_energy_path) if mo_energy_path else None
                 ucsf_key, ucsf_fields = ucsf_cache_key(
@@ -1077,26 +1245,73 @@ if __name__=="__main__":
                     highest_mo_ucsf=highest_mo_ucsf,
                     mp2_ampld_thrsh=mp2_ampld_thrsh,
                     avo=args.avo,
+                    pair_amplitude_source=args.pair_amplitude_source,
                     mol_stem=_mol_stem,
                 )
                 loaded = cache_load_entries(cache_dir, ucsf_key)
                 if loaded is not None:
                     cached_ucsfs, _ = loaded
 
+            pair_diagnostics = None
             if cached_ucsfs is not None:
                 ucsfs = cached_ucsfs
                 print("Loaded", len(ucsfs), "UCSFs from cache")
+                if args.export_pair_amplitudes:
+                    print("[export_pair_amplitudes] diagnostics unavailable: this run hit "
+                          "the UCSF cache, so the pair-amplitude pool/selection was never "
+                          "(re)computed. Rerun without --cache_dir, or with a cache_dir "
+                          "that doesn't already hold this key, to force regeneration.",
+                          file=sys.stderr)
             elif args.avo:
-                ucsfs = ucsfs_from_avo(filtered_CSFs, lowest_mo_csf,
+                _ucsf_result = ucsfs_from_avo(filtered_CSFs, lowest_mo_csf,
                                     highest_mo_csf, Enuc, obt, tbt, orbene,
-                                    mp2_ampld_thrsh, nparal)
+                                    mp2_ampld_thrsh, nparal,
+                                    pair_amplitude_source=args.pair_amplitude_source,
+                                    onvec_ref=onvec_ref,
+                                    return_pair_diagnostics=args.export_pair_amplitudes)
+                if args.export_pair_amplitudes:
+                    ucsfs, pair_diagnostics = _ucsf_result
+                else:
+                    ucsfs = _ucsf_result
             else:
-                ucsfs = UCSFs_from_mp2(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
+                _ucsf_result = UCSFs_from_pair_amplitudes(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
                                     highest_mo_csf, Enuc, obt, tbt, orbene,
-                                    mp2_ampld_thrsh, nparal, excluded_mo)
+                                    mp2_ampld_thrsh, nparal, excluded_mo,
+                                    pair_amplitude_source=args.pair_amplitude_source,
+                                    onvec_ref=onvec_ref,
+                                    return_pair_diagnostics=args.export_pair_amplitudes)
+                if args.export_pair_amplitudes:
+                    ucsfs, pair_diagnostics = _ucsf_result
+                else:
+                    ucsfs = _ucsf_result
 
             if cache_dir and cached_ucsfs is None:
                 cache_save_entries(cache_dir, ucsf_key, ucsf_fields, ucsfs)
+
+            if pair_diagnostics is not None:
+                pool_rows, selection_rows = pair_diagnostics
+                # Mirrors the _sen_infix/_shots convention write_shot_allocation's
+                # stem already uses below (see its own comment): without these,
+                # two runs that only differ in --seniorities/--max_seniority (a
+                # real sweep dimension -- see parameter_sweep_naive_grid_search.py)
+                # would route different CSF/UCSF content into identically-named
+                # files under the same --output_dir and silently overwrite
+                # each other.
+                _pair_amp_sen_infix = (
+                    "-".join(str(s) for s in target_seniorities) if target_seniorities is not None
+                    else str(args.max_seniority)
+                )
+                _pair_amp_stem = (
+                    f"_{_mol_stem}_csf{lowest_mo_csf}-{highest_mo_csf}"
+                    f"_ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}"
+                    f"_sen{_pair_amp_sen_infix}_shots{args.shots}_mp2thrsh{mp2_ampld_thrsh}"
+                    f"_amp{args.pair_amplitude_source}_orbene{args.orbene_source}"
+                )
+                write_pair_amplitude_pool(pool_rows, args.output_dir,
+                                          f"pair_amplitude_pool{_pair_amp_stem}.csv")
+                write_csf_pair_selection(selection_rows, args.output_dir,
+                                         args.pair_amplitude_source, args.orbene_source,
+                                         f"csf_pair_selection{_pair_amp_stem}.csv")
 
             print("Qty of UCSFs", len(ucsfs))
             if args.shots / len(ucsfs) < 1:
@@ -1383,8 +1598,63 @@ if __name__=="__main__":
         e_vals, e_vecs5 = op.solve(n=1, tol=1.0e-9)
         print(f"Number of determinants: {len(wfn)}")
         _checkpoint("diagonalization")
+
+        spin_result = compute_spin_expectation(
+            [sd[0][0] for sd in unique_sds], e_vecs5[0, :], obt_spatial.shape[0], *occs)
+        if spin_result is not None:
+            ss, multiplicity = spin_result
+            sz = 0.5 * (occs[0] - occs[1])
+            print(f"[SPIN] <S^2>={ss:.6f}  2S+1={multiplicity:.6f}  <Sz>={sz:.6f}", file=sys.stderr)
+        else:
+            print("[SPIN] skipped: active space too large for the dense FCI-vector "
+                  "embedding spin_square needs", file=sys.stderr)
+        _checkpoint("spin_expectation")
         print(f"[TIMING] total: {time.perf_counter() - _t_start:.3f}s", file=sys.stderr)
         print(e_vals[0])
+
+        if args.rotate_orbitals:
+            # obt_spatial is already in scope (from load_molecular_data); tbt_spatial isn't returned by that function (many other call sites across the repo
+            # unpack its return tuple positionally, so its signature isn't touched here) -- recover it from the alpha-alpha-alpha-alpha block of the
+            # spin-orbital tbt, which is already in scope and embeds it verbatim
+            # (see tbt_phys_spatial_to_spin in utilcsf.py).
+            tbt_spatial = tbt[0::2, 0::2, 0::2, 0::2]
+
+            micro_result = micro_casscf(
+                obt_spatial, tbt_spatial, Enuc, wfn, e_vecs5[0, :],
+                gradient_method=args.rotation_gradient_method, max_macro=args.rotation_max_macro,
+            )
+            E_rot = micro_result["E_final"]
+            assert E_rot <= e_vals[0] + 1e-8, (
+                f"micro-CASSCF final energy {E_rot} exceeds the unrotated start "
+                f"{e_vals[0]} -- violates the variational guarantee."
+            )
+
+            # Unique per invocation: parameter_sweep_naive_grid_search.py points
+            # --rotation_output_dir at one shared results dir for every config in
+            # a sweep (many shots/rounds/gradient-method cells, often run
+            # concurrently via joblib), so a fixed "rotated_FCIDUMP" name would
+            # let concurrent runs clobber each other's exported artifact. The
+            # uuid suffix makes collision impossible regardless of scheduling.
+            rot_path = os.path.join(
+                args.rotation_output_dir,
+                f"rotated_FCIDUMP_shots{args.shots}_seed{args.seed}_{args.rotation_gradient_method}_{uuid.uuid4().hex[:8]}",
+            )
+            write_rotated_fcidump(
+                micro_result["obt_spatial"], micro_result["tbt_spatial"], Enuc, micro_result["wfn"].nocc, rot_path,
+            )
+            rdm1_rot, rdm2_2d_rot = extract_rdms_from_pyci(micro_result["wfn"], micro_result["coeffs"])
+            orbene_rot = compute_rotated_orbital_energies(
+                micro_result["obt_spatial"], micro_result["tbt_spatial"], rdm1_rot, rdm2_2d_rot,
+                micro_result["obt_spatial"].shape[0],
+            )
+            np.save(rot_path + "_mo_energy.npy", orbene_rot)
+
+            # stdout stays exactly e_vals[0] (the unrotated energy) for downstream
+            # tooling; the rotated result is reported on stderr only.
+            print(f"[ROTATION] E_before={e_vals[0]:.10f}  E_after={E_rot:.10f}  "
+                  f"dE={E_rot - e_vals[0]:.2e}  n_macro={micro_result['n_macro']}  "
+                  f"converged={micro_result['converged']}", file=sys.stderr)
+            print(f"[ROTATION] Rotated FCIDUMP: {rot_path}", file=sys.stderr)
     else:
         myci = pyscf.fci.selected_ci.SelectedCI()
         ci_strs_a = set()
@@ -1408,5 +1678,13 @@ if __name__=="__main__":
                                                      (ci_strs_a, ci_strs_b),
                                                      ecore=fcidump_data["ECORE"])
         _checkpoint("diagonalization")
+
+        civec = w[1]
+        ss, multiplicity = pyscf.fci.selected_ci.spin_square(civec, obt_spatial.shape[0], nelec)
+        neleca_actual = bin(ci_strs_a[0]).count("1")
+        nelecb_actual = bin(ci_strs_b[0]).count("1")
+        sz = 0.5 * (neleca_actual - nelecb_actual)
+        print(f"[SPIN] <S^2>={ss:.6f}  2S+1={multiplicity:.6f}  <Sz>={sz:.6f}", file=sys.stderr)
+        _checkpoint("spin_expectation")
         print(f"[TIMING] total: {time.perf_counter() - _t_start:.3f}s", file=sys.stderr)
         print(w[0])
