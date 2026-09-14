@@ -1,6 +1,7 @@
 import argparse
 import numpy as np
 import pyscf
+import pyscf.ao2mo
 import ffsim
 import time
 import scipy.sparse.linalg as spla
@@ -9,6 +10,7 @@ import pyci
 from typing import Optional, Any
 
 import framesqd
+from orbital_rotation_utils import load_spatial_integrals_from_fcidump, run_rotation_and_report
 
 def pretty_print_bitstring(sd: str) -> None:
     if len(sd) % 2 != 0:
@@ -54,6 +56,44 @@ if __name__=="__main__":
                         action="store_true")
     parser.add_argument("--sample_output", help="File to dump the sampled Slater determinants",
                         type=str, default=None)
+    parser.add_argument(
+        "--rotate_orbitals",
+        help=(
+            "After the final diagonalization, extract RDMs, optimize an orbital "
+            "rotation minimizing the frozen-RDM energy, and re-diagonalize in the "
+            "same sampled subspace with the rotated integrals (guaranteed to not "
+            "increase the energy). Writes a rotated FCIDUMP + orbital-energy "
+            "sidecar to --rotation_output_dir. The energy printed to stdout is "
+            "still the unrotated one; the rotated result is logged to stderr. "
+            "Not implemented with --split_spins."
+        ),
+        action="store_true",
+    )
+    parser.add_argument(
+        "--rotation_gradient_method",
+        help=(
+            "Gradient for the orbital-rotation optimizer. 'fd' (default, "
+            "recommended): scipy's numerical differentiation of the exact "
+            "frozen-RDM energy. 'analytical': the generalized-Fock gradient, "
+            "exact only at kappa=0 -- never increases the energy (line-search "
+            "safe) but can converge to a materially worse local minimum than "
+            "'fd' on realistic (non-contiguous) determinant subspaces."
+        ),
+        type=str, choices=["fd", "analytical"], default="fd",
+    )
+    parser.add_argument(
+        "--rotation_max_macro",
+        help="Max micro-CASSCF (rotate + re-diag) cycles. Default 1 reproduces "
+             "the original single-shot rotate-then-re-diag behavior; pass a "
+             "larger value to alternate multiple cycles (each logged to stderr "
+             "as it runs), monotonically lowering the energy further.",
+        type=int, default=1,
+    )
+    parser.add_argument(
+        "--rotation_output_dir",
+        help="Directory for the rotated FCIDUMP + orbital-energy sidecar (only used with --rotate_orbitals).",
+        type=str, default=".",
+    )
 
     args = parser.parse_args()
 
@@ -63,6 +103,18 @@ if __name__=="__main__":
 
     if nelec[0] != nelec[1] and args.split_spins:
         raise NotImplementedError()
+
+    if args.rotate_orbitals and args.split_spins:
+        raise NotImplementedError("--rotate_orbitals is not implemented with --split_spins.")
+
+    if args.rotate_orbitals and nelec[0] != nelec[1]:
+        raise NotImplementedError(
+            "--rotate_orbitals is not implemented for open-shell systems "
+            "(write_rotated_fcidump always writes MS2=0)."
+        )
+
+    if args.rotate_orbitals and args.rotation_max_macro < 1:
+        raise ValueError("--rotation_max_macro must be >= 1.")
 
     mol_hamiltonian = mol_data.hamiltonian
     hamiltonian = ffsim.linear_operator(mol_hamiltonian, norb=norb, nelec=nelec)
@@ -130,9 +182,25 @@ if __name__=="__main__":
         op = pyci.sparse_op(ham, wfn)
         e_vals, e_vecs5 = op.solve(n=1, tol=1.0e-9)
         # print(f"Number of determinants: {len(wfn)}")
+
+        if args.rotate_orbitals:
+            # pyscf.tools.fcidump.read() prints "Parsing <filename>" to
+            # stdout as a side effect -- read it here, before the two
+            # trailing stdout lines that downstream tooling parses as
+            # SDs_final/E (see experiments/parameter_sweep_standard_sqd.py),
+            # so that print never lands after them and corrupts the contract.
+            Enuc, obt_spatial, tbt_spatial = load_spatial_integrals_from_fcidump(args.fcidump)
+
         print(len(chosen_amplitudes))
         print(e_vals[0])
 
+        if args.rotate_orbitals:
+            run_rotation_and_report(
+                obt_spatial, tbt_spatial, Enuc, wfn, e_vecs5[0, :], e_vals[0],
+                gradient_method=args.rotation_gradient_method, max_macro=args.rotation_max_macro,
+                output_dir=args.rotation_output_dir,
+                filename_tag=f"shots{args.shots}_reps{args.reps}_seed{args.seed}_{args.rotation_gradient_method}",
+            )
 
         # H = framesqd.two_frame_matrix_elements(
         #             hamiltonian,

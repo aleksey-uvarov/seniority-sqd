@@ -12,6 +12,15 @@ import numpy as np
 from joblib import Parallel, delayed
 import uuid
 
+# Workspace root (parent of this script's own 'experiments' directory) needs
+# to be on sys.path to import rotation_stderr_format, since Python only puts
+# this script's own directory on sys.path[0] by default. rotation_stderr_format
+# is a dependency-free (stdlib-only) sibling of orbital_rotation_utils.py --
+# imported instead of that heavier module (which pulls in pyci/pyscf/scipy)
+# since this orchestrator script only needs the stderr-parsing half.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from rotation_stderr_format import parse_rotation_info_from_stderr  # noqa: E402
+
 # Configure joblib to use /tmp/joblib and limit memory
 os.environ['JOBLIB_TEMP_FOLDER'] = '/tmp/joblib'
 os.environ['JOBLIB_MULTIPROCESSING_MAX_MEMORY'] = '5G'  # Max 5GB per worker
@@ -86,9 +95,10 @@ def extract_stretch_distance(fcidump_path: Path) -> str:
     return filename
 
 
-def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, sample_only=False, sample_output_dir=None, seed=None):
+def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, sample_only=False, sample_output_dir=None, seed=None,
+                          rotate_orbitals=False, rotation_gradient_method=None, rotation_max_macro=None, rotation_output_dir=None):
     """Run a single experiment with given configuration.
-    
+
     Args:
         fcidump: Path to FCIDUMP file
         ccsd_t1: Path to CCSD T1 file
@@ -99,12 +109,17 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
         sample_only: If True, only sample SDs without diagonalization
         sample_output_dir: Directory to save sampled SDs (if sample_only=True)
         seed: Optional RNG seed for reproducibility
-    
+        rotate_orbitals: If True, forward --rotate_orbitals to standard_sqd.py
+        rotation_gradient_method: Forwarded as --rotation_gradient_method (only used if rotate_orbitals)
+        rotation_max_macro: Forwarded as --rotation_max_macro (only used if rotate_orbitals)
+        rotation_output_dir: Forwarded as --rotation_output_dir (only used if rotate_orbitals)
+
     Returns:
         Dictionary with experiment results
     """
-    # Use absolute path to workspace
-    workspace_dir = Path("/workspace")
+    # Workspace root is the parent directory of 'experiments' (this script's own directory).
+    script_dir = Path(__file__).resolve().parent
+    workspace_dir = script_dir.parent
 
     # Convert relative paths to absolute for subprocess execution
     # This prevents FileNotFoundError when running from a subdirectory (like experiments/)
@@ -132,7 +147,20 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
 
     if seed is not None:
         cmd.extend(["--seed", str(seed)])
-    
+
+    if rotate_orbitals:
+        cmd.append("--rotate_orbitals")
+        if rotation_gradient_method is not None:
+            cmd.extend(["--rotation_gradient_method", str(rotation_gradient_method)])
+        if rotation_max_macro is not None:
+            cmd.extend(["--rotation_max_macro", str(rotation_max_macro)])
+        if rotation_output_dir is not None:
+            # Resolve to absolute, same reasoning as abs_fcidump/abs_t1/abs_t2
+            # above: the subprocess runs with cwd=workspace_dir, which differs
+            # from this process's cwd whenever the sweep is invoked from a
+            # subdirectory (e.g. experiments/) with a relative --output_dir.
+            cmd.extend(["--rotation_output_dir", str(Path(rotation_output_dir).resolve())])
+
     # Handle sample_only mode
     sample_file = None
     if sample_only and sample_output_dir:
@@ -191,23 +219,48 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
                 'stderr': result.stderr
             }
             
-            if result.returncode == 0:
-                lines = result.stdout.splitlines()
-                try:
-                    # Last line should be energy
-                    output_dict['E'] = float(lines[-1])
-                    
-                    if split_spins:
-                        # For split_spins: line -2 is total SDs, line -3 is unique single-spin SDs
-                        output_dict['SDs_final'] = int(lines[-2])
-                        output_dict['SDs_pre_split'] = int(lines[-3].split()[0])  # First number from "X Y" format
-                    else:
-                        # For non-split: line -2 is number of SDs
-                        output_dict['SDs_final'] = int(lines[-2])
-                except (ValueError, IndexError) as e:
+            # Attempt to parse trailing stdout lines regardless of returncode:
+            # standard_sqd.py prints E/SDs_final *before* the --rotate_orbitals
+            # post-processing block runs, so a crash in that later block (e.g.
+            # the variational-guarantee assert) makes the process exit non-zero
+            # without invalidating the already-printed, already-valid unrotated
+            # result -- recover it here instead of discarding it. `status`
+            # still reflects the real returncode either way.
+            lines = result.stdout.splitlines()
+            try:
+                # Last line should be energy
+                output_dict['E'] = float(lines[-1])
+
+                if split_spins:
+                    # For split_spins: line -2 is total SDs, line -3 is unique single-spin SDs
+                    output_dict['SDs_final'] = int(lines[-2])
+                    output_dict['SDs_pre_split'] = int(lines[-3].split()[0])  # First number from "X Y" format
+                else:
+                    # For non-split: line -2 is number of SDs
+                    output_dict['SDs_final'] = int(lines[-2])
+            except (ValueError, IndexError) as e:
+                if result.returncode == 0:
+                    # A clean exit with unparseable stdout is a genuine failure.
+                    # (If returncode != 0, status is already 'failed' and stdout
+                    # simply had nothing recoverable -- nothing more to flag.)
                     output_dict['status'] = 'failed'
                     output_dict['stderr'] += f"\nParsing error: {str(e)}"
-            
+
+            if rotate_orbitals:
+                # Attempted unconditionally (not gated on status=='success'):
+                # parse_rotation_info_from_stderr safely returns None if the
+                # [ROTATION] line was never printed, so this costs nothing and
+                # recovers it in the rare case the line was logged just before
+                # an unrelated later failure.
+                rotation_info = parse_rotation_info_from_stderr(result.stderr)
+                if rotation_info is not None:
+                    output_dict['E_before'] = rotation_info['E_before']
+                    output_dict['E_after'] = rotation_info['E_after']
+                    output_dict['dE'] = rotation_info['dE']
+                    output_dict['rotation_n_macro'] = rotation_info['n_macro']
+                    output_dict['rotation_converged'] = rotation_info['converged']
+                    output_dict['rotated_fcidump'] = rotation_info['rotated_fcidump']
+
             return output_dict
             
     except Exception as e:
@@ -269,14 +322,62 @@ if __name__ == "__main__":
         default=1,
         help="Number of replicates for each parameter combination (default: 1)"
     )
+    parser.add_argument(
+        "--rotate-orbitals",
+        default="false",
+        help="Comma-separated true/false for rotate_orbitals (default: false). "
+             "Pass 'true,false' to sweep both rotated and unrotated runs in the "
+             "same grid. Forwarded as standard_sqd.py --rotate_orbitals. "
+             "Incompatible with split_spins=true (those combinations are skipped)."
+    )
+    parser.add_argument(
+        "--rotation-gradient-method",
+        default="fd",
+        help="Comma-separated gradient method(s) for the rotation optimizer: "
+             "fd, analytical (default: fd). Only used when --rotate-orbitals "
+             "includes true."
+    )
+    parser.add_argument(
+        "--rotation-max-macro",
+        default="1",
+        help="Comma-separated max micro-CASSCF (rotate + re-diag) cycle count(s) "
+             "(default: 1). Only used when --rotate-orbitals includes true."
+    )
     args = parser.parse_args()
 
     # Parse parameter ranges
     param_ranges = {
         'shots': [int(x) for x in args.shots.split(',')],
         'split_spins': [x.lower() == 'true' for x in args.split_spins.split(',')],
-        'reps': [int(x) for x in args.reps.split(',')]
+        'reps': [int(x) for x in args.reps.split(',')],
+        'rotate_orbitals': [x.lower() == 'true' for x in args.rotate_orbitals.split(',')],
     }
+    # standard_sqd.py's --sample_only path exits before ever reaching
+    # --rotate_orbitals (it has nothing to rotate yet), so --rotate-orbitals
+    # is a no-op there. Force it off rather than generating true/false configs
+    # that would run byte-for-byte identical sampling twice.
+    if args.sample_only:
+        param_ranges['rotate_orbitals'] = [False]
+
+    sweep_includes_rotation = True in param_ranges['rotate_orbitals']
+
+    # rotation_gradient_method/rotation_max_macro are only meaningful (and only
+    # swept) when rotate_orbitals includes True; otherwise every config uses the
+    # placeholder [None] so no duplicate no-op variants are generated.
+    if sweep_includes_rotation:
+        rotation_gradient_methods = [s.strip() for s in args.rotation_gradient_method.split(',')]
+        invalid_methods = sorted(set(rotation_gradient_methods) - {"fd", "analytical"})
+        if invalid_methods:
+            parser.error(
+                f"--rotation-gradient-method: invalid value(s) {invalid_methods}; "
+                "choices are fd, analytical"
+            )
+        rotation_max_macros = [int(x) for x in args.rotation_max_macro.split(',')]
+        if any(m < 1 for m in rotation_max_macros):
+            parser.error("--rotation-max-macro: all values must be >= 1")
+    else:
+        rotation_gradient_methods = [None]
+        rotation_max_macros = [None]
     
     # Determine parallelization mode
     if args.sequential:
@@ -340,6 +441,12 @@ if __name__ == "__main__":
             # Create sample output directory if needed
             sample_output_dir = results_subdir / "sampled_sds" if args.sample_only else None
 
+            # Create rotated-FCIDUMP output directory if needed
+            rotation_output_dir = None
+            if sweep_includes_rotation:
+                rotation_output_dir = results_subdir / "rotated_fcidumps"
+                rotation_output_dir.mkdir(parents=True, exist_ok=True)
+
             # Determine T1/T2 paths for this specific molecule
             # We use local variables to avoid modifying args which are shared across iterations
             t1_path = args.ccsd_t1
@@ -372,20 +479,35 @@ if __name__ == "__main__":
             for shots in param_ranges["shots"]:
                 for reps in param_ranges["reps"]:
                     for split_spins in param_ranges["split_spins"]:
-                        seed = int(replicate_rng.integers(0, 2**31)) if replicate_rng is not None else None
-                        configs.append({
-                            'fcidump': str(mol_path),
-                            'ccsd_t1': t1_path,
-                            'ccsd_t2': t2_path,
-                            'shots': shots,
-                            'reps': reps,
-                            'split_spins': split_spins,
-                            'seed': seed,
-                            'sample_only': args.sample_only,
-                            'sample_output_dir': sample_output_dir,
-                            'molecule': mol_path.name,
-                            'stretch_distance': stretch_distance
-                        })
+                        for rotate_orbitals in param_ranges["rotate_orbitals"]:
+                            if rotate_orbitals and split_spins:
+                                # standard_sqd.py raises NotImplementedError for this
+                                # combination (mirrors main.py's --rotate_orbitals
+                                # guard) -- skip rather than generate a guaranteed-
+                                # failing run.
+                                continue
+                            grad_methods = rotation_gradient_methods if rotate_orbitals else [None]
+                            max_macros = rotation_max_macros if rotate_orbitals else [None]
+                            for rotation_gradient_method in grad_methods:
+                                for rotation_max_macro in max_macros:
+                                    seed = int(replicate_rng.integers(0, 2**31)) if replicate_rng is not None else None
+                                    configs.append({
+                                        'fcidump': str(mol_path),
+                                        'ccsd_t1': t1_path,
+                                        'ccsd_t2': t2_path,
+                                        'shots': shots,
+                                        'reps': reps,
+                                        'split_spins': split_spins,
+                                        'seed': seed,
+                                        'sample_only': args.sample_only,
+                                        'sample_output_dir': sample_output_dir,
+                                        'molecule': mol_path.name,
+                                        'stretch_distance': stretch_distance,
+                                        'rotate_orbitals': rotate_orbitals,
+                                        'rotation_gradient_method': rotation_gradient_method,
+                                        'rotation_max_macro': rotation_max_macro,
+                                        'rotation_output_dir': rotation_output_dir,
+                                    })
             if n_replicates > 1:
                 print(
                     f"ℹ️  Replicates enabled — assigned fresh random seeds to "
@@ -408,7 +530,11 @@ if __name__ == "__main__":
                     config['reps'],
                     sample_only=config['sample_only'],
                     sample_output_dir=config['sample_output_dir'],
-                    seed=config.get('seed')
+                    seed=config.get('seed'),
+                    rotate_orbitals=config.get('rotate_orbitals', False),
+                    rotation_gradient_method=config.get('rotation_gradient_method'),
+                    rotation_max_macro=config.get('rotation_max_macro'),
+                    rotation_output_dir=config.get('rotation_output_dir'),
                 )
 
                 # Add configuration metadata to result
@@ -420,6 +546,9 @@ if __name__ == "__main__":
                     "split_spins": config['split_spins'],
                     "seed": config.get('seed'),
                     "replicate": replicate_idx,
+                    "rotate_orbitals": config.get('rotate_orbitals', False),
+                    "rotation_gradient_method": config.get('rotation_gradient_method'),
+                    "rotation_max_macro": config.get('rotation_max_macro'),
                 }
 
                 # Capture error details for all modes
@@ -441,7 +570,13 @@ if __name__ == "__main__":
                         "SDs_pre_split": result.get("SDs_pre_split"),
                         "SDs_final": result.get("SDs_final"),
                         "status": result.get("status"),
-                        "execution_time": result.get("execution_time")
+                        "execution_time": result.get("execution_time"),
+                        "E_before": result.get("E_before"),
+                        "E_after": result.get("E_after"),
+                        "dE": result.get("dE"),
+                        "rotation_n_macro": result.get("rotation_n_macro"),
+                        "rotation_converged": result.get("rotation_converged"),
+                        "rotated_fcidump": result.get("rotated_fcidump"),
                     })
 
                 return result_with_meta

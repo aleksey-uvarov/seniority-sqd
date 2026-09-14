@@ -6,14 +6,18 @@
 # separate intentionally -- not the same code path as this module.
 
 import numpy as np
+import os
 import sys
+import uuid
 from typing import List, Literal, Optional, Tuple, TypedDict, Union
 from scipy.linalg import expm
 from scipy.optimize import minimize
 import scipy.sparse as sparse
 import pyci
+import pyscf.ao2mo
 import pyscf.tools.fcidump
 from utilcsf import obt_phys_spatial_to_spin, tbt_phys_spatial_to_spin
+from rotation_stderr_format import format_rotation_summary_line, format_rotation_fcidump_line
 
 # Type contracts used throughout this module.
 # Pairs: spatial-orbital index pairs allowed to rotate, e.g. [[2, 4], [3, 9]].
@@ -350,7 +354,7 @@ def write_rotated_fcidump(
 
 def rediag_in_rotated_frame(
     obt_rot_spatial: np.ndarray, tbt_rot_spatial: np.ndarray, Enuc: float,
-    wfn_old: "pyci.wavefunction",
+    wfn_old: "pyci.wavefunction", tol: float = 1.0e-9,
 ) -> Tuple[float, np.ndarray, "pyci.hamiltonian", "pyci.wavefunction"]:
     """
     Re-diagonalize H(kappa_opt) in the same determinant set as wfn_old.
@@ -375,7 +379,7 @@ def rediag_in_rotated_frame(
     wfn_rot = pyci.fullci_wfn(ham_rot.nbasis, wfn_old.nocc_up, wfn_old.nocc_dn)
     wfn_rot.add_dets_from_wfn(wfn_old)
     op_rot = pyci.sparse_op(ham_rot, wfn_rot)
-    e_vals, e_vecs = op_rot.solve(n=1, tol=1.0e-9)
+    e_vals, e_vecs = op_rot.solve(n=1, tol=tol)
     return e_vals[0], e_vecs[0, :], ham_rot, wfn_rot
 
 
@@ -383,6 +387,7 @@ def micro_casscf(
     obt_spatial: np.ndarray, tbt_spatial: np.ndarray, Enuc: float,
     wfn_initial: "pyci.wavefunction", coeffs_initial: np.ndarray,
     gradient_method: GradientMethod = "fd", max_macro: int = 1, energy_tol: float = 1e-8,
+    eigensolver_tol: float = 1.0e-9,
     verbose: bool = True,
 ) -> MicroCasscfResult:
     """
@@ -405,7 +410,7 @@ def micro_casscf(
             obt_cur, tbt_cur, Enuc, rdm1, rdm2_2d, gradient_method=gradient_method, verbose=verbose
         )
         e_diag, coeffs, ham_rot, wfn = rediag_in_rotated_frame(
-            rot["obt_rot_spatial"], rot["tbt_rot_spatial"], Enuc, wfn
+            rot["obt_rot_spatial"], rot["tbt_rot_spatial"], Enuc, wfn, tol=eigensolver_tol
         )
         obt_cur, tbt_cur = rot["obt_rot_spatial"], rot["tbt_rot_spatial"]
         energy_history.append(e_diag)
@@ -440,3 +445,94 @@ def compute_rotated_orbital_energies(
     Fmat = get_generalized_fock(obt_spin, tbt_spin_2d, rdm1, rdm2_2d, n_spinmo)
     F_spatial = Fmat[0::2, :][:, 0::2] + Fmat[1::2, :][:, 1::2]
     return np.diag(F_spatial)
+
+
+def load_spatial_integrals_from_fcidump(fcidump_path: str) -> Tuple[float, np.ndarray, np.ndarray]:
+    """
+    Enuc, obt_spatial, tbt_spatial (physicist notation, the convention this
+    module's functions use), read directly from an FCIDUMP -- the inputs
+    micro_casscf/run_rotation_and_report need. Unlike
+    fcidump_orbene.fcidump_to_utilcsf, this resolves no orbital-energy
+    sidecar (orbene feeds only MP2 pair-amplitude generation elsewhere,
+    which callers of this module don't need) and returns no nelec (callers
+    already have it from their own wavefunction/molecular-data object).
+    """
+    dump_data = pyscf.tools.fcidump.read(fcidump_path)
+    Enuc = dump_data["ECORE"]
+    obt_spatial = dump_data["H1"]
+    tbt_spatial = 0.5 * pyscf.ao2mo.restore(
+        1, dump_data["H2"], dump_data["NORB"]
+    ).transpose(0, 2, 3, 1)
+    return Enuc, obt_spatial, tbt_spatial
+
+
+def run_rotation_and_report(
+    obt_spatial: np.ndarray, tbt_spatial: np.ndarray, Enuc: float,
+    wfn: "pyci.wavefunction", coeffs: np.ndarray, e_before: float,
+    gradient_method: GradientMethod, max_macro: int,
+    output_dir: str, filename_tag: str,
+    eigensolver_tol: float = 1.0e-9,
+) -> MicroCasscfResult:
+    """
+    Shared orchestration for the --rotate_orbitals CLI path (main.py and
+    standard_sqd.py both call this): run micro_casscf, assert the
+    variational guarantee against e_before, write the rotated FCIDUMP +
+    orbital-energy sidecar to output_dir, and log the [ROTATION] summary to
+    stderr. stdout is untouched -- callers keep printing e_before themselves
+    so downstream tooling that parses stdout by fixed line position is
+    unaffected.
+
+    filename_tag is embedded in the output filename for traceability (e.g.
+    "shots1000_reps1_seed42_fd"); max_macro and a random suffix are appended
+    automatically so callers don't need to include them.
+    """
+    if max_macro < 1:
+        # micro_casscf's `for it in range(max_macro): ...` loop never binds
+        # `it`/`e_diag` when max_macro <= 0, so its final `return` raises a
+        # confusing UnboundLocalError deep inside this module instead of a
+        # clear error at the call site. Every CLI that reaches this function
+        # gets this validation for free rather than each needing its own.
+        raise ValueError(f"max_macro must be >= 1, got {max_macro}.")
+
+    micro_result = micro_casscf(
+        obt_spatial, tbt_spatial, Enuc, wfn, coeffs,
+        gradient_method=gradient_method, max_macro=max_macro,
+        eigensolver_tol=eigensolver_tol,
+    )
+    E_rot = micro_result["E_final"]
+    assert E_rot <= e_before + 1e-8, (
+        f"micro-CASSCF final energy {E_rot} exceeds the unrotated start "
+        f"{e_before} -- violates the variational guarantee."
+    )
+
+    # Unique per invocation: sweep scripts point --rotation_output_dir at one
+    # shared results dir for every config in a sweep (many shots/reps/seed/
+    # gradient-method/max-macro cells, often run concurrently via joblib), so
+    # a fixed name would let concurrent runs clobber each other's exported
+    # artifact. max_macro is embedded explicitly (not just folded into the
+    # random suffix) since it's otherwise the one call parameter that
+    # wouldn't otherwise appear anywhere in the filename -- but filename_tag
+    # is caller-supplied and not guaranteed to cover every dimension a given
+    # sweep driver varies (e.g. main.py's callers sweep several config
+    # dimensions --rotate_orbitals's own filename never encoded), so the full
+    # 128-bit uuid4 (not a truncated prefix) is the actual collision backstop,
+    # not just cosmetic entropy on top of an otherwise-unique name.
+    rot_path = os.path.join(
+        output_dir,
+        f"rotated_FCIDUMP_{filename_tag}_mm{max_macro}_{uuid.uuid4().hex}",
+    )
+    write_rotated_fcidump(
+        micro_result["obt_spatial"], micro_result["tbt_spatial"], Enuc,
+        micro_result["wfn"].nocc, rot_path,
+    )
+    rdm1_rot, rdm2_2d_rot = extract_rdms_from_pyci(micro_result["wfn"], micro_result["coeffs"])
+    orbene_rot = compute_rotated_orbital_energies(
+        micro_result["obt_spatial"], micro_result["tbt_spatial"], rdm1_rot, rdm2_2d_rot,
+        micro_result["obt_spatial"].shape[0],
+    )
+    np.save(rot_path + "_mo_energy.npy", orbene_rot)
+
+    print(format_rotation_summary_line(e_before, E_rot, micro_result["n_macro"], micro_result["converged"]),
+          file=sys.stderr)
+    print(format_rotation_fcidump_line(rot_path), file=sys.stderr)
+    return micro_result

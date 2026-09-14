@@ -150,8 +150,8 @@ of guard fails in:
 | knob | compares | used in |
 |---|---|---|
 | `P_MIN = 1e-16` | sampling probability of an unseen determinant | candidate selection (`ReoptScorerArgs.p_min` defaults to it) |
-| `COEFF_CUTOFF = 1e-12` | \|c_d′\| of a bag determinant (normalised vector, so ≈ relative to max\|c\|) | `en` coupling sum |
-| `DIV_GUARD = 1e-12` | a denominator that should be positive (h_ii − E0, 1 − c_d²) | `en` intruder skip; `loo` d ≈ ψ0 skip |
+| `COEFF_CUTOFF = 1e-13` | \|c_d′\| of a bag determinant (normalised vector, so ≈ relative to max\|c\|) | `en` coupling sum |
+| `DIV_GUARD = 1e-13` | a denominator that should be positive (h_ii − E0, 1 − c_d²) | `en` intruder skip; `loo` d ≈ ψ0 skip |
 
 What happened to each old guard:
 

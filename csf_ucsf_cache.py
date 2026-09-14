@@ -103,6 +103,7 @@ def ucsf_cache_key(
     avo: bool,
     mol_stem: str = "mol",
     pair_amplitude_source: str = "mp2",
+    theta_ref_seniority: Optional[int] = None,
 ) -> Tuple[str, Dict[str, Any]]:
     """Cache key for `UCSFs_from_pair_amplitudes()`/`ucsfs_from_avo()` output.
 
@@ -125,6 +126,11 @@ def ucsf_cache_key(
         "mp2_ampld_thrsh": mp2_ampld_thrsh,
         "avo": bool(avo),
         "pair_amplitude_source": pair_amplitude_source,
+        # Only meaningful for pair_amplitude_source="en-csf", but always
+        # included: None is constant for every other source, and omitting it
+        # would let two en-csf runs with different reference sectors collide
+        # in the cache (and in filter_pending_configs' resume logic).
+        "theta_ref_seniority": theta_ref_seniority,
     })
     # seniority_spec is inherited from csf_fields (either ["max", N] or a
     # sorted explicit list) -- mirror csf_cache_key's sen_tag so UCSF cache
@@ -175,6 +181,7 @@ def save_entries(
     fields: Dict[str, Any],
     entries: List[Any],
     somo_dmo: Optional[List[Any]] = None,
+    theta_summary: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Write a cache entry. No-op if it already exists (another process may
     have won a concurrent write race — a rare double-compute, not a bug)."""
@@ -193,6 +200,13 @@ def save_entries(
     }
     if somo_dmo is not None:
         manifest["somo_dmo"] = [[list(s), list(d)] for s, d in somo_dmo]
+    if theta_summary is not None:
+        # Per-CSF-theta tier split (see per_csf_thetas.py). Stored so a cache
+        # HIT can still report it: shots/seed/split_spins are all sweep axes
+        # that do not affect UCSF content, so in a real grid only the first
+        # config computes UCSFs and every later one hits cache -- without
+        # this the split would land on 1 JSONL row out of N.
+        manifest["theta_summary"] = dict(theta_summary)
 
     os.makedirs(cache_dir, exist_ok=True)
     tmp_dir = tempfile.mkdtemp(prefix=f".tmp_{key}_", dir=cache_dir)
@@ -206,7 +220,20 @@ def save_entries(
             # were computing/serializing it.
             shutil.rmtree(tmp_dir, ignore_errors=True)
             return
-        os.rename(tmp_dir, entry_dir)
+        try:
+            os.rename(tmp_dir, entry_dir)
+        except OSError:
+            # TOCTOU: a second process can still win the rename race in the
+            # window between the isdir() check above and this os.rename --
+            # both processes computed the identical entry (the cache key
+            # excludes shots/seed/scorer/tol, so many concurrent processes
+            # can race for the same key on a cold cache), so this is the
+            # same benign "already exists" case as line 189, not a new
+            # failure mode. Re-raise only if something else actually went
+            # wrong (entry_dir still doesn't exist).
+            if not os.path.isdir(entry_dir):
+                raise
+            shutil.rmtree(tmp_dir, ignore_errors=True)
     except Exception:
         shutil.rmtree(tmp_dir, ignore_errors=True)
         raise
@@ -248,4 +275,31 @@ def load_entries(
         return entries, somo_dmo
     except Exception as e:
         warnings.warn(f"Failed to load cache entry '{entry_dir}': {e}. Treating as a miss.")
+        return None
+
+
+def load_theta_summary(cache_dir: str, key: str) -> Optional[Dict[str, Any]]:
+    """Read only the per-CSF-theta tier split from a cache entry's manifest.
+
+    Deliberately separate from `load_entries` rather than widening its return:
+    that returns a 2-tuple which main.py unpacks positionally in two places
+    (`filtered_CSFs, filtered_SOMO_DMO = cached_csfs` and
+    `cached_ucsfs, _ = loaded`), both of which would break on a 3-tuple. This
+    also skips the dets/coeffs .npy loads entirely, which is all a caller
+    re-emitting the [THETA] line needs.
+
+    Returns None when the entry is absent, unreadable, stale, or was written
+    without a theta_summary (i.e. any pair_amplitude_source but "en-csf").
+    """
+    manifest_path = os.path.join(cache_dir, key, "manifest.json")
+    if not os.path.isfile(manifest_path):
+        return None
+    try:
+        with open(manifest_path) as f:
+            manifest = json.load(f)
+        if manifest.get("cache_version") != CACHE_VERSION:
+            return None
+        return manifest.get("theta_summary")
+    except Exception as e:
+        warnings.warn(f"Failed to read theta_summary from '{manifest_path}': {e}.")
         return None

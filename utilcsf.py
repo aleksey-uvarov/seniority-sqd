@@ -1136,11 +1136,19 @@ def prepare_grouped_ia_pair_amplitudes(pair_amplitude_source, actmo_start, actmo
       "en" : exact Epstein-Nesbet estimate relative to a single reference
              determinant (needs `onvec_ref`; see build_closed_shell_onvec's
              docstring for its closed-shell-only scope today).
+      "en-csf": uses the MP2 pool here, and re-derives the actual rotation
+             angle per (CSF, i, a) later in per_csf_thetas.py. Only pool
+             MEMBERSHIP matters for it -- the amplitudes are overwritten,
+             except for the `pool` fallback tier -- so it takes the widest
+             pool. The "en" pool would silently drop every pair whose hole
+             orbital is not occupied in the closed-shell Aufbau determinant,
+             which is exactly the set that matters when dressing
+             high-seniority CSFs.
 
     Returns the sorted, small-amplitude-filtered (ampld, ia_pair, Ecorr)
     lists; callers group them themselves (typically with l_no_groupping=True).
     """
-    if pair_amplitude_source == "mp2":
+    if pair_amplitude_source in ("mp2", "en-csf"):
         ampld_list, Ecorr_list, ia_pair_list = prepare_mp2_amplitudes_actmo(
             hole_upbound=actmo_end, part_lowbound=actmo_start,
             orbene=orbene, tbt=tbt, l_no_sym=True, debug=False)

@@ -363,7 +363,7 @@ def save_ccsd_amplitudes_only(t1, t2, mo_energy, output_prefix):
     return written + [fock_diag_path]
 
 
-def run_ccsd(scf_result, frozen_orbitals, max_cycle=200, diis_space=10):
+def run_ccsd(scf_result, frozen_orbitals, max_cycle=300, diis_space=10):
     """
     Perform Coupled Cluster Singles and Doubles calculation.
 

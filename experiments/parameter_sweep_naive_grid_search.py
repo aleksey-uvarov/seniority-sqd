@@ -3,6 +3,7 @@ import sys
 import warnings
 import argparse
 import subprocess
+import fcntl
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Any, Tuple, Union, Optional
@@ -17,6 +18,12 @@ import json
 from tqdm import tqdm
 import uuid
 from joblib.externals.loky import get_reusable_executor
+
+# Workspace root (parent of this script's own 'experiments' directory) needs
+# to be on sys.path to import rotation_stderr_format, since Python only puts
+# this script's own directory on sys.path[0] by default.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from rotation_stderr_format import parse_rotation_info_from_stderr  # noqa: E402
 
 # Suppress benign joblib resource_tracker warnings about already-cleaned-up
 # memmapping folders (race condition in loky cleanup, data is not affected).
@@ -213,6 +220,34 @@ def validate_config(config, n_orbitals, n_electrons):
               "but the closed-shell reference it requires needs an even electron count")
         return False
 
+    # "en-csf" re-derives theta per (CSF,i,a) against a high-seniority psi_ref,
+    # while --avo already optimises theta variationally per (CSF,pair); main.py
+    # rejects the combination, so drop it here rather than burning a subprocess
+    # launch on every --avo true,false sweep.
+    if config.get('pair_amplitude_source') == 'en-csf' and config.get('avo'):
+        print("Invalid combination: pair_amplitude_source='en-csf' with avo=True "
+              "(AVO optimises theta variationally; a perturbative theta would only "
+              "replace its initial guess)")
+        return False
+
+    # psi_ref's sector must be a realisable singlet seniority of the CSF active
+    # space, otherwise generate_CASCI_space sys.exit()s deep inside main.py with
+    # a bare "Bombing out!". Same shape as the per-seniority check above.
+    tref = config.get('theta_ref_seniority')
+    if tref is not None:
+        if config.get('pair_amplitude_source') != 'en-csf':
+            print(f"Invalid theta_ref_seniority={tref}: only applies to "
+                  "pair_amplitude_source='en-csf'")
+            return False
+        if tref < 0 or tref % 2 != 0:
+            print(f"Invalid theta_ref_seniority {tref}: must be a non-negative even "
+                  "integer (singlet CSFs only)")
+            return False
+        if tref > max_unpaired:
+            print(f"Invalid theta_ref_seniority {tref}: exceeds max unpaired electrons "
+                  f"{max_unpaired} in CSF space")
+            return False
+
     return True
 
 
@@ -229,6 +264,15 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
 _ROTATION_ONLY_PARAMS = frozenset({
     'rotation_gradient_method',
     'rotation_max_macro',
+})
+
+# Unlike the two sets above -- which are gated on a BOOLEAN flag
+# (adaptive_sampling / rotate_orbitals) -- this one is gated on a STRING
+# VALUE (pair_amplitude_source == 'en-csf'). main.py rejects
+# --theta_ref_seniority outright for any other source, so sweeping it
+# alongside mp2 would otherwise generate duplicate-but-failing configs.
+_ENCSF_ONLY_PARAMS = frozenset({
+    'theta_ref_seniority',
 })
 
 
@@ -257,6 +301,13 @@ def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = Non
         # forwarded to main.py) when rotate_orbitals is False.
         if not config.get('rotate_orbitals'):
             for k in _ROTATION_ONLY_PARAMS:
+                if k in config:
+                    config[k] = None
+
+        # ... and for the en-csf-only parameters, keyed on a string value
+        # rather than a bool.
+        if config.get('pair_amplitude_source') != 'en-csf':
+            for k in _ENCSF_ONLY_PARAMS:
                 if k in config:
                     config[k] = None
 
@@ -387,28 +438,6 @@ def parse_filter_reduction_from_stdout(stdout: str) -> Optional[Tuple[int, int]]
         return int(match.group(1)), int(match.group(2))
     return None
 
-_ROTATION_ENERGY_RE = re.compile(
-    r"\[ROTATION\] E_before=([\-\d.eE+]+)\s+E_after=([\-\d.eE+]+)\s+dE=([\-\d.eE+]+)"
-    r"\s+n_macro=(\d+)\s+converged=(True|False)"
-)
-_ROTATION_FCIDUMP_RE = re.compile(r"\[ROTATION\] Rotated FCIDUMP:\s*(\S+)")
-
-
-def parse_rotation_info_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
-    """Extract main.py's --rotate_orbitals [ROTATION] summary from stderr, if present."""
-    energy_match = _ROTATION_ENERGY_RE.search(stderr)
-    if not energy_match:
-        return None
-    fcidump_match = _ROTATION_FCIDUMP_RE.search(stderr)
-    return {
-        'E_before': float(energy_match.group(1)),
-        'E_after': float(energy_match.group(2)),
-        'dE': float(energy_match.group(3)),
-        'n_macro': int(energy_match.group(4)),
-        'converged': energy_match.group(5) == 'True',
-        'rotated_fcidump': fcidump_match.group(1) if fcidump_match else None,
-    }
-
 
 _SPIN_RE = re.compile(
     r"\[SPIN\]\s+<S\^2>=([\-\d.eE+]+)\s+2S\+1=([\-\d.eE+]+)\s+<Sz>=([\-\d.eE+]+)"
@@ -438,6 +467,38 @@ _NEAR_DEGENERATE_MP2_RE = re.compile(
     r"deltaE=([\-\d.eE+]+) thrsh=([\-\d.eE+]+) "
     r"ampld_raw=([\-\d.eE+]+) ampld_clipped=([\-\d.eE+]+)"
 )
+
+
+_THETA_RE = re.compile(
+    r"\[THETA\]\s+direct=(\d+)\s+donor=(\d+)\s+pool=(\d+)\s+"
+    r"ref_sen=(-?\d+)\s+ref_ndets=(\d+)\s+E_ref=(-?[\d.eE+-]+)\s+source=(\w+)"
+)
+
+
+def parse_theta_tiers_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
+    """Extract the per-CSF-theta tier split emitted by per_csf_thetas.py.
+
+    Only en-csf runs emit this line, so every other source returns None (the
+    caller stores null). The last match wins, mirroring parse_spin_info_from_stderr.
+
+    Why this is recorded per config rather than left in the CSVs: shots/seed/
+    split_spins do not affect UCSF content, so in a real grid only the first
+    config computes UCSFs and the rest hit cache. main.py re-emits the line
+    from the cache manifest with source="cache", so every row carries the
+    split -- and `source` separates recomputed runs from reused ones.
+    """
+    matches = list(_THETA_RE.finditer(stderr or ""))
+    if not matches:
+        return None
+    direct, donor, pool, ref_sen, ref_ndets, e_ref, source = matches[-1].groups()
+    total = int(direct) + int(donor) + int(pool)
+    return {
+        'direct': int(direct), 'donor': int(donor), 'pool': int(pool),
+        'total': total,
+        'donor_fraction': (int(donor) / total) if total else None,
+        'ref_sen': int(ref_sen), 'ref_ndets': int(ref_ndets),
+        'E_ref': float(e_ref), 'source': source,
+    }
 
 
 def parse_near_degenerate_mp2_warnings_from_stdout(stdout: str) -> List[Dict[str, Any]]:
@@ -514,6 +575,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
                               + f"_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{sen_tag}"
                               + f"_shots{config['shots']}_avo{config.get('avo', False)}"
                               + f"_amp{config.get('pair_amplitude_source', 'mp2')}")
+    if config.get('theta_ref_seniority') is not None:
+        unique_id_for_this_run += f"_tref{config['theta_ref_seniority']}"
     if 'seed' in config and config['seed'] is not None:
         unique_id_for_this_run += f"_seed{config['seed']}"
     if config.get("sample_only"):
@@ -549,6 +612,13 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         cmd.extend(['--orbene_source', str(config['orbene_source'])])
     if config.get('pair_amplitude_source') and config['pair_amplitude_source'] != 'mp2':
         cmd.extend(['--pair_amplitude_source', str(config['pair_amplitude_source'])])
+    # main.py resolves an omitted --theta_ref_seniority to the active space's
+    # maximum attainable seniority, so 'auto'/None is forwarded as absence.
+    if (config.get('pair_amplitude_source') == 'en-csf'
+            and config.get('theta_ref_seniority') not in (None, 'auto')):
+        cmd.extend(['--theta_ref_seniority', str(config['theta_ref_seniority'])])
+    if config.get('eigensolver_tol') is not None:
+        cmd.extend(['--eigensolver_tol', str(config['eigensolver_tol'])])
 
     # Forward the CSF/UCSF generation cache dir, if configured (see
     # csf_ucsf_cache.py) — lets identical (molecule, active-space, seniority,
@@ -668,6 +738,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         )
 
         spin_info = parse_spin_info_from_stderr(result.stderr) if success else None
+        theta_tiers = parse_theta_tiers_from_stderr(result.stderr) if success else None
 
         return {
             'config': config,
@@ -687,6 +758,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             'near_degenerate_mp2_warnings': near_degenerate_mp2_warnings,
             'rotation_info': rotation_info,
             'spin_info': spin_info,
+            'theta_tiers': theta_tiers,
             'stderr': result.stderr,
             'associated SDs file': f'sampled_sds_{unique_id_for_this_run}.txt' if config.get('sample_only') else None
         }
@@ -714,6 +786,7 @@ def format_error_output(result: Dict[str, Any]) -> Dict[str, Any]:
             'shots': cfg['shots'],
             'mp2_ampld_thrsh': cfg.get('mp2_ampld_thrsh', 0.0),
             'pair_amplitude_source': cfg.get('pair_amplitude_source', 'mp2'),
+            'theta_ref_seniority': cfg.get('theta_ref_seniority'),
             'options': {k: v for k, v in cfg.items() if k in ['no_pairs', 'split_spins', 'enrich_samples', 'avo'] and v}
         }
     }
@@ -843,14 +916,15 @@ def config_to_key(config):
     """
     key_params = ['input_molecule', 'lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
                   'max_seniority', 'seniorities', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins',
-                  'enrich_samples', 'avo', 'pair_amplitude_source',
+                  'enrich_samples', 'avo', 'pair_amplitude_source', 'theta_ref_seniority',
                   'clairvoyant', 'clairvoyant_cutoff',
                   'approx_clairvoyance_exp', 'exp_gamma',
                   'approx_clairvoyance_boltzmann', 'boltzmann_beta',
                   'adaptive_sampling', 'adaptive_sampling_scorer',
                   'exploration', 'adaptation', 'adaptive_n_rounds',
                   'en_bandit_window', 'en_bandit_beta', "sen_greater_than",
-                  'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro']
+                  'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro',
+                  'eigensolver_tol']
     def _hashable(v):
         # 'seniorities' is a tuple in freshly-generated configs but comes back
         # as an unhashable JSON list when a config is round-tripped through a
@@ -1322,9 +1396,19 @@ Examples:
     parser.add_argument('--avo', type=str, default='false',
                        help='Comma-separated true/false for avo (default: "false")')
     parser.add_argument('--pair-amplitude-source', type=str, default='mp2',
-                       help='Comma-separated mp2/en values for main.py --pair_amplitude_source '
-                            '(default: "mp2"). "en" needs an even-electron-count molecule '
-                            '(closed-shell reference; see build_closed_shell_onvec in utilcsf.py).')
+                       help='Comma-separated mp2/en/en-csf values for main.py '
+                            '--pair_amplitude_source (default: "mp2"). "en" needs an '
+                            'even-electron-count molecule (closed-shell reference; see '
+                            'build_closed_shell_onvec in utilcsf.py). "en-csf" computes a '
+                            'separate rotation angle per (CSF,i,a) against a high-seniority '
+                            'reference state (see per_csf_thetas.py); it uses the MP2 pool '
+                            'internally, has no even-electron requirement, and cannot be '
+                            'combined with --avo.')
+    parser.add_argument('--theta-ref-seniority', type=str, default=None,
+                       help='Comma-separated seniority sector(s) for en-csf psi_ref, or "auto" '
+                            '(default) to use the maximum attainable seniority of the CSF '
+                            'active space. Only enters the grid when "en-csf" is among '
+                            '--pair-amplitude-source, so it never multiplies mp2/en runs.')
     
     # Allocation modes (mutually exclusive; each creates separate grid entries)
     parser.add_argument('--clairvoyant', action='store_true',
@@ -1399,6 +1483,12 @@ Examples:
                             'UCB_alpha = G_alpha + beta*sqrt(ln T / n_alpha). Higher beta = more '
                             'exploration of under-sampled states; beta=0 is pure greedy. '
                             'Only used when --adaptive-sampling-scorer=en_bandit_loo or en_bandit_block (default: "1.0")')
+    parser.add_argument('--eigensolver-tol', type=str, default=None,
+                       help='Comma-separated ARPACK tol value(s), forwarded as main.py '
+                            '--eigensolver_tol. Applies to every method (uniform included, via '
+                            'the final diagonalization), not just adaptive scorers. Omitted '
+                            '(default None) reproduces each main.py call site\'s own historical '
+                            'literal.')
 
     # Execution settings
     parser.add_argument('--n-jobs', type=int, default=8,
@@ -1413,7 +1503,10 @@ Examples:
     parser.add_argument("--replicates", type=int, default=1,
                        help="Number of replicates for each parameter combination (default: 1)")
     parser.add_argument('--nparal', type=int, default=None,
-                   help='Threads per worker passed to main.py (default: n_jobs/n_jobs = 1)')
+                   help='OS processes per worker passed to main.py as --nparal (a nested joblib '
+                        'loky pool, not threads); each of --n-jobs outer workers spawns its own '
+                        'nparal-way inner pool, so total concurrent processes can reach '
+                        'n_jobs * nparal (default: n_jobs/n_jobs = 1)')
     
     return parser.parse_args()
 
@@ -1567,8 +1660,16 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     enrich_samples_list = parse_bool_list(args.enrich_samples)
     split_spins = parse_bool_list(args.split_spins)
     avo_list = parse_bool_list(args.avo)
-    pair_amplitude_source_list = parse_str_list(args.pair_amplitude_source, choices=('mp2', 'en'))
+    pair_amplitude_source_list = parse_str_list(args.pair_amplitude_source, choices=('mp2', 'en', 'en-csf'))
+    theta_ref_seniority_list = (
+        [None] if args.theta_ref_seniority in (None, 'auto')
+        else [None if v == 'auto' else int(v) for v in args.theta_ref_seniority.split(',')]
+    )
     seed_list = [None] if args.seed is None else parse_int_list(args.seed)
+    eigensolver_tol_list = (
+        [None] if getattr(args, 'eigensolver_tol', None) is None
+        else parse_float_list(args.eigensolver_tol)
+    )
 
     # Build mutually exclusive allocation modes
     clairvoyant_cutoff_list = parse_float_list(args.clairvoyant_cutoff) if hasattr(args, 'clairvoyant_cutoff') else [1e-10]
@@ -1639,9 +1740,16 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'export_round_history': [export_round_history],
             'export_pair_amplitudes': [export_pair_amplitudes],
             'sen_greater_than': [getattr(args, 'sen_greater_than', None)],
+            'eigensolver_tol': eigensolver_tol_list,
         }
         if seniorities_sets_list is not None:
             param_ranges['seniorities'] = seniorities_sets_list
+        # Only a grid dimension when en-csf is actually being swept: otherwise
+        # it would multiply every mp2/en config into byte-identical duplicates
+        # (generate_parameter_grid normalises it away, but not adding it at all
+        # is cheaper and clearer).
+        if 'en-csf' in pair_amplitude_source_list:
+            param_ranges['theta_ref_seniority'] = theta_ref_seniority_list
         param_ranges['adaptive_sampling'] = adaptive_sampling_list
         if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
@@ -1675,10 +1783,17 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'export_round_history': [export_round_history],
             'export_pair_amplitudes': [export_pair_amplitudes],
             'sen_greater_than': [getattr(args, 'sen_greater_than', None)],
+            'eigensolver_tol': eigensolver_tol_list,
         }
         param_ranges['sample_only'] = [True]
         if seniorities_sets_list is not None:
             param_ranges['seniorities'] = seniorities_sets_list
+        # Only a grid dimension when en-csf is actually being swept: otherwise
+        # it would multiply every mp2/en config into byte-identical duplicates
+        # (generate_parameter_grid normalises it away, but not adding it at all
+        # is cheaper and clearer).
+        if 'en-csf' in pair_amplitude_source_list:
+            param_ranges['theta_ref_seniority'] = theta_ref_seniority_list
         param_ranges['adaptive_sampling'] = adaptive_sampling_list
         if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
@@ -2147,10 +2262,24 @@ if __name__ == "__main__":
             # OPTIMIZED PARALLEL EXECUTION with joblib
             # ============================================
             def process_and_save(cfg):
-                """Run experiment and save result immediately."""
+                """Run experiment and save result immediately.
+
+                Multiple loky worker PROCESSES call this concurrently against the same
+                results_file, each doing its own open(..., "a"); a plain append is not atomic
+                for a multi-KB line (this dict embeds full subprocess stderr), so two workers
+                finishing close together can interleave and corrupt the line between them.
+                flock is a real cross-process lock (unlike a threading.Lock, which wouldn't
+                span separate processes) and serializes the write+flush.
+                """
                 result = run_single_experiment(cfg, results_dir=results_dir)
+                line = json.dumps(result) + "\n"
                 with open(results_file, "a") as f:
-                    f.write(json.dumps(result) + "\n")
+                    fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+                    try:
+                        f.write(line)
+                        f.flush()
+                    finally:
+                        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
                 return result
             
             def print_result_and_progress(result, idx):

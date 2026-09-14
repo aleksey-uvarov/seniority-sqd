@@ -26,8 +26,8 @@ from utilcsf import Helm_between_SDs
 # implied by the variational principle are max(., 0) in place, not knobs.
 # See documents/adaptive_scorer_gauge_and_floors.md.
 P_MIN = 1e-16         # sampling probability below which an unseen det is ignored
-COEFF_CUTOFF = 1e-12  # |c_d'| (normalised bag amplitude) below which d' is dropped from <d|H|psi_0>
-DIV_GUARD = 1e-12     # smallest denominator trusted in a division (h_dd - E_0, 1 - c_d^2)
+COEFF_CUTOFF = 1e-13  # |c_d'| (normalised bag amplitude) below which d' is dropped from <d|H|psi_0>
+DIV_GUARD = 1e-13     # smallest denominator trusted in a division (h_dd - E_0, 1 - c_d^2)
 
 
 # ── data containers ──────────────────────────────────────────────────────────
@@ -42,6 +42,7 @@ class ReoptScorerArgs:
     nelec: int = 0
     p_min: float = P_MIN                    # ignore unseen dets below this prob (see P_MIN)
     diagonalize_fn: Optional[Callable] = None   # (all_sds[, tol]) -> (E0, vec); vec in pyci's phase convention (see pyci_to_interleaved_phase)
+    eigensolver_tol: float = 1e-8           # op.solve tol= for every round-loop diagonalization
 
 
 @dataclass
@@ -161,7 +162,7 @@ def adaptive_sample(
     exploration: float = 0.05,
     adaptation: float = 0.30,
     n_rounds: int = 4,
-) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]]]:
+) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
 
@@ -184,9 +185,20 @@ def adaptive_sample(
         prior/uniform for the round -- e.g. round 0, or before the ground
         state was available), ``shots_explore``, ``shots_wisdom``,
         ``shots_adapt`` (the three budget components actually allocated to
-        the state this round), ``shots_round_total`` (their sum), and
+        the state this round), ``shots_round_total`` (their sum),
         ``shots_cumulative`` (total shots allocated to the state so far,
-        through this round).
+        through this round), ``new_dets_this_round`` (globally-novel SDs
+        this state contributed to the shared bag this round), and
+        ``seen_count`` (cumulative count of distinct SDs drawn from this
+        state's own distribution so far, through this round).
+    round_summary : list of dict
+        One record per round, with keys: ``round`` (1-indexed), ``n_active``
+        (number of states with nonzero budget this round), ``new_this_round``
+        (globally-novel SDs added to the bag this round), ``cumulative_unique_dets``
+        (bag size after this round), ``E0`` (ground-state energy from the
+        round's intermediate diagonalization, or ``None`` if the scorer does
+        not diagonalize or the diagonalization failed), and ``diag_tol``
+        (the tolerance used for that diagonalization, or ``None``).
     """
     trust_prior = 1.0 - exploration - adaptation
     if trust_prior < -1e-9:
@@ -198,7 +210,7 @@ def adaptive_sample(
 
     S = len(tagged_states)
     if S == 0:
-        return [], {}
+        return [], {}, [], []
 
     all_uids = [uid for _, uid in tagged_states]
 
@@ -216,7 +228,7 @@ def adaptive_sample(
     for state, uid in tagged_states:
         probs = np.abs(np.array(state[2])) ** 2 # turn amplitudes -> probabilities
         prob_sum = probs.sum()
-        assert np.isclose(prob_sum, 1.0, atol=1e-6), (
+        assert np.isclose(prob_sum, 1.0, atol=1e-8), (
             f"Probabilities for state {uid} do not sum to 1 (sum={prob_sum:.10f})"
         )
         probs = probs / prob_sum  # renormalise so rng.choice never gets a dusty sum
@@ -249,6 +261,7 @@ def adaptive_sample(
     diag_cache: Dict[str, Any] = {} # for storing expensive diag results across rounds, like E0 and ground state vector for EN scorer
     total_shots_used: Dict[str, int] = {u: 0 for u in all_uids}
     round_history: List[Dict[str, Any]] = []
+    round_summary: List[Dict[str, Any]] = []
 
     for r in range(n_rounds):
         print(f"\n  -- round {r+1}/{n_rounds} ", end="")
@@ -265,10 +278,9 @@ def adaptive_sample(
         for u, v in wisdom_alloc.items():
             budget[u] += v
 
-        # (c) adaptation -- scorer-driven (round 0: no data yet, use prior)
-        # scores_this_round stays None per-uid whenever adaptation falls back
-        # to prior/uniform (no scorer call this round) -- exported as-is so
-        # the round history makes that fallback visible downstream.
+        # (c) adaptation -- scorer-driven. Round 0 (or any round with no adapt budget, or before
+        # the ground-state diagonalization is ready) has no score to drive it, so it falls back
+        # to `_distribute_uniform` below instead of calling the scorer at all.
         scores_this_round: Dict[str, Optional[float]] = {u: None for u in all_uids}
         _diag_needed = scorer_args.diagonalize_fn is not None
         _diag_ready  = '_E0' in diag_cache
@@ -344,21 +356,12 @@ def adaptive_sample(
         # ── sample ──
         for u in all_uids:
             total_shots_used[u] += budget[u]
-            round_history.append({
-                "round": r + 1,
-                "uid": u,
-                "score": scores_this_round.get(u),
-                "shots_explore": explore_alloc.get(u, 0),
-                "shots_wisdom": wisdom_alloc.get(u, 0),
-                "shots_adapt": adapt_alloc.get(u, 0),
-                "shots_round_total": budget[u],
-                "shots_cumulative": total_shots_used[u],
-            })
         round_total = sum(budget.values())
         n_active = sum(1 for v in budget.values() if v > 0)
         print(f"| {round_total} shots -> {n_active}/{S} states")
 
         new_this_round = 0
+        new_dets_by_uid: Dict[str, int] = {u: 0 for u in all_uids}
         for _, uid in tagged_states:
             sample_budget_for_curr_state_for_curr_round = budget[uid]
             if sample_budget_for_curr_state_for_curr_round <= 0:
@@ -393,20 +396,35 @@ def adaptive_sample(
                     unique_sds.append(
                         [[curr_state_info["det_arrays"][i]], [decinal_repr_of_sampled_SD], np.array([1.0])])
                     new_this_round += 1
+                    new_dets_by_uid[uid] += 1
 
         print(f"     +{new_this_round} new determinants"
               f" ({len(unique_sds)} total)")
 
+        for u in all_uids:
+            round_history.append({
+                "round": r + 1,
+                "uid": u,
+                "score": scores_this_round.get(u),
+                "shots_explore": explore_alloc.get(u, 0),
+                "shots_wisdom": wisdom_alloc.get(u, 0),
+                "shots_adapt": adapt_alloc.get(u, 0),
+                "shots_round_total": budget[u],
+                "shots_cumulative": total_shots_used[u],
+                "new_dets_this_round": new_dets_by_uid[u],
+                "seen_count": len(info[u]["seen"]),
+            })
+
         # ── intermediate diag (if scorer needs it) ──
+        _round_E0: Optional[float] = None
+        _round_tol: Optional[float] = None
         if scorer_args.diagonalize_fn is not None and len(unique_sds) > 0:
-            # Loosen the eigensolver tolerance on every round but the last: the
-            # EN / EN-bandit scorers only need the sign and rough magnitude of
-            # <d|H|psi_0> to RANK states, so a coarse ground state is enough for
-            # budget allocation and converges in far fewer matrix-vector
-            # products.  The final round tightens to the production tolerance so
-            # the banked E0 (and the warm-start seed left for any later call) is
-            # accurate.
-            _round_tol = 1e-8 if r == n_rounds - 1 else 1e-4
+            # Every round solves to the same tolerance (scorer_args.eigensolver_tol):
+            # no interior/final split. (An earlier version loosened interior rounds to
+            # 1e-4 as a speed optimization, since EN/EN-bandit scorers only need the
+            # sign/rough magnitude of <d|H|psi_0> to rank states; removed so a single
+            # tolerance value governs the whole adaptive loop uniformly.)
+            _round_tol = scorer_args.eigensolver_tol
             try:
                 try:
                     E0, vec_or_info = scorer_args.diagonalize_fn(
@@ -416,86 +434,95 @@ def adaptive_sample(
                     E0, vec_or_info = scorer_args.diagonalize_fn(unique_sds)
                 diag_cache['_E0'] = E0
                 diag_cache['_vec'] = vec_or_info
+                _round_E0 = E0
                 print(f"     E0 = {E0:.8f} Ha")
             except Exception as e:
                 print(f"     diag hiccup: {e}")
 
+        round_summary.append({
+            "round": r + 1,
+            "n_active": n_active,
+            "new_this_round": new_this_round,
+            "cumulative_unique_dets": len(unique_sds),
+            "E0": _round_E0,
+            "diag_tol": _round_tol,
+        })
+
     print(f"\n{'='*60}")
     print(f"  DONE -- {len(unique_sds)} unique determinants collected")
     print(f"{'='*60}\n")
-    return unique_sds, total_shots_used, round_history
+    return unique_sds, total_shots_used, round_history, round_summary
 
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  SCORERS
 # ══════════════════════════════════════════════════════════════════════════════
 
-# ── scorer A: diagonal Hamiltonian element ───────────────────────────────────
+# ── shared helpers ───────────────────────────────────────────────────────────
+#
+# Both the oracle EN scorer and the EN-bandit (deflated LOO) scorer need the
+# same two primitives: a cached <d|H|d> lookup, and a vectorized-pruned
+# <d|H|psi_0> coupling against the discovered-SD bag.  Factored out once here
+# instead of duplicated per scorer closure.
 
-def make_diagonal_scorer(args: ReoptScorerArgs) -> ScorerFn:
+def _make_hdiag_cache(args: ReoptScorerArgs) -> Callable[[np.ndarray, int], float]:
+    """Return a cached <d|H|d> lookup, keyed by det_decimal.
+
+    <d|H|d> depends only on the determinant, so the cache is shared across
+    every round and every state scored by the closure that owns it.
     """
-    Score a state by its expected energy gain from its unseen determinants.
+    cache: Dict[int, float] = {}
 
-    For each unseen determinant d_i in the state:
-        energy_gain_if_added_i = max(highest_diag_energy_seen - <d_i|H|d_i>, 0)
-        score contribution_i   = energy_gain_if_added_i * p_i
-
-    The score is the sum of contributions over all unseen determinants.
-    ``highest_diag_energy_seen`` is the diagonal energy of the worst
-    (highest-energy) SD already in the collected bag — the most expendable
-    one.  A candidate unseen det is valuable only if its diagonal energy is
-    lower than this ceiling.
-    """
-    _diag_energy_cache: Dict[int, float] = {}
-
-    def _cached_diag_energy(occ_vec: np.ndarray, det_decimal: int) -> float:
-        """Compute and cache <d|H|d> for a given determinant."""
-        if det_decimal not in _diag_energy_cache:
-            _diag_energy_cache[det_decimal] = Helm_between_SDs(
+    def cached_hdiag(occ_vec: np.ndarray, det_decimal: int) -> float:
+        if det_decimal not in cache:
+            cache[det_decimal] = Helm_between_SDs(
                 args.Enuc, args.obt, args.tbt,
                 occ_vec, occ_vec, lrdm=False)
-        return _diag_energy_cache[det_decimal]
+        return cache[det_decimal]
 
-    def scorer(snap: StateSnapshot, ctx: GlobalContext) -> float:
-        # Warm the cache for any newly-discovered SDs only.
-        # _diag_energy_cache persists across rounds and states, so SDs
-        # cached in earlier rounds are already present — no need to
-        # re-touch them on every scorer call.
-        for discovered_sd in ctx.all_discovered_sds:
-            det_decimal = discovered_sd[1][0]
-            if det_decimal not in _diag_energy_cache:
-                _cached_diag_energy(discovered_sd[0][0], det_decimal)
+    return cached_hdiag
 
-        # The ceiling: diagonal energy of the worst (highest-energy) SD in
-        # the bag.  Computed only over confirmed-discovered SDs, not over
-        # candidate dets — candidates are also added to _diag_energy_cache
-        # during the inner loop below, and including them would spuriously
-        # inflate the ceiling for states scored later in the same
-        # adaptation step.
-        if ctx.all_discovered_sds:
-            highest_diag_energy_seen = max(
-                _diag_energy_cache[sd[1][0]] for sd in ctx.all_discovered_sds
-            )
-        else:
-            highest_diag_energy_seen = 0.0
 
-        expected_discovery_gain = 0.0
-        for det_idx, det_decimal in enumerate(snap.det_decimals):
-            if det_decimal in snap.seen_indices:
-                continue
-            sampling_prob = float(snap.probabilities[det_idx])
-            if sampling_prob < args.p_min:
-                continue
-            candidate_diag_energy = _cached_diag_energy(
-                snap.det_arrays[det_idx], det_decimal)
-            energy_gain_if_added = max(
-                highest_diag_energy_seen - candidate_diag_energy, 0.0)
-            expected_discovery_gain += energy_gain_if_added * sampling_prob
-        return expected_discovery_gain
+def _h_coupling_to_bag(
+    args: ReoptScorerArgs,
+    candidate_occ: np.ndarray,
+    bag_occ_matrix: np.ndarray,
+    gs_coeffs: np.ndarray,
+    coeff_floor: float,
+) -> float:
+    """<d|H|psi_0> = sum_{d' in bag} c_{d'} <d|H|d'>, vectorized-pruned.
 
-    return scorer
+    A <=2-body Hamiltonian has an EXACT zero matrix element between any two
+    determinants that differ in more than 4 spin-orbitals (Slater-Condon
+    rules — one/two-body terms move at most 2 electrons, i.e. flip at most
+    2/4 occupation-vector positions), and bag SDs with negligible
+    ground-state weight contribute negligibly regardless. Both checks run as
+    batched numpy ops over the whole bag per candidate instead of a
+    per-element Python loop, so Helm_between_SDs (the expensive, branchy
+    scalar routine) is only called for the — typically tiny — surviving
+    subset. The connectivity filter is exact; the coefficient cutoff
+    (coeff_floor, normally COEFF_CUTOFF) is a truncation.  gs_coeffs must be in
+    the Helm_between_SDs (interleaved) phase convention -- multiply a pyci
+    eigenvector by pyci_to_interleaved_phase first.
+    """
+    coeff_mask = np.abs(gs_coeffs) >= coeff_floor
+    if not np.any(coeff_mask):
+        return 0.0
+    ndiff = np.count_nonzero(candidate_occ[None, :] != bag_occ_matrix, axis=1)
+    connect_mask = (ndiff <= 4) & coeff_mask
+    idxs = np.nonzero(connect_mask)[0]
+    if idxs.size == 0:
+        return 0.0
+    s = 0.0
+    for bag_idx in idxs:
+        h_off = Helm_between_SDs(
+            args.Enuc, args.obt, args.tbt,
+            candidate_occ, bag_occ_matrix[bag_idx], lrdm=False)
+        s += gs_coeffs[bag_idx] * h_off
+    return s
 
-# ── scorer B: Epstein-Nesbet perturbative energy lowering ────────────────────
+
+# ── EN scorer (oracle): Epstein-Nesbet perturbative energy lowering ─────────
 
 def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     """
@@ -512,12 +539,12 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     (i.e. a diagonalize_fn must be provided in ReoptScorerArgs so that the first
     partial diagonalization runs at the end of round 0).
 
-    h_coupling = <d_i|H|psi_0> is summed over the bag with a vectorized
-    pre-filter, so Helm_between_SDs (the expensive, branchy scalar routine) is
-    only called for the -- typically tiny -- surviving subset.  The connectivity
-    part is exact: a <=2-body Hamiltonian has a zero matrix element between any
-    two determinants that differ in more than 4 spin-orbitals (Slater-Condon
-    rules).  The coefficient part is a truncation: bag SDs with
+    h_coupling = <d_i|H|psi_0> uses the shared vectorized pre-filter
+    (_h_coupling_to_bag), so Helm_between_SDs (the expensive, branchy scalar
+    routine) is only called for the -- typically tiny -- surviving subset.  The
+    connectivity part is exact: a <=2-body Hamiltonian has a zero matrix element
+    between any two determinants that differ in more than 4 spin-orbitals
+    (Slater-Condon rules).  The coefficient part is a truncation: bag SDs with
     |c_d'| < COEFF_CUTOFF are dropped, each costing at most
     COEFF_CUTOFF * |<d_i|H|d'>| in h_coupling.
 
@@ -528,39 +555,7 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     contracted with Helm_between_SDs elements (see
     documents/adaptive_scorer_gauge_and_floors.md).
     """
-    # Persistent cache: det_decimal -> <d|H|d>.  Shared across all scorer calls
-    # (all rounds, all states) because the diagonal element depends only on the
-    # determinant, not on which state or round we are in.
-    _hdiag_cache: Dict[int, float] = {}
-
-    def _cached_hdiag(occ_vec: np.ndarray, det_decimal: int) -> float:
-        """Return (and cache) the diagonal Hamiltonian element <d|H|d>."""
-        if det_decimal not in _hdiag_cache:
-            _hdiag_cache[det_decimal] = Helm_between_SDs(
-                args.Enuc, args.obt, args.tbt,
-                occ_vec, occ_vec, lrdm=False)
-        return _hdiag_cache[det_decimal]
-
-    def _h_coupling(candidate_occ: np.ndarray,
-                     bag_occ_matrix: np.ndarray,
-                     gs_coeffs: np.ndarray) -> float:
-        """<d_i|H|psi_0> = sum_{d in bag} c_d <d_i|H|d>, vectorized-pruned.
-        gs_coeffs must already be in the Helm_between_SDs (interleaved) phase."""
-        coeff_mask = np.abs(gs_coeffs) >= COEFF_CUTOFF
-        if not np.any(coeff_mask):
-            return 0.0
-        ndiff = np.count_nonzero(candidate_occ[None, :] != bag_occ_matrix, axis=1)
-        connect_mask = (ndiff <= 4) & coeff_mask
-        idxs = np.nonzero(connect_mask)[0]
-        if idxs.size == 0:
-            return 0.0
-        s = 0.0
-        for bag_idx in idxs:
-            h_off = Helm_between_SDs(
-                args.Enuc, args.obt, args.tbt,
-                candidate_occ, bag_occ_matrix[bag_idx], lrdm=False)
-            s += gs_coeffs[bag_idx] * h_off
-        return s
+    _cached_hdiag = _make_hdiag_cache(args)
 
     def scorer(snap: StateSnapshot, ctx: GlobalContext) -> float:
 
@@ -616,7 +611,8 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
                 continue
 
             # h_coupling = <d_i|H|psi_0> = sum_{d in bag} gs_coeff_d * <d_i|H|d>
-            h_coupling = _h_coupling(candidate_occ_vec, bag_occ_matrix, gs_coeffs)
+            h_coupling = _h_coupling_to_bag(args, candidate_occ_vec, bag_occ_matrix,
+                                             gs_coeffs, coeff_floor=COEFF_CUTOFF)
 
             en_correction = (h_coupling ** 2) / en_denominator
             total_en_gain += en_correction * sampling_prob
@@ -626,12 +622,12 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     return scorer
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  SCORER C: Oracle-Free EN-Bandit  (SW-UCB tempered, sliding-window)
+#  Oracle-Free EN-Bandit  (SW-UCB tempered, sliding-window)
 # ══════════════════════════════════════════════════════════════════════════════
 #
 # Two variants of the oracle-free Epstein-Nesbet bandit scorer.  Both are
 # drop-in replacements for the deprecated single-function make_en_bandit_scorer
-# and share the SAME signature as make_diagonal_scorer / make_en_scorer:
+# and share the SAME signature as make_en_scorer:
 #
 #     scorer = make_en_bandit_loo_scorer(args, window=W, beta=BETA)     # Variant 1
 #     scorer = make_en_bandit_block_scorer(args, window=W, beta=BETA)   # Variant 2
@@ -912,23 +908,19 @@ def make_en_bandit_loo_scorer(
             "to be set (needs E_0 and the ground-state vector each round)"
         )
 
-    # Per-determinant diagonal H element cache: det_decimal -> <d|H|d>.
-    # <d|H|d> depends only on the determinant, so it is shared across all
-    # scorer calls (every round, every state).
-    _hdiag_cache: Dict[int, float] = {}
-
-    def _cached_hdiag(occ_vec: np.ndarray, det_decimal: int) -> float:
-        if det_decimal not in _hdiag_cache:
-            _hdiag_cache[det_decimal] = Helm_between_SDs(
-                args.Enuc, args.obt, args.tbt,
-                occ_vec, occ_vec, lrdm=False,
-            )
-        return _hdiag_cache[det_decimal]
+    # <d|H|d> cache shared across every round and state this scorer sees.
+    _cached_hdiag = _make_hdiag_cache(args)
 
     def g_hat_fn(snap: "StateSnapshot", ctx: "GlobalContext",
                  new_dets: Set[int], shots_this_rnd: int) -> float:
-        # Nothing new to score -> no evidence this round.  Recording 0 in the
-        # window is correct; the SW-UCB bonus still drives the state's allocation.
+        # Nothing new to score -> no evidence this round. Recording 0 here is only
+        # rescuable, per-state, by the SW-UCB bonus (`beta`) or `exploration` -- both are
+        # 0.0 in every shipped config, so this IS the absorbing-zero path the investigation
+        # documents. The one other escape is a caller-level fallback, unrelated to this
+        # function: `adaptive_sample`'s "all scores zero" branch (~line 279) redistributes
+        # the WHOLE round's adapt budget by the prior weight whenever every state's score
+        # underflows to 0 in the same round -- see that function for how this interacts
+        # with the per-state absorption described here.
         if shots_this_rnd <= 0 or not new_dets:
             return 0.0
 
@@ -1041,8 +1033,11 @@ def make_en_bandit_block_scorer(
  
     def g_hat_fn(snap: "StateSnapshot", ctx: "GlobalContext",
                  new_dets: Set[int], shots_this_rnd: int) -> float:
-        # No shots / no new SDs -> the reduced set equals the full set, the
-        # lift is exactly 0.  Record 0; the SW-UCB bonus still drives allocation.
+        # No shots / no new SDs -> the reduced set equals the full set, the lift is
+        # exactly 0. Same caveat as en_bandit_loo's g_hat_fn: rescue via the SW-UCB
+        # bonus/exploration only applies if beta/exploration are nonzero (both are 0.0
+        # in every shipped config); the actual escape, when one exists, is
+        # `adaptive_sample`'s caller-level "all scores zero" fallback (~line 279).
         if shots_this_rnd <= 0 or not new_dets:
             return 0.0
  
@@ -1070,7 +1065,7 @@ def make_en_bandit_block_scorer(
             return 0.0
  
         # E_alpha^- : ground-state energy of the reduced pooled set.
-        E_minus, _ = args.diagonalize_fn(reduced)
+        E_minus, _ = args.diagonalize_fn(reduced, tol=args.eigensolver_tol)
  
         # Variational bound: removing determinants cannot lower E_0, so
         # E_minus >= E0.  A tolerance-limited solve can return a hair below; that

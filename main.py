@@ -1,7 +1,6 @@
 import os
 import csv
 import time
-import uuid
 import sqd
 import argparse
 import pyscf
@@ -28,25 +27,19 @@ from csf_ucsf_cache import (
     ucsf_cache_key,
     save_entries as cache_save_entries,
     load_entries as cache_load_entries,
+    load_theta_summary as cache_load_theta_summary,
     file_fingerprint as cache_file_fingerprint,
 )
+import per_csf_thetas
 from utils_sample_reallocation_optimized import (
     adaptive_sample,
     ReoptScorerArgs,
-    make_diagonal_scorer,
     make_en_scorer,
     make_en_bandit_loo_scorer,
     make_en_bandit_block_scorer,
     make_pyci_diagonalizer
 )
-from orbital_rotation_utils import (
-    extract_rdms_from_pyci,
-    optimize_orbitals_for_sqd,
-    rediag_in_rotated_frame,
-    micro_casscf,
-    write_rotated_fcidump,
-    compute_rotated_orbital_energies,
-)
+from orbital_rotation_utils import run_rotation_and_report
 
 def _sd_to_decimal(sd_array: np.ndarray) -> int:
     """Convert a binary spin-orbital occupation vector to a unique integer.
@@ -161,10 +154,36 @@ def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=Fa
 
 
 
-def UCSFs_from_pair_amplitudes(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
-                   Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal, excluded_mo=(),
-                   l_include_ia_in_CAS=True, pair_amplitude_source="mp2", onvec_ref=None,
-                   return_pair_diagnostics=False):
+def _pad_selection_rows(list_CSF, list_list_ia, list_list_theta, tier):
+    """Widen (csf_index, sen, i, a, theta) rows to the full 12-field schema.
+
+    Every source -- mp2, en, en-csf and avo -- emits the same 12 fields so the
+    exported CSVs can be concatenated and compared directly (see
+    write_csf_pair_selection). Only en-csf can fill c1/c2 and the four energy
+    columns; the others pad with None and carry `tier` as a constant.
+    """
+    rows = []
+    for idx, (pair_groups, thetas) in enumerate(zip(list_list_ia, list_list_theta)):
+        sen = seniority(list_CSF[idx][0][0])
+        for pair_group, theta in zip(pair_groups, thetas):
+            i, a = pair_group[0]
+            rows.append((idx, sen, i, a, theta,
+                         None, None, tier, None, None, None, None))
+    return rows
+
+
+def UCSFs_from_pair_amplitudes(list_CSF, 
+                               list_SOMO_DMO, 
+                               actmo_start, 
+                               actmo_end,
+                               Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal, excluded_mo=(),
+                               l_include_ia_in_CAS=True, 
+                               pair_amplitude_source="mp2", 
+                               onvec_ref=None,
+                               return_pair_diagnostics=False,
+                               return_theta_summary=False,
+                               psi_ref=None, psi_ref_info=None,
+                               n_spatialmo=None, nelec=None):
     # ia pairs: i (hole) ranges 0..actmo_end, a (particle) ranges actmo_start..nmo-1,
     # i<a only. See prepare_mp2_amplitudes_actmo's / prepare_en_amplitudes_actmo's
     # own docstrings for what "hole"/"particle" mean for each pair_amplitude_source.
@@ -206,20 +225,45 @@ def UCSFs_from_pair_amplitudes(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
     #     actmo_start, actmo_end, False, Enuc, obt,
     #     tbt, nparal)
 
-    # Get the mp2 amplitudes for the external ia pairs
-    list_list_mp2_ampld_for_Uext = []
-    for iref in range(len(list_list_ia)):
-        assert len(list_list_ia[iref]) == len(list_list_genmat[iref])
-        list_mp2_ampld_for_Uext = []
-        for ia_pairs in list_list_ia[iref]:
-            # With l_no_groupping=True each group is a singleton, so this
-            # picks the (only) pair's amplitude.  If grouping is ever enabled,
-            # this needs to become an aggregation (e.g. max, sum, or list).
-            for pair in ia_pairs:
-                ampld_taken = sorted_mp2_ampld[sorted_ia_pair.index(pair)]
+    # Assign the rotation angle for every selected (CSF, i, a).
+    theta_summary = None
+    theta_rows = None
+    if pair_amplitude_source == "en-csf":
+        # Per-CSF perturbative angles (see per_csf_thetas.py). Unlike the
+        # pool path below, theta depends on WHICH CSF is being dressed, not
+        # only on (i,a).
+        if psi_ref is None or psi_ref_info is None:
+            raise ValueError(
+                "pair_amplitude_source='en-csf' requires psi_ref/psi_ref_info "
+                "(build them with per_csf_thetas.build_seniority_reference_state)")
+        pool_lookup = {tuple(pair): ampld
+                       for pair, ampld in zip(sorted_ia_pair, sorted_mp2_ampld)}
+        list_list_mp2_ampld_for_Uext, theta_summary, theta_rows = \
+            per_csf_thetas.compute_per_csf_thetas(
+                list_CSF=list_CSF, list_list_ia=list_list_ia,
+                psi_ref=psi_ref, ref_info=psi_ref_info,
+                Enuc=Enuc, obt=obt, tbt=tbt,
+                n_spatialmo=n_spatialmo, nelec=nelec,
+                actmo_start=actmo_start, actmo_end=actmo_end,
+                pool_lookup=pool_lookup, nparal=nparal,
+                want_rows=return_pair_diagnostics)
+        for iref in range(len(list_list_ia)):
+            assert len(list_list_mp2_ampld_for_Uext[iref]) == len(list_list_genmat[iref])
+    else:
+        # Get the mp2 amplitudes for the external ia pairs
+        list_list_mp2_ampld_for_Uext = []
+        for iref in range(len(list_list_ia)):
+            assert len(list_list_ia[iref]) == len(list_list_genmat[iref])
+            list_mp2_ampld_for_Uext = []
+            for ia_pairs in list_list_ia[iref]:
+                # With l_no_groupping=True each group is a singleton, so this
+                # picks the (only) pair's amplitude.  If grouping is ever enabled,
+                # this needs to become an aggregation (e.g. max, sum, or list).
+                for pair in ia_pairs:
+                    ampld_taken = sorted_mp2_ampld[sorted_ia_pair.index(pair)]
 
-            list_mp2_ampld_for_Uext.append(ampld_taken)
-        list_list_mp2_ampld_for_Uext.append(list_mp2_ampld_for_Uext)
+                list_mp2_ampld_for_Uext.append(ampld_taken)
+            list_list_mp2_ampld_for_Uext.append(list_mp2_ampld_for_Uext)
 
     _, __, list_list_refCSF, list_list_Uext_mp2_CSF = make_Uvec_full(
         list_list_ia, list_list_mp2_ampld_for_Uext, False, list_list_genmat, list_UCSF_subspace_start_end,
@@ -232,22 +276,29 @@ def UCSFs_from_pair_amplitudes(list_CSF, list_SOMO_DMO, actmo_start, actmo_end,
     for item in list_list_Uext_mp2_CSF:
         list_Uext_CSFs += item
 
-    if not return_pair_diagnostics:
-        return list_Uext_CSFs
+    # return_theta_summary and return_pair_diagnostics are independent opt-ins,
+    # each appending one more element to a FLAT return tuple -- the same
+    # convention ucsfs_from_avo documents, so a caller passing both never has
+    # to guess whether it is unpacking once or twice. With neither set (the
+    # default), this preserves the original bare list_Uext_CSFs return exactly.
+    outputs = [list_Uext_CSFs]
+    if return_theta_summary:
+        outputs.append(theta_summary)
+    if return_pair_diagnostics:
+        # Debug/investigative export (see --export_pair_amplitudes): the global
+        # (i,a,ampld,ecorr) pool, plus which pairs got selected for each CSF and
+        # the theta actually used to build it -- both discarded after this point
+        # in the normal path, so callers that want to inspect them must opt in.
+        pool_rows = list(zip(sorted_ia_pair, sorted_mp2_ampld, sorted_mp2_Ecorr))
+        if theta_rows is not None:
+            selection_rows = theta_rows
+        else:
+            selection_rows = _pad_selection_rows(
+                list_CSF, list_list_ia, list_list_mp2_ampld_for_Uext,
+                per_csf_thetas.TIER_POOL)
+        outputs.append((pool_rows, selection_rows))
 
-    # Debug/investigative export (see --export_pair_amplitudes): the global
-    # (i,a,ampld,ecorr) pool, plus which pairs got selected for each CSF and
-    # the theta actually used to build it -- both discarded after this point
-    # in the normal path, so callers that want to inspect them must opt in.
-    pool_rows = list(zip(sorted_ia_pair, sorted_mp2_ampld, sorted_mp2_Ecorr))
-    selection_rows = []
-    for idx, (pair_groups, thetas) in enumerate(zip(list_list_ia, list_list_mp2_ampld_for_Uext)):
-        sen = seniority(list_CSF[idx][0][0])
-        for pair_group, theta in zip(pair_groups, thetas):
-            i, a = pair_group[0]
-            selection_rows.append((idx, sen, i, a, theta))
-
-    return list_Uext_CSFs, (pool_rows, selection_rows)
+    return outputs[0] if len(outputs) == 1 else tuple(outputs)
 
 
 def ucsfs_from_avo(list_CSF,
@@ -322,11 +373,11 @@ def ucsfs_from_avo(list_CSF,
         pool_rows = list(zip(sorted_ia_pair, sorted_mp2_ampld, sorted_mp2_Ecorr))
         selection_rows = []
         if len(sorted_ia_pair) > 0:
-            for idx, (pair_groups, thetas) in enumerate(zip(list_list_ia, list_list_theta)):
-                sen = seniority(list_CSF[idx][0][0])
-                for pair_group, theta in zip(pair_groups, thetas):
-                    i, a = pair_group[0]
-                    selection_rows.append((idx, sen, i, a, theta))
+            # Same 12-field schema as UCSFs_from_pair_amplitudes -- AVO's theta
+            # comes from BFGS, not from c1/c2, so those columns stay None and
+            # the tier is the constant "avo".
+            selection_rows = _pad_selection_rows(
+                list_CSF, list_list_ia, list_list_theta, "avo")
         outputs.append((pool_rows, selection_rows))
 
     return outputs[0] if len(outputs) == 1 else tuple(outputs)
@@ -479,6 +530,19 @@ def validate_arguments(args: Any) -> None:
                           "(non-adaptive allocation has no rounds to record)")
     if args.rotate_orbitals and args.split_spins:
         raise NotImplementedError("--rotate_orbitals is not implemented for --split_spins")
+    if args.pair_amplitude_source == "en-csf" and args.avo:
+        raise ValueError(
+            "--avo is incompatible with --pair_amplitude_source en-csf: AVO already "
+            "optimizes theta variationally per (CSF, pair) with BFGS, so a perturbative "
+            "theta would only replace its initial guess -- a different experiment. Pick one.")
+    if args.theta_ref_seniority is not None:
+        if args.pair_amplitude_source != "en-csf":
+            raise ValueError(
+                "--theta_ref_seniority only applies to --pair_amplitude_source en-csf")
+        if args.theta_ref_seniority < 0 or args.theta_ref_seniority % 2 != 0:
+            raise ValueError(
+                f"--theta_ref_seniority must be a non-negative even integer (singlet CSFs "
+                f"only), got {args.theta_ref_seniority}")
 
 def write_sampled_sds(unique_sds: List[Any], output_file: str) -> None:
     """Write sampled Slater determinants to file."""
@@ -825,13 +889,31 @@ def make_parser():
                              "or broken (original HF reconstruction, for A/B comparison).")
 
     parser.add_argument("--pair_amplitude_source",
-                        choices=["mp2", "en"],
+                        choices=["mp2", "en", "en-csf"],
                         default="mp2",
                         help="Model for the (i,a) pair amplitudes seeding UCSF/AVO pair "
                              "excitations: mp2 (orbital-energy-denominator estimate) or en "
                              "(exact Epstein-Nesbet estimate, no orbital energies needed; "
                              "assumes a closed-shell seniority-0 reference -- see "
-                             "build_closed_shell_onvec in utilcsf.py).")
+                             "build_closed_shell_onvec in utilcsf.py), or en-csf (per-CSF "
+                             "perturbative angles against a high-seniority reference state; "
+                             "see per_csf_thetas.py). en-csf uses the MP2 pool INTERNALLY for "
+                             "candidate (i,a) generation -- the widest pool, and the right one "
+                             "since only pool membership matters (amplitudes are re-derived per "
+                             "CSF, and a pool value is only read by the `pool` fallback tier). "
+                             "The `en` pool would silently drop pairs whose hole orbital is not "
+                             "occupied in the closed-shell Aufbau determinant -- exactly the "
+                             "pairs that matter for dressing high-seniority CSFs. Incompatible "
+                             "with --avo. The per-run tier split ([THETA] on stderr) is cached, "
+                             "but the per-row CSV needs --export_pair_amplitudes AND a cache miss.")
+
+    parser.add_argument("--theta_ref_seniority",
+                        type=int, default=None,
+                        help="Seniority sector whose CSF-space ground state becomes psi_ref for "
+                             "--pair_amplitude_source en-csf. Default (omitted) resolves to the "
+                             "maximum attainable seniority of the CSF active space. Must be a "
+                             "non-negative even integer no larger than that maximum. Ignored by "
+                             "every other pair_amplitude_source.")
 
     # parser.add_argument("input_fcidump", help="Path to the input FCIDUMP file")
     parser.add_argument("lowest_mo_csf", help="Lowest active MO for creating CSFs", type=int)
@@ -913,13 +995,13 @@ def make_parser():
 
     parser.add_argument("--adaptive_sampling", action="store_true")
     parser.add_argument("--adaptive_sampling_scorer",
-                        help="scorer for adaptive reallocation: 'diagonal' (Hii-based), "
-                             "'en' (Epstein-Nesbet with intermediate diag), "
-                             "'' (oracle-free EN-bandit, deflated leave-one-out variant), "
+                        help="scorer for adaptive reallocation (required when --adaptive_sampling "
+                             "is set): 'en' (Epstein-Nesbet with intermediate diag), "
+                             "'en_bandit_loo' (oracle-free EN-bandit, deflated leave-one-out variant), "
                              "'en_bandit_block' (oracle-free EN-bandit, block leave-out variant), "
                              "'product_space_en' (EN in α×β product space — use with --split_spins), "
                              "'string_novelty' (expected new product-space dets per shot)",
-                        type=str, default="diagonal")
+                        type=str, default=None)
     parser.add_argument("--exploration",
                         help="fraction of budget for uniform scouting (adaptive sampling)",
                         type=float, default=0.05)
@@ -943,6 +1025,15 @@ def make_parser():
                              "β=0 reduces to a pure greedy (exploitation-only) policy. "
                              "Only used when --adaptive_sampling_scorer=en_bandit_loo or en_bandit_block.",
                         type=float, default=1.0)
+    parser.add_argument("--eigensolver_tol",
+                        help="PyCI op.solve tol= for every diagonalization this run performs: the "
+                             "adaptive-sampling round-loop's every-round solve, en_bandit_block's own "
+                             "leave-out re-diagonalizations (every round), the final post-sampling SQD "
+                             "energy, and (if --rotate_orbitals) each rotation macro-iteration's "
+                             "re-diagonalization. Omitted (default) preserves each site's own "
+                             "historical literal exactly; passing this flag makes all of them use the "
+                             "SAME value for a coherent tolerance experiment.",
+                        type=float, default=None)
 
     parser.add_argument(
         "--cache_dir",
@@ -1029,14 +1120,17 @@ def write_round_history(round_history: List[Dict[str, Any]], output_dir: str, fi
 
     One row per (round, state): the scorer's output for that state that round
     (blank if adaptation fell back to prior/uniform, i.e. no scorer call), the
-    explore/wisdom/adapt shot breakdown, their sum, and the state's cumulative
-    shots through that round. See `adaptive_sample`'s docstring for field
+    explore/wisdom/adapt shot breakdown, their sum, the state's cumulative
+    shots through that round, how many globally-novel SDs the state
+    contributed to the shared bag this round, and the state's own cumulative
+    seen-determinant count. See `adaptive_sample`'s docstring for field
     semantics.
     """
     os.makedirs(output_dir, exist_ok=True)
     filepath = os.path.join(output_dir, filename)
     fieldnames = ["round", "uid", "score", "shots_explore", "shots_wisdom",
-                  "shots_adapt", "shots_round_total", "shots_cumulative"]
+                  "shots_adapt", "shots_round_total", "shots_cumulative",
+                  "new_dets_this_round", "seen_count"]
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(fieldnames)
@@ -1054,48 +1148,121 @@ def write_round_history(round_history: List[Dict[str, Any]], output_dir: str, fi
                 f"{score:.15g}" if score is not None else "",
                 row["shots_explore"], row["shots_wisdom"], row["shots_adapt"],
                 row["shots_round_total"], row["shots_cumulative"],
+                row["new_dets_this_round"], row["seen_count"],
             ))
     print(f"Round history written to {filepath}")
 
 
+def write_round_summary(round_summary: List[Dict[str, Any]], output_dir: str, filename: str = "round_summary.csv") -> None:
+    """Write per-round (not per-state) diagnostics to a CSV file.
+
+    One row per round: how many states got a nonzero budget, how many
+    globally-novel SDs were discovered, the running bag size, and the
+    ground-state energy/tolerance from that round's intermediate
+    diagonalization (blank if the scorer doesn't diagonalize, or the
+    diagonalization failed). See `adaptive_sample`'s docstring for field
+    semantics.
+    """
+    os.makedirs(output_dir, exist_ok=True)
+    filepath = os.path.join(output_dir, filename)
+    fieldnames = ["round", "n_active", "new_this_round",
+                  "cumulative_unique_dets", "E0", "diag_tol"]
+    with open(filepath, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(fieldnames)
+        for row in round_summary:
+            e0 = row["E0"]
+            tol = row["diag_tol"]
+            writer.writerow((
+                row["round"], row["n_active"], row["new_this_round"],
+                row["cumulative_unique_dets"],
+                f"{e0:.15g}" if e0 is not None else "",
+                f"{tol:.15g}" if tol is not None else "",
+            ))
+    print(f"Round summary written to {filepath}")
+
+
 def write_pair_amplitude_pool(pool_rows: List[Tuple[List[int], float, float]], output_dir: str,
+                              pair_amplitude_source: str = "mp2",
                               filename: str = "pair_amplitude_pool.csv") -> None:
     """Write the global (i,a) pair-amplitude pool to a CSV file.
 
     One row per pool pair, independent of any specific CSF -- see
     UCSFs_from_pair_amplitudes'/ucsfs_from_avo's return_pair_diagnostics.
+
+    IMPORTANT -- what `ampld` means depends on pair_amplitude_source:
+
+      mp2 / en   `ampld` IS the rotation angle applied for that (i,a), the
+                 same value for every CSF. The pool and selection CSVs agree
+                 by construction.
+      en-csf     `ampld` is only a CANDIDATE-GENERATION quantity. The applied
+                 angle is per-(CSF,i,a) and lives solely in the selection CSV;
+                 a pool amplitude reaches a theta only via the `pool` fallback
+                 tier, and then as arctan(ampld), not ampld. Likewise `ecorr`
+                 is the MP2 second-order pair energy of the pool, unrelated to
+                 the rotation actually applied.
+
+    pair_amplitude_source is stamped on every row (not just in the filename)
+    so this file can be joined against csf_pair_selection*.csv without
+    parsing filenames.
     """
     os.makedirs(output_dir, exist_ok=True)
     filepath = os.path.join(output_dir, filename)
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["i", "a", "ampld", "ecorr"])
+        writer.writerow(["i", "a", "ampld", "ecorr", "pair_amplitude_source"])
         for (i, a), ampld, ecorr in pool_rows:
-            writer.writerow([i, a, f"{ampld:.15g}", f"{ecorr:.15g}"])
+            writer.writerow([i, a, f"{ampld:.15g}", f"{ecorr:.15g}",
+                             pair_amplitude_source])
     print(f"Pair-amplitude pool written to {filepath}")
 
 
-def write_csf_pair_selection(selection_rows: List[Tuple[int, int, int, int, float]], output_dir: str,
+def write_csf_pair_selection(selection_rows: List[Tuple[Any, ...]], output_dir: str,
                              pair_amplitude_source: str, orbene_source: str,
-                             filename: str = "csf_pair_selection.csv") -> None:
+                             filename: str = "csf_pair_selection.csv",
+                             theta_ref_seniority: Optional[int] = None) -> None:
     """Write the per-CSF selected-pair/theta table to a CSV file.
 
     One row per (CSF, selected pair): which (i,a) pairs from the global pool
     got applied to that CSF, and the rotation angle theta actually used to
     build its UCSF -- see UCSFs_from_pair_amplitudes'/ucsfs_from_avo's
-    return_pair_diagnostics. pair_amplitude_source/orbene_source are stamped
-    onto every row so CSVs from different conditions/runs can be concatenated
-    and compared directly (e.g. in pandas) without parsing filenames.
+    return_pair_diagnostics. pair_amplitude_source/orbene_source/
+    theta_ref_seniority are stamped onto every row so CSVs from different
+    conditions/runs can be concatenated and compared directly (e.g. in pandas)
+    without parsing filenames.
+
+    Every source emits the same 12 data fields so the files stay concatenable.
+    Only en-csf can fill c1/c2 and the four energy columns; mp2/en/avo pad them
+    with None and carry a constant `tier` ("pool" / "avo").
+
+    The c1/c2/energy columns make the file self-contained: theta is
+    recoverable offline as arctan2(c2*sign(c1), abs(c1)), and c1/c2 are
+    themselves recoverable as H_ref_csf/(E_ref - E_csf) and
+    H_ref_csf_ia/(E_ref - E_csf_ia), with E_ref from the run's [THETA] stderr
+    line. Per-CSF prod(cos theta) is not a column because it is one groupby
+    away: df.groupby("csf_index").theta.apply(lambda t: np.cos(t).prod()).
     """
     os.makedirs(output_dir, exist_ok=True)
     filepath = os.path.join(output_dir, filename)
+
+    def _g(v):
+        return "" if v is None else f"{v:.15g}"
+
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["csf_index", "seniority", "i", "a", "theta",
-                          "pair_amplitude_source", "orbene_source"])
-        for csf_index, sen, i, a, theta in selection_rows:
-            writer.writerow([csf_index, sen, i, a, f"{theta:.15g}",
-                              pair_amplitude_source, orbene_source])
+                          "c1", "c2", "tier",
+                          "E_csf", "E_csf_ia", "H_ref_csf", "H_ref_csf_ia",
+                          "pair_amplitude_source", "orbene_source",
+                          "theta_ref_seniority"])
+        for row in selection_rows:
+            (csf_index, sen, i, a, theta, c1, c2, tier,
+             E_csf, E_csf_ia, H_ref_csf, H_ref_csf_ia) = row
+            writer.writerow([csf_index, sen, i, a, _g(theta),
+                              _g(c1), _g(c2), tier,
+                              _g(E_csf), _g(E_csf_ia), _g(H_ref_csf), _g(H_ref_csf_ia),
+                              pair_amplitude_source, orbene_source,
+                              "" if theta_ref_seniority is None else theta_ref_seniority])
     print(f"CSF pair selection written to {filepath}")
 
 
@@ -1230,6 +1397,24 @@ if __name__=="__main__":
         else:
             excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))
 
+            # Resolve psi_ref's seniority sector up front: it is part of the
+            # UCSF cache key, so it must be pinned to a concrete integer
+            # BEFORE the key is built (otherwise 'auto' on two differently
+            # sized active spaces would collide).
+            theta_ref_seniority = None
+            if args.pair_amplitude_source == "en-csf":
+                _nactorb = highest_mo_csf - lowest_mo_csf + 1
+                _nelact = nelec - lowest_mo_csf * 2
+                _sen_max = per_csf_thetas.max_attainable_seniority(_nactorb, _nelact)
+                theta_ref_seniority = (
+                    _sen_max if args.theta_ref_seniority is None else args.theta_ref_seniority)
+                if theta_ref_seniority > _sen_max:
+                    raise ValueError(
+                        f"--theta_ref_seniority {theta_ref_seniority} exceeds the maximum "
+                        f"attainable seniority {_sen_max} for the CSF active space "
+                        f"[{lowest_mo_csf}, {highest_mo_csf}] ({_nelact} electrons in "
+                        f"{_nactorb} orbitals)")
+
             if cache_dir:
                 mo_energy_path = None
                 # Irrelevant to "en" (it never reads orbene) -- skip resolving/hashing
@@ -1246,6 +1431,7 @@ if __name__=="__main__":
                     mp2_ampld_thrsh=mp2_ampld_thrsh,
                     avo=args.avo,
                     pair_amplitude_source=args.pair_amplitude_source,
+                    theta_ref_seniority=theta_ref_seniority,
                     mol_stem=_mol_stem,
                 )
                 loaded = cache_load_entries(cache_dir, ucsf_key)
@@ -1253,14 +1439,27 @@ if __name__=="__main__":
                     cached_ucsfs, _ = loaded
 
             pair_diagnostics = None
+            theta_summary = None
             if cached_ucsfs is not None:
                 ucsfs = cached_ucsfs
                 print("Loaded", len(ucsfs), "UCSFs from cache")
+                # The per-run tier split IS recoverable on a cache hit (it
+                # lives in the entry's manifest), unlike the per-row table.
+                # This matters: shots/seed/split_spins are sweep axes that do
+                # not affect UCSF content, so in a real grid only the first
+                # config computes UCSFs and every later one lands here --
+                # without this the split would be recorded once out of N runs.
+                if args.pair_amplitude_source == "en-csf":
+                    theta_summary = cache_load_theta_summary(cache_dir, ucsf_key) if cache_dir else None
+                    if theta_summary is not None:
+                        per_csf_thetas.print_theta_summary(theta_summary, source="cache")
                 if args.export_pair_amplitudes:
-                    print("[export_pair_amplitudes] diagnostics unavailable: this run hit "
-                          "the UCSF cache, so the pair-amplitude pool/selection was never "
+                    print("[export_pair_amplitudes] per-row diagnostics unavailable: this run "
+                          "hit the UCSF cache, so the pair-amplitude pool/selection was never "
                           "(re)computed. Rerun without --cache_dir, or with a cache_dir "
-                          "that doesn't already hold this key, to force regeneration.",
+                          "that doesn't already hold this key, to force regeneration. "
+                          "(The [THETA] tier summary above, if any, came from the cache "
+                          "manifest and is still accurate.)",
                           file=sys.stderr)
             elif args.avo:
                 _ucsf_result = ucsfs_from_avo(filtered_CSFs, lowest_mo_csf,
@@ -1274,19 +1473,38 @@ if __name__=="__main__":
                 else:
                     ucsfs = _ucsf_result
             else:
+                psi_ref = psi_ref_info = None
+                if args.pair_amplitude_source == "en-csf":
+                    psi_ref, psi_ref_info = per_csf_thetas.build_seniority_reference_state(
+                        n_spatialmo=obt_spatial.shape[0], nelec=nelec,
+                        actmo_start=lowest_mo_csf, actmo_end=highest_mo_csf,
+                        seniority=theta_ref_seniority,
+                        Enuc=Enuc, obt=obt, tbt=tbt, nparal=nparal)
+                    _checkpoint("psi_ref_construction")
+
+                _want_summary = args.pair_amplitude_source == "en-csf"
                 _ucsf_result = UCSFs_from_pair_amplitudes(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
                                     highest_mo_csf, Enuc, obt, tbt, orbene,
                                     mp2_ampld_thrsh, nparal, excluded_mo,
                                     pair_amplitude_source=args.pair_amplitude_source,
                                     onvec_ref=onvec_ref,
-                                    return_pair_diagnostics=args.export_pair_amplitudes)
+                                    return_pair_diagnostics=args.export_pair_amplitudes,
+                                    return_theta_summary=_want_summary,
+                                    psi_ref=psi_ref, psi_ref_info=psi_ref_info,
+                                    n_spatialmo=obt_spatial.shape[0], nelec=nelec)
+                # Flat-tuple opt-ins, in declaration order: summary then diagnostics.
+                _rest = list(_ucsf_result[1:]) if isinstance(_ucsf_result, tuple) else []
+                ucsfs = _ucsf_result[0] if isinstance(_ucsf_result, tuple) else _ucsf_result
+                if _want_summary:
+                    theta_summary = _rest.pop(0)
                 if args.export_pair_amplitudes:
-                    ucsfs, pair_diagnostics = _ucsf_result
-                else:
-                    ucsfs = _ucsf_result
+                    pair_diagnostics = _rest.pop(0)
+                if theta_summary is not None:
+                    per_csf_thetas.print_theta_summary(theta_summary, source="computed")
 
             if cache_dir and cached_ucsfs is None:
-                cache_save_entries(cache_dir, ucsf_key, ucsf_fields, ucsfs)
+                cache_save_entries(cache_dir, ucsf_key, ucsf_fields, ucsfs,
+                                    theta_summary=theta_summary)
 
             if pair_diagnostics is not None:
                 pool_rows, selection_rows = pair_diagnostics
@@ -1306,12 +1524,15 @@ if __name__=="__main__":
                     f"_ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}"
                     f"_sen{_pair_amp_sen_infix}_shots{args.shots}_mp2thrsh{mp2_ampld_thrsh}"
                     f"_amp{args.pair_amplitude_source}_orbene{args.orbene_source}"
+                    + (f"_tref{theta_ref_seniority}" if theta_ref_seniority is not None else "")
                 )
                 write_pair_amplitude_pool(pool_rows, args.output_dir,
+                                          args.pair_amplitude_source,
                                           f"pair_amplitude_pool{_pair_amp_stem}.csv")
                 write_csf_pair_selection(selection_rows, args.output_dir,
                                          args.pair_amplitude_source, args.orbene_source,
-                                         f"csf_pair_selection{_pair_amp_stem}.csv")
+                                         f"csf_pair_selection{_pair_amp_stem}.csv",
+                                         theta_ref_seniority=theta_ref_seniority)
 
             print("Qty of UCSFs", len(ucsfs))
             if args.shots / len(ucsfs) < 1:
@@ -1360,6 +1581,7 @@ if __name__=="__main__":
         # ------------------------------------------------------------------
         unique_sd_map = {}  # sd_decimal -> sd object
         round_history: Optional[List[Dict[str, Any]]] = None  # only populated on the adaptive path
+        round_summary: Optional[List[Dict[str, Any]]] = None  # only populated on the adaptive path
 
         if not args.adaptive_sampling:
             for state, uid in tagged_states:
@@ -1388,13 +1610,11 @@ if __name__=="__main__":
                 tbt=tbt,
                 fcidump_path=args.input,
                 nelec=nelec,
+                eigensolver_tol=(args.eigensolver_tol if args.eigensolver_tol is not None else 1e-8),
             )
 
             # Choose scorer
-            if args.adaptive_sampling_scorer == "diagonal":
-                scorer = make_diagonal_scorer(scorer_args)
-
-            elif args.adaptive_sampling_scorer == "en":
+            if args.adaptive_sampling_scorer == "en":
                 scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
                 scorer = make_en_scorer(scorer_args)
 
@@ -1426,7 +1646,7 @@ if __name__=="__main__":
                 raise ValueError(
                     f"Unknown adaptive scorer: {args.adaptive_sampling_scorer}")
 
-            unique_sds_adaptive, shot_allocator, round_history = adaptive_sample(
+            unique_sds_adaptive, shot_allocator, round_history, round_summary = adaptive_sample(
                 tagged_states=tagged_states,
                 total_shots=args.shots,
                 wisdom=wisdom,
@@ -1462,6 +1682,13 @@ if __name__=="__main__":
                     f"_adapt{args.adaptation}"
                     f"_rounds{args.adaptive_n_rounds}"
                 )
+                # Same collision-avoidance reasoning: without this, different
+                # --eigensolver_tol runs of the same scorer/rounds collide and
+                # silently overwrite each other's exported round_history/allocation
+                # file. Applies to every adaptive scorer (not just the bandit ones),
+                # since eigensolver_tol governs the round-loop's E0 for all of them.
+                if args.eigensolver_tol is not None:
+                    _adaptive_sampling_infix += f"_tol{args.eigensolver_tol}"
                 # en_bandit_loo/en_bandit_block are parameterized by window and beta;
                 # without these in the filename, different window/beta runs of the
                 # same scorer collide and silently overwrite each other's exported
@@ -1496,9 +1723,11 @@ if __name__=="__main__":
 
             if args.export_round_history:
                 # validate_arguments guarantees --adaptive_sampling is set here,
-                # so round_history was populated by adaptive_sample() above.
+                # so round_history/round_summary were populated by adaptive_sample() above.
                 write_round_history(round_history, args.output_dir,
                                      f"round_history{_fname_stem}.csv")
+                write_round_summary(round_summary, args.output_dir,
+                                     f"round_summary{_fname_stem}.csv")
 
         unique_sds = list(unique_sd_map.values())
 
@@ -1588,14 +1817,14 @@ if __name__=="__main__":
 
     if not args.split_spins:
         ham = pyci.hamiltonian(args.input)
-        occs = (fcidump_data["NELEC"] // 2, fcidump_data["NELEC"] - fcidump_data["NELEC"] // 2)
+        occs = (fcidump_data["NELEC"] // 2, fcidump_data["NELEC"] - fcidump_data["NELEC"] // 2) # this is lo-key a bug, we shouldn't just assume spin zero
         wfn = pyci.fullci_wfn(ham.nbasis, *occs)
         for sd in unique_sds:
             a_str, b_str = spinorb_to_ab_bitstrings(sd[0][0])
             wfn.add_det([a_str, b_str])
 
         op = pyci.sparse_op(ham, wfn)
-        e_vals, e_vecs5 = op.solve(n=1, tol=1.0e-9)
+        e_vals, e_vecs5 = op.solve(n=1, tol=(args.eigensolver_tol if args.eigensolver_tol is not None else 1.0e-9))
         print(f"Number of determinants: {len(wfn)}")
         _checkpoint("diagonalization")
 
@@ -1613,48 +1842,30 @@ if __name__=="__main__":
         print(e_vals[0])
 
         if args.rotate_orbitals:
+            if fcidump_data.get("MS2", 0) != 0:
+                # write_rotated_fcidump (orbital_rotation_utils.py) always
+                # writes MS2=0, which would silently corrupt the header for
+                # any non-minimal-spin system. (The `occs` computed above
+                # from a naive NELEC//2 split is itself not MS2-aware either
+                # -- a separate, pre-existing issue in the base diagonalization,
+                # not introduced or fixed by this guard.)
+                raise NotImplementedError(
+                    "--rotate_orbitals is not implemented for FCIDUMPs with MS2 != 0 "
+                    "(write_rotated_fcidump always writes MS2=0)."
+                )
             # obt_spatial is already in scope (from load_molecular_data); tbt_spatial isn't returned by that function (many other call sites across the repo
             # unpack its return tuple positionally, so its signature isn't touched here) -- recover it from the alpha-alpha-alpha-alpha block of the
             # spin-orbital tbt, which is already in scope and embeds it verbatim
             # (see tbt_phys_spatial_to_spin in utilcsf.py).
             tbt_spatial = tbt[0::2, 0::2, 0::2, 0::2]
 
-            micro_result = micro_casscf(
-                obt_spatial, tbt_spatial, Enuc, wfn, e_vecs5[0, :],
+            run_rotation_and_report(
+                obt_spatial, tbt_spatial, Enuc, wfn, e_vecs5[0, :], e_vals[0],
                 gradient_method=args.rotation_gradient_method, max_macro=args.rotation_max_macro,
+                output_dir=args.rotation_output_dir,
+                filename_tag=f"shots{args.shots}_seed{args.seed}_{args.rotation_gradient_method}",
+                eigensolver_tol=(args.eigensolver_tol if args.eigensolver_tol is not None else 1.0e-9),
             )
-            E_rot = micro_result["E_final"]
-            assert E_rot <= e_vals[0] + 1e-8, (
-                f"micro-CASSCF final energy {E_rot} exceeds the unrotated start "
-                f"{e_vals[0]} -- violates the variational guarantee."
-            )
-
-            # Unique per invocation: parameter_sweep_naive_grid_search.py points
-            # --rotation_output_dir at one shared results dir for every config in
-            # a sweep (many shots/rounds/gradient-method cells, often run
-            # concurrently via joblib), so a fixed "rotated_FCIDUMP" name would
-            # let concurrent runs clobber each other's exported artifact. The
-            # uuid suffix makes collision impossible regardless of scheduling.
-            rot_path = os.path.join(
-                args.rotation_output_dir,
-                f"rotated_FCIDUMP_shots{args.shots}_seed{args.seed}_{args.rotation_gradient_method}_{uuid.uuid4().hex[:8]}",
-            )
-            write_rotated_fcidump(
-                micro_result["obt_spatial"], micro_result["tbt_spatial"], Enuc, micro_result["wfn"].nocc, rot_path,
-            )
-            rdm1_rot, rdm2_2d_rot = extract_rdms_from_pyci(micro_result["wfn"], micro_result["coeffs"])
-            orbene_rot = compute_rotated_orbital_energies(
-                micro_result["obt_spatial"], micro_result["tbt_spatial"], rdm1_rot, rdm2_2d_rot,
-                micro_result["obt_spatial"].shape[0],
-            )
-            np.save(rot_path + "_mo_energy.npy", orbene_rot)
-
-            # stdout stays exactly e_vals[0] (the unrotated energy) for downstream
-            # tooling; the rotated result is reported on stderr only.
-            print(f"[ROTATION] E_before={e_vals[0]:.10f}  E_after={E_rot:.10f}  "
-                  f"dE={E_rot - e_vals[0]:.2e}  n_macro={micro_result['n_macro']}  "
-                  f"converged={micro_result['converged']}", file=sys.stderr)
-            print(f"[ROTATION] Rotated FCIDUMP: {rot_path}", file=sys.stderr)
     else:
         myci = pyscf.fci.selected_ci.SelectedCI()
         ci_strs_a = set()
