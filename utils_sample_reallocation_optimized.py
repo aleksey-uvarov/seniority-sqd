@@ -18,6 +18,18 @@ import os
 from utilcsf import Helm_between_SDs
 
 
+# ── numerical knobs ──────────────────────────────────────────────────────────
+# Defined once, used everywhere.  They are deliberately NOT one shared epsilon:
+# each compares a different kind of quantity, and a numerator cutoff (drops
+# terms that are small anyway) fails in the opposite direction from a
+# denominator guard (would drop the terms that are largest).  Sign corrections
+# implied by the variational principle are max(., 0) in place, not knobs.
+# See documents/adaptive_scorer_gauge_and_floors.md.
+P_MIN = 1e-16         # sampling probability below which an unseen det is ignored
+COEFF_CUTOFF = 1e-12  # |c_d'| (normalised bag amplitude) below which d' is dropped from <d|H|psi_0>
+DIV_GUARD = 1e-12     # smallest denominator trusted in a division (h_dd - E_0, 1 - c_d^2)
+
+
 # ── data containers ──────────────────────────────────────────────────────────
 
 @dataclass
@@ -28,8 +40,8 @@ class ReoptScorerArgs:
     tbt: np.ndarray                         # spin-basis two-body integrals
     fcidump_path: str = ""
     nelec: int = 0
-    p_min: float = 1e-16                    # ignore unseen dets below this prob (I hate arbitrat cutoffs whyyy. Now it is set to machine epsilon to effectively disable it, but still have the option if needed)
-    diagonalize_fn: Optional[Callable] = None   # (all_sds) -> (E0, vec)
+    p_min: float = P_MIN                    # ignore unseen dets below this prob (see P_MIN)
+    diagonalize_fn: Optional[Callable] = None   # (all_sds[, tol]) -> (E0, vec); vec in pyci's phase convention (see pyci_to_interleaved_phase)
 
 
 @dataclass
@@ -70,6 +82,31 @@ def _spinorb_to_ab(sd: np.ndarray) -> Tuple[int, int]:
     norb = len(sd) // 2
     mask = 1 << np.arange(norb, dtype=np.uint64)
     return int(mask @ sd[0::2]), int(mask @ sd[1::2])
+
+
+def pyci_to_interleaved_phase(occ_matrix: np.ndarray) -> np.ndarray:
+    """
+    Per-determinant sign D_d relating pyci's phase convention to Helm_between_SDs'.
+
+    pyci orders spin-orbitals alpha-string then beta-string (a0 a1 ... b0 b1 ...);
+    Helm_between_SDs uses the interleaved order of the occupation vectors
+    (a0 b0 a1 b1 ...).  Reordering determinant d's creation operators from one to
+    the other costs (-1)^N_d, with N_d = sum over occupied beta orbitals j of the
+    number of occupied alpha orbitals i > j.  Hence H_helm = D H_pyci D, and a
+    pyci eigenvector c must be used as D*c wherever it is contracted with
+    Helm_between_SDs matrix elements -- otherwise the terms of <d|H|psi_0> add
+    with wrong relative signs, at any eigensolver tolerance.
+
+    occ_matrix : (n_det, 2*norb) interleaved occupation vectors.
+    Returns a float array of +-1.0, length n_det.
+    """
+    occ = np.atleast_2d(np.asarray(occ_matrix))
+    alpha = occ[:, 0::2].astype(np.int64)
+    beta = occ[:, 1::2].astype(np.int64)
+    # occupied alpha orbitals strictly above orbital j = total - inclusive prefix count
+    alpha_above = alpha.sum(axis=1, keepdims=True) - np.cumsum(alpha, axis=1)
+    n_swaps = np.sum(beta * alpha_above, axis=1)
+    return 1.0 - 2.0 * (n_swaps % 2)
 
 
 def _split_budget(total: int, n: int) -> List[int]:
@@ -475,18 +512,21 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     (i.e. a diagonalize_fn must be provided in ReoptScorerArgs so that the first
     partial diagonalization runs at the end of round 0).
 
-    h_coupling = <d_i|H|psi_0> uses the same vectorized connectivity pre-filter as
-    make_en_bandit_loo_scorer's _sigma_d: a <=2-body Hamiltonian has an EXACT zero
-    matrix element between any two determinants that differ in more than 4
-    spin-orbitals (Slater-Condon rules — one/two-body terms move at most 2
-    electrons, i.e. flip at most 2/4 occupation-vector positions), and bag SDs
-    with negligible ground-state weight contribute negligibly regardless. Both
-    checks run as batched numpy ops over the whole bag per candidate instead of
-    a per-element Python loop, so Helm_between_SDs (the expensive, branchy
-    scalar routine) is only called for the — typically tiny — surviving subset.
-    This is a pure speed optimization: the connectivity filter never discards a
-    nonzero term, so results are unchanged from the unfiltered O(candidates x
-    bag) loop this replaces.
+    h_coupling = <d_i|H|psi_0> is summed over the bag with a vectorized
+    pre-filter, so Helm_between_SDs (the expensive, branchy scalar routine) is
+    only called for the -- typically tiny -- surviving subset.  The connectivity
+    part is exact: a <=2-body Hamiltonian has a zero matrix element between any
+    two determinants that differ in more than 4 spin-orbitals (Slater-Condon
+    rules).  The coefficient part is a truncation: bag SDs with
+    |c_d'| < COEFF_CUTOFF are dropped, each costing at most
+    COEFF_CUTOFF * |<d_i|H|d'>| in h_coupling.
+
+    Phase convention: the ground-state vector comes from pyci (alpha-string x
+    beta-string ordering) while Helm_between_SDs uses the interleaved ordering
+    of the occupation vectors.  They differ by a per-determinant sign, so the
+    vector is multiplied by pyci_to_interleaved_phase(bag) before being
+    contracted with Helm_between_SDs elements (see
+    documents/adaptive_scorer_gauge_and_floors.md).
     """
     # Persistent cache: det_decimal -> <d|H|d>.  Shared across all scorer calls
     # (all rounds, all states) because the diagonal element depends only on the
@@ -503,11 +543,10 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
 
     def _h_coupling(candidate_occ: np.ndarray,
                      bag_occ_matrix: np.ndarray,
-                     gs_coeffs: np.ndarray,
-                     h_coupling_floor: float) -> float:
-        """<d_i|H|psi_0> = sum_{d in bag} c_d <d_i|H|d>, vectorized-pruned
-        (same technique as make_en_bandit_loo_scorer's _sigma_d)."""
-        coeff_mask = np.abs(gs_coeffs) >= h_coupling_floor
+                     gs_coeffs: np.ndarray) -> float:
+        """<d_i|H|psi_0> = sum_{d in bag} c_d <d_i|H|d>, vectorized-pruned.
+        gs_coeffs must already be in the Helm_between_SDs (interleaved) phase."""
+        coeff_mask = np.abs(gs_coeffs) >= COEFF_CUTOFF
         if not np.any(coeff_mask):
             return 0.0
         ndiff = np.count_nonzero(candidate_occ[None, :] != bag_occ_matrix, axis=1)
@@ -529,11 +568,9 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
             raise ValueError("EN scorer requires ground state energy and vector in context")
 
         ground_state_energy: float = ctx.ground_state_energy
-        # Snapshot the coefficient vector and the bag at the start of this scorer
-        # call.  ctx.ground_state_vector is a numpy array owned by diag_cache; taking
-        # a local reference is safe (we never mutate it), but naming it explicitly
-        # makes the intent clear and protects against accidental in-place writes.
-        gs_coeffs: np.ndarray = ctx.ground_state_vector
+        # ctx.ground_state_vector is owned by diag_cache (and is the diagonalizer's
+        # warm-start seed), so it is never mutated; the phase-fixed copy is below.
+        raw_gs_coeffs: np.ndarray = np.asarray(ctx.ground_state_vector, dtype=float)
 
         # Snapshot the bag as a plain list so that any appends that happen to
         # ctx.all_discovered_sds after this scorer is entered (e.g. if the loop
@@ -541,8 +578,8 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
         # desynchronise it from gs_coeffs (which has a fixed length).
         bag_sds: List[Any] = list(ctx.all_discovered_sds)
 
-        assert len(bag_sds) == len(gs_coeffs), (
-            f"bag length ({len(bag_sds)}) != gs_coeffs length ({len(gs_coeffs)}); "
+        assert len(bag_sds) == len(raw_gs_coeffs), (
+            f"bag length ({len(bag_sds)}) != gs_coeffs length ({len(raw_gs_coeffs)}); "
             "ground state vector is stale relative to the discovered SD bag"
         )
 
@@ -550,6 +587,9 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
         # candidate determinant), so the connectivity pre-filter can run as a
         # single vectorized comparison against a plain (n_bag, n_spinorb) array.
         bag_occ_matrix: np.ndarray = np.array([sd[0][0] for sd in bag_sds])
+
+        # pyci phase convention -> Helm_between_SDs (interleaved) convention.
+        gs_coeffs: np.ndarray = pyci_to_interleaved_phase(bag_occ_matrix) * raw_gs_coeffs
 
         total_en_gain = 0.0
 
@@ -562,21 +602,21 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
 
             candidate_occ_vec = snap.det_arrays[det_idx]
 
-            # EN denominator guard: if <d_i|H|d_i> <= E_0 the EN formula breaks
-            # down (denominator zero or negative).  This can occur when the
-            # partial-CI E_0 is not yet converged and sits above some diagonal
-            # elements.  Skip such candidates rather than letting a negative
-            # denominator flip the sign of the score contribution.
+            # EN denominator guard.  For an UNSEEN candidate, h_dd <= E_0 is
+            # physically possible: a low-lying determinant the partial-CI bag
+            # does not contain yet (an intruder).  EN is undefined there, so the
+            # candidate is skipped -- which scores it 0 exactly when it would
+            # lower the energy most -- and just above the guard V^2/D is
+            # unbounded.  The 2x2 form sqrt((D/2)^2 + V^2) - D/2 is finite for
+            # any sign of D and reduces to V^2/D for D >> |V|; it is
+            # deliberately NOT used yet (it would change the oracle's values vs
+            # every past run).  See documents/adaptive_scorer_gauge_and_floors.md.
             en_denominator = _cached_hdiag(candidate_occ_vec, candidate_decimal) - ground_state_energy
-            if en_denominator < 1e-12:
+            if en_denominator < DIV_GUARD:
                 continue
 
             # h_coupling = <d_i|H|psi_0> = sum_{d in bag} gs_coeff_d * <d_i|H|d>
-            h_coupling = _h_coupling(candidate_occ_vec, bag_occ_matrix, gs_coeffs,
-                                      h_coupling_floor=1e-12)
-
-            if abs(h_coupling) < 1e-15:
-                continue
+            h_coupling = _h_coupling(candidate_occ_vec, bag_occ_matrix, gs_coeffs)
 
             en_correction = (h_coupling ** 2) / en_denominator
             total_en_gain += en_correction * sampling_prob
@@ -631,13 +671,12 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
 # _make_en_bandit_core below.
 #
 #   Variant 1 -- Deflated leave-one-out (make_en_bandit_loo_scorer)
-#       Per newly-revealed SD d, estimates its individual EN energy lowering
-#       q_d = sigma_tilde_d^2 / (h_dd - E_0).  Because d already sits in S (it
-#       was diagonalised last round), its coupling to |psi_0> contains a
-#       self-term c_d * h_dd; the LOO "deflation" subtracts it so sigma_tilde_d
-#       measures d's coupling to everything BUT itself.  G_hat is the per-shot
-#       average of q_d over d in N_alpha^{(r-1)}.  Cost: 0 extra diagonalisations
-#       (reuses the round's ground-state vector).  Treats the batch additively.
+#       Per newly-revealed SD d, the energy raise from projecting d out of
+#       |psi_0>:  q_d = c_d^2 (h_dd - E_0) / (1 - c_d^2).  This is the deflated
+#       EN term sigma_tilde_d^2 / [(1 - c_d^2)(h_dd - E_0)] in closed form:
+#       d already sits in S, so (H c)_d = E_0 c_d.  G_hat is the per-shot sum
+#       of q_d over d in N_alpha^{(r-1)}.  Cost: 0 extra diagonalisations and
+#       no off-diagonal H elements.  Treats the batch additively.
 #
 #   Variant 2 -- Block leave-out (make_en_bandit_block_scorer)
 #       Re-diagonalises H on S^{(r-1)} \ N_alpha^{(r-1)} -- the pooled set with
@@ -806,41 +845,57 @@ def make_en_bandit_loo_scorer(
     *,
     window: int = 3,
     beta: float = 1.0,
-    h_coupling_floor: float = 1e-10,
-    en_denom_floor: float = 1e-12,
-    deflation_norm_floor: float = 1e-12,
 ) -> ScorerFn:
     """
     Oracle-Free EN-Bandit scorer, Variant 1 -- Deflated leave-one-out.
- 
+
     For each SD d newly revealed by state alpha last round
     (d in N_alpha^{(r-1)}, hence already in the pooled set S and in the
     ground-state estimate |psi_0^{(r-1)}>):
- 
-        c_d            = <d|psi_0^{(r-1)}>                         (amplitude already in hand)
-        sigma_d        = <d|H|psi_0^{(r-1)}> = sum_{d' in S} c_{d'} <d|H|d'>
-        sigma_tilde_d  = sigma_d - c_d * h_dd                      (deflation: drop d's self-term)
-        q_d            = sigma_tilde_d^2 / [ (1 - c_d^2) (h_dd - E_0^{(r-1)}) ]
+
+        c_d = <d|psi_0^{(r-1)}>                                (amplitude already in hand)
+        q_d = c_d^2 (h_dd - E_0^{(r-1)}) / (1 - c_d^2)
 
         G_hat_alpha^{(r-1)} = (1 / n_alpha^{(r-1)}) * sum_{d in N_alpha^{(r-1)}} q_d
 
-    The deflation is the crux: d is no longer an *unseen* candidate (as it is
-    in make_en_scorer) -- it was diagonalised into |psi_0^{(r-1)}> already, so
-    its bare coupling sigma_d double-counts the self-term c_d * h_dd.  Removing
-    it leaves the coupling of d to everything *but* itself, which is the
-    leave-one-out signal of how much d still pulls on the rest of the space.
-    No re-diagonalisation: c_d and the bag coefficients come straight from the
-    round's existing ground-state vector.
+    Where q_d comes from.  Write |psi_0> = c_d|d> + |phi_d>.  The deflated EN
+    term is
 
-    Normalisation (the (1 - c_d^2) factor): with |psi_0> = c_d|d> + |phi_d>,
-    sigma_tilde_d = <d|H|phi_d>, but ||phi_d|| = sqrt(1 - c_d^2) < 1, so the EN
-    lowering into the normalised residual carries a 1/(1 - c_d^2) rescaling --
-    exact and free.  Omitting it under-weights every d, worst for high-amplitude
-    ones (c_d^2 -> 1).  Variant 2 measures the lift directly and is unaffected.
- 
+        q_d = sigma_tilde_d^2 / [ (1 - c_d^2) (h_dd - E_0) ],
+        sigma_tilde_d = <d|H|psi_0> - c_d h_dd = <d|H|phi_d>,
+
+    i.e. d's coupling to everything in S but itself, with the 1/(1 - c_d^2)
+    normalising |phi_d>.  Because d is IN S and psi_0 is the eigenvector of H on
+    S, <d|H|psi_0> = E_0 c_d, so sigma_tilde_d = -c_d (h_dd - E_0) and q_d
+    collapses to the closed form above.  Equivalently, q_d is the energy raise
+    of the normalised deflated state,
+
+        <phi_d|H|phi_d> / <phi_d|phi_d> - E_0 = c_d^2 (h_dd - E_0) / (1 - c_d^2),
+
+    an upper bound on the true leave-one-out lift (re-optimising the remaining
+    coefficients can only lower it).  Variant 2 measures the re-optimised
+    (block) lift directly.
+
+    The closed form needs only c_d, h_dd and E_0: no off-diagonal H elements, no
+    O(|S|) coupling sum, and no dependence on the determinant phase convention
+    (only c_d^2 enters).  It differs from the explicit, phase-consistent sum only
+    by the eigensolver residual.  An earlier version summed <d|H|psi_0> with
+    Helm_between_SDs against pyci's eigenvector, which mixed phase conventions
+    and gave a tolerance-independent error in sigma_tilde_d -- see
+    documents/adaptive_scorer_gauge_and_floors.md.
+
     G_hat treats the batch ADDITIVELY (each d scored independently); use
     Variant 2 (make_en_bandit_block_scorer) as the additivity audit.
- 
+
+    Guards:
+      * h_dd - E_0 >= 0 is guaranteed by the variational principle (h_dd is a
+        Rayleigh quotient on S), so a negative value is solver noise and is
+        clamped to 0 -- a sign correction, not a tunable.
+      * 1 - c_d^2 < DIV_GUARD means d is numerically the whole wavefunction.
+        q_d is then 0/0 (h_dd - E_0 -> 0 as well) and its value is noise, so d
+        contributes nothing -- the same policy as Variant 2's empty reduced
+        subspace.
+
     Parameters
     ----------
     args : ReoptScorerArgs
@@ -850,30 +905,18 @@ def make_en_bandit_loo_scorer(
         Sliding-window length W (in rounds) for averaging G_hat^{(r')}.
     beta : float, default 1.0
         SW-UCB exploration coefficient.
-    h_coupling_floor : float
-        Skip bag SDs whose ground-state coefficient is below this magnitude
-        when accumulating sigma_d -- keeps the inner loop O(support of |psi_0>)
-        instead of O(|bag|).
-    en_denom_floor : float
-        If h_dd - E_0 <= en_denom_floor the EN denominator is (near-)zero or
-        negative -- skip d, same guard as make_en_scorer.
-    deflation_norm_floor : float, default 1e-12
-        Floor on the deflation-norm factor (1 - c_d^2).  Guards the degenerate
-        case |d> = |psi_0> (c_d^2 -> 1, residual norm -> 0) and finite
-        eigensolver tolerance; without it a determinant that nearly *is* the
-        ground state would blow up or (with c_d^2 numerically > 1) flip sign.
     """
     if args.diagonalize_fn is None:
         raise ValueError(
             "EN-bandit (deflated LOO) scorer requires args.diagonalize_fn "
             "to be set (needs E_0 and the ground-state vector each round)"
         )
- 
+
     # Per-determinant diagonal H element cache: det_decimal -> <d|H|d>.
     # <d|H|d> depends only on the determinant, so it is shared across all
     # scorer calls (every round, every state).
     _hdiag_cache: Dict[int, float] = {}
- 
+
     def _cached_hdiag(occ_vec: np.ndarray, det_decimal: int) -> float:
         if det_decimal not in _hdiag_cache:
             _hdiag_cache[det_decimal] = Helm_between_SDs(
@@ -881,61 +924,23 @@ def make_en_bandit_loo_scorer(
                 occ_vec, occ_vec, lrdm=False,
             )
         return _hdiag_cache[det_decimal]
- 
-    def _sigma_d(candidate_occ: np.ndarray,
-                 bag_occ_matrix: np.ndarray,
-                 gs_coeffs: np.ndarray) -> float:
-        """
-        sigma_d = <d|H|psi_0> = sum_{d' in bag} c_{d'} <d|H|d'>.
 
-        This is the FULL coupling and still includes the self-term
-        c_d * h_dd (the d' = d term); the caller deflates it.
-
-        Vectorized pre-filter: a real (<=2-body) Hamiltonian has a zero matrix
-        element between any two determinants that differ in more than 4
-        spin-orbitals, and bag SDs whose coefficient is below h_coupling_floor
-        are negligible.  Both checks are batched across the whole bag in a
-        couple of numpy calls instead of a per-element Python loop, and
-        Helm_between_SDs (the expensive, branchy scalar routine) is only
-        called for the — typically tiny — surviving subset. In practice only
-        a few percent of a multi-thousand-determinant bag is ever within 4
-        spin-orbitals of a given candidate, so this prunes the vast majority
-        of what used to be full Helm_between_SDs calls (each of which pays
-        its own numpy overhead just to discover the result is zero).
-        """
-        coeff_mask = np.abs(gs_coeffs) >= h_coupling_floor
-        if not np.any(coeff_mask):
-            return 0.0
-        ndiff = np.count_nonzero(candidate_occ[None, :] != bag_occ_matrix, axis=1)
-        connect_mask = (ndiff <= 4) & coeff_mask
-        idxs = np.nonzero(connect_mask)[0]
-        if idxs.size == 0:
-            return 0.0
-        s = 0.0
-        for bag_idx in idxs:
-            h_off = Helm_between_SDs(
-                args.Enuc, args.obt, args.tbt,
-                candidate_occ, bag_occ_matrix[bag_idx], lrdm=False,
-            )
-            s += gs_coeffs[bag_idx] * h_off
-        return s
- 
     def g_hat_fn(snap: "StateSnapshot", ctx: "GlobalContext",
                  new_dets: Set[int], shots_this_rnd: int) -> float:
         # Nothing new to score -> no evidence this round.  Recording 0 in the
         # window is correct; the SW-UCB bonus still drives the state's allocation.
         if shots_this_rnd <= 0 or not new_dets:
             return 0.0
- 
+
         if ctx.ground_state_vector is None:
             raise ValueError(
                 "EN-bandit (deflated LOO) scorer requires the ground-state "
                 "vector in ctx (set args.diagonalize_fn)"
             )
- 
+
         E0: float = ctx.ground_state_energy
         gs_coeffs: np.ndarray = ctx.ground_state_vector
- 
+
         # Snapshot the bag as a plain list so any later append to
         # ctx.all_discovered_sds cannot desynchronise it from gs_coeffs.
         bag_sds: List[Any] = list(ctx.all_discovered_sds)
@@ -943,11 +948,6 @@ def make_en_bandit_loo_scorer(
             f"bag length ({len(bag_sds)}) != gs_coeffs length "
             f"({len(gs_coeffs)}); ground-state vector is stale"
         )
-
-        # Stack the bag's occupation vectors once per g_hat_fn call (not once
-        # per candidate d in new_dets) so _sigma_d's vectorized connectivity
-        # filter can run against a plain (n_bag, n_spinorb) array.
-        bag_occ_matrix: np.ndarray = np.array([sd[0][0] for sd in bag_sds])
 
         # decimal -> bag index, so we can read c_d = <d|psi_0> directly.
         bag_dec_to_idx: Dict[int, int] = {
@@ -957,49 +957,34 @@ def make_en_bandit_loo_scorer(
         det_dec_to_idx: Dict[int, int] = {
             int(d): i for i, d in enumerate(snap.det_decimals)
         }
- 
+
         g_hat_sum = 0.0
         for d_dec in new_dets:
             d = int(d_dec)
-            if d not in det_dec_to_idx:
-                # Newly-seen SD not in this state's own support: cannot score
-                # it from alpha's perspective.  Should not happen given how
-                # seen_indices is maintained per-state, but be defensive.
+            if d not in det_dec_to_idx or d not in bag_dec_to_idx:
+                # Newly-seen SD outside this state's support, or not in the bag.
+                # Neither should happen given how seen_indices and the bag are
+                # maintained, but be defensive.
                 continue
- 
-            occ = snap.det_arrays[det_dec_to_idx[d]]
- 
-            h_dd = _cached_hdiag(occ, d)
-            en_denom = h_dd - E0
-            if en_denom < en_denom_floor:
-                # EN formula breaks down (denominator zero/negative) when the
-                # partial-CI E_0 sits above h_dd.  Skip, as make_en_scorer does.
-                continue
- 
-            sigma = _sigma_d(occ, bag_occ_matrix, gs_coeffs)
- 
-            # Deflation: subtract d's own self-term c_d * h_dd so the numerator
-            # measures d's coupling to S \ {d} (leave-one-out).
-            c_d = float(gs_coeffs[bag_dec_to_idx[d]]) if d in bag_dec_to_idx else 0.0
-            sigma_tilde = sigma - c_d * h_dd
 
-            # Deflation-norm: residual |phi_d> has norm sqrt(1-c_d^2), so q_d
-            # carries a 1/(1-c_d^2) factor.  Floor it for the |d>=|psi_0> case.
+            c_d = float(gs_coeffs[bag_dec_to_idx[d]])
             deflation_norm = 1.0 - c_d * c_d
-            if deflation_norm < deflation_norm_floor:
-                deflation_norm = deflation_norm_floor
+            if deflation_norm < DIV_GUARD:
+                continue  # d is numerically psi_0: q_d is 0/0 (see docstring)
 
-            # q_d >= 0 always (square / strictly-positive denominator).
-            g_hat_sum += (sigma_tilde * sigma_tilde) / (deflation_norm * en_denom)
- 
+            h_dd = _cached_hdiag(snap.det_arrays[det_dec_to_idx[d]], d)
+            en_denom = max(h_dd - E0, 0.0)  # variational: h_dd >= E0 for d in S
+
+            g_hat_sum += c_d * c_d * en_denom / deflation_norm
+
         return g_hat_sum / shots_this_rnd  # MC average over the shots spent
- 
+
     return _make_en_bandit_core(
         args, window=window, beta=beta,
         g_hat_fn=g_hat_fn, name="EN-bandit (deflated LOO)",
     )
- 
- 
+
+
 # ── Variant 2: Block leave-out ───────────────────────────────────────────────
  
 def make_en_bandit_block_scorer(
@@ -1007,7 +992,6 @@ def make_en_bandit_block_scorer(
     *,
     window: int = 3,
     beta: float = 1.0,
-    en_lift_floor: float = 0.0,
 ) -> ScorerFn:
     r"""
     Oracle-Free EN-Bandit scorer, Variant 2 -- Block leave-out.
@@ -1039,11 +1023,6 @@ def make_en_bandit_block_scorer(
         Sliding-window length W (in rounds) for averaging G_hat^{(r')}.
     beta : float, default 1.0
         SW-UCB exploration coefficient.
-    en_lift_floor : float, default 0.0
-        E_alpha^- - E_0 is clamped up to this floor.  The variational principle
-        guarantees the lift is >= 0; a tolerance-limited iterative solver can
-        nonetheless return a hair below E_0, which the clamp absorbs (and which
-        keeps the adaptive_sample loop's non-negativity assertion satisfied).
  
     Note
     ----
@@ -1093,9 +1072,11 @@ def make_en_bandit_block_scorer(
         # E_alpha^- : ground-state energy of the reduced pooled set.
         E_minus, _ = args.diagonalize_fn(reduced)
  
-        lift = E_minus - E0
-        if lift < en_lift_floor:
-            lift = en_lift_floor  # clamp variational/numerical noise
+        # Variational bound: removing determinants cannot lower E_0, so
+        # E_minus >= E0.  A tolerance-limited solve can return a hair below; that
+        # is noise, clamped to 0 (a sign correction, not a tunable floor -- it
+        # also keeps adaptive_sample's non-negativity assertion satisfied).
+        lift = max(E_minus - E0, 0.0)
  
         return lift / shots_this_rnd
  
@@ -1149,6 +1130,11 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
     eigenvector is indexed consistently with ``all_sds`` -- bit-for-bit the
     same contract the original code exposed, which the EN / EN-bandit scorers
     rely on when mapping bag positions to coefficients ``c_d = <d|psi_0>``.
+    The vector is in pyci's own (alpha-string x beta-string) phase convention;
+    anything contracting it with Helm_between_SDs elements must first multiply
+    by ``pyci_to_interleaved_phase`` (make_en_scorer does).  It is left in
+    pyci's convention here because it is also the warm-start seed and is
+    validated against ``sparse_op.matvec`` in bench_reallocation.py.
 
     Parameters of the returned closure
     ----------------------------------
