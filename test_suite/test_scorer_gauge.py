@@ -3,7 +3,7 @@ test_suite/test_scorer_gauge.py
 -------------------------------
 Regression tests for the determinant phase convention between pyci and
 Helm_between_SDs, and for the EN / EN-bandit (LOO) scorers that depend on it.
-See documents/adaptive_scorer_gauge_and_floors.md.
+See docs/adaptive_scorer_gauge_and_floors.md.
 
 Uses a tiny asymmetric H4 / STO-3G FCIDUMP (4 orbitals, 2a2b, 36 determinants)
 built in a tmp dir, so it needs no external files.
@@ -32,9 +32,9 @@ from utilcsf import (  # noqa: E402
     Helm_between_SDs, obt_phys_spatial_to_spin, tbt_phys_spatial_to_spin,
 )
 from utils_sample_reallocation_optimized import (  # noqa: E402
-    GlobalContext, ReoptScorerArgs, StateSnapshot, _spinorb_to_ab,
-    make_en_bandit_loo_scorer, make_en_scorer, make_pyci_diagonalizer,
-    pyci_to_interleaved_phase,
+    DIV_GUARD, GlobalContext, ReoptScorerArgs, StateSnapshot, _spinorb_to_ab,
+    adaptive_sample, make_en_bandit_loo_scorer, make_en_scorer,
+    make_pyci_diagonalizer, pyci_to_interleaved_phase,
 )
 
 
@@ -146,7 +146,7 @@ def test_en_scorer_matches_pyci_only_reference(h4):
     Hp = h4["Hp"]
     V = Hp[np.ix_(cand_idx, bag_idx)] @ c
     denom = np.diag(Hp)[cand_idx] - E0
-    keep = denom > 1e-12
+    keep = denom >= DIV_GUARD
     ref = np.sum(probs[cand_idx][keep] * V[keep] ** 2 / denom[keep])
     assert score == pytest.approx(ref, rel=1e-8)
 
@@ -183,3 +183,33 @@ def test_loo_closed_form_matches_explicit_deflated_sum(h4):
     # beta=0 removes the SW-UCB bonus, so on the first call the score is G_hat.
     score = make_en_bandit_loo_scorer(args, beta=0.0)(snap, ctx)
     assert score == pytest.approx(q_explicit.sum() / shots, rel=1e-8)
+
+
+def test_adaptive_sample_survives_a_failed_round_diagonalization(h4):
+    """A failed mid-run solve must not leave a stale ground state for the next
+    round's scorer (whose bag has grown since): that round falls back instead."""
+    sds = h4["sds"]
+    rng = np.random.default_rng(3)
+    tagged = []
+    for k, idx in enumerate((np.arange(0, len(sds), 2), np.arange(1, len(sds), 2))):
+        amp = rng.normal(size=idx.size)
+        amp /= np.linalg.norm(amp)
+        state = ([sds[i][0][0] for i in idx], [int(sds[i][1][0]) for i in idx], amp)
+        tagged.append((state, f"s{k}"))
+
+    real = make_pyci_diagonalizer(h4["path"], h4["nelec"])
+    calls = [0]
+
+    def flaky(all_sds, tol=1e-8):
+        calls[0] += 1
+        if calls[0] == 2:
+            raise RuntimeError("simulated eigensolver failure")
+        return real(all_sds, tol=tol)
+
+    args = ReoptScorerArgs(Enuc=h4["Enuc"], obt=h4["obt"], tbt=h4["tbt"], diagonalize_fn=flaky)
+    _, _, _, round_summary = adaptive_sample(
+        tagged, 40, {"s0": 0.5, "s1": 0.5}, make_en_scorer(args),
+        np.random.default_rng(0), args, n_rounds=4)
+    assert [r["E0"] is None for r in round_summary] == [False, True, False, False]
+    # the bag grew across the failed round, so a stale vector would have been the wrong length
+    assert round_summary[1]["cumulative_unique_dets"] > round_summary[0]["cumulative_unique_dets"]

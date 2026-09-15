@@ -14,6 +14,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Callable, Deque, Dict, List, Optional, Set, Tuple
 import os
+import inspect
 
 from utilcsf import Helm_between_SDs
 
@@ -24,9 +25,9 @@ from utilcsf import Helm_between_SDs
 # terms that are small anyway) fails in the opposite direction from a
 # denominator guard (would drop the terms that are largest).  Sign corrections
 # implied by the variational principle are max(., 0) in place, not knobs.
-# See documents/adaptive_scorer_gauge_and_floors.md.
+# See docs/adaptive_scorer_gauge_and_floors.md.
 P_MIN = 1e-16         # sampling probability below which an unseen det is ignored
-COEFF_CUTOFF = 1e-13  # |c_d'| (normalised bag amplitude) below which d' is dropped from <d|H|psi_0>
+COEFF_CUTOFF = 1e-13  # |c_d'| (normalised bag amplitude) below which d' is dropped from <d|H|psi_0>; used by make_en_scorer's coupling sum only
 DIV_GUARD = 1e-13     # smallest denominator trusted in a division (h_dd - E_0, 1 - c_d^2)
 
 
@@ -108,6 +109,20 @@ def pyci_to_interleaved_phase(occ_matrix: np.ndarray) -> np.ndarray:
     alpha_above = alpha.sum(axis=1, keepdims=True) - np.cumsum(alpha, axis=1)
     n_swaps = np.sum(beta * alpha_above, axis=1)
     return 1.0 - 2.0 * (n_swaps % 2)
+
+
+def _accepts_tol(fn: Callable) -> bool:
+    """Whether a diagonalize_fn takes the optional `tol` keyword (older ones do not)."""
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == "tol" or p.kind is p.VAR_KEYWORD for p in params)
+
+
+def _call_diagonalize(fn: Callable, all_sds: List[Any], tol: float) -> Tuple[float, Any]:
+    """Call a diagonalize_fn, passing `tol` only if it accepts one."""
+    return fn(all_sds, tol=tol) if _accepts_tol(fn) else fn(all_sds)
 
 
 def _split_budget(total: int, n: int) -> List[int]:
@@ -419,24 +434,22 @@ def adaptive_sample(
         _round_E0: Optional[float] = None
         _round_tol: Optional[float] = None
         if scorer_args.diagonalize_fn is not None and len(unique_sds) > 0:
-            # Every round solves to the same tolerance (scorer_args.eigensolver_tol):
-            # no interior/final split. (An earlier version loosened interior rounds to
-            # 1e-4 as a speed optimization, since EN/EN-bandit scorers only need the
-            # sign/rough magnitude of <d|H|psi_0> to rank states; removed so a single
-            # tolerance value governs the whole adaptive loop uniformly.)
-            _round_tol = scorer_args.eigensolver_tol
+            # Every round solves to scorer_args.eigensolver_tol (recorded as None for a
+            # diagonalize_fn that takes no tol).
+            _round_tol = (scorer_args.eigensolver_tol
+                          if _accepts_tol(scorer_args.diagonalize_fn) else None)
             try:
-                try:
-                    E0, vec_or_info = scorer_args.diagonalize_fn(
-                        unique_sds, tol=_round_tol)
-                except TypeError:
-                    # A diagonalize_fn that predates the optional tol kwarg.
-                    E0, vec_or_info = scorer_args.diagonalize_fn(unique_sds)
+                E0, vec_or_info = _call_diagonalize(
+                    scorer_args.diagonalize_fn, unique_sds, scorer_args.eigensolver_tol)
                 diag_cache['_E0'] = E0
                 diag_cache['_vec'] = vec_or_info
                 _round_E0 = E0
                 print(f"     E0 = {E0:.8f} Ha")
             except Exception as e:
+                # The previous round's ground state no longer matches the (grown) bag,
+                # and the scorers index its coefficients by bag position: drop it, so
+                # next round's adaptation falls back to uniform instead.
+                diag_cache.clear()
                 print(f"     diag hiccup: {e}")
 
         round_summary.append({
@@ -460,10 +473,9 @@ def adaptive_sample(
 
 # ── shared helpers ───────────────────────────────────────────────────────────
 #
-# Both the oracle EN scorer and the EN-bandit (deflated LOO) scorer need the
-# same two primitives: a cached <d|H|d> lookup, and a vectorized-pruned
-# <d|H|psi_0> coupling against the discovered-SD bag.  Factored out once here
-# instead of duplicated per scorer closure.
+# A cached <d|H|d> lookup (oracle EN and deflated-LOO scorers) and the
+# vectorized-pruned <d|H|psi_0> coupling against the discovered-SD bag
+# (oracle EN scorer).
 
 def _make_hdiag_cache(args: ReoptScorerArgs) -> Callable[[np.ndarray, int], float]:
     """Return a cached <d|H|d> lookup, keyed by det_decimal.
@@ -531,9 +543,11 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
         en_correction_i = |<d_i|H|psi_0>|^2 / (<d_i|H|d_i> - E_0)
         score_alpha     = sum_{unseen i} en_correction_i * sampling_prob_i
 
-    Only determinants with <d_i|H|d_i> > E_0 are counted (positive EN denominator);
-    candidates at or below E_0 are skipped — their EN correction is undefined or
-    negative, which can happen when the partial-CI E_0 is above some diagonal elements.
+    Candidates are the state's own unseen determinants. State supports are disjoint
+    by construction, so no candidate is already in the bag S (EN assumes i is outside
+    S; a determinant in S would score E_0^2 c_i^2 / (h_ii - E_0)). Candidates with
+    <d_i|H|d_i> - E_0 < DIV_GUARD are skipped: EN is undefined there (see the inline
+    comment on intruders).
 
     Requires ctx.ground_state_energy and ctx.ground_state_vector to be populated
     (i.e. a diagonalize_fn must be provided in ReoptScorerArgs so that the first
@@ -553,7 +567,7 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     of the occupation vectors.  They differ by a per-determinant sign, so the
     vector is multiplied by pyci_to_interleaved_phase(bag) before being
     contracted with Helm_between_SDs elements (see
-    documents/adaptive_scorer_gauge_and_floors.md).
+    docs/adaptive_scorer_gauge_and_floors.md).
     """
     _cached_hdiag = _make_hdiag_cache(args)
 
@@ -605,7 +619,7 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
             # unbounded.  The 2x2 form sqrt((D/2)^2 + V^2) - D/2 is finite for
             # any sign of D and reduces to V^2/D for D >> |V|; it is
             # deliberately NOT used yet (it would change the oracle's values vs
-            # every past run).  See documents/adaptive_scorer_gauge_and_floors.md.
+            # every past run).  See docs/adaptive_scorer_gauge_and_floors.md.
             en_denominator = _cached_hdiag(candidate_occ_vec, candidate_decimal) - ground_state_energy
             if en_denominator < DIV_GUARD:
                 continue
@@ -878,7 +892,7 @@ def make_en_bandit_loo_scorer(
     by the eigensolver residual.  An earlier version summed <d|H|psi_0> with
     Helm_between_SDs against pyci's eigenvector, which mixed phase conventions
     and gave a tolerance-independent error in sigma_tilde_d -- see
-    documents/adaptive_scorer_gauge_and_floors.md.
+    docs/adaptive_scorer_gauge_and_floors.md.
 
     G_hat treats the batch ADDITIVELY (each d scored independently); use
     Variant 2 (make_en_bandit_block_scorer) as the additivity audit.
@@ -913,14 +927,9 @@ def make_en_bandit_loo_scorer(
 
     def g_hat_fn(snap: "StateSnapshot", ctx: "GlobalContext",
                  new_dets: Set[int], shots_this_rnd: int) -> float:
-        # Nothing new to score -> no evidence this round. Recording 0 here is only
-        # rescuable, per-state, by the SW-UCB bonus (`beta`) or `exploration` -- both are
-        # 0.0 in every shipped config, so this IS the absorbing-zero path the investigation
-        # documents. The one other escape is a caller-level fallback, unrelated to this
-        # function: `adaptive_sample`'s "all scores zero" branch (~line 279) redistributes
-        # the WHOLE round's adapt budget by the prior weight whenever every state's score
-        # underflows to 0 in the same round -- see that function for how this interacts
-        # with the per-state absorption described here.
+        # Nothing new to score -> no evidence this round, recorded as 0. Only the SW-UCB
+        # bonus (beta), exploration, or adaptive_sample's all-scores-zero fallback can
+        # give the state shots again (the absorbing-zero mechanism).
         if shots_this_rnd <= 0 or not new_dets:
             return 0.0
 
@@ -931,14 +940,15 @@ def make_en_bandit_loo_scorer(
             )
 
         E0: float = ctx.ground_state_energy
-        gs_coeffs: np.ndarray = ctx.ground_state_vector
+        # pyci phase convention; only c_d^2 is used below, so no phase fix is needed.
+        raw_gs_coeffs: np.ndarray = ctx.ground_state_vector
 
         # Snapshot the bag as a plain list so any later append to
-        # ctx.all_discovered_sds cannot desynchronise it from gs_coeffs.
+        # ctx.all_discovered_sds cannot desynchronise it from raw_gs_coeffs.
         bag_sds: List[Any] = list(ctx.all_discovered_sds)
-        assert len(bag_sds) == len(gs_coeffs), (
+        assert len(bag_sds) == len(raw_gs_coeffs), (
             f"bag length ({len(bag_sds)}) != gs_coeffs length "
-            f"({len(gs_coeffs)}); ground-state vector is stale"
+            f"({len(raw_gs_coeffs)}); ground-state vector is stale"
         )
 
         # decimal -> bag index, so we can read c_d = <d|psi_0> directly.
@@ -959,7 +969,7 @@ def make_en_bandit_loo_scorer(
                 # maintained, but be defensive.
                 continue
 
-            c_d = float(gs_coeffs[bag_dec_to_idx[d]])
+            c_d = float(raw_gs_coeffs[bag_dec_to_idx[d]])
             deflation_norm = 1.0 - c_d * c_d
             if deflation_norm < DIV_GUARD:
                 continue  # d is numerically psi_0: q_d is 0/0 (see docstring)
@@ -1034,10 +1044,7 @@ def make_en_bandit_block_scorer(
     def g_hat_fn(snap: "StateSnapshot", ctx: "GlobalContext",
                  new_dets: Set[int], shots_this_rnd: int) -> float:
         # No shots / no new SDs -> the reduced set equals the full set, the lift is
-        # exactly 0. Same caveat as en_bandit_loo's g_hat_fn: rescue via the SW-UCB
-        # bonus/exploration only applies if beta/exploration are nonzero (both are 0.0
-        # in every shipped config); the actual escape, when one exists, is
-        # `adaptive_sample`'s caller-level "all scores zero" fallback (~line 279).
+        # exactly 0 (same absorbing-zero caveat as en_bandit_loo's g_hat_fn).
         if shots_this_rnd <= 0 or not new_dets:
             return 0.0
  
@@ -1065,7 +1072,7 @@ def make_en_bandit_block_scorer(
             return 0.0
  
         # E_alpha^- : ground-state energy of the reduced pooled set.
-        E_minus, _ = args.diagonalize_fn(reduced, tol=args.eigensolver_tol)
+        E_minus, _ = _call_diagonalize(args.diagonalize_fn, reduced, args.eigensolver_tol)
  
         # Variational bound: removing determinants cannot lower E_0, so
         # E_minus >= E0.  A tolerance-limited solve can return a hair below; that
@@ -1136,10 +1143,8 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
     all_sds : list
         Determinant bag in the triplet format ``[[occ], [decimal], amp]``.
     tol : float, optional (default 1e-8)
-        ARPACK convergence tolerance for this call.  The adaptive loop passes a
-        looser value on non-final rounds (the EN score only needs the sign and
-        rough magnitude of the coupling to rank states); the final round
-        tightens it so the banked ``E0`` and the warm-start seed are accurate.
+        ARPACK convergence tolerance for this call.  The adaptive loop and the
+        block scorer pass ``ReoptScorerArgs.eigensolver_tol``.
     """
     import pyci
 
@@ -1158,6 +1163,10 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
         if state["ham"] is None:
             state["ham"] = pyci.hamiltonian(fcidump_path)
         return state["ham"]
+
+    def _reset_chain() -> None:
+        """Forget the incremental chain (the Hamiltonian is kept); the next call rebuilds it."""
+        state.update(wfn=None, op=None, chain_keys=[], prev_vec=None, prev_energy=None)
 
     def _solve(op, ndet: int, c0: Optional[np.ndarray], tol: float) -> Tuple[float, np.ndarray]:
         """Ground-state solve.  The 1x1 CI matrix is handled without ARPACK."""
@@ -1229,36 +1238,43 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
         if n_chain == 0:
             return _rebuild_chain(all_sds, tol)
 
-        ham = _get_ham()
-        wfn = state["wfn"]
+        # The chain is extended before the solve. If anything below fails, the chain
+        # and the stored eigenpair no longer agree, and a later call on the same bag
+        # would return the previous, shorter vector -- so reset and let it rebuild.
+        try:
+            ham = _get_ham()
+            wfn = state["wfn"]
 
-        # Add ONLY the suffix -- the determinants new since the last chain call.
-        for k in range(n_chain, n_in):
-            a, b = _spinorb_to_ab(all_sds[k][0][0])
-            idx = wfn.add_det([a, b])
-            if idx == -1:
-                # PyCI reports the det as already present.  Upstream dedup plus
-                # the 1:1 (decimal <-> alpha,beta) mapping make this impossible,
-                # but if it ever happens chain_keys would desync from the wfn
-                # length and break the scorer's bag<->coeff alignment.  Fall back
-                # to a clean rebuild, which always returns len(all_sds) coeffs.
-                return _rebuild_chain(all_sds, tol)
-            chain_keys.append(incoming_keys[k])
+            # Add ONLY the suffix -- the determinants new since the last chain call.
+            for k in range(n_chain, n_in):
+                a, b = _spinorb_to_ab(all_sds[k][0][0])
+                idx = wfn.add_det([a, b])
+                if idx == -1:
+                    # PyCI reports the det as already present.  Upstream dedup plus
+                    # the 1:1 (decimal <-> alpha,beta) mapping make this impossible,
+                    # but if it ever happens chain_keys would desync from the wfn
+                    # length and break the scorer's bag<->coeff alignment.  Fall back
+                    # to a clean rebuild, which always returns len(all_sds) coeffs.
+                    return _rebuild_chain(all_sds, tol)
+                chain_keys.append(incoming_keys[k])
 
-        # Extend the operator in place over the enlarged wfn (no reconstruction).
-        state["op"].update(ham, wfn)
-        op = state["op"]
-        n_now = len(chain_keys)
+            # Extend the operator in place over the enlarged wfn (no reconstruction).
+            state["op"].update(ham, wfn)
+            op = state["op"]
+            n_now = len(chain_keys)
 
-        # Warm start: previous eigenvector padded with zeros for the new rows.
-        c0 = None
-        if state["prev_vec"] is not None and n_now > 1:
-            prev = np.asarray(state["prev_vec"], dtype=float)
-            if prev.shape[0] <= n_now:
-                c0 = np.zeros(n_now, dtype=float)
-                c0[: prev.shape[0]] = prev
+            # Warm start: previous eigenvector padded with zeros for the new rows.
+            c0 = None
+            if state["prev_vec"] is not None and n_now > 1:
+                prev = np.asarray(state["prev_vec"], dtype=float)
+                if prev.shape[0] <= n_now:
+                    c0 = np.zeros(n_now, dtype=float)
+                    c0[: prev.shape[0]] = prev
 
-        e0, vec = _solve(op, n_now, c0, tol)
+            e0, vec = _solve(op, n_now, c0, tol)
+        except Exception:
+            _reset_chain()
+            raise
         state["prev_energy"], state["prev_vec"] = e0, vec
         return e0, vec
 
