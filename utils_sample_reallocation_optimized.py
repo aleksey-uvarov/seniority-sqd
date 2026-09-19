@@ -44,6 +44,7 @@ class ReoptScorerArgs:
     p_min: float = P_MIN                    # ignore unseen dets below this prob (see P_MIN)
     diagonalize_fn: Optional[Callable] = None   # (all_sds[, tol]) -> (E0, vec); vec in pyci's phase convention (see pyci_to_interleaved_phase)
     eigensolver_tol: float = 1e-8           # op.solve tol= for every round-loop diagonalization
+    explicit_access_to_qsense_amplitudes: bool = True  # if True, make_en_scorer weights each unseen det's EN correction by its true sampling probability; if False, every unseen det is weighted equally (an ablation -- only consulted by the oracle EN scorer, not the oracle-free EN-bandit variants)
 
 
 @dataclass
@@ -58,6 +59,7 @@ class StateSnapshot:
     probabilities: np.ndarray               # full |c_i|^2 vector
     det_arrays: List[np.ndarray]            # occupation vectors for all dets
     det_decimals: List[int]                 # decimal index for each det
+    draw_counts: Dict[int, int] = field(default_factory=dict)  # {det_decimal: cumulative times drawn}
 
 
 @dataclass
@@ -258,7 +260,7 @@ def adaptive_sample(
             state=state, probs=probs,
             det_arrays=state[0],
             det_decimals=det_decimals_arr,
-            seen=set(), k=0,
+            seen=set(), k=0, draw_counts={},
         )
 
     # ── pool sizes ──
@@ -347,6 +349,7 @@ def adaptive_sample(
                     probabilities=curr_state_info["probs"],
                     det_arrays=curr_state_info["det_arrays"],
                     det_decimals=[int(d) for d in curr_state_info["det_decimals"]],
+                    draw_counts=curr_state_info["draw_counts"],
                 )
                 scores[uid] = scorer(snap, ctx)
 
@@ -389,7 +392,7 @@ def adaptive_sample(
             )
             curr_state_info["k"] += sample_budget_for_curr_state_for_curr_round # update how many times we've sampled from this state
 
-            unique_indices_drawn = np.unique(indices)  # collapse 10^8 -> ~hundreds in C
+            unique_indices_drawn, round_counts = np.unique(indices, return_counts=True)  # collapse 10^8 -> ~hundreds in C
             if unique_indices_drawn.size == 0:
                 continue
 
@@ -398,6 +401,14 @@ def adaptive_sample(
 
             # Update per-state seen set in one shot (set.update beats per-element set.add)
             curr_state_info["seen"].update(int(d) for d in decimals_drawn)
+
+            # Cumulative per-determinant draw counts (needed by the Good-Turing
+            # singleton scorer: singletons = dets with count == 1 across ALL
+            # rounds, not just this one).
+            draw_counts = curr_state_info["draw_counts"]
+            for dec, cnt in zip(decimals_drawn, round_counts):
+                dec = int(dec)
+                draw_counts[dec] = draw_counts.get(dec, 0) + int(cnt)
 
             # Globally novel dets are the ones that weren't already in the bag.
             # We have to walk these in Python because we need the corresponding
@@ -538,6 +549,7 @@ def _h_coupling_to_bag(
 
 def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     """
+    à la factory design pattern
     Epstein–Nesbet perturbative score for a state alpha:
 
         en_correction_i = |<d_i|H|psi_0>|^2 / (<d_i|H|d_i> - E_0)
@@ -605,7 +617,7 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
         for det_idx, candidate_decimal in enumerate(snap.det_decimals):
             if candidate_decimal in snap.seen_indices:
                 continue
-            sampling_prob = float(snap.probabilities[det_idx])
+            sampling_prob = float(snap.probabilities[det_idx]) if args.explicit_access_to_qsense_amplitudes else 1.0
             if sampling_prob < args.p_min:
                 continue
 
@@ -717,6 +729,7 @@ def _make_en_bandit_core(
     beta: float,
     g_hat_fn: Callable[["StateSnapshot", "GlobalContext", Set[int], int], float],
     name: str,
+    remember_only_the_good_times: bool = False,
 ) -> ScorerFn:
     """
     Shared SW-UCB / sliding-window machinery for the EN-bandit scorers.
@@ -792,11 +805,20 @@ def _make_en_bandit_core(
         g_hat = float(g_hat_fn(snap, ctx, new_dets, shots_this_rnd))
  
         # ── (3) push into the length-W sliding window ──
+
         if uid not in _score_history:
             _score_history[uid] = deque(maxlen=window)
             _shots_history[uid] = deque(maxlen=window)
-        _score_history[uid].append(g_hat)
-        _shots_history[uid].append(shots_this_rnd)
+
+        if remember_only_the_good_times and shots_this_rnd == 0:
+            # If the state was not pulled at all this round, do not record a
+            # zero score.  This keeps the sliding window from being polluted by
+            # rounds where the state was not sampled, which would otherwise
+            # artificially depress its G_bar^{(W)} and n_alpha^{(W)}.
+            pass
+        else:
+            _score_history[uid].append(g_hat)
+            _shots_history[uid].append(shots_this_rnd)
  
         # ── (4) sliding-window aggregates  G_bar^{(W)} , n_alpha^{(W)} ──
         if len(_score_history[uid]) == 0:
@@ -855,6 +877,7 @@ def make_en_bandit_loo_scorer(
     *,
     window: int = 3,
     beta: float = 1.0,
+    remember_only_the_good_times: bool = False, # if true, only give a round a score of 0 if it had SOME shots allocated to it AND it produced no new determinants; if false, any round with no new determinants scores 0, even if it had shots allocated to itccd
 ) -> ScorerFn:
     """
     Oracle-Free EN-Bandit scorer, Variant 1 -- Deflated leave-one-out.
@@ -983,7 +1006,7 @@ def make_en_bandit_loo_scorer(
 
     return _make_en_bandit_core(
         args, window=window, beta=beta,
-        g_hat_fn=g_hat_fn, name="EN-bandit (deflated LOO)",
+        g_hat_fn=g_hat_fn, name="EN-bandit (deflated LOO)", remember_only_the_good_times=remember_only_the_good_times,
     )
 
 
@@ -994,6 +1017,7 @@ def make_en_bandit_block_scorer(
     *,
     window: int = 3,
     beta: float = 1.0,
+    remember_only_the_good_times: bool = False, # if true, only give a round a score of 0 if it had SOME shots allocated to it AND it produced no new determinants; if false, any round with no new determinants scores 0, even if it had shots allocated to it
 ) -> ScorerFn:
     r"""
     Oracle-Free EN-Bandit scorer, Variant 2 -- Block leave-out.
@@ -1085,9 +1109,135 @@ def make_en_bandit_block_scorer(
     return _make_en_bandit_core(
         args, window=window, beta=beta,
         g_hat_fn=g_hat_fn, name="EN-bandit (block leave-out)",
+        remember_only_the_good_times=remember_only_the_good_times,
     )
- 
- 
+
+
+# ── Variant 3: Good-Turing singleton estimator ───────────────────────────────
+
+def make_en_bandit_loo_goodturing_scorer(
+    args,                          # ReoptScorerArgs
+    *,
+    window: int = 3,
+    beta: float = 1.0,
+    remember_only_the_good_times: bool = False,
+) -> ScorerFn:
+    r"""
+    Oracle-Free EN-Bandit scorer, Variant 3 -- Good-Turing singleton estimator.
+
+    Variant 1 (make_en_bandit_loo_scorer) scores a round by its newly-revealed
+    determinants N_alpha^{(r-1)}.  Because "has this det been seen" is
+    monotonic, a round that surfaces nothing new always scores exactly 0, even
+    when state alpha's unseen tail is far from exhausted -- the estimator
+    cannot tell "nothing left to find" from "just didn't draw anything new
+    this particular round".
+
+    This variant replaces the novelty indicator 1[X_d >= 1] with the
+    Good-Turing singleton indicator 1[X_d == 1], counted over ALL cumulative
+    draws from state alpha (StateSnapshot.draw_counts), not just this round's
+    batch:
+
+        F1_alpha            = { d : draw_counts[d] == 1 }   (singletons)
+        G_hat_alpha^{(r-1)} = (1 / n_alpha_cumulative) * sum_{d in F1_alpha} q_d^LOO
+
+    with n_alpha_cumulative = snap.samples_drawn (total shots ever fired at
+    alpha) and the same closed-form deflated leave-one-out term as Variant 1,
+    q_d = c_d^2 (h_dd - E_0) / (1 - c_d^2).  A determinant drawn exactly once
+    sits at the boundary of the sample -- Good-Turing evidence that there is
+    more of the distribution's mass still unseen; a determinant drawn many
+    times is "worked out" and stops contributing.  Because F1_alpha is a
+    property of the whole draw history rather than of this round's batch, a
+    round with zero new determinants can still score nonzero whenever earlier
+    singletons have not yet been re-drawn.
+
+    Guards are identical to Variant 1 (see make_en_bandit_loo_scorer):
+    h_dd - E_0 is clamped to >= 0 (variational principle; a negative value is
+    solver noise), and 1 - c_d^2 < DIV_GUARD drops d (q_d is 0/0 there).
+
+    Parameters
+    ----------
+    args : ReoptScorerArgs
+        Must have args.diagonalize_fn wired up.
+    window : int, default 3
+        Sliding-window length W (in rounds) for averaging G_hat^{(r')}.
+    beta : float, default 1.0
+        SW-UCB exploration coefficient.
+    """
+    if args.diagonalize_fn is None:
+        raise ValueError(
+            "EN-bandit (Good-Turing singleton) scorer requires args.diagonalize_fn "
+            "to be set (needs E_0 and the ground-state vector each round)"
+        )
+
+    # <d|H|d> cache shared across every round and state this scorer sees.
+    _cached_hdiag = _make_hdiag_cache(args)
+
+    def g_hat_fn(snap: "StateSnapshot", ctx: "GlobalContext",
+                 new_dets: Set[int], shots_this_rnd: int) -> float:
+        # Singletons: determinants drawn exactly once across ALL cumulative
+        # draws from this state, not just this round's batch.
+        singletons = {d for d, count in snap.draw_counts.items() if count == 1}
+        if not singletons:
+            return 0.0
+
+        n_cumulative = snap.samples_drawn  # total shots ever fired at this state
+        if n_cumulative <= 0:
+            return 0.0
+
+        if ctx.ground_state_vector is None:
+            raise ValueError(
+                "EN-bandit (Good-Turing singleton) scorer requires the ground-state "
+                "vector in ctx (set args.diagonalize_fn)"
+            )
+
+        E0: float = ctx.ground_state_energy
+        # pyci phase convention; only c_d^2 is used below, so no phase fix is needed.
+        raw_gs_coeffs: np.ndarray = ctx.ground_state_vector
+
+        # Snapshot the bag as a plain list so any later append to
+        # ctx.all_discovered_sds cannot desynchronise it from raw_gs_coeffs.
+        bag_sds: List[Any] = list(ctx.all_discovered_sds)
+        assert len(bag_sds) == len(raw_gs_coeffs), (
+            f"bag length ({len(bag_sds)}) != gs_coeffs length "
+            f"({len(raw_gs_coeffs)}); ground-state vector is stale"
+        )
+
+        # decimal -> bag index, so we can read c_d = <d|psi_0> directly.
+        bag_dec_to_idx: Dict[int, int] = {
+            int(sd[1][0]): i for i, sd in enumerate(bag_sds)
+        }
+        # decimal -> index within THIS state's determinant list (for occ vecs).
+        det_dec_to_idx: Dict[int, int] = {
+            int(d): i for i, d in enumerate(snap.det_decimals)
+        }
+
+        g_hat_sum = 0.0
+        for d_dec in singletons:
+            d = int(d_dec)
+            if d not in det_dec_to_idx or d not in bag_dec_to_idx:
+                # Singleton outside this state's support, or not in the bag.
+                # Neither should happen given how draw_counts and the bag are
+                # maintained, but be defensive.
+                continue
+
+            c_d = float(raw_gs_coeffs[bag_dec_to_idx[d]])
+            deflation_norm = 1.0 - c_d * c_d
+            if deflation_norm < DIV_GUARD:
+                continue  # d is numerically psi_0: q_d is 0/0 (see docstring)
+
+            h_dd = _cached_hdiag(snap.det_arrays[det_dec_to_idx[d]], d)
+            en_denom = max(h_dd - E0, 0.0)  # variational: h_dd >= E0 for d in S
+
+            g_hat_sum += c_d * c_d * en_denom / deflation_norm
+
+        return g_hat_sum / n_cumulative  # divide by CUMULATIVE shots, not round shots
+
+    return _make_en_bandit_core(
+        args, window=window, beta=beta,
+        g_hat_fn=g_hat_fn, name="EN-bandit (Good-Turing singleton)",
+        remember_only_the_good_times=remember_only_the_good_times,
+    )
+
 
 # ── pyci diagonalizer ────────────────────────────────────────────────────────
 

@@ -325,15 +325,6 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel(
     """
     Parallelized drop-in replacement for
     ``select_ia_pairs_for_CSF_E0_with_sym_CSF``.
-
-    Parameters are identical to the original.  ``nparal`` now controls both:
-      * the parallel build of the large base Hmat_CSF (same as before), AND
-      * the number of worker processes for the outer CSF loop (new).
-
-    The two uses of nparal happen at different times so there is no nesting:
-      1. Main process builds Hmat_CSF with nparal workers (Pool closed).
-      2. Main process opens a new Pool(nparal) to dispatch CSF workers.
-      3. Each CSF worker uses serial H builds internally (no sub-pools).
     """
     # Lazy import so this file can be imported without utilcsf on the path
     # (the workers import it themselves).

@@ -37,6 +37,7 @@ from utils_sample_reallocation_optimized import (
     make_en_scorer,
     make_en_bandit_loo_scorer,
     make_en_bandit_block_scorer,
+    make_en_bandit_loo_goodturing_scorer,
     make_pyci_diagonalizer
 )
 from orbital_rotation_utils import run_rotation_and_report
@@ -183,7 +184,8 @@ def UCSFs_from_pair_amplitudes(list_CSF,
                                return_pair_diagnostics=False,
                                return_theta_summary=False,
                                psi_ref=None, psi_ref_info=None,
-                               n_spatialmo=None, nelec=None):
+                               n_spatialmo=None, nelec=None,
+                               supplement_en_by_mp2=False):
     # ia pairs: i (hole) ranges 0..actmo_end, a (particle) ranges actmo_start..nmo-1,
     # i<a only. See prepare_mp2_amplitudes_actmo's / prepare_en_amplitudes_actmo's
     # own docstrings for what "hole"/"particle" mean for each pair_amplitude_source.
@@ -246,7 +248,8 @@ def UCSFs_from_pair_amplitudes(list_CSF,
                 n_spatialmo=n_spatialmo, nelec=nelec,
                 actmo_start=actmo_start, actmo_end=actmo_end,
                 pool_lookup=pool_lookup, nparal=nparal,
-                want_rows=return_pair_diagnostics)
+                want_rows=return_pair_diagnostics,
+                supplement_en_by_mp2=supplement_en_by_mp2)
         for iref in range(len(list_list_ia)):
             assert len(list_list_mp2_ampld_for_Uext[iref]) == len(list_list_genmat[iref])
     else:
@@ -543,7 +546,22 @@ def validate_arguments(args: Any) -> None:
             raise ValueError(
                 f"--theta_ref_seniority must be a non-negative even integer (singlet CSFs "
                 f"only), got {args.theta_ref_seniority}")
-
+    if args.theta_ref_hf:
+        if args.pair_amplitude_source != "en-csf":
+            raise ValueError(
+                "--theta_ref_hf only applies to --pair_amplitude_source en-csf")
+        if args.theta_ref_seniority is not None:
+            raise ValueError(
+                "--theta_ref_hf and --theta_ref_seniority are mutually exclusive: "
+                "--theta_ref_hf replaces the diagonalized-seniority-sector psi_ref "
+                "with the literal single HF/Aufbau determinant (see "
+                "per_csf_thetas.build_hf_reference_state), so there is no sector to pick.")
+    if args.supplement_en_by_mp2 and args.pair_amplitude_source != "en-csf":
+        raise ValueError(
+            "--supplement_en_by_mp2 only applies to --pair_amplitude_source en-csf")
+    # todo:if shots are fewer than states*rounds, throw an error
+    # if args.shots < args.rounds * (some combinatorial function of max seniority and spin and number of orbitals and number of electrons) throw an error 
+    
 def write_sampled_sds(unique_sds: List[Any], output_file: str) -> None:
     """Write sampled Slater determinants to file."""
     print(f"Writing {len(unique_sds)} unique sampled SDs to {output_file}")
@@ -913,7 +931,34 @@ def make_parser():
                              "--pair_amplitude_source en-csf. Default (omitted) resolves to the "
                              "maximum attainable seniority of the CSF active space. Must be a "
                              "non-negative even integer no larger than that maximum. Ignored by "
-                             "every other pair_amplitude_source.")
+                             "every other pair_amplitude_source. Mutually exclusive with "
+                             "--theta_ref_hf.")
+
+    parser.add_argument("--theta_ref_hf",
+                        action="store_true",
+                        help="For --pair_amplitude_source en-csf, use the literal single "
+                             "closed-shell HF/Aufbau determinant as psi_ref instead of "
+                             "diagonalizing a seniority sector (see "
+                             "per_csf_thetas.build_hf_reference_state). Cheaper (no Hmat "
+                             "build/diagonalization) and a qualitatively different reference "
+                             "(seniority 0, one determinant) from the default. Mutually "
+                             "exclusive with --theta_ref_seniority.")
+
+    parser.add_argument("--supplement_en_by_mp2",
+                        action="store_true",
+                        help="For --pair_amplitude_source en-csf: when a (CSF,i,a) has no "
+                             "direct EN coefficients AND no donor either (psi_ref carries no "
+                             "information about this pair from this CSF or any nearby one -- "
+                             "the 'pool' tier in the [THETA] summary), use "
+                             "arctan(pool amplitude) -- the plain MP2 orbital-energy-"
+                             "denominator angle -- instead of the default theta=0.0. This "
+                             "substitutes a DIFFERENT perturbation theory's (MP2's) answer "
+                             "for a quantity that was supposed to come from EN perturbation "
+                             "theory relative to psi_ref, which is not a physically motivated "
+                             "choice -- kept only for reproducing pre-existing runs that "
+                             "relied on it (see per_csf_thetas.compute_per_csf_thetas's "
+                             "docstring). Default (omitted): don't rotate a pair psi_ref has "
+                             "no opinion on.")
 
     # parser.add_argument("input_fcidump", help="Path to the input FCIDUMP file")
     parser.add_argument("lowest_mo_csf", help="Lowest active MO for creating CSFs", type=int)
@@ -926,7 +971,7 @@ def make_parser():
                         default=0.)
     parser.add_argument("--nparal", help="Number of parallel processes", default=2, type=int)
     parser.add_argument("--shots", help="Number of measurements",
-                        type=int, default=1000)
+                        type=int, default=10000)
     parser.add_argument("--max_seniority", help="Maximum seniority of CSFs",
                         type=int, default=4)
     parser.add_argument("--seniorities",
@@ -999,15 +1044,21 @@ def make_parser():
                              "is set): 'en' (Epstein-Nesbet with intermediate diag), "
                              "'en_bandit_loo' (oracle-free EN-bandit, deflated leave-one-out variant), "
                              "'en_bandit_block' (oracle-free EN-bandit, block leave-out variant), "
+                             "'en_bandit_loo_goodturing' (oracle-free EN-bandit, Good-Turing singleton "
+                             "estimator -- scores off cumulative singleton determinants instead of "
+                             "this round's novelties), "
                              "'product_space_en' (EN in α×β product space — use with --split_spins), "
                              "'string_novelty' (expected new product-space dets per shot)",
                         type=str, default=None)
+    parser.add_argument("--no_explicit_access_to_qsense_amplitudes",
+                            help="Disable explicit access to qSense amplitudes for adaptive sampling (only applies in conjunction with --adaptive_sampling_scorer 'en').",
+                            action="store_true")
     parser.add_argument("--exploration",
                         help="fraction of budget for uniform scouting (adaptive sampling)",
                         type=float, default=0.05)
     parser.add_argument("--adaptation",
                         help="fraction of budget for scorer-driven reallocation (adaptive sampling)",
-                        type=float, default=0.30)
+                        type=float, default=0.95)
     parser.add_argument("--adaptive_n_rounds",
                         help="number of rounds for adaptive sampling",
                         type=int, default=4)
@@ -1024,7 +1075,17 @@ def make_parser():
                              "of states with few samples (widens confidence intervals); "
                              "β=0 reduces to a pure greedy (exploitation-only) policy. "
                              "Only used when --adaptive_sampling_scorer=en_bandit_loo or en_bandit_block.",
-                        type=float, default=1.0)
+                        type=float, default=0)
+    parser.add_argument("--en_bandit_skip_unfunded",
+                        help="For the EN-bandit scorers: skip recording a score for any round "
+                             "where a state received zero shots. Without this, g_hat_fn returns "
+                             "0.0 for an unfunded round and that fabricated 0.0 is pushed onto "
+                             "the sliding window as if it were a real measurement -- at window=1 "
+                             "(the common case) with exploration=0, a 0 score means 0 shots next "
+                             "round, which produces another fabricated 0: an absorbing state. "
+                             "Only used when --adaptive_sampling_scorer=en_bandit_loo, "
+                             "en_bandit_block, or en_bandit_loo_goodturing.",
+                        action="store_true")
     parser.add_argument("--eigensolver_tol",
                         help="PyCI op.solve tol= for every diagonalization this run performs: the "
                              "adaptive-sampling round-loop's every-round solve, en_bandit_block's own "
@@ -1034,6 +1095,7 @@ def make_parser():
                              "historical literal exactly; passing this flag makes all of them use the "
                              "SAME value for a coherent tolerance experiment.",
                         type=float, default=None)
+    
 
     parser.add_argument(
         "--cache_dir",
@@ -1220,7 +1282,7 @@ def write_pair_amplitude_pool(pool_rows: List[Tuple[List[int], float, float]], o
 def write_csf_pair_selection(selection_rows: List[Tuple[Any, ...]], output_dir: str,
                              pair_amplitude_source: str, orbene_source: str,
                              filename: str = "csf_pair_selection.csv",
-                             theta_ref_seniority: Optional[int] = None) -> None:
+                             theta_ref_seniority: Optional[Union[int, str]] = None) -> None:
     """Write the per-CSF selected-pair/theta table to a CSV file.
 
     One row per (CSF, selected pair): which (i,a) pairs from the global pool
@@ -1361,7 +1423,7 @@ if __name__=="__main__":
                                     somo_dmo=filtered_SOMO_DMO)
 
         if args.clairvoyant:
-
+            # didn't work
             clairvoyant_cutoff = args.clairvoyant_cutoff if args.clairvoyant_cutoff is not None else 1e-4
 
             alpha_and_beta_occupation_nums = (nelec//2, nelec//2)
@@ -1395,25 +1457,26 @@ if __name__=="__main__":
             ]
             _ucsf_infix = ""
         else:
-            excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))
+            excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))# duh
 
             # Resolve psi_ref's seniority sector up front: it is part of the
-            # UCSF cache key, so it must be pinned to a concrete integer
-            # BEFORE the key is built (otherwise 'auto' on two differently
-            # sized active spaces would collide).
-            theta_ref_seniority = None
+            # UCSF cache key, so it must be pinned to a concrete value BEFORE
+            # the key is built
             if args.pair_amplitude_source == "en-csf":
-                _nactorb = highest_mo_csf - lowest_mo_csf + 1
-                _nelact = nelec - lowest_mo_csf * 2
-                _sen_max = per_csf_thetas.max_attainable_seniority(_nactorb, _nelact)
-                theta_ref_seniority = (
-                    _sen_max if args.theta_ref_seniority is None else args.theta_ref_seniority)
-                if theta_ref_seniority > _sen_max:
-                    raise ValueError(
-                        f"--theta_ref_seniority {theta_ref_seniority} exceeds the maximum "
-                        f"attainable seniority {_sen_max} for the CSF active space "
-                        f"[{lowest_mo_csf}, {highest_mo_csf}] ({_nelact} electrons in "
-                        f"{_nactorb} orbitals)")
+                if args.theta_ref_hf:
+                    theta_ref_seniority = "hf"
+                else:
+                    _nactorb = highest_mo_csf - lowest_mo_csf + 1
+                    _nelact = nelec - lowest_mo_csf * 2
+                    _sen_max = per_csf_thetas.max_attainable_seniority(_nactorb, _nelact)
+                    theta_ref_seniority = (
+                        _sen_max if args.theta_ref_seniority is None else args.theta_ref_seniority)
+                    if theta_ref_seniority > _sen_max:
+                        raise ValueError(
+                            f"--theta_ref_seniority {theta_ref_seniority} exceeds the maximum "
+                            f"attainable seniority {_sen_max} for the CSF active space "
+                            f"[{lowest_mo_csf}, {highest_mo_csf}] ({_nelact} electrons in "
+                            f"{_nactorb} orbitals)")
 
             if cache_dir:
                 mo_energy_path = None
@@ -1432,6 +1495,7 @@ if __name__=="__main__":
                     avo=args.avo,
                     pair_amplitude_source=args.pair_amplitude_source,
                     theta_ref_seniority=theta_ref_seniority,
+                    supplement_en_by_mp2=args.supplement_en_by_mp2,
                     mol_stem=_mol_stem,
                 )
                 loaded = cache_load_entries(cache_dir, ucsf_key)
@@ -1443,23 +1507,15 @@ if __name__=="__main__":
             if cached_ucsfs is not None:
                 ucsfs = cached_ucsfs
                 print("Loaded", len(ucsfs), "UCSFs from cache")
-                # The per-run tier split IS recoverable on a cache hit (it
-                # lives in the entry's manifest), unlike the per-row table.
-                # This matters: shots/seed/split_spins are sweep axes that do
-                # not affect UCSF content, so in a real grid only the first
-                # config computes UCSFs and every later one lands here --
-                # without this the split would be recorded once out of N runs.
                 if args.pair_amplitude_source == "en-csf":
-                    theta_summary = cache_load_theta_summary(cache_dir, ucsf_key) if cache_dir else None
+                    theta_summary = cache_load_theta_summary(cache_dir, ucsf_key) if cache_dir else None 
                     if theta_summary is not None:
                         per_csf_thetas.print_theta_summary(theta_summary, source="cache")
                 if args.export_pair_amplitudes:
                     print("[export_pair_amplitudes] per-row diagnostics unavailable: this run "
                           "hit the UCSF cache, so the pair-amplitude pool/selection was never "
                           "(re)computed. Rerun without --cache_dir, or with a cache_dir "
-                          "that doesn't already hold this key, to force regeneration. "
-                          "(The [THETA] tier summary above, if any, came from the cache "
-                          "manifest and is still accurate.)",
+                          "that doesn't already hold this key, to force regeneration. ",
                           file=sys.stderr)
             elif args.avo:
                 _ucsf_result = ucsfs_from_avo(filtered_CSFs, lowest_mo_csf,
@@ -1475,23 +1531,30 @@ if __name__=="__main__":
             else:
                 psi_ref = psi_ref_info = None
                 if args.pair_amplitude_source == "en-csf":
-                    psi_ref, psi_ref_info = per_csf_thetas.build_seniority_reference_state(
-                        n_spatialmo=obt_spatial.shape[0], nelec=nelec,
-                        actmo_start=lowest_mo_csf, actmo_end=highest_mo_csf,
-                        seniority=theta_ref_seniority,
-                        Enuc=Enuc, obt=obt, tbt=tbt, nparal=nparal)
+                    if args.theta_ref_hf:
+                        psi_ref, psi_ref_info = per_csf_thetas.build_hf_reference_state(
+                            n_spatialmo=obt_spatial.shape[0], nelec=nelec,
+                            actmo_start=lowest_mo_csf, actmo_end=highest_mo_csf,
+                            Enuc=Enuc, obt=obt, tbt=tbt)
+                    else:
+                        psi_ref, psi_ref_info = per_csf_thetas.build_seniority_reference_state(
+                            n_spatialmo=obt_spatial.shape[0], nelec=nelec,
+                            actmo_start=lowest_mo_csf, actmo_end=highest_mo_csf,
+                            seniority=theta_ref_seniority,
+                            Enuc=Enuc, obt=obt, tbt=tbt, nparal=nparal)
                     _checkpoint("psi_ref_construction")
 
                 _want_summary = args.pair_amplitude_source == "en-csf"
-                _ucsf_result = UCSFs_from_pair_amplitudes(filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf,
-                                    highest_mo_csf, Enuc, obt, tbt, orbene,
-                                    mp2_ampld_thrsh, nparal, excluded_mo,
-                                    pair_amplitude_source=args.pair_amplitude_source,
-                                    onvec_ref=onvec_ref,
-                                    return_pair_diagnostics=args.export_pair_amplitudes,
-                                    return_theta_summary=_want_summary,
-                                    psi_ref=psi_ref, psi_ref_info=psi_ref_info,
-                                    n_spatialmo=obt_spatial.shape[0], nelec=nelec)
+                _ucsf_result = UCSFs_from_pair_amplitudes(filtered_CSFs, filtered_SOMO_DMO, 
+                                                        lowest_mo_csf, highest_mo_csf, Enuc, obt, tbt, orbene,
+                                                        mp2_ampld_thrsh, nparal, excluded_mo,
+                                                        pair_amplitude_source=args.pair_amplitude_source,
+                                                        onvec_ref=onvec_ref,
+                                                        return_pair_diagnostics=args.export_pair_amplitudes,
+                                                        return_theta_summary=_want_summary,
+                                                        psi_ref=psi_ref, psi_ref_info=psi_ref_info,
+                                                        n_spatialmo=obt_spatial.shape[0], nelec=nelec,
+                                                        supplement_en_by_mp2=args.supplement_en_by_mp2)
                 # Flat-tuple opt-ins, in declaration order: summary then diagnostics.
                 _rest = list(_ucsf_result[1:]) if isinstance(_ucsf_result, tuple) else []
                 ucsfs = _ucsf_result[0] if isinstance(_ucsf_result, tuple) else _ucsf_result
@@ -1611,6 +1674,7 @@ if __name__=="__main__":
                 fcidump_path=args.input,
                 nelec=nelec,
                 eigensolver_tol=(args.eigensolver_tol if args.eigensolver_tol is not None else 1e-8),
+                explicit_access_to_qsense_amplitudes=not args.no_explicit_access_to_qsense_amplitudes
             )
 
             # Choose scorer
@@ -1628,6 +1692,7 @@ if __name__=="__main__":
                     scorer_args,
                     window=args.en_bandit_window,
                     beta=args.en_bandit_beta,
+                    remember_only_the_good_times=args.en_bandit_skip_unfunded,
                 )
 
             elif args.adaptive_sampling_scorer == "en_bandit_block":
@@ -1640,6 +1705,20 @@ if __name__=="__main__":
                     scorer_args,
                     window=args.en_bandit_window,
                     beta=args.en_bandit_beta,
+                    remember_only_the_good_times=args.en_bandit_skip_unfunded,
+                )
+
+            elif args.adaptive_sampling_scorer == "en_bandit_loo_goodturing":
+                if args.adaptive_n_rounds < 2:
+                    print("WARNING: en_bandit_loo_goodturing scorer with adaptive_n_rounds=1 — "
+                          "UCB never fires (round 0 always falls back to uniform). "
+                          "Consider adaptive_n_rounds >= 2.")
+                scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
+                scorer = make_en_bandit_loo_goodturing_scorer(
+                    scorer_args,
+                    window=args.en_bandit_window,
+                    beta=args.en_bandit_beta,
+                    remember_only_the_good_times=args.en_bandit_skip_unfunded,
                 )
 
             else:
@@ -1689,15 +1768,25 @@ if __name__=="__main__":
                 # since eigensolver_tol governs the round-loop's E0 for all of them.
                 if args.eigensolver_tol is not None:
                     _adaptive_sampling_infix += f"_tol{args.eigensolver_tol}"
-                # en_bandit_loo/en_bandit_block are parameterized by window and beta;
-                # without these in the filename, different window/beta runs of the
-                # same scorer collide and silently overwrite each other's exported
-                # shot_allocation file.
-                if args.adaptive_sampling_scorer in ("en_bandit_loo", "en_bandit_block"):
+                # en_bandit_loo/en_bandit_block/en_bandit_loo_goodturing are parameterized
+                # by window and beta; without these in the filename, different window/beta
+                # runs of the same scorer collide and silently overwrite each other's
+                # exported shot_allocation file.
+                if args.adaptive_sampling_scorer in ("en_bandit_loo", "en_bandit_block", "en_bandit_loo_goodturing"):
                     _adaptive_sampling_infix += (
                         f"_window{args.en_bandit_window}"
                         f"_beta{args.en_bandit_beta}"
                     )
+                    # Only appended when set, so existing filenames for runs predating
+                    # this flag are unchanged.
+                    if args.en_bandit_skip_unfunded:
+                        _adaptive_sampling_infix += "_skipunfunded"
+                # 'en' is the only scorer that reads explicit_access_to_qsense_amplitudes
+                # (see ReoptScorerArgs); without this in the filename, an --en scorer
+                # run with --no_explicit_access_to_qsense_amplitudes collides with the
+                # default (True) run and silently overwrites its exported file.
+                if args.adaptive_sampling_scorer == "en" and args.no_explicit_access_to_qsense_amplitudes:
+                    _adaptive_sampling_infix += "_noqsenseamp"
             else:
                 _adaptive_sampling_infix = ""
 

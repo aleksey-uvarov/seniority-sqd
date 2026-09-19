@@ -306,13 +306,63 @@ def build_seniority_reference_state(n_spatialmo, nelec, actmo_start, actmo_end,
     return psi_ref, info
 
 
+def build_hf_reference_state(n_spatialmo, nelec, actmo_start, actmo_end,
+                             Enuc, obt, tbt, verbose=True):
+    """psi_ref = the literal closed-shell HF/Aufbau determinant (seniority 0).
+
+    Unlike build_seniority_reference_state, this does NOT diagonalise
+    anything: it is the single lowest-orbital-energy-ordered determinant
+    (core doubly occupied, then the lowest nelact/2 active orbitals doubly
+    occupied, everything else empty) -- the same construction
+    build_closed_shell_onvec (main.py) uses for pair_amplitude_source="en".
+    Requires canonical-HF-ordered orbitals (lowest orbital energy first) for
+    this to actually BE the HF determinant rather than an arbitrary
+    seniority-0 occupation pattern.
+
+    Cheap (no Hmat build/diagonalisation), and a genuinely different
+    reference from the seniority-Omega_max ground state: donor coverage for
+    it relies on connected_donor_seniorities' ref_sen+2/+4 branch, since
+    ref_sen=0 leaves nothing below to donate from.
+    """
+    nactorb = actmo_end - actmo_start + 1
+    nelact = nelec - actmo_start * 2
+    if nelact % 2 != 0:
+        raise ValueError(
+            f"build_hf_reference_state requires a closed-shell active space "
+            f"(even nelact), got nelact={nelact}")
+
+    onvec = np.zeros(2 * n_spatialmo)
+    onvec[0:nelec] = 1.0
+    psi_ref = [[onvec], [0], np.array([1.0])]
+
+    E_ref = float(_u.Helm_between_CSFs(Enuc, obt, tbt, psi_ref, psi_ref))
+
+    info = {"ref_sen": 0, "ref_ncsf": 1, "ref_ndets": 1, "E_ref": E_ref}
+    if verbose:
+        print(f"psi_ref: literal HF/Aufbau determinant (seniority 0, 1 determinant, "
+              f"no diagonalisation), E_ref = {E_ref:.10f}")
+    return psi_ref, info
+
+
 def connected_donor_seniorities(ref_sen):
     """Seniorities H can reach from a seniority-`ref_sen` reference.
 
-    H is two-body, so only rank 1 and rank 2 are coupled; for a maximally
-    open-shell reference those are exactly ref_sen-2 and ref_sen-4.
+    H is two-body, so only rank-1 and rank-2 excitations are coupled, i.e.
+    seniority +/-2 and +/-4 relative to ref_sen -- symmetric in both
+    directions (seniority_coupling_possible is `abs(ref_sen - sen) <= 4`,
+    with no assumption about which side ref_sen sits on).
+
+    For a psi_ref at the maximum attainable seniority (the historical case,
+    e.g. Fe2S2 at Omega_max=10), ref_sen+2/+4 exceed every realisable
+    seniority and build_donor_theta_table's `except SystemExit` skips them,
+    so this is unchanged from the old ref_sen-2/-4-only behaviour there.
+    For a low-seniority reference (e.g. the literal HF/Aufbau determinant at
+    ref_sen=0, see build_hf_reference_state), the CSFs actually needing a
+    donor sit ABOVE ref_sen, and ref_sen-2/-4 alone would be negative and
+    contribute nothing -- silently starving every disconnected CSF down to
+    the `pool` fallback. Including the upward pair fixes that.
     """
-    return [s for s in (ref_sen - 2, ref_sen - 4) if s >= 0]
+    return sorted({s for s in (ref_sen - 4, ref_sen - 2, ref_sen + 2, ref_sen + 4) if s >= 0})
 
 
 # --------------------------------------------------------------------------
@@ -514,7 +564,8 @@ def donor_theta(donor_table, i, a):
 def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
                            Enuc, obt, tbt, n_spatialmo, nelec,
                            actmo_start, actmo_end, pool_lookup,
-                           nparal=1, want_rows=False, verbose=True):
+                           nparal=1, want_rows=False, verbose=True,
+                           supplement_en_by_mp2=False):
     """Per-(CSF, i, a) rotation angles, shaped for utilcsf.make_Uvec_full.
 
     Parameters
@@ -523,6 +574,21 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
         select_ia_pairs_for_CSF_E0_with_sym_CSF.  With l_no_groupping=True
         (what main.py uses) every group is a singleton [[i, a]].
     pool_lookup : {(i, a): amplitude} for the `pool` fallback tier.
+    supplement_en_by_mp2 : bool, default False
+        What to do for a (CSF, i, a) with no direct EN coefficients and no
+        donor either -- i.e. psi_ref carries LITERALLY NO information about
+        this pair, from this CSF or any nearby one. Default (False) is
+        theta=0.0: don't rotate at all when there is nothing to justify a
+        rotation. True restores the old behavior, arctan(pool_lookup(i,a)) --
+        substituting a plain-MP2 (orbital-energy-denominator) angle for a
+        quantity that was supposed to come from EN perturbation theory
+        relative to psi_ref. That substitution has no derivation connecting
+        it to psi_ref: MP2 and this EN-per-CSF scheme are different
+        perturbation theories with different H0/reference choices, and
+        pasting one's answer over the other's "no information" verdict
+        overstates how much psi_ref-informed signal a `pool`-heavy run
+        (see the `pool` count in the [THETA] summary) actually contains. Kept
+        only for reproducing pre-existing runs/comparisons that relied on it.
 
     Returns
     -------
@@ -595,12 +661,20 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
                 if borrowed is not None:
                     theta = borrowed
                     tier = TIER_DONOR
-                else:
+                elif supplement_en_by_mp2:
                     # arctan of the pool amplitude, not the raw amplitude:
                     # the pool value is a first-order coefficient, and using
-                    # it directly as an angle is the bug this whole path
-                    # exists to remove.
+                    # it directly as an angle would be the bug this whole
+                    # path exists to remove. Opt-in only (see
+                    # supplement_en_by_mp2's docstring above) -- psi_ref has
+                    # no opinion here, so this substitutes a DIFFERENT
+                    # perturbation theory's (MP2's) opinion instead.
                     theta = float(np.arctan(pool_lookup.get((i, a), 0.0)))
+                    tier = TIER_POOL
+                else:
+                    # Default: no direct signal, no donor -- psi_ref has
+                    # nothing to say about this pair, so don't rotate.
+                    theta = 0.0
                     tier = TIER_POOL
 
             counts[tier] += 1

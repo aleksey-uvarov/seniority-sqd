@@ -11,7 +11,7 @@ from scipy.sparse import csr_matrix
 from scipy.optimize import minimize
 #from pylanczos import PyLanczos
 from joblib import Parallel, delayed
-from typing import List, Tuple
+from typing import Any, List, Tuple
 
 # ── Module-level state for the parallel Hmat builder ──────────────────────────
 # Populated once per worker; under loky's default it's sent once at pool
@@ -1124,9 +1124,18 @@ def prepare_en_amplitudes_actmo(hole_upbound,
 
     return ampld_list, Ecorr_list, ia_pair_list
 
-def prepare_grouped_ia_pair_amplitudes(pair_amplitude_source, actmo_start, actmo_end,
-                                        Enuc, obt, tbt, orbene, onvec_ref,
-                                        mp2_ampld_thrsh, list_act_orb):
+def prepare_grouped_ia_pair_amplitudes(
+    pair_amplitude_source: str,
+    actmo_start: int,
+    actmo_end: int,
+    Enuc: float,
+    obt: np.ndarray,
+    tbt: np.ndarray,
+    orbene: np.ndarray,
+    onvec_ref: np.ndarray,
+    mp2_ampld_thrsh: float,
+    list_act_orb: List[int],
+) -> Tuple[List[float], List[Tuple[int, int]], List[float]]:
     """
     Generate and threshold the (i,a) pair amplitudes shared by
     UCSFs_from_pair_amplitudes and ucsfs_from_avo. `pair_amplitude_source`
@@ -1135,17 +1144,11 @@ def prepare_grouped_ia_pair_amplitudes(pair_amplitude_source, actmo_start, actmo
       "mp2": orbital-energy-denominator MP2 estimate (needs `orbene`).
       "en" : exact Epstein-Nesbet estimate relative to a single reference
              determinant (needs `onvec_ref`; see build_closed_shell_onvec's
-             docstring for its closed-shell-only scope today).
+             docstring for its closed-shell-only scope today). This drops a bunch of pairs that MP2 would propose, since it only proposes pairs where i is occupied and a is empty in the reference.
       "en-csf": uses the MP2 pool here, and re-derives the actual rotation
-             angle per (CSF, i, a) later in per_csf_thetas.py. Only pool
-             MEMBERSHIP matters for it -- the amplitudes are overwritten,
-             except for the `pool` fallback tier -- so it takes the widest
-             pool. The "en" pool would silently drop every pair whose hole
-             orbital is not occupied in the closed-shell Aufbau determinant,
-             which is exactly the set that matters when dressing
-             high-seniority CSFs.
+             angle per (CSF, i, a) later in per_csf_thetas.py. 
 
-    Returns the sorted, small-amplitude-filtered (ampld, ia_pair, Ecorr)
+    Returns the sorted, small-amplitude-filtered (ampld, ia_pair, Ecorr), where ampld is the rotation angle for the pair, ia_pair is the (i,a) orbital pair, and Ecorr is the second-order correlation energy contribution from that pair. The lists are sorted by increasing ampld magnitude. The caller can then group them into degenerate
     lists; callers group them themselves (typically with l_no_groupping=True).
     """
     if pair_amplitude_source in ("mp2", "en-csf"):
@@ -2891,7 +2894,12 @@ def LC_CSFs(list_CSF,coefs,l_check_norm=False):
 
     return res_CSF
 
-def prepare_UCSF_for_one_CSF(CSF,group_mp2_ia_pairs,group_mp2_ampld,debug=False):
+def prepare_UCSF_for_one_CSF(
+    CSF: List[Any],
+    group_mp2_ia_pairs: List[List[Tuple[int, int]]],
+    group_mp2_ampld: List[List[float]],
+    debug: bool = False,
+) -> Tuple[List[Any], np.ndarray, List[Any], np.ndarray, List[Any]]:
     """
     Prepare U|CSF> one one CSF
     """

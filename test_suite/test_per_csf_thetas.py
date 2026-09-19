@@ -227,6 +227,51 @@ def test_tier_values_come_from_the_closed_set(computed):
     assert {r[7] for r in rows} <= set(pct.TIERS)
 
 
+def test_pool_defaults_to_zero_theta(computed):
+    """Default (supplement_en_by_mp2 omitted/False): a (CSF,i,a) with no direct
+    signal and no donor either gets theta=0.0, not arctan(pool amplitude).
+    psi_ref has no opinion on this pair, so don't rotate -- see
+    compute_per_csf_thetas' docstring for why substituting MP2's answer isn't
+    physically motivated."""
+    _, _, _, summary, rows = computed
+    pool_rows = [r for r in rows if r[7] == pct.TIER_POOL]
+    assert summary[pct.TIER_POOL] > 0, "fixture must exercise the pool tier"
+    assert all(r[4] == 0.0 for r in pool_rows)
+
+
+def test_supplement_en_by_mp2_restores_the_old_fallback(h6, psi_ref):
+    """--supplement_en_by_mp2 opts back into arctan(pool amplitude) for pool
+    rows, reproducing pre-existing runs that relied on it."""
+    state, info = psi_ref
+    list_CSF = CSFs(h6["norb"], h6["nelec"], 0, h6["norb"] - 1, 6,
+                    l_pair_ex=False, l_single_spin_coupling=True,
+                    seniorities=[0, 2, 4, 6])[0]
+    pool_lookup = {}
+    list_list_ia = []
+    for CSF in list_CSF:
+        occ = pct.csf_spatial_occupation(CSF)
+        groups = []
+        for i in range(h6["norb"]):
+            for a in range(i + 1, h6["norb"]):
+                pool_lookup[(i, a)] = 0.05
+                if pct.pair_is_applicable(occ, i, a):
+                    groups.append([[i, a]])
+        list_list_ia.append(groups)
+
+    _, summary, rows = pct.compute_per_csf_thetas(
+        list_CSF=list_CSF, list_list_ia=list_list_ia, psi_ref=state, ref_info=info,
+        Enuc=h6["Enuc"], obt=h6["obt"], tbt=h6["tbt"],
+        n_spatialmo=h6["norb"], nelec=h6["nelec"], actmo_start=0,
+        actmo_end=h6["norb"] - 1, pool_lookup=pool_lookup, nparal=1,
+        want_rows=True, verbose=False, supplement_en_by_mp2=True)
+
+    pool_rows = [r for r in rows if r[7] == pct.TIER_POOL]
+    assert summary[pct.TIER_POOL] > 0, "fixture must exercise the pool tier"
+    for r in pool_rows:
+        i, a, theta = r[2], r[3], r[4]
+        assert theta == pytest.approx(float(np.arctan(pool_lookup[(i, a)])), rel=1e-9)
+
+
 def test_direct_rows_reproduce_theta_from_their_own_energies(computed, psi_ref):
     """The exported energies must be sufficient to re-derive theta offline.
 
@@ -321,9 +366,18 @@ def test_max_attainable_seniority_matches_generate_casci_space():
 
 
 def test_connected_donor_seniorities_are_rank_one_and_two():
-    assert pct.connected_donor_seniorities(10) == [8, 6]
-    assert pct.connected_donor_seniorities(2) == [0]
-    assert pct.connected_donor_seniorities(0) == []
+    # Bidirectional: seniority_coupling_possible is abs(ref_sen - sen) <= 4
+    # with no assumption about which side ref_sen sits on, so donors come
+    # from BOTH ref_sen -2/-4 and ref_sen +2/+4 (clipped at 0). ref_sen=10
+    # (a seniority-Omega_max reference, e.g. Fe2S2) has no realisable +2/+4
+    # sector, so it still reduces to the downward-only pairs previously
+    # hard-coded here -- this only changes behavior for a LOW-seniority
+    # reference (e.g. the literal-HF ref_sen=0 case, see
+    # build_hf_reference_state), which used to get an empty donor list and
+    # is exactly the bug this generalisation fixes.
+    assert pct.connected_donor_seniorities(10) == [6, 8, 12, 14]
+    assert pct.connected_donor_seniorities(2) == [0, 4, 6]
+    assert pct.connected_donor_seniorities(0) == [2, 4]
 
 
 # --------------------------------------------------------------------------

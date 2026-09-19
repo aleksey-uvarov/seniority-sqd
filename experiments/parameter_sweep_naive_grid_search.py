@@ -248,6 +248,29 @@ def validate_config(config, n_orbitals, n_electrons):
                   f"{max_unpaired} in CSF space")
             return False
 
+    # --theta-ref-hf swaps psi_ref for the literal single HF/Aufbau
+    # determinant (per_csf_thetas.build_hf_reference_state) instead of
+    # diagonalizing a seniority sector -- main.py rejects it outside en-csf,
+    # and rejects combining it with theta_ref_seniority (there is no sector
+    # to pick once the reference isn't a diagonalized sector).
+    if config.get('theta_ref_hf'):
+        if config.get('pair_amplitude_source') != 'en-csf':
+            print("Invalid theta_ref_hf=True: only applies to pair_amplitude_source='en-csf'")
+            return False
+        if tref is not None:
+            print("Invalid combination: theta_ref_hf=True with theta_ref_seniority set "
+                  "(mutually exclusive)")
+            return False
+
+    # --supplement-en-by-mp2 restores the old (pre-fix) `pool`-tier fallback
+    # (arctan of the plain MP2 pair amplitude) instead of the default
+    # theta=0.0 for a (CSF,i,a) with no direct EN signal and no donor either.
+    if config.get('supplement_en_by_mp2'):
+        if config.get('pair_amplitude_source') != 'en-csf':
+            print("Invalid supplement_en_by_mp2=True: only applies to "
+                  "pair_amplitude_source='en-csf'")
+            return False
+
     return True
 
 
@@ -258,6 +281,8 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
     'adaptive_n_rounds',
     'en_bandit_window',
     'en_bandit_beta',
+    'en_bandit_skip_unfunded',
+    'explicit_access_to_qsense_amplitudes',
     'export_round_history',
 })
 
@@ -273,6 +298,8 @@ _ROTATION_ONLY_PARAMS = frozenset({
 # alongside mp2 would otherwise generate duplicate-but-failing configs.
 _ENCSF_ONLY_PARAMS = frozenset({
     'theta_ref_seniority',
+    'theta_ref_hf',
+    'supplement_en_by_mp2',
 })
 
 
@@ -398,10 +425,22 @@ def parse_energy_from_stdout(stdout: str) -> float:
 
 
 def parse_csfs_from_stdout(stdout: str) -> int:
-    """Extract number of CSFs from stdout."""
+    """Extract number of CSFs from stdout.
+
+    generate_CASCI_space (utilcsf.py) prints "Total # of CSF states: {n}" on
+    EVERY call, not just the main run's -- pair_amplitude_source="en-csf"
+    calls it again internally per donor seniority while building its donor
+    table (per_csf_thetas.build_donor_theta_table), so a run's stdout can
+    contain several such lines. The main CSF space is always generated
+    first, chronologically before any of that internal per-CSF-theta work,
+    so the FIRST occurrence is the one that matches the actual sampled CSF
+    space; the LAST occurrence used to be picked instead, which for en-csf
+    silently reported the size of whichever donor seniority happened to be
+    processed last.
+    """
     if "Total # of CSF states:" in stdout:
         try:
-            return int(stdout.split("Total # of CSF states:")[-1].splitlines()[0].strip())
+            return int(stdout.split("Total # of CSF states:")[1].splitlines()[0].strip())
         except (ValueError, IndexError):
             pass
     return None
@@ -577,6 +616,10 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
                               + f"_amp{config.get('pair_amplitude_source', 'mp2')}")
     if config.get('theta_ref_seniority') is not None:
         unique_id_for_this_run += f"_tref{config['theta_ref_seniority']}"
+    if config.get('theta_ref_hf'):
+        unique_id_for_this_run += "_trefhf"
+    if config.get('supplement_en_by_mp2'):
+        unique_id_for_this_run += "_suppmp2"
     if 'seed' in config and config['seed'] is not None:
         unique_id_for_this_run += f"_seed{config['seed']}"
     if config.get("sample_only"):
@@ -646,6 +689,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         ('export_pair_amplitudes', '--export_pair_amplitudes'),
         ('adaptive_sampling', '--adaptive_sampling'),
         ('rotate_orbitals', '--rotate_orbitals'),
+        ('theta_ref_hf', '--theta_ref_hf'),
+        ('supplement_en_by_mp2', '--supplement_en_by_mp2'),
     ]
     cmd.extend([flag for key, flag in flag_map if config.get(key)])
 
@@ -658,11 +703,16 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             cmd.extend(['--adaptation', str(config['adaptation'])])
         if config.get('adaptive_n_rounds') is not None:
             cmd.extend(['--adaptive_n_rounds', str(config['adaptive_n_rounds'])])
-        if config.get('adaptive_sampling_scorer') in ('en_bandit_loo', 'en_bandit_block'):
+        if config.get('adaptive_sampling_scorer') in ('en_bandit_loo', 'en_bandit_block', 'en_bandit_loo_goodturing'):
             if config.get('en_bandit_window') is not None:
                 cmd.extend(['--en_bandit_window', str(config['en_bandit_window'])])
             if config.get('en_bandit_beta') is not None:
                 cmd.extend(['--en_bandit_beta', str(config['en_bandit_beta'])])
+            if config.get('en_bandit_skip_unfunded'):
+                cmd.append('--en_bandit_skip_unfunded')
+        if (config.get('adaptive_sampling_scorer') == 'en'
+                and config.get('explicit_access_to_qsense_amplitudes') is False):
+            cmd.append('--no_explicit_access_to_qsense_amplitudes')
 
     if config.get('rotate_orbitals'):
         if config.get('rotation_gradient_method') is not None:
@@ -917,12 +967,14 @@ def config_to_key(config):
     key_params = ['input_molecule', 'lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
                   'max_seniority', 'seniorities', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins',
                   'enrich_samples', 'avo', 'pair_amplitude_source', 'theta_ref_seniority',
+                  'theta_ref_hf', 'supplement_en_by_mp2',
                   'clairvoyant', 'clairvoyant_cutoff',
                   'approx_clairvoyance_exp', 'exp_gamma',
                   'approx_clairvoyance_boltzmann', 'boltzmann_beta',
                   'adaptive_sampling', 'adaptive_sampling_scorer',
                   'exploration', 'adaptation', 'adaptive_n_rounds',
-                  'en_bandit_window', 'en_bandit_beta', "sen_greater_than",
+                  'en_bandit_window', 'en_bandit_beta', 'en_bandit_skip_unfunded',
+                  'explicit_access_to_qsense_amplitudes', "sen_greater_than",
                   'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro',
                   'eigensolver_tol']
     def _hashable(v):
@@ -1408,7 +1460,22 @@ Examples:
                        help='Comma-separated seniority sector(s) for en-csf psi_ref, or "auto" '
                             '(default) to use the maximum attainable seniority of the CSF '
                             'active space. Only enters the grid when "en-csf" is among '
-                            '--pair-amplitude-source, so it never multiplies mp2/en runs.')
+                            '--pair-amplitude-source, so it never multiplies mp2/en runs. '
+                            'Mutually exclusive with --theta-ref-hf.')
+    parser.add_argument('--theta-ref-hf', type=str, default='false',
+                       help='Comma-separated true/false: use the literal single HF/Aufbau '
+                            'determinant as en-csf psi_ref instead of diagonalizing a '
+                            'seniority sector (default: "false"). Only enters the grid when '
+                            '"en-csf" is among --pair-amplitude-source. Mutually exclusive '
+                            'with --theta-ref-seniority.')
+    parser.add_argument('--supplement-en-by-mp2', type=str, default='false',
+                       help='Comma-separated true/false: for en-csf, when a (CSF,i,a) has no '
+                            'direct EN signal and no donor either ("pool" tier), use '
+                            'arctan(MP2 pool amplitude) instead of the default theta=0.0 '
+                            '(default: "false" -- see per_csf_thetas.compute_per_csf_thetas '
+                            'for why the MP2 fallback is not a physically motivated default). '
+                            'Only enters the grid when "en-csf" is among '
+                            '--pair-amplitude-source.')
     
     # Allocation modes (mutually exclusive; each creates separate grid entries)
     parser.add_argument('--clairvoyant', action='store_true',
@@ -1463,7 +1530,8 @@ Examples:
                             'than uniform as prior distribution unless exploration+adaptation == 1.0.')
     parser.add_argument('--adaptive-sampling-scorer', type=str, default='diagonal',
                        help='Comma-separated scorer(s) for adaptive reallocation: '
-                            'diagonal, en, en_bandit_loo, en_bandit_block (default: "diagonal")')
+                            'diagonal, en, en_bandit_loo, en_bandit_block, '
+                            'en_bandit_loo_goodturing (default: "diagonal")')
     parser.add_argument('--exploration', type=str, default='0.05',
                        help='Comma-separated exploration fraction(s) for adaptive sampling '
                             '(default: "0.05")')
@@ -1477,12 +1545,30 @@ Examples:
                        help='Comma-separated sliding-window length(s) W for the EN-bandit UCB '
                             'average: only the last W rounds contribute to G_hat, so the scorer '
                             'forgets stale estimates as the budget landscape shifts. '
-                            'Only used when --adaptive-sampling-scorer=en_bandit_loo or en_bandit_block (default: "3")')
+                            'Only used when --adaptive-sampling-scorer=en_bandit_loo, en_bandit_block, '
+                            'or en_bandit_loo_goodturing (default: "3")')
     parser.add_argument('--en-bandit-beta', type=str, default='1.0',
                        help='Comma-separated UCB exploration coefficient(s) beta for EN-bandit: '
                             'UCB_alpha = G_alpha + beta*sqrt(ln T / n_alpha). Higher beta = more '
                             'exploration of under-sampled states; beta=0 is pure greedy. '
-                            'Only used when --adaptive-sampling-scorer=en_bandit_loo or en_bandit_block (default: "1.0")')
+                            'Only used when --adaptive-sampling-scorer=en_bandit_loo, en_bandit_block, '
+                            'or en_bandit_loo_goodturing (default: "1.0")')
+    parser.add_argument('--en-bandit-skip-unfunded', type=str, default='false',
+                       help='Comma-separated true/false values controlling whether an EN-bandit '
+                            'round with zero shots for a state is excluded from that state\'s '
+                            'sliding-window history (true) instead of being recorded as a '
+                            'fabricated 0.0 score (false, the default; at window=1 that fabricated '
+                            'zero is an absorbing state). Forwarded to main.py as '
+                            '--en_bandit_skip_unfunded when true. Only used when '
+                            '--adaptive-sampling-scorer=en_bandit_loo, en_bandit_block, or '
+                            'en_bandit_loo_goodturing (default: "false")')
+    parser.add_argument('--explicit-access-to-qsense-amplitudes', type=str, default='true',
+                       help='Comma-separated true/false values controlling whether the "en" scorer '
+                            'weights each unseen determinant\'s EN correction by its true sampling '
+                            'probability (true, the default) or treats every unseen determinant '
+                            'equally (false, an ablation). Forwarded to main.py as '
+                            '--no_explicit_access_to_qsense_amplitudes when false. Only used when '
+                            '--adaptive-sampling-scorer=en (default: "true")')
     parser.add_argument('--eigensolver-tol', type=str, default=None,
                        help='Comma-separated ARPACK tol value(s), forwarded as main.py '
                             '--eigensolver_tol. Applies to every method (uniform included, via '
@@ -1665,6 +1751,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         [None] if args.theta_ref_seniority in (None, 'auto')
         else [None if v == 'auto' else int(v) for v in args.theta_ref_seniority.split(',')]
     )
+    theta_ref_hf_list = parse_bool_list(getattr(args, 'theta_ref_hf', 'false'))
+    supplement_en_by_mp2_list = parse_bool_list(getattr(args, 'supplement_en_by_mp2', 'false'))
     seed_list = [None] if args.seed is None else parse_int_list(args.seed)
     eigensolver_tol_list = (
         [None] if getattr(args, 'eigensolver_tol', None) is None
@@ -1700,6 +1788,10 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         adaptive_n_rounds_list = parse_int_list(args.adaptive_n_rounds)
         en_bandit_window_list = parse_int_list(args.en_bandit_window)
         en_bandit_beta_list = parse_float_list(args.en_bandit_beta)
+        en_bandit_skip_unfunded_list = parse_bool_list(
+            getattr(args, 'en_bandit_skip_unfunded', 'false'))
+        explicit_access_to_qsense_amplitudes_list = parse_bool_list(
+            getattr(args, 'explicit_access_to_qsense_amplitudes', 'true'))
     else:
         adaptive_scorer_list = None
         exploration_list = None
@@ -1707,6 +1799,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         adaptive_n_rounds_list = None
         en_bandit_window_list = None
         en_bandit_beta_list = None
+        en_bandit_skip_unfunded_list = None
+        explicit_access_to_qsense_amplitudes_list = None
 
     # Build orbital-rotation dimension, same "true,false" sweep pattern as
     # adaptive_sampling above. Not offered for --sample-only: main.py exits
@@ -1750,15 +1844,20 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         # is cheaper and clearer).
         if 'en-csf' in pair_amplitude_source_list:
             param_ranges['theta_ref_seniority'] = theta_ref_seniority_list
+            param_ranges['theta_ref_hf'] = theta_ref_hf_list
+            param_ranges['supplement_en_by_mp2'] = supplement_en_by_mp2_list
         param_ranges['adaptive_sampling'] = adaptive_sampling_list
         if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
             param_ranges['exploration'] = exploration_list
             param_ranges['adaptation'] = adaptation_list
             param_ranges['adaptive_n_rounds'] = adaptive_n_rounds_list
-            if any(s in ('en_bandit_loo', 'en_bandit_block') for s in adaptive_scorer_list):
+            if any(s in ('en_bandit_loo', 'en_bandit_block', 'en_bandit_loo_goodturing') for s in adaptive_scorer_list):
                 param_ranges['en_bandit_window'] = en_bandit_window_list
                 param_ranges['en_bandit_beta'] = en_bandit_beta_list
+                param_ranges['en_bandit_skip_unfunded'] = en_bandit_skip_unfunded_list
+            if 'en' in adaptive_scorer_list:
+                param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
         param_ranges['rotate_orbitals'] = rotate_orbitals_list
         if True in rotate_orbitals_list:
             param_ranges['rotation_gradient_method'] = rotation_gradient_method_list
@@ -1794,15 +1893,20 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         # is cheaper and clearer).
         if 'en-csf' in pair_amplitude_source_list:
             param_ranges['theta_ref_seniority'] = theta_ref_seniority_list
+            param_ranges['theta_ref_hf'] = theta_ref_hf_list
+            param_ranges['supplement_en_by_mp2'] = supplement_en_by_mp2_list
         param_ranges['adaptive_sampling'] = adaptive_sampling_list
         if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
             param_ranges['exploration'] = exploration_list
             param_ranges['adaptation'] = adaptation_list
             param_ranges['adaptive_n_rounds'] = adaptive_n_rounds_list
-            if any(s in ('en_bandit_loo', 'en_bandit_block') for s in adaptive_scorer_list):
+            if any(s in ('en_bandit_loo', 'en_bandit_block', 'en_bandit_loo_goodturing') for s in adaptive_scorer_list):
                 param_ranges['en_bandit_window'] = en_bandit_window_list
                 param_ranges['en_bandit_beta'] = en_bandit_beta_list
+                param_ranges['en_bandit_skip_unfunded'] = en_bandit_skip_unfunded_list
+            if 'en' in adaptive_scorer_list:
+                param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
 
     return param_ranges
 
@@ -1983,7 +2087,7 @@ if __name__ == "__main__":
                   "--approx-clairvoyance-exp / --approx-clairvoyance-boltzmann), "
                   "or exploration + adaptation == 1.0")
             sys.exit(1)
-        if any(s in ('en_bandit_loo', 'en_bandit_block') for s in param_ranges.get('adaptive_sampling_scorer', [])):
+        if any(s in ('en_bandit_loo', 'en_bandit_block', 'en_bandit_loo_goodturing') for s in param_ranges.get('adaptive_sampling_scorer', [])):
             bad_rounds = [n for n in param_ranges.get('adaptive_n_rounds', [4]) if n < 2]
             if bad_rounds:
                 print(f"WARNING: en_bandit scorer with adaptive_n_rounds={bad_rounds} — "
@@ -2077,15 +2181,22 @@ if __name__ == "__main__":
         print(f"  - adaptive + uniform prior + wisdom > 0  (prior has no role without wisdom budget)")
         print(f"  - adaptive + non-uniform prior + wisdom == 0  (prior is unused; kept uniform variant instead)")
 
-    # Normalise en_bandit_window / en_bandit_beta to None for the plain 'en'
-    # scorer: main.py ignores those two parameters when scorer='en', so every
-    # (en, window=w, beta=β) variant is functionally identical.  Setting them
-    # to None and then deduplicating by config key collapses all such variants
-    # to a single canonical entry.
+    # Normalise en_bandit_window / en_bandit_beta / en_bandit_skip_unfunded to
+    # None for the plain 'en' scorer: main.py ignores those three parameters
+    # when scorer='en', so every (en, window=w, beta=β, skip_unfunded=s)
+    # variant is functionally identical.  Setting them to None and then
+    # deduplicating by config key collapses all such variants to a single
+    # canonical entry.  Same idea in reverse for
+    # explicit_access_to_qsense_amplitudes: main.py only consults it for
+    # scorer='en' (see ReoptScorerArgs), so every (en_bandit_*,
+    # explicit_access_to_qsense_amplitudes=X) variant is functionally
+    # identical -- normalise it to None for any scorer other than 'en'.
     # None is safe downstream:
-    #   - run_single_experiment guards --en_bandit_window/--en_bandit_beta
-    #     behind `scorer in ('en_bandit_loo', 'en_bandit_block')`, so None is
-    #     never forwarded to the CLI.
+    #   - run_single_experiment guards --en_bandit_window/--en_bandit_beta/
+    #     --en_bandit_skip_unfunded behind
+    #     `scorer in ('en_bandit_loo', 'en_bandit_block', 'en_bandit_loo_goodturing')`,
+    #     and --no_explicit_access_to_qsense_amplitudes behind `scorer == 'en'`,
+    #     so None is never forwarded to the CLI.
     #   - config_to_key already uses config.get(k, None) as its default.
     #   - JSONL serialises None as null; pd.to_numeric(..., errors='coerce')
     #     in the analysis notebook converts null → NaN cleanly.
@@ -2098,7 +2209,9 @@ if __name__ == "__main__":
     _deduped = []
     for _c in configs:
         if _c.get('adaptive_sampling') and _c.get('adaptive_sampling_scorer') == 'en':
-            _c = {**_c, 'en_bandit_window': None, 'en_bandit_beta': None}
+            _c = {**_c, 'en_bandit_window': None, 'en_bandit_beta': None, 'en_bandit_skip_unfunded': None}
+        elif _c.get('adaptive_sampling'):
+            _c = {**_c, 'explicit_access_to_qsense_amplitudes': None}
         if not _c.get('rotate_orbitals'):
             _c = {**_c, 'rotation_gradient_method': None, 'rotation_max_macro': None}
         _key = config_to_key(_c)
@@ -2110,8 +2223,9 @@ if __name__ == "__main__":
     if _en_dedup_dropped:
         print(f"Dropped {_en_dedup_dropped} duplicate config(s) "
               f"(en_bandit_window/beta normalised to None for the 'en' scorer, "
-              f"rotation_gradient_method/rotation_max_macro normalised to None "
-              f"when rotate_orbitals=False).")
+              f"explicit_access_to_qsense_amplitudes normalised to None for "
+              f"non-'en' scorers, rotation_gradient_method/rotation_max_macro "
+              f"normalised to None when rotate_orbitals=False).")
 
     print(f"Generated {len(configs)} valid configurations.")
         

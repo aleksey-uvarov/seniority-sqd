@@ -104,6 +104,7 @@ def ucsf_cache_key(
     mol_stem: str = "mol",
     pair_amplitude_source: str = "mp2",
     theta_ref_seniority: Optional[int] = None,
+    supplement_en_by_mp2: bool = False,
 ) -> Tuple[str, Dict[str, Any]]:
     """Cache key for `UCSFs_from_pair_amplitudes()`/`ucsfs_from_avo()` output.
 
@@ -132,6 +133,16 @@ def ucsf_cache_key(
         # in the cache (and in filter_pending_configs' resume logic).
         "theta_ref_seniority": theta_ref_seniority,
     })
+    if pair_amplitude_source == "en-csf":
+        # Unlike theta_ref_seniority above, this is deliberately NOT always
+        # included: it only changes en-csf's `pool`-tier theta (see
+        # per_csf_thetas.compute_per_csf_thetas), so adding it unconditionally
+        # would invalidate every already-cached mp2/en/avo UCSF entry for a
+        # flag that can't even apply to them. Restricting it to en-csf still
+        # correctly busts every existing en-csf cache entry once (their
+        # cached thetas were built under the old, always-on MP2 pool
+        # fallback, which is no longer what an omitted flag means).
+        fields["supplement_en_by_mp2"] = bool(supplement_en_by_mp2)
     # seniority_spec is inherited from csf_fields (either ["max", N] or a
     # sorted explicit list) -- mirror csf_cache_key's sen_tag so UCSF cache
     # dirs are as distinguishable at a glance as CSF ones, instead of only
