@@ -1166,9 +1166,14 @@ def prepare_grouped_ia_pair_amplitudes(
     sorted_ampld, sorted_ia_pair, sorted_Ecorr = sort_mp2_amplitudes(
         ampld_list, Ecorr_list, ia_pair_list, False)
 
-    remove_mp2_amplitudes(sorted_ampld, sorted_ia_pair, sorted_Ecorr,
-                          mp2_ampld_thrsh, list_act_orb=list_act_orb,
-                          l_remove_actorb_pair=False)
+    if pair_amplitude_source == "en-csf":
+        # Only pool membership matters; theta is re-derived per CSF.
+        # Skip amplitude-magnitude pruning, which would be meaningless here.
+        pass
+    else:
+        remove_mp2_amplitudes(sorted_ampld, sorted_ia_pair, sorted_Ecorr,
+                              mp2_ampld_thrsh, list_act_orb=list_act_orb,
+                              l_remove_actorb_pair=False)
 
     return sorted_ampld, sorted_ia_pair, sorted_Ecorr
 

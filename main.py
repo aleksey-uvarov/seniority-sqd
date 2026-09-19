@@ -538,6 +538,10 @@ def validate_arguments(args: Any) -> None:
             "--avo is incompatible with --pair_amplitude_source en-csf: AVO already "
             "optimizes theta variationally per (CSF, pair) with BFGS, so a perturbative "
             "theta would only replace its initial guess -- a different experiment. Pick one.")
+    if args.pair_amplitude_source == "en-csf" and args.mp2_ampld_thrsh != 0.0:
+        raise ValueError(
+            "--mp2_ampld_thrsh must be 0.0 with --pair_amplitude_source en-csf "
+            "(pool amplitude magnitude is not a valid pruning criterion here).")
     if args.theta_ref_seniority is not None:
         if args.pair_amplitude_source != "en-csf":
             raise ValueError(
@@ -967,7 +971,8 @@ def make_parser():
                         help="Lowest active MO for pair excitations", type=int)
     parser.add_argument("highest_mo_ucsf",
                         help="Highest active MO for pair excitations", type=int)
-    parser.add_argument("--mp2_ampld_thrsh", help="Threshold for removing pair exc", type=float,
+    parser.add_argument("--mp2_ampld_thrsh", help="Threshold for removing pair exc. "
+                        "Must be 0.0 for en-csf.", type=float,
                         default=0.)
     parser.add_argument("--nparal", help="Number of parallel processes", default=2, type=int)
     parser.add_argument("--shots", help="Number of measurements",
