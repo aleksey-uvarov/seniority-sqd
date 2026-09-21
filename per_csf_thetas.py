@@ -495,6 +495,19 @@ def build_donor_theta_table(n_spatialmo, nelec, actmo_start, actmo_end,
     here (unlike psi_ref): one canonical CSF per occupation pattern is enough
     to characterise a pair, and the full spin-coupling set would multiply the
     donor build cost for no extra information about (i,a).
+
+    l_pair_ex=True here (unlike the sampling call site in main.py): the
+    sampled CSFs use one canonical doubly-occupied placement per SOMO
+    combination because the pair-excitation unitaries exp(theta T_ia) span
+    alternative placements at circuit time.  The donor table, however, is
+    purely classical -- exhaustively enumerating all DMO placements ensures
+    every applicable (i,a) pair can find a donor with nonzero c1, avoiding
+    fallback to the uninformed theta=0 pool tier.
+
+    Paper note: "One canonical doubly-occupied placement is retained per
+    singly-occupied orbital combination, since the pair-excitation unitaries
+    span alternative placements; the perturbative angles are computed over
+    the complete occupation-pattern space of the donor seniority sectors."
     """
     nactorb = actmo_end - actmo_start + 1
     nelact = nelec - actmo_start * 2
@@ -504,7 +517,7 @@ def build_donor_theta_table(n_spatialmo, nelec, actmo_start, actmo_end,
         try:
             list_CSF, _ = _u.generate_CASCI_space(
                 n_spatialmo, nelec, nactorb, nelact, 0, [int(sen)],
-                l_pair_ex=False, l_single_spin_coupling=True, debug=False)
+                l_pair_ex=True, l_single_spin_coupling=True, debug=False)
         except SystemExit:
             # generate_CASCI_space sys.exit()s on an unrealisable seniority.
             # A donor sector that does not exist is not fatal -- the tier
