@@ -3025,16 +3025,16 @@ def SD_CSF_CoupCoef(S_by2,M_by2,tN_by2,sigma_by2):
     return CoupCoef
 
     
-def generate_CASCI_space(Norb_total,
-                         Nel_total,
-                         Nactorb,
-                         Nactel,
-                         S_by2,
-                         list_seniority=None,
-                         list_mo_exclud=[],
-                         l_pair_ex=True,
-                         l_single_spin_coupling=False,
-                         debug=False) -> tuple[list, list]:
+def generate_CASCI_space(Norb_total: int,
+                         Nel_total: int,
+                         Nactorb: int,
+                         Nactel: int,
+                         S_by2: int,
+                         list_seniority: List[int] = None,
+                         list_mo_exclud: List[int] = [],
+                         l_pair_ex: bool = True,
+                         l_single_spin_coupling: bool = False,
+                         debug: bool = False) -> Tuple[List[Any], List[Any]]:
     """
     Generate all CSFs in a CAS space with total spin S. The integral SX2 is read-in
     as S_by2. S_by2 also gives the minimum number of singly occupied orbitals

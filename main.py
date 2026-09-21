@@ -147,10 +147,16 @@ def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=Fa
 
 
     list_CSF, list_SOMO_DMO = generate_CASCI_space(
-        n_spatialmo, nelec, nactorb, nelact,
-        S_by2, target_seniorities, l_pair_ex=l_pair_ex,
-        l_single_spin_coupling=l_single_spin_coupling, debug=debug
-    )
+                                                Norb_total=n_spatialmo,
+                                                Nel_total=nelec,
+                                                Nactorb=nactorb,
+                                                Nactel=nelact,
+                                                S_by2=S_by2,
+                                                list_seniority=target_seniorities,
+                                                l_pair_ex=l_pair_ex,
+                                                l_single_spin_coupling=l_single_spin_coupling,
+                                                debug=debug
+                                            )
     return list_CSF, list_SOMO_DMO
 
 
@@ -1462,6 +1468,7 @@ if __name__=="__main__":
             # Resolve psi_ref's seniority sector up front: it is part of the
             # UCSF cache key, so it must be pinned to a concrete value BEFORE
             # the key is built
+            theta_ref_seniority = None
             if args.pair_amplitude_source == "en-csf":
                 if args.theta_ref_hf:
                     theta_ref_seniority = "hf"
