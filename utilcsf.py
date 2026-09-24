@@ -4391,33 +4391,42 @@ def generate_pairwise_flips_that_conserve_total_spin(
 
 
 def check_and_enrich_ucsf(sd:list[np.ndarray[float], List[int], np.ndarray[float]]):
-    # let say even indexes represent spin-up, odd indexes represent spin-down
-    raw_sd = sd[0][0]
-    indices_to_flip = []
-    for spatial_orbital in range(len(raw_sd)//2):
-        idx_up = 2*spatial_orbital
-        idx_dn = 2*spatial_orbital + 1
-        fully_occupied = (raw_sd[idx_up] == 1) and (raw_sd[idx_dn] == 1)
-        empty = (raw_sd[idx_up] == 0) and (raw_sd[idx_dn] == 0)
+    """Spin-complete one determinant: every determinant with the same spatial
+    occupation and the same M_s, i.e. all C(k, n_up) ways of placing the n_up
+    alpha electrons among its k singly-occupied orbitals.
 
-        if not (fully_occupied or empty):
-            indices_to_flip.append((idx_up, idx_dn))
-    
-    if len(indices_to_flip) > 1:
-        # depth = number of pairs we can flip
-        max_depth = len(indices_to_flip) // 2
-        raw_sd = raw_sd.astype(np.int32)
-        enriched = recursive_flips([raw_sd], indices_to_flip, max_depth)
-        enriched_no_duplicates = [np.array(sd_tuple) for sd_tuple in set([tuple(sd) for sd in enriched])]
-        all_enriched_samples = []
-        for sd in enriched_no_duplicates:
-            total_spin = sum([sd[2*i] for i in range(len(sd)//2)]) - sum(sd[2*i + 1] for i in range(len(sd) // 2))
-            assert total_spin == 0
-            full_format_state = [[sd], [int("".join(str(i) for i in sd), 2)], np.array([1.])]
-            all_enriched_samples.append(full_format_state)
-        return all_enriched_samples
-    else:
+    The input determinant comes first (as the same object), so callers that
+    deduplicate keep-first, and the incremental diagonalizer's prefix
+    contract, are unaffected by whether a determinant arrives by sampling or
+    by enrichment.
+
+    Enumerated directly rather than via recursive_flips: that returns only the
+    LAST generation of pairwise flips, which for k = 2 open shells is just the
+    flipped partner -- the input determinant itself was dropped, so every
+    seniority-2 occupation whose partner was not also sampled ended up spin-
+    incomplete (and missing the determinant that was actually measured).
+    """
+    # let say even indexes represent spin-up, odd indexes represent spin-down
+    raw_sd = np.asarray(sd[0][0]).astype(np.int32)
+    open_orbitals = [p for p in range(len(raw_sd) // 2)
+                     if raw_sd[2 * p] != raw_sd[2 * p + 1]]
+
+    if len(open_orbitals) < 2:
         return [sd]
+
+    n_up = int(sum(raw_sd[2 * p] for p in open_orbitals))
+    all_enriched_samples = [sd]
+    for up_orbitals in itertools.combinations(open_orbitals, n_up):
+        up_set = set(up_orbitals)
+        new_sd = raw_sd.copy()
+        for p in open_orbitals:
+            new_sd[2 * p] = 1 if p in up_set else 0
+            new_sd[2 * p + 1] = 0 if p in up_set else 1
+        if np.array_equal(new_sd, raw_sd):
+            continue  # the input itself, already first in the list
+        full_format_state = [[new_sd], [int("".join(str(i) for i in new_sd), 2)], np.array([1.])]
+        all_enriched_samples.append(full_format_state)
+    return all_enriched_samples
     
     
 

@@ -284,6 +284,7 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
     'en_bandit_skip_unfunded',
     'explicit_access_to_qsense_amplitudes',
     'export_round_history',
+    'enrich_between_rounds',
 })
 
 _ROTATION_ONLY_PARAMS = frozenset({
@@ -509,7 +510,7 @@ _NEAR_DEGENERATE_MP2_RE = re.compile(
 
 
 _THETA_RE = re.compile(
-    r"\[THETA\]\s+direct=(\d+)\s+donor=(\d+)\s+pool=(\d+)\s+"
+    r"\[THETA\]\s+direct=(\d+)\s+donor=(\d+)\s+pool=(\d+)\s+discarded=(\d+)\s+"
     r"ref_sen=(-?\d+)\s+ref_ndets=(\d+)\s+E_ref=(-?[\d.eE+-]+)\s+source=(\w+)"
 )
 
@@ -529,10 +530,12 @@ def parse_theta_tiers_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
     matches = list(_THETA_RE.finditer(stderr or ""))
     if not matches:
         return None
-    direct, donor, pool, ref_sen, ref_ndets, e_ref, source = matches[-1].groups()
-    total = int(direct) + int(donor) + int(pool)
+    (direct, donor, pool, discarded,
+     ref_sen, ref_ndets, e_ref, source) = matches[-1].groups()
+    total = int(direct) + int(donor) + int(pool) + int(discarded)
     return {
         'direct': int(direct), 'donor': int(donor), 'pool': int(pool),
+        'discarded': int(discarded),
         'total': total,
         'donor_fraction': (int(donor) / total) if total else None,
         'ref_sen': int(ref_sen), 'ref_ndets': int(ref_ndets),
@@ -713,6 +716,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         if (config.get('adaptive_sampling_scorer') == 'en'
                 and config.get('explicit_access_to_qsense_amplitudes') is False):
             cmd.append('--no_explicit_access_to_qsense_amplitudes')
+        if config.get('enrich_between_rounds'):
+            cmd.append('--enrich_between_rounds')
 
     if config.get('rotate_orbitals'):
         if config.get('rotation_gradient_method') is not None:
@@ -976,13 +981,18 @@ def config_to_key(config):
                   'en_bandit_window', 'en_bandit_beta', 'en_bandit_skip_unfunded',
                   'explicit_access_to_qsense_amplitudes', "sen_greater_than",
                   'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro',
-                  'eigensolver_tol']
+                  'eigensolver_tol', 'enrich_between_rounds']
+    # Keys added after results already exist: False and absent (rows written
+    # before the key existed) mean the same run, so both map to None --
+    # otherwise every pre-existing row would look pending.
+    falsy_as_none = {'enrich_between_rounds'}
     def _hashable(v):
         # 'seniorities' is a tuple in freshly-generated configs but comes back
         # as an unhashable JSON list when a config is round-tripped through a
         # JSONL results file (json.loads has no tuple type).
         return tuple(v) if isinstance(v, list) else v
-    return tuple(_hashable(config.get(k, None)) for k in key_params)
+    return tuple(_hashable((config.get(k) or None) if k in falsy_as_none else config.get(k, None))
+                 for k in key_params)
 
 
 def load_completed_configs(results_file):
@@ -1562,6 +1572,13 @@ Examples:
                             '--en_bandit_skip_unfunded when true. Only used when '
                             '--adaptive-sampling-scorer=en_bandit_loo, en_bandit_block, or '
                             'en_bandit_loo_goodturing (default: "false")')
+    parser.add_argument('--enrich-between-rounds', type=str, default='false',
+                       help='Comma-separated true/false values: spin-complete each adaptive '
+                            'round\'s newly sampled determinants before that round\'s intermediate '
+                            'diagonalization (forwarded to main.py as --enrich_between_rounds when '
+                            'true). A SAMPLING-time setting -- it changes the scorer\'s psi_0 and so '
+                            'the shot allocation -- unlike --enrich-samples, which is applied '
+                            'post-hoc. Only used with --adaptive-sampling true (default: "false")')
     parser.add_argument('--explicit-access-to-qsense-amplitudes', type=str, default='true',
                        help='Comma-separated true/false values controlling whether the "en" scorer '
                             'weights each unseen determinant\'s EN correction by its true sampling '
@@ -1792,6 +1809,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             getattr(args, 'en_bandit_skip_unfunded', 'false'))
         explicit_access_to_qsense_amplitudes_list = parse_bool_list(
             getattr(args, 'explicit_access_to_qsense_amplitudes', 'true'))
+        enrich_between_rounds_list = parse_bool_list(
+            getattr(args, 'enrich_between_rounds', 'false'))
     else:
         adaptive_scorer_list = None
         exploration_list = None
@@ -1801,6 +1820,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         en_bandit_beta_list = None
         en_bandit_skip_unfunded_list = None
         explicit_access_to_qsense_amplitudes_list = None
+        enrich_between_rounds_list = None
 
     # Build orbital-rotation dimension, same "true,false" sweep pattern as
     # adaptive_sampling above. Not offered for --sample-only: main.py exits
@@ -1858,6 +1878,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
                 param_ranges['en_bandit_skip_unfunded'] = en_bandit_skip_unfunded_list
             if 'en' in adaptive_scorer_list:
                 param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
+            param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
         param_ranges['rotate_orbitals'] = rotate_orbitals_list
         if True in rotate_orbitals_list:
             param_ranges['rotation_gradient_method'] = rotation_gradient_method_list
@@ -1907,6 +1928,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
                 param_ranges['en_bandit_skip_unfunded'] = en_bandit_skip_unfunded_list
             if 'en' in adaptive_scorer_list:
                 param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
+            param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
 
     return param_ranges
 
