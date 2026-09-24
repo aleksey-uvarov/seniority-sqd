@@ -1,0 +1,328 @@
+"""
+test_suite/test_spin_enrichment.py
+----------------------------------
+Spin completion (utilcsf.check_and_enrich_ucsf) and its use between adaptive
+sampling rounds (adaptive_sample(enrich_fn=...), main.py --enrich_between_rounds).
+
+check_and_enrich_ucsf used to go through recursive_flips, which returns only
+the LAST generation of pairwise flips: for a seniority-2 determinant that is
+just the flipped partner, so the determinant actually sampled was dropped.
+Measured on N2 2.50 A (10e/10o): 214 of 813 seniority-2 spatial occupations
+in a pp determinant set were spin-incomplete.
+
+Uses a tiny asymmetric H4 / STO-3G FCIDUMP built in a tmp dir (same geometry
+as test_scorer_gauge.py), so it needs no external files.
+
+Run:
+    pytest -q test_suite/test_spin_enrichment.py
+"""
+
+import itertools
+import os
+import sys
+from math import comb
+
+import numpy as np
+import pytest
+
+# make the repo-root modules importable when run from anywhere
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_EXPERIMENTS = os.path.join(_ROOT, "experiments")
+for _p in (_ROOT, _EXPERIMENTS):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from pyscf import ao2mo, gto, scf, tools  # noqa: E402
+
+from fcidump_orbene import fcidump_to_utilcsf  # noqa: E402
+from main import compute_spin_expectation  # noqa: E402
+from utilcsf import (  # noqa: E402
+    check_and_enrich_ucsf, obt_phys_spatial_to_spin, tbt_phys_spatial_to_spin,
+)
+from utils_sample_reallocation_optimized import (  # noqa: E402
+    GlobalContext, ReoptScorerArgs, StateSnapshot, adaptive_sample,
+    make_en_scorer, make_pyci_diagonalizer,
+)
+
+
+# --------------------------------------------------------------------------
+# helpers
+# --------------------------------------------------------------------------
+
+def _decimal(occ):
+    """Same interleaved-bit-string encoding the UCSF determinants carry."""
+    return int("".join(str(int(i)) for i in occ), 2)
+
+
+def _sd(occ):
+    occ = np.asarray(occ, dtype=int)
+    return [[occ], [_decimal(occ)], np.array([1.0])]
+
+
+def _occ(alpha, beta, norb):
+    occ = np.zeros(2 * norb, dtype=int)
+    occ[[2 * p for p in alpha]] = 1
+    occ[[2 * p + 1 for p in beta]] = 1
+    return occ
+
+
+def _spatial(occ):
+    return tuple(np.asarray(occ[0::2]) + np.asarray(occ[1::2]))
+
+
+def _is_spin_complete(dets):
+    """Every spatial occupation present carries all C(k, n_up) spin arrangements."""
+    groups = {}
+    for d in dets:
+        d = np.asarray(d, dtype=int)
+        groups.setdefault((_spatial(d), int(d[0::2].sum())), set()).add(tuple(d[0::2]))
+    for (spatial, n_alpha), alphas in groups.items():
+        k = spatial.count(1)
+        n_up = n_alpha - spatial.count(2)
+        if len(alphas) != comb(k, n_up):
+            return False
+    return True
+
+
+# --------------------------------------------------------------------------
+# check_and_enrich_ucsf
+# --------------------------------------------------------------------------
+
+def test_seniority_two_keeps_the_sampled_determinant():
+    """The regression: a seniority-2 input used to come back as only its partner."""
+    sd = _sd(_occ(alpha=[0, 1], beta=[0, 2], norb=5))   # orbitals 1 (a) and 2 (b) open
+    out = check_and_enrich_ucsf(sd)
+    decs = [o[1][0] for o in out]
+    assert out[0] is sd                     # input first, same object
+    assert len(decs) == len(set(decs)) == 2
+    partner = _occ(alpha=[0, 2], beta=[0, 1], norb=5)
+    assert _decimal(partner) in decs
+
+
+@pytest.mark.parametrize("k", [0, 2, 4, 6, 8, 10])
+def test_enrichment_is_the_full_spin_multiplet_of_the_occupation(k):
+    """Output = every M_s-conserving arrangement of the open shells, nothing else."""
+    norb = 12
+    open_orbs = list(range(1, 1 + k))                     # orbital 0 doubly occupied
+    alpha = [0] + open_orbs[: k // 2]
+    beta = [0] + open_orbs[k // 2:]
+    sd = _sd(_occ(alpha, beta, norb))
+    out = check_and_enrich_ucsf(sd)
+
+    assert out[0] is sd
+    dets = [np.asarray(o[0][0], dtype=int) for o in out]
+    decs = [o[1][0] for o in out]
+    assert len(set(decs)) == len(decs) == comb(k, k // 2)
+    assert decs == [_decimal(d) for d in dets]            # decimals match occupations
+    for d in dets:
+        assert _spatial(d) == _spatial(sd[0][0])          # same spatial occupation
+        assert d[0::2].sum() == len(alpha)                # same M_s
+    assert _is_spin_complete(dets)
+
+
+def test_enrichment_is_closed():
+    """Enriching any member of a multiplet reproduces the same multiplet."""
+    sd = _sd(_occ(alpha=[0, 1, 3], beta=[0, 2, 4], norb=6))
+    first = {o[1][0] for o in check_and_enrich_ucsf(sd)}
+    for member in check_and_enrich_ucsf(sd):
+        assert {o[1][0] for o in check_and_enrich_ucsf(member)} == first
+
+
+def test_unbalanced_open_shells_conserve_ms():
+    """M_s != 0 inputs (n_up != k/2) stay in their own M_s sector."""
+    sd = _sd(_occ(alpha=[0, 1, 2], beta=[0, 3], norb=5))  # k=3 open, 2 alpha among them
+    out = check_and_enrich_ucsf(sd)
+    assert len(out) == comb(3, 2)
+    assert all(np.asarray(o[0][0])[0::2].sum() == 3 for o in out)
+
+
+# --------------------------------------------------------------------------
+# adaptive_sample(enrich_fn=...) on a real Hamiltonian
+# --------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def h4(tmp_path_factory):
+    mol = gto.M(atom="H 0 0 0; H 0 0 1.0; H 0 0 2.1; H 0 0 3.3",
+                basis="sto-3g", verbose=0)
+    mf = scf.RHF(mol).run()
+    norb = mf.mo_coeff.shape[1]
+    h1 = mf.mo_coeff.T @ mf.get_hcore() @ mf.mo_coeff
+    h2 = ao2mo.kernel(mol, mf.mo_coeff)
+    path = str(tmp_path_factory.mktemp("h4") / "h4_enrich")
+    tools.fcidump.from_integrals(path, h1, h2, norb, mol.nelectron,
+                                 nuc=mf.energy_nuc(), ms=0)
+    Enuc, obt_s, tbt_s, _, nelec = fcidump_to_utilcsf(
+        tools.fcidump.read(path), mo_energy_file=None, verbose=False)
+    return dict(path=path, norb=norb, nelec=nelec, Enuc=Enuc,
+                obt=obt_phys_spatial_to_spin(obt_s), tbt=tbt_phys_spatial_to_spin(tbt_s))
+
+
+def _state(dets, amps):
+    amps = np.asarray(amps, dtype=float)
+    amps = amps / np.linalg.norm(amps)
+    return [[np.asarray(d, dtype=int) for d in dets], [_decimal(d) for d in dets], amps]
+
+
+def _h4_states(norb):
+    """Two 'UCSF-like' states whose support is deliberately spin-INcomplete:
+    each carries one member of several open-shell multiplets, so any
+    spin completeness in the bag can only come from enrich_fn."""
+    hf = _occ([0, 1], [0, 1], norb)
+    s2 = _occ([0, 2], [0, 1], norb)             # seniority 2: partner (0,1)/(0,2) absent
+    s4 = _occ([0, 1], [2, 3], norb)             # seniority 4: 5 of 6 arrangements absent
+    s2b = _occ([1, 3], [1, 2], norb)
+    return [(_state([hf, s2, s4], [0.9, 0.3, 0.2]), "state_a"),
+            (_state([s2b, s4], [0.6, 0.4]), "state_b")]
+
+
+def _run(h4, enrich_fn, n_rounds=3, shots=4000, seed=7):
+    diag = make_pyci_diagonalizer(h4["path"], h4["nelec"])
+    bags = []                                     # every bag the round loop diagonalized
+
+    def recording_diag(all_sds, tol=1e-10):
+        E0, vec = diag(all_sds, tol)
+        bags.append(([sd[0][0] for sd in all_sds], np.asarray(vec)))
+        return E0, vec
+
+    args = ReoptScorerArgs(Enuc=h4["Enuc"], obt=h4["obt"], tbt=h4["tbt"],
+                           fcidump_path=h4["path"], nelec=h4["nelec"],
+                           diagonalize_fn=recording_diag, eigensolver_tol=1e-10)
+    states = _h4_states(h4["norb"])
+    sds, used, history, summary = adaptive_sample(
+        tagged_states=states, total_shots=shots,
+        wisdom={uid: 1.0 for _, uid in states},
+        scorer=lambda snap, ctx: 1.0, rng=np.random.default_rng(seed),
+        scorer_args=args, exploration=0.0, adaptation=1.0, n_rounds=n_rounds,
+        enrich_fn=enrich_fn)
+    return sds, summary, bags
+
+
+def test_every_round_diagonalizes_a_spin_complete_bag(h4):
+    sds, summary, bags = _run(h4, enrich_fn=check_and_enrich_ucsf)
+    assert len(bags) == len(summary) == 3
+    na = nb = h4["nelec"] // 2
+    for dets, vec in bags:
+        assert _is_spin_complete(dets)
+        # spin-complete bag => S^2-invariant subspace => spin-pure ground state
+        ss, _ = compute_spin_expectation(dets, vec, h4["norb"], na, nb)
+        S = (-1 + np.sqrt(1 + 4 * ss)) / 2
+        assert abs(S - round(S)) < 1e-6, f"<S^2>={ss} is not a pure spin state"
+
+
+def test_without_enrich_fn_the_round_bag_is_spin_incomplete(h4):
+    """The same states WITHOUT enrich_fn: the scorer's per-round bag is spin-
+    incomplete -- the situation --enrich_between_rounds exists to fix."""
+    _, summary, bags = _run(h4, enrich_fn=None)
+    assert not _is_spin_complete(bags[0][0])
+    assert all(r["enriched_this_round"] == 0 for r in summary)
+
+
+def test_enriched_bag_bookkeeping(h4):
+    sds, summary, bags = _run(h4, enrich_fn=check_and_enrich_ucsf)
+    decs = [sd[1][0] for sd in sds]
+    assert len(decs) == len(set(decs))                               # no duplicates
+    assert sum(r["new_this_round"] + r["enriched_this_round"] for r in summary) == len(sds)
+    assert summary[-1]["cumulative_unique_dets"] == len(sds)
+    assert any(r["enriched_this_round"] > 0 for r in summary)
+    # Each round's bag extends the previous one in order (incremental-diag contract).
+    for (prev, _), (curr, _) in zip(bags, bags[1:]):
+        assert all(np.array_equal(a, b) for a, b in zip(prev, curr[:len(prev)]))
+    # The final bag is closed under enrichment: post-sampling --enrich_samples adds nothing.
+    closed = {o[1][0] for sd in sds for o in check_and_enrich_ucsf(sd)}
+    assert closed == set(decs)
+
+
+def test_en_scorer_skips_enrichment_only_candidates(h4):
+    """A spin partner already in the bag via enrichment is not an unseen candidate."""
+    norb = h4["norb"]
+    hf, cand = _occ([0, 1], [0, 1], norb), _occ([0, 2], [0, 3], norb)
+    state = _state([hf, cand], [0.8, 0.6])
+    bag = [_sd(hf), _sd(cand)]
+    E0, vec = make_pyci_diagonalizer(h4["path"], h4["nelec"])(bag, 1e-10)
+    args = ReoptScorerArgs(Enuc=h4["Enuc"], obt=h4["obt"], tbt=h4["tbt"],
+                           fcidump_path=h4["path"], nelec=h4["nelec"])
+    scorer = make_en_scorer(args)
+
+    def score(enrichment_only):
+        snap = StateSnapshot(
+            uid="s", state=state, seen_indices={_decimal(hf)}, unseen_probs={},
+            samples_drawn=10, prior_weight=1.0, probabilities=state[2] ** 2,
+            det_arrays=state[0], det_decimals=state[1])
+        ctx = GlobalContext(all_discovered_sds=bag,
+                            all_discovered_decimals={sd[1][0] for sd in bag},
+                            round_number=1, total_rounds=2, Enuc=h4["Enuc"],
+                            obt=h4["obt"], tbt=h4["tbt"],
+                            extra={'enrichment_only_decimals': enrichment_only})
+        ctx.ground_state_energy, ctx.ground_state_vector = E0, vec
+        return scorer(snap, ctx)
+
+    assert score(set()) > 0.0                    # unchanged behavior without enrichment
+    assert score({_decimal(cand)}) == 0.0        # the only candidate is already in the bag
+
+
+# --------------------------------------------------------------------------
+# sweep plumbing
+# --------------------------------------------------------------------------
+
+def test_sweep_key_treats_false_and_absent_alike():
+    """Rows written before --enrich-between-rounds existed must still dedup."""
+    import parameter_sweep_naive_grid_search as sw
+    base = {'input_molecule': 'x', 'shots': 10, 'adaptive_sampling': True}
+    assert sw.config_to_key(base) == sw.config_to_key({**base, 'enrich_between_rounds': False})
+    assert sw.config_to_key(base) != sw.config_to_key({**base, 'enrich_between_rounds': True})
+
+
+@pytest.mark.parametrize("cfg, expected", [
+    ({'adaptive_sampling': True, 'enrich_between_rounds': True}, True),
+    ({'adaptive_sampling': True, 'enrich_between_rounds': False}, False),
+    ({'adaptive_sampling': False, 'enrich_between_rounds': None}, False),
+])
+def test_sweep_forwards_the_flag_only_when_set(h4, monkeypatch, cfg, expected):
+    """argv only -- subprocess.run is monkeypatched, main.py never runs
+    (same pattern as test_sweep_en_csf.py's captured_cmd)."""
+    import parameter_sweep_naive_grid_search as sw
+    box = {}
+
+    class _Result:
+        returncode = 0
+        stdout = "Generated 1 CSFs\n1\n-1.0\n"
+        stderr = ""
+
+    def _fake_run(cmd, **kwargs):
+        box["cmd"] = cmd
+        return _Result()
+
+    monkeypatch.setattr(sw.subprocess, "run", _fake_run)
+    sw.run_single_experiment(dict(
+        input_molecule=h4["path"], lowest_mo_csf=0, highest_mo_csf=3,
+        lowest_mo_ucsf=0, highest_mo_ucsf=3, max_seniority=2, shots=1000,
+        mp2_ampld_thrsh=0.0, nparal=1, pair_amplitude_source="mp2", avo=False,
+        adaptive_sampling_scorer='en', exploration=0.0, adaptation=1.0,
+        adaptive_n_rounds=2, **cfg))
+    assert ('--enrich_between_rounds' in box["cmd"]) is expected
+
+
+# --------------------------------------------------------------------------
+# main.py plumbing
+# --------------------------------------------------------------------------
+
+def test_main_rejects_enrich_between_rounds_without_adaptive_sampling(h4):
+    from main import make_parser, validate_arguments
+    parser = make_parser()
+    base = [h4["path"], "0", "3", "0", "3", "--shots", "100"]
+    validate_arguments(parser.parse_args(
+        base + ["--adaptive_sampling", "--enrich_between_rounds"]))   # fine
+    with pytest.raises(ValueError, match="enrich_between_rounds"):
+        validate_arguments(parser.parse_args(base + ["--enrich_between_rounds"]))
+
+
+def test_round_summary_csv_has_the_enriched_column(tmp_path):
+    import csv
+    from main import write_round_summary
+    rows = [dict(round=1, n_active=2, new_this_round=5, enriched_this_round=3,
+                 cumulative_unique_dets=8, E0=-1.5, diag_tol=1e-8)]
+    write_round_summary(rows, str(tmp_path), "rs.csv")
+    with open(tmp_path / "rs.csv") as f:
+        got = list(csv.DictReader(f))
+    assert got[0]["enriched_this_round"] == "3"
+    assert got[0]["new_this_round"] == "5" and got[0]["cumulative_unique_dets"] == "8"

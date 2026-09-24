@@ -179,6 +179,7 @@ def adaptive_sample(
     exploration: float = 0.05,
     adaptation: float = 0.30,
     n_rounds: int = 4,
+    enrich_fn: Optional[Callable[[Any], List[Any]]] = None,
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
@@ -188,6 +189,19 @@ def adaptive_sample(
     wisdom : dict {uid: weight}
         Normalised prior allocation weights (e.g. from Boltzmann model).
         States with weight 0 are still reachable via exploration/adaptation.
+    enrich_fn : callable(sd) -> list of sd, optional
+        Spin-completion applied to each round's newly-sampled determinants
+        BEFORE that round's intermediate diagonalization (e.g.
+        utilcsf.check_and_enrich_ucsf), so the scorer's E0 / psi_0 come from a
+        spin-complete bag. Without it the bag holds only sampled determinants,
+        and the round-by-round ground state can differ in spin from the one
+        the final (post-sampling-enriched) diagonalization finds. The added
+        partners are appended after the round's sampled ones (the bag stays an
+        order-preserving extension, so the incremental diagonalizer's fast
+        path still applies), and are recorded per state in NO seen-set: they
+        were not drawn. The EN oracle scorer skips them as candidates via
+        ctx.extra['enrichment_only_decimals'] (they are already in the
+        subspace); a partner later sampled for real leaves that set.
 
     Returns
     -------
@@ -211,7 +225,9 @@ def adaptive_sample(
     round_summary : list of dict
         One record per round, with keys: ``round`` (1-indexed), ``n_active``
         (number of states with nonzero budget this round), ``new_this_round``
-        (globally-novel SDs added to the bag this round), ``cumulative_unique_dets``
+        (globally-novel SAMPLED SDs added to the bag this round),
+        ``enriched_this_round`` (spin partners added by enrich_fn this round;
+        0 without it), ``cumulative_unique_dets``
         (bag size after this round), ``E0`` (ground-state energy from the
         round's intermediate diagonalization, or ``None`` if the scorer does
         not diagonalize or the diagonalization failed), and ``diag_tol``
@@ -275,6 +291,8 @@ def adaptive_sample(
     # ── collection ──
     unique_decimal_repr_of_sampled_states: Set[int] = set()
     unique_sds: List[Any] = []
+    # In the bag only because enrich_fn added them (never drawn by any state).
+    enrichment_only_decimals: Set[int] = set()
     diag_cache: Dict[str, Any] = {} # for storing expensive diag results across rounds, like E0 and ground state vector for EN scorer
     total_shots_used: Dict[str, int] = {u: 0 for u in all_uids}
     round_history: List[Dict[str, Any]] = []
@@ -325,7 +343,8 @@ def adaptive_sample(
                 round_number=r, total_rounds=n_rounds,
                 Enuc=scorer_args.Enuc,
                 obt=scorer_args.obt, tbt=scorer_args.tbt,
-                extra={'total_shots_so_far': int(sum(total_shots_used.values()))},
+                extra={'total_shots_so_far': int(sum(total_shots_used.values())),
+                       'enrichment_only_decimals': enrichment_only_decimals},
             )
             
             if '_E0' in diag_cache:
@@ -423,9 +442,26 @@ def adaptive_sample(
                         [[curr_state_info["det_arrays"][i]], [decinal_repr_of_sampled_SD], np.array([1.0])])
                     new_this_round += 1
                     new_dets_by_uid[uid] += 1
+                else:
+                    # Already in the bag -- possibly only as an enrichment
+                    # partner, in which case it has now been drawn for real.
+                    enrichment_only_decimals.discard(decinal_repr_of_sampled_SD)
+
+        # ── spin completion of this round's sampled dets (before the diag) ──
+        enriched_this_round = 0
+        if enrich_fn is not None and new_this_round > 0:
+            for sd in unique_sds[len(unique_sds) - new_this_round:]:
+                for partner in enrich_fn(sd):
+                    dec = int(partner[1][0])
+                    if dec not in unique_decimal_repr_of_sampled_states:
+                        unique_decimal_repr_of_sampled_states.add(dec)
+                        enrichment_only_decimals.add(dec)
+                        unique_sds.append(partner)
+                        enriched_this_round += 1
 
         print(f"     +{new_this_round} new determinants"
-              f" ({len(unique_sds)} total)")
+              + (f" +{enriched_this_round} spin partners" if enrich_fn is not None else "")
+              + f" ({len(unique_sds)} total)")
 
         for u in all_uids:
             round_history.append({
@@ -467,6 +503,7 @@ def adaptive_sample(
             "round": r + 1,
             "n_active": n_active,
             "new_this_round": new_this_round,
+            "enriched_this_round": enriched_this_round,
             "cumulative_unique_dets": len(unique_sds),
             "E0": _round_E0,
             "diag_tol": _round_tol,
@@ -613,9 +650,12 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
         gs_coeffs: np.ndarray = pyci_to_interleaved_phase(bag_occ_matrix) * raw_gs_coeffs
 
         total_en_gain = 0.0
+        # Spin partners adaptive_sample's enrich_fn put in the bag: already in
+        # the subspace, so not candidates (empty without enrichment).
+        enrichment_only = ctx.extra.get('enrichment_only_decimals', ()) if ctx.extra else ()
 
         for det_idx, candidate_decimal in enumerate(snap.det_decimals):
-            if candidate_decimal in snap.seen_indices:
+            if candidate_decimal in snap.seen_indices or candidate_decimal in enrichment_only:
                 continue
             sampling_prob = float(snap.probabilities[det_idx]) if args.explicit_access_to_qsense_amplitudes else 1.0
             if sampling_prob < args.p_min:

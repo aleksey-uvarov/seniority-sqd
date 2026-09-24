@@ -552,6 +552,9 @@ def validate_arguments(args: Any) -> None:
     if args.export_round_history and not args.adaptive_sampling:
         raise ValueError("--export_round_history requires --adaptive_sampling "
                           "(non-adaptive allocation has no rounds to record)")
+    if args.enrich_between_rounds and not args.adaptive_sampling:
+        raise ValueError("--enrich_between_rounds requires --adaptive_sampling "
+                          "(non-adaptive sampling has no rounds; use --enrich_samples)")
     if args.rotate_orbitals and args.split_spins:
         raise NotImplementedError("--rotate_orbitals is not implemented for --split_spins")
     if args.pair_amplitude_source == "en-csf" and args.avo:
@@ -1107,6 +1110,16 @@ def make_parser():
                              "Only used when --adaptive_sampling_scorer=en_bandit_loo, "
                              "en_bandit_block, or en_bandit_loo_goodturing.",
                         action="store_true")
+    parser.add_argument("--enrich_between_rounds",
+                        help="Adaptive sampling only: spin-complete each round's newly sampled "
+                             "determinants (same check_and_enrich_ucsf as --enrich_samples) BEFORE "
+                             "that round's intermediate diagonalization, so the scorer's E0/psi_0 "
+                             "come from a spin-complete bag. Without it only the final "
+                             "diagonalization sees enriched determinants, and the round-by-round "
+                             "ground state the scorer steers by can be a different spin state. "
+                             "Changes which shots get allocated, so it is a sampling-time setting, "
+                             "unlike --enrich_samples.",
+                        action="store_true")
     parser.add_argument("--eigensolver_tol",
                         help="PyCI op.solve tol= for every diagonalization this run performs: the "
                              "adaptive-sampling round-loop's every-round solve, en_bandit_block's own "
@@ -1248,7 +1261,7 @@ def write_round_summary(round_summary: List[Dict[str, Any]], output_dir: str, fi
     """
     os.makedirs(output_dir, exist_ok=True)
     filepath = os.path.join(output_dir, filename)
-    fieldnames = ["round", "n_active", "new_this_round",
+    fieldnames = ["round", "n_active", "new_this_round", "enriched_this_round",
                   "cumulative_unique_dets", "E0", "diag_tol"]
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
@@ -1258,6 +1271,7 @@ def write_round_summary(round_summary: List[Dict[str, Any]], output_dir: str, fi
             tol = row["diag_tol"]
             writer.writerow((
                 row["round"], row["n_active"], row["new_this_round"],
+                row.get("enriched_this_round", 0),
                 row["cumulative_unique_dets"],
                 f"{e0:.15g}" if e0 is not None else "",
                 f"{tol:.15g}" if tol is not None else "",
@@ -1775,6 +1789,7 @@ if __name__=="__main__":
                 exploration=args.exploration,
                 adaptation=args.adaptation,
                 n_rounds=args.adaptive_n_rounds,
+                enrich_fn=check_and_enrich_ucsf if args.enrich_between_rounds else None,
             )
 
             for sd in unique_sds_adaptive:
@@ -1808,6 +1823,9 @@ if __name__=="__main__":
                 # since eigensolver_tol governs the round-loop's E0 for all of them.
                 if args.eigensolver_tol is not None:
                     _adaptive_sampling_infix += f"_tol{args.eigensolver_tol}"
+                # Only appended when set, so existing filenames are unchanged.
+                if args.enrich_between_rounds:
+                    _adaptive_sampling_infix += "_enrichrounds"
                 # en_bandit_loo/en_bandit_block/en_bandit_loo_goodturing are parameterized
                 # by window and beta; without these in the filename, different window/beta
                 # runs of the same scorer collide and silently overwrite each other's
