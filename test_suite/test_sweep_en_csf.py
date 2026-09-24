@@ -274,15 +274,16 @@ def test_run_id_separates_reference_sectors(molecule, captured_cmd):
 # [THETA] telemetry
 # --------------------------------------------------------------------------
 
-_THETA_LINE = ("[THETA] direct=885 donor=2635 pool=0 ref_sen=10 "
+_THETA_LINE = ("[THETA] direct=885 donor=2635 pool=0 discarded=120 ref_sen=10 "
                "ref_ndets=252 E_ref=-116.4837291 source=computed")
 
 
 def test_parse_theta_tiers_round_trip():
     got = sw.parse_theta_tiers_from_stderr("noise\n" + _THETA_LINE + "\ntail")
     assert got["direct"] == 885 and got["donor"] == 2635 and got["pool"] == 0
-    assert got["total"] == 3520
-    assert got["donor_fraction"] == pytest.approx(2635 / 3520)
+    assert got["discarded"] == 120
+    assert got["total"] == 3640
+    assert got["donor_fraction"] == pytest.approx(2635 / 3640)
     assert got["ref_sen"] == 10 and got["ref_ndets"] == 252
     assert got["E_ref"] == pytest.approx(-116.4837291)
     assert got["source"] == "computed"

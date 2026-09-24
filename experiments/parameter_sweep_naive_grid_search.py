@@ -509,7 +509,7 @@ _NEAR_DEGENERATE_MP2_RE = re.compile(
 
 
 _THETA_RE = re.compile(
-    r"\[THETA\]\s+direct=(\d+)\s+donor=(\d+)\s+pool=(\d+)\s+"
+    r"\[THETA\]\s+direct=(\d+)\s+donor=(\d+)\s+pool=(\d+)\s+discarded=(\d+)\s+"
     r"ref_sen=(-?\d+)\s+ref_ndets=(\d+)\s+E_ref=(-?[\d.eE+-]+)\s+source=(\w+)"
 )
 
@@ -529,10 +529,12 @@ def parse_theta_tiers_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
     matches = list(_THETA_RE.finditer(stderr or ""))
     if not matches:
         return None
-    direct, donor, pool, ref_sen, ref_ndets, e_ref, source = matches[-1].groups()
-    total = int(direct) + int(donor) + int(pool)
+    (direct, donor, pool, discarded,
+     ref_sen, ref_ndets, e_ref, source) = matches[-1].groups()
+    total = int(direct) + int(donor) + int(pool) + int(discarded)
     return {
         'direct': int(direct), 'donor': int(donor), 'pool': int(pool),
+        'discarded': int(discarded),
         'total': total,
         'donor_fraction': (int(donor) / total) if total else None,
         'ref_sen': int(ref_sen), 'ref_ndets': int(ref_ndets),
