@@ -88,6 +88,38 @@ column because it is recoverable from the selection CSV directly::
 (grouping on the readable occupation string rather than a run-local row
 index -- see occ_string -- since nothing outside this one run's memory could
 ever resolve a bare integer index back to a CSF anyway).
+
+generate_CASCI_space flag policy
+--------------------------------
+Three call sites build CSF lists for this pipeline, and they have to agree
+on what "the space" is -- otherwise the perturbation theory silently relates
+states drawn from different bases:
+
+    call site                            l_pair_ex  l_single_spin_coupling
+    main.py CSFs() -- the sampled CSFs   False      True
+    build_seniority_reference_state      False      True, except at Omega_max
+    build_donor_theta_table              False      True
+
+``l_pair_ex=False`` at all three: one canonical doubly-occupied placement
+per SOMO combination.  The sampled CSFs require it because the
+pair-excitation unitaries exp(theta T_ia) span the alternative placements at
+circuit time, so enumerating them classically would double-count.  psi_ref
+requires it to stay inside the sampled space -- see
+build_seniority_reference_state.  The donor table does not strictly require
+it (it is classical scaffolding, never itself rotated) but matches anyway;
+build_donor_theta_table documents the donor coverage that costs.
+
+``l_single_spin_coupling=True`` at all three except psi_ref at Omega_max,
+which keeps the full genealogical set so that the diagonalization there has
+more than one state to act on.  That exception is safe precisely because no
+active pair excitation can touch an all-SOMO psi_ref, so it never needs to
+be comparable to a sampled CSF in the pair-excitation sense.
+
+Changing any one of these in isolation is the bug class this section exists
+to prevent.  psi_ref previously ran at l_pair_ex=True /
+l_single_spin_coupling=False and could therefore be a CSF the sampled set
+did not contain at all, which left compute_per_csf_thetas' is_ref_csf check
+permanently false for it.
 """
 
 import sys
@@ -609,23 +641,43 @@ def build_donor_theta_table(n_spatialmo, nelec, actmo_start, actmo_end,
 
     Generated independently of --seniorities/--max_seniority, so `en-csf`
     still works for a run that only samples Omega <= 4 and therefore contains
-    no directly-connected CSFs of its own.  ``l_single_spin_coupling=True``
-    here (unlike psi_ref): one canonical CSF per occupation pattern is enough
-    to characterise a pair, and the full spin-coupling set would multiply the
-    donor build cost for no extra information about (i,a).
+    no directly-connected CSFs of its own.
 
-    l_pair_ex=True here (unlike the sampling call site in main.py): the
-    sampled CSFs use one canonical doubly-occupied placement per SOMO
-    combination because the pair-excitation unitaries exp(theta T_ia) span
-    alternative placements at circuit time.  The donor table, however, is
-    purely classical -- exhaustively enumerating all DMO placements ensures
-    every applicable (i,a) pair can find a donor with nonzero c1, avoiding
-    fallback to the uninformed theta=0 pool tier.
+    Both flags match every other call site in this pipeline -- l_pair_ex=
+    False, l_single_spin_coupling=True; see the module docstring's flag
+    policy for why that consistency matters.
+
+    ``l_single_spin_coupling=True`` is free here: one canonical CSF per
+    occupation pattern is enough to characterise a pair, and the full
+    spin-coupling set would multiply the donor build cost for no extra
+    information about (i,a).
+
+    ``l_pair_ex=False`` is NOT free, and is a deliberate trade.  Enumerating
+    every doubly-occupied placement instead (l_pair_ex=True) lets strictly
+    more (i,a) pairs find a donor with nonzero c1; restricting to the
+    canonical placement leaves some pairs with no donor at all in the
+    low-seniority sectors, and those fall through to `discarded` (theta=0.0,
+    no rotation).  Measured on a 6o/6e CAS against a 15-pair pool, counting
+    the distinct (i,a) reachable from each donor sector::
+
+        sector     l_pair_ex=False         l_pair_ex=True
+        Omega=0     1 CSF,    9/15 pairs   20 CSFs,  15/15 pairs
+        Omega=2    15 CSFs,  13/15 pairs   90 CSFs,  15/15 pairs
+        Omega=4    15 CSFs,  15/15 pairs   30 CSFs,  15/15 pairs
+
+    The extra `discarded` rows that restriction produces are honest ones:
+    they record that psi_ref had nothing to say about that (CSF, i, a),
+    rather than borrowing an angle derived from a doubly-occupied placement
+    the sampled space never contains.  Flipping this back to True buys
+    coverage at the cost of that guarantee -- update the module docstring's
+    table and the paper note below if you do.
 
     Paper note: "One canonical doubly-occupied placement is retained per
-    singly-occupied orbital combination, since the pair-excitation unitaries
-    span alternative placements; the perturbative angles are computed over
-    the complete occupation-pattern space of the donor seniority sectors."
+    singly-occupied orbital combination throughout -- for the sampled CSFs,
+    for the reference state, and for the donor sectors -- since the
+    pair-excitation unitaries span the alternative placements; pairs left
+    without a donor under that restriction are assigned a zero angle rather
+    than one borrowed from outside the sampled space."
     """
     nactorb = actmo_end - actmo_start + 1
     nelact = nelec - actmo_start * 2
