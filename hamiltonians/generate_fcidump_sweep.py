@@ -9,7 +9,10 @@ Each configuration produces three artifacts, keyed off <output_name>:
                                               pipeline loads (Path 1, exact).
 The sidecar is written by make_fcidump_and_ccsd.py at generation time; this
 script treats a set lacking it as incomplete and reports any run that fails to
-produce it.
+produce it. make_fcidump_and_ccsd.py also writes, for every run:
+    <output_name>_scf_provenance.json      -- SCF convergence/stability/repair record
+    <output_name>_dm0.npy                  -- converged density (for --chain-dm0)
+and this script saves the child's stdout+stderr to <output_name>_run.log.
 
 Usage:
     # Use configuration defaults (N2):
@@ -67,6 +70,19 @@ Argument reference:
     --output-dir      Output directory; omit to derive from the molecule name.
     --run-casci       Flag: also solve and print the CASCI reference energy.
     --overwrite       Flag: regenerate even if a complete set already exists.
+    --no-cheating     Flag: forward --no_cheating (hard-blocks --run-casci).
+    --stabilize       Flag: repair internally unstable (saddle-point) RHF
+                      references until internally stable. Changes the FCIDUMP,
+                      sidecar and amplitudes wherever RHF was unstable, so use
+                      one setting for a whole sweep.
+    --no-stability-probe  Flag: skip the (results-neutral) probe that reports
+                      how much energy an unrepaired instability leaves behind.
+    --chain-dm0       Flag: seed each geometry's SCF from the previous
+                      geometry's density (--dm0_from), in --distances order,
+                      keeping the curve on one SCF branch. Chains per
+                      (basis, active space).
+    --allow-uhf       Flag: forward --allow_uhf (no FCIDUMP is written for a
+                      UHF reference -- see make_fcidump_and_ccsd.py).
 
     # See all options:
     python generate_fcidump_sweep.py --help
@@ -95,6 +111,8 @@ AXIS = 'z'                          # Molecular axis ('x', 'y', or 'z')
 ANGLE = 104.5                       # H-O-H angle (deg), H2O symmetric stretch only
 OUTPUT_DIR = None  # None -> /workspace/hamiltonians/<MOLECULE>_at_different_stretch_distances/
 RUN_CASCI = False                   # Whether to run CASCI calculation
+NO_CHEATING = False                 # Forward --no_cheating (forbids CASCI solve)
+STABILIZE = False                   # Forward --stabilize (repair internal instability)
 
 # Full-valence active spaces used when neither --active-spaces nor ACTIVE_SPACES
 # is given. Tuples are (ncas, nelecas), matching the rest of the script.
@@ -205,8 +223,15 @@ def check_fcidump_exists(output_name: str) -> bool:
 
 def run_fcidump_generation(geometry: str, spin: int, ncas: int, 
                           nelecas: int, basis: str, output_name: str,
-                          run_casci: bool = False, skip_existing: bool = True) -> tuple[bool, str]:
+                          run_casci: bool = False, skip_existing: bool = True,
+                          no_cheating: bool = False, stabilize: bool = False,
+                          stability_probe: bool = True, allow_uhf: bool = False,
+                          dm0_from: str | None = None) -> tuple[bool, str]:
     """Run the FCIDump generation script for a single configuration.
+
+    The flags after skip_existing are forwarded verbatim to
+    make_fcidump_and_ccsd.py (see its --help). The child's stdout+stderr is
+    written to <output_name>_run.log either way.
     
     Returns:
         Tuple of (success: bool, status: str) where status is 'success', 'skipped', or 'failed'
@@ -222,7 +247,7 @@ def run_fcidump_generation(geometry: str, spin: int, ncas: int,
     fcidump_script = fcidump_script.resolve()
     
     cmd = [
-        "python3", str(fcidump_script),
+        sys.executable, str(fcidump_script),
         "--mol", geometry,
         "--spin", str(spin),
         "--ncas", str(ncas),
@@ -233,10 +258,21 @@ def run_fcidump_generation(geometry: str, spin: int, ncas: int,
     
     if run_casci:
         cmd.append("--run_casci")
+    if no_cheating:
+        cmd.append("--no_cheating")
+    if stabilize:
+        cmd.append("--stabilize")
+    if not stability_probe:
+        cmd.append("--no_stability_probe")
+    if allow_uhf:
+        cmd.append("--allow_uhf")
+    if dm0_from:
+        cmd += ["--dm0_from", dm0_from]
     
     try:
         print(f"\nRunning: {' '.join(cmd)}")
         result = subprocess.run(cmd, capture_output=True, text=True)
+        Path(f"{output_name}_run.log").write_text(result.stdout + result.stderr)
         
         if result.returncode == 0:
             if not sidecar_path(output_name).exists():
@@ -298,6 +334,20 @@ Examples:
                        help='Run CASCI calculation (default: False)')
     parser.add_argument('--overwrite', action='store_true', default=False,
                        help='Overwrite existing files (default: skip existing)')
+    parser.add_argument('--no-cheating', action='store_true', default=False,
+                       help='Forward --no_cheating: forbid any FCI-level solve '
+                            '(incompatible with --run-casci).')
+    parser.add_argument('--stabilize', action='store_true', default=False,
+                       help='Forward --stabilize: repair internally unstable RHF '
+                            'references until internally stable.')
+    parser.add_argument('--no-stability-probe', action='store_true', default=False,
+                       help='Forward --no_stability_probe.')
+    parser.add_argument('--chain-dm0', action='store_true', default=False,
+                       help="Seed each geometry's SCF from the previous geometry's "
+                            "<output>_dm0.npy (per basis/active space, in "
+                            "--distances order).")
+    parser.add_argument('--allow-uhf', action='store_true', default=False,
+                       help='Forward --allow_uhf.')
     
     return parser.parse_args()
 
@@ -352,7 +402,12 @@ def main():
     axis = args.axis if args.axis else AXIS
     angle = args.angle if args.angle is not None else ANGLE
     run_casci = args.run_casci or RUN_CASCI
+    no_cheating = args.no_cheating or NO_CHEATING
+    stabilize = args.stabilize or STABILIZE
     skip_existing = not args.overwrite
+    if no_cheating and run_casci:
+        raise ValueError("--no-cheating forbids --run-casci (CASCI.kernel() is an "
+                         "exact FCI-level solve of the active space).")
 
     # Active spaces: CLI > config override (ACTIVE_SPACES) > per-molecule default
     if args.active_spaces:
@@ -393,8 +448,13 @@ def main():
     print(f"Active spaces: {active_spaces}")
     print(f"Output directory: {output_dir}")
     print(f"Skip existing: {skip_existing}")
+    print(f"No cheating: {no_cheating}  Stabilize: {stabilize}  "
+          f"Chain dm0: {args.chain_dm0}")
     print("=" * 80)
     
+    # Previous geometry's density per (basis, active space), for --chain-dm0.
+    # product() varies distance slowest, so each chain is walked in order.
+    prev_dm0 = {}
     for distance, basis, (ncas, nelecas) in product(distances, basis_sets, active_spaces):
         current_run += 1
         print(f"\n[{current_run}/{total_runs}] Processing:")
@@ -406,9 +466,17 @@ def main():
         output_path = os.path.join(output_dir, filename)
         
         # Run calculation
+        chain_key = (basis, ncas, nelecas)
+        dm0_from = prev_dm0.get(chain_key) if args.chain_dm0 else None
         success, status = run_fcidump_generation(
-            geometry, spin, ncas, nelecas, basis, output_path, run_casci, skip_existing
+            geometry, spin, ncas, nelecas, basis, output_path, run_casci, skip_existing,
+            no_cheating=no_cheating, stabilize=stabilize,
+            stability_probe=not args.no_stability_probe,
+            allow_uhf=args.allow_uhf, dm0_from=dm0_from,
         )
+        dm0_path = f"{output_path}_dm0.npy"
+        if success and Path(dm0_path).exists():
+            prev_dm0[chain_key] = dm0_path
         
         if status == 'success':
             successful += 1
