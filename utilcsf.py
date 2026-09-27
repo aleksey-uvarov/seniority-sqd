@@ -1160,6 +1160,12 @@ def prepare_grouped_ia_pair_amplitudes(
             hole_upbound=actmo_end, part_lowbound=actmo_start,
             Enuc=Enuc, obt=obt, tbt=tbt, onvec_ref=onvec_ref,
             l_no_sym=True, debug=False)
+    elif pair_amplitude_source == "uniform":
+        # they all just become pi/4
+        ampld_list, Ecorr_list, ia_pair_list = prepare_mp2_amplitudes_actmo(
+        hole_upbound=actmo_end, part_lowbound=actmo_start,
+        orbene=orbene, tbt=tbt, l_no_sym=True, debug=False) # didn't want to reinvent the wheel to figure out which pairs are valid, so just use MP2 to get the pairs
+        ampld_list = [0.25*np.pi] * len(ampld_list)  # but ofc the amplitudes need to get overridden to uniform
     else:
         raise ValueError(f"Unknown pair_amplitude_source: {pair_amplitude_source!r}")
 

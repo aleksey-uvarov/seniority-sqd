@@ -935,7 +935,7 @@ def make_parser():
                              "or broken (original HF reconstruction, for A/B comparison).")
 
     parser.add_argument("--pair_amplitude_source",
-                        choices=["mp2", "en", "en-csf"],
+                        choices=["mp2", "en", "en-csf", "uniform"],
                         default="mp2",
                         help="Model for the (i,a) pair amplitudes seeding UCSF/AVO pair "
                              "excitations: mp2 (orbital-energy-denominator estimate) or en "

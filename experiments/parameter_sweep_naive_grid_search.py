@@ -1763,7 +1763,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     enrich_samples_list = parse_bool_list(args.enrich_samples)
     split_spins = parse_bool_list(args.split_spins)
     avo_list = parse_bool_list(args.avo)
-    pair_amplitude_source_list = parse_str_list(args.pair_amplitude_source, choices=('mp2', 'en', 'en-csf'))
+    pair_amplitude_source_list = parse_str_list(args.pair_amplitude_source, choices=('mp2', 'en', 'en-csf', 'uniform'))
     theta_ref_seniority_list = (
         [None] if args.theta_ref_seniority in (None, 'auto')
         else [None if v == 'auto' else int(v) for v in args.theta_ref_seniority.split(',')]
