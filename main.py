@@ -44,21 +44,24 @@ from orbital_rotation_utils import run_rotation_and_report
 
 def _sd_to_decimal(sd_array: np.ndarray) -> int:
     """Convert a binary spin-orbital occupation vector to a unique integer.
- 
-    Uses the same (α_str << norb) | β_str packing as spinorb_to_ab_bitstrings
-    so the fingerprint is consistent with the rest of the codebase.
- 
+
+    The key is the big-endian integer of the INTERLEAVED occupation vector (a0 b0 a1 b1 ...),
+    i.e. int("".join(bits), 2). That is the convention every other producer of sd[1][0] uses:
+    utils_ferm.get_on_idx (the sampling path) and utilcsf.check_and_enrich_ucsf (the partners it
+    creates). main() deduplicates the read SDs and their enrichment together on this key, so all of
+    them must agree; with a different packing (this function used to return
+    (alpha_str << norb) | beta_str) two DIFFERENT determinants could share a key and one was
+    silently dropped, while the same determinant reached through both routes kept two keys.
+
+    Python integers, so any number of spin-orbitals is fine.
+
     Args:
         sd_array: 1-D binary occupation vector of length 2*norb.
- 
+
     Returns:
         A non-negative integer that uniquely identifies this determinant.
     """
-    norb: int = len(sd_array) // 2
-    mask: np.ndarray = 1 << np.arange(norb, dtype=np.uint64)
-    a_str: int = int(mask @ sd_array[0::2].astype(np.uint64))
-    b_str: int = int(mask @ sd_array[1::2].astype(np.uint64))
-    return (a_str << norb) | b_str
+    return int("".join(str(int(x)) for x in sd_array), 2)
  
 
 def _resolve_sidecar_path(input_file: str, mo_energy_file: Optional[str]) -> Optional[str]:
