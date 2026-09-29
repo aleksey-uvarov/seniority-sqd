@@ -271,6 +271,18 @@ def validate_config(config, n_orbitals, n_electrons):
                   "pair_amplitude_source='en-csf'")
             return False
 
+    # psi_ref = seniority sector minus the sampled spin coupling; main.py
+    # rejects it outside en-csf and alongside --theta_ref_hf.
+    if config.get('theta_ref_excludes_sampled_spin_coupling'):
+        if config.get('pair_amplitude_source') != 'en-csf':
+            print("Invalid theta_ref_excludes_sampled_spin_coupling=True: only applies to "
+                  "pair_amplitude_source='en-csf'")
+            return False
+        if config.get('theta_ref_hf'):
+            print("Invalid combination: theta_ref_excludes_sampled_spin_coupling=True with "
+                  "theta_ref_hf=True (mutually exclusive)")
+            return False
+
     return True
 
 
@@ -301,6 +313,7 @@ _ENCSF_ONLY_PARAMS = frozenset({
     'theta_ref_seniority',
     'theta_ref_hf',
     'supplement_en_by_mp2',
+    'theta_ref_excludes_sampled_spin_coupling',
 })
 
 
@@ -623,6 +636,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         unique_id_for_this_run += "_trefhf"
     if config.get('supplement_en_by_mp2'):
         unique_id_for_this_run += "_suppmp2"
+    if config.get('theta_ref_excludes_sampled_spin_coupling'):
+        unique_id_for_this_run += "_excludes_sampled_spin_coupling"
     if 'seed' in config and config['seed'] is not None:
         unique_id_for_this_run += f"_seed{config['seed']}"
     if config.get("sample_only"):
@@ -694,6 +709,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         ('rotate_orbitals', '--rotate_orbitals'),
         ('theta_ref_hf', '--theta_ref_hf'),
         ('supplement_en_by_mp2', '--supplement_en_by_mp2'),
+        ('theta_ref_excludes_sampled_spin_coupling', '--theta_ref_excludes_sampled_spin_coupling'),
     ]
     cmd.extend([flag for key, flag in flag_map if config.get(key)])
 
@@ -973,6 +989,7 @@ def config_to_key(config):
                   'max_seniority', 'seniorities', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins',
                   'enrich_samples', 'avo', 'pair_amplitude_source', 'theta_ref_seniority',
                   'theta_ref_hf', 'supplement_en_by_mp2',
+                  'theta_ref_excludes_sampled_spin_coupling',
                   'clairvoyant', 'clairvoyant_cutoff',
                   'approx_clairvoyance_exp', 'exp_gamma',
                   'approx_clairvoyance_boltzmann', 'boltzmann_beta',
@@ -1486,6 +1503,13 @@ Examples:
                             'for why the MP2 fallback is not a physically motivated default). '
                             'Only enters the grid when "en-csf" is among '
                             '--pair-amplitude-source.')
+    parser.add_argument('--theta-ref-excludes-sampled-spin-coupling', type=str, default='false',
+                       help='Comma-separated true/false: for en-csf, build psi_ref from the '
+                            '--theta-ref-seniority sector minus the sampled spin coupling, '
+                            'which is exactly orthogonal to every UCSF (default: "false"; '
+                            'needs seniority >= 4). Only enters the grid when "en-csf" is '
+                            'among --pair-amplitude-source. Mutually exclusive with '
+                            '--theta-ref-hf.')
     
     # Allocation modes (mutually exclusive; each creates separate grid entries)
     parser.add_argument('--clairvoyant', action='store_true',
@@ -1770,6 +1794,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     )
     theta_ref_hf_list = parse_bool_list(getattr(args, 'theta_ref_hf', 'false'))
     supplement_en_by_mp2_list = parse_bool_list(getattr(args, 'supplement_en_by_mp2', 'false'))
+    theta_ref_excludes_sampled_spin_coupling_list = parse_bool_list(
+        getattr(args, 'theta_ref_excludes_sampled_spin_coupling', 'false'))
     seed_list = [None] if args.seed is None else parse_int_list(args.seed)
     eigensolver_tol_list = (
         [None] if getattr(args, 'eigensolver_tol', None) is None
@@ -1866,6 +1892,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['theta_ref_seniority'] = theta_ref_seniority_list
             param_ranges['theta_ref_hf'] = theta_ref_hf_list
             param_ranges['supplement_en_by_mp2'] = supplement_en_by_mp2_list
+            param_ranges['theta_ref_excludes_sampled_spin_coupling'] = theta_ref_excludes_sampled_spin_coupling_list
         param_ranges['adaptive_sampling'] = adaptive_sampling_list
         if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
@@ -1916,6 +1943,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['theta_ref_seniority'] = theta_ref_seniority_list
             param_ranges['theta_ref_hf'] = theta_ref_hf_list
             param_ranges['supplement_en_by_mp2'] = supplement_en_by_mp2_list
+            param_ranges['theta_ref_excludes_sampled_spin_coupling'] = theta_ref_excludes_sampled_spin_coupling_list
         param_ranges['adaptive_sampling'] = adaptive_sampling_list
         if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list

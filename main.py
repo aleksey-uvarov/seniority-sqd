@@ -31,6 +31,7 @@ from csf_ucsf_cache import (
     file_fingerprint as cache_file_fingerprint,
 )
 import per_csf_thetas
+import oracle_fci_angles
 from utils_sample_reallocation_optimized import (
     adaptive_sample,
     ReoptScorerArgs,
@@ -44,21 +45,24 @@ from orbital_rotation_utils import run_rotation_and_report
 
 def _sd_to_decimal(sd_array: np.ndarray) -> int:
     """Convert a binary spin-orbital occupation vector to a unique integer.
- 
-    Uses the same (α_str << norb) | β_str packing as spinorb_to_ab_bitstrings
-    so the fingerprint is consistent with the rest of the codebase.
- 
+
+    The key is the big-endian integer of the INTERLEAVED occupation vector (a0 b0 a1 b1 ...),
+    i.e. int("".join(bits), 2). That is the convention every other producer of sd[1][0] uses:
+    utils_ferm.get_on_idx (the sampling path) and utilcsf.check_and_enrich_ucsf (the partners it
+    creates). main() deduplicates the read SDs and their enrichment together on this key, so all of
+    them must agree; with a different packing (this function used to return
+    (alpha_str << norb) | beta_str) two DIFFERENT determinants could share a key and one was
+    silently dropped, while the same determinant reached through both routes kept two keys.
+
+    Python integers, so any number of spin-orbitals is fine.
+
     Args:
         sd_array: 1-D binary occupation vector of length 2*norb.
- 
+
     Returns:
         A non-negative integer that uniquely identifies this determinant.
     """
-    norb: int = len(sd_array) // 2
-    mask: np.ndarray = 1 << np.arange(norb, dtype=np.uint64)
-    a_str: int = int(mask @ sd_array[0::2].astype(np.uint64))
-    b_str: int = int(mask @ sd_array[1::2].astype(np.uint64))
-    return (a_str << norb) | b_str
+    return int("".join(str(int(x)) for x in sd_array), 2)
  
 
 def _resolve_sidecar_path(input_file: str, mo_energy_file: Optional[str]) -> Optional[str]:
@@ -206,7 +210,8 @@ def UCSFs_from_pair_amplitudes(list_CSF,
                                return_theta_summary=False,
                                psi_ref=None, psi_ref_info=None,
                                n_spatialmo=None, nelec=None,
-                               supplement_en_by_mp2=False):
+                               supplement_en_by_mp2=False,
+                               oracle_fci_angles_variant=None, oracle_fci=None):
     # ia pairs: i (hole) ranges 0..actmo_end, a (particle) ranges actmo_start..nmo-1,
     # i<a only. See prepare_mp2_amplitudes_actmo's / prepare_en_amplitudes_actmo's
     # own docstrings for what "hole"/"particle" mean for each pair_amplitude_source.
@@ -251,7 +256,26 @@ def UCSFs_from_pair_amplitudes(list_CSF,
     # Assign the rotation angle for every selected (CSF, i, a).
     theta_summary = None
     theta_rows = None
-    if pair_amplitude_source == "en-csf":
+    if pair_amplitude_source == "en-csf" and oracle_fci_angles_variant is not None:
+        # Oracle angles (oracle_fci_angles.py): same CSFs, same selected pairs, only
+        # the angle values differ from en-csf. `oracle_fci` = (E_fci, lookup).
+        E_fci, fci_lookup = oracle_fci
+        list_list_mp2_ampld_for_Uext, theta_summary, theta_rows = \
+            oracle_fci_angles.compute_oracle_thetas(
+                list_CSF, list_list_ia, fci_lookup, oracle_fci_angles_variant, E_fci,
+                nparal=nparal, want_rows=return_pair_diagnostics)
+        if oracle_fci_angles_variant == "joint":
+            list_list_mp2_ampld_for_Uext, _joint_report = oracle_fci_angles.joint_optimize_thetas(
+                list_CSF, list_list_ia, list_list_pair_ex_space, list_list_genmat,
+                list_sym_CSF_vec, list_list_mp2_ampld_for_Uext, fci_lookup,
+                nparal=nparal)
+            theta_summary["oracle_joint"] = oracle_fci_angles.joint_summary(_joint_report)
+            if theta_rows is not None:  # exported rows carry the optimised angles (c1/c2 give the ratio ones)
+                _flat = [t for th in list_list_mp2_ampld_for_Uext for t in th]
+                theta_rows = [r[:3] + (t,) + r[4:] for r, t in zip(theta_rows, _flat)]
+        for iref in range(len(list_list_ia)):
+            assert len(list_list_mp2_ampld_for_Uext[iref]) == len(list_list_genmat[iref])
+    elif pair_amplitude_source == "en-csf":
         # Per-CSF perturbative angles (see per_csf_thetas.py). Unlike the
         # pool path below, theta depends on WHICH CSF is being dressed, not
         # only on (i,a).
@@ -584,6 +608,26 @@ def validate_arguments(args: Any) -> None:
                 "--theta_ref_hf replaces the diagonalized-seniority-sector psi_ref "
                 "with the literal single HF/Aufbau determinant (see "
                 "per_csf_thetas.build_hf_reference_state), so there is no sector to pick.")
+    if args.oracle_fci_angles is not None:
+        if args.pair_amplitude_source != "en-csf":
+            raise ValueError("--oracle_fci_angles only applies to --pair_amplitude_source en-csf")
+        _clash = [f for f, v in (("--theta_ref_seniority", args.theta_ref_seniority is not None),
+                                 ("--theta_ref_hf", args.theta_ref_hf),
+                                 ("--theta_ref_excludes_sampled_spin_coupling",
+                                  args.theta_ref_excludes_sampled_spin_coupling),
+                                 ("--supplement_en_by_mp2", args.supplement_en_by_mp2)) if v]
+        if _clash:
+            raise ValueError(f"--oracle_fci_angles uses no psi_ref, so it cannot be combined "
+                             f"with {', '.join(_clash)}")
+    if args.theta_ref_excludes_sampled_spin_coupling:
+        if args.pair_amplitude_source != "en-csf":
+            raise ValueError(
+                "--theta_ref_excludes_sampled_spin_coupling only applies to "
+                "--pair_amplitude_source en-csf")
+        if args.theta_ref_hf:
+            raise ValueError(
+                "--theta_ref_excludes_sampled_spin_coupling and --theta_ref_hf are mutually "
+                "exclusive: the HF determinant has no spin coupling to exclude.")
     if args.supplement_en_by_mp2 and args.pair_amplitude_source != "en-csf":
         raise ValueError(
             "--supplement_en_by_mp2 only applies to --pair_amplitude_source en-csf")
@@ -971,6 +1015,30 @@ def make_parser():
                              "build/diagonalization) and a qualitatively different reference "
                              "(seniority 0, one determinant) from the default. Mutually "
                              "exclusive with --theta_ref_seniority.")
+
+    parser.add_argument("--theta_ref_excludes_sampled_spin_coupling",
+                        action="store_true",
+                        help="For --pair_amplitude_source en-csf: build psi_ref as the ground "
+                             "state of the --theta_ref_seniority sector with the sampled spin "
+                             "coupling (the first genealogical coupling per SOMO set) removed. "
+                             "Pair rotations never change a CSF's coupling, so this psi_ref is "
+                             "exactly orthogonal to every UCSF, while still being a diagonalized "
+                             "multi-CSF state below Omega_max. Needs seniority >= 4 (seniorities "
+                             "0 and 2 have only one singlet coupling). Incompatible with "
+                             "--theta_ref_hf.")
+
+    parser.add_argument("--oracle_fci_angles",
+                        choices=list(oracle_fci_angles.ORACLE_VARIANTS), default=None,
+                        help="EXPERIMENT. For --pair_amplitude_source en-csf: replace the "
+                             "perturbative angles by 'oracle' angles derived from the exact "
+                             "spin-pure singlet FCI ground state, atan2(c2 sign(c1), |c1|) with "
+                             "c1=<Phi|FCI>, c2=<Phi^(ia)|FCI>. Same CSFs, same selected pairs; "
+                             "only the angle values change. raw = as is; cap = |theta| <= pi/4; "
+                             "zero = no rotations (floor); joint = per-CSF theta vector "
+                             "maximising |<U(theta)Phi|FCI>|^2 (see oracle_fci_angles.py). "
+                             "Incompatible with --theta_ref_seniority/--theta_ref_hf/"
+                             "--theta_ref_excludes_sampled_spin_coupling/--supplement_en_by_mp2 "
+                             "(no psi_ref is used).")
 
     parser.add_argument("--supplement_en_by_mp2",
                         action="store_true",
@@ -1521,7 +1589,7 @@ if __name__=="__main__":
             # UCSF cache key, so it must be pinned to a concrete value BEFORE
             # the key is built
             theta_ref_seniority = None
-            if args.pair_amplitude_source == "en-csf":
+            if args.pair_amplitude_source == "en-csf" and args.oracle_fci_angles is None:
                 if args.theta_ref_hf:
                     theta_ref_seniority = "hf"
                 else:
@@ -1555,6 +1623,8 @@ if __name__=="__main__":
                     pair_amplitude_source=args.pair_amplitude_source,
                     theta_ref_seniority=theta_ref_seniority,
                     supplement_en_by_mp2=args.supplement_en_by_mp2,
+                    theta_ref_excludes_sampled_spin_coupling=args.theta_ref_excludes_sampled_spin_coupling,
+                    oracle_fci_angles=args.oracle_fci_angles,
                     mol_stem=_mol_stem,
                 )
                 loaded = cache_load_entries(cache_dir, ucsf_key)
@@ -1570,6 +1640,8 @@ if __name__=="__main__":
                     theta_summary = cache_load_theta_summary(cache_dir, ucsf_key) if cache_dir else None 
                     if theta_summary is not None:
                         per_csf_thetas.print_theta_summary(theta_summary, source="cache")
+                        if "oracle_cases" in theta_summary:
+                            oracle_fci_angles.print_oracle_summary(theta_summary, source="cache")
                 if args.export_pair_amplitudes:
                     print("[export_pair_amplitudes] per-row diagnostics unavailable: this run "
                           "hit the UCSF cache, so the pair-amplitude pool/selection was never "
@@ -1589,7 +1661,14 @@ if __name__=="__main__":
                     ucsfs = _ucsf_result
             else:
                 psi_ref = psi_ref_info = None
-                if args.pair_amplitude_source == "en-csf":
+                oracle_fci = None
+                if args.oracle_fci_angles is not None:
+                    _fci = oracle_fci_angles.solve_singlet_fci(args.input)
+                    oracle_fci = (_fci["E"], oracle_fci_angles.fci_lookup_interleaved(
+                        _fci["civec"], _fci["norb"], _fci["nelec"]))
+                    print(f"oracle FCI: E = {_fci['E']:.10f}  <S^2> = {_fci['ss']:.2e}")
+                    _checkpoint("oracle_fci_solve")
+                elif args.pair_amplitude_source == "en-csf":
                     if args.theta_ref_hf:
                         psi_ref, psi_ref_info = per_csf_thetas.build_hf_reference_state(
                             n_spatialmo=obt_spatial.shape[0], nelec=nelec,
@@ -1600,7 +1679,8 @@ if __name__=="__main__":
                             n_spatialmo=obt_spatial.shape[0], nelec=nelec,
                             actmo_start=lowest_mo_csf, actmo_end=highest_mo_csf,
                             seniority=theta_ref_seniority,
-                            Enuc=Enuc, obt=obt, tbt=tbt, nparal=nparal)
+                            Enuc=Enuc, obt=obt, tbt=tbt, nparal=nparal,
+                            exclude_sampled_spin_coupling=args.theta_ref_excludes_sampled_spin_coupling)
                     _checkpoint("psi_ref_construction")
 
                 _want_summary = args.pair_amplitude_source == "en-csf"
@@ -1613,7 +1693,9 @@ if __name__=="__main__":
                                                         return_theta_summary=_want_summary,
                                                         psi_ref=psi_ref, psi_ref_info=psi_ref_info,
                                                         n_spatialmo=obt_spatial.shape[0], nelec=nelec,
-                                                        supplement_en_by_mp2=args.supplement_en_by_mp2)
+                                                        supplement_en_by_mp2=args.supplement_en_by_mp2,
+                                                        oracle_fci_angles_variant=args.oracle_fci_angles,
+                                                        oracle_fci=oracle_fci)
                 # Flat-tuple opt-ins, in declaration order: summary then diagnostics.
                 _rest = list(_ucsf_result[1:]) if isinstance(_ucsf_result, tuple) else []
                 ucsfs = _ucsf_result[0] if isinstance(_ucsf_result, tuple) else _ucsf_result
@@ -1623,6 +1705,8 @@ if __name__=="__main__":
                     pair_diagnostics = _rest.pop(0)
                 if theta_summary is not None:
                     per_csf_thetas.print_theta_summary(theta_summary, source="computed")
+                    if "oracle_cases" in theta_summary:
+                        oracle_fci_angles.print_oracle_summary(theta_summary, source="computed")
 
             if cache_dir and cached_ucsfs is None:
                 cache_save_entries(cache_dir, ucsf_key, ucsf_fields, ucsfs,
@@ -1647,6 +1731,9 @@ if __name__=="__main__":
                     f"_sen{_pair_amp_sen_infix}_shots{args.shots}_mp2thrsh{mp2_ampld_thrsh}"
                     f"_amp{args.pair_amplitude_source}_orbene{args.orbene_source}"
                     + (f"_tref{theta_ref_seniority}" if theta_ref_seniority is not None else "")
+                    + ("_excludes_sampled_spin_coupling"
+                       if args.theta_ref_excludes_sampled_spin_coupling else "")
+                    + (f"_oracle{args.oracle_fci_angles}" if args.oracle_fci_angles else "")
                 )
                 write_pair_amplitude_pool(pool_rows, args.output_dir,
                                           args.pair_amplitude_source,

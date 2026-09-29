@@ -105,6 +105,8 @@ def ucsf_cache_key(
     pair_amplitude_source: str = "mp2",
     theta_ref_seniority: Optional[int] = None,
     supplement_en_by_mp2: bool = False,
+    theta_ref_excludes_sampled_spin_coupling: bool = False,
+    oracle_fci_angles: Optional[str] = None,
 ) -> Tuple[str, Dict[str, Any]]:
     """Cache key for `UCSFs_from_pair_amplitudes()`/`ucsfs_from_avo()` output.
 
@@ -143,6 +145,20 @@ def ucsf_cache_key(
         # cached thetas were built under the old, always-on MP2 pool
         # fallback, which is no longer what an omitted flag means).
         fields["supplement_en_by_mp2"] = bool(supplement_en_by_mp2)
+        # Only added when set, so every existing en-csf entry keeps its key.
+        if theta_ref_excludes_sampled_spin_coupling:
+            fields["theta_ref_excludes_sampled_spin_coupling"] = True
+        # Same policy: only present when set. The FCI vector itself is a pure
+        # function of the FCIDUMP, whose fingerprint is already in csf_fields.
+        if oracle_fci_angles is not None:
+            fields["oracle_fci_angles"] = oracle_fci_angles
+        else:
+            # psi_ref's own row angle is capped at pi/4 (per_csf_thetas.clip_to_quarter_pi).
+            # Entries built before that held the RAW c2 (up to ~1.4 rad on N2 2.50 A), and the key
+            # encodes inputs, not the angle code (ledger O-8), so it must be busted here. en-csf
+            # only, and not for oracle angles (which never use psi_ref), so mp2/en/avo/oracle
+            # entries stay valid.
+            fields["en_csf_selfrow_clip"] = "pi/4"
     # seniority_spec is inherited from csf_fields (either ["max", N] or a
     # sorted explicit list) -- mirror csf_cache_key's sen_tag so UCSF cache
     # dirs are as distinguishable at a glance as CSF ones, instead of only

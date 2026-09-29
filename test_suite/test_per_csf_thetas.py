@@ -27,9 +27,8 @@ import utilcsf as u  # noqa: E402
 from main import CSFs, load_molecular_data, _pad_selection_rows  # noqa: E402
 
 
-@pytest.fixture(scope="module")
-def h6(tmp_path_factory):
-    mol = gto.M(atom="; ".join(f"H 0 0 {1.2 * k}" for k in range(6)),
+def _make_h6(tmp_path_factory, spacing):
+    mol = gto.M(atom="; ".join(f"H 0 0 {spacing * k}" for k in range(6)),
                 basis="sto-3g", verbose=0)
     mf = scf.RHF(mol).run()
     norb = mf.mo_coeff.shape[1]
@@ -44,6 +43,18 @@ def h6(tmp_path_factory):
         path, mo_energy_file=path + "_mo_energy.npy", orbene_source="sidecar")
     return {"path": path, "Enuc": Enuc, "obt": obt, "tbt": tbt, "orbene": orbene,
             "nelec": nelec, "norb": obt_spatial.shape[0]}
+
+
+@pytest.fixture(scope="module")
+def h6(tmp_path_factory):
+    return _make_h6(tmp_path_factory, 1.2)
+
+
+@pytest.fixture(scope="module")
+def h6_stretched(tmp_path_factory):
+    """Strongly correlated H6 (3.0 A spacing): the HF reference's own first-order
+    angles exceed pi/4, which is what the self-row cap exists for."""
+    return _make_h6(tmp_path_factory, 3.0)
 
 
 @pytest.fixture(scope="module")
@@ -393,3 +404,67 @@ def test_pad_selection_rows_emits_the_same_width_as_en_csf(h6):
     assert rows[0][7] == "pool"
     assert rows[0][5:7] == (None, None)
     assert rows[0][8:] == (None, None, None, None)
+
+
+# --------------------------------------------------------------------------
+# 5. psi_ref's own row: theta = clip_to_quarter_pi(c2)
+# --------------------------------------------------------------------------
+
+def test_clip_to_quarter_pi():
+    cap = 0.25 * np.pi
+    assert pct.clip_to_quarter_pi(0.3) == pytest.approx(0.3)
+    assert pct.clip_to_quarter_pi(-0.3) == pytest.approx(-0.3)
+    assert pct.clip_to_quarter_pi(1.37) == pytest.approx(cap)
+    assert pct.clip_to_quarter_pi(-2.08) == pytest.approx(-cap)
+    assert pct.clip_to_quarter_pi(1e9) == pytest.approx(cap)      # unbounded raw ratio
+    assert pct.THETA_CAP == pytest.approx(cap)
+
+
+@pytest.fixture(scope="module")
+def sen0_self_row(h6_stretched):
+    """compute_per_csf_thetas with psi_ref = the sampled HF CSF (seniority 0)."""
+    h = h6_stretched
+    psi, info = pct.build_seniority_reference_state(
+        h["norb"], h["nelec"], 0, h["norb"] - 1, 0, h["Enuc"], h["obt"], h["tbt"],
+        nparal=1, verbose=False)
+    CSF = CSFs(h["norb"], h["nelec"], 0, h["norb"] - 1, 0,
+               l_pair_ex=False, l_single_spin_coupling=True, seniorities=[0])[0][0]
+    occ = pct.csf_spatial_occupation(CSF)
+    pool, groups = {}, []
+    for i in range(h["norb"]):
+        for a in range(i + 1, h["norb"]):
+            pool[(i, a)] = 0.0
+            if pct.pair_is_applicable(occ, i, a):
+                groups.append([[i, a]])
+    thetas, summary, rows = pct.compute_per_csf_thetas(
+        [CSF], [groups], psi, info, h["Enuc"], h["obt"], h["tbt"], h["norb"], h["nelec"],
+        0, h["norb"] - 1, pool, nparal=1, want_rows=True, verbose=False)
+    return psi, info, CSF, pool, thetas[0], rows, h
+
+
+def test_self_row_is_direct_and_capped_at_quarter_pi(sen0_self_row):
+    _psi, _info, _CSF, _pool, thetas, rows, _h = sen0_self_row
+    c2s = [r[6] for r in rows]
+    assert max(abs(c) for c in c2s) > 0.25 * np.pi, "fixture must exercise the cap"
+    assert all(r[8] == pct.TIER_DIRECT for r in rows)            # tier unchanged: still 'direct'
+    assert all(abs(t) <= 0.25 * np.pi + 1e-15 for t in thetas)
+    for th, c2 in zip(thetas, c2s):
+        assert th == pytest.approx(pct.clip_to_quarter_pi(c2))   # theta IS the clip of the exported c2
+        assert np.sign(th) == np.sign(c2)
+
+
+def test_self_row_agrees_with_the_seeded_donor_entry(sen0_self_row):
+    """The same (psi_ref, i, a) must carry one value, not a raw one in its own row and a
+    clipped one in the donor pool."""
+    psi, _info, CSF, pool, thetas, rows, _h = sen0_self_row
+    table = {}
+    n = pct._seed_donor_table_with_psi_ref(table, psi, sorted(pool))
+    assert n == len(rows)
+    for (i, a), th in zip([(r[1], r[2]) for r in rows], thetas):
+        assert pct.donor_theta(table, i, a) == pytest.approx(th)
+
+
+def test_uncapped_self_row_would_have_exceeded_the_cap(sen0_self_row):
+    """Guards the guard: without clip_to_quarter_pi the raw c2 is outside the cap here."""
+    _psi, _info, _CSF, _pool, thetas, rows, _h = sen0_self_row
+    assert any(abs(r[6]) > abs(t) + 1e-9 for r, t in zip(rows, thetas))

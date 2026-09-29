@@ -1,0 +1,30 @@
+
+=== n2_1_10: E_FCI = -109.04823164  <S^2> = 3.24e-14   (roots: [(-109.048232, 0.0), (-108.750593, 2.0), (-108.734201, 2.0), (-108.731186, 2.0)])
+(a) Aufbau HF 2222200000: |<HF|FCI>| = 0.967705 (E_diag -108.953796)
+    lowest-diag sen0 CSF over ALL placements 2222200000 (E_diag -108.953796): |<c|FCI>| = 0.967705   expected 0.9677   PASS
+    psi_ref of the current pipeline (build_seniority_reference_state, sen 0) 2222200000 (E -108.953796): |<psi_ref|FCI>| = 0.967705
+(b) Omega= 0:   252 CSFs  sum|<c|FCI>|^2 = 0.9711807652  P(det weights) = 0.9711807652  diff 6.7e-16  PASS   [no-gauge control: 0.971181]
+(b) Omega= 2:  3150 CSFs  sum|<c|FCI>|^2 = 0.0022902550  P(det weights) = 0.0022902550  diff 6.5e-18  PASS   [no-gauge control: 0.000000]
+(b) Omega= 4:  8400 CSFs  sum|<c|FCI>|^2 = 0.0264282332  P(det weights) = 0.0264282332  diff 3.8e-15  PASS   [no-gauge control: 0.007744]
+(b) Omega= 6:  6300 CSFs  sum|<c|FCI>|^2 = 0.0000866886  P(det weights) = 0.0000866886  diff 2.5e-16  PASS   [no-gauge control: 0.000000]
+(b) Omega= 8:  1260 CSFs  sum|<c|FCI>|^2 = 0.0000140580  P(det weights) = 0.0000140580  diff 2.4e-17  PASS   [no-gauge control: 0.000003]
+(b) Omega=10:    42 CSFs  sum|<c|FCI>|^2 = 0.0000000000  P(det weights) = 0.0000000000  diff 1.4e-43  PASS   [no-gauge control: 0.000000]
+(b) total over sectors = 1.0000000000 (with gauge)   0.978928 (no gauge control)
+(c) 812 (CSF,pair) with |c1|,|c2|>1e-6 (2663 skipped, ill-conditioned): max |argmax_t - theta_oracle| = 2.23e-08  PASS;  max |<U(0.3)Phi|FCI> - (cos c1 + sin c2)| = 1.1e-16  PASS
+(d) toy FCI = U(t) Phi: 300 cases, max |theta_oracle - t| = 1.11e-16  PASS
+
+=== n2_2_50: E_FCI = -108.75703369  <S^2> = 7.42e-14   (roots: [(-108.757034, 0.0), (-108.755469, 2.0), (-108.75205, 6.0), (-108.745868, 12.0)])
+(a) Aufbau HF 2222200000: |<HF|FCI>| = 0.349606 (E_diag -108.119753)
+    lowest-diag sen0 CSF over ALL placements 2202220000 (E_diag -108.262609): |<c|FCI>| = 0.002001   expected 0.002   PASS
+    psi_ref of the current pipeline (build_seniority_reference_state, sen 0) 2222200000 (E -108.119753): |<psi_ref|FCI>| = 0.349606
+(b) Omega= 0:   252 CSFs  sum|<c|FCI>|^2 = 0.4102577846  P(det weights) = 0.4102577846  diff 2.8e-16  PASS   quoted 0.41   [no-gauge control: 0.410258]
+(b) Omega= 2:  3150 CSFs  sum|<c|FCI>|^2 = 0.2740525337  P(det weights) = 0.2740525337  diff 1.1e-16  PASS   quoted 0.274   [no-gauge control: 0.000000]
+(b) Omega= 4:  8400 CSFs  sum|<c|FCI>|^2 = 0.3139171559  P(det weights) = 0.3139171559  diff 9.5e-15  PASS   quoted 0.314   [no-gauge control: 0.232898]
+(b) Omega= 6:  6300 CSFs  sum|<c|FCI>|^2 = 0.0017111098  P(det weights) = 0.0017111098  diff 1.3e-16  PASS   [no-gauge control: 0.000000]
+(b) Omega= 8:  1260 CSFs  sum|<c|FCI>|^2 = 0.0000612951  P(det weights) = 0.0000612951  diff 5.8e-18  PASS   [no-gauge control: 0.000015]
+(b) Omega=10:    42 CSFs  sum|<c|FCI>|^2 = 0.0000001210  P(det weights) = 0.0000001210  diff 5.4e-20  PASS   [no-gauge control: 0.000000]
+(b) total over sectors = 1.0000000000 (with gauge)   0.643170 (no gauge control)
+(c) 779 (CSF,pair) with |c1|,|c2|>1e-6 (2696 skipped, ill-conditioned): max |argmax_t - theta_oracle| = 2.03e-08  PASS;  max |<U(0.3)Phi|FCI> - (cos c1 + sin c2)| = 5.6e-17  PASS
+(d) toy FCI = U(t) Phi: 300 cases, max |theta_oracle - t| = 1.11e-16  PASS
+
+wrote /Users/rodrigo/Desktop/my_repos/seniority-sqd/study_amplitudes/oracle_fci_validation_results.json

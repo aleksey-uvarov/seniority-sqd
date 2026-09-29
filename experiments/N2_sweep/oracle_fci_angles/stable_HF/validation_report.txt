@@ -1,0 +1,43 @@
+Parsing /Users/rodrigo/Desktop/my_repos/seniority-sqd/hamiltonians/N2_at_different_stretch_distances/10o/minimal_example_no_cheating_orbenes_ensure_local_HF_stability/n2_2_50_ccpvdz_10o10e_FCIDUMP
+
+=== n2_2_50: E_FCI = -108.72671532  <S^2> = 1.24e-13   (roots: [(-108.726715, 0.0), (-108.72529, 2.0), (-108.72213, 6.0), (-108.716237, 12.0)])
+Parsing /Users/rodrigo/Desktop/my_repos/seniority-sqd/hamiltonians/N2_at_different_stretch_distances/10o/minimal_example_no_cheating_orbenes_ensure_local_HF_stability/n2_2_50_ccpvdz_10o10e_FCIDUMP
+[orbene] diagonalized H1. Approximate; meaning depends on whether H1 carries the inactive mean field.
+list_seniority: [0]
+Total # of CSF states: 252
+list_seniority: [0]
+Total # of CSF states: 1
+(a) Aufbau HF 2222200000: |<HF|FCI>| = 0.008334 (E_diag -108.372849)
+    lowest-diag sen0 CSF over ALL placements 2222200000 (E_diag -108.372849): |<c|FCI>| = 0.008334   expected None   CHECK
+    psi_ref of the current pipeline (build_seniority_reference_state, sen 0) 2222200000 (E -108.372849): |<psi_ref|FCI>| = 0.008334
+list_seniority: [0]
+Total # of CSF states: 252
+(b) Omega= 0:   252 CSFs  sum|<c|FCI>|^2 = 0.5263263533  P(det weights) = 0.5263263533  diff 1.1e-16  PASS   [no-gauge control: 0.526326]
+list_seniority: [2]
+Total # of CSF states: 3150
+(b) Omega= 2:  3150 CSFs  sum|<c|FCI>|^2 = 0.0245198096  P(det weights) = 0.0245198096  diff 2.1e-14  PASS   [no-gauge control: 0.000000]
+list_seniority: [4]
+Total # of CSF states: 8400
+(b) Omega= 4:  8400 CSFs  sum|<c|FCI>|^2 = 0.4450286095  P(det weights) = 0.4450286095  diff 9.2e-15  PASS   [no-gauge control: 0.345134]
+list_seniority: [6]
+Total # of CSF states: 6300
+(b) Omega= 6:  6300 CSFs  sum|<c|FCI>|^2 = 0.0040679844  P(det weights) = 0.0040679844  diff 2.9e-15  PASS   [no-gauge control: 0.000000]
+list_seniority: [8]
+Total # of CSF states: 1260
+(b) Omega= 8:  1260 CSFs  sum|<c|FCI>|^2 = 0.0000572252  P(det weights) = 0.0000572252  diff 7.1e-18  PASS   [no-gauge control: 0.000021]
+list_seniority: [10]
+Total # of CSF states: 42
+(b) Omega=10:    42 CSFs  sum|<c|FCI>|^2 = 0.0000000181  P(det weights) = 0.0000000181  diff 7.0e-20  PASS   [no-gauge control: 0.000000]
+(b) total over sectors = 1.0000000000 (with gauge)   0.871481 (no gauge control)
+list_seniority: [0]
+Total # of CSF states: 1
+list_seniority: [2]
+Total # of CSF states: 45
+list_seniority: [4]
+Total # of CSF states: 210
+list_seniority: [6]
+Total # of CSF states: 210
+(c) 1129 (CSF,pair) with |c1|,|c2|>1e-6 (2346 skipped, ill-conditioned): max |argmax_t - theta_oracle| = 2.33e-08  PASS;  max |<U(0.3)Phi|FCI> - (cos c1 + sin c2)| = 5.6e-17  PASS
+(d) toy FCI = U(t) Phi: 300 cases, max |theta_oracle - t| = 1.11e-16  PASS
+
+wrote /Users/rodrigo/Desktop/my_repos/seniority-sqd/study_amplitudes/oracle_fci_validation_results_stable.json

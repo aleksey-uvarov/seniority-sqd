@@ -41,6 +41,11 @@ therefore takes exactly one of four routes, recorded per row as ``tier``:
 
 ``direct``     both |c1| and |c2| above THETA_COEF_THRSH -- the formula
                above.  The only tier where the new method actually applies.
+               For the sampled CSF that IS psi_ref, c1 is the self-reference
+               singularity, so theta = clip_to_quarter_pi(c2) instead: the raw
+               ratio |c2| can exceed pi/4 (and, unlike arctan2, is unbounded),
+               so it is capped at the value the donor seeding and the MP2
+               near-degeneracy clip already use.
 ``donor``      c1 = c2 = 0; reuse the |c1|-weighted mean theta of the
                connected (ref_sen +/-2 / +/-4) CSFs admitting the same (i,a),
                PLUS psi_ref's own directly-resolved theta for that pair when
@@ -97,7 +102,8 @@ states drawn from different bases:
 
     call site                            l_pair_ex  l_single_spin_coupling
     main.py CSFs() -- the sampled CSFs   False      True
-    build_seniority_reference_state      False      True, except at Omega_max
+    build_seniority_reference_state      False      True, except at Omega_max or with
+                                                    exclude_sampled_spin_coupling
     build_donor_theta_table              False      True
 
 ``l_pair_ex=False`` at all three: one canonical doubly-occupied placement
@@ -136,7 +142,23 @@ import utilcsf as _u
 # donor tier.  Slater-Condon returns *exact* 0.0 for disconnected states (see
 # Helm_between_SDs' `len(discoin) > 4` short circuit), so this only guards
 # genuine-but-negligible couplings whose ratio would otherwise blow up.
+#
+# It is a ZERO TEST, applied to numerators and denominators (Ha) and to the
+# dimensionless coefficients alike -- not the near-degeneracy guard of the MP2
+# pipeline.  utilcsf._clip_near_degenerate_amplitude clips an amplitude used
+# DIRECTLY as an angle when |denominator| < 1e-5 Ha (near_degenerate_thrsh),
+# and otherwise leaves it uncapped.  Here every angle that is a ratio of two
+# coefficients goes through arctan2 and is therefore bounded without any such
+# guard; the only angles that are NOT (psi_ref's own row, and the donor
+# entries seeded from it) are capped explicitly by clip_to_quarter_pi, an
+# unconditional cap, because their failure mode is a breakdown of first-order
+# perturbation theory (|<psi_ref|H|Phi^(ia)>| comparable to the gap), not only
+# a vanishing denominator.  See clip_to_quarter_pi.
 THETA_COEF_THRSH = 1e-12
+
+# Magnitude cap for an angle that is a raw first-order ratio (same value as the
+# MP2 near-degeneracy clip and the `uniform` pair source's constant angle).
+THETA_CAP = 0.25 * np.pi
 
 TIER_DIRECT = "direct"
 TIER_DONOR = "donor"
@@ -287,6 +309,22 @@ def theta_from_coefs(c1, c2):
     return float(np.arctan2(c2 * np.sign(c1), abs(c1)))
 
 
+def clip_to_quarter_pi(c2):
+    """sign(c2) * min(|c2|, pi/4): a raw first-order ratio used as an angle, hard-capped.
+
+    For angles that are NOT passed through arctan2 -- psi_ref's own row in
+    compute_per_csf_thetas and the donor entries seeded from it.  Same form and
+    same cap as utilcsf._clip_near_degenerate_amplitude, but UNCONDITIONAL: that
+    function only clips when |denominator| < 1e-5 Ha and otherwise returns the
+    raw ratio, which would not have caught the failure this exists for.  On N2
+    2.50 A (HF psi_ref) the four pi->pi* pairs of the HF CSF have a denominator
+    of +0.089 Ha but a coupling of 0.122 Ha, so c2 = 1.37 rad; used raw, five such
+    angles leave an amplitude of ~9e-4 on the reference determinant, which
+    carries ~12% of the FCI weight.
+    """
+    return float(np.sign(c2)) * min(abs(c2), THETA_CAP)
+
+
 def csf_pair_excitation(CSF, i, a):
     """|Phi^(ia)> with the phase convention the generator matrix rotates onto.
 
@@ -307,10 +345,46 @@ def csf_pair_excitation(CSF, i, a):
 # Reference state
 # --------------------------------------------------------------------------
 
+def _drop_sampled_spin_coupling(list_CSF, list_SOMO_DMO):
+    """Keep every CSF except the first genealogical coupling of each SOMO/DMO pattern.
+
+    generate_CASCI_space appends a pattern's couplings contiguously in
+    prototype order, and l_single_spin_coupling=True keeps exactly
+    list_CSF_prototype[:1] -- so "first CSF seen per (SOMO, DMO)" is the one
+    main.py samples, and everything else is what it never samples.
+    """
+    seen = set()
+    kept = []
+    for CSF, (somo, dmo) in zip(list_CSF, list_SOMO_DMO):
+        key = (tuple(somo), tuple(dmo))
+        if key in seen:
+            kept.append(CSF)
+        else:
+            seen.add(key)
+    return kept
+
+
 def build_seniority_reference_state(n_spatialmo, nelec, actmo_start, actmo_end,
                                     seniority, Enuc, obt, tbt, nparal=1,
-                                    verbose=True):
+                                    verbose=True, exclude_sampled_spin_coupling=False):
     """psi_ref at seniority `seniority`: single CSF below Omega_max, else diagonalized.
+
+    exclude_sampled_spin_coupling=True replaces both branches with the ground
+    state of H over the sector's CSFs MINUS the spin coupling main.py samples
+    (canonical DMO placement, every genealogical coupling but the first, per
+    SOMO set). Pair rotations never touch SOMOs, so they never change a CSF's
+    coupling: every exp(theta T) Phi a sampled CSF can reach -- Phi, each
+    Phi^(ia), and every product of them -- stays in its own
+    (SOMO set, coupling) block, which is orthogonal to all the others. psi_ref
+    is therefore exactly orthogonal to every UCSF built from a sampled CSF,
+    for any theta, and a diagonalized psi_ref is allowed below Omega_max.
+    Seniorities 0 and 2 have a single singlet coupling per SOMO set, so their
+    complement is empty and this raises.
+
+    The narrower "whole sector minus just the one sampled CSF" does NOT work:
+    Phi^(ia) has the same seniority, SOMOs and coupling as Phi, only a
+    different DMO placement, so it lies inside that space and psi_ref overlaps
+    it (N2 1.10 A, seniority 0: 23 of HF's 25 pair partners, up to 0.66).
 
     Below Omega_max, several occupation patterns share that seniority, and a
     diagonalized (multi-CSF) psi_ref would then share support with the
@@ -377,11 +451,11 @@ def build_seniority_reference_state(n_spatialmo, nelec, actmo_start, actmo_end,
 
     # One canonical spin coupling below Omega_max (match the sampled space),
     # the full set at Omega_max (feeds the diagonalization).  See docstring.
-    single_coupling = sen != omega_max
+    single_coupling = sen != omega_max and not exclude_sampled_spin_coupling
 
     # generate_CASCI_space mutates its list_seniority argument in place, so
     # hand it a throwaway list.
-    list_CSF, _ = _u.generate_CASCI_space(
+    list_CSF, list_SOMO_DMO = _u.generate_CASCI_space(
                                     n_spatialmo,
                                     nelec, nactorb, nelact, 0, [sen],
                                     l_pair_ex=False,
@@ -393,7 +467,15 @@ def build_seniority_reference_state(n_spatialmo, nelec, actmo_start, actmo_end,
             f"No CSFs at seniority {sen} for nactorb={nactorb}, nelact={nelact}; "
             f"cannot build a reference state (max attainable is {omega_max})")
 
-    if sen == omega_max:
+    if exclude_sampled_spin_coupling:
+        list_CSF = _drop_sampled_spin_coupling(list_CSF, list_SOMO_DMO)
+        if len(list_CSF) == 0:
+            raise ValueError(
+                f"Seniority {sen} has one singlet spin coupling per SOMO set, so "
+                f"excluding the sampled coupling leaves no CSFs to build psi_ref from "
+                f"(needs seniority >= 4)")
+
+    if sen == omega_max or exclude_sampled_spin_coupling:
         Hmat = _u.construct_Hmat_CSFs_paral_triu(list_CSF, Enuc, obt, tbt, nparal=nparal)
         evals, evecs = np.linalg.eigh(Hmat)
         psi_ref = combine_duplicate_dets(_u.LC_CSFs(list_CSF, evecs[:, 0]))
@@ -410,15 +492,36 @@ def build_seniority_reference_state(n_spatialmo, nelec, actmo_start, actmo_end,
     if not np.isclose(norm, 1.0, atol=1e-8):
         raise ValueError(f"psi_ref is not normalised (<psi_ref|psi_ref> = {norm})")
 
+    if exclude_sampled_spin_coupling:
+        # The whole point of this reference: it must not overlap a sampled CSF.
+        # Guards _drop_sampled_spin_coupling's reliance on generation order.
+        sampled, _ = _u.generate_CASCI_space(
+                                    n_spatialmo, nelec, nactorb, nelact, 0, [sen],
+                                    l_pair_ex=False, l_single_spin_coupling=True,
+                                    debug=False)
+        ref_coef = dict(zip(psi_ref[1], psi_ref[2]))
+        leak = max(abs(sum(c * ref_coef.get(k, 0.0) for k, c in zip(CSF[1], CSF[2])))
+                   for CSF in sampled)
+        if leak > 1e-10:
+            raise RuntimeError(
+                f"psi_ref overlaps a sampled seniority-{sen} CSF by {leak:.3e}; "
+                f"the sampled spin coupling was not excluded")
+
     info = {
         "ref_sen": sen,
         "ref_ncsf": n_candidates,
         "ref_ndets": len(psi_ref[0]),
         "E_ref": E_ref,
+        "ref_excludes_sampled_spin_coupling": bool(exclude_sampled_spin_coupling),
     }
     if verbose:
-        label = (f"{len(list_CSF)} spin couplings diagonalized" if sen == omega_max
-                 else f"lowest-diagonal-energy of {len(list_CSF)} candidate CSFs")
+        if exclude_sampled_spin_coupling:
+            label = (f"{len(list_CSF)} CSFs diagonalized (sector minus the sampled "
+                     f"spin coupling)")
+        elif sen == omega_max:
+            label = f"{len(list_CSF)} spin couplings diagonalized"
+        else:
+            label = f"lowest-diagonal-energy of {len(list_CSF)} candidate CSFs"
         print(f"psi_ref: seniority {sen}, {label}, "
               f"{len(psi_ref[0])} determinants, E_ref = {E_ref:.10f}")
     return psi_ref, info
@@ -433,8 +536,12 @@ def build_hf_reference_state(n_spatialmo, nelec, actmo_start, actmo_end,
     this function builds, but with a real generate_CASCI_space determinant
     index. This function hand-builds psi_ref with a placeholder index (0),
     so compute_per_csf_thetas's overlap-based is_ref_csf check never matches
-    it against the sampled CSF list: the direct-tier fix for psi_ref's own
-    pair excitations does NOT apply on this path, unlike its replacement.
+    it against the sampled CSF list: the direct-tier treatment of psi_ref's own
+    pair excitations does NOT apply on this path, unlike its replacement. Since
+    the own row is now capped at pi/4 (clip_to_quarter_pi) exactly as the donor
+    seeding does, the ANGLES of the two paths coincide (verified on N2 1.10/1.50/
+    2.50 A, both orbital frames: max |dtheta| = 0); only the tier labels differ
+    (this path reports the HF CSF's own pairs as `donor`, not `direct`).
 
     psi_ref = the literal closed-shell HF/Aufbau determinant (seniority 0).
 
@@ -734,8 +841,8 @@ def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs):
     deliberately never includes ref_sen itself, and even if it did, the
     generic per-CSF pipeline would zero psi_ref's row out the same way.
     compute_per_csf_thetas' own is_ref_csf branch sidesteps exactly this by
-    using raw c2 as theta with no c1 involved at all; this seeds the same
-    escape hatch into the donor table, post-hoc, for every OTHER CSF that
+    using c2 (clip_to_quarter_pi) as theta with no c1 involved at all; this
+    seeds the same escape hatch into the donor table, post-hoc, for every OTHER CSF that
     cannot connect to psi_ref directly but shares an (i,a) pair psi_ref
     itself resolves.
 
@@ -743,21 +850,25 @@ def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs):
     (a magnitude-based measure of how strongly this source's information
     should count) -- there is no c1 here to weight by.
 
-    theta is c2, hard-clipped to +/-pi/4, NOT raw c2. compute_per_csf_thetas'
-    own is_ref_csf branch CAN pass raw c2 straight through, because that
-    value is applied to exactly one CSF (psi_ref itself) and never touches
-    donor_theta's weighted average. The moment a value enters the donor pool
-    it can get averaged with -- or simply substitute for -- other CSFs'
-    thetas, and donor_theta's own docstring assumes every entry already lies
-    in (-pi/2, pi/2) ("no circular averaging needed"); raw c2 silently broke
-    that invariant (observed on N2's 2.50 A stretch: |theta| reached ~2.08
-    rad, both for this seeded entry directly and for every other CSF that
-    then borrowed it). Clipped the same way utilcsf._clip_near_degenerate_amplitude
-    already clips MP2/EN pool amplitudes for the identical reason (a
-    small-but-nonzero denominator can otherwise blow up a ratio used
-    directly as an angle): sign(c2) * min(|c2|, pi/4), not a smooth
-    compression like arctan -- consistent with the one precedent this
-    codebase already has for "raw ratio used as an angle, needs a hard cap."
+    theta is clip_to_quarter_pi(c2) = sign(c2) * min(|c2|, pi/4), NOT raw c2, and
+    compute_per_csf_thetas' own is_ref_csf branch applies the SAME clip to
+    psi_ref's own row, so the two values for a given (psi_ref, i, a) agree.
+    (Until the fix that introduced clip_to_quarter_pi the own row passed raw c2
+    straight through, on the argument that it is applied to exactly one CSF and
+    never touches donor_theta's weighted average. That argument missed that a
+    raw angle above pi/4 rotates the reference CSF's own weight away: on N2
+    2.50 A the HF CSF's four pi->pi* pairs have |c2| ~ 1.37 and the sampled
+    UCSF kept ~9e-4 of its amplitude on the HF determinant.) In the donor pool
+    a raw value would also get averaged with -- or substitute for -- other
+    CSFs' thetas, and donor_theta's own docstring assumes every entry already
+    lies in (-pi/2, pi/2) ("no circular averaging needed"); raw c2 broke that
+    invariant too (observed on N2's 2.50 A stretch: |theta| reached ~2.08 rad,
+    both for this seeded entry directly and for every other CSF that then
+    borrowed it).
+    The cap has the same form and value as utilcsf._clip_near_degenerate_amplitude
+    but is unconditional -- that function only clips when |denominator| < 1e-5 Ha,
+    which is not the failure mode here (denominators of ~0.09 Ha already give
+    |c2| > 1) -- and is a hard cap, not a smooth compression like arctan.
     Tradeoff: no longer EXACTLY psi_ref's own first-order value once |c2|
     exceeds pi/4 -- acceptable, since a large |c2| already means the
     perturbative approximation is stretched thin regardless of which capping
@@ -779,7 +890,7 @@ def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs):
         c2 = rec["c2"]
         if abs(c2) <= THETA_COEF_THRSH:
             continue
-        theta = float(np.sign(c2)) * min(abs(c2), 0.25 * np.pi)
+        theta = clip_to_quarter_pi(c2)
         donor_table.setdefault((rec["i"], rec["a"]), []).append((theta, abs(c2)))
         n_seeded += 1
     return n_seeded
@@ -868,11 +979,15 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
     donor_table = build_donor_theta_table(
                                     n_spatialmo, nelec, actmo_start, actmo_end, donor_sens,
                                     pool_pairs, nparal=nparal, verbose=verbose)
-    n_seeded = _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs)
-    if verbose:
-        print(f"  psi_ref itself seeded {n_seeded} additional (i,a) donors "
-              f"(bypasses the c1 self-reference guard; see "
-              f"_seed_donor_table_with_psi_ref)")
+    # A psi_ref that excludes the sampled spin coupling is never a sampled CSF
+    # (no self-reference to work around), and below Omega_max it spans many
+    # occupation patterns, which csf_pair_excitation cannot take as one CSF.
+    if not ref_info.get("ref_excludes_sampled_spin_coupling", False):
+        n_seeded = _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs)
+        if verbose:
+            print(f"  psi_ref itself seeded {n_seeded} additional (i,a) donors "
+                  f"(bypasses the c1 self-reference guard; see "
+                  f"_seed_donor_table_with_psi_ref)")
 
     # Flatten the per-CSF requests, preserving order within each CSF.
     items = []
@@ -912,10 +1027,13 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
             direct_theta = None
             if is_ref_csf:
                 # Phi IS psi_ref here, so c1 is a self-reference (RSPT
-                # doesn't apply). Use c2 directly as theta, like MP2's raw
-                # amplitude.
+                # doesn't apply). Use c2 as the angle, like MP2's amplitude, but
+                # hard-capped at pi/4 (clip_to_quarter_pi): raw, it can be far
+                # above pi/4 and rotates psi_ref's own weight away. The exported
+                # c2 column keeps the raw ratio; theta is its clip. Same value
+                # _seed_donor_table_with_psi_ref stores for this pair.
                 if abs(c2) > THETA_COEF_THRSH:
-                    direct_theta = c2
+                    direct_theta = clip_to_quarter_pi(c2)
             elif abs(c1) > THETA_COEF_THRSH and abs(c2) > THETA_COEF_THRSH:
                 direct_theta = theta_from_coefs(c1, c2)
 
