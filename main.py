@@ -88,7 +88,7 @@ def make_hashable(obj: Any) -> Any:
 
 def fcidump_to_utilcsf(dump_data: dict):
     """DEPRECATED HF reconstruction. Unused: load_molecular_data now resolves orbital
-    energies via fcidump_orbene (sidecar -> generalized-Fock proxy -> diag H1).
+    energies via fcidump_orbene (mean-field sidecar or legacy diag H1).
     Kept only for reference; its orbital energies are wrong for open-shell/active-space
     FCIDUMPs (see fcidump_orbene.py)."""
     g = pyscf.ao2mo.restore(1, dump_data["H2"], dump_data["NORB"])
@@ -664,9 +664,10 @@ def load_molecular_data(input_file: str,
 
     `orbene` feeds only the MP2 pair-amplitude denominators downstream.
     `orbene_source` selects how it is obtained:
-      "auto"      : sidecar (<input>_mo_energy.npy or --mo_energy_file) -> Path 2 (diag_h1).
-      "sidecar"   : require the sidecar (Path 1, exact mycas.mo_energy). Error if absent.
-      "diag_h1"   : force Path 2 (eigenvalues of H1) even if a sidecar exists.
+      "auto"      : the sidecar (<input>_mo_energy.npy or --mo_energy_file); raises if there is none.
+      "sidecar"   : require a mean-field sidecar; correlated CASSCF energies are forbidden.
+      "diag_h1"   : DEPRECATED eigenvalues of H1 (not physical orbital energies), even if a sidecar
+                    exists; harmless only for en-csf / uniform angles, which never use the values.
       "broken"    : reproduce the ORIGINAL HF reconstruction (deprecated; A/B comparison only).
     (A former "recompute" choice -- an FCI-based generalized-Fock proxy -- was removed:
     it paid the same "uses exact FCI" cost as a real sidecar while measurably
@@ -686,13 +687,14 @@ def load_molecular_data(input_file: str,
                 raise FileNotFoundError(
                     f"orbene_source='sidecar' but no sidecar found (looked for "
                     f"'{input_file}_mo_energy.npy' and --mo_energy_file). Regenerate the "
-                    "FCIDUMP with a saved mycas.mo_energy[active] sidecar.")
+                    "FCIDUMP with its matching mean-field sidecar.")
             if mo_energy_file is None and orbene_source == "auto":
-                warnings.warn(
+                raise FileNotFoundError(
                     f"No orbital-energy sidecar found (looked for '{input_file}_mo_energy.npy'). "
-                    "Falling back to Path 2 (diag_h1); for exact values regenerate the sidecar.")
+                    "Declare orbene = sidecar with a file (--orbene-input), or diag_h1 explicitly "
+                    "where MP2 amplitudes are not consumed (en-csf, uniform).")
         elif orbene_source == "diag_h1":
-            mo_energy_file = None       # force Path 2 (eigenvalues of H1)
+            mo_energy_file = None       # force legacy H1 eigenvalues
         else:
             raise ValueError(f"unknown orbene_source={orbene_source!r}")
 
@@ -700,6 +702,7 @@ def load_molecular_data(input_file: str,
             fcidump_data,
             mo_energy_file=mo_energy_file,
             verbose=True,
+            source=orbene_source,
         )
     obt = obt_phys_spatial_to_spin(obt_spatial)
     tbt = tbt_phys_spatial_to_spin(tbt_spatial)
@@ -926,15 +929,16 @@ def make_parser():
     parser.add_argument("--mo_energy_file",
                         help="Path to a .npy sidecar holding the active-window orbital "
                              "energies (mycas.mo_energy[active]). If omitted, "
-                             "'<input.replace(FCIDUMP, "")>_mo_energy.npy' is tried; otherwise "
-                             "falls back to Path 2 (diag_h1).",
+                             "'<input.replace(FCIDUMP, "")>_mo_energy.npy' is tried; with "
+                             "--orbene_source auto and no sidecar the run stops.",
                         type=str, default=None)
 
     parser.add_argument("--orbene_source",
                         choices=["auto", "sidecar", "diag_h1", "broken"],
                         default="auto",
-                        help="How to obtain orbital energies: auto (sidecar->diag_h1 fallback), "
-                             "sidecar (require .npy), diag_h1 (force Path 2, eigenvalues of H1), "
+                        help="How to obtain orbital energies: auto (the sidecar; stops without one), "
+                             "sidecar (require mean-field .npy), diag_h1 (DEPRECATED H1 eigenvalues, "
+                             "not physical; only for en-csf/uniform angles), "
                              "or broken (original HF reconstruction, for A/B comparison).")
 
     parser.add_argument("--pair_amplitude_source",
@@ -1415,10 +1419,8 @@ if __name__=="__main__":
     highest_mo_ucsf = args.highest_mo_ucsf
 
     # prepare_en_amplitudes_actmo (utilcsf.py) never reads orbene -- only
-    # prepare_mp2_amplitudes_actmo does -- but "auto"'s worst case is now Path 2
-    # (diag_h1, a trivial H1 eigendecomposition) rather than the removed
-    # Path-2 FCI proxy, so pair_amplitude_source="en" no longer needs to
-    # override orbene_source: there's no expensive path left to avoid.
+    # prepare_mp2_amplitudes_actmo does. "auto" stops without a sidecar, so runs whose angles never
+    # consume orbene (en, en-csf, uniform) declare a sidecar or, deprecated, --orbene_source diag_h1.
     fcidump_data, Enuc, obt, tbt, orbene, nelec, obt_spatial = load_molecular_data(
     args.input,
     mo_energy_file=args.mo_energy_file,

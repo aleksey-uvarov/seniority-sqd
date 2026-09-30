@@ -60,7 +60,7 @@ def _energy_from_rdms(rdm1, rdm2_2d, obt_spatial, tbt_spatial, Enuc):
 @pytest.mark.parametrize("fcidump_path", ALL_FIXTURES)
 def test_1_1_energy_roundtrip_full_fci(fcidump_path):
     _ham, wfn, e_pyci, coeffs, dump_data = _solve_full_fci(fcidump_path)
-    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data)
+    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data, source="diag_h1")
     rdm1, rdm2_2d = extract_rdms_from_pyci(wfn, coeffs)
 
     E_rdm = _energy_from_rdms(rdm1, rdm2_2d, obt_spatial, tbt_spatial, Enuc)
@@ -93,7 +93,7 @@ def test_1_3_hermiticity():
 
 def test_1_4_partial_subspace_energy_is_an_upper_bound():
     dump_data = pyscf.tools.fcidump.read(BENCH_H4)
-    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data)
+    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data, source="diag_h1")
     ham, wfn_full, e_fci, _coeffs, _dump_data = _solve_full_fci(BENCH_H4)
 
     wfn_partial = pyci.fullci_wfn(ham.nbasis, 2, 2)
@@ -160,7 +160,7 @@ def _partial_wfn(fcidump_path, occs, n_dets, scattered=False):
 def bench_h4_partial():
     """Shared truncated bench_h4 subspace: read once, reused by test_2_2, test_3_1, test_4_1."""
     dump_data = pyscf.tools.fcidump.read(BENCH_H4)
-    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data)
+    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data, source="diag_h1")
     _ham, wfn, e0, coeffs = _partial_wfn(BENCH_H4, (2, 2), 10)
     return Enuc, obt_spatial, tbt_spatial, wfn, e0, coeffs
 
@@ -169,7 +169,7 @@ def bench_h4_partial():
 def n2_partial():
     """Shared truncated N2 (1.5 A) subspace: read once, reused by test_2_4 and test_3_3."""
     dump_data = pyscf.tools.fcidump.read(N2_1_50)
-    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data)
+    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data, source="diag_h1")
     _ham, wfn, e0, coeffs = _partial_wfn(N2_1_50, (5, 5), 300)
     return Enuc, obt_spatial, tbt_spatial, wfn, e0, coeffs
 
@@ -179,7 +179,7 @@ def n2_partial_scattered():
     """Same as n2_partial but spread across the determinant enumeration
     instead of contiguous -- closer to real SQD sampling; see _partial_wfn."""
     dump_data = pyscf.tools.fcidump.read(N2_1_50)
-    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data)
+    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data, source="diag_h1")
     _ham, wfn, e0, coeffs = _partial_wfn(N2_1_50, (5, 5), 300, scattered=True)
     return Enuc, obt_spatial, tbt_spatial, wfn, e0, coeffs
 
@@ -199,7 +199,7 @@ def h2_sto3g_fcidump(tmp_path_factory):
 
 def test_2_1_zero_gradient_on_full_fci():
     _ham, wfn, _e_pyci, coeffs, dump_data = _solve_full_fci(BENCH_H4)
-    _Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data)
+    _Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data, source="diag_h1")
     rdm1, rdm2_2d = extract_rdms_from_pyci(wfn, coeffs)
 
     obt_spin = obt_phys_spatial_to_spin(obt_spatial)
@@ -258,7 +258,7 @@ def test_2_3_frozen_energy_is_globally_minimized_at_kappa_zero_for_fci():
     review; never violated.
     """
     _ham, wfn, e_pyci, coeffs, dump_data = _solve_full_fci(BENCH_H4)
-    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data)
+    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data, source="diag_h1")
     rdm1, rdm2_2d = extract_rdms_from_pyci(wfn, coeffs)
 
     list_orb_rot = _all_pairs(obt_spatial.shape[0])
@@ -312,7 +312,7 @@ def test_2_5_h2_two_orbital_rotation_matches_known_undo_rotation(h2_sto3g_fcidum
     single HF determinant is truly optimal.
     """
     dump_data = pyscf.tools.fcidump.read(h2_sto3g_fcidump)
-    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data)
+    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data, source="diag_h1")
 
     ham = pyci.hamiltonian(h2_sto3g_fcidump)
     wfn = pyci.fullci_wfn(ham.nbasis, 1, 1)
@@ -341,7 +341,7 @@ def test_rediag_two_mo_matches_file_loaded_hamiltonian():
     energies.
     """
     dump_data = pyscf.tools.fcidump.read(BENCH_H4)
-    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data)
+    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data, source="diag_h1")
     ham_file = pyci.hamiltonian(BENCH_H4)
 
     # Exercise the real code path (not a reimplementation of its formula):
@@ -369,7 +369,7 @@ def test_3_1_rediag_lowers_energy_partial_subspace(bench_h4_partial):
 
 def test_3_2_rediag_on_fci_subspace_is_invariant():
     dump_data = pyscf.tools.fcidump.read(BENCH_H4)
-    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data)
+    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data, source="diag_h1")
     _ham, wfn, e_fci, coeffs, _dump_data = _solve_full_fci(BENCH_H4)
     rdm1, rdm2_2d = extract_rdms_from_pyci(wfn, coeffs)
 
@@ -390,7 +390,7 @@ def test_3_2b_rediag_respects_open_shell_occupation():
     same (3, 1) open-shell sector test_1_5 uses to catch alpha/beta bugs.
     """
     dump_data = pyscf.tools.fcidump.read(BENCH_H4)
-    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data)
+    Enuc, obt_spatial, tbt_spatial, _orbene, _nelec = fcidump_to_utilcsf(dump_data, source="diag_h1")
     _ham, wfn, e_fci, coeffs, _dump_data = _solve_full_fci(BENCH_H4, occs=(3, 1))
 
     e_diag_rot, _coeffs_rot, _ham_rot, wfn_rot = rediag_in_rotated_frame(obt_spatial, tbt_spatial, Enuc, wfn)
@@ -430,7 +430,7 @@ def test_4_1_fcidump_roundtrip(tmp_path, bench_h4_partial):
     write_rotated_fcidump(rot["obt_rot_spatial"], rot["tbt_rot_spatial"], Enuc, wfn.nocc, fcidump_path)
 
     dump_data_rb = pyscf.tools.fcidump.read(fcidump_path)
-    Enuc_rb, obt_rb, tbt_rb, _orbene, _nelec = fcidump_to_utilcsf(dump_data_rb)
+    Enuc_rb, obt_rb, tbt_rb, _orbene, _nelec = fcidump_to_utilcsf(dump_data_rb, source="diag_h1")
     E_rb = _energy_from_rdms(rdm1, rdm2_2d, obt_rb, tbt_rb, Enuc_rb)
 
     assert abs(E_rb - rot["E_frozen_opt"]) < 1e-8, f"E_readback={E_rb} vs E_frozen_opt={rot['E_frozen_opt']}"
@@ -446,7 +446,7 @@ def test_5_1_cli_rotate_orbitals_stdout_contract(gradient_method, tmp_path):
     """
     result = subprocess.run(
         [sys.executable, "main.py", BENCH_H4, "0", "3", "0", "3",
-         "--max_seniority", "4", "--shots", "50", "--seed", "0", "--no_pairs",
+         "--max_seniority", "4", "--shots", "50", "--seed", "0", "--no_pairs", "--orbene_source", "diag_h1",
          "--rotate_orbitals", "--rotation_gradient_method", gradient_method,
          "--rotation_output_dir", str(tmp_path)],
         cwd=REPO_ROOT, capture_output=True, text=True, timeout=120,
@@ -472,7 +472,7 @@ def test_5_2_cli_rotation_max_macro_runs_and_logs_multiple_cycles(tmp_path):
     """
     result = subprocess.run(
         [sys.executable, "main.py", BENCH_H4, "0", "3", "0", "3",
-         "--max_seniority", "4", "--shots", "50", "--seed", "0", "--no_pairs",
+         "--max_seniority", "4", "--shots", "50", "--seed", "0", "--no_pairs", "--orbene_source", "diag_h1",
          "--rotate_orbitals", "--rotation_gradient_method", "fd",
          "--rotation_max_macro", "5", "--rotation_output_dir", str(tmp_path)],
         cwd=REPO_ROOT, capture_output=True, text=True, timeout=120,

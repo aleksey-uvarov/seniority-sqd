@@ -67,18 +67,24 @@ def test_path1_sidecar_roundtrip_exact(tiny_dump):
     assert np.allclose(orbene, tiny_dump["mo_energy"], atol=1e-12)
 
 
-def test_path1_wrong_shape_falls_through(tiny_dump, tmp_path):
+def test_path1_wrong_shape_raises(tiny_dump, tmp_path):
     bad = str(tmp_path / "bad_mo_energy.npy")
     np.save(bad, np.zeros(tiny_dump["norb"] + 1))  # wrong length
     dump = tools.fcidump.read(tiny_dump["path"])
-    with pytest.warns(UserWarning):
-        orbene = get_orbital_energies(dump, mo_energy_file=bad, verbose=False)
-    assert orbene.shape == (tiny_dump["norb"],) and np.all(np.isfinite(orbene))
+    with pytest.raises(ValueError, match="shape"):
+        get_orbital_energies(dump, mo_energy_file=bad, verbose=False)   # auto no longer falls back
 
 
-def test_path2_diag_h1_runs(tiny_dump):
+def test_auto_without_sidecar_raises_instead_of_falling_back(tiny_dump):
     dump = tools.fcidump.read(tiny_dump["path"])
-    orbene = get_orbital_energies(dump, verbose=False)  # no sidecar -> Path 2 (diag_h1)
+    with pytest.raises(ValueError, match="diag_h1 explicitly"):
+        get_orbital_energies(dump, verbose=False)
+
+
+def test_explicit_diag_h1_runs_with_a_deprecation_warning(tiny_dump):
+    dump = tools.fcidump.read(tiny_dump["path"])
+    with pytest.warns(DeprecationWarning, match="not physical orbital energies.*en-csf or uniform"):
+        orbene = get_orbital_energies(dump, verbose=False, source="diag_h1")
     assert orbene.shape == (tiny_dump["norb"],) and np.all(np.isfinite(orbene))
 
 
@@ -125,6 +131,8 @@ def test_fe2s2_fcidump_matches_casscf(fe2s2_dump):
 
 @pytest.mark.slow
 def test_fe2s2_path1_exact(fe2s2_dump):
+    # Historical numerical round trip only: production CASSCF sidecar names are
+    # rejected separately below; this generic fixture does not certify provenance.
     dump = tools.fcidump.read(fe2s2_dump["path"])
     orbene = get_orbital_energies(dump, mo_energy_file=fe2s2_dump["sidecar"], verbose=False)
     assert np.allclose(orbene, fe2s2_dump["mo_energy_active"], atol=1e-12)
@@ -142,3 +150,48 @@ def test_fe2s2_broken_reconstruction_is_pathological(fe2s2_dump):
     assert np.ptp(correct) < 0.1
     assert np.ptp(broken) > 1.0
     assert (broken > 0).any() and (broken < 0).any()
+
+
+def test_known_correlated_ffp_sidecar_and_symlink_rejected(tiny_dump, tmp_path):
+    from fcidump_orbene import validate_sidecar_source
+    dump = tools.fcidump.read(tiny_dump['path'])
+    bad = tmp_path / 'fe2s2_10e10o_casscf_mo_energy_20260805.npy'
+    np.save(bad, np.zeros(dump['NORB']))
+    alias = tmp_path / 'innocent_name.npy'
+    alias.symlink_to(bad)
+    for path in (bad, alias):
+        with pytest.raises(ValueError, match='correlated 1-RDM'):
+            validate_sidecar_source(path)
+        with pytest.raises(ValueError, match='correlated 1-RDM'):
+            get_orbital_energies(dump, mo_energy_file=str(path), verbose=False)
+
+
+def test_explicit_sidecar_does_not_silently_fallback(tiny_dump, tmp_path):
+    dump = tools.fcidump.read(tiny_dump['path'])
+    bad = tmp_path / 'wrong_length.npy'
+    np.save(bad, [0.0])
+    with pytest.raises(ValueError, match='shape'):
+        get_orbital_energies(dump, mo_energy_file=str(bad), source='sidecar', verbose=False)
+
+
+@pytest.mark.parametrize("source", ["en-csf", "uniform"])
+def test_pair_pool_does_not_depend_on_orbital_energies(source):
+    """EN-CSF and uniform angles build their (i,a) pool with the MP2 routine but never use its
+    amplitudes as angles (en-csf: supplement_en_by_mp2 off; uniform: overwritten with pi/4), and
+    the pool is unpruned at mp2_thrsh=0. So a recipe may declare orbene='diag_h1' there."""
+    from utilcsf import prepare_grouped_ia_pair_amplitudes
+    rng = np.random.default_rng(1)
+    n = 6
+    tbt = rng.normal(size=(2 * n,) * 4)
+    pools = []
+    # ordered, unordered, and every pair degenerate (the pi/4 placeholder branch)
+    for orbene in (np.sort(rng.normal(size=n)), rng.normal(size=n), np.zeros(n)):
+        ampld, pairs, _ = prepare_grouped_ia_pair_amplitudes(
+            source, 1, 4, 0.0, None, tbt, orbene, None, 0.0, list(range(1, 5)))
+        pools.append((ampld, pairs))
+    expected = sorted(map(tuple, pools[0][1]))
+    assert len(expected) == 15          # holes 0-4, particles 1-5, hole < particle
+    for ampld, pairs in pools:
+        assert sorted(map(tuple, pairs)) == expected
+        if source == "uniform":
+            assert pairs == pools[0][1] and np.allclose(ampld, np.pi / 4)
