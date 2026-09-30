@@ -590,6 +590,8 @@ def validate_arguments(args: Any) -> None:
     if args.supplement_en_by_mp2 and args.pair_amplitude_source != "en-csf":
         raise ValueError(
             "--supplement_en_by_mp2 only applies to --pair_amplitude_source en-csf")
+    if args.per_state_seeding and args.seed is None:
+        raise ValueError("--per_state_seeding needs an explicit --seed")
     # todo:if shots are fewer than states*rounds, throw an error
     # if args.shots < args.rounds * (some combinatorial function of max seniority and spin and number of orbitals and number of electrons) throw an error 
     
@@ -1132,6 +1134,11 @@ def make_parser():
                              "Changes which shots get allocated, so it is a sampling-time setting, "
                              "unlike --enrich_samples.",
                         action="store_true")
+    parser.add_argument("--per_state_seeding", action="store_true",
+                        help="Draw state i's shots (round r) from default_rng([seed, r, i]) instead of one RNG "
+                             "stream shared by all states, so a state's random numbers no longer depend on the "
+                             "shot counts of the states before it. Makes different arms (different angles/"
+                             "allocations) paired comparisons at equal seed. Off = the historical shared stream.")
     parser.add_argument("--eigensolver_tol",
                         help="PyCI op.solve tol= for every diagonalization this run performs: the "
                              "adaptive-sampling round-loop's every-round solve, en_bandit_block's own "
@@ -1711,9 +1718,11 @@ if __name__=="__main__":
         round_summary: Optional[List[Dict[str, Any]]] = None  # only populated on the adaptive path
 
         if not args.adaptive_sampling:
-            for state, uid in tagged_states:
+            for i_state, (state, uid) in enumerate(tagged_states):
                 n_shots = shot_allocator.get(uid, 0)
-                sampled_sds = sample_from_csf(state, n_shots=n_shots, method="honest", rng=rng)
+                sampled_sds = sample_from_csf(
+                    state, n_shots=n_shots, method="honest",
+                    rng=np.random.default_rng([args.seed, 0, i_state]) if args.per_state_seeding else rng)
 
                 # Deduplicate immediately — only keep novel SDs. Enrichment
                 # (check_and_enrich_ucsf) is applied later, once, on this
@@ -1800,6 +1809,7 @@ if __name__=="__main__":
                 adaptation=args.adaptation,
                 n_rounds=args.adaptive_n_rounds,
                 enrich_fn=check_and_enrich_ucsf if args.enrich_between_rounds else None,
+                per_state_seed=args.seed if args.per_state_seeding else None,
             )
 
             for sd in unique_sds_adaptive:

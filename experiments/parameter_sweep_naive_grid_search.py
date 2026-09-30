@@ -694,6 +694,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         ('rotate_orbitals', '--rotate_orbitals'),
         ('theta_ref_hf', '--theta_ref_hf'),
         ('supplement_en_by_mp2', '--supplement_en_by_mp2'),
+        ('per_state_seeding', '--per_state_seeding'),
     ]
     cmd.extend([flag for key, flag in flag_map if config.get(key)])
 
@@ -981,11 +982,11 @@ def config_to_key(config):
                   'en_bandit_window', 'en_bandit_beta', 'en_bandit_skip_unfunded',
                   'explicit_access_to_qsense_amplitudes', "sen_greater_than",
                   'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro',
-                  'eigensolver_tol', 'enrich_between_rounds']
+                  'eigensolver_tol', 'enrich_between_rounds', 'per_state_seeding']
     # Keys added after results already exist: False and absent (rows written
     # before the key existed) mean the same run, so both map to None --
     # otherwise every pre-existing row would look pending.
-    falsy_as_none = {'enrich_between_rounds'}
+    falsy_as_none = {'enrich_between_rounds', 'per_state_seeding'}
     def _hashable(v):
         # 'seniorities' is a tuple in freshly-generated configs but comes back
         # as an unhashable JSON list when a config is round-tripped through a
@@ -1579,6 +1580,14 @@ Examples:
                             'true). A SAMPLING-time setting -- it changes the scorer\'s psi_0 and so '
                             'the shot allocation -- unlike --enrich-samples, which is applied '
                             'post-hoc. Only used with --adaptive-sampling true (default: "false")')
+    parser.add_argument('--per-state-seeding', type=str, default='false',
+                       help='Comma-separated true/false values: draw each state\'s shots (per round) '
+                            'from its own RNG stream default_rng([seed, round, state]) instead of one '
+                            'stream shared by all states (forwarded to main.py as --per_state_seeding '
+                            'when true). Runs that share a seed then share every draw their allocations '
+                            'allow, which makes comparisons across scorers/budgets paired; the law of each '
+                            'run is unchanged (docs/per_state_seeding.tex). Needs --seed or --replicates '
+                            '(default: "false")')
     parser.add_argument('--explicit-access-to-qsense-amplitudes', type=str, default='true',
                        help='Comma-separated true/false values controlling whether the "en" scorer '
                             'weights each unseen determinant\'s EN correction by its true sampling '
@@ -1771,6 +1780,9 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     theta_ref_hf_list = parse_bool_list(getattr(args, 'theta_ref_hf', 'false'))
     supplement_en_by_mp2_list = parse_bool_list(getattr(args, 'supplement_en_by_mp2', 'false'))
     seed_list = [None] if args.seed is None else parse_int_list(args.seed)
+    per_state_seeding_list = parse_bool_list(getattr(args, 'per_state_seeding', 'false'))
+    if True in per_state_seeding_list and seed_list == [None] and getattr(args, 'replicates', 1) <= 1:
+        raise ValueError("--per-state-seeding true needs --seed (or --replicates, which assigns seeds)")
     eigensolver_tol_list = (
         [None] if getattr(args, 'eigensolver_tol', None) is None
         else parse_float_list(args.eigensolver_tol)
@@ -1848,6 +1860,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'pair_amplitude_source': pair_amplitude_source_list,
             'split_spins': split_spins,
             'seed': seed_list,
+            'per_state_seeding': per_state_seeding_list,
             'nparal': [args.nparal if args.nparal is not None else 1],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
@@ -1897,6 +1910,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'avo': avo_list,
             'pair_amplitude_source': pair_amplitude_source_list,
             'seed': seed_list,
+            'per_state_seeding': per_state_seeding_list,
             'nparal': [args.nparal if args.nparal is not None else 1],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
