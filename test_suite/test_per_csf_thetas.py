@@ -27,9 +27,8 @@ import utilcsf as u  # noqa: E402
 from main import CSFs, load_molecular_data, _pad_selection_rows  # noqa: E402
 
 
-@pytest.fixture(scope="module")
-def h6(tmp_path_factory):
-    mol = gto.M(atom="; ".join(f"H 0 0 {1.2 * k}" for k in range(6)),
+def _make_h6(tmp_path_factory, spacing):
+    mol = gto.M(atom="; ".join(f"H 0 0 {spacing * k}" for k in range(6)),
                 basis="sto-3g", verbose=0)
     mf = scf.RHF(mol).run()
     norb = mf.mo_coeff.shape[1]
@@ -44,6 +43,11 @@ def h6(tmp_path_factory):
         path, mo_energy_file=path + "_mo_energy.npy", orbene_source="sidecar")
     return {"path": path, "Enuc": Enuc, "obt": obt, "tbt": tbt, "orbene": orbene,
             "nelec": nelec, "norb": obt_spatial.shape[0]}
+
+
+@pytest.fixture(scope="module")
+def h6(tmp_path_factory):
+    return _make_h6(tmp_path_factory, 1.2)
 
 
 @pytest.fixture(scope="module")
@@ -202,41 +206,43 @@ def test_disconnected_seniorities_are_never_direct(computed):
     """With psi_ref at Omega=6, Omega=0 is rank 3 away, so H cannot couple them
     and no seniority-0 row may claim the `direct` tier."""
     _, _, _, _, rows = computed
-    sen0 = [r for r in rows if r[1] == 0]
+    sen0 = [r for r in rows if r[0] == 0]
     assert sen0, "fixture must contain seniority-0 rows"
-    assert all(r[7] != pct.TIER_DIRECT for r in sen0)
-    assert all(r[5] == 0.0 and r[6] == 0.0 for r in sen0)
+    assert all(r[8] != pct.TIER_DIRECT for r in sen0)
+    assert all(r[4] == 0.0 and r[6] == 0.0 for r in sen0)
 
 
 def test_connected_seniorities_produce_direct_rows(computed):
     _, _, _, summary, rows = computed
     assert summary[pct.TIER_DIRECT] > 0
-    direct = [r for r in rows if r[7] == pct.TIER_DIRECT]
-    assert all(r[1] in (2, 4) for r in direct)
+    direct = [r for r in rows if r[8] == pct.TIER_DIRECT]
+    assert all(r[0] in (2, 4) for r in direct)
 
 
 def test_summary_counts_match_the_rows(computed):
     _, _, _, summary, rows = computed
     for tier in pct.TIERS:
-        assert summary[tier] == sum(1 for r in rows if r[7] == tier)
+        assert summary[tier] == sum(1 for r in rows if r[8] == tier)
     assert sum(summary[t] for t in pct.TIERS) == len(rows)
 
 
 def test_tier_values_come_from_the_closed_set(computed):
     _, _, _, _, rows = computed
-    assert {r[7] for r in rows} <= set(pct.TIERS)
+    assert {r[8] for r in rows} <= set(pct.TIERS)
 
 
-def test_pool_defaults_to_zero_theta(computed):
+def test_discarded_defaults_to_zero_theta(computed):
     """Default (supplement_en_by_mp2 omitted/False): a (CSF,i,a) with no direct
-    signal and no donor either gets theta=0.0, not arctan(pool amplitude).
-    psi_ref has no opinion on this pair, so don't rotate -- see
+    signal and no donor either gets theta=0.0, not arctan(pool amplitude) --
+    tagged `discarded`, distinct from `pool` (which means a pool-sourced value
+    was actually used, see test_supplement_en_by_mp2_restores_the_old_fallback
+    below). psi_ref has no opinion on this pair, so don't rotate -- see
     compute_per_csf_thetas' docstring for why substituting MP2's answer isn't
     physically motivated."""
     _, _, _, summary, rows = computed
-    pool_rows = [r for r in rows if r[7] == pct.TIER_POOL]
-    assert summary[pct.TIER_POOL] > 0, "fixture must exercise the pool tier"
-    assert all(r[4] == 0.0 for r in pool_rows)
+    discarded_rows = [r for r in rows if r[8] == pct.TIER_DISCARDED]
+    assert summary[pct.TIER_DISCARDED] > 0, "fixture must exercise the discarded tier"
+    assert all(r[3] == 0.0 for r in discarded_rows)
 
 
 def test_supplement_en_by_mp2_restores_the_old_fallback(h6, psi_ref):
@@ -265,10 +271,10 @@ def test_supplement_en_by_mp2_restores_the_old_fallback(h6, psi_ref):
         actmo_end=h6["norb"] - 1, pool_lookup=pool_lookup, nparal=1,
         want_rows=True, verbose=False, supplement_en_by_mp2=True)
 
-    pool_rows = [r for r in rows if r[7] == pct.TIER_POOL]
+    pool_rows = [r for r in rows if r[8] == pct.TIER_POOL]
     assert summary[pct.TIER_POOL] > 0, "fixture must exercise the pool tier"
     for r in pool_rows:
-        i, a, theta = r[2], r[3], r[4]
+        i, a, theta = r[1], r[2], r[3]
         assert theta == pytest.approx(float(np.arctan(pool_lookup[(i, a)])), rel=1e-9)
 
 
@@ -283,8 +289,9 @@ def test_direct_rows_reproduce_theta_from_their_own_energies(computed, psi_ref):
     _, _, _, _, rows = computed
     E_ref = info["E_ref"]
     checked = 0
-    for (_idx, _sen, _i, _a, theta, c1, c2, tier,
-         E_csf, E_csf_ia, H_ref_csf, H_ref_csf_ia) in rows:
+    for (_sen, _i, _a, theta, c1, _c1_reason, c2, _c2_reason, tier,
+         E_csf, E_csf_ia, H_ref_csf, H_ref_csf_ia,
+         _occ_csf, _occ_csf_ia) in rows:
         if tier != pct.TIER_DIRECT:
             continue
         assert c1 == pytest.approx(H_ref_csf / (E_ref - E_csf), rel=1e-9)
@@ -295,9 +302,9 @@ def test_direct_rows_reproduce_theta_from_their_own_energies(computed, psi_ref):
     assert checked > 0
 
 
-def test_rows_are_twelve_fields(computed):
+def test_rows_are_fifteen_fields(computed):
     _, _, _, _, rows = computed
-    assert all(len(r) == 12 for r in rows)
+    assert all(len(r) == 15 for r in rows)
 
 
 def test_rejects_grouped_pairs(h6, psi_ref):
@@ -381,15 +388,20 @@ def test_connected_donor_seniorities_are_rank_one_and_two():
 
 
 # --------------------------------------------------------------------------
-# 6. Shared 12-field schema across sources
+# 6. Shared 15-field schema across sources
 # --------------------------------------------------------------------------
 
 def test_pad_selection_rows_emits_the_same_width_as_en_csf(h6):
-    """mp2/en/avo must produce 12-field rows too, or CSVs from different
-    conditions cannot be concatenated (the stated purpose of the export)."""
+    """mp2/en/avo must produce the same 15-field rows en-csf does, or CSVs
+    from different conditions cannot be concatenated (the stated purpose of
+    the export)."""
     CSF = _csfs_at(h6, 2)[0]
+    occ = pct.csf_spatial_occupation(CSF)
     rows = _pad_selection_rows([CSF], [[[[2, 4]]]], [[0.35]], "pool")
-    assert len(rows) == 1 and len(rows[0]) == 12
-    assert rows[0][7] == "pool"
-    assert rows[0][5:7] == (None, None)
-    assert rows[0][8:] == (None, None, None, None)
+    assert len(rows) == 1 and len(rows[0]) == 15
+    assert rows[0][8] == "pool"
+    assert rows[0][4:8] == (None, None, None, None)
+    assert rows[0][9:13] == (None, None, None, None)
+    assert rows[0][13] == pct.occ_string(occ)
+    expect_ia = pct.pair_is_applicable(occ, 2, 4)
+    assert (rows[0][14] is not None) == expect_ia

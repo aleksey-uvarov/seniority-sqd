@@ -165,20 +165,35 @@ def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=Fa
 
 
 def _pad_selection_rows(list_CSF, list_list_ia, list_list_theta, tier):
-    """Widen (csf_index, sen, i, a, theta) rows to the full 12-field schema.
+    """Widen (sen, i, a, theta) rows to the full 15-field schema.
 
-    Every source -- mp2, en, en-csf and avo -- emits the same 12 fields so the
+    Every source -- mp2, en, en-csf and avo -- emits the same 15 fields so the
     exported CSVs can be concatenated and compared directly (see
-    write_csf_pair_selection). Only en-csf can fill c1/c2 and the four energy
-    columns; the others pad with None and carry `tier` as a constant.
+    write_csf_pair_selection). Only en-csf can fill c1/c2, their reasons, and
+    the four energy columns; the others pad those with None and carry `tier`
+    as a constant. occ_csf/occ_csf_ia are cheap for every source (pure
+    occupation-pattern bookkeeping, no Hamiltonian matrix elements), so they
+    are filled here too -- occ_csf_ia via a plain i->a flip of occ_csf,
+    since no CSF_ia object is otherwise built on this path.
     """
     rows = []
     for idx, (pair_groups, thetas) in enumerate(zip(list_list_ia, list_list_theta)):
-        sen = seniority(list_CSF[idx][0][0])
+        CSF = list_CSF[idx]
+        sen = seniority(CSF[0][0])
+        occ = per_csf_thetas.csf_spatial_occupation(CSF)
+        occ_csf = per_csf_thetas.occ_string(occ)
         for pair_group, theta in zip(pair_groups, thetas):
             i, a = pair_group[0]
-            rows.append((idx, sen, i, a, theta,
-                         None, None, tier, None, None, None, None))
+            if per_csf_thetas.pair_is_applicable(occ, i, a):
+                occ_ia = occ.copy()
+                occ_ia[i], occ_ia[a] = 0, 2
+                occ_csf_ia = per_csf_thetas.occ_string(occ_ia)
+            else:
+                occ_csf_ia = None
+            rows.append((sen, i, a, theta,
+                         None, None, None, None, tier,
+                         None, None, None, None,
+                         occ_csf, occ_csf_ia))
     return rows
 
 
@@ -958,7 +973,7 @@ def make_parser():
                         help="For --pair_amplitude_source en-csf: when a (CSF,i,a) has no "
                              "direct EN coefficients AND no donor either (psi_ref carries no "
                              "information about this pair from this CSF or any nearby one -- "
-                             "the 'pool' tier in the [THETA] summary), use "
+                             "the 'discarded' tier in the [THETA] summary by default), use "
                              "arctan(pool amplitude) -- the plain MP2 orbital-energy-"
                              "denominator angle -- instead of the default theta=0.0. This "
                              "substitutes a DIFFERENT perturbation theory's (MP2's) answer "
@@ -1279,9 +1294,11 @@ def write_pair_amplitude_pool(pool_rows: List[Tuple[List[int], float, float]], o
     """
     os.makedirs(output_dir, exist_ok=True)
     filepath = os.path.join(output_dir, filename)
+    ampld_header = ("mp2_amp (overridden later)"
+                     if pair_amplitude_source == "en-csf" else "mp2_amp")
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["i", "a", "ampld", "ecorr", "pair_amplitude_source"])
+        writer.writerow(["i", "a", ampld_header, "ecorr", "pair_amplitude_source"])
         for (i, a), ampld, ecorr in pool_rows:
             writer.writerow([i, a, f"{ampld:.15g}", f"{ecorr:.15g}",
                              pair_amplitude_source])
@@ -1289,7 +1306,7 @@ def write_pair_amplitude_pool(pool_rows: List[Tuple[List[int], float, float]], o
 
 
 def write_csf_pair_selection(selection_rows: List[Tuple[Any, ...]], output_dir: str,
-                             pair_amplitude_source: str, orbene_source: str,
+                             pair_amplitude_source: str,
                              filename: str = "csf_pair_selection.csv",
                              theta_ref_seniority: Optional[Union[int, str]] = None) -> None:
     """Write the per-CSF selected-pair/theta table to a CSV file.
@@ -1297,21 +1314,32 @@ def write_csf_pair_selection(selection_rows: List[Tuple[Any, ...]], output_dir: 
     One row per (CSF, selected pair): which (i,a) pairs from the global pool
     got applied to that CSF, and the rotation angle theta actually used to
     build its UCSF -- see UCSFs_from_pair_amplitudes'/ucsfs_from_avo's
-    return_pair_diagnostics. pair_amplitude_source/orbene_source/
-    theta_ref_seniority are stamped onto every row so CSVs from different
-    conditions/runs can be concatenated and compared directly (e.g. in pandas)
-    without parsing filenames.
+    return_pair_diagnostics. pair_amplitude_source/theta_ref_seniority are
+    stamped onto every row so CSVs from different conditions/runs can be
+    concatenated and compared directly (e.g. in pandas) without parsing
+    filenames. orbene_source is NOT stamped here: it is already redundant
+    with the filename (`_orbene{...}_`) and, unlike pair_amplitude_source,
+    carries no run-invariant meaning en-csf rows need (theta there never
+    involves an orbital-energy denominator at all).
 
-    Every source emits the same 12 data fields so the files stay concatenable.
-    Only en-csf can fill c1/c2 and the four energy columns; mp2/en/avo pad them
-    with None and carry a constant `tier` ("pool" / "avo").
+    Every source emits the same 15 data fields so the files stay concatenable.
+    Only en-csf can fill c1/c2, their reasons, and the four energy columns;
+    mp2/en/avo pad those with None and carry a constant `tier`
+    ("pool" / "avo"). occ_csf/occ_csf_ia (the CSF's own readable occupation
+    pattern, see per_csf_thetas.occ_string) are filled by every source.
 
     The c1/c2/energy columns make the file self-contained: theta is
     recoverable offline as arctan2(c2*sign(c1), abs(c1)), and c1/c2 are
     themselves recoverable as H_ref_csf/(E_ref - E_csf) and
     H_ref_csf_ia/(E_ref - E_csf_ia), with E_ref from the run's [THETA] stderr
-    line. Per-CSF prod(cos theta) is not a column because it is one groupby
-    away: df.groupby("csf_index").theta.apply(lambda t: np.cos(t).prod()).
+    line. c1_reason/c2_reason record *why* a coefficient was forced to 0.0
+    ("csf not connected" / "csf_ia not connected": Slater-Condon rank>4 from
+    psi_ref, "denominator vanishes": exact energy degeneracy with psi_ref,
+    "not applicable": the pair excitation isn't even defined for this CSF's
+    occupation) rather than making a reader re-derive it from H_ref_csf/
+    E_csf/E_csf_ia by hand. Per-CSF prod(cos theta) is not a column because
+    it is one groupby away:
+    df.groupby("occ_csf").theta.apply(lambda t: np.cos(t).prod()).
     """
     os.makedirs(output_dir, exist_ok=True)
     filepath = os.path.join(output_dir, filename)
@@ -1319,20 +1347,25 @@ def write_csf_pair_selection(selection_rows: List[Tuple[Any, ...]], output_dir: 
     def _g(v):
         return "" if v is None else f"{v:.15g}"
 
+    def _s(v):
+        return "" if v is None else v
+
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["csf_index", "seniority", "i", "a", "theta",
-                          "c1", "c2", "tier",
+        writer.writerow(["seniority", "i", "a", "theta",
+                          "c1", "c1_reason", "c2", "c2_reason", "tier",
                           "E_csf", "E_csf_ia", "H_ref_csf", "H_ref_csf_ia",
-                          "pair_amplitude_source", "orbene_source",
-                          "theta_ref_seniority"])
+                          "occ_csf", "occ_csf_ia",
+                          "pair_amplitude_source", "theta_ref_seniority"])
         for row in selection_rows:
-            (csf_index, sen, i, a, theta, c1, c2, tier,
-             E_csf, E_csf_ia, H_ref_csf, H_ref_csf_ia) = row
-            writer.writerow([csf_index, sen, i, a, _g(theta),
-                              _g(c1), _g(c2), tier,
+            (sen, i, a, theta, c1, c1_reason, c2, c2_reason, tier,
+             E_csf, E_csf_ia, H_ref_csf, H_ref_csf_ia,
+             occ_csf, occ_csf_ia) = row
+            writer.writerow([sen, i, a, _g(theta),
+                              _g(c1), _s(c1_reason), _g(c2), _s(c2_reason), tier,
                               _g(E_csf), _g(E_csf_ia), _g(H_ref_csf), _g(H_ref_csf_ia),
-                              pair_amplitude_source, orbene_source,
+                              _s(occ_csf), _s(occ_csf_ia),
+                              pair_amplitude_source,
                               "" if theta_ref_seniority is None else theta_ref_seniority])
     print(f"CSF pair selection written to {filepath}")
 
@@ -1480,7 +1513,7 @@ if __name__=="__main__":
                     _nelact = nelec - lowest_mo_csf * 2
                     _sen_max = per_csf_thetas.max_attainable_seniority(_nactorb, _nelact)
                     theta_ref_seniority = (
-                        _sen_max if args.theta_ref_seniority is None else args.theta_ref_seniority)
+                        _sen_max if args.theta_ref_seniority is None else args.theta_ref_seniority) # code smell; this should just fail if the used doesn't specificy a seniority sector
                     if theta_ref_seniority > _sen_max:
                         raise ValueError(
                             f"--theta_ref_seniority {theta_ref_seniority} exceeds the maximum "
@@ -1603,7 +1636,7 @@ if __name__=="__main__":
                                           args.pair_amplitude_source,
                                           f"pair_amplitude_pool{_pair_amp_stem}.csv")
                 write_csf_pair_selection(selection_rows, args.output_dir,
-                                         args.pair_amplitude_source, args.orbene_source,
+                                         args.pair_amplitude_source,
                                          f"csf_pair_selection{_pair_amp_stem}.csv",
                                          theta_ref_seniority=theta_ref_seniority)
 

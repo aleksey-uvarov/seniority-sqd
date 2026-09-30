@@ -633,7 +633,7 @@ def make_pair_ex_space_fast(list_ref_SD,list_ref_idx,list_ref_coef,mp2_ia_pair,l
     on_spatialmo = list_ref_SD[0][0:2*n_spatialmo:2] + list_ref_SD[0][1:2*n_spatialmo:2]
     if debug: print(on_spatialmo)
     for on in list_ref_SD:
-        if not np.allclose(on_spatialmo, on[0:2*n_spatialmo:2] + on[1:2*n_spatialmo:2]):
+        if not np.allclose(on_spatialmo, on[0:2*n_spatialmo:2] + on[1:2*n_spatialmo:2], atol=1e-14):
             print(f'Inconsistent occupancies of spatial orbitals in a state')
             print(on_spatialmo)
             print(on)
@@ -654,7 +654,7 @@ def make_pair_ex_space_fast(list_ref_SD,list_ref_idx,list_ref_coef,mp2_ia_pair,l
             if orb in list_orb_exclude: l_include = False
             nocc_pair += nocc_spatial_orb_LCSD(list_ref_SD,list_ref_coef,orb)
 
-        if not np.isclose(nocc_pair,2.0): l_include = False
+        if not np.isclose(nocc_pair,2.0, atol=1e-14): l_include = False
         
 
         if l_include: pair_included.append(ia_pair)
