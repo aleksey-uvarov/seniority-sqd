@@ -21,6 +21,18 @@ set -uo pipefail
 # the UCSF level for pair_amplitude_source=en-csf/theta_ref_hf=True, a key
 # no prior run has touched.
 #
+# DEPRECATED -- DO NOT USE FOR NEW RUNS. --theta_ref_hf's
+# build_hf_reference_state now raises DeprecationWarning. Since the psi_ref
+# space-consistency fix, --theta-ref-seniority 0 produces the SAME single
+# HF/Aufbau determinant for a canonical-HF frame (it no longer diagonalizes
+# below Omega_max), and it does so with a real generate_CASCI_space
+# determinant index -- which this path lacks, so compute_per_csf_thetas'
+# is_ref_csf check never matches psi_ref here and psi_ref's own pair
+# excitations never reach the direct tier. Use
+# warmup_n2_HF_orbitals_en_csf_sen0_ref_cache_local.sh instead. Kept only to
+# reproduce runs already published against this key. Everything below
+# describes the ORIGINAL intent, when the sen0 path still diagonalized.
+#
 # WHAT --theta_ref_hf CHANGES (see per_csf_thetas.py): the default en-csf
 # path (build_seniority_reference_state) diagonalizes H in the FULL
 # seniority-Omega_max CSF space to get psi_ref -- for Fe2S2 10e/10o that is

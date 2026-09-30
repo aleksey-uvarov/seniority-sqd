@@ -3,7 +3,7 @@ set -uo pipefail
 
 # ============================================================
 # N2 10o/10e, plain canonical-HF orbital frame, EN-PER-CSF pair-amplitude-
-# source with a DIAGONALIZED-SENIORITY-0 psi_ref -- EN-BANDIT GOOD-TURING ablation, LOCAL
+# source with a SENIORITY-0 psi_ref -- EN-BANDIT GOOD-TURING ablation, LOCAL
 # (non-SLURM), sample-only.
 #
 # Sibling of
@@ -11,8 +11,9 @@ set -uo pipefail
 # (same two-scorer/window/beta/skip-unfunded design), adapted the way every
 # other N2 en-csf script in this family is: looping over N2's three
 # geometries instead of Fe2S2's two seniority branches, fixed
-# --max-seniority 6, and --theta-ref-seniority 0 for psi_ref (the
-# diagonalized full seniority-0 CSF space) instead of a diagonalized
+# --max-seniority 6, and --theta-ref-seniority 0 for psi_ref (the single
+# lowest-diagonal-energy seniority-0 CSF -- the HF/Aufbau determinant; no
+# diagonalization happens below Omega_max) instead of a diagonalized
 # seniority-Omega_max sector. No uniform baseline and no
 # en_bandit_block here either, for the same reasons as the Fe2S2 sibling --
 # this is purely a head-to-head between the two LOO-family scorers.
@@ -192,12 +193,12 @@ wait_for_slot() {
 mkdir -p logs
 
 echo "=========================================="
-echo "N2 HF-orbital, EN-PER-CSF diagonalized-seniority-0-reference -- EN-bandit Good-Turing ablation (local, sample-only)"
+echo "N2 HF-orbital, EN-PER-CSF seniority-0-reference -- EN-bandit Good-Turing ablation (local, sample-only)"
 echo "Geometries: n2_1_10 n2_1_50 n2_2_50"
 echo "Cores available: $CORES   Cores per method: $CORES_PER_METHOD"
 echo "Replicates: $REPLICATES   Shots: $SHOTS"
 echo "Adaptive rounds: $NROUNDS_ADAPT   Windows: $WINDOWS   Skip-unfunded: $SKIP_UNFUNDED_VALUES (off only)   Beta (fixed): $BETA"
-echo "psi_ref: lowest eigenvector of H in the FULL seniority-0 CSF space (--theta-ref-seniority 0)"
+echo "psi_ref: single lowest-diagonal-energy seniority-0 CSF = the HF/Aufbau determinant (--theta-ref-seniority 0)"
 echo "Tasks to run: $(( REPLICATES * 3 )) (geometries x replicates), sequentially"
 echo "=========================================="
 
