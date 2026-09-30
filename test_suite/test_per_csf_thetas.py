@@ -213,41 +213,43 @@ def test_disconnected_seniorities_are_never_direct(computed):
     """With psi_ref at Omega=6, Omega=0 is rank 3 away, so H cannot couple them
     and no seniority-0 row may claim the `direct` tier."""
     _, _, _, _, rows = computed
-    sen0 = [r for r in rows if r[1] == 0]
+    sen0 = [r for r in rows if r[0] == 0]
     assert sen0, "fixture must contain seniority-0 rows"
-    assert all(r[7] != pct.TIER_DIRECT for r in sen0)
-    assert all(r[5] == 0.0 and r[6] == 0.0 for r in sen0)
+    assert all(r[8] != pct.TIER_DIRECT for r in sen0)
+    assert all(r[4] == 0.0 and r[6] == 0.0 for r in sen0)
 
 
 def test_connected_seniorities_produce_direct_rows(computed):
     _, _, _, summary, rows = computed
     assert summary[pct.TIER_DIRECT] > 0
-    direct = [r for r in rows if r[7] == pct.TIER_DIRECT]
-    assert all(r[1] in (2, 4) for r in direct)
+    direct = [r for r in rows if r[8] == pct.TIER_DIRECT]
+    assert all(r[0] in (2, 4) for r in direct)
 
 
 def test_summary_counts_match_the_rows(computed):
     _, _, _, summary, rows = computed
     for tier in pct.TIERS:
-        assert summary[tier] == sum(1 for r in rows if r[7] == tier)
+        assert summary[tier] == sum(1 for r in rows if r[8] == tier)
     assert sum(summary[t] for t in pct.TIERS) == len(rows)
 
 
 def test_tier_values_come_from_the_closed_set(computed):
     _, _, _, _, rows = computed
-    assert {r[7] for r in rows} <= set(pct.TIERS)
+    assert {r[8] for r in rows} <= set(pct.TIERS)
 
 
-def test_pool_defaults_to_zero_theta(computed):
+def test_discarded_defaults_to_zero_theta(computed):
     """Default (supplement_en_by_mp2 omitted/False): a (CSF,i,a) with no direct
-    signal and no donor either gets theta=0.0, not arctan(pool amplitude).
-    psi_ref has no opinion on this pair, so don't rotate -- see
+    signal and no donor either gets theta=0.0, not arctan(pool amplitude) --
+    tagged `discarded`, distinct from `pool` (which means a pool-sourced value
+    was actually used, see test_supplement_en_by_mp2_restores_the_old_fallback
+    below). psi_ref has no opinion on this pair, so don't rotate -- see
     compute_per_csf_thetas' docstring for why substituting MP2's answer isn't
     physically motivated."""
     _, _, _, summary, rows = computed
-    pool_rows = [r for r in rows if r[7] == pct.TIER_POOL]
-    assert summary[pct.TIER_POOL] > 0, "fixture must exercise the pool tier"
-    assert all(r[4] == 0.0 for r in pool_rows)
+    discarded_rows = [r for r in rows if r[8] == pct.TIER_DISCARDED]
+    assert summary[pct.TIER_DISCARDED] > 0, "fixture must exercise the discarded tier"
+    assert all(r[3] == 0.0 for r in discarded_rows)
 
 
 def test_supplement_en_by_mp2_restores_the_old_fallback(h6, psi_ref):
@@ -276,10 +278,10 @@ def test_supplement_en_by_mp2_restores_the_old_fallback(h6, psi_ref):
         actmo_end=h6["norb"] - 1, pool_lookup=pool_lookup, nparal=1,
         want_rows=True, verbose=False, supplement_en_by_mp2=True)
 
-    pool_rows = [r for r in rows if r[7] == pct.TIER_POOL]
+    pool_rows = [r for r in rows if r[8] == pct.TIER_POOL]
     assert summary[pct.TIER_POOL] > 0, "fixture must exercise the pool tier"
     for r in pool_rows:
-        i, a, theta = r[2], r[3], r[4]
+        i, a, theta = r[1], r[2], r[3]
         assert theta == pytest.approx(float(np.arctan(pool_lookup[(i, a)])), rel=1e-9)
 
 
@@ -294,8 +296,9 @@ def test_direct_rows_reproduce_theta_from_their_own_energies(computed, psi_ref):
     _, _, _, _, rows = computed
     E_ref = info["E_ref"]
     checked = 0
-    for (_idx, _sen, _i, _a, theta, c1, c2, tier,
-         E_csf, E_csf_ia, H_ref_csf, H_ref_csf_ia) in rows:
+    for (_sen, _i, _a, theta, c1, _c1_reason, c2, _c2_reason, tier,
+         E_csf, E_csf_ia, H_ref_csf, H_ref_csf_ia,
+         _occ_csf, _occ_csf_ia) in rows:
         if tier != pct.TIER_DIRECT:
             continue
         assert c1 == pytest.approx(H_ref_csf / (E_ref - E_csf), rel=1e-9)
@@ -306,9 +309,9 @@ def test_direct_rows_reproduce_theta_from_their_own_energies(computed, psi_ref):
     assert checked > 0
 
 
-def test_rows_are_twelve_fields(computed):
+def test_rows_are_fifteen_fields(computed):
     _, _, _, _, rows = computed
-    assert all(len(r) == 12 for r in rows)
+    assert all(len(r) == 15 for r in rows)
 
 
 def test_rejects_grouped_pairs(h6, psi_ref):
@@ -392,18 +395,23 @@ def test_connected_donor_seniorities_are_rank_one_and_two():
 
 
 # --------------------------------------------------------------------------
-# 6. Shared 12-field schema across sources
+# 6. Shared 15-field schema across sources
 # --------------------------------------------------------------------------
 
 def test_pad_selection_rows_emits_the_same_width_as_en_csf(h6):
-    """mp2/en/avo must produce 12-field rows too, or CSVs from different
-    conditions cannot be concatenated (the stated purpose of the export)."""
+    """mp2/en/avo must produce the same 15-field rows en-csf does, or CSVs
+    from different conditions cannot be concatenated (the stated purpose of
+    the export)."""
     CSF = _csfs_at(h6, 2)[0]
+    occ = pct.csf_spatial_occupation(CSF)
     rows = _pad_selection_rows([CSF], [[[[2, 4]]]], [[0.35]], "pool")
-    assert len(rows) == 1 and len(rows[0]) == 12
-    assert rows[0][7] == "pool"
-    assert rows[0][5:7] == (None, None)
-    assert rows[0][8:] == (None, None, None, None)
+    assert len(rows) == 1 and len(rows[0]) == 15
+    assert rows[0][8] == "pool"
+    assert rows[0][4:8] == (None, None, None, None)
+    assert rows[0][9:13] == (None, None, None, None)
+    assert rows[0][13] == pct.occ_string(occ)
+    expect_ia = pct.pair_is_applicable(occ, 2, 4)
+    assert (rows[0][14] is not None) == expect_ia
 
 
 # --------------------------------------------------------------------------
@@ -468,3 +476,94 @@ def test_uncapped_self_row_would_have_exceeded_the_cap(sen0_self_row):
     """Guards the guard: without clip_to_quarter_pi the raw c2 is outside the cap here."""
     _psi, _info, _CSF, _pool, thetas, rows, _h = sen0_self_row
     assert any(abs(r[6]) > abs(t) + 1e-9 for r, t in zip(rows, thetas))
+
+
+# --------------------------------------------------------------------------
+# 6. --theta_selfref_rule: raw / cap / mp2 / e0 for psi_ref's own pairs
+# --------------------------------------------------------------------------
+
+def _selfref_run(fx, **kw):
+    """compute_per_csf_thetas on the sen-0 self-row fixture with a nonzero MP2-like pool."""
+    psi, info, CSF, pool, _t, _rows, h = fx
+    pool = {k: 0.05 * (1 + k[0] + k[1]) for k in pool}
+    occ = pct.csf_spatial_occupation(CSF)
+    groups = [[[i, a]] for (i, a) in sorted(pool) if pct.pair_is_applicable(occ, i, a)]
+    thetas, _s, rows = pct.compute_per_csf_thetas(
+        [CSF], [groups], psi, info, h["Enuc"], h["obt"], h["tbt"], h["norb"], h["nelec"],
+        0, h["norb"] - 1, pool, nparal=1, want_rows=True, verbose=False, **kw)
+    return psi, pool, thetas[0], rows
+
+
+def test_selfref_default_is_cap(sen0_self_row):
+    _p, _pool, base, _r = _selfref_run(sen0_self_row)
+    _p, _pool, cap, _r = _selfref_run(sen0_self_row, theta_selfref_rule="cap")
+    assert base == cap                                            # exactly, not approximately
+
+
+def test_selfref_raw_is_c2_and_matches_the_seed(sen0_self_row):
+    psi, pool, th, rows = _selfref_run(sen0_self_row, theta_selfref_rule="raw")
+    assert th == [r[6] for r in rows]
+    table = {}
+    pct._seed_donor_table_with_psi_ref(table, psi, sorted(pool), selfref_rule="raw")
+    for r, t in zip(rows, th):
+        assert pct.donor_theta(table, r[1], r[2]) == pytest.approx(t)
+
+
+def test_selfref_mp2_is_the_pool_amplitude(sen0_self_row):
+    _psi, pool, th, rows = _selfref_run(sen0_self_row, theta_selfref_rule="mp2")
+    assert all(r[8] == pct.TIER_DIRECT for r in rows)
+    assert th == [pool[(r[1], r[2])] for r in rows]
+
+
+def test_selfref_e0_formula_and_guards(sen0_self_row):
+    psi, info, CSF, _pool, _t, _rows, _h = sen0_self_row
+    _p, _pool, base, base_rows = _selfref_run(sen0_self_row)
+    E_ia_min = min(r[10] for r in base_rows)
+    E_est = E_ia_min - 0.3
+    _p, _pool, th, rows = _selfref_run(sen0_self_row, theta_selfref_rule="e0",
+                                       theta_selfref_e0_estimate=E_est)
+    for t, r in zip(th, rows):
+        assert t == pytest.approx(np.arctan(r[12] / (E_est - r[10])))   # V / (E_est - E_phi')
+        assert np.sign(t) == np.sign(r[12]) * -1                        # denominator negative
+    with pytest.raises(ValueError, match="not below"):
+        _selfref_run(sen0_self_row, theta_selfref_rule="e0", theta_selfref_e0_estimate=E_ia_min)
+    with pytest.raises(ValueError, match="needs an e0 estimate"):
+        _selfref_run(sen0_self_row, theta_selfref_rule="e0")
+
+
+def test_selfref_seed_rule_only_changes_the_seed(sen0_self_row):
+    psi, pool, th_iso, rows = _selfref_run(sen0_self_row, theta_selfref_rule="raw",
+                                           theta_selfref_seed_rule="cap")
+    assert th_iso == [r[6] for r in rows]                        # direct rows: raw
+    assert any(abs(t) > 0.25 * np.pi for t in th_iso), "fixture must exercise the cap"
+    # seeding rule is independent of the direct rows
+    table = {}
+    pct._seed_donor_table_with_psi_ref(table, psi, sorted(pool), selfref_rule="cap")
+    assert all(abs(pct.donor_theta(table, r[1], r[2])) <= 0.25 * np.pi + 1e-15 for r in rows)
+
+
+def test_selfref_theta_range_and_unknown_rule():
+    with pytest.raises(ValueError, match="outside"):
+        pct.selfref_theta("mp2", 0.1, 0.1, 0.0, 2.0, None)
+    assert pct.selfref_theta("raw", 2.0, 0.1, 0.0, None, None) == 2.0    # raw is unbounded
+    with pytest.raises(ValueError, match="unknown"):
+        pct.selfref_theta("nope", 0.1, 0.1, 0.0, None, None)
+
+
+def test_resolve_selfref_e0_estimate(sen0_self_row):
+    psi = sen0_self_row[0]
+    occ = pct.csf_spatial_occupation(psi)
+    norb = len(occ)
+    pairs = [(i, a) for i in range(norb) for a in range(i + 1, norb)]
+    applicable = [pct.pair_is_applicable(occ, i, a) for i, a in pairs]
+    assert any(applicable) and not all(applicable)
+    ecorr = [-0.1 if ap else -0.02 for ap in applicable]           # virtual-virtual pairs must not count
+    r = pct.resolve_selfref_e0_estimate
+    assert r("hf_mp2", psi, -100.0, pairs, ecorr) == pytest.approx(-100.0 - 0.1 * sum(applicable))
+    assert r("fci", e_fci=-101.0) == -101.0
+    assert r("value:-99.5") == -99.5
+    bad = [-1.0 if ap else -0.02 for ap in applicable]
+    with pytest.raises(ValueError, match="placeholder"):
+        r("hf_mp2", psi, -100.0, pairs, bad)
+    with pytest.raises(ValueError, match="bad"):
+        r("mp2")

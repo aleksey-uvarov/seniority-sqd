@@ -9,7 +9,7 @@ import numpy as np
 import os
 import sys
 import uuid
-from typing import List, Literal, Optional, Tuple, TypedDict, Union
+from typing import List, Literal, NotRequired, Optional, Tuple, TypedDict, Union
 from scipy.linalg import expm
 from scipy.optimize import minimize
 import scipy.sparse as sparse
@@ -49,6 +49,8 @@ class MicroCasscfResult(TypedDict):
     obt_spatial: np.ndarray
     tbt_spatial: np.ndarray
     ham: Optional["pyci.hamiltonian"]
+    S2_before: NotRequired[float]
+    S2_after: NotRequired[float]
 
 
 def flatten_tbt4D_to_V2D(tbt: np.ndarray) -> np.ndarray:
@@ -466,6 +468,36 @@ def load_spatial_integrals_from_fcidump(fcidump_path: str) -> Tuple[float, np.nd
     return Enuc, obt_spatial, tbt_spatial
 
 
+def pyci_spin_square(wfn, coeffs: np.ndarray) -> float:
+    """Compute <S²> from a blocked-spin PyCI vector using ||S+ psi||².
+
+    Only determinants reached by one spin flip are stored; no full FCI-vector
+    embedding is needed. Spatial orbital rotations use the same alpha/beta
+    orbitals, so this expression applies before and after orbital optimization.
+    """
+    raised = {}
+    dets = wfn.to_det_array()
+    coeffs = np.asarray(coeffs).reshape(-1)
+    if len(dets) != len(coeffs) or not len(dets):
+        raise ValueError("Spin expectation needs one coefficient per determinant")
+    norm = float(np.vdot(coeffs, coeffs).real)
+    if norm == 0:
+        raise ValueError("Spin expectation of a zero vector is undefined")
+    for det, coefficient in zip(dets, coeffs):
+        alpha, beta = (sum(int(word) << (64 * i) for i, word in enumerate(row)) for row in det)
+        nalpha, nbeta = alpha.bit_count(), beta.bit_count()
+        candidates = beta & ~alpha
+        while candidates:
+            bit = candidates & -candidates
+            candidates ^= bit
+            below = bit - 1
+            parity = nalpha + (beta & below).bit_count() + (alpha & below).bit_count()
+            key = (alpha | bit, beta ^ bit)
+            raised[key] = raised.get(key, 0.0) + (-1 if parity % 2 else 1) * coefficient
+    ms = (nalpha - nbeta) / 2
+    return float(ms * (ms + 1) + sum(abs(c) ** 2 for c in raised.values()) / norm)
+
+
 def run_rotation_and_report(
     obt_spatial: np.ndarray, tbt_spatial: np.ndarray, Enuc: float,
     wfn: "pyci.wavefunction", coeffs: np.ndarray, e_before: float,
@@ -494,12 +526,15 @@ def run_rotation_and_report(
         # gets this validation for free rather than each needing its own.
         raise ValueError(f"max_macro must be >= 1, got {max_macro}.")
 
+    s2_before = pyci_spin_square(wfn, coeffs)
     micro_result = micro_casscf(
         obt_spatial, tbt_spatial, Enuc, wfn, coeffs,
         gradient_method=gradient_method, max_macro=max_macro,
         eigensolver_tol=eigensolver_tol,
     )
     E_rot = micro_result["E_final"]
+    s2_after = pyci_spin_square(micro_result["wfn"], micro_result["coeffs"])
+    micro_result.update(S2_before=s2_before, S2_after=s2_after)
     assert E_rot <= e_before + 1e-8, (
         f"micro-CASSCF final energy {E_rot} exceeds the unrotated start "
         f"{e_before} -- violates the variational guarantee."
@@ -534,5 +569,6 @@ def run_rotation_and_report(
 
     print(format_rotation_summary_line(e_before, E_rot, micro_result["n_macro"], micro_result["converged"]),
           file=sys.stderr)
+    print(f"[ROTATION] S2_before={s2_before:.12g} S2_after={s2_after:.12g}", file=sys.stderr)
     print(format_rotation_fcidump_line(rot_path), file=sys.stderr)
     return micro_result

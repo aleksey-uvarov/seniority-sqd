@@ -96,7 +96,8 @@ def extract_stretch_distance(fcidump_path: Path) -> str:
 
 
 def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, sample_only=False, sample_output_dir=None, seed=None,
-                          rotate_orbitals=False, rotation_gradient_method=None, rotation_max_macro=None, rotation_output_dir=None):
+                          rotate_orbitals=False, rotation_gradient_method=None, rotation_max_macro=None, rotation_output_dir=None,
+                          eigensolver_tol=None, ccsd_preparation=None, allow_nonconverged_ccsd=False):
     """Run a single experiment with given configuration.
 
     Args:
@@ -113,6 +114,7 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
         rotation_gradient_method: Forwarded as --rotation_gradient_method (only used if rotate_orbitals)
         rotation_max_macro: Forwarded as --rotation_max_macro (only used if rotate_orbitals)
         rotation_output_dir: Forwarded as --rotation_output_dir (only used if rotate_orbitals)
+        eigensolver_tol: Optional tolerance for initial and rotated solves
 
     Returns:
         Dictionary with experiment results
@@ -147,6 +149,12 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
 
     if seed is not None:
         cmd.extend(["--seed", str(seed)])
+    if eigensolver_tol is not None:
+        cmd.extend(["--eigensolver_tol", str(eigensolver_tol)])
+    if ccsd_preparation is not None:
+        cmd.extend(["--ccsd_preparation", str(Path(ccsd_preparation).resolve())])
+    if allow_nonconverged_ccsd:
+        cmd.append("--allow_nonconverged_ccsd")
 
     if rotate_orbitals:
         cmd.append("--rotate_orbitals")
@@ -256,6 +264,8 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
                 if rotation_info is not None:
                     output_dict['E_before'] = rotation_info['E_before']
                     output_dict['E_after'] = rotation_info['E_after']
+                    output_dict['S2_before'] = rotation_info['S2_before']
+                    output_dict['S2_after'] = rotation_info['S2_after']
                     output_dict['dE'] = rotation_info['dE']
                     output_dict['rotation_n_macro'] = rotation_info['n_macro']
                     output_dict['rotation_converged'] = rotation_info['converged']
@@ -343,7 +353,18 @@ if __name__ == "__main__":
         help="Comma-separated max micro-CASSCF (rotate + re-diag) cycle count(s) "
              "(default: 1). Only used when --rotate-orbitals includes true."
     )
+    parser.add_argument("--seed", type=int, help="Fixed seed (use one replicate per invocation)")
+    parser.add_argument("--eigensolver-tol", type=float, default=None,
+                        help="Tolerance for initial and rotated solves (one value per invocation)")
+    parser.add_argument("--ccsd-reference", choices=("input", "hf"), default=None,
+                        help="Prepare CCSD and translate the UCJ state into the original FCIDUMP basis")
+    parser.add_argument("--ccsd-cache-dir", default="results/ucj_ccsd")
+    parser.add_argument("--allow-nonconverged-ccsd", choices=("true", "false"), default="false")
     args = parser.parse_args()
+    if args.eigensolver_tol is not None and (not np.isfinite(args.eigensolver_tol) or args.eigensolver_tol <= 0):
+        parser.error("--eigensolver-tol must be finite and positive")
+    if args.seed is not None and args.replicates != 1:
+        parser.error("--seed requires --replicates 1")
 
     # Parse parameter ranges
     param_ranges = {
@@ -392,6 +413,8 @@ if __name__ == "__main__":
     # Discover molecule files
     print("Discovering FCIDUMP files...")
     molecule_paths = discover_molecule_paths(args.fcidump)
+    if not molecule_paths:
+        parser.error("No FCIDUMP files found")
     print(f"Found {len(molecule_paths)} FCIDUMP file(s):\n")
     for mol_path in molecule_paths:
         print(f"  • {mol_path.name}")
@@ -402,6 +425,7 @@ if __name__ == "__main__":
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Replicate loop
+    any_failures = False
     for replicate_idx in range(1, n_replicates + 1):
         if n_replicates > 1:
             print(f"\n{'='*70}")
@@ -451,6 +475,16 @@ if __name__ == "__main__":
             # We use local variables to avoid modifying args which are shared across iterations
             t1_path = args.ccsd_t1
             t2_path = args.ccsd_t2
+            ccsd_preparation = None
+            preparation_metadata = None
+            if args.ccsd_reference is not None:
+                if t1_path is not None or t2_path is not None:
+                    parser.error("--ccsd-reference cannot be combined with explicit T1/T2 files")
+                from sqdlab.prepare_ucj import prepare, load_preparation
+                ccsd_preparation = prepare(mol_path, args.ccsd_cache_dir, args.ccsd_reference,
+                                          allow_nonconverged=args.allow_nonconverged_ccsd == "true")
+                preparation_metadata = load_preparation(ccsd_preparation, mol_path,
+                    allow_nonconverged=args.allow_nonconverged_ccsd == "true")[3]
 
             base_stem = mol_path.stem.rsplit("_FCIDUMP", 1)[0]
 
@@ -490,15 +524,18 @@ if __name__ == "__main__":
                             max_macros = rotation_max_macros if rotate_orbitals else [None]
                             for rotation_gradient_method in grad_methods:
                                 for rotation_max_macro in max_macros:
-                                    seed = int(replicate_rng.integers(0, 2**31)) if replicate_rng is not None else None
+                                    seed = int(replicate_rng.integers(0, 2**31)) if replicate_rng is not None else args.seed
                                     configs.append({
                                         'fcidump': str(mol_path),
                                         'ccsd_t1': t1_path,
                                         'ccsd_t2': t2_path,
+                                        'ccsd_preparation': ccsd_preparation,
+                                        'ccsd_preparation_metadata': preparation_metadata,
                                         'shots': shots,
                                         'reps': reps,
                                         'split_spins': split_spins,
                                         'seed': seed,
+                                        'eigensolver_tol': args.eigensolver_tol,
                                         'sample_only': args.sample_only,
                                         'sample_output_dir': sample_output_dir,
                                         'molecule': mol_path.name,
@@ -531,6 +568,9 @@ if __name__ == "__main__":
                     sample_only=config['sample_only'],
                     sample_output_dir=config['sample_output_dir'],
                     seed=config.get('seed'),
+                    eigensolver_tol=config.get('eigensolver_tol'),
+                    ccsd_preparation=config.get('ccsd_preparation'),
+                    allow_nonconverged_ccsd=args.allow_nonconverged_ccsd == "true",
                     rotate_orbitals=config.get('rotate_orbitals', False),
                     rotation_gradient_method=config.get('rotation_gradient_method'),
                     rotation_max_macro=config.get('rotation_max_macro'),
@@ -545,6 +585,11 @@ if __name__ == "__main__":
                     "reps": config['reps'],
                     "split_spins": config['split_spins'],
                     "seed": config.get('seed'),
+                    "eigensolver_tol": config.get('eigensolver_tol'),
+                    "ccsd_preparation": str(config['ccsd_preparation']) if config['ccsd_preparation'] else None,
+                    "ccsd_preparation_metadata": config.get('ccsd_preparation_metadata'),
+                    "ccsd_reference": (config.get('ccsd_preparation_metadata') or {}).get('reference'),
+                    "ccsd_converged": (config.get('ccsd_preparation_metadata') or {}).get('ccsd_converged'),
                     "replicate": replicate_idx,
                     "rotate_orbitals": config.get('rotate_orbitals', False),
                     "rotation_gradient_method": config.get('rotation_gradient_method'),
@@ -573,6 +618,8 @@ if __name__ == "__main__":
                         "execution_time": result.get("execution_time"),
                         "E_before": result.get("E_before"),
                         "E_after": result.get("E_after"),
+                        "S2_before": result.get("S2_before"),
+                        "S2_after": result.get("S2_after"),
                         "dE": result.get("dE"),
                         "rotation_n_macro": result.get("rotation_n_macro"),
                         "rotation_converged": result.get("rotation_converged"),
@@ -604,6 +651,7 @@ if __name__ == "__main__":
 
             # Combine and save results
             df_final = pd.concat(dfs, ignore_index=True)
+            any_failures |= bool((df_final["status"] != "success").any())
 
             # Write with header only on first write
             if output_file.exists():
@@ -621,3 +669,5 @@ if __name__ == "__main__":
     print(f"{'='*70}")
     print(f"\nResults saved in: {output_dir}")
     print(f"Total molecules processed: {len(molecule_paths)}")
+
+    sys.exit(1 if any_failures else 0)

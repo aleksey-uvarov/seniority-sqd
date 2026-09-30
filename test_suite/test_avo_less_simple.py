@@ -108,15 +108,18 @@ def test_avo_return_thetas_and_pair_diagnostics_together_is_a_flat_tuple(max_sen
     assert len(pool_rows) > 0
     assert len(selection_rows) > 0
     for row in selection_rows:
-        # 12-field schema shared by mp2/en/en-csf/avo so exported CSVs stay
+        # 15-field schema shared by mp2/en/en-csf/avo so exported CSVs stay
         # concatenable (see main._pad_selection_rows). AVO's theta comes from
         # BFGS rather than c1/c2, so those columns and the four energies are
         # None here and the tier is the constant "avo".
-        (csf_index, sen, i, a, theta,
-         c1, c2, tier, E_csf, E_csf_ia, H_ref_csf, H_ref_csf_ia) = row
-        assert 0 <= csf_index < len(CSF_list)
+        (sen, i, a, theta,
+         c1, c1_reason, c2, c2_reason, tier,
+         E_csf, E_csf_ia, H_ref_csf, H_ref_csf_ia,
+         occ_csf, occ_csf_ia) = row
         assert tier == "avo"
-        assert (c1, c2, E_csf, E_csf_ia, H_ref_csf, H_ref_csf_ia) == (None,) * 6
+        assert (c1, c1_reason, c2, c2_reason,
+                E_csf, E_csf_ia, H_ref_csf, H_ref_csf_ia) == (None,) * 8
+        assert isinstance(occ_csf, str) and occ_csf
 
 
 if __name__ == "__main__":

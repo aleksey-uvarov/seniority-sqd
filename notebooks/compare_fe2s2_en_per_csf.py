@@ -21,9 +21,10 @@ TWO COMPARABILITY CAVEATS, both load-bearing:
     are DIFFERENT Hamiltonians -- their absolute energies are not comparable
     to these and they are deliberately excluded.
 
-The old investigation CSVs carry 7 columns; the en-csf ones carry 15 (c1, c2,
-tier and four energies were added with the en-csf work). Everything here reads
-by column NAME, so both schemas load unchanged.
+The old investigation CSVs carry 7 columns; the en-csf ones carry 17 (c1, c2,
+their zero-reasons, tier, four energies, and readable CSF occupation strings
+were added with the en-csf work). Everything here reads by column NAME, so
+both schemas load unchanged.
 """
 
 import os
@@ -136,7 +137,7 @@ def report(amps, en):
     print("=" * 78)
     rows = []
     for k, d in amps.items():
-        pc = d.groupby("csf_index").theta.apply(lambda t: np.cos(t).prod())
+        pc = d.groupby("occ_csf").theta.apply(lambda t: np.cos(t).prod())
         rows.append(dict(cond=k, n_csf=len(pc), median=pc.median(),
                          frac_under_10pct=(pc.abs() < 0.1).mean()))
     print(pd.DataFrame(rows).set_index("cond").to_string(float_format=lambda x: f"{x:.4g}"))

@@ -11,7 +11,7 @@ from scipy.sparse import csr_matrix
 from scipy.optimize import minimize
 #from pylanczos import PyLanczos
 from joblib import Parallel, delayed
-from typing import Any, List, Tuple
+from typing import Any, List, Optional, Tuple, Union
 
 # ── Module-level state for the parallel Hmat builder ──────────────────────────
 # Populated once per worker; under loky's default it's sent once at pool
@@ -284,10 +284,13 @@ def print_eigen_solution(eigen_values,eigen_vectors):
 
         print("")
 
-def make_iapair_genmat_fast(list_iapair,list_basis,list_iapair_st_pairs,debug=False):
-    """
-    Make list of generator matrices for mp2 ia pairs
-    """
+def make_iapair_genmat_fast(
+    list_iapair: List[List[List[int]]],
+    list_basis: List[Any],
+    list_iapair_st_pairs: List[List[Any]],
+    debug: bool = False,
+) -> List[csr_matrix]:
+    """Build each pair's antisymmetric excitation generator, in the CSF basis."""
     if debug: print('\nIn make_iapair_genmat_fast')
 
     n_basis = len(list_basis)
@@ -298,7 +301,7 @@ def make_iapair_genmat_fast(list_iapair,list_basis,list_iapair_st_pairs,debug=Fa
             print(item)
 
     list_genmat = []
-    for ipairs, pairs in enumerate(list_iapair):
+    for ipairs, pairs in enumerate(list_iapair):  # one genmat per (grouped) ia pair
        #if len(pairs) > 2:
        #    print(pairs)
        #    print(f'Now the fast code only supports axial symmetr with degeneracy <= 2. Bombing out!')
@@ -306,7 +309,7 @@ def make_iapair_genmat_fast(list_iapair,list_basis,list_iapair_st_pairs,debug=Fa
         genmat = csr_matrix((n_basis,n_basis))
         for pair in pairs:
             lfound = False
-            for item in list_iapair_st_pairs:
+            for item in list_iapair_st_pairs:  # find states this ia pair connects
                 if item[0] == pair:
                     lfound = True
                     states_coupled = item[1:]
@@ -329,7 +332,7 @@ def make_iapair_genmat_fast(list_iapair,list_basis,list_iapair_st_pairs,debug=Fa
                 if state_high <= state_low:
                     print(f'state_high <= state_low, {states_pair}. Bombing out!')
                     sys.exit()
-                genmat[state_high,state_low ] =  1.0
+                genmat[state_high,state_low ] =  1.0  # antisymmetric: +1 above, -1 below diagonal
                 genmat[state_low ,state_high] = -1.0
 
             if debug:
@@ -622,17 +625,22 @@ def make_iapair_genmat(list_iapair,list_basis):
 
     return list_genmat
 
-def make_pair_ex_space_fast(list_ref_SD,list_ref_idx,list_ref_coef,mp2_ia_pair,list_orb_exclude = [],debug=False):
-    """
-    list_orb_exclude contains the explicitly specified orbitals that are not included in dmo-to-vmo excitations.
-    """
+def make_pair_ex_space_fast(
+    list_ref_SD: List[np.ndarray],
+    list_ref_idx: List[int],
+    list_ref_coef: np.ndarray,
+    mp2_ia_pair: List[List[int]],
+    list_orb_exclude: List[int] = [],
+    debug: bool = False,
+) -> Tuple[List[List[Any]], List[List[Any]]]:
+    """Build the CSF's excitation basis: reference plus k-fold pair excitations."""
 
     if debug: print('\nIn make_pair_ex_space_fast')
 
     n_spatialmo = len(list_ref_SD[0]) // 2
     on_spatialmo = list_ref_SD[0][0:2*n_spatialmo:2] + list_ref_SD[0][1:2*n_spatialmo:2]
     if debug: print(on_spatialmo)
-    for on in list_ref_SD:
+    for on in list_ref_SD:  # every determinant must share one spatial occupation
         if not np.allclose(on_spatialmo, on[0:2*n_spatialmo:2] + on[1:2*n_spatialmo:2], atol=1e-14):
             print(f'Inconsistent occupancies of spatial orbitals in a state')
             print(on_spatialmo)
@@ -646,7 +654,7 @@ def make_pair_ex_space_fast(list_ref_SD,list_ref_idx,list_ref_coef,mp2_ia_pair,l
 
     pair_included = []
    #exclude excitations that involve SOMO
-    for ia_pair in mp2_ia_pair:
+    for ia_pair in mp2_ia_pair:  # keep pairs: i doubly occupied, a empty, non-SOMO
         l_include = True
         nocc_pair = 0.0
         for orb in ia_pair:
@@ -660,25 +668,25 @@ def make_pair_ex_space_fast(list_ref_SD,list_ref_idx,list_ref_coef,mp2_ia_pair,l
         if l_include: pair_included.append(ia_pair)
 
 
-    sorted_pair = sorted(pair_included, key=lambda x: x[0])[::-1]
+    sorted_pair = sorted(pair_included, key=lambda x: x[0])[::-1]  # by hole index, descending
     if debug:
         print(f'ia_pair included in make_pair_ex_space_fast: {sorted_pair}')
 
-    
+
     list_dmo = []
     list_vmo = []
-    for ia_pair in sorted_pair:
+    for ia_pair in sorted_pair:  # distinct hole/particle orbitals in use
         dmo, vmo = ia_pair[0], ia_pair[1]
         if dmo not in list_dmo: list_dmo.append(dmo)
         if vmo not in list_vmo: list_vmo.append(vmo)
 
-    max_nex = min(len(list_dmo),len(list_vmo))
+    max_nex = min(len(list_dmo),len(list_vmo))  # highest simultaneous-excitation fold possible
     if debug:
         print(f'List of doubly occupied orbitals included: {list_dmo}')
         print(f'List of virtual         orbitals included: {list_vmo}')
         print(f'maximum pair excitation foldness: {max_nex}')
 
-   #Group the ia pairs based on their occupied orbitals
+   #Group the ia pairs based on their occupied orbitals (i.e. by hole orbital)
     list_grouped_pairs_by_dmo = []
     for dmo in list_dmo:
         list_pair_1_dmo = []
@@ -693,7 +701,7 @@ def make_pair_ex_space_fast(list_ref_SD,list_ref_idx,list_ref_coef,mp2_ia_pair,l
     
 
     list_collected_ex = []
-    for nex in range(1,max_nex+1):
+    for nex in range(1,max_nex+1):  # every nex-fold simultaneous pair-excitation combo
         list_ex_one_ex_level = []
         comb_occ = list(combinations(list_dmo,nex))
         comb_vir = list(combinations(list_vmo,nex))
@@ -717,7 +725,7 @@ def make_pair_ex_space_fast(list_ref_SD,list_ref_idx,list_ref_coef,mp2_ia_pair,l
             list_tmp = list(itertools.product(*list_tmp))
             if debug: print(f'list_tmp: {list_tmp}')
             l_remove_list = []
-            for item in list_tmp:
+            for item in list_tmp:  # drop combos reusing an earlier dmo/vmo set
                #If there this set consists of the same set of dmos and vmos as a previous set, remove this set
                #E.g., ([3, 6], [2, 5]) vs ([3, 5], [2, 6])
                 list_dmo_tmp = []
@@ -777,7 +785,7 @@ def make_pair_ex_space_fast(list_ref_SD,list_ref_idx,list_ref_coef,mp2_ia_pair,l
     if debug: print(f'\nTotal # of multiple pair excitations: {ndim_pair_ex}')
     ndim_ex_space = ndim_pair_ex + 1 # +1 to include the reference state as the 0th element in list_ex_space
 
-    list_ex_space = [[list_ref_SD,list_ref_idx,list_ref_coef]]
+    list_ex_space = [[list_ref_SD,list_ref_idx,list_ref_coef]]  # state 0: unexcited reference
     for nex in range(1,max_nex+1):
         list_one_ex_level = list_collected_ex[nex-1]
         for pair_comb in list_one_ex_level:
@@ -787,7 +795,7 @@ def make_pair_ex_space_fast(list_ref_SD,list_ref_idx,list_ref_coef,mp2_ia_pair,l
             list_ex_coef = copy.deepcopy(list_ref_coef)
            #print(f'list_ex_SD: {list_ex_SD}')
            #print(f'list_ref_SD: {list_ref_SD}')
-            for pair in pair_comb:
+            for pair in pair_comb:  # apply this pair's excitation to every determinant
                 dmo, vmo = pair[0],pair[1]
                 dmoa, dmob,vmoa, vmob = 2*dmo, 2*dmo+1, 2*vmo, 2*vmo+1
                 for ii, onvec in enumerate(list_ex_SD):
@@ -820,7 +828,7 @@ def make_pair_ex_space_fast(list_ref_SD,list_ref_idx,list_ref_coef,mp2_ia_pair,l
                         onvec[dmoa],onvec[dmob],onvec[vmoa],onvec[vmob] = 0.0,0.0,1.0,1.0
                     elif l_ndmo0_nvmo2:
                         onvec[vmoa],onvec[vmob],onvec[dmoa],onvec[dmob] = 0.0,0.0,1.0,1.0
-                        list_ex_coef *= -1.0
+                        list_ex_coef *= -1.0  # vmo->dmo direction flips the CSF's sign
 
                     if l_skip: break
                 if l_skip: break
@@ -1111,7 +1119,7 @@ def prepare_en_amplitudes_actmo(hole_upbound,
             if np.isclose(denominator, 0.0):
                 if l_no_sym:
                     ampld_list.append(0.25 * np.pi)
-                    Ecorr_list.append(-1.0)
+                    Ecorr_list.append(-1.0) # why -1? 
                     ia_pair_list.append([i, a])
                 continue
 
@@ -1973,10 +1981,16 @@ def Helm_between_CSFs(Enuc,obt_phys,tbt_phys,CSFbra,CSFket,lrdm=False):
     else:
         return Helm_between_LCSDs(Enuc,obt_phys,tbt_phys,list_onl,coefs_l,list_onr,coefs_r)
 
-def make_Hmat_diagonal_space(Enuc,obt_phys,tbt_phys,list_pair_ex_space,list_pair_ex_comb,l_makeHmat=False,debug=False):
-    """
-    Read in a multiple pair excitation space and calculate Hamiltonian matrix elements
-    """
+def make_Hmat_diagonal_space(
+    Enuc: Optional[float],
+    obt_phys: Optional[np.ndarray],
+    tbt_phys: Optional[np.ndarray],
+    list_pair_ex_space: List[List[Any]],
+    list_pair_ex_comb: List[List[Any]],
+    l_makeHmat: bool = False,
+    debug: bool = False,
+):
+    """Map each ia pair to the state pairs it connects."""
 
     if debug: print('\nIn make_Hmat_diagonal_space')
 
@@ -1985,7 +1999,7 @@ def make_Hmat_diagonal_space(Enuc,obt_phys,tbt_phys,list_pair_ex_space,list_pair
     ndim_pair_ex_comb = len(list_pair_ex_comb)
     list_pair_ex_comb_1col = []
     level_ex = 0
-    for pair_ex_level in range(len(list_pair_ex_comb)):
+    for pair_ex_level in range(len(list_pair_ex_comb)):  # index ranges per excitation-fold level
         level_ex += 1
         nstate_one_ex_level = len(list_pair_ex_comb[pair_ex_level])
         start_state = list_start_end[-1][1]+1
@@ -2009,7 +2023,7 @@ def make_Hmat_diagonal_space(Enuc,obt_phys,tbt_phys,list_pair_ex_space,list_pair
         print(list_start_end[1][0],list_start_end[1][1])
     list_iapair_st_pairs = []
     list_ia_pairs = []
-    for state in range(list_start_end[1][0],list_start_end[1][1]+1):
+    for state in range(list_start_end[1][0],list_start_end[1][1]+1):  # level-1: one direct ia pair each
         istate = state -1
         ia_pair = list_pair_ex_comb_1col[istate][0]
         list_ia_pairs.append(ia_pair)
@@ -2022,7 +2036,7 @@ def make_Hmat_diagonal_space(Enuc,obt_phys,tbt_phys,list_pair_ex_space,list_pair
             print(item)
         print(f'list_ia_pairs: {list_ia_pairs}')
 
-    for level_ex in range(2,ndim_pair_ex_comb+1):
+    for level_ex in range(2,ndim_pair_ex_comb+1):  # higher levels: states differing by one pair
         for state_low in range(list_start_end[level_ex-1][0],list_start_end[level_ex-1][1]+1):
             for state_up in range(list_start_end[level_ex][0],list_start_end[level_ex][1]+1):
                 ii_pairs = list_pair_ex_comb_1col[state_low-1]
@@ -2096,7 +2110,7 @@ def make_Hmat_diagonal_space(Enuc,obt_phys,tbt_phys,list_pair_ex_space,list_pair
                 print('Bombing out')
                 sys.exit()
 
-    if not l_makeHmat:
+    if not l_makeHmat:  # our call sites only need this connectivity map
         return list_iapair_st_pairs
 
 
@@ -2395,10 +2409,14 @@ def make_UCSF_state(list_ex_states,coefs_ex_states,debug=False):
 
     return [onlist_output,idx_list_output,coef_output]
 
-def prepare_UCSF_generic(list_CSF,sorted_mp2_ia_pairs,group_mp2_ia_pairs,group_mp2_ampld,debug=False):
-    """
-    Prepare U|CSF> for a read-in set of CSFs.
-    """
+def prepare_UCSF_generic(
+    list_CSF: List[List[Any]],
+    sorted_mp2_ia_pairs: List[List[int]],
+    group_mp2_ia_pairs: List[List[List[int]]],
+    group_mp2_ampld: List[float],
+    debug: bool = False,
+) -> Tuple[List[Any], List[np.ndarray], List[List[Any]], List[np.ndarray], List[List[csr_matrix]]]:
+    """Build U|CSF> for each CSF in a read-in list."""
 
     if debug: print('\nIn prepare_UCSF_generic')
 
@@ -2412,11 +2430,14 @@ def prepare_UCSF_generic(list_CSF,sorted_mp2_ia_pairs,group_mp2_ia_pairs,group_m
     for ii, CSF in enumerate(list_CSF):
        #if ii % 10 == 0: print(f'Making UCSF for State {ii} of {len(list_CSF)} states')
         [onlist, onidx_list, coefvec] = CSF
+        # basis: this CSF plus all its valid pair-excited CSFs
         list_pair_ex_space, list_pair_ex_comb = make_pair_ex_space_fast(onlist,onidx_list,coefvec,sorted_mp2_ia_pairs)
+        # which basis states each ia pair connects
         list_iapair_st_pairs = make_Hmat_diagonal_space(None,None,None,list_pair_ex_space,list_pair_ex_comb,False,False)
+        # generator matrix per ia pair, in this basis
         list_genmat = make_iapair_genmat_fast(group_mp2_ia_pairs,list_pair_ex_space,list_iapair_st_pairs,False)
         if len(list_genmat) == 0:
-            ndim_space = len(list_pair_ex_space)
+            ndim_space = len(list_pair_ex_space)  # no applicable pairs: U is identity
             Umat = np.eye(ndim_space)
             Uvec = np.zeros([ndim_space])
             Uvec[0] = 1.0
@@ -2911,14 +2932,12 @@ def prepare_UCSF_for_one_CSF(
     group_mp2_ampld: List[List[float]],
     debug: bool = False,
 ) -> Tuple[List[Any], np.ndarray, List[Any], np.ndarray, List[Any]]:
-    """
-    Prepare U|CSF> one one CSF
-    """
+    """Build U|CSF> for a single CSF."""
 
     if debug: print('\nIn prepare_UCSF_for_one_CSF')
 
     ungroupped_ia_pair = []
-    for pairs in group_mp2_ia_pairs:
+    for pairs in group_mp2_ia_pairs:  # flatten grouped pairs, one genmat per pair
         for pair in pairs:
             ungroupped_ia_pair.append(pair)
 

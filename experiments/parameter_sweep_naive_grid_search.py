@@ -978,14 +978,14 @@ def analyze_results(results):
     print(f"{'='*60}\n")
 
 
-def config_to_key(config):
+def config_to_key(config, include_seed=False):
     """Convert a config dict to a hashable key for comparison.
 
     Includes input_molecule to distinguish between identical parameters on different molecules.
-    Note: 'seed' is intentionally excluded — seeds are replicate-specific and must not affect
-    completion detection (each replicate assigns a fresh seed to every config).
+    By default seeds are excluded for legacy launchers that assign fresh seeds on restart.
+    include_seed=True opts into exact seeded resume matching for the orchestrator.
     """
-    key_params = ['input_molecule', 'lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
+    key_params = ['orbene_source', 'orbene_input', 'input_molecule', 'lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
                   'max_seniority', 'seniorities', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins',
                   'enrich_samples', 'avo', 'pair_amplitude_source', 'theta_ref_seniority',
                   'theta_ref_hf', 'supplement_en_by_mp2',
@@ -999,6 +999,12 @@ def config_to_key(config):
                   'explicit_access_to_qsense_amplitudes', "sen_greater_than",
                   'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro',
                   'eigensolver_tol', 'enrich_between_rounds']
+    if include_seed:
+        key_params.append('seed')
+    # The sample UUID distinguishes independent post-processing inputs.
+    config = {**config, 'orbene_source': config.get('orbene_source') or 'auto',
+              'read_from': Path(config['read_from']).name if config.get('read_from') else None}
+    key_params.append('read_from')
     # Keys added after results already exist: False and absent (rows written
     # before the key existed) mean the same run, so both map to None --
     # otherwise every pre-existing row would look pending.
@@ -1012,7 +1018,7 @@ def config_to_key(config):
                  for k in key_params)
 
 
-def load_completed_configs(results_file):
+def load_completed_configs(results_file, include_seed=False):
     """Load configurations that have already been run from the results file.
 
     Scans all JSONL files in the same directory as ``results_file``, regardless
@@ -1059,7 +1065,7 @@ def load_completed_configs(results_file):
                 if line.strip():
                     try:
                         result = json.loads(line)
-                        config_key = config_to_key(result['config'])
+                        config_key = config_to_key(result['config'], include_seed=include_seed)
                         if result.get('status') == 'success':
                             completed.add(config_key)
                         else:
@@ -1073,7 +1079,7 @@ def load_completed_configs(results_file):
     return completed, failed
 
 
-def filter_pending_configs(all_configs, completed_configs, failed_configs=None):
+def filter_pending_configs(all_configs, completed_configs, failed_configs=None, include_seed=False):
     """Filter out configs that have already been run successfully.
 
     Configs whose previous run failed are included in the returned list and
@@ -1096,7 +1102,7 @@ def filter_pending_configs(all_configs, completed_configs, failed_configs=None):
     pending_relaunch = []
 
     for config in all_configs:
-        key = config_to_key(config)
+        key = config_to_key(config, include_seed=include_seed)
         if key in completed_configs:
             continue  # already done successfully
         elif key in failed_configs:
@@ -1405,6 +1411,8 @@ Examples:
                             'when omitted.')
     parser.add_argument('--output-dir', type=str, default='experiments',
                        help='Base output directory for results (default: experiments)')
+    parser.add_argument('--match-seed', action='store_true',
+                       help='Include the RNG seed in resume matching; requires --replicates 1.')
     parser.add_argument('--results-file', type=str, default=None,
                        help='Output JSONL file name (default: auto-generated with timestamp)')
     
@@ -2170,6 +2178,8 @@ if __name__ == "__main__":
         )
 
         print(f"Loaded {len(configs)} configurations from samples.")
+        if not configs:
+            raise ValueError("No valid sample records with determinant files were found")
         # rotate_orbitals/rotation_gradient_method are diagonalization-only knobs
         # (main.py applies them after SD sampling), same category as split_spins/
         # enrich_samples above -- but unlike those two, --sample-only runs never
@@ -2264,7 +2274,7 @@ if __name__ == "__main__":
             _c = {**_c, 'explicit_access_to_qsense_amplitudes': None}
         if not _c.get('rotate_orbitals'):
             _c = {**_c, 'rotation_gradient_method': None, 'rotation_max_macro': None}
-        _key = config_to_key(_c)
+        _key = config_to_key(_c, include_seed=True)
         if _key not in _seen_keys:
             _seen_keys.add(_key)
             _deduped.append(_c)
@@ -2282,6 +2292,10 @@ if __name__ == "__main__":
     # ============================================
     # REPLICATE LOOP
     # ============================================
+    match_seed = bool(args and args.match_seed)
+    if match_seed and n_replicates != 1:
+        raise ValueError("--match-seed requires --replicates 1; launch each seeded replicate separately")
+    any_failures = False
     for replicate_idx in range(1, n_replicates + 1):
         if n_replicates > 1:
             print(f"\n{'='*60}")
@@ -2364,7 +2378,7 @@ if __name__ == "__main__":
             # ============================================
             # CRASH RECOVERY: Check for existing results
             # ============================================
-            completed_configs, failed_configs = load_completed_configs(str(results_file))
+            completed_configs, failed_configs = load_completed_configs(str(results_file), include_seed=match_seed)
 
             if completed_configs or failed_configs:
 
@@ -2374,7 +2388,7 @@ if __name__ == "__main__":
                 # filter_pending_configs calls config_to_key on each distance_config before
                 # checking membership, so we can pass the sets directly.
                 original_count = len(distance_configs)
-                distance_configs = filter_pending_configs(distance_configs, completed_configs, failed_configs)
+                distance_configs = filter_pending_configs(distance_configs, completed_configs, failed_configs, include_seed=match_seed)
                 print(f"\n{'='*60}")
                 print(f"🔄 RESUMING FROM PREVIOUS RUN")
                 print(f"{'='*60}")
@@ -2488,6 +2502,7 @@ if __name__ == "__main__":
             completed = sum(1 for r in all_results if r['status'] == 'success')
             failed = sum(1 for r in all_results if r['status'] == 'failed')
             errors = sum(1 for r in all_results if r['status'] == 'error')
+            any_failures |= bool(failed or errors)
             
             # ============================================
             # ANALYZE RESULTS & SAVE SUMMARY
@@ -2514,3 +2529,4 @@ if __name__ == "__main__":
             print(f"Sweep complete for {distance_label} (replicate {replicate_idx}/{n_replicates})!")
             print(f"Results: {results_file}")
             print(f"{'='*60}")
+    sys.exit(1 if any_failures else 0)

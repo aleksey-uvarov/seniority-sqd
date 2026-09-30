@@ -152,7 +152,7 @@ def h4(tmp_path_factory):
     tools.fcidump.from_integrals(path, h1, h2, norb, mol.nelectron,
                                  nuc=mf.energy_nuc(), ms=0)
     Enuc, obt_s, tbt_s, _, nelec = fcidump_to_utilcsf(
-        tools.fcidump.read(path), mo_energy_file=None, verbose=False)
+        tools.fcidump.read(path), mo_energy_file=None, verbose=False, source="diag_h1")
     return dict(path=path, norb=norb, nelec=nelec, Enuc=Enuc,
                 obt=obt_phys_spatial_to_spin(obt_s), tbt=tbt_phys_spatial_to_spin(tbt_s))
 

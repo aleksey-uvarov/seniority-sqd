@@ -45,9 +45,13 @@ if __name__=="__main__":
     parser.add_argument("fcidump", help="Path to the FCIDUMP file")
     parser.add_argument("ccsd_t1", help="Path to the CCSD T1 file")
     parser.add_argument("ccsd_t2", help="Path to the CCSD T2 file")
+    parser.add_argument("--ccsd_preparation", help="CCSD bundle with reference-to-input basis rotation")
+    parser.add_argument("--allow_nonconverged_ccsd", action="store_true")
     parser.add_argument("--reps", help="Size of the UCJ ansatz", type=int, default=1)
     parser.add_argument("--shots", help="Number of measurements", type=int, default=1000)
     parser.add_argument("--seed", help="RNG seed", type=int, default=None)
+    parser.add_argument("--eigensolver_tol", type=float, default=None,
+                        help="Tolerance for initial and rotated solves; omitted preserves solver defaults")
     parser.add_argument("--pick_top_sds", help="Use deterministic choice of SDs",
                         action="store_true")
     parser.add_argument("--split_spins", help="Treat alpha and beta configurations separately",
@@ -96,6 +100,8 @@ if __name__=="__main__":
     )
 
     args = parser.parse_args()
+    if args.eigensolver_tol is not None and (not np.isfinite(args.eigensolver_tol) or args.eigensolver_tol <= 0):
+        parser.error("--eigensolver_tol must be finite and positive")
 
     mol_data = ffsim.MolecularData.from_fcidump(args.fcidump)
     norb = mol_data.norb
@@ -119,15 +125,25 @@ if __name__=="__main__":
     mol_hamiltonian = mol_data.hamiltonian
     hamiltonian = ffsim.linear_operator(mol_hamiltonian, norb=norb, nelec=nelec)
 
-    t1 = np.loadtxt(args.ccsd_t1)
-    with open(args.ccsd_t2, "rb") as f:
-        t2 = np.load(f)
+    if args.ccsd_preparation:
+        from sqdlab.prepare_ucj import load_preparation
+        t1, t2, reference_to_input, preparation = load_preparation(
+            args.ccsd_preparation, args.fcidump,
+            allow_nonconverged=args.allow_nonconverged_ccsd)
+    else:
+        t1 = np.loadtxt(args.ccsd_t1)
+        with open(args.ccsd_t2, "rb") as f:
+            t2 = np.load(f)
+        reference_to_input = np.eye(norb)
 
     rotations = [np.eye(norb)]
     k = len(rotations)
     operator = ffsim.UCJOpSpinBalanced.from_t_amplitudes(t2, n_reps=args.reps, t1=t1)
     reference_state = ffsim.hartree_fock_state(norb, nelec)
     ansatz_state = ffsim.apply_unitary(reference_state, operator, norb=norb, nelec=nelec)
+    # CCSD may use an internal HF basis; measurement and every solve use the
+    # original FCIDUMP basis. C (not C.T) maps reference creation operators to it.
+    ansatz_state = ffsim.apply_orbital_rotation(ansatz_state, reference_to_input, norb, nelec)
     states = [ffsim.apply_orbital_rotation(ansatz_state, rotation, norb, nelec)
               for rotation in rotations]
     p_distributions = [abs(state) ** 2 for state in states]
@@ -180,7 +196,8 @@ if __name__=="__main__":
             wfn.add_det([a, b])
         #
         op = pyci.sparse_op(ham, wfn)
-        e_vals, e_vecs5 = op.solve(n=1, tol=1.0e-9)
+        solve_tol = args.eigensolver_tol if args.eigensolver_tol is not None else 1.0e-9
+        e_vals, e_vecs5 = op.solve(n=1, tol=solve_tol)
         # print(f"Number of determinants: {len(wfn)}")
 
         if args.rotate_orbitals:
@@ -199,6 +216,7 @@ if __name__=="__main__":
                 obt_spatial, tbt_spatial, Enuc, wfn, e_vecs5[0, :], e_vals[0],
                 gradient_method=args.rotation_gradient_method, max_macro=args.rotation_max_macro,
                 output_dir=args.rotation_output_dir,
+                eigensolver_tol=solve_tol,
                 filename_tag=f"shots{args.shots}_reps{args.reps}_seed{args.seed}_{args.rotation_gradient_method}",
             )
 
@@ -241,6 +259,8 @@ if __name__=="__main__":
                                   fcidump_data["NORB"])
 
         myci = pyscf.fci.selected_ci.SelectedCI()
+        if args.eigensolver_tol is not None:
+            myci.conv_tol = args.eigensolver_tol
         w = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
                                                      eri,
                                                      fcidump_data["NORB"],
@@ -253,8 +273,6 @@ if __name__=="__main__":
 
 
     # print("total time", int(time.time()) - t0)
-
-
 
 
 

@@ -11,6 +11,7 @@ round-trip the tier split would be recorded on 1 JSONL row out of N.
 """
 
 import os
+import pytest
 import sys
 
 import numpy as np
@@ -78,8 +79,10 @@ def test_cache_version_is_unchanged():
     """Bumping CACHE_VERSION invalidates every cached CSF and UCSF entry across
     the user's existing sweeps. Adding an optional manifest field is compatible
     in both directions (old readers ignore unknown keys, new readers .get()),
-    so the bump is unnecessary -- make it a deliberate act that fails here."""
-    assert cache.CACHE_VERSION == 1
+    so the bump is unnecessary -- make it a deliberate act that fails here.
+    Bumped to 2 when UCSF pair order was made deterministic: version-1 entries
+    hold one random draw of that order and must not be reused."""
+    assert cache.CACHE_VERSION == 2
 
 
 def test_theta_ref_seniority_changes_the_ucsf_key():
@@ -123,3 +126,25 @@ def test_en_csf_key_encodes_the_self_row_clip_but_other_sources_do_not():
         assert "en_csf_selfrow_clip" not in _ucsf_key(source)[1]
     # oracle angles never use psi_ref: no need to bust them
     assert "en_csf_selfrow_clip" not in _ucsf_key("en-csf", oracle_fci_angles="raw")[1]
+
+
+def test_theta_selfref_rule_key():
+    _, base = _ucsf_key("en-csf", theta_ref_seniority=0)
+    same = _ucsf_key("en-csf", theta_ref_seniority=0, theta_selfref_rule="cap")
+    assert same[0] == _ucsf_key("en-csf", theta_ref_seniority=0)[0]       # omitted == cap: same angles
+    keys = {r: _ucsf_key("en-csf", theta_ref_seniority=0, theta_selfref_rule=r,
+                         **({"theta_selfref_e0": "fci"} if r == "e0" else {}))
+            for r in ("raw", "mp2", "e0")}
+    assert len({k for k, _ in keys.values()} | {same[0]}) == 4
+    for r, (_k, f) in keys.items():
+        assert f["theta_selfref_rule"] == r and "en_csf_selfrow_clip" not in f
+    assert keys["e0"][1]["theta_selfref_e0"] == "fci"
+    assert _ucsf_key("en-csf", theta_ref_seniority=0, theta_selfref_rule="e0",
+                     theta_selfref_e0="value:-1.0")[0] != keys["e0"][0]
+    iso = _ucsf_key("en-csf", theta_ref_seniority=0, theta_selfref_rule="mp2",
+                    theta_selfref_rule_seed_only_old=True)
+    assert iso[0] != keys["mp2"][0] and iso[1]["theta_selfref_seed_rule"] == "cap"
+    with pytest.raises(ValueError):
+        _ucsf_key("en-csf", theta_ref_seniority=0, theta_selfref_e0="fci")
+    for source in ("mp2", "en", "uniform"):                           # other sources untouched
+        assert "theta_selfref_rule" not in _ucsf_key(source, theta_selfref_rule="raw")[1]
