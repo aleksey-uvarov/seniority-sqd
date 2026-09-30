@@ -211,7 +211,9 @@ def UCSFs_from_pair_amplitudes(list_CSF,
                                psi_ref=None, psi_ref_info=None,
                                n_spatialmo=None, nelec=None,
                                supplement_en_by_mp2=False,
-                               oracle_fci_angles_variant=None, oracle_fci=None):
+                               oracle_fci_angles_variant=None, oracle_fci=None,
+                               theta_selfref_rule="cap", theta_selfref_e0=None,
+                               theta_selfref_seed_rule=None, e_fci=None):
     # ia pairs: i (hole) ranges 0..actmo_end, a (particle) ranges actmo_start..nmo-1,
     # i<a only. See prepare_mp2_amplitudes_actmo's / prepare_en_amplitudes_actmo's
     # own docstrings for what "hole"/"particle" mean for each pair_amplitude_source.
@@ -285,6 +287,12 @@ def UCSFs_from_pair_amplitudes(list_CSF,
                 "(build them with per_csf_thetas.build_seniority_reference_state)")
         pool_lookup = {tuple(pair): ampld
                        for pair, ampld in zip(sorted_ia_pair, sorted_mp2_ampld)}
+        e0_estimate = None
+        if theta_selfref_rule == "e0":
+            e0_estimate = per_csf_thetas.resolve_selfref_e0_estimate(
+                theta_selfref_e0, psi_ref=psi_ref, E_ref=psi_ref_info["E_ref"],
+                pool_pairs=sorted_ia_pair, pool_ecorr=sorted_mp2_Ecorr, e_fci=e_fci)
+            print(f"theta_selfref_rule=e0: E_est = {e0_estimate:.10f} ({theta_selfref_e0})")
         list_list_mp2_ampld_for_Uext, theta_summary, theta_rows = \
             per_csf_thetas.compute_per_csf_thetas(
                 list_CSF=list_CSF, list_list_ia=list_list_ia,
@@ -294,7 +302,10 @@ def UCSFs_from_pair_amplitudes(list_CSF,
                 actmo_start=actmo_start, actmo_end=actmo_end,
                 pool_lookup=pool_lookup, nparal=nparal,
                 want_rows=return_pair_diagnostics,
-                supplement_en_by_mp2=supplement_en_by_mp2)
+                supplement_en_by_mp2=supplement_en_by_mp2,
+                theta_selfref_rule=theta_selfref_rule,
+                theta_selfref_e0_estimate=e0_estimate,
+                theta_selfref_seed_rule=theta_selfref_seed_rule)
         for iref in range(len(list_list_ia)):
             assert len(list_list_mp2_ampld_for_Uext[iref]) == len(list_list_genmat[iref])
     else:
@@ -563,6 +574,12 @@ def compute_spin_expectation(
     ss, multiplicity = pyscf.fci.spin_op.spin_square(civec, norb, (neleca, nelecb))
     return float(ss), float(multiplicity)
 
+def _selfref_reads_mp2_orbene(args: Any) -> bool:
+    """True when the self-reference angle/estimate consumes the MP2 pool's orbital energies."""
+    return args.theta_selfref_rule == "mp2" or (
+        args.theta_selfref_rule == "e0" and args.theta_selfref_e0 == "hf_mp2")
+
+
 def validate_arguments(args: Any) -> None:
     """Validate command-line arguments."""
     if args.sample_only and args.sample_output is None:
@@ -631,6 +648,33 @@ def validate_arguments(args: Any) -> None:
     if args.supplement_en_by_mp2 and args.pair_amplitude_source != "en-csf":
         raise ValueError(
             "--supplement_en_by_mp2 only applies to --pair_amplitude_source en-csf")
+    if args.per_state_seeding and args.seed is None:
+        raise ValueError("--per_state_seeding needs an explicit --seed")
+    _selfref_flags = [f for f, v in (("--theta_selfref_rule", args.theta_selfref_rule is not None),
+                                     ("--theta_selfref_e0", args.theta_selfref_e0 is not None),
+                                     ("--theta_selfref_rule_seed_only_old",
+                                      args.theta_selfref_rule_seed_only_old)) if v]
+    if _selfref_flags:
+        if args.pair_amplitude_source != "en-csf" or args.oracle_fci_angles is not None:
+            raise ValueError(f"{', '.join(_selfref_flags)} only apply to --pair_amplitude_source "
+                             "en-csf without --oracle_fci_angles (oracle angles use no psi_ref)")
+        if args.theta_selfref_rule is None:
+            raise ValueError("--theta_selfref_e0/--theta_selfref_rule_seed_only_old need "
+                             "--theta_selfref_rule")
+        if (args.theta_selfref_rule == "e0") != (args.theta_selfref_e0 is not None):
+            raise ValueError("--theta_selfref_e0 is required by, and only valid with, "
+                             "--theta_selfref_rule e0")
+        if args.theta_selfref_e0 is not None:
+            if args.theta_selfref_e0 not in ("hf_mp2", "fci"):   # hf_mp2/fci resolve later
+                per_csf_thetas.resolve_selfref_e0_estimate(args.theta_selfref_e0)
+        if args.theta_selfref_rule_seed_only_old and args.theta_selfref_rule == "cap":
+            raise ValueError("--theta_selfref_rule_seed_only_old is meaningless with rule cap "
+                             "(the seeding already uses cap)")
+        if _selfref_reads_mp2_orbene(args) and args.orbene_source not in ("auto", "sidecar"):
+            raise ValueError(
+                f"--theta_selfref_rule {args.theta_selfref_rule} (--theta_selfref_e0 "
+                f"{args.theta_selfref_e0}) reads MP2 orbital energies, so --orbene_source must be "
+                f"auto or sidecar, not {args.orbene_source}")
     # todo:if shots are fewer than states*rounds, throw an error
     # if args.shots < args.rounds * (some combinatorial function of max seniority and spin and number of orbitals and number of electrons) throw an error 
     
@@ -724,12 +768,12 @@ def load_molecular_data(input_file: str,
         if orbene_source in ("auto", "sidecar"):
             mo_energy_file = _resolve_sidecar_path(input_file, mo_energy_file)
             if orbene_source == "sidecar" and mo_energy_file is None:
-                raise FileNotFoundError(
+                warnings.warn(
                     f"orbene_source='sidecar' but no sidecar found (looked for "
                     f"'{input_file}_mo_energy.npy' and --mo_energy_file). Regenerate the "
                     "FCIDUMP with a saved mycas.mo_energy[active] sidecar.")
             if mo_energy_file is None and orbene_source == "auto":
-                warnings.warn(
+                raise FileNotFoundError(
                     f"No orbital-energy sidecar found (looked for '{input_file}_mo_energy.npy'). "
                     "Falling back to Path 2 (diag_h1); for exact values regenerate the sidecar.")
         elif orbene_source == "diag_h1":
@@ -1040,6 +1084,25 @@ def make_parser():
                              "--theta_ref_excludes_sampled_spin_coupling/--supplement_en_by_mp2 "
                              "(no psi_ref is used).")
 
+    parser.add_argument("--theta_selfref_rule",
+                        choices=list(per_csf_thetas.SELFREF_RULES), default=None,
+                        help="EXPERIMENT. For --pair_amplitude_source en-csf: angle of psi_ref's OWN "
+                             "pairs (the sampled CSF that is psi_ref), both for its direct rows and "
+                             "for the donor seeding. raw = c2 = V/(E_ref-E_Phi'); cap = "
+                             "clip(c2, +-pi/4); mp2 = the MP2 pool amplitude of the same (i,a) "
+                             "(needs a sidecar --orbene_source); e0 = arctan(V/(E_est-E_Phi')) "
+                             "with E_est from --theta_selfref_e0. Default (omitted) = cap, "
+                             "bit-identical to earlier runs.")
+    parser.add_argument("--theta_selfref_e0", default=None, metavar="{hf_mp2,fci,value:<float>}",
+                        help="E_est for --theta_selfref_rule e0. hf_mp2 = E_ref + the sum of the "
+                             "MP2 pool's per-pair energies (needs a sidecar --orbene_source); "
+                             "fci = exact FCI energy (DIAGNOSTIC only); value:<x> = the float x. "
+                             "Must lie below every self-reference row's E_Phi', else the run stops.")
+    parser.add_argument("--theta_selfref_rule_seed_only_old", action="store_true",
+                        help="With a non-cap --theta_selfref_rule: apply it to psi_ref's direct rows "
+                             "only, and keep the old cap for the donor seeding (isolates the "
+                             "direct-row effect from the donor effect).")
+
     parser.add_argument("--supplement_en_by_mp2",
                         action="store_true",
                         help="For --pair_amplitude_source en-csf: when a (CSF,i,a) has no "
@@ -1193,6 +1256,11 @@ def make_parser():
                              "Changes which shots get allocated, so it is a sampling-time setting, "
                              "unlike --enrich_samples.",
                         action="store_true")
+    parser.add_argument("--per_state_seeding", action="store_true",
+                        help="Draw state i's shots (round r) from default_rng([seed, r, i]) instead of one RNG "
+                             "stream shared by all states, so a state's random numbers no longer depend on the "
+                             "shot counts of the states before it. Makes different arms (different angles/"
+                             "allocations) paired comparisons at equal seed. Off = the historical shared stream.")
     parser.add_argument("--eigensolver_tol",
                         help="PyCI op.solve tol= for every diagonalization this run performs: the "
                              "adaptive-sampling round-loop's every-round solve, en_bandit_block's own "
@@ -1609,7 +1677,8 @@ if __name__=="__main__":
                 mo_energy_path = None
                 # Irrelevant to "en" (it never reads orbene) -- skip resolving/hashing
                 # the sidecar file so its content can't spuriously bust the UCSF cache.
-                if args.pair_amplitude_source == "mp2" and args.orbene_source in ("auto", "sidecar"):
+                if ((args.pair_amplitude_source == "mp2" or _selfref_reads_mp2_orbene(args))
+                        and args.orbene_source in ("auto", "sidecar")):
                     mo_energy_path = _resolve_sidecar_path(args.input, args.mo_energy_file)
                 mo_energy_fp = cache_file_fingerprint(mo_energy_path) if mo_energy_path else None
                 ucsf_key, ucsf_fields = ucsf_cache_key(
@@ -1625,6 +1694,9 @@ if __name__=="__main__":
                     supplement_en_by_mp2=args.supplement_en_by_mp2,
                     theta_ref_excludes_sampled_spin_coupling=args.theta_ref_excludes_sampled_spin_coupling,
                     oracle_fci_angles=args.oracle_fci_angles,
+                    theta_selfref_rule=args.theta_selfref_rule,
+                    theta_selfref_e0=args.theta_selfref_e0,
+                    theta_selfref_rule_seed_only_old=args.theta_selfref_rule_seed_only_old,
                     mol_stem=_mol_stem,
                 )
                 loaded = cache_load_entries(cache_dir, ucsf_key)
@@ -1683,6 +1755,9 @@ if __name__=="__main__":
                             exclude_sampled_spin_coupling=args.theta_ref_excludes_sampled_spin_coupling)
                     _checkpoint("psi_ref_construction")
 
+                _e_fci = None
+                if args.theta_selfref_e0 == "fci":
+                    _e_fci = oracle_fci_angles.solve_singlet_fci(args.input)["E"]
                 _want_summary = args.pair_amplitude_source == "en-csf"
                 _ucsf_result = UCSFs_from_pair_amplitudes(filtered_CSFs, filtered_SOMO_DMO, 
                                                         lowest_mo_csf, highest_mo_csf, Enuc, obt, tbt, orbene,
@@ -1695,7 +1770,12 @@ if __name__=="__main__":
                                                         n_spatialmo=obt_spatial.shape[0], nelec=nelec,
                                                         supplement_en_by_mp2=args.supplement_en_by_mp2,
                                                         oracle_fci_angles_variant=args.oracle_fci_angles,
-                                                        oracle_fci=oracle_fci)
+                                                        oracle_fci=oracle_fci,
+                                                        theta_selfref_rule=args.theta_selfref_rule or "cap",
+                                                        theta_selfref_e0=args.theta_selfref_e0,
+                                                        theta_selfref_seed_rule=(
+                                                            "cap" if args.theta_selfref_rule_seed_only_old else None),
+                                                        e_fci=_e_fci)
                 # Flat-tuple opt-ins, in declaration order: summary then diagnostics.
                 _rest = list(_ucsf_result[1:]) if isinstance(_ucsf_result, tuple) else []
                 ucsfs = _ucsf_result[0] if isinstance(_ucsf_result, tuple) else _ucsf_result
@@ -1734,6 +1814,9 @@ if __name__=="__main__":
                     + ("_excludes_sampled_spin_coupling"
                        if args.theta_ref_excludes_sampled_spin_coupling else "")
                     + (f"_oracle{args.oracle_fci_angles}" if args.oracle_fci_angles else "")
+                    + (f"_selfref{args.theta_selfref_rule}" if args.theta_selfref_rule else "")
+                    + (f"-{args.theta_selfref_e0.replace(':', '')}" if args.theta_selfref_e0 else "")
+                    + ("-seedcap" if args.theta_selfref_rule_seed_only_old else "")
                 )
                 write_pair_amplitude_pool(pool_rows, args.output_dir,
                                           args.pair_amplitude_source,
@@ -1793,9 +1876,11 @@ if __name__=="__main__":
         round_summary: Optional[List[Dict[str, Any]]] = None  # only populated on the adaptive path
 
         if not args.adaptive_sampling:
-            for state, uid in tagged_states:
+            for i_state, (state, uid) in enumerate(tagged_states):
                 n_shots = shot_allocator.get(uid, 0)
-                sampled_sds = sample_from_csf(state, n_shots=n_shots, method="honest", rng=rng)
+                sampled_sds = sample_from_csf(
+                    state, n_shots=n_shots, method="honest",
+                    rng=np.random.default_rng([args.seed, 0, i_state]) if args.per_state_seeding else rng)
 
                 # Deduplicate immediately — only keep novel SDs. Enrichment
                 # (check_and_enrich_ucsf) is applied later, once, on this
@@ -1882,6 +1967,7 @@ if __name__=="__main__":
                 adaptation=args.adaptation,
                 n_rounds=args.adaptive_n_rounds,
                 enrich_fn=check_and_enrich_ucsf if args.enrich_between_rounds else None,
+                per_state_seed=args.seed if args.per_state_seeding else None,
             )
 
             for sd in unique_sds_adaptive:

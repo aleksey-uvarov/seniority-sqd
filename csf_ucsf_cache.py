@@ -107,6 +107,9 @@ def ucsf_cache_key(
     supplement_en_by_mp2: bool = False,
     theta_ref_excludes_sampled_spin_coupling: bool = False,
     oracle_fci_angles: Optional[str] = None,
+    theta_selfref_rule: Optional[str] = None,
+    theta_selfref_e0: Optional[str] = None,
+    theta_selfref_rule_seed_only_old: bool = False,
 ) -> Tuple[str, Dict[str, Any]]:
     """Cache key for `UCSFs_from_pair_amplitudes()`/`ucsfs_from_avo()` output.
 
@@ -158,7 +161,22 @@ def ucsf_cache_key(
             # encodes inputs, not the angle code (ledger O-8), so it must be busted here. en-csf
             # only, and not for oracle angles (which never use psi_ref), so mp2/en/avo/oracle
             # entries stay valid.
-            fields["en_csf_selfrow_clip"] = "pi/4"
+            #
+            # --theta_selfref_rule: omitted and "cap" are the same angles, hence the same key
+            # (the entry above). Any other rule replaces that field, so its entries can never be
+            # mistaken for capped ones; e0's estimate spec and the seed-only-old flag change the
+            # angles too, so they enter as well. mp2 and e0=hf_mp2 also read the orbital
+            # energies: the caller passes mo_energy_fingerprint for them.
+            if theta_selfref_rule in (None, "cap"):
+                if theta_selfref_e0 is not None or theta_selfref_rule_seed_only_old:
+                    raise ValueError("theta_selfref_e0/seed_only_old need a non-cap theta_selfref_rule")
+                fields["en_csf_selfrow_clip"] = "pi/4"
+            else:
+                fields["theta_selfref_rule"] = theta_selfref_rule
+                if theta_selfref_rule == "e0":
+                    fields["theta_selfref_e0"] = theta_selfref_e0
+                if theta_selfref_rule_seed_only_old:
+                    fields["theta_selfref_seed_rule"] = "cap"
     # seniority_spec is inherited from csf_fields (either ["max", N] or a
     # sorted explicit list) -- mirror csf_cache_key's sen_tag so UCSF cache
     # dirs are as distinguishable at a glance as CSF ones, instead of only

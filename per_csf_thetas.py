@@ -325,6 +325,88 @@ def clip_to_quarter_pi(c2):
     return float(np.sign(c2)) * min(abs(c2), THETA_CAP)
 
 
+# Self-reference angle rules (--theta_selfref_rule).  "cap" is the default behaviour.
+SELFREF_RULES = ("raw", "cap", "mp2", "e0")
+
+
+def selfref_theta(rule, c2, H_ref_csf_ia, E_csf_ia, pool_amplitude, e0_estimate, label=""):
+    """Angle for one (psi_ref, i, a) self-reference pair under `rule`.
+
+    Only called for pairs whose raw c2 = H_ref_csf_ia / (E_ref - E_csf_ia) is nonzero
+    (the tier logic is therefore identical for every rule; only the value changes).
+
+      raw : c2
+      cap : clip_to_quarter_pi(c2)
+      mp2 : the MP2 pool amplitude of this (i,a), used directly as the angle exactly as
+            --pair_amplitude_source mp2 does (orbital-energy denominator, near-degeneracy clip
+            and pi/4 hard-set for degenerate pairs all already applied by the pool)
+      e0  : arctan(V / (e0_estimate - E_csf_ia)), V = <psi_ref|H|Phi^(ia)>: the same EN
+            coefficient as c2 but with the (too high) diagonal E_ref replaced by an estimate
+            of the correlated reference energy.  e0_estimate must lie strictly below E_csf_ia,
+            else this raises (never silently clipped): a denominator of the wrong sign would
+            flip the angle's sign.
+
+    Every rule except raw must land strictly inside (-pi/2, pi/2), the range donor_theta
+    assumes; raw is unbounded by construction (it reproduces the pre-cap behaviour).
+    """
+    if rule == "raw":
+        return float(c2)
+    if rule == "cap":
+        return clip_to_quarter_pi(c2)
+    if rule == "mp2":
+        if pool_amplitude is None:
+            raise ValueError(f"theta_selfref_rule='mp2': no pool amplitude for {label}")
+        theta = float(pool_amplitude)
+    elif rule == "e0":
+        if e0_estimate is None:
+            raise ValueError("theta_selfref_rule='e0' needs an e0 estimate")
+        gap = float(e0_estimate) - float(E_csf_ia)
+        if gap >= 0.0:
+            raise ValueError(
+                f"theta_selfref_rule='e0': E_est = {e0_estimate:.10f} is not below E_csf_ia = "
+                f"{E_csf_ia:.10f} for {label}; the EN denominator would change sign")
+        theta = float(np.arctan(H_ref_csf_ia / gap))
+    else:
+        raise ValueError(f"unknown theta_selfref_rule {rule!r}; choose from {SELFREF_RULES}")
+    if not abs(theta) < 0.5 * np.pi:
+        raise ValueError(f"theta_selfref_rule={rule!r} gives theta = {theta:.6f} for {label}, "
+                         "outside (-pi/2, pi/2)")
+    return theta
+
+
+def resolve_selfref_e0_estimate(spec, psi_ref=None, E_ref=None, pool_pairs=None, pool_ecorr=None,
+                                e_fci=None):
+    """Numeric E_est for --theta_selfref_e0.
+
+      hf_mp2      : E_ref + sum of the pipeline's per-pair MP2 energies over the pairs (i,a) that
+                    psi_ref itself can excite (i doubly occupied, a empty in psi_ref: the same
+                    pairs as its self-reference rows; psi_ref must be a single CSF).  Each term
+                    is prepare_mp2_amplitudes_actmo's Ecorr(i,a) = (2 <aa|ii>)^2 / (2 (e_i - e_a)),
+                    which is 4x the textbook closed-shell K_ia^2/(2 (e_i - e_a)) diagonal-pair
+                    term.  Virtual-virtual pairs of the pool (some degenerate, carrying a -1.0
+                    placeholder) are not summed; a placeholder among the summed pairs raises.
+      fci         : e_fci (DIAGNOSTIC: uses the exact answer)
+      value:<x>   : the float x
+    """
+    if spec == "hf_mp2":
+        if pool_pairs is None or pool_ecorr is None:
+            raise ValueError("--theta_selfref_e0 hf_mp2 needs the MP2 pool pairs and energies")
+        occ = csf_spatial_occupation(psi_ref)
+        terms = [e for (i, a), e in zip(map(tuple, pool_pairs), pool_ecorr)
+                 if pair_is_applicable(occ, i, a)]
+        if any(e == -1.0 for e in terms):
+            raise ValueError("MP2 pool holds the -1.0 degenerate-pair placeholder among the "
+                             "reference's occupied->empty pairs; hf_mp2 would be meaningless")
+        return float(E_ref) + float(sum(terms))
+    if spec == "fci":
+        if e_fci is None:
+            raise ValueError("--theta_selfref_e0 fci needs the FCI energy")
+        return float(e_fci)
+    if isinstance(spec, str) and spec.startswith("value:"):
+        return float(spec[len("value:"):])
+    raise ValueError(f"bad --theta_selfref_e0 {spec!r}; use hf_mp2, fci or value:<float>")
+
+
 def csf_pair_excitation(CSF, i, a):
     """|Phi^(ia)> with the phase convention the generator matrix rotates onto.
 
@@ -831,7 +913,8 @@ def build_donor_theta_table(n_spatialmo, nelec, actmo_start, actmo_end,
     return dict(table)
 
 
-def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs):
+def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs,
+                                   selfref_rule="cap", pool_lookup=None, e0_estimate=None):
     """Add psi_ref's own directly-resolved (i,a) thetas as donors, in place.
 
     psi_ref's own c1 is always the self-reference singularity (E_ref - E_csf
@@ -880,6 +963,10 @@ def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs):
     self-reference bug this whole mechanism works around provably cannot
     occur there either (see build_seniority_reference_state).
 
+    selfref_rule (default "cap", the behaviour described above) selects the angle via
+    selfref_theta; the donor WEIGHT stays |raw c2| for every rule, so rules differ only in the
+    angle value.
+
     Mutates donor_table in place; returns the number of (i,a) entries added.
     """
     _, _, _, _, recs = _eval_one_csf((None, psi_ref, pool_pairs))
@@ -890,7 +977,10 @@ def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs):
         c2 = rec["c2"]
         if abs(c2) <= THETA_COEF_THRSH:
             continue
-        theta = clip_to_quarter_pi(c2)
+        theta = selfref_theta(
+            selfref_rule, c2, rec["H_ref_csf_ia"], rec["E_csf_ia"],
+            None if pool_lookup is None else pool_lookup.get((rec["i"], rec["a"])), e0_estimate,
+            label=f"psi_ref pair ({rec['i']},{rec['a']})")
         donor_table.setdefault((rec["i"], rec["a"]), []).append((theta, abs(c2)))
         n_seeded += 1
     return n_seeded
@@ -922,7 +1012,9 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
                            Enuc, obt, tbt, n_spatialmo, nelec,
                            actmo_start, actmo_end, pool_lookup,
                            nparal=1, want_rows=False, verbose=True,
-                           supplement_en_by_mp2=False):
+                           supplement_en_by_mp2=False,
+                           theta_selfref_rule="cap", theta_selfref_e0_estimate=None,
+                           theta_selfref_seed_rule=None):
     """Per-(CSF, i, a) rotation angles, shaped for utilcsf.make_Uvec_full.
 
     Parameters
@@ -947,6 +1039,15 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
         (see the `discarded` count in the [THETA] summary) actually contains.
         Kept only for reproducing pre-existing runs/comparisons that relied
         on it.
+
+    theta_selfref_rule : {"raw", "cap", "mp2", "e0"}, default "cap" (the historical behaviour)
+        Angle for psi_ref's OWN pairs (the sampled CSF that is psi_ref), used for the direct
+        self-reference rows and, unless theta_selfref_seed_rule overrides it, for the
+        psi_ref donor seeding.  See selfref_theta.  theta_selfref_e0_estimate is the numeric
+        E_est for "e0" (resolve_selfref_e0_estimate).  It is checked against every
+        self-reference row's E_csf_ia (raises if not strictly below).
+    theta_selfref_seed_rule : rule for the donor seeding only (default: same as
+        theta_selfref_rule).  Exists to separate the direct-row effect from the donor effect.
 
     Returns
     -------
@@ -982,8 +1083,13 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
     # A psi_ref that excludes the sampled spin coupling is never a sampled CSF
     # (no self-reference to work around), and below Omega_max it spans many
     # occupation patterns, which csf_pair_excitation cannot take as one CSF.
+    if theta_selfref_rule not in SELFREF_RULES:
+        raise ValueError(f"unknown theta_selfref_rule {theta_selfref_rule!r}; choose from {SELFREF_RULES}")
+    seed_rule = theta_selfref_rule if theta_selfref_seed_rule is None else theta_selfref_seed_rule
     if not ref_info.get("ref_excludes_sampled_spin_coupling", False):
-        n_seeded = _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs)
+        n_seeded = _seed_donor_table_with_psi_ref(
+            donor_table, psi_ref, pool_pairs, selfref_rule=seed_rule,
+            pool_lookup=pool_lookup, e0_estimate=theta_selfref_e0_estimate)
         if verbose:
             print(f"  psi_ref itself seeded {n_seeded} additional (i,a) donors "
                   f"(bypasses the c1 self-reference guard; see "
@@ -1033,7 +1139,10 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
                 # c2 column keeps the raw ratio; theta is its clip. Same value
                 # _seed_donor_table_with_psi_ref stores for this pair.
                 if abs(c2) > THETA_COEF_THRSH:
-                    direct_theta = clip_to_quarter_pi(c2)
+                    direct_theta = selfref_theta(
+                        theta_selfref_rule, c2, rec["H_ref_csf_ia"], rec["E_csf_ia"],
+                        pool_lookup.get((i, a)), theta_selfref_e0_estimate,
+                        label=f"psi_ref pair ({i},{a})")
             elif abs(c1) > THETA_COEF_THRSH and abs(c2) > THETA_COEF_THRSH:
                 direct_theta = theta_from_coefs(c1, c2)
 

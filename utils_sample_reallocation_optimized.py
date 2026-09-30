@@ -180,12 +180,16 @@ def adaptive_sample(
     adaptation: float = 0.30,
     n_rounds: int = 4,
     enrich_fn: Optional[Callable[[Any], List[Any]]] = None,
+    per_state_seed: Optional[int] = None,
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
 
     Parameters
     ----------
+    per_state_seed : int, optional
+        If given, state i's draws in round r come from default_rng([per_state_seed, r, i]) instead of the
+        shared `rng`, so a state's random numbers do not depend on how many shots OTHER states got.
     wisdom : dict {uid: weight}
         Normalised prior allocation weights (e.g. from Boltzmann model).
         States with weight 0 are still reachable via exploration/adaptation.
@@ -399,12 +403,13 @@ def adaptive_sample(
 
         new_this_round = 0
         new_dets_by_uid: Dict[str, int] = {u: 0 for u in all_uids}
-        for _, uid in tagged_states:
+        for i_state, (_, uid) in enumerate(tagged_states):
             sample_budget_for_curr_state_for_curr_round = budget[uid]
             if sample_budget_for_curr_state_for_curr_round <= 0:
                 continue
             curr_state_info = info[uid]
-            indices = rng.choice(
+            state_rng = rng if per_state_seed is None else np.random.default_rng([per_state_seed, r, i_state])
+            indices = state_rng.choice(
                 len(curr_state_info["probs"]),
                 size=sample_budget_for_curr_state_for_curr_round,
                 p=curr_state_info["probs"],
