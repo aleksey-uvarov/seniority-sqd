@@ -1,0 +1,3 @@
+# Adaptive-round diagnostics
+
+Each CSV preserves sampling settings and the originating history file. Processing variants are linked separately in round_run_links.csv; they do not duplicate round observations. Ambiguous filename matches are excluded and listed in round_issues.csv. Round-one missing scores are not counted as zeros. Older exports without new-determinant counts remain missing. E0 is the recorded intermediate solve, not a final post-completion/rotation energy. diag_tol is read from each round summary. Curves average within replicate first and show descriptive means, without inferential error bars.

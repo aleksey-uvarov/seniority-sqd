@@ -1,0 +1,34 @@
+\begin{longtable}{lllrrrrrrr}
+\caption{Declared ablations. fold = exp(gamma): the geometric-mean error of the level over the reference (paired: the mean over independent replicates of the paired log differences; OLS: the level coefficient with replicate-clustered 95\% interval, r\_squared of the model). BH correction covers all reported tests of the study.} \\
+\toprule
+ablation & test & level & fold & ci\_low & ci\_high & n & p & q & r\_squared \\
+\midrule
+\endfirsthead
+\caption[]{Declared ablations. fold = exp(gamma): the geometric-mean error of the level over the reference (paired: the mean over independent replicates of the paired log differences; OLS: the level coefficient with replicate-clustered 95\% interval, r\_squared of the model). BH correction covers all reported tests of the study.} \\
+\toprule
+ablation & test & level & fold & ci\_low & ci\_high & n & p & q & r\_squared \\
+\midrule
+\endhead
+\midrule
+\multicolumn{10}{r}{Continued on next page} \\
+\midrule
+\endfoot
+\bottomrule
+\endlastfoot
+amplitude\_access & paired\_wilcoxon & True & 1.136 & -- & -- & 31 & 0.0002 & 0.00032 & -- \\
+amplitude\_access & ols & True & 1.141 & 1.093 & 1.191 & 31 & 7.241e-07 & 1.159e-05 & 0.7671 \\
+rotation\_hf & paired\_wilcoxon & analytical\_max1 & 0.9849 & -- & -- & 15 & 0.0002 & 0.00032 & -- \\
+rotation\_hf & paired\_wilcoxon & analytical\_max20 & 0.8845 & -- & -- & 15 & 0.0002 & 0.00032 & -- \\
+rotation\_hf & ols & analytical\_max1 & 0.9849 & 0.9807 & 0.9892 & 15 & 2.607e-06 & 2.085e-05 & 0.9318 \\
+rotation\_hf & ols & analytical\_max20 & 0.8845 & 0.8401 & 0.9312 & 15 & 0.0001565 & 0.00032 & 0.9318 \\
+rotation\_dmrg & paired\_wilcoxon & analytical\_max1 & 0.9815 & -- & -- & 15 & 0.0002 & 0.00032 & -- \\
+rotation\_dmrg & paired\_wilcoxon & analytical\_max20 & 0.9228 & -- & -- & 15 & 0.0002 & 0.00032 & -- \\
+rotation\_dmrg & paired\_wilcoxon & fd\_max1 & 0.9815 & -- & -- & 15 & 0.0002 & 0.00032 & -- \\
+rotation\_dmrg & paired\_wilcoxon & fd\_max20 & 0.922 & -- & -- & 15 & 0.0002 & 0.00032 & -- \\
+rotation\_dmrg & ols & analytical\_max1 & 0.9815 & 0.9674 & 0.9959 & 15 & 0.0156 & 0.01571 & 0.9533 \\
+rotation\_dmrg & ols & analytical\_max20 & 0.9228 & 0.8717 & 0.9769 & 15 & 0.00908 & 0.01038 & 0.9533 \\
+rotation\_dmrg & ols & fd\_max1 & 0.9815 & 0.9674 & 0.9959 & 15 & 0.01571 & 0.01571 & 0.9533 \\
+rotation\_dmrg & ols & fd\_max20 & 0.922 & 0.871 & 0.9759 & 15 & 0.008426 & 0.01037 & 0.9533 \\
+window & paired\_wilcoxon & 3 & 0.9213 & -- & -- & 16 & 0.0028 & 0.003733 & -- \\
+window & ols & 3 & 0.9195 & 0.8747 & 0.9665 & 16 & 0.002696 & 0.003733 & 0.9499 \\
+\end{longtable}

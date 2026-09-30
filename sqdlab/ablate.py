@@ -1,0 +1,185 @@
+"""Declared knob comparisons with explicit pairs and replicate-aware inference.
+
+Each ``[[ablation]]`` names a factor, its levels and the reference level. Cells that agree on every
+other knob form pairs (shared seed), and one number per independent replicate enters a paired
+Wilcoxon test and, with the declared ``blocks``, a log-error OLS with replicate-clustered errors.
+Writes ``csv/ablation_tests.csv``, ``ablation_by_shots.csv`` (fold, win rate and runtime fold at each
+shot budget), ``ablation_pairs.csv`` and ``ablation_residuals.csv``.
+"""
+from __future__ import annotations
+import re
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+import argparse
+import numpy as np
+import pandas as pd
+from scipy import stats
+from .analysis import prepare, select
+from .columns import CELL
+from .config import Study
+from .stats import paired_effect, bh_adjust
+
+
+EFFECT_COLUMNS = ('ablation', 'factor', 'reference', 'level', 'system', 'shots', 'n_pairs', 'n_units', 'fold', 'fold_low', 'fold_high',
+                  'win_rate', 'runtime_fold')          # what ``effects_by_shots`` writes; any other column of the table is a row knob
+LEVEL_UNAVAILABLE = 'unavailable'
+LEVEL_TERM = re.compile(r"C\(Q\('.*?'\).*?\)\[T\.(.*?)\]")
+
+
+def clean_level(term: str) -> str:
+    """The level of an OLS coefficient name (``C(Q('rounds'), Treatment(...))[T.9]`` -> ``9``)."""
+    level = LEVEL_TERM.sub(r'\1', str(term))
+    return level[:-2] if re.fullmatch(r'-?\d+\.0', level) else level       # a numeric level reads 3, as in the paired rows
+
+
+def factor_terms(exog_names: list[str], factor: str) -> list[int]:
+    """Positions of the coefficients that belong to ``factor``: its own ``C(Q('<factor>'), ...)``
+    term and interactions with it. A substring test on the bare name would also take another
+    factor that contains it (``rounds`` in ``enrich_between_rounds``)."""
+    marker = f'C(Q({factor!r})'
+    return [i for i, name in enumerate(exog_names) if marker in name]
+
+
+def paired_cells(frame: pd.DataFrame, factor: str, reference: Any, level: Any, keys: list[str]) -> tuple[pd.DataFrame, int, int]:
+    """Cells at ``reference`` and ``level`` of ``factor`` that agree on ``keys``. A replicate folder
+    number does not establish a random pair, so only rows with a recorded seed pair; duplicate rows
+    inside a cell never become extra pairs."""
+    seeded = frame[frame.seed.notna()]
+    columns = {'err': ('err', 'mean')}
+    if 't_end_to_end' in frame:
+        columns['t'] = ('t_end_to_end', 'mean')
+    a = seeded[seeded[factor] == reference].groupby(keys, dropna=False).agg(**columns, unit=('unit', 'first')).reset_index()
+    b = seeded[seeded[factor] == level].groupby(keys, dropna=False).agg(**columns).reset_index()
+    pairs = a.merge(b, on=keys, suffixes=('_reference', '_level'))
+    pairs = pairs[(pairs.err_reference > 0) & (pairs.err_level > 0)].copy()
+    pairs['log_difference'] = np.log(pairs.err_level) - np.log(pairs.err_reference)
+    return pairs, len(a), len(b)
+
+
+def effects_by_shots(pairs: pd.DataFrame, facets: Sequence[str] = ()) -> list[dict]:
+    """Fold (geometric mean of level/reference errors) with its 95% interval over independent replicates, win rate and
+    runtime fold at each system, shot budget and row knob (``facets``) of the declaration."""
+    rows = []
+    for key, group in pairs.groupby(['system', 'shots', *facets], dropna=False):
+        per_unit = group.groupby('unit').log_difference.mean()
+        half = stats.t.ppf(.975, len(per_unit) - 1) * per_unit.std(ddof=1) / np.sqrt(len(per_unit)) if len(per_unit) > 2 else np.nan
+        row = {**dict(zip(['system', 'shots', *facets], key)), 'n_pairs': len(group), 'n_units': len(per_unit),
+               'fold': float(np.exp(per_unit.mean())), 'fold_low': float(np.exp(per_unit.mean() - half)), 'fold_high': float(np.exp(per_unit.mean() + half)),
+               'win_rate': float((group.log_difference < 0).mean()), 'runtime_fold': np.nan}
+        if 't_reference' in group:
+            timed = group[(group.t_reference > 0) & (group.t_level > 0)]
+            if len(timed):
+                row['runtime_fold'] = float(np.exp((np.log(timed.t_level) - np.log(timed.t_reference)).mean()))
+        rows.append(row)
+    return rows
+
+
+def fit_ols(frame: pd.DataFrame, spec: Mapping[str, Any]) -> tuple[tuple[Any, bool, str] | None, pd.DataFrame]:
+    """``((fit, infer, formula), rows)`` of the log-error OLS of one declaration; ``(None, rows)`` when the reference or a second
+    level is missing. ``infer`` is whether there are enough independent clusters for inferential (clustered) output."""
+    import statsmodels.formula.api as smf
+    factor, reference, blocks = spec['factor'], spec['reference'], spec.get('blocks', [])
+    positive = frame[(frame.err > 0) & np.isfinite(frame.err) & (frame.shots > 0)].copy()
+    columns = [factor, *blocks, *([spec['interaction']] if spec.get('interaction') else [])]
+    for column in columns:
+        if column not in positive:
+            raise ValueError(f"{spec['name']}: unknown model column {column}")
+    positive = positive.dropna(subset=columns)
+    if reference not in positive[factor].unique() or positive[factor].nunique() < 2:
+        return None, positive
+    positive['log_error'] = np.log(positive.err)
+    positive['log_shots'] = np.log(positive.shots)
+    term = f'C(Q({factor!r}), Treatment(reference={reference!r}))'
+    if spec.get('interaction'):
+        term += f' * C(Q({spec["interaction"]!r}))'
+    formula = 'log_error ~ ' + term + ' + log_shots' + ''.join(f' + C(Q({c!r}))' for c in blocks)
+    fit = smf.ols(formula, positive).fit()
+    infer = positive.unit.nunique() >= 10 and fit.df_resid > 0
+    if infer:
+        fit = fit.get_robustcov_results(cov_type='cluster', groups=positive.unit, use_correction=True)
+    return (fit, infer, formula), positive
+
+
+def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None) -> pd.DataFrame:
+    output = Path(output_dir or study.output_dir)
+    csv = output / 'csv'
+    csv.mkdir(parents=True, exist_ok=True)
+    data = prepare(runs, study)
+    tests, pairs_all, by_shots, residuals = [], [], [], []
+    for spec in study.sections.get('ablation', []):
+        factor, name, reference = spec['factor'], spec['name'], spec['reference']
+        frame = select(data, spec.get('filter', {}))
+        if factor not in frame:
+            raise ValueError(f'{name}: unknown factor {factor}')
+        frame = frame[frame[factor].isin(spec['levels'])].copy()
+        # Identity of a random replicate, shared across repeated shot budgets/settings.
+        frame['unit'] = frame.system.astype(str) + ':' + frame.seed.astype(str)
+        unknown = frame.seed.isna()
+        frame.loc[unknown, 'unit'] = frame.loc[unknown, 'condition'].astype(str) + ':rep' + frame.loc[unknown, 'replicate'].astype(str)
+        keys = spec.get('match', [c for c in CELL if c not in ('condition', 'group', factor, *spec.get('defined_by', []))])
+        keys = [c for c in dict.fromkeys([*keys, 'replicate', 'seed']) if c != factor]
+        for level in spec['levels']:
+            if level == reference:
+                continue
+            pairs, n_reference, n_level = paired_cells(frame, factor, reference, level, keys)
+            independent = pairs.groupby('unit').log_difference.mean()
+            result = paired_effect(np.ones(len(independent)), np.exp(independent.to_numpy()))
+            tests.append({'ablation': name, 'factor': factor, 'reference': reference, 'level': level,
+                          'test': 'paired_wilcoxon', **result, 'matched_cells': len(pairs),
+                          'rows_missing_pair_seed': int(frame.seed.isna().sum()),
+                          'unmatched_reference_cells': n_reference - len(pairs), 'unmatched_level_cells': n_level - len(pairs)})
+            pairs_all.append(pairs.assign(ablation=name, level=level))
+            facets = [c for c in dict.fromkeys([*spec.get('blocks', []), *([spec['interaction']] if spec.get('interaction') else [])])
+                      if c not in ('system', factor) and c in pairs and pairs[c].nunique(dropna=False) > 1]
+            by_shots += [{'ablation': name, 'factor': factor, 'reference': reference, 'level': level, **row}
+                         for row in effects_by_shots(pairs, facets)]
+        if frame.empty:
+            continue
+        # A pooled OLS point estimate is allowed; inferential output needs enough independent clusters.
+        fitted, positive = fit_ols(frame, spec)
+        if fitted is None:
+            tests.append({'ablation': name, 'test': 'ols', 'factor': factor, 'level': LEVEL_UNAVAILABLE, 'reference': reference,
+                          'fold': np.nan, 'p': np.nan, 'n': positive.unit.nunique(),
+                          'warning': 'OLS unavailable: need the reference and at least one other declared level with complete model inputs.'})
+            continue
+        fit, infer, formula = fitted
+        names, conf = fit.model.exog_names, np.asarray(fit.conf_int())
+        for i in factor_terms(names, factor):
+            tests.append({'ablation': name, 'test': 'ols', 'factor': factor, 'level': names[i], 'reference': reference,
+                          'fold': float(np.exp(np.asarray(fit.params)[i])),
+                          'ci_low': float(np.exp(conf[i, 0])) if infer else np.nan,
+                          'ci_high': float(np.exp(conf[i, 1])) if infer else np.nan,
+                          'p': float(np.asarray(fit.pvalues)[i]) if infer else np.nan, 'n': positive.unit.nunique(),
+                          'r_squared': float(fit.rsquared),
+                          'warning': '' if infer else 'Fewer than 10 independent clusters or no residual degrees of freedom: descriptive OLS only.',
+                          'formula': formula})
+        residuals.append(pd.DataFrame({'ablation': name, 'residual': np.asarray(fit.resid)}))
+    table = pd.DataFrame(tests)
+    if len(table):
+        table['q'] = bh_adjust(table.p)          # one family: every reported test of the study
+    table.to_csv(csv / 'ablation_tests.csv', index=False)
+    pd.DataFrame(by_shots).to_csv(csv / 'ablation_by_shots.csv', index=False)
+    (pd.concat(pairs_all, ignore_index=True) if pairs_all else pd.DataFrame()).to_csv(csv / 'ablation_pairs.csv', index=False)
+    (pd.concat(residuals, ignore_index=True) if residuals else pd.DataFrame(columns=['ablation', 'residual'])
+     ).to_csv(csv / 'ablation_residuals.csv', index=False)
+    return table
+
+
+def main(argv: list[str] | None = None) -> None:
+    from .config import load_study
+    from .layout import report_lock
+    from .load import load_runs
+    from .references import attach_errors, study_references
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('study')
+    parser.add_argument('--output-dir')
+    args = parser.parse_args(argv)
+    study = load_study(args.study)
+    with report_lock(Path(args.output_dir or study.output_dir)):
+        runs, _, _ = load_runs(study)
+        run(study, attach_errors(runs, study_references(study)), output_dir=args.output_dir)
+
+
+if __name__ == '__main__':
+    main()

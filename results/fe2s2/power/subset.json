@@ -1,0 +1,57 @@
+{
+  "filter": {
+    "system": "fe2s2",
+    "frame": "CASSCF",
+    "senset": "0-2-4-6-8-10",
+    "window": 1,
+    "enrich_between_rounds": false,
+    "skip_unfunded": false,
+    "tol": "unset",
+    "angles": [
+      "en-csf",
+      "mp2",
+      "uniform"
+    ]
+  },
+  "pp_rot_preferences": [
+    "analytical_max20",
+    "none"
+  ],
+  "pp_rot_used": "analytical_max20",
+  "levels": {
+    "scorer": 5,
+    "rounds": 2,
+    "angles": 3
+  },
+  "rows": 800,
+  "cells": 148,
+  "conditions": [
+    "casscf_orbitals_broken_orbenes_sample-only",
+    "casscf_orbitals_en_per_csf_orbene_en_bandit_goodturing_ablation-sample-only",
+    "casscf_orbitals_en_per_csf_orbene_qsense_amp_ablation_sample-only",
+    "casscf_orbitals_en_per_csf_orbene_sample-only",
+    "casscf_orbitals_rohf_orbenes_sample-only",
+    "casscf_orbitals_sample-only"
+  ],
+  "scorers": [
+    "en",
+    "en_bandit_block",
+    "en_bandit_loo",
+    "en_bandit_loo_goodturing",
+    "en_noamp",
+    "uniform"
+  ],
+  "rounds": [
+    3.0,
+    9.0
+  ],
+  "angles": [
+    "en-csf",
+    "mp2"
+  ],
+  "stuck_cells": 28,
+  "stuck_conditions": [
+    "casscf_orbitals_broken_orbenes_sample-only"
+  ],
+  "cells_with_one_replicate": 0
+}

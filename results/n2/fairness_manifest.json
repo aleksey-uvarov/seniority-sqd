@@ -1,0 +1,561 @@
+{
+  "ucj_spin_completion": false,
+  "ucj_legacy_rows": 540,
+  "reference_energies": {
+    "1.10": -109.04823164388019,
+    "1.50": -108.92301971830987,
+    "2.50": -108.75703369194126,
+    "1.50-stable": -108.91993082097403,
+    "2.50-stable": -108.72671532300241
+  },
+  "warnings": [
+    "QSENSE: 360 selected rows have unknown spin for the reported energy.",
+    "QSENSE and UCJ use different orbital frames; both are compared against the one reference energy of the system."
+  ],
+  "hci_selection": [
+    {
+      "dim": 8960,
+      "E": -108.75703364417453,
+      "eps": 1e-05,
+      "iteration": 6,
+      "system": "2.50",
+      "frame": "DMRG",
+      "seed": "hf",
+      "err": 4.776673279138777e-08
+    },
+    {
+      "dim": 9372,
+      "E": -108.75703364098666,
+      "eps": 1e-05,
+      "iteration": 6,
+      "system": "2.50",
+      "frame": "HF_other_pi_mixing",
+      "seed": "hf",
+      "err": 5.095459698623017e-08
+    },
+    {
+      "dim": 13622,
+      "E": -108.75703363532485,
+      "eps": 1e-05,
+      "iteration": 6,
+      "system": "2.50",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 5.661641466758738e-08
+    },
+    {
+      "dim": 13880,
+      "E": -108.92301960011494,
+      "eps": 1e-05,
+      "iteration": 6,
+      "system": "1.50",
+      "frame": "HF_other_pi_mixing",
+      "seed": "hf",
+      "err": 1.1819493295206485e-07
+    },
+    {
+      "dim": 13643,
+      "E": -108.92301959196143,
+      "eps": 1e-05,
+      "iteration": 6,
+      "system": "1.50",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 1.2634843926662143e-07
+    },
+    {
+      "dim": 18998,
+      "E": -108.72671516540998,
+      "eps": 1e-05,
+      "iteration": 6,
+      "system": "2.50-stable",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 1.5759242444346455e-07
+    },
+    {
+      "dim": 11177,
+      "E": -109.0482314856949,
+      "eps": 1e-05,
+      "iteration": 6,
+      "system": "1.10",
+      "frame": "HF_other_pi_mixing",
+      "seed": "hf",
+      "err": 1.5818528709132806e-07
+    },
+    {
+      "dim": 10781,
+      "E": -109.04823147085534,
+      "eps": 1e-05,
+      "iteration": 5,
+      "system": "1.10",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 1.7302484422998532e-07
+    },
+    {
+      "dim": 11219,
+      "E": -109.04823145573742,
+      "eps": 1e-05,
+      "iteration": 6,
+      "system": "1.10",
+      "frame": "DMRG",
+      "seed": "hf",
+      "err": 1.8814276359080395e-07
+    },
+    {
+      "dim": 24546,
+      "E": -108.91993058300696,
+      "eps": 1e-05,
+      "iteration": 6,
+      "system": "1.50-stable",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 2.379670718255511e-07
+    },
+    {
+      "dim": 26691,
+      "E": -108.92301938527774,
+      "eps": 1e-05,
+      "iteration": 6,
+      "system": "1.50",
+      "frame": "DMRG",
+      "seed": "hf",
+      "err": 3.3303213342605886e-07
+    },
+    {
+      "dim": 4746,
+      "E": -108.75702843407272,
+      "eps": 0.0001,
+      "iteration": 6,
+      "system": "2.50",
+      "frame": "HF_other_pi_mixing",
+      "seed": "hf",
+      "err": 5.2578685370008316e-06
+    },
+    {
+      "dim": 3916,
+      "E": -108.75702786997078,
+      "eps": 0.0001,
+      "iteration": 6,
+      "system": "2.50",
+      "frame": "DMRG",
+      "seed": "hf",
+      "err": 5.821970475494709e-06
+    },
+    {
+      "dim": 7676,
+      "E": -108.7570258974601,
+      "eps": 0.0001,
+      "iteration": 6,
+      "system": "2.50",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 7.794481163614364e-06
+    },
+    {
+      "dim": 9606,
+      "E": -108.72670719477398,
+      "eps": 0.0001,
+      "iteration": 6,
+      "system": "2.50-stable",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 8.128228429882256e-06
+    },
+    {
+      "dim": 4174,
+      "E": -109.04821960625206,
+      "eps": 0.0001,
+      "iteration": 6,
+      "system": "1.10",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 1.2037628124517141e-05
+    },
+    {
+      "dim": 4231,
+      "E": -109.0482194782226,
+      "eps": 0.0001,
+      "iteration": 5,
+      "system": "1.10",
+      "frame": "DMRG",
+      "seed": "hf",
+      "err": 1.2165657579998879e-05
+    },
+    {
+      "dim": 4434,
+      "E": -109.04821912700224,
+      "eps": 0.0001,
+      "iteration": 6,
+      "system": "1.10",
+      "frame": "HF_other_pi_mixing",
+      "seed": "hf",
+      "err": 1.2516877944790394e-05
+    },
+    {
+      "dim": 6807,
+      "E": -108.9230019362946,
+      "eps": 0.0001,
+      "iteration": 6,
+      "system": "1.50",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 1.7782015277134633e-05
+    },
+    {
+      "dim": 7246,
+      "E": -108.9230016957448,
+      "eps": 0.0001,
+      "iteration": 6,
+      "system": "1.50",
+      "frame": "HF_other_pi_mixing",
+      "seed": "hf",
+      "err": 1.802256507232869e-05
+    },
+    {
+      "dim": 11487,
+      "E": -108.91990326429244,
+      "eps": 0.0001,
+      "iteration": 6,
+      "system": "1.50-stable",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 2.755668158727076e-05
+    },
+    {
+      "dim": 12184,
+      "E": -108.92299050776224,
+      "eps": 0.0001,
+      "iteration": 6,
+      "system": "1.50",
+      "frame": "DMRG",
+      "seed": "hf",
+      "err": 2.9210547637603668e-05
+    },
+    {
+      "dim": 1376,
+      "E": -108.75689969016472,
+      "eps": 0.001,
+      "iteration": 5,
+      "system": "2.50",
+      "frame": "DMRG",
+      "seed": "hf",
+      "err": 0.00013400177654432355
+    },
+    {
+      "dim": 1560,
+      "E": -108.7568288042164,
+      "eps": 0.001,
+      "iteration": 5,
+      "system": "2.50",
+      "frame": "HF_other_pi_mixing",
+      "seed": "hf",
+      "err": 0.00020488772486260132
+    },
+    {
+      "dim": 2836,
+      "E": -108.75680905442788,
+      "eps": 0.001,
+      "iteration": 5,
+      "system": "2.50",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 0.0002246375133836409
+    },
+    {
+      "dim": 3138,
+      "E": -108.72635754274351,
+      "eps": 0.001,
+      "iteration": 7,
+      "system": "2.50-stable",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 0.00035778025889499077
+    },
+    {
+      "dim": 919,
+      "E": -109.0478632052736,
+      "eps": 0.001,
+      "iteration": 4,
+      "system": "1.10",
+      "frame": "DMRG",
+      "seed": "hf",
+      "err": 0.00036843860658564154
+    },
+    {
+      "dim": 793,
+      "E": -109.04780062440288,
+      "eps": 0.001,
+      "iteration": 5,
+      "system": "1.10",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 0.0004310194773040621
+    },
+    {
+      "dim": 875,
+      "E": -109.04775966401591,
+      "eps": 0.001,
+      "iteration": 4,
+      "system": "1.10",
+      "frame": "HF_other_pi_mixing",
+      "seed": "hf",
+      "err": 0.00047197986427249816
+    },
+    {
+      "dim": 1596,
+      "E": -108.9222260471097,
+      "eps": 0.001,
+      "iteration": 6,
+      "system": "1.50",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 0.0007936712001708202
+    },
+    {
+      "dim": 1737,
+      "E": -108.9221143063286,
+      "eps": 0.001,
+      "iteration": 5,
+      "system": "1.50",
+      "frame": "HF_other_pi_mixing",
+      "seed": "hf",
+      "err": 0.0009054119812788031
+    },
+    {
+      "dim": 2631,
+      "E": -108.92188478512004,
+      "eps": 0.001,
+      "iteration": 5,
+      "system": "1.50",
+      "frame": "DMRG",
+      "seed": "hf",
+      "err": 0.0011349331898315995
+    },
+    {
+      "dim": 2463,
+      "E": -108.91862099633408,
+      "eps": 0.001,
+      "iteration": 5,
+      "system": "1.50-stable",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 0.0013098246399465552
+    }
+  ],
+  "qsense_selection": {
+    "condition": "HF_orbitals_sample-only",
+    "method": [
+      "en",
+      "en_bandit_loo",
+      "en_bandit_block"
+    ],
+    "rounds": [
+      3,
+      9
+    ],
+    "senset": "0-2-4-6",
+    "window": [
+      1
+    ],
+    "beta": [
+      0.0
+    ],
+    "pp_rot": "analytical_max20"
+  },
+  "ucj_selection": [
+    {
+      "system": "2.50",
+      "frame": "HF_other_pi_mixing",
+      "source": "10O",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 10000000,
+      "n": 5,
+      "geom_mean": 0.005486088704724594,
+      "geom_sem_factor": 1.0225038462224783,
+      "mean_dim": 1935.2,
+      "std_dim": 113.95481560688869,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "2.50",
+      "frame": "HF_other_pi_mixing",
+      "source": "10O",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 1000000,
+      "n": 5,
+      "geom_mean": 0.0058320401739331475,
+      "geom_sem_factor": 1.0191206900708523,
+      "mean_dim": 1288.2,
+      "std_dim": 58.76393451769546,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "2.50",
+      "frame": "HF_other_pi_mixing",
+      "source": "10O",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 100000,
+      "n": 5,
+      "geom_mean": 0.007597870944415554,
+      "geom_sem_factor": 1.0452916881401013,
+      "mean_dim": 857.4,
+      "std_dim": 42.506470095739544,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.10",
+      "frame": "HF_other_pi_mixing",
+      "source": "10O",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 10000000,
+      "n": 5,
+      "geom_mean": 0.013185174630906673,
+      "geom_sem_factor": 1.0004215297980097,
+      "mean_dim": 5081.2,
+      "std_dim": 137.31787938939343,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.10",
+      "frame": "HF_other_pi_mixing",
+      "source": "10O",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 1000000,
+      "n": 5,
+      "geom_mean": 0.013597555781090318,
+      "geom_sem_factor": 1.0055880417416376,
+      "mean_dim": 2430.6,
+      "std_dim": 128.51381248721867,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.10",
+      "frame": "HF_other_pi_mixing",
+      "source": "10O",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 100000,
+      "n": 5,
+      "geom_mean": 0.015241239633045831,
+      "geom_sem_factor": 1.0082635872390175,
+      "mean_dim": 986.4,
+      "std_dim": 75.4539594719853,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.50",
+      "frame": "HF_other_pi_mixing",
+      "source": "10O",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 10000000,
+      "n": 5,
+      "geom_mean": 0.015463484095835705,
+      "geom_sem_factor": 1.003253671700233,
+      "mean_dim": 5313.2,
+      "std_dim": 238.85707023238814,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.50",
+      "frame": "HF_other_pi_mixing",
+      "source": "10O",
+      "reps": 2,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 1000000,
+      "n": 5,
+      "geom_mean": 0.015759481590290492,
+      "geom_sem_factor": 1.0022865216227876,
+      "mean_dim": 3608.2,
+      "std_dim": 109.62070972220532,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "2.50",
+      "frame": "HF_other_pi_mixing",
+      "source": "10O",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 10000,
+      "n": 5,
+      "geom_mean": 0.01655240405942226,
+      "geom_sem_factor": 1.0300460772875413,
+      "mean_dim": 353.4,
+      "std_dim": 27.83522947633089,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.50",
+      "frame": "HF_other_pi_mixing",
+      "source": "10O",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 100000,
+      "n": 5,
+      "geom_mean": 0.0167304944017997,
+      "geom_sem_factor": 1.0031309480180692,
+      "mean_dim": 1822.6,
+      "std_dim": 88.72880028491313,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.50",
+      "frame": "HF_other_pi_mixing",
+      "source": "10O",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 10000,
+      "n": 5,
+      "geom_mean": 0.019231332020652615,
+      "geom_sem_factor": 1.0178884862822477,
+      "mean_dim": 954.8,
+      "std_dim": 70.26521187614821,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.10",
+      "frame": "HF_other_pi_mixing",
+      "source": "10O",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 10000,
+      "n": 5,
+      "geom_mean": 0.02104375615183929,
+      "geom_sem_factor": 1.0516967593300743,
+      "mean_dim": 254.0,
+      "std_dim": 48.974483151943524,
+      "n_spin_unknown": 5
+    }
+  ]
+}

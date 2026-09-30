@@ -1,0 +1,178 @@
+{
+  "ucj_spin_completion": false,
+  "ucj_legacy_rows": 156,
+  "reference_energies": {
+    "fe2s2": -116.51718030417177
+  },
+  "warnings": [
+    "QSENSE: 80 selected rows have unknown spin for the reported energy."
+  ],
+  "hci_selection": [
+    {
+      "dim": 49445,
+      "E": -116.5171800210148,
+      "eps": 1e-05,
+      "iteration": 10,
+      "system": "fe2s2",
+      "frame": "reopt",
+      "seed": "hf",
+      "err": 2.831569787531407e-07
+    },
+    {
+      "dim": 54684,
+      "E": -116.51717902107924,
+      "eps": 1e-05,
+      "iteration": 8,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 1.28309253000225e-06
+    },
+    {
+      "dim": 50769,
+      "E": -116.51717807790182,
+      "eps": 1e-05,
+      "iteration": 8,
+      "system": "fe2s2",
+      "frame": "DMRG",
+      "seed": "hf",
+      "err": 2.226269955940552e-06
+    },
+    {
+      "dim": 23457,
+      "E": -116.5171241869912,
+      "eps": 0.0001,
+      "iteration": 10,
+      "system": "fe2s2",
+      "frame": "reopt",
+      "seed": "hf",
+      "err": 5.611718057707549e-05
+    },
+    {
+      "dim": 20104,
+      "E": -116.51687725117208,
+      "eps": 0.0001,
+      "iteration": 25,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.00030305299969768384
+    },
+    {
+      "dim": 9209,
+      "E": -116.51629026080477,
+      "eps": 0.0001,
+      "iteration": 15,
+      "system": "fe2s2",
+      "frame": "DMRG",
+      "seed": "hf",
+      "err": 0.00089004336700782
+    },
+    {
+      "dim": 1653,
+      "E": -116.5150600075967,
+      "eps": 0.001,
+      "iteration": 11,
+      "system": "fe2s2",
+      "frame": "DMRG",
+      "seed": "hf",
+      "err": 0.002120296575071734
+    },
+    {
+      "dim": 2169,
+      "E": -116.51501629587185,
+      "eps": 0.001,
+      "iteration": 12,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.002164008299928355
+    },
+    {
+      "dim": 2828,
+      "E": -116.51334430291053,
+      "eps": 0.001,
+      "iteration": 8,
+      "system": "fe2s2",
+      "frame": "reopt",
+      "seed": "hf",
+      "err": 0.0038360012612486116
+    }
+  ],
+  "qsense_selection": {
+    "condition": "casscf_orbitals_en_per_csf_orbene_qsense_amp_ablation_sample-only",
+    "method": "en",
+    "rounds": [
+      3,
+      9
+    ],
+    "senset": "0-2-4-6-8-10",
+    "pp_rot": "analytical_max20"
+  },
+  "ucj_selection": [
+    {
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "source": "UCJ_SQD",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 10000000,
+      "n": 5,
+      "geom_mean": 0.15011708180226102,
+      "geom_sem_factor": 1.018696822804518,
+      "mean_dim": 19656.0,
+      "std_dim": 547.494748833265,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "source": "UCJ_SQD",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 1000000,
+      "n": 5,
+      "geom_mean": 0.1714647826581758,
+      "geom_sem_factor": 1.0011566587499519,
+      "mean_dim": 11474.6,
+      "std_dim": 662.4777732120527,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "source": "UCJ_SQD",
+      "reps": 3,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 100000,
+      "n": 5,
+      "geom_mean": 0.18907814874593226,
+      "geom_sem_factor": 1.0276689796373073,
+      "mean_dim": 4903.0,
+      "std_dim": 495.3534091938805,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "source": "UCJ_SQD",
+      "reps": 2,
+      "split_spins": true,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 10000,
+      "n": 5,
+      "geom_mean": 0.22127262396478975,
+      "geom_sem_factor": 1.001244656625325,
+      "mean_dim": 1558.0,
+      "std_dim": 107.88883167408942,
+      "n_spin_unknown": 5
+    }
+  ]
+}

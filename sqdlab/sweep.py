@@ -1,0 +1,247 @@
+"""Run declared experiments through the existing, validated sweep drivers.
+
+python -m sqdlab.sweep studies/n2.toml <experiment substring> --dry-run
+"""
+from __future__ import annotations
+import argparse
+from contextlib import ExitStack
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+from itertools import product
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import uuid
+
+from .config import Experiment, Study, load_study
+from .layout import REPO_ROOT, DRIVER, UCJ_DRIVER, method_dir, samples_dir, pp_dir, ucj_replicate_dir
+from .registry import KNOBS, applicable_knobs, driver_args, ucj_driver_args, parse_space, parse_senset, is_contiguous
+
+THREAD_VARS = ('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS','VECLIB_MAXIMUM_THREADS',
+               'NUMEXPR_NUM_THREADS','PYCI_NUM_THREADS')
+
+
+def seed_for(salt: str, system: str, replicate: int) -> int:
+    """Pair across methods/knobs, independently of directory/group names."""
+    text=json.dumps([salt,system,replicate],separators=(',',':'))
+    return int.from_bytes(hashlib.sha256(text.encode()).digest()[:4],'big')
+
+
+@dataclass(frozen=True)
+class Call:
+    stage: str
+    group: str
+    replicate: int
+    method: str
+    argv: tuple[str,...]
+    output: Path
+    seed: int
+    cache_key: str | None = None
+
+
+def cache_key(fcidump: Path, values: dict) -> str:
+    """Use exactly main.py's cache inputs and the cache module's key builders."""
+    import csf_ucsf_cache as cache
+    from main import _resolve_sidecar_path
+    from fcidump_orbene import validate_sidecar_source
+    header=fcidump.read_text()[:4096]
+    meta={k.upper():int(v) for k,v in re.findall(r'\b(NORB|NELEC)\s*=\s*(\d+)',header,re.I)}
+    lo,hi=parse_space(values['csf_space']);ulo,uhi=parse_space(values['ucsf_space'])
+    sens=list(parse_senset(values['senset']))
+    _,fields=cache.csf_cache_key(cache.file_fingerprint(str(fcidump)),meta['NELEC'],meta['NORB'],lo,hi,
+                               None if is_contiguous(values['senset']) else sens,sens[-1],fcidump.stem)
+    angle=values['angles'];orbene=values['orbene'];theta=None;sidecar=None
+    if angle=='en-csf':
+        theta=values.get('theta_ref','max')
+        if theta=='max':theta=min(2*(hi-lo+1)-(meta['NELEC']-2*lo),meta['NELEC']-2*lo)
+        elif theta!='hf':theta=int(theta)
+    if angle=='mp2' and orbene in ('auto','sidecar'):
+        explicit=values.get('orbene_file')
+        sidecar=_resolve_sidecar_path(str(fcidump),str(REPO_ROOT/explicit) if explicit else None)
+        if orbene=='sidecar' and sidecar is None:raise FileNotFoundError(f'Orbital-energy sidecar for {fcidump}')
+        if sidecar is not None:validate_sidecar_source(sidecar)
+    return cache.ucsf_cache_key(fields,orbene,cache.file_fingerprint(sidecar) if sidecar else None,ulo,uhi,
+        values.get('mp2_thrsh',0.),values.get('avo',False),fcidump.stem,angle,theta,values.get('supplement_mp2',False))[0]
+
+
+def plan(study: Study, exp: Experiment, *, replicates=None, only=None) -> list[Call]:
+    if not exp.generate:raise ValueError(f'{exp.name} is legacy data; select a generation recipe')
+    calls=[];warmups={};names={};root=REPO_ROOT/exp.path
+    reps=exp.replicates if replicates is None else tuple(replicates)
+    if set(reps)-set(exp.replicates):raise ValueError('Requested replicates must be declared in the experiment')
+    cores=exp.resources.cores or os.cpu_count() or 1
+    concurrency=min(exp.resources.max_concurrent or max(1,len(exp.methods)),cores)
+    def jobs(stage,method):return min(exp.resources.jobs_for(stage,method),max(1,cores//concurrency))
+    for group in exp.groups:
+        molecule=REPO_ROOT/study.systems[group.system].fcidump(exp.frame)
+        for method in exp.methods if exp.driver=='qsense' else ('ucj',):
+            if only and not any(token in group.name or token==method for token in only):continue
+            knobs=applicable_knobs(exp.cell_knobs(group,method),method) if exp.driver=='qsense' else exp.knobs
+            if exp.driver=='qsense':
+                cache_knobs={name:knobs.get(name,k.defaults()) for name,k in KNOBS.items() if k.ucsf_key}
+                cache_knobs={k:v for k,v in cache_knobs.items() if v}
+                for vals in product(*cache_knobs.values()):
+                    fixed=dict(zip(cache_knobs,vals));key=cache_key(molecule,fixed)
+                    cache_path=REPO_ROOT/exp.cache_dir/key
+                    if key not in warmups and not (cache_path/'manifest.json').is_file():
+                        warm={name:(value,) for name,value in fixed.items()}
+                        warm['shots']=(1000,)
+                        warm=applicable_knobs(warm,'uniform')
+                        # named by the molecule file and the cache-keying knobs, like an experiment
+                        name='_'.join([Path(molecule).name,*(KNOBS[n].name_token(v) for n,v in fixed.items())])
+                        if names.setdefault(name,key)!=key:
+                            raise ValueError(f'Warm-up directory name {name!r} is shared by two UCSF cache keys; '
+                                             'the molecule files have the same base name')
+                        out=root/'_cache_warmup'/name
+                        argv=[sys.executable,str(DRIVER),'--molecule-input',str(molecule),
+                              *driver_args(warm,'uniform',call='sample_only'),'--sample-only',
+                              '--cache-dir',str(REPO_ROOT/exp.cache_dir),'--output-dir',str(out),
+                              '--seed','42','--match-seed','--n-jobs','1','--nparal',str(cores),
+                              '--export-pair-amplitudes']
+                        warmups[key]=Call('warmup',group.name,0,'uniform',tuple(argv),out,42,key)
+            for rep in reps:
+                seed=seed_for(exp.seed_salt,group.system,rep)
+                if exp.driver=='ucj':
+                    out=ucj_replicate_dir(root,group.name,rep)
+                    argv=[sys.executable,str(UCJ_DRIVER),str(molecule),*ucj_driver_args(knobs),
+                          '--output_dir',str(out),'--seed',str(seed),'--n-jobs',str(jobs('ucj','ucj'))]
+                    calls.append(Call('ucj',group.name,rep,method,tuple(argv),out,seed))
+                    continue
+                out=method_dir(root,group.name,rep,method)
+                mode='sample_only' if exp.post is not None else 'full'
+                argv=[sys.executable,str(DRIVER),'--molecule-input',str(molecule),
+                      *driver_args(knobs,method,call=mode),'--output-dir',str(out),
+                      '--cache-dir',str(REPO_ROOT/exp.cache_dir),'--seed',str(seed),'--match-seed',
+                      '--export-allocation','--n-jobs',str(jobs('sampling',method)),'--nparal','1']
+                if mode=='sample_only':argv.append('--sample-only')
+                if method != 'uniform':argv.append('--export-round-history')
+                calls.append(Call('sample' if exp.post is not None else 'full',group.name,rep,method,tuple(argv),out,seed))
+                if exp.post is not None:
+                    samples=samples_dir(root,group.name,rep,method,molecule);out=pp_dir(samples,exp.pp_label)
+                    argv=[sys.executable,str(DRIVER),'--molecule-input',str(molecule),
+                          *driver_args(knobs,method,call='processing'),'--from-samples',
+                          '--jsonl-dir',str(samples),'--sds-dir',str(samples),'--output-dir',str(out),
+                          '--seed',str(seed),'--match-seed','--n-jobs',str(jobs('processing',method)),'--nparal','1']
+                    calls.append(Call('pp',group.name,rep,method,tuple(argv),out,seed))
+    return [*warmups.values(),*calls]
+
+
+def utcnow():return datetime.now(timezone.utc).isoformat()
+
+
+def execute(study, exp, calls, *, dry_run=False, force=False):
+    if dry_run:
+        for call in calls:print(f'[{call.stage}] {shlex.join(call.argv)}')
+        counts={stage:sum(c.stage==stage for c in calls) for stage in ('warmup','sample','pp','full','ucj')}
+        print(json.dumps({'calls':counts}))
+        return
+    root=REPO_ROOT/exp.path;root.mkdir(parents=True,exist_ok=True)
+    with (root/'.sweep.lock').open('a') as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:raise RuntimeError(f'Another sweep is writing {root}') from None
+        commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO_ROOT,text=True).strip()
+        dirty=bool(subprocess.check_output(['git','status','--porcelain','--untracked-files=normal'],cwd=REPO_ROOT))
+        if dirty:print('Warning: working tree is dirty; recorded in sweep_manifest.jsonl.',file=sys.stderr)
+        manifest=root/'sweep_manifest.jsonl'
+        previous=[]
+        if manifest.exists():
+            for line in manifest.read_text().splitlines():
+                try:previous.append(json.loads(line))
+                except json.JSONDecodeError:pass
+        latest_ucj = {}
+        for record in previous:
+            if record.get('stage') != 'ucj':
+                continue
+            output = record.get('output')
+            if output is None and '--output_dir' in record.get('argv', []):
+                output = record['argv'][record['argv'].index('--output_dir') + 1]
+            if output is not None:
+                latest_ucj[output] = record
+        env={**os.environ,**{k:'1' for k in THREAD_VARS}}
+        def run(call):
+            call.output.mkdir(parents=True,exist_ok=True)
+            log=root/f'{call.stage}_{uuid.uuid4().hex}.log'
+            record={'stage':call.stage,'group':call.group,'replicate':call.replicate,'method':call.method,
+                    'seed':call.seed,'argv':list(call.argv),'output':str(call.output),
+                    'git_commit':commit,'dirty':dirty,'start':utcnow(),'log':str(log)}
+            with ExitStack() as stack, log.open('w') as fh:
+                if call.stage=='warmup':
+                    cache_dir=REPO_ROOT/exp.cache_dir
+                    cache_dir.mkdir(parents=True,exist_ok=True)
+                    cache_lock=stack.enter_context((cache_dir/'.warmup.lock').open('a'))
+                    fcntl.flock(cache_lock,fcntl.LOCK_EX)
+                try:code=subprocess.run(call.argv,cwd=REPO_ROOT,env=env,stdout=fh,stderr=subprocess.STDOUT).returncode
+                except OSError as exc:fh.write(str(exc));code=127
+            return call,{**record,'end':utcnow(),'exit_code':code}
+        workers=min(exp.resources.max_concurrent or max(1,len(exp.methods)),exp.resources.cores or os.cpu_count() or 1)
+        for stage in ('warmup','sample','full','pp','ucj'):
+            stage_calls=[c for c in calls if c.stage==stage]
+            if stage=='ucj':
+                if not force:
+                    stage_calls=[c for c in stage_calls if
+                                 latest_ucj.get(str(c.output), {}).get('exit_code') != 0 or
+                                 tuple(latest_ucj.get(str(c.output), {}).get('argv', [])) != c.argv or
+                                 not c.output.exists()]
+                # The UCJ wrapper appends CSVs, so a failed/forced attempt gets a
+                # fresh directory; previous partial successes never become extra replicates.
+                for c in stage_calls:
+                    # Invalidate old success before replacing its output. An interrupted
+                    # attempt must never make its partial directory look completed.
+                    with manifest.open('a') as fh:
+                        fh.write(json.dumps({'stage':'ucj','argv':list(c.argv),'output':str(c.output),
+                                             'start':utcnow(),'exit_code':None})+'\n')
+                        fh.flush();os.fsync(fh.fileno())
+                    if c.output.exists():
+                        archive=root/'_archive'/uuid.uuid4().hex/c.output.relative_to(root)
+                        archive.parent.mkdir(parents=True,exist_ok=True);c.output.rename(archive)
+            failed=[]
+            with ThreadPoolExecutor(max_workers=1 if stage=='warmup' else workers) as pool:
+                futures=[pool.submit(run,c) for c in stage_calls]
+                for future in as_completed(futures):
+                    call,record=future.result()
+                    with manifest.open('a') as fh:fh.write(json.dumps(record)+'\n')
+                    print(f"{stage}: {call.group}/{call.replicate}/{call.method}: exit {record['exit_code']}")
+                    if exp.stage_outputs:subprocess.run(['git','add','-f','--',str(call.output),str(manifest)],cwd=REPO_ROOT,check=True)
+                    if record['exit_code']:failed.append(record['log'])
+            if failed:raise RuntimeError(f'{stage} failed; dependent stages stopped. Logs: {failed}')
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('study');parser.add_argument('experiment',nargs='?')
+    parser.add_argument('--all',action='store_true',help='Run every generatable experiment in this study, in declaration order')
+    parser.add_argument('--dry-run',action='store_true')
+    parser.add_argument('--stage',choices=['warmup','sample','pp','full','ucj'])
+    parser.add_argument('--replicates',help='Comma-separated declared replicate numbers')
+    parser.add_argument('--only',help='Comma-separated group substrings or method names')
+    parser.add_argument('-f','--force',action='store_true',help='Regenerate UCJ, archiving previous outputs')
+    args=parser.parse_args(argv)
+    if bool(args.experiment)==args.all:parser.error('Give one experiment or --all')
+    study=load_study(args.study)
+    experiments=([e for e in study.experiments.values() if e.generate] if args.all
+                 else [study.experiment(args.experiment)])
+    any_calls=False;warmups=set()
+    for exp in experiments:
+        calls=plan(study,exp,replicates=[int(x) for x in args.replicates.split(',')] if args.replicates else None,
+                   only=args.only.split(',') if args.only else None)
+        if args.stage:calls=[c for c in calls if c.stage==args.stage]
+        unique=[]
+        for call in calls:
+            if call.stage=='warmup':
+                key=(exp.cache_dir,call.cache_key)
+                if key in warmups:continue
+                warmups.add(key)
+            unique.append(call)
+        if unique:
+            any_calls=True
+            execute(study,exp,unique,dry_run=args.dry_run,force=args.force)
+    if not any_calls:parser.error('No matching calls (warmup may already be cached)')
+
+if __name__=='__main__':main()

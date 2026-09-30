@@ -1,0 +1,49 @@
+{
+  "filter": {
+    "system": "1.44",
+    "frame": "HF",
+    "senset": "0-2-4",
+    "window": 1,
+    "beta": 0.0,
+    "enrich_between_rounds": false,
+    "enrich": true,
+    "orbene": "auto",
+    "angles": [
+      "en-csf",
+      "mp2",
+      "uniform"
+    ]
+  },
+  "pp_rot_preferences": [
+    "analytical_max20",
+    "none"
+  ],
+  "pp_rot_used": "none",
+  "levels": {
+    "scorer": 5,
+    "rounds": 2,
+    "angles": 3
+  },
+  "rows": 120,
+  "cells": 40,
+  "conditions": [
+    "H2O_compare_all"
+  ],
+  "scorers": [
+    "en",
+    "en_bandit_block",
+    "en_bandit_loo",
+    "uniform"
+  ],
+  "rounds": [
+    3.0,
+    9.0,
+    27.0
+  ],
+  "angles": [
+    "mp2"
+  ],
+  "stuck_cells": 0,
+  "stuck_conditions": [],
+  "cells_with_one_replicate": 0
+}

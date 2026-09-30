@@ -1,0 +1,263 @@
+# N2 cc-pVDZ (10e,10o) bond dissociation. All paths are repo-relative.
+# Schema: sqdlab/config.py. Knob names: sqdlab/registry.py (KNOBS, UCJ_KNOBS). Existing data only.
+
+[study]
+name = "n2"
+label = "N$_2$ (cc-pVDZ, 10e,10o)"
+chem_acc_ha = 1.6e-3
+min_shots = 10_000
+sweep_root = "experiments/N2_sweep"     # generated experiments go in <sweep_root>/<experiment name>
+
+# ── systems: one per active-space Hamiltonian. Frames are distinct integrals of the same
+# Hamiltonian (sqdlab.references asserts equal FCI energies); a frame lists every FCIDUMP
+# holding its integrals, and sweeps use the first. ──
+# HF                  saddle-point RHF orbitals (the production QSENSE sweeps). At 1.10 A the
+#                     stability-repaired RHF dump is byte-identical, so it is listed here too.
+# DMRG                seniority-commutator-rotated orbitals (DMRG reference)
+# HF_other_pi_mixing  the older minimal_examples/ set: identical orbital energies, but the
+#                     degenerate pi pairs are mixed differently (integrals differ by up to
+#                     1.4), so another determinant basis. The UCJ-SQD 10O data lives in it.
+# At 1.50/2.50 A the stability-repaired RHF selects a DIFFERENT active space (FCI +3.09 and
+# +30.3 mHa above the saddle HF one): separate systems "*-stable", never pooled with the others.
+[systems."1.10"]
+geometry = "1.10"
+label = "N$_2$ 1.10 \\AA"
+nelec = [5, 5]
+[systems."1.10".frames]
+HF = ["hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_10o10e_FCIDUMP",
+      "hamiltonians/N2_at_different_stretch_distances/10o/minimal_example_no_cheating_orbenes_ensure_local_HF_stability/n2_1_10_ccpvdz_10o10e_FCIDUMP"]
+DMRG = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_with_orbenes_and_orbital_rotations_dmrg_ref/n2_1_10_10o10e_local_seniority_NC_dmrg_bd75_analytic_fixed_attempt1_rotated_FCIDUMP"
+HF_other_pi_mixing = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples/n2_1_10_ccpvdz_10o10e_FCIDUMP"
+
+[systems."1.50"]
+geometry = "1.50"
+label = "N$_2$ 1.50 \\AA"
+nelec = [5, 5]
+[systems."1.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_10o10e_FCIDUMP"
+DMRG = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_with_orbenes_and_orbital_rotations_dmrg_ref/n2_1_50_10o10e_local_seniority_NC_dmrg_bd100_analytic_fixed_attempt5_rotated_FCIDUMP"
+HF_other_pi_mixing = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples/n2_1_50_ccpvdz_10o10e_FCIDUMP"
+
+[systems."2.50"]
+geometry = "2.50"
+label = "N$_2$ 2.50 \\AA"
+nelec = [5, 5]
+[systems."2.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_10o10e_FCIDUMP"
+DMRG = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_with_orbenes_and_orbital_rotations_dmrg_ref/n2_2_50_10o10e_local_seniority_NC_dmrg_bd100_analytic_fixed_attempt1_rotated_FCIDUMP"
+HF_other_pi_mixing = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples/n2_2_50_ccpvdz_10o10e_FCIDUMP"
+
+[systems."1.50-stable"]
+label = "N$_2$ 1.50 \\AA{} (stable-RHF active space)"
+geometry = "1.50"
+nelec = [5, 5]
+frames.HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_example_no_cheating_orbenes_ensure_local_HF_stability/n2_1_50_ccpvdz_10o10e_FCIDUMP"
+
+[systems."2.50-stable"]
+label = "N$_2$ 2.50 \\AA{} (stable-RHF active space)"
+geometry = "2.50"
+nelec = [5, 5]
+frames.HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_example_no_cheating_orbenes_ensure_local_HF_stability/n2_2_50_ccpvdz_10o10e_FCIDUMP"
+
+# ── existing data (read only); knobs are read from the records themselves ──
+[[experiment]]
+dir = "experiments/N2_sweep/HF_orbitals_sample-only"
+generate = false
+label = "MP2 angles, HF orbitals"
+
+[[experiment]]
+dir = "experiments/N2_sweep/dmrg_ref_rotated_sample-only"
+generate = false
+label = "MP2 angles, DMRG-rotated orbitals"
+
+[[experiment]]
+dir = "experiments/N2_sweep/dmrg_ref_rotated"
+generate = false
+label = "MP2 angles, DMRG-rotated orbitals (full mode)"
+
+[[experiment]]
+dir = "experiments/N2_sweep/HF_orbitals_en_csf_sen0_ref_qsense_amp_ablation_sample-only"
+generate = false
+label = "EN-CSF, sen-0 reference"
+
+[[experiment]]
+dir = "experiments/N2_sweep/HF_orbitals_en_csf_hf_ref_qsense_amp_ablation_sample-only"
+generate = false
+label = "EN-CSF, HF reference"
+
+[[experiment]]
+dir = "experiments/N2_sweep/HF_orbitals_en_csf_sen0_ref_en_bandit_goodturing_ablation-sample-only"
+generate = false
+label = "EN-CSF, sen-0 reference (Good--Turing ablation)"
+
+[[experiment]]
+dir = "experiments/N2_sweep/HF_orbitals_en_csf_hf_ref_en_bandit_goodturing_ablation-sample-only"
+generate = false
+label = "EN-CSF, HF reference (Good--Turing ablation)"
+
+[[experiment]]
+dir = "experiments/N2_sweep/stable_HF_orbitals_en_csf_sen0_ref_qsense_amp_ablation_sample-only"
+generate = false
+label = "EN-CSF, sen-0 reference, stable HF"
+
+[[experiment]]
+dir = "experiments/N2_sweep/HF_orbitals_uniform_angles_ablation_sample-only"
+generate = false
+label = "Uniform angles, HF orbitals"
+
+# UCJ-SQD (standard_sqd.py: CCSD-initialized UCJOpSpinBalanced, not optimized)
+[[experiment]]
+dir = "experiments/standard_sqd_results/10O"
+generate = false
+driver = "ucj"
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF_other_pi_mixing"
+label = "UCJ-SQD"
+
+[[experiment]]
+dir = "experiments/standard_sqd_results/10O_minimal_examples_no_cheating_orbenes"
+generate = false
+driver = "ucj"
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+label = "UCJ-SQD, post-sampling rotation"
+
+# Re-run recipes are in studies/n2_important_reruns.toml.
+
+# ── analysis declarations ──────────────────────────────────────────────────────────────────
+# Headline, declared before the data (no picking afterwards): one experiment's rows; only the scorer and the
+# round count may differ between its curves. Legacy data, so this is an output test, not the manuscript headline.
+[benchmark]
+label = "Historical data: output test."
+
+[benchmark.qsense]
+condition = "HF_orbitals_sample-only"      # MP2 angles; the EN-CSF experiments' round files are ambiguous (two seeds per replicate folder)
+method = ["en", "en_bandit_loo", "en_bandit_block"]
+rounds = [3, 9]
+senset = "0-2-4-6"
+window = [1]
+beta = [0.0]
+pp_rot = "analytical_max20"
+
+[benchmark.ucj]
+reps = [1, 2, 3]
+include_legacy = true
+
+# Historical HCI benchmarks: all declared seeds and thresholds.
+[benchmark.hci]
+frames = ["HF", "DMRG", "HF_other_pi_mixing"]
+eps = [1e-3, 1e-4, 1e-5]
+seeds = ["hf", "af"]
+af_valid_frames = []
+tol = 1e-8
+
+# Comparisons among the legacy runs (MP2 angles and HF orbitals unless said otherwise). Each declaration is one figure
+# (columns: systems; rows: the listed knobs that vary) and one set of paired / OLS tests.
+[[comparison]]
+name = "rounds_by_scorer"
+dimension = true
+description = "Error against shots at R = 3 and R = 9 for each adaptive scorer (MP2 angles, HF orbitals)."
+factor = "rounds"
+reference = 3
+levels = [3, 9]
+filter = { condition = ["HF_orbitals_sample-only"], method = ["en", "en_bandit_loo", "en_bandit_block"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "method"]
+interaction = "method"
+
+[[comparison]]
+name = "adaptive_scorers"
+dimension = true
+description = "Exact PT, MLE deflated PT and block leave-out against shots, at each round count."
+factor = "method"
+reference = "en"
+levels = ["en", "en_bandit_loo", "en_bandit_block"]
+filter = { condition = ["HF_orbitals_sample-only"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+defined_by = ["amp_access", "window", "beta", "skip_unfunded"]      # the scorer's own settings
+
+[[ablation]]
+name = "amplitude_access"
+description = "Exact PT with and without amplitude access (EN-CSF angles)."
+factor = "amp_access"
+reference = false
+levels = [false, true]
+filter = { condition = ["HF_orbitals_en_csf_sen0_ref_qsense_amp_ablation_sample-only"], method = ["en"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+
+[[comparison]]
+name = "angle_source"
+description = "EN-CSF, MP2 and uniform pair angles for exact PT with amplitude access."
+factor = "angles"
+reference = "en-csf"
+levels = ["en-csf", "mp2", "uniform"]
+filter = { condition = ["HF_orbitals_en_csf_sen0_ref_qsense_amp_ablation_sample-only", "HF_orbitals_sample-only", "HF_orbitals_uniform_angles_ablation_sample-only"], method = ["en"], amp_access = [true], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+defined_by = ["orbene", "orbene_file", "theta_ref", "supplement_mp2"]
+match = ["system", "frame", "csf_space", "ucsf_space", "senset", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot"]
+
+[[ablation]]
+name = "rotation_hf"
+description = "Post-sampling orbital rotation (none, analytical 1 macro-iteration, analytical 20) on the HF frame; exact PT, R = 9."
+factor = "pp_rot"
+reference = "none"
+levels = ["none", "analytical_max1", "analytical_max20"]
+filter = { condition = ["HF_orbitals_sample-only"], method = ["en"], rounds = [9] }
+blocks = ["system"]
+bars = true
+
+[[ablation]]
+name = "rotation_dmrg"
+description = "Post-sampling orbital rotation variants (analytical and finite-difference) on the DMRG-rotated frame; exact PT, R = 9."
+factor = "pp_rot"
+reference = "none"
+levels = ["none", "analytical_max1", "analytical_max20", "fd_max1", "fd_max20"]
+filter = { condition = ["dmrg_ref_rotated_sample-only"], method = ["en"], rounds = [9] }
+blocks = ["system"]
+bars = true
+
+[[comparison]]
+name = "orbital_frame"
+dimension = true
+description = "HF against DMRG-rotated orbitals (MP2 angles, analytical rotation, R = 9)."
+factor = "frame"
+reference = "HF"
+levels = ["HF", "DMRG"]
+filter = { condition = ["HF_orbitals_sample-only", "dmrg_ref_rotated_sample-only"], method = ["en", "en_bandit_loo"], rounds = [9], pp_rot = ["analytical_max20"] }
+blocks = ["system", "method"]
+defined_by = ["orbene_file"]      # each frame has its own orbital-energy sidecar
+match = ["system", "csf_space", "ucsf_space", "senset", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot", "angles", "orbene"]
+
+[[ablation]]
+name = "window"
+dimension = true
+description = "Leave-out window W = 1 against W = 3 (DMRG frame, full mode)."
+factor = "window"
+reference = 1
+levels = [1, 3]
+filter = { condition = ["dmrg_ref_rotated"], method = ["en_bandit_loo", "en_bandit_block"] }
+blocks = ["system", "method", "rounds"]
+
+# Parity of the regenerated summaries with the notebooks' (sqdlab/parity.py; results/n2/parity_report.md).
+[[parity]]
+name = "N2_HF_orbs_pp_rot_summary"
+notebook = "notebooks/N2_HF_orbs_pp_rot_summary.csv"
+filter = { condition = "HF_orbitals_sample-only", pp_rot = "analytical_max20" }
+keys = { input_molecule = "system", adaptive_sampling_scorer = "method", adaptive_n_rounds = "rounds", en_bandit_window = "window", en_bandit_beta = "beta", shots = "shots" }
+
+[[parity]]
+name = "N2_dmrg_rotated_summary"
+notebook = "notebooks/N2_dmrg_rotated_summary.csv"
+filter = { condition = "dmrg_ref_rotated", pp_rot = "none" }
+keys = { input_molecule = "system", adaptive_sampling_scorer = "method", adaptive_n_rounds = "rounds", en_bandit_window = "window", en_bandit_beta = "beta", shots = "shots" }
+note = "The 1.50 A cells have two independent samples (different seeds, run an hour apart) in replicate_1. The loader averages a replicate folder's samples into one replicate (n = 5); the notebook counted each sample (n = 6). Cells with the same count differ by at most 5.6e-13 Ha (relative up to 3.7e-9): the notebook's reference energy differs from the PyCI solve used here by 1e-13 Ha (E_FCI at 1.10 A: -109.04823164388054 in adaptive_no_oracle.ipynb, -109.04823164388019 here)."
+# Seniority-weight figure: the DMRG ground state at these bond dimensions (spin-adapted MPS multiplets) besides the FCI weights.
+[diagnostics]
+dmrg_bond_dims = [10]
+
+# Pilot power analysis (python -m sqdlab.report studies/n2.toml --only power): the nuisance factors fixed
+# at one default, so the spread it measures is replicate-to-replicate. Rows whose knob does not apply
+# (uniform sampling has no window) pass. Crossed factors: scorer x rounds x angle source.
+[power]
+filter = { system = "1.10", frame = "HF", senset = "0-2-4-6", window = 1, skip_unfunded = false, tol = "unset", enrich_between_rounds = false, angles = ["en-csf", "mp2", "uniform"] }
+pp_rot = ["analytical_max20", "none"]     # most preferred first; the one used is recorded in power/subset.json
+levels = { scorer = 5, rounds = 2, angles = 3 }     # the planned re-run design (sqdlab/PLAN.md, step 2)

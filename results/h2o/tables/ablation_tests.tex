@@ -1,0 +1,30 @@
+\begin{longtable}{lllrrrrrrr}
+\caption{Declared ablations. fold = exp(gamma): the geometric-mean error of the level over the reference (paired: the mean over independent replicates of the paired log differences; OLS: the level coefficient with replicate-clustered 95\% interval, r\_squared of the model). BH correction covers all reported tests of the study.} \\
+\toprule
+ablation & test & level & fold & ci\_low & ci\_high & n & p & q & r\_squared \\
+\midrule
+\endfirsthead
+\caption[]{Declared ablations. fold = exp(gamma): the geometric-mean error of the level over the reference (paired: the mean over independent replicates of the paired log differences; OLS: the level coefficient with replicate-clustered 95\% interval, r\_squared of the model). BH correction covers all reported tests of the study.} \\
+\toprule
+ablation & test & level & fold & ci\_low & ci\_high & n & p & q & r\_squared \\
+\midrule
+\endhead
+\midrule
+\multicolumn{10}{r}{Continued on next page} \\
+\midrule
+\endfoot
+\bottomrule
+\endlastfoot
+window & paired\_wilcoxon & 3 & 0.93 & -- & -- & 9 & 0.25 & 0.3 & -- \\
+window & ols & 3 & 0.93 & -- & -- & 9 & -- & -- & 0.8258 \\
+beta & paired\_wilcoxon & 0.5 & 5.578 & -- & -- & 9 & 0.003906 & 0.005859 & -- \\
+beta & paired\_wilcoxon & 1 & 5.578 & -- & -- & 9 & 0.003906 & 0.005859 & -- \\
+beta & paired\_wilcoxon & 2 & 5.579 & -- & -- & 9 & 0.003906 & 0.005859 & -- \\
+beta & ols & 0.5 & 5.578 & -- & -- & 9 & -- & -- & 0.7793 \\
+beta & ols & 1 & 5.578 & -- & -- & 9 & -- & -- & 0.7793 \\
+beta & ols & 2 & 5.579 & -- & -- & 9 & -- & -- & 0.7793 \\
+seniority\_set & paired\_wilcoxon & 0-2 & 167.1 & -- & -- & 9 & 0.003906 & 0.005859 & -- \\
+seniority\_set & ols & 0-2 & 167.1 & -- & -- & 9 & -- & -- & 0.6218 \\
+spin\_completion & paired\_wilcoxon & True & 1.003 & -- & -- & 9 & 0.6523 & 0.6523 & -- \\
+spin\_completion & ols & True & 1.003 & -- & -- & 9 & -- & -- & 0.7476 \\
+\end{longtable}

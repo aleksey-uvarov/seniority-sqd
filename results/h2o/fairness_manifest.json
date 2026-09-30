@@ -1,0 +1,319 @@
+{
+  "ucj_spin_completion": false,
+  "ucj_legacy_rows": 180,
+  "reference_energies": {
+    "0.96": -76.03280105384496,
+    "1.44": -75.88179299999774,
+    "1.92": -75.77862254786089
+  },
+  "warnings": [
+    "QSENSE: 216 selected rows have unknown spin for the reported energy.",
+    "Baseline coverage or replicate counts differ from QSENSE."
+  ],
+  "hci_selection": [
+    {
+      "dim": 65,
+      "E": -75.88179299999767,
+      "eps": 0.0001,
+      "iteration": 3,
+      "system": "1.44",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 7.105427357601002e-14
+    },
+    {
+      "dim": 65,
+      "E": -76.03280105384488,
+      "eps": 1e-05,
+      "iteration": 3,
+      "system": "0.96",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 8.526512829121202e-14
+    },
+    {
+      "dim": 65,
+      "E": -75.88179299999761,
+      "eps": 1e-05,
+      "iteration": 3,
+      "system": "1.44",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 1.2789769243681803e-13
+    },
+    {
+      "dim": 65,
+      "E": -75.77862254786075,
+      "eps": 1e-05,
+      "iteration": 3,
+      "system": "1.92",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 1.4210854715202004e-13
+    },
+    {
+      "dim": 65,
+      "E": -75.77862254786072,
+      "eps": 0.0001,
+      "iteration": 3,
+      "system": "1.92",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 1.7053025658242404e-13
+    },
+    {
+      "dim": 63,
+      "E": -76.03280105346353,
+      "eps": 0.0001,
+      "iteration": 3,
+      "system": "0.96",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 3.81433551410737e-10
+    },
+    {
+      "dim": 60,
+      "E": -75.77862191048472,
+      "eps": 0.001,
+      "iteration": 3,
+      "system": "1.92",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 6.373761749500773e-07
+    },
+    {
+      "dim": 60,
+      "E": -75.88179201055154,
+      "eps": 0.001,
+      "iteration": 3,
+      "system": "1.44",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 9.89446206745015e-07
+    },
+    {
+      "dim": 46,
+      "E": -76.03279679930903,
+      "eps": 0.001,
+      "iteration": 3,
+      "system": "0.96",
+      "frame": "HF",
+      "seed": "hf",
+      "err": 4.254535937775472e-06
+    }
+  ],
+  "qsense_selection": {
+    "method": [
+      "en",
+      "en_bandit_loo",
+      "en_bandit_block"
+    ],
+    "rounds": [
+      3,
+      9
+    ],
+    "senset": "0-2-4",
+    "window": [
+      1
+    ],
+    "beta": [
+      0.0
+    ],
+    "enrich": true,
+    "orbene": "auto"
+  },
+  "ucj_selection": [
+    {
+      "system": "0.96",
+      "frame": "HF",
+      "source": "SQD",
+      "reps": 3,
+      "split_spins": false,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 1000000,
+      "n": 5,
+      "geom_mean": 0.0002453519265486301,
+      "geom_sem_factor": 1.0742660776938293,
+      "mean_dim": 31.0,
+      "std_dim": 0.7071067811865476,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "0.96",
+      "frame": "HF",
+      "source": "SQD",
+      "reps": 3,
+      "split_spins": false,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 100000,
+      "n": 5,
+      "geom_mean": 0.0004841651068015507,
+      "geom_sem_factor": 1.0361629849658702,
+      "mean_dim": 23.0,
+      "std_dim": 0.7071067811865476,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.92",
+      "frame": "HF",
+      "source": "SQD",
+      "reps": 3,
+      "split_spins": false,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 1000000,
+      "n": 5,
+      "geom_mean": 0.0006598544146960057,
+      "geom_sem_factor": 1.1160742099839347,
+      "mean_dim": 42.6,
+      "std_dim": 1.8165902124584952,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.44",
+      "frame": "HF",
+      "source": "SQD",
+      "reps": 3,
+      "split_spins": false,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 1000000,
+      "n": 5,
+      "geom_mean": 0.0008050127439680737,
+      "geom_sem_factor": 1.0056742019977711,
+      "mean_dim": 41.2,
+      "std_dim": 0.8366600265340756,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "0.96",
+      "frame": "HF",
+      "source": "SQD",
+      "reps": 3,
+      "split_spins": false,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 10000,
+      "n": 5,
+      "geom_mean": 0.0010902643363190953,
+      "geom_sem_factor": 1.0944523504534185,
+      "mean_dim": 15.2,
+      "std_dim": 0.8366600265340756,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.44",
+      "frame": "HF",
+      "source": "SQD",
+      "reps": 3,
+      "split_spins": false,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 100000,
+      "n": 5,
+      "geom_mean": 0.001195737272010018,
+      "geom_sem_factor": 1.0203165258593476,
+      "mean_dim": 31.8,
+      "std_dim": 0.8366600265340756,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.92",
+      "frame": "HF",
+      "source": "SQD",
+      "reps": 3,
+      "split_spins": false,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 100000,
+      "n": 5,
+      "geom_mean": 0.0012199289590589491,
+      "geom_sem_factor": 1.03115189223844,
+      "mean_dim": 33.2,
+      "std_dim": 1.6431676725154982,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.92",
+      "frame": "HF",
+      "source": "SQD",
+      "reps": 3,
+      "split_spins": false,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 10000,
+      "n": 5,
+      "geom_mean": 0.0016741403615903776,
+      "geom_sem_factor": 1.067249014343141,
+      "mean_dim": 28.2,
+      "std_dim": 0.8366600265340756,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.44",
+      "frame": "HF",
+      "source": "SQD",
+      "reps": 3,
+      "split_spins": false,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 10000,
+      "n": 5,
+      "geom_mean": 0.001707757738477338,
+      "geom_sem_factor": 1.123215940464704,
+      "mean_dim": 27.0,
+      "std_dim": 1.224744871391589,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.92",
+      "frame": "HF",
+      "source": "SQD",
+      "reps": 3,
+      "split_spins": false,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 1000,
+      "n": 5,
+      "geom_mean": 0.00401192653151499,
+      "geom_sem_factor": 1.2618113442288055,
+      "mean_dim": 21.2,
+      "std_dim": 0.8366600265340756,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "0.96",
+      "frame": "HF",
+      "source": "SQD",
+      "reps": 3,
+      "split_spins": false,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 1000,
+      "n": 5,
+      "geom_mean": 0.004871590496010985,
+      "geom_sem_factor": 1.0987358296089034,
+      "mean_dim": 4.2,
+      "std_dim": 1.7888543819998317,
+      "n_spin_unknown": 5
+    },
+    {
+      "system": "1.44",
+      "frame": "HF",
+      "source": "SQD",
+      "reps": 3,
+      "split_spins": false,
+      "pp_rot": "none",
+      "tol": NaN,
+      "shots": 1000,
+      "n": 5,
+      "geom_mean": 0.007130860416154819,
+      "geom_sem_factor": 1.1303990873314425,
+      "mean_dim": 17.6,
+      "std_dim": 0.8944271909999159,
+      "n_spin_unknown": 5
+    }
+  ]
+}

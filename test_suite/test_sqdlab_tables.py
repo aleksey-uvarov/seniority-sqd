@@ -1,0 +1,112 @@
+"""Manuscript-style table cells, the per-ablation tables, and the audit-round additions (logs, UCJ rotation option)."""
+from dataclasses import replace
+from types import SimpleNamespace
+import numpy as np
+import pandas as pd
+import pytest
+from sqdlab import ablate, benchmark, logs, tables
+from sqdlab.analysis import prepare, select, shots_label
+from sqdlab.columns import RUN_COLUMNS, UCJ_COLUMNS
+from sqdlab.config import load_study
+from sqdlab.latex import escape, write_table
+from sqdlab.references import attach_errors
+
+
+def synthetic(rounds=(3, 9), replicates=6):
+    """Errors that fall with shots and with rounds; dimension grows with shots."""
+    rng = np.random.default_rng(3)
+    rows = []
+    for r in rounds:
+        for shots in (10000, 100000):
+            for rep in range(1, replicates + 1):
+                row = dict.fromkeys(RUN_COLUMNS, np.nan)
+                err = 1e-3 * (1e5 / shots) ** .5 / (1 + .5 * (r == 9)) * np.exp(.05 * rng.normal())
+                row.update(condition='synthetic', group='fe2s2', system='fe2s2', frame='CASSCF', method='en', amp_access=True,
+                           rounds=r, replicate=rep, seed=rep, shots=shots, pp_rot='none', senset='0-2-4-6-8-10', kind='full',
+                           E_before=-10 + err, S2_before=0., dim=100 * np.log10(shots) + rep, t_total=1., t_sample_total=np.nan)
+                rows.append(row)
+    return attach_errors(pd.DataFrame(rows), {'fe2s2': SimpleNamespace(energy=-10.)})
+
+
+def test_cells_follow_the_manuscript_conventions():
+    assert tables.sig(6.7345) == '6.73' and tables.sig(2127.4) == r'2\,127' and tables.sig(np.nan) == '--'
+    assert tables.error_cell(6.73e-3, 1.10, 1.6e-3) == r'6.73\,($\times$1.10)'
+    assert tables.error_cell(0.47e-3, 1.07, 1.6e-3) == r'\underline{0.47\,($\times$1.07)}'        # at or below chemical accuracy
+    assert tables.error_cell(0.47e-3, 1.07, 1.6e-3, bold=True).startswith(r'\textbf{\underline{')
+    assert tables.dim_cell(16518, 335) == r'16\,518 $\pm$ 335' and tables.dim_cell(5376, np.nan) == '5376'
+    assert shots_label(10 ** 6) == '$10^{6}$' and shots_label(5 * 10 ** 5) == '500,000'
+    assert escape('a_b <S^2> 50%') == r'a\_b $\langle$S\^{}2$\rangle$ 50\%'
+
+
+def test_raw_tables_are_written_as_given_and_plain_ones_are_escaped(tmp_path):
+    frame = pd.DataFrame({'x_y': [r'\underline{1}']})
+    write_table(frame, tmp_path / 'raw.tex', r'A caption with $\pm$', raw=True)
+    write_table(frame, tmp_path / 'plain.tex', 'A_caption', raw=False)
+    assert r'\underline{1}' in (tmp_path / 'raw.tex').read_text() and r'$\pm$' in (tmp_path / 'raw.tex').read_text()
+    assert r'A\_caption' in (tmp_path / 'plain.tex').read_text() and r'\textbackslash' in (tmp_path / 'plain.tex').read_text()
+
+
+def test_ablation_table_has_a_column_group_per_level_and_ratios_to_the_reference(tmp_path):
+    study = load_study('studies/fe2s2.toml')
+    spec = {'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['system'],
+            'description': 'Rounds 3 against 9.'}
+    study = replace(study, sections={'ablation': [spec]})
+    made = tables.ablation_table(study, spec, prepare(synthetic(), study), tmp_path)
+    assert made == ['ablation_rounds']
+    text = (tmp_path / 'ablation_rounds.tex').read_text()
+    for header in (r'3 $|\Delta E|$', r'9 $D$', r'9 / 3: $|\Delta E|$', r'9 / 3: $D$'):
+        assert header in text
+    assert text.count(r'$10^{4}$') == 1 and text.count(r'$10^{5}$') == 1
+    # the level with more rounds has a lower error (ratio below 1) at the same dimension (ratio 1)
+    row = [line for line in text.splitlines() if r'$10^{4}$' in line][0].split('&')
+    assert float(row[-2]) < 1 and float(row[-1].split('\\\\')[0]) == pytest.approx(1, abs=.05)
+
+
+def test_effects_by_shots_carry_an_interval_and_the_row_knobs():
+    study = load_study('studies/fe2s2.toml')
+    frame = prepare(synthetic(), study)
+    frame['unit'] = frame.seed.astype(str)
+    pairs, _, _ = ablate.paired_cells(frame, 'rounds', 3, 9, ['system', 'shots', 'method', 'seed', 'replicate'])
+    effects = pd.DataFrame(ablate.effects_by_shots(pairs, ['method']))
+    assert set(effects.shots) == {10000, 100000} and set(effects.method) == {'en'} and (effects.n_units == 6).all()
+    assert (effects.fold < 1).all() and (effects.fold_low < effects.fold).all() and (effects.fold < effects.fold_high).all()
+
+
+def test_select_lets_a_knob_that_does_not_apply_pass_but_not_other_columns():
+    frame = pd.DataFrame({'method': ['en', 'en_bandit_loo'], 'window': [np.nan, 1.], 'condition': ['a', 'b'], 'frame': ['x', 'x']})
+    assert list(select(frame, {'window': [1]}).method) == ['en', 'en_bandit_loo']        # exact PT has no window
+    assert list(select(frame, {'window': [3]}).method) == ['en']
+    assert list(select(frame, {'condition': ['a']}).method) == ['en']                    # a provenance column is exact
+
+
+def test_ucj_keeps_its_own_rotation_and_a_declared_rotation_pins_it(tmp_path, monkeypatch):
+    frame = synthetic()
+    frame['pp_rot'] = 'analytical_max20'
+    frame['E_after'] = frame.E_before
+    refs = {'fe2s2': SimpleNamespace(energy=-10.)}
+    frame = attach_errors(frame, refs)
+    ucj = frame.copy().assign(source='ucj', legacy=False, reps=1, split_spins=False, pp_rot='none').reindex(columns=UCJ_COLUMNS)
+    monkeypatch.setattr(benchmark, 'load_ucj', lambda s: ucj)
+    headline = {'condition': 'synthetic', 'method': 'en', 'pp_rot': 'analytical_max20'}
+    for pinned, expect_rows in (({}, 4), ({'pp_rot': 'none'}, 4), ({'pp_rot': 'analytical_max20'}, 0)):
+        name = str(pinned.get('pp_rot'))
+        study = replace(load_study('studies/fe2s2.toml'), sections={'benchmark': {'qsense': headline, 'ucj': pinned}})
+        benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path / name)
+        comparison = pd.read_csv(tmp_path / name / 'csv' / 'headline_comparison.csv')
+        assert comparison.geom_mean_ucj.notna().sum() == expect_rows
+        assert set(comparison.pp_rot_ucj.dropna()) <= {'none'}
+
+
+def test_rotation_logs_come_from_the_result_file_of_the_frames_last_attempt():
+    table = logs.rotation_logs(load_study('studies/fe2s2.toml'))
+    assert list(table.columns) == logs.COLUMNS and len(table) == 1
+    row = table.iloc[0]
+    assert row.frame == 'DMRG' and row.bond_dim == 100 and row.F_after < row.F_before and row.F_change_percent < 0
+    assert len(logs.rotation_logs(load_study('studies/n2.toml'))) == 3
+
+
+def test_software_table_lists_the_running_environment(tmp_path):
+    import platform
+    assert tables.software(tmp_path) == ['software']
+    text = (tmp_path / 'software.tex').read_text()
+    assert platform.python_version() in text and 'PySCF' in text

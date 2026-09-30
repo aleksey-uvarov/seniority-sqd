@@ -1,0 +1,141 @@
+# H2O (cc-pVDZ, 6o8e) symmetric stretches. Existing data only (June 2026, every method at max seniority 2 and 4; five
+# UCJ-SQD replicates); its layout has no group level (sqdlab/layout.py infers the group from the results tag).
+# Re-runs: studies/h2o_important_reruns.toml. All paths are repo-relative.
+
+[study]
+name = "h2o"
+label = "H$_2$O (cc-pVDZ, 6e,8o)"
+chem_acc_ha = 1.6e-3
+min_shots = 1_000
+
+[systems."0.96"]
+geometry = "0.96"
+label = "H$_2$O 0.96 \\AA"
+nelec = [4, 4]
+[systems."0.96".frames]
+HF = "hamiltonians/H2O_Symmetric_stretches/h2o_0_96_ccpvdz_6o8e_FCIDUMP"
+
+[systems."1.44"]
+geometry = "1.44"
+label = "H$_2$O 1.44 \\AA"
+nelec = [4, 4]
+[systems."1.44".frames]
+HF = "hamiltonians/H2O_Symmetric_stretches/h2o_1_44_ccpvdz_6o8e_FCIDUMP"
+
+[systems."1.92"]
+geometry = "1.92"
+label = "H$_2$O 1.92 \\AA"
+nelec = [4, 4]
+[systems."1.92".frames]
+HF = "hamiltonians/H2O_Symmetric_stretches/h2o_1_92_ccpvdz_6o8e_FCIDUMP"
+
+[[experiment]]
+dir = "experiments/H2O_compare_all"
+generate = false
+label = "H2O, all scorers"
+
+[[experiment]]
+dir = "experiments/H2O_compare_all/SQD"
+generate = false
+driver = "ucj"
+frame = "HF"
+label = "UCJ-SQD"
+
+# ── analysis declarations ──────────────────────────────────────────────────────────────────
+# Headline, declared before the data (no picking afterwards): one experiment's rows; only the scorer and the
+# round count may differ between its curves. Legacy data, so this is an output test, not the manuscript headline.
+[benchmark]
+label = "Historical data: output test."
+
+[benchmark.qsense]
+method = ["en", "en_bandit_loo", "en_bandit_block"]
+rounds = [3, 9]
+senset = "0-2-4"
+window = [1]
+beta = [0.0]
+enrich = true
+orbene = "auto"
+
+[benchmark.ucj]
+reps = [1, 2, 3]
+include_legacy = true
+
+[benchmark.hci]
+frames = ["HF"]
+eps = [1e-3, 1e-4, 1e-5]
+seeds = ["hf"]
+af_valid_frames = []
+tol = 1e-8
+
+# Comparisons among the legacy runs (MP2 angles, HF orbitals, seniority set 0-2-4, the sidecar orbital energies
+# (recorded `auto` where the sidecar was auto-detected), spin completion on). Each declaration is one figure (columns: systems; rows: the listed knobs that vary).
+[[comparison]]
+name = "rounds_by_scorer"
+dimension = true
+description = "Error against shots at R = 3, 9 and 27 for each adaptive scorer."
+factor = "rounds"
+reference = 3
+levels = [3, 9, 27]
+filter = { method = ["en", "en_bandit_loo", "en_bandit_block"], senset = ["0-2-4"], window = [1], beta = [0.0], enrich = [true], orbene = ["auto"] }
+blocks = ["system", "method"]
+interaction = "method"
+
+[[comparison]]
+name = "adaptive_scorers"
+dimension = true
+description = "Exact PT, MLE deflated PT and block leave-out against shots, at each round count."
+factor = "method"
+reference = "en"
+levels = ["en", "en_bandit_loo", "en_bandit_block"]
+filter = { senset = ["0-2-4"], window = [1], beta = [0.0], enrich = [true], orbene = ["auto"] }
+blocks = ["system", "rounds"]
+defined_by = ["amp_access", "window", "beta", "skip_unfunded"]      # the scorers' own settings
+
+[[ablation]]
+name = "window"
+dimension = true
+description = "Leave-out window W = 1 against W = 3."
+factor = "window"
+reference = 1
+levels = [1, 3]
+filter = { method = ["en_bandit_loo", "en_bandit_block"], senset = ["0-2-4"], beta = [0.0], enrich = [true], orbene = ["auto"] }
+blocks = ["system", "method", "rounds"]
+
+[[ablation]]
+name = "beta"
+description = "Leave-out inverse temperature beta = 0, 0.5, 1 and 2."
+factor = "beta"
+reference = 0.0
+levels = [0.0, 0.5, 1.0, 2.0]
+filter = { method = ["en_bandit_loo", "en_bandit_block"], senset = ["0-2-4"], window = [1], rounds = [9], enrich = [true], orbene = ["auto"] }
+blocks = ["system", "method"]
+
+[[ablation]]
+name = "seniority_set"
+dimension = true
+description = "Seniority sectors 0-2-4 against the restricted set 0-2."
+factor = "senset"
+reference = "0-2-4"
+levels = ["0-2-4", "0-2"]
+filter = { method = ["en", "en_bandit_loo", "en_bandit_block"], window = [1], beta = [0.0], rounds = [9], enrich = [true] }
+blocks = ["system", "method"]
+defined_by = ["orbene"]      # the same sidecar, recorded as `auto` for 0-2-4 and `sidecar` for 0-2
+match = ["system", "frame", "csf_space", "ucsf_space", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot", "angles"]
+
+[[ablation]]
+name = "spin_completion"
+description = "Spin completion of the processed sample (off against on)."
+factor = "enrich"
+reference = false
+levels = [false, true]
+filter = { method = ["en", "en_bandit_loo", "en_bandit_block"], senset = ["0-2-4"], window = [1], beta = [0.0], rounds = [9], orbene = ["auto"] }
+blocks = ["system", "method"]
+# Seniority-weight figure: the DMRG ground state at these bond dimensions (spin-adapted MPS multiplets) besides the FCI weights.
+[diagnostics]
+dmrg_bond_dims = [10]
+
+# Pilot power analysis (python -m sqdlab.report studies/h2o.toml --only power): the nuisance factors fixed at one default.
+[power]
+filter = { system = "1.44", frame = "HF", senset = "0-2-4", window = 1, skip_unfunded = false, tol = "unset", beta = 0.0, enrich_between_rounds = false, enrich = true, orbene = "auto", angles = ["en-csf", "mp2", "uniform"] }
+pp_rot = ["analytical_max20", "none"]
+levels = { scorer = 5, rounds = 2, angles = 3 }

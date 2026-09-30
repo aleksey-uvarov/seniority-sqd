@@ -1,0 +1,143 @@
+"""Dry-run driver compatibility and orchestration; no production calculations."""
+from dataclasses import replace
+import json
+import re
+import sys
+import pytest
+from sqdlab.config import load_study
+from sqdlab.sweep import plan,execute,Call,seed_for
+from experiments import parameter_sweep_naive_grid_search as driver
+
+
+def test_pairing_independent_of_directory():
+    study=load_study('studies/n2_important_reruns.toml')
+    exp=next(e for e in study.experiments.values() if e.generate and e.label=='EN-CSF angles')
+    calls=plan(study,exp,replicates=[1])
+    seeds={c.seed for c in calls if c.stage=='sample' and c.group.startswith('1.10')}
+    assert len(seeds)==1
+    assert seed_for('n2','1.10',1)!=seed_for('n2','1.10',2)
+
+
+@pytest.mark.parametrize('name',['n2_important_reruns','fe2s2_important_reruns','h2o_important_reruns'])
+def test_all_declared_argv_parse_in_existing_driver(name,monkeypatch):
+    study=load_study(f'studies/{name}.toml')
+    for exp in study.experiments.values():
+        if not exp.generate or exp.driver!='qsense':continue
+        for call in plan(study,exp,replicates=[1]):
+            monkeypatch.setattr(sys,'argv',list(call.argv[1:]))
+            args=driver.parse_args()
+            ranges=driver.build_param_ranges_from_args(args,10)
+            assert args.match_seed and args.replicates==1
+            assert args.n_jobs>=1
+            if call.stage=='sample':
+                assert ranges['seed']==[call.seed]
+                assert args.export_round_history == (call.method != 'uniform')
+
+
+def test_manifest_failure_stops_processing(tmp_path):
+    study=load_study('studies/n2_important_reruns.toml')
+    exp=replace(next(e for e in study.experiments.values() if e.generate),path=str(tmp_path))
+    marker=tmp_path/'should_not_exist'
+    calls=[Call('sample','g',1,'en',(sys.executable,'-c','raise SystemExit(7)'),tmp_path/'sample',7),
+           Call('pp','g',1,'en',(sys.executable,'-c',f'open({str(marker)!r},"w").close()'),tmp_path/'pp',7)]
+    with pytest.raises(RuntimeError,match='dependent stages stopped'):execute(study,exp,calls)
+    record=json.loads((tmp_path/'sweep_manifest.jsonl').read_text())
+    assert record['exit_code']==7 and record['seed']==7 and record['start']<=record['end']
+    assert not marker.exists()
+
+
+def test_ucj_force_archives_and_reruns(tmp_path):
+    study=load_study('studies/n2_important_reruns.toml')
+    exp=replace(next(e for e in study.experiments.values() if e.generate and e.driver=='ucj'),path=str(tmp_path))
+    out=tmp_path/'replicate_1';artifact=out/'value'
+    call=Call('ucj','g',1,'ucj',(sys.executable,'-c',f'open({str(artifact)!r},"w").write("new")'),out,9)
+    execute(study,exp,[call]);artifact.write_text('old')
+    execute(study,exp,[call]);assert artifact.read_text()=='old'
+    execute(study,exp,[call],force=True)
+    assert artifact.read_text()=='new'
+    assert next((tmp_path/'_archive').glob('*/replicate_1/value')).read_text()=='old'
+
+
+def test_ucj_tolerance_forwarded_to_solver(monkeypatch):
+    from types import SimpleNamespace
+    from experiments import parameter_sweep_standard_sqd as ucj
+    commands = []
+    def run(argv, **kwargs):
+        commands.append(argv)
+        return SimpleNamespace(returncode=0, stdout='12\n-1.0\n', stderr='')
+    monkeypatch.setattr(ucj.subprocess, 'run', run)
+    for tol in (None, 1e-8):
+        result = ucj.run_single_experiment('FCIDUMP', None, None, 1000, False, 1,
+                                           rotate_orbitals=True, eigensolver_tol=tol)
+        assert result['status'] == 'success'
+    assert '--eigensolver_tol' not in commands[0]
+    argv = commands[1]
+    assert float(argv[argv.index('--eigensolver_tol') + 1]) == 1e-8
+
+
+def test_ucj_resume_uses_current_output_not_old_success(tmp_path):
+    study=load_study('studies/n2_important_reruns.toml')
+    exp=replace(next(e for e in study.experiments.values() if e.generate and e.driver=='ucj'),path=str(tmp_path))
+    out=tmp_path/'replicate_1';artifact=out/'value'
+    def call(value):
+        return Call('ucj','g',1,'ucj',(sys.executable,'-c',f'open({str(artifact)!r},"w").write({value!r})'),out,9)
+    execute(study,exp,[call('A')])
+    execute(study,exp,[call('B')])
+    assert artifact.read_text()=='B'
+    execute(study,exp,[call('A')])
+    assert artifact.read_text()=='A'
+
+
+def test_ucj_interrupted_force_cannot_reuse_previous_success(tmp_path,monkeypatch):
+    from sqdlab import sweep
+    study=load_study('studies/n2_important_reruns.toml')
+    exp=replace(next(e for e in study.experiments.values() if e.generate and e.driver=='ucj'),path=str(tmp_path))
+    out=tmp_path/'replicate_1';artifact=out/'value'
+    call=Call('ucj','g',1,'ucj',(sys.executable,'-c',f'open({str(artifact)!r},"w").write("complete")'),out,9)
+    execute(study,exp,[call])
+    real_run=sweep.subprocess.run
+    def interrupted(*args,**kwargs):
+        if args[0] == call.argv:raise KeyboardInterrupt()
+        return real_run(*args,**kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(sweep.subprocess,'run',interrupted)
+        with pytest.raises(KeyboardInterrupt):execute(study,exp,[call],force=True)
+    assert not artifact.exists()
+    execute(study,exp,[call])
+    assert artifact.read_text()=='complete'
+
+
+def fe2s2_mp2_experiment(tmp_path):
+    study = load_study('studies/fe2s2_important_reruns.toml')
+    template = next(e for e in study.experiments.values() if e.driver == 'qsense')
+    return study, replace(template, knobs={**template.knobs, 'angles': ('mp2',)}, cache_dir=str(tmp_path))
+
+
+def test_planner_blocks_the_ffp_sidecar_and_leaves_the_denominator_to_the_toml(tmp_path):
+    study, exp = fe2s2_mp2_experiment(tmp_path)
+    ffp = 'hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_mo_energy_20260805.npy'
+    with pytest.raises(ValueError, match='correlated 1-RDM'):
+        plan(study, replace(exp, knobs={**exp.knobs, 'orbene': ('sidecar',), 'orbene_file': (ffp,)}), replicates=[1])
+    # no hard-coded Fe2S2 guard: the declared `broken` denominator plans
+    calls = plan(study, replace(exp, knobs={**exp.knobs, 'orbene': ('broken',)}), replicates=[1])
+    assert {'warmup', 'sample', 'pp'} <= {c.stage for c in calls}
+    mp2 = [e for e in study.experiments.values() if e.knobs.get('angles') == ('mp2',)]
+    assert mp2 and all(e.knobs['orbene'] == ('broken',) for e in mp2)      # the declared denominator, never a sidecar
+
+
+def test_warmup_directories_are_named_by_their_knobs(tmp_path):
+    study, exp = fe2s2_mp2_experiment(tmp_path)
+    calls = plan(study, replace(exp, knobs={**exp.knobs, 'orbene': ('broken',)}), replicates=[1])
+    for call in (c for c in calls if c.stage == 'warmup'):
+        assert call.output.parent.name == '_cache_warmup'
+        assert not re.search(r'[0-9a-f]{12}', call.output.name)
+        assert call.output.name.startswith('fe2s2_10e10o_casscf_FCIDUMP_20260805_')
+        assert 'angles-mp2' in call.output.name and 'orbene-broken' in call.output.name
+
+
+def test_dry_run_summary_has_no_fe2s2_estimate(capsys):
+    study = load_study('studies/n2_important_reruns.toml')
+    exp = next(e for e in study.experiments.values() if e.generate and e.driver == 'qsense')
+    execute(study, exp, plan(study, exp, replicates=[1]), dry_run=True)
+    summary = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert set(summary) == {'calls'}

@@ -1,0 +1,54 @@
+\begin{longtable}{llllrlrrrrrrr}
+\caption{Effect of each declared level against its reference at each system and shot budget: geometric-mean error fold (below 1: lower error), fraction of pairs the level wins, and runtime fold.} \\
+\toprule
+ablation & level & reference & system & rounds & method & shots & n\_pairs & fold & fold\_low & fold\_high & win\_rate & runtime\_fold \\
+\midrule
+\endfirsthead
+\caption[]{Effect of each declared level against its reference at each system and shot budget: geometric-mean error fold (below 1: lower error), fraction of pairs the level wins, and runtime fold.} \\
+\toprule
+ablation & level & reference & system & rounds & method & shots & n\_pairs & fold & fold\_low & fold\_high & win\_rate & runtime\_fold \\
+\midrule
+\endhead
+\midrule
+\multicolumn{13}{r}{Continued on next page} \\
+\midrule
+\endfoot
+\bottomrule
+\endlastfoot
+amplitude\_access & True & False & fe2s2 & 3 & -- & 10000 & 5 & 1.12 & 0.9775 & 1.282 & 0.2 & 0.9746 \\
+amplitude\_access & True & False & fe2s2 & 9 & -- & 10000 & 5 & 1.07 & 0.8711 & 1.315 & 0.2 & 1.016 \\
+amplitude\_access & True & False & fe2s2 & 3 & -- & 100000 & 5 & 1.269 & 1.09 & 1.477 & 0 & 0.9899 \\
+amplitude\_access & True & False & fe2s2 & 9 & -- & 100000 & 5 & 1.176 & 1.019 & 1.357 & 0 & 1.019 \\
+amplitude\_access & True & False & fe2s2 & 3 & -- & 1000000 & 4 & 2.969 & 2.559 & 3.443 & 0 & 0.9785 \\
+amplitude\_access & True & False & fe2s2 & 9 & -- & 1000000 & 5 & 1.675 & 1.318 & 2.129 & 0 & 0.9975 \\
+amplitude\_access & True & False & fe2s2 & 3 & -- & 10000000 & 5 & 1.344 & 1.225 & 1.476 & 0 & 0.8736 \\
+amplitude\_access & True & False & fe2s2 & 9 & -- & 10000000 & 5 & 1.238 & 1.006 & 1.522 & 0 & 0.7932 \\
+rotation & analytical\_max20 & none & fe2s2 & -- & -- & 10000 & 5 & 0.1444 & 0.07534 & 0.2769 & 1 & 1.087 \\
+rotation & analytical\_max20 & none & fe2s2 & -- & -- & 100000 & 5 & 0.1398 & 0.1016 & 0.1925 & 1 & 1.072 \\
+rotation & analytical\_max20 & none & fe2s2 & -- & -- & 1000000 & 5 & 0.422 & 0.2754 & 0.6468 & 1 & 1.08 \\
+rotation & analytical\_max20 & none & fe2s2 & -- & -- & 10000000 & 5 & 0.9533 & 0.9484 & 0.9582 & 1 & 1.091 \\
+window & 3 & 1 & fe2s2 & 3 & en\_bandit\_block & 10000 & 5 & 1 & 1 & 1 & 0 & 0.995 \\
+window & 3 & 1 & fe2s2 & 9 & en\_bandit\_block & 10000 & 5 & 0.9993 & 0.9089 & 1.099 & 0.6 & 0.3421 \\
+window & 3 & 1 & fe2s2 & 15 & en\_bandit\_block & 10000 & 5 & 1.058 & 0.7306 & 1.531 & 0.4 & 0.7307 \\
+window & 3 & 1 & fe2s2 & 3 & en\_bandit\_loo & 10000 & 5 & 0.9997 & 0.9989 & 1.001 & 0.4 & 0.958 \\
+window & 3 & 1 & fe2s2 & 9 & en\_bandit\_loo & 10000 & 5 & 1.135 & 0.7334 & 1.757 & 0.6 & 1.049 \\
+window & 3 & 1 & fe2s2 & 15 & en\_bandit\_loo & 10000 & 5 & 1.108 & 0.8335 & 1.473 & 0.2 & 0.8099 \\
+window & 3 & 1 & fe2s2 & 3 & en\_bandit\_block & 100000 & 5 & 0.8871 & 0.7291 & 1.079 & 0.8 & 1.006 \\
+window & 3 & 1 & fe2s2 & 9 & en\_bandit\_block & 100000 & 5 & 1.108 & 0.9756 & 1.258 & 0 & 0.3493 \\
+window & 3 & 1 & fe2s2 & 15 & en\_bandit\_block & 100000 & 5 & 0.9345 & 0.8847 & 0.9871 & 1 & 0.3334 \\
+window & 3 & 1 & fe2s2 & 3 & en\_bandit\_loo & 100000 & 5 & 0.9331 & 0.567 & 1.536 & 0.6 & 0.9856 \\
+window & 3 & 1 & fe2s2 & 9 & en\_bandit\_loo & 100000 & 5 & 0.839 & 0.5705 & 1.234 & 0.6 & 1.015 \\
+window & 3 & 1 & fe2s2 & 15 & en\_bandit\_loo & 100000 & 5 & 0.7799 & 0.5411 & 1.124 & 0.8 & 0.6625 \\
+window & 3 & 1 & fe2s2 & 3 & en\_bandit\_block & 1000000 & 5 & 0.8825 & 0.625 & 1.246 & 0.6 & 0.9863 \\
+window & 3 & 1 & fe2s2 & 9 & en\_bandit\_block & 1000000 & 5 & 0.7521 & 0.5364 & 1.054 & 0.8 & 0.2642 \\
+window & 3 & 1 & fe2s2 & 15 & en\_bandit\_block & 1000000 & 4 & 0.8179 & 0.5069 & 1.32 & 0.5 & 0.8209 \\
+window & 3 & 1 & fe2s2 & 3 & en\_bandit\_loo & 1000000 & 5 & 1.012 & 0.8626 & 1.188 & 0.2 & 0.9936 \\
+window & 3 & 1 & fe2s2 & 9 & en\_bandit\_loo & 1000000 & 5 & 0.5713 & 0.3363 & 0.9705 & 1 & 1.041 \\
+window & 3 & 1 & fe2s2 & 15 & en\_bandit\_loo & 1000000 & 5 & 0.342 & 0.1949 & 0.6001 & 1 & 0.9212 \\
+window & 3 & 1 & fe2s2 & 3 & en\_bandit\_block & 10000000 & 5 & 1.019 & 0.9678 & 1.072 & 0 & 0.8452 \\
+window & 3 & 1 & fe2s2 & 9 & en\_bandit\_block & 10000000 & 5 & 2.555 & 0.8908 & 7.326 & 0.2 & 0.4039 \\
+window & 3 & 1 & fe2s2 & 15 & en\_bandit\_block & 10000000 & 4 & 1.349 & 1.238 & 1.469 & 0 & 0.4118 \\
+window & 3 & 1 & fe2s2 & 3 & en\_bandit\_loo & 10000000 & 5 & 1.172 & 0.9643 & 1.424 & 0 & 0.9974 \\
+window & 3 & 1 & fe2s2 & 9 & en\_bandit\_loo & 10000000 & 5 & 0.5473 & 0.3417 & 0.8767 & 0.8 & 0.916 \\
+window & 3 & 1 & fe2s2 & 15 & en\_bandit\_loo & 10000000 & 5 & 1.445 & 1.131 & 1.846 & 0 & 0.9272 \\
+\end{longtable}

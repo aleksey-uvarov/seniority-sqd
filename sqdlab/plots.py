@@ -1,0 +1,172 @@
+"""Shared plotting helpers of ``figures.py``: scorer styles, curve names, and panel grids."""
+from __future__ import annotations
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+import re
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
+from matplotlib.ticker import NullFormatter
+from notebooks import plot_style as style
+from .config import Study
+from .registry import KNOBS
+
+BARE = ('system', 'frame', 'condition', 'group', 'method')   # named by their value alone
+
+# colour, marker and label of each scorer (Wong palette); every figure draws a scorer the same way
+SCORERS = {
+    'uniform': ('Uniform sampling', '#7f7f7f', 'o'),
+    'en': ('Exact PT, amplitude access', style.CB_BLUE, 's'),
+    'en_noamp': ('Exact PT, no amplitude access', style.CB_SKY, 'D'),
+    'en_bandit_loo': ('MLE deflated PT', style.CB_GREEN, '^'),
+    'en_bandit_loo_goodturing': ('Good-Turing deflated PT', style.CB_ORANGE, 'v'),
+    'en_bandit_block': ('Block leave-out', style.CB_VERMIL, 'P'),
+}
+UCJ = ('UCJ-SQD, best reps', 'black', 'X')
+ANGLES = {'en-csf': 'EN-CSF', 'mp2': 'MP2', 'en': 'EN', 'uniform': 'uniform'}      # pair-amplitude (angle) sources
+LINESTYLES = ('-', '--', '-.', (0, (5, 2)), (0, (3, 1, 1, 1)), (0, (1, 3, 5, 3)))      # dotted lines are the dimension lines
+CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.CB_PURPLE, style.CB_SKY, '#7f7f7f', 'black')
+
+
+def identity_name(identity: Mapping[str, Any]) -> str:
+    """A name concatenated from an identity's fields, in order: knob columns as their registry
+    token (``sen0-2-4-6``, ``pprot-analytical_max20``, ``noenrich``), system/frame/condition/method
+    as their value, any other column as ``<column>-<value>``. Fields without a value are left out."""
+    parts = []
+    for key, value in identity.items():
+        if value is None or pd.isna(value):
+            continue
+        if hasattr(value, 'item'):
+            value = value.item()
+        if key in KNOBS:
+            text = KNOBS[key].name_token(value)
+        elif key in BARE:
+            text = str(value)
+        else:
+            text = f'{key}-{value}'
+        parts.append(re.sub(r'[^A-Za-z0-9._+-]', '-', text))
+    return '_'.join(parts)
+
+
+def scorer_style(scorer: str) -> tuple[str, str, str]:
+    return SCORERS.get(scorer, (str(scorer), 'black', 'o'))
+
+
+def level_label(value: Any, factor: str | None = None) -> str:
+    """A factor level as legend text. Scorer names apply only to levels of the scorer factor: ``en`` is also an angle source."""
+    if isinstance(value, (bool, np.bool_)):
+        return 'on' if value else 'off'
+    if factor in ('method', 'scorer') and isinstance(value, str) and value in SCORERS:
+        return SCORERS[value][0]
+    if factor == 'angles' and isinstance(value, str):
+        return f'{ANGLES.get(value, value)} angles'
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        return str(int(value))
+    return 'n/a' if pd.isna(value) else str(value)
+
+
+def values_text(values: Any, factor: str | None = None) -> str | None:
+    """The distinct non-missing values of a column as one text (``3/9``), None when there are none."""
+    unique = list(dict.fromkeys(v for v in values if pd.notna(v)))
+    return '/'.join(level_label(v, factor) for v in unique) or None
+
+
+def count_text(counts: Any) -> str | None:
+    """Replicate counts as ``5`` or, when they vary with the shot budget, ``3-5``."""
+    counts = pd.Series(counts).dropna().astype(int)
+    if counts.empty:
+        return None
+    low, high = counts.min(), counts.max()
+    return str(low) if low == high else f'{low}-{high}'
+
+
+def curve_label(base: str, frame: Any = None, *, angles: Any = None, rounds: Any = None, counts: Any = None) -> str:
+    """A legend entry: ``base`` with its pair-amplitude (angle) source, adaptive rounds and replicates, e.g.
+    ``MLE deflated PT, EN-CSF angles, R=3, n=5``. Each part is left out when there is no value (uniform sampling has no
+    rounds); ``frame`` supplies the ``angles``, ``rounds`` and ``n`` columns that are not given."""
+    if frame is not None:
+        angles = frame['angles'] if angles is None and 'angles' in frame else angles
+        rounds = frame['rounds'] if rounds is None and 'rounds' in frame else rounds
+        counts = frame['n'] if counts is None and 'n' in frame else counts
+    parts = [base]
+    for text in (values_text(np.atleast_1d(angles), 'angles') if angles is not None else None,
+                 f'R={values_text(np.atleast_1d(rounds))}' if values_text(np.atleast_1d(rounds)) else None,
+                 f'n={count_text(counts)}' if counts is not None and count_text(counts) else None):
+        if text:
+            parts.append(text)
+    return ', '.join(parts)
+
+
+def knob_title(name: str) -> str:
+    """Human name of a column (the registry label of a knob)."""
+    if name in ('method', 'scorer'):
+        return 'scorer'
+    return KNOBS[name].label if name in KNOBS else name
+
+
+def system_title(study: Study, system: str) -> str:
+    """A system's label as plain text (the TOML labels are written for LaTeX)."""
+    return study.systems[system].label.replace('\\AA{}', 'Å').replace('\\AA', 'Å').replace('--', '–')
+
+
+def save(fig: Figure, path: str | Path) -> None:
+    """Write ``<path>.png`` and ``<path>.pdf``. A system name can contain decimal points (N2 1.10 /
+    1.50): they are part of the file name, not an extension to replace."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for suffix in ('.png', '.pdf'):
+        fig.savefig(path.parent / (path.name + suffix))
+    plt.close(fig)
+
+
+def grid(rows: int, cols: int, *, panel: tuple[float, float] = (4.0, 3.3)) -> tuple[Figure, np.ndarray]:
+    """A ``rows`` x ``cols`` grid of axes, always 2-D."""
+    style.apply_style()
+    return plt.subplots(rows, cols, figsize=(panel[0] * cols, panel[1] * rows), squeeze=False,
+                        layout='constrained')
+
+
+def curve(ax: Axes, x: Any, y: Any, *, sem: Any = None, label: str | None = None, color: str | None = None, ls: str = '-',
+          marker: str = 'o') -> None:
+    """One curve on log-log axes; non-positive or non-finite points stay out of the plot."""
+    x, y = pd.to_numeric(pd.Series(x), errors='coerce').to_numpy(float), pd.to_numeric(pd.Series(y), errors='coerce').to_numpy(float)
+    good = np.isfinite(x) & np.isfinite(y) & (x > 0) & (y > 0)
+    order = np.argsort(x[good])
+    xs, ys = x[good][order], y[good][order]
+    ax.plot(xs, ys, color=color, ls=ls, marker=marker, markersize=4, label=label)
+    if sem is not None:
+        s = pd.to_numeric(pd.Series(sem), errors='coerce').to_numpy(float)[good][order]
+        band = np.isfinite(s) & (s >= 1)
+        if band.any():
+            ax.fill_between(xs[band], (ys / s)[band], (ys * s)[band], color=color, alpha=.12, linewidth=0)
+
+
+def loglog(ax: Axes, xlabel: str, ylabel: str, *, chem: float | None = None) -> None:
+    ax.set(xscale='log', yscale='log', xlabel=xlabel, ylabel=ylabel)
+    ax.xaxis.set_minor_formatter(NullFormatter())
+    if chem:
+        ax.axhline(chem, color='dimgray', ls=':', lw=.9, label='Chemical accuracy')
+
+
+def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, title: str | None = None) -> None:
+    """One legend under the whole figure, from the labelled artists of every axes, without repeats."""
+    handles, labels = [], []
+    for ax in np.ravel(axes):
+        for handle, label in zip(*ax.get_legend_handles_labels()):
+            if label not in labels and not label.startswith('_'):
+                handles.append(handle)
+                labels.append(label)
+    if handles:
+        fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.0), ncol=min(columns, len(labels)),
+                   fontsize=9, frameon=False, title=title)
+
+
+def hide_unused(axes: np.ndarray, used: int) -> None:
+    for ax in np.ravel(axes)[used:]:
+        ax.set_visible(False)
+
