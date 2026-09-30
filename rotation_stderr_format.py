@@ -19,6 +19,8 @@ class RotationInfo(TypedDict):
     n_macro: int
     converged: bool
     rotated_fcidump: Optional[str]
+    S2_before: Optional[float]
+    S2_after: Optional[float]
 
 
 def format_rotation_summary_line(e_before: float, e_after: float, n_macro: int, converged: bool) -> str:
@@ -53,6 +55,7 @@ def parse_rotation_info_from_stderr(stderr: str) -> Optional[RotationInfo]:
     if not energy_match:
         return None
     fcidump_match = _ROTATION_FCIDUMP_RE.search(stderr)
+    spin_match = re.search(r"\[ROTATION\] S2_before=([\-\d.eE+]+)\s+S2_after=([\-\d.eE+]+)", stderr)
     e_before = float(energy_match.group(1))
     e_after = float(energy_match.group(2))
     return {
@@ -65,4 +68,6 @@ def parse_rotation_info_from_stderr(stderr: str) -> Optional[RotationInfo]:
         'n_macro': int(energy_match.group(4)),
         'converged': energy_match.group(5) == 'True',
         'rotated_fcidump': fcidump_match.group(1) if fcidump_match else None,
+        'S2_before': float(spin_match.group(1)) if spin_match else None,
+        'S2_after': float(spin_match.group(2)) if spin_match else None,
     }
