@@ -78,8 +78,10 @@ def test_cache_version_is_unchanged():
     """Bumping CACHE_VERSION invalidates every cached CSF and UCSF entry across
     the user's existing sweeps. Adding an optional manifest field is compatible
     in both directions (old readers ignore unknown keys, new readers .get()),
-    so the bump is unnecessary -- make it a deliberate act that fails here."""
-    assert cache.CACHE_VERSION == 1
+    so the bump is unnecessary -- make it a deliberate act that fails here.
+    Bumped to 2 when UCSF pair order was made deterministic: version-1 entries
+    hold one random draw of that order and must not be reused."""
+    assert cache.CACHE_VERSION == 2
 
 
 def test_theta_ref_seniority_changes_the_ucsf_key():

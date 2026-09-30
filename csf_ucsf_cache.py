@@ -30,7 +30,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-CACHE_VERSION = 1
+# 2: UCSF pair order made deterministic (select_ia_pairs_parallel.lowest_eigenpair /
+#    order_by_improvement); version-1 entries hold one random draw of that order.
+CACHE_VERSION = 2
 
 
 def file_fingerprint(path: str) -> str:

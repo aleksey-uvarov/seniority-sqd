@@ -83,12 +83,60 @@ import sys
 import numpy as np
 from multiprocessing import Pool, get_context
 
+# ── Deterministic screening ───────────────────────────────────────────────────
+# Each CSF's selected pairs are ordered by the energy they lower, and that order is the
+# order their (non-commuting) rotations are applied in, so it defines the UCSF. The
+# lowering of a weakly coupled pair is ~1e-13 Ha, i.e. eigensolver noise, so the solver
+# must start from a fixed vector (OpenFermion's get_ground_state uses ARPACK's random one)
+# and near-equal lowerings must be ordered by something other than their noise.
+IMPROVE_TIE_HA = 1e-10       # lowerings closer than this are ties, ordered by pair index
+DENSE_BELOW = 64             # dimension below which a dense solve is cheaper than ARPACK
+_START_SEED = 20260925       # seeds the generic component of every starting vector
+_START_MIX = 1e-3            # weight of that component next to a warm start
+
+
+def _start_vector(n, warm=None):
+    """Fixed ARPACK starting vector: a seeded generic vector (never symmetry-orthogonal to the
+    ground state), or a warm start (zero-padded) plus a small multiple of it, so it is never
+    an exact eigenvector (on which ARPACK would restart from a random vector)."""
+    v0 = np.random.default_rng(_START_SEED).standard_normal(n)
+    if warm is not None:
+        v0 *= _START_MIX / np.linalg.norm(v0)
+        v0[:len(warm)] += warm
+    return v0 / np.linalg.norm(v0)
+
+
+def lowest_eigenpair(hmat, warm=None):
+    """Lowest eigenvalue and eigenvector of a real symmetric matrix, deterministically."""
+    n = hmat.shape[0]
+    if n < DENSE_BELOW:
+        values, vectors = np.linalg.eigh(hmat.toarray() if hasattr(hmat, "toarray") else hmat)
+        return float(values[0]), vectors[:, 0]
+    from scipy.sparse.linalg import eigsh
+    values, vectors = eigsh(hmat, k=1, which="SA", v0=_start_vector(n, warm), maxiter=10 ** 7)
+    return float(values[0]), vectors[:, 0]
+
+
+def order_by_improvement(pairs, improvements, tol=IMPROVE_TIE_HA):
+    """``pairs`` sorted by ascending energy lowering; lowerings within ``tol`` of the first
+    of their run count as tied and are ordered by pair index, so solver noise cannot
+    reorder them."""
+    order = sorted(range(len(pairs)), key=lambda k: improvements[k])
+    groups, anchor = [], None
+    for k in order:
+        if anchor is None or improvements[k] - anchor > tol:
+            groups.append([])
+            anchor = improvements[k]
+        groups[-1].append(k)
+    return [pairs[k] for group in groups for k in sorted(group, key=lambda k: pairs[k])]
+
+
 # ── Module-level globals used by worker processes ─────────────────────────────
 # Populated by _worker_init; never written after that.
 _W = {}
 
 
-def _worker_init(list_CSF, list_SOMO_DMO, Hmat_CSF, E0_CSF,
+def _worker_init(list_CSF, list_SOMO_DMO, Hmat_CSF, E0_CSF, psi_GS_CSF,
                  grouped_ia_pairs, Enuc, obt, tbt,
                  l_include_ia_in_CAS, actmo_start, actmo_end,
                  l_axial_sym, list_sym_sign,
@@ -102,6 +150,7 @@ def _worker_init(list_CSF, list_SOMO_DMO, Hmat_CSF, E0_CSF,
     _W['list_SOMO_DMO']       = list_SOMO_DMO
     _W['Hmat_CSF']            = Hmat_CSF
     _W['E0_CSF']              = E0_CSF
+    _W['psi_GS_CSF']          = psi_GS_CSF
     _W['grouped_ia_pairs']    = grouped_ia_pairs
     _W['Enuc']                = Enuc
     _W['obt']                 = obt
@@ -123,7 +172,6 @@ def _worker_init(list_CSF, list_SOMO_DMO, Hmat_CSF, E0_CSF,
     _W['combine_two_list_ex_spaces']        = _u.combine_two_list_ex_spaces
     _W['construct_Hmat_CSFs']              = _u.construct_Hmat_CSFs
     _W['Helm_between_CSFs']               = _u.Helm_between_CSFs
-    _W['get_ground_state']                = _u.get_ground_state
     _W['make_list_genmat_for_sym_CSF']     = _u.make_list_genmat_for_sym_CSF
 
 
@@ -140,6 +188,7 @@ def _process_one_csf(iCSF):
     list_SOMO_DMO       = _W['list_SOMO_DMO']
     Hmat_CSF            = _W['Hmat_CSF']
     E0_CSF              = _W['E0_CSF']
+    psi_GS_CSF          = _W['psi_GS_CSF']
     grouped_ia_pairs    = _W['grouped_ia_pairs']
     Enuc                = _W['Enuc']
     obt                 = _W['obt']
@@ -157,7 +206,6 @@ def _process_one_csf(iCSF):
     combine_two_list_ex_spaces    = _W['combine_two_list_ex_spaces']
     construct_Hmat_CSFs          = _W['construct_Hmat_CSFs']
     Helm_between_CSFs            = _W['Helm_between_CSFs']
-    get_ground_state             = _W['get_ground_state']
     make_list_genmat_for_sym_CSF  = _W['make_list_genmat_for_sym_CSF']
 
     nCSF = len(list_CSF)
@@ -216,7 +264,7 @@ def _process_one_csf(iCSF):
                     Hmat_CSF_extra[nCSF + iextra, jCSF] = Helm
                     Hmat_CSF_extra[jCSF, nCSF + iextra] = Helm
 
-            E0_extra, _ = get_ground_state(Hmat_CSF_extra)
+            E0_extra, _ = lowest_eigenpair(Hmat_CSF_extra, warm=psi_GS_CSF)
             improve = E0_extra - E0_CSF
 
             if improve > 1.0e-8:
@@ -268,7 +316,7 @@ def _process_one_csf(iCSF):
                     Hmat_CSF_extra[nCSF + iextra, jCSF] = Helm
                     Hmat_CSF_extra[jCSF, nCSF + iextra] = Helm
 
-            E0_extra, _ = get_ground_state(Hmat_CSF_extra)
+            E0_extra, _ = lowest_eigenpair(Hmat_CSF_extra, warm=psi_GS_CSF)
             improve = E0_extra - E0_CSF
 
             if improve > 1.0e-8:
@@ -279,12 +327,8 @@ def _process_one_csf(iCSF):
                 list_improve.append(improve)
                 list_ia_one_CSF.append(ia_pair)
 
-    # ── Sort selected pairs by energy improvement (ascending, as original) ────
-    if list_ia_one_CSF:
-        _, sorted_ia = zip(*sorted(zip(list_improve, list_ia_one_CSF)))
-        sorted_list_ia_one_CSF = list(sorted_ia)
-    else:
-        sorted_list_ia_one_CSF = []
+    # ── Order selected pairs by energy improvement (ascending; ties by pair index) ─
+    sorted_list_ia_one_CSF = order_by_improvement(list_ia_one_CSF, list_improve)
 
     list_zero_theta = [0.0] * len(sorted_list_ia_one_CSF)
 
@@ -339,7 +383,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel(
     else:
         Hmat_CSF = _u.construct_Hmat_CSFs(list_CSF, Enuc, obt, tbt)
 
-    E0_CSF, psi_GS_CSF = _u.get_ground_state(Hmat_CSF)
+    E0_CSF, psi_GS_CSF = lowest_eigenpair(Hmat_CSF)
     if debug:
         print(f'E0 of original CSF space: {E0_CSF}')
 
@@ -366,7 +410,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel(
             processes=nparal,
             initializer=_worker_init,
             initargs=(
-                list_CSF, list_SOMO_DMO, Hmat_CSF, E0_CSF,
+                list_CSF, list_SOMO_DMO, Hmat_CSF, E0_CSF, psi_GS_CSF,
                 grouped_ia_pairs, Enuc, obt, tbt,
                 l_include_ia_in_CAS, actmo_start, actmo_end,
                 l_axial_sym, list_sym_sign,
@@ -377,7 +421,7 @@ def select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel(
     else:
         # Serial fallback (identical to original, useful for debugging)
         _worker_init(
-            list_CSF, list_SOMO_DMO, Hmat_CSF, E0_CSF,
+            list_CSF, list_SOMO_DMO, Hmat_CSF, E0_CSF, psi_GS_CSF,
             grouped_ia_pairs, Enuc, obt, tbt,
             l_include_ia_in_CAS, actmo_start, actmo_end,
             l_axial_sym, list_sym_sign,
