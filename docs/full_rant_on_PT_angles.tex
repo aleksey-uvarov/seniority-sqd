@@ -1,0 +1,521 @@
+\documentclass{article}
+
+\usepackage{PRIMEarxiv}
+
+\usepackage[utf8]{inputenc}   % allow utf-8 input
+\usepackage[T1]{fontenc}      % use 8-bit T1 fonts
+\usepackage{hyperref}         % hyperlinks
+\usepackage{url}              % simple URL typesetting
+\usepackage{booktabs}         % professional-quality tables
+\usepackage{amsfonts}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+\usepackage{bm}
+\usepackage{verbatim}
+\usepackage{microtype}
+\usepackage{graphicx}
+\graphicspath{{media/}}       % put all figures under media/
+\usepackage{multirow}
+\usepackage{subcaption}
+\usepackage{cancel}
+\usepackage{xcolor}
+\usepackage{placeins}
+\usepackage[english]{babel}
+\usepackage{braket}           % \ket, \bra, \braket
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{positioning,shapes,arrows.meta,calc,fit,backgrounds,%
+                decorations.pathmorphing,patterns}
+\usepackage{quantikz}
+
+\setlength{\parindent}{0pt}
+
+% Theorem environments (as in the scratch notes)
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{definition}{Definition}
+\newtheorem{remark}{Remark}
+\DeclareMathOperator{\spn}{span}
+\usepackage{amsmath,amssymb,booktabs,hyperref}
+
+\newcommand{\psiref}{\ket{\psi_{\text{ref}}}}
+
+
+% ---- author-action flags (visible, colored; strip before submission) ----
+\newcommand{\AUTHOR}[1]{{\color{red}\textbf{[AUTHOR: #1]}}}
+\newcommand{\TODO}[1]{{\color{orange!80!black}\textbf{[\#TODO: #1]}}}
+\newcommand{\FLAG}[1]{{\color{blue!70!black}\textbf{[FLAG: #1]}}}
+\title{Can we do better? PT coefficients for QSENSE states\\ and my descent into madness}
+\begin{document}
+\maketitle
+To prepare the states $\ket{\phi_u}$ we sample from, we need PT coefficients $\theta$:
+\begin{align}
+    \ket{\phi_\mu} = \hat{W}_\mu \hat{V}_\mu \ket{HF} = \prod_{r,s}e^{\theta_{rs}\hat{T}_{rs}}\ket{CSF_\mu}
+\end{align}
+Where \begin{align}
+    \hat{T}_{ij} := a^\dagger_{j\uparrow} a^\dagger_{j\downarrow}a_{i\downarrow}a_{i\uparrow} - a^\dagger_{i\uparrow}a^\dagger_{i\downarrow}a_{j\downarrow}a_{j\uparrow}, j>i
+\end{align}
+
+
+The QSENSE paper explores two approaches to compute $\theta$: PT and AO. Let's focus on PT. %Something worth mentioning is that, for PT the QSENSE paper says that only \textit{external} pair excitations were used: from the inactive to the virtual orbitals. We instead use only \textit{internal} pair excitations, because we chose the active spaces such that there aren't any virtual orbitals. 
+
+
+The point of the PT angles is to treat the double-excitation as a perturbation to the ground state, and use the second-order perturbative energy amplitudes. \\
+
+Careful: amplitudes, not energies. Given
+\begin{align}
+    H = H^{(0)} +V
+\end{align}
+Where $ H^{(0)}$ has eigenvectors ${\{\ket{\varphi_i}\}}$ and eigenvalues ${\{E^{(0)}_i\}}$ . The exact ground state $\ket{\psi_0}$ is then,
+
+\begin{align}
+    \ket{\psi_0} = \ket{\varphi_0} + \ket{\psi^{(1)}_0} + \ket{\psi^{(2)}_0} + \ket{\psi^{(3)}_0} + ... \\
+    E = E_0^{(0)} + E_0^{(1)} +E_0^{(2)} + E_0^{(3)} + ...
+\end{align}
+
+where 
+
+\begin{align}
+    \ket{\psi^{(1)}_0} = \sum_{j\neq0} \frac{\bra{\varphi_j}V\ket{\varphi_0}}{E_0^{(0)} - E_j^{(0)}} \ket{\varphi_j}
+\end{align}
+and 
+
+\begin{align}
+    E_0^{(2)} = \bra{\varphi_0}V\ket{\psi_0^{(1)}} \\ = \bra{\varphi_0}V\sum_{j\neq0} \frac{\bra{\varphi_j}V\ket{\varphi_0}}{E_0^{(0)} - E_j^{(0)}} \ket{\varphi_j} \\
+    =\sum_{j\neq0} \underbrace{\frac{\bra{\varphi_j}V\ket{\varphi_0}}{E_0^{(0)} - E_j^{(0)}}}_{amplitude} \bra{\varphi_0}V \ket{\varphi_j}
+\end{align}
+
+(I was confused about why there wasn't a square in the numerator but now i know)\\
+
+Turning this into actual numbers we can calculate requires us to choose $H_0$. This is where the descent into madness begins. We can choose the Fock matrix (Moller-Plesset), but that can come from RHF, UHF, or ROHF; we could choose the diagonal of H (Epstein-Nesbet), but that requires picking an "unperturbed ground state", which would usually be the closed-shell Slater Determinant, but that feels wrong because Fe2S2 is not even remotely closed-shell.
+
+\section{MP2}
+
+Let $H_0 = F$, where $F$ is the Fock operator.
+
+
+\subsection{RHF}
+
+Let $\hat f$ be the one-electron Fock operator. Following the closed-shell convention
+\begin{align}
+    F_{pq} = h_{pq} + 2J_{pq} - K_{pq}, \qquad
+    J_{pq} = \sum_{rs} g_{pqrs}D_{rs}, \qquad
+    K_{pq} = \sum_{rs} g_{psrq}D_{rs}
+\end{align}
+with the total-population density $D=\mathrm{diag}(2,\dots,2,0,\dots,0)$ (five
+doubly-occupied active orbitals), so $D_{rr}=2$ for occupied $r$. Then
+$J_{pq}=2\sum_i g_{pqii}$ and $K_{pq}=2\sum_i g_{piiq}$, giving
+\begin{align}
+    F_{pq} = h_{pq} + 4\sum_i g_{pqii} - 2\sum_i g_{piiq}
+\end{align}
+This is exactly twice \texttt{fcidump\_to\_utilcsf}'s actual
+\texttt{V = 2*einsum(...) - einsum(...)} $= h_{pq}+2\sum_i g_{pqii}-\sum_i
+g_{piiq}$: the code does not respect the $F=h+2J-K$, $D_{rr}=2$ combination
+as written, since a total-population density already carrying the factor of
+2 double-counts it under this combination formula.
+
+We therefore switch to an \underline{occupied-orbital indicator} density,
+$D_{rr}=1$ for occupied $r$ (population per spatial orbital, not total
+population summed over spin), keeping the $F=h+2J-K$ formula unchanged:
+\begin{align}
+    J_{pq} = \sum_i g_{pqii}, \qquad K_{pq} = \sum_i g_{piiq}, \qquad
+    F_{pq} = h_{pq} + 2\sum_i g_{pqii} - \sum_i g_{piiq}
+\end{align}
+which now matches the code exactly, and is the convention used from here on.
+
+Diagonalizing $F_{pq}$ gives orbital energies $\epsilon_p$: $\hat f\ket{\phi_p}=\epsilon_p\ket{\phi_p}$.
+This is a one-electron eigenvalue problem -- ten orbitals, ten $\epsilon_p$, not
+one eigenvalue per Slater determinant. The operator on the $N$-electron space
+playing the role of $H_0$ is $\hat F=\sum_{k=1}^N\hat f(k)$, which in second
+quantization becomes
+\begin{align}
+    \hat F = \sum_{p\sigma}\epsilon_p\, a^\dagger_{p\sigma}a_{p\sigma}
+\end{align}
+diagonal on any Slater determinant by construction (each occupied spin-orbital
+contributes its own $\epsilon_p$), avoiding an explicit proof of that fact for
+every determinant compared below.
+
+\underline{Denominator.} $\ket{\varphi_0}$ has orbitals $i=1,\dots,5$ doubly
+occupied, so $E_0^{(0)}=2\sum_i\epsilon_i$. $\ket{\varphi_{ia}}:=\hat T_{ia}\ket{\varphi_0}$
+removes both spin-orbitals of $i$ and adds both of $a$, so
+$E_{ia}^{(0)}=E_0^{(0)}-2\epsilon_i+2\epsilon_a$, giving
+\begin{align}
+    E_0^{(0)}-E_{ia}^{(0)} = 2(\epsilon_i-\epsilon_a)
+\end{align}
+
+\underline{Numerator.} $\ket{\varphi_{ia}}$ differs from $\ket{\varphi_0}$ in
+two spin-orbitals of each spin, so by the Slater--Condon double-substitution
+rule
+\begin{align}
+    \bra{\varphi_{ia}}H\ket{\varphi_0} = \bra{i_\uparrow i_\downarrow}\big\|\ket{a_\uparrow a_\downarrow}
+    = \bra{i_\uparrow i_\downarrow}\ket{a_\uparrow a_\downarrow} = g_{iaia}
+\end{align}
+the exchange term vanishing by spin orthogonality.
+
+\underline{Result.}
+\begin{align}
+    \theta_{ia}^{\mathrm{MP2}} = \frac{\bra{\varphi_{ia}}H\ket{\varphi_0}}{E_0^{(0)}-E_{ia}^{(0)}}
+    = \frac{g_{iaia}}{2(\epsilon_i-\epsilon_a)} \label{eq:theta_mp2}
+\end{align}
+
+\underline{Code check.} \texttt{tbt[a,a,i,i]} $=\tfrac12 g_{iaia}$ (a built-in
+half from the \texttt{tbt} construction) and \texttt{denominator =
+orbene[i]-orbene[a]} $=\epsilon_i-\epsilon_a$ (half the true denominator);
+both halves cancel in \texttt{numerator/denominator}, which therefore equals
+Eq.~\eqref{eq:theta_mp2} exactly. Confirmed by \texttt{Ecorr\_1pair =
+(2.0*numerator)**2/(2.0*denominator)} $= g_{iaia}^2/[2(\epsilon_i-\epsilon_a)]$,
+the standard second-order PT pair energy.
+
+
+\subsection{ROHF}
+
+A first instinct is to reuse the RHF construction directly: one total density
+$D$, one pair of $J,K$, one Fock matrix. This fails immediately for an
+open-shell active space, because the exchange term $K_{pq}=\sum_i g_{piiq}$
+only makes sense summed over orbitals occupied by the \underline{same} spin
+as $p$ -- a single spin-summed $D$ cannot distinguish "occupied by $\alpha$"
+from "occupied by $\beta$," so it cannot give the right exchange for singly-occupied
+orbitals. We therefore need spin-resolved densities from the start.
+
+\underline{Target occupations.} Rather than converging ROHF to self-consistency,
+\texttt{fe2s210o10e\_for\_qsense.py} fixes an occupation pattern by hand, directly
+in the frozen CASSCF active-orbital basis:
+\begin{align}
+    \text{S=5:}\quad & n^\alpha_p = 1,\ n^\beta_p = 0 \ \ \forall p
+    \quad \text{(all ten active orbitals singly $\uparrow$-occupied)} \nonumber\\
+    \text{S=0:}\quad & n^\alpha_p = n^\beta_p = 1 \ (p\le 5),\ \ 0\ (p>5)
+    \quad \text{(five doubly occ.\ + five empty)}
+\end{align}
+giving diagonal densities $D^\alpha=\mathrm{diag}(n^\alpha)$, $D^\beta=\mathrm{diag}(n^\beta)$,
+in the native active-orbital order (no orbital rotation).
+
+\underline{Spin-resolved Fock matrices.}
+\begin{align}
+    J_{pq} &= \sum_i (n^\alpha_i+n^\beta_i)\, g_{pqii} \nonumber\\
+    K^\sigma_{pq} &= \sum_i n^\sigma_i\, g_{piiq}, \qquad \sigma\in\{\alpha,\beta\} \nonumber\\
+    F^\sigma &= h_{pq} + J_{pq} - K^\sigma_{pq}
+\end{align}
+This uses the same $J,K$ shapes as the RHF section, with $D^\sigma$ carrying
+occupation $\{0,1\}$ per spin channel: no extra front factor is needed, since
+the RHF fix above (occupied-orbital indicator, not total population) is
+already the natural spin-resolved bookkeeping -- the RHF case is simply the
+special case $F^\alpha=F^\beta$.
+
+\underline{Coupling operator.} The two spin Focks are combined via the
+Roothaan single-matrix operator
+\begin{align}
+    F^c = \tfrac{1}{2}\left(F^\alpha + F^\beta\right)
+\end{align}
+Neither the code nor its comments state why this particular combination,
+rather than $F^\alpha$ alone or some other weighting, is the right source of
+$\theta_{ia}$ for a spin-restricted CSF ansatz; this is an open question the
+derivation does not resolve.
+
+\underline{Orbital energies: raw diagonal, not eigenvalues.} The code takes
+$\epsilon_p := [F^c]_{pp}$ in the original frozen basis, deliberately not the
+eigenvalues of $F^c$. Diagonalizing would rotate the active orbitals, forcing
+$h_{1e}$, the two-electron integrals, and the on-disk FCIDUMP to be rotated
+consistently as well. Writing $F^c=C\,\mathrm{diag}(\lambda)\,C^T$ for its true
+eigendecomposition,
+\begin{align}
+    [F^c]_{pp} = \sum_i C_{pi}^2\,\lambda_i
+\end{align}
+so the raw diagonal is already a population-weighted average of the true
+eigenvalues $\lambda_i$ in the current basis -- a heuristic proxy for "orbital
+energy," not an exact one, but one that avoids the basis-rotation cost.
+
+\underline{S=0 vs.\ S=5.} A single ROHF determinant cannot represent the true,
+multiconfigurational S=0 ground state at all -- that is precisely why
+CASSCF/CI is used in the first place -- whereas S=5 is the unique open-shell
+occupation with zero variational freedom in this active space. The
+orbital-energy spread this gives (0.15 Ha) sits much closer to the true
+CASSCF spread (0.02 Ha) than the S=0 construction does (0.31 Ha, mixed sign),
+though this comparison currently lives only in \texttt{RHF\_vs\_ROHF.ipynb}
+and not in the numbers reported here. 
+
+\subsection{The generalized Fock matrix way}
+
+
+Need 1RDM, so unfeasable for large enough systems anyways (I have more to say about this, but it doesn't matter for now because we need to focus on practical sources of PT angles)
+
+
+\section{EN2}
+
+Let $H_0$ be the diagonal of $H$ (note: diagonal for some bassi that need not be the computational basis; it could also be, say, CSFs). So,
+
+\begin{align}
+    \frac{\bra{\varphi_j}V\ket{\varphi_0}}{E_0^{(0)} - E_j^{(0)}} = \frac{\bra{\varphi_j}H\ket{\varphi_0}}{\bra{\varphi_0}H\ket{\varphi_0} - \bra{\varphi_j}H\ket{\varphi_j}} 
+\end{align}
+
+
+\subsection{Some results}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=1\linewidth]{pair_amplitude_investigation_summary.png}
+    \caption{Results from analyzing PT angles for different PT flavours, for Fe2S2 (10e10o)}
+    \label{fig:amplitudes}
+\end{figure}
+\newpage
+\subsection{Alexey's idea:}
+
+Consider 3 states: $\ket{\psi_\text{ref}}$,  $\ket{\varphi_{\Omega=k}}$, and $\ket{\varphi_{\Omega=k}^{(i,a)}}$, such that $\ket{\varphi_{\Omega=k}}$ belongs to a CSF with seniority $k$, and $\ket{\varphi_{\Omega=k}^{(i,a)}}$ is a pair-excitation of $\ket{\varphi_{\Omega=k}}$ from spatial orbital $i$ to spatial orbital $a$. To calculate $\theta_{ia}$, we make three new descisions:
+\begin{enumerate}
+    \item Let $\ket{\psi_\text{ref}}$ be some state with seniority 10. ( Ideally a broken symmetry (5 up 5 down) or a linear combination of seniority 10 CSFs, but let's worry about that later).
+
+    %This needs to be an eigenstate of $H_0$, so that means we need a funny definition of $H_0$, which accounts for that. If $\ket{\psi_\text{ref}}$ is a CSF, then we can pick it to be the diagonal of $H$ in the CSF basis.
+    
+    \item Let $c_1 = \frac{\bra{\psi_\text{ref}}H\ket{\varphi_{\Omega=k}}}{\bra{\psi_\text{ref}}H\ket{\psi_\text{ref}} - \bra{\varphi_{\Omega=k}}H\ket{\varphi_{\Omega=k}}}$, and $c_2 = \frac{\bra{\psi_\text{ref}}H\ket{\varphi_{\Omega=k}^{(i,a)}}}{\bra{\psi_\text{ref}}H\ket{\psi_\text{ref}} - \bra{\varphi_{\Omega=k}^{(i,a)}}H\ket{\varphi_{\Omega=k}^{(i,a)}}}$. These represent perturbations of the reference state, \textbf{by} $\ket{\varphi_{\Omega=k}}$ and $\ket{\varphi_{\Omega=k}^{(i,a)}}$, such that 
+
+    \begin{align}
+        \ket{\psi_0} \approx \ket{\psi_\text{ref}} + c_1\ket{\varphi_{\Omega=k}} + c_2 \ket{\varphi_{\Omega=k}^{(i,a)}} + ...
+    \end{align}
+    
+    but what if we also consider the "perturbation" of   $\ket{\varphi_{\Omega=k}}$ by $\ket{\varphi_{\Omega=k}^{(i,a)}}$?
+
+    \item as we know $e^{\theta\hat{T}_{ij}} = \sum_{k = 0}^\infty \frac{(\theta \hat{T}_{01})^k}{k!} = \sum_{k = 0}^\infty \frac{(\theta \hat{T}_{01})^{2k}}{(2k)!} + \sum_{k = 0}^\infty \frac{(\theta \hat{T}_{01})^{2k + 1}}{(2k + 1)!} = \sum_{k = 0}^\infty \frac{(-1)^k\theta^{2k}}{(2k)!} + \sum_{k = 0}^\infty \hat{T}_{01} \frac{\theta^{2k + 1} (-1)^k}{(2k + 1)!} = \hat{1}\cos(\theta) + \hat{T}_{ij} \sin(\theta)$ \footnote{$$(\hat{T}_{ij})^2 = \begin{cases}
+    -\hat{I}  & \text{if } i \text{ is doubly occupied and } j  \text{ empty}\\
+    -\hat{I}  & \text{if } j \text{ is doubly occupied and } i  \text{ empty}\\
+    0 & \text{otherwise}
+\end{cases}$$}
+    
+    Therefore, \begin{align}
+        e^{\theta\hat{T}_{ij}}\ket{\varphi_{\Omega=6}}= \cos (\theta) \ket{\varphi_{\Omega=6}} + \sin(\theta) \ket{\varphi_{\Omega=6}^{(i,a)}} 
+    \end{align}
+
+Now, $\cos(\theta) \neq c_1$ and $\sin(\theta) \neq c_2$, but what if we enforce $\frac{\sin(\theta)}{\cos(\theta)} =  \frac{c_2}{c_1} \implies \tan^{-1}(\frac{c_2}{c_2}) = \theta_{ia}$, for each SD and its associated pair excitation in each CSF?\\
+
+Now, obviously $\forall k < 6, \:\bra{\psi_\text{ref}}H\ket{\varphi_{\Omega=k}} = \bra{\psi_\text{ref}}H\ket{\varphi_{\Omega=k}^{(i,a,)}} = 0$, but we can just re-use the coeffs from higher sen sectors in that case. Importantly, any code we write needs to handle that 0/0 case well -- it would just be Nan on Python.
+\end{enumerate}
+\textbf{Implementation:}\\
+Currently the code calculates one $\theta$ per valid pair excitation of the reference state. So, $\theta_{ia} = \frac{\bra{\psi_{\text{ref}}}H\ket{\psi_{ref}^{(ia)}}}{
+\bra{\psi_{\text{ref}}}H\ket{\psi_{\text{ref}}} - \bra{\psi_{ref}^{(ia)}}H\ket{\psi_{ref}^{(ia)}}}$, so we don't even have a $c_1$ and $c_2$ at all, we don't really sepparate by CSF, nor by SD. \\
+New implementation:
+
+
+For each $\ket{CSF}$ in some pre-defined set of CSFs,
+
+For each (i,a) pair in some pre-defined set of valid pair excitations, 
+
+compute $c_1 = \frac{\bra{\psi_\text{ref}}H\ket{CSF}}{\bra{\psi_\text{ref}}H\ket{\psi_\text{ref}} - \bra{CSF}H\ket{CSF}}$ and $c_2 = \frac{\bra{\psi_\text{ref}}H\ket{CSF^{(i,a)}}}{\bra{\psi_\text{ref}}H\ket{\psi_\text{ref}} - \bra{CSF^{(i,a)}}H\ket{CSF^{(i,a)}}}$
+
+At the end we will have a set of thetas for each CSF. This more computationally intensive, asymptotically ($\mathcal{O}(\text{(num CSFs)(num ia pairs)})$, instead of just $\mathcal{O}(\text{(num ia pairs)})$), but in practice we restruct the num CSFs a lot, so it isn't that bad I hope. 
+
+We will need we generate and load "cached" UCSFs. Sketch: have a third CLI option for pair\_amplitude\_source, other than "mp2" and "en", called "en-csf-spec" or simething like that. Pass that to UCSFs\_from\_pair\_amplitudes, and have that option trigger some other helper that performs the algorithm described above.\\
+
+*the choice of $\ket{\psi_\text{ref}}$ is open. Current code takes the ground state of H projected onto the sen10 sector (252 dim). This is a bit expensive, but we diagonalize in larger subspaces later anyways
+
+* for sectors that aren't coupled by H, we pick $\theta_{ia} = \frac{\sum_k |c_1^{(k)}| \theta_{ia}^{(k)}}{\sum_k |c_1^{(k)}|}|$, for $k$ in sectors that ARE coupled by $H$\\
+
+* $\psiref$'s own row should also be able to donate: it has a perfectly good $c_2$ for any $(i,a)$ it's connected to, arguably the most authoritative one we have. But it's the self-reference case, so the ordinary $c_1$ ratio is $0/0$ and the harvesting loop above never picks it up. Fix: seed the donor table directly with $\psiref$'s own $c_2$ per $(i,a)$, weighted by $|c_2|$. Found this because a discarded pair had a perfectly good sen0 donor sitting right there and wasn't using it -- 91\% of previously-discarded pairs got rescued once this was added (n2\_1\_10: discarded 3055 $\to$ 285). Had to clip the seeded value to $\pi/4$ (same convention as \texttt{\_clip\_near\_degenerate\_amplitude}), because raw $c_2$ pushed some donor $\theta$ past $\pi/2$ (up to 2.08 rad on n2\_2\_50) once it started getting averaged in with other donors -- caught this as a regression, fixed, now capped at 1.457 rad.\\
+
+* we do something slightly fancier than just arctan.
+More formally:
+\begin{algorithm}[H]
+\caption{Per-CSF perturbative rotation angles (\texttt{en-csf})}
+\label{alg:en-csf}
+\begin{algorithmic}[1]
+\Require Sampled CSFs $\{\Phi_m\}$ with selected pairs; MP2 pool amplitudes; $\varepsilon = 10^{-12}$
+\Ensure $\theta_{ia}$ per $(\Phi, i, a)$
+
+\State \textbf{Reference state.} The choice of $\psiref$ is open; the code takes the ground state of $H$ restricted to the seniority-$\Omega_\text{ref}$ CSF space (all spin couplings, not one), $\Omega_\text{ref}$ defaulting to $\Omega_\max$. This is a $252$-dim diagonalization for Fe2S2/sen10 — nontrivial, but small next to the diagonalizations done downstream, so left un-truncated.
+
+\State \textbf{Seed the donor table from $\psiref$'s own row.} For every $(i,a)$ where $\psiref$ itself has a nonzero pair-excitation coefficient
+$c_2^{\text{ref}} = \bra{\psiref}H\ket{\psiref^{(ia)}}/(E_r-\bra{\psiref^{(ia)}}H\ket{\psiref^{(ia)}})$,
+seed $\theta_{ia}^{\text{donor}} \leftarrow \mathrm{sign}(c_2^{\text{ref}})\,\min(|c_2^{\text{ref}}|,\pi/4)$, weighted by $|c_2^{\text{ref}}|$.
+\Comment{$\psiref$'s own row is \emph{always} the self-reference singularity under the ordinary $c_1$ ratio, since $E_r-\bra{\psiref}H\ket{\psiref}\equiv0$ exactly — so the generic harvesting loop below can never see it, even though it is arguably the most authoritative thing $\psiref$ has to say about a pair. Must be seeded directly (reusing the same self-reference evaluation as the $c_2$-only branch above) and hard-clipped to $\pi/4$, the same convention \texttt{\_clip\_near\_degenerate\_amplitude} already uses for pool amplitudes used directly as an angle — without the clip, a raw $|c_2^{\text{ref}}|>\pi/4$ can push a donor-tier $\theta$ past $\pi/2$, breaking \texttt{donor\_theta}'s assumption that every table entry already lies in $(-\pi/2,\pi/2)$.}
+
+\For{each sampled $(\Phi, i, a)$}
+    \State $c_1 \leftarrow \bra{\psiref}H\ket{\Phi} / (E_r - \bra{\Phi}H\ket{\Phi})$, \quad $c_2 \leftarrow \bra{\psiref}H\ket{\Phi^{(ia)}} / (E_r - \bra{\Phi^{(ia)}}H\ket{\Phi^{(ia)}})$ \Comment{$0$, not NaN, whenever a numerator or denominator is $\le\varepsilon$ — the usual case, since $H$ is two-body and $\psiref$ sits at $\Omega_\max$}
+    \If{$|c_1|,|c_2| > \varepsilon$}
+        \State $\theta_{ia} \leftarrow \operatorname{atan2}(c_2\,\mathrm{sign}(c_1),\,|c_1|)$ \Comment{direct}
+    \ElsIf{a donor entry exists for $(i,a)$}
+        \State \textbf{Donor.} $\Phi,\Phi^{(ia)}$ aren't coupled to $\psiref$ by $H$ (rank $>2$), so borrow from the table above (seeded row \emph{and} harvested CSFs of seniority $\Omega_\text{ref}-2,\Omega_\text{ref}-4$ that \emph{are} coupled and admit the same $(i,a)$): $\theta_{ia} = \dfrac{\sum_k |c_1^{(k)}|\,\theta_{ia}^{(k)}}{\sum_k |c_1^{(k)}|}$.
+    \ElsIf{\texttt{--supplement\_en\_by\_mp2}}
+        \State \textbf{Pool.} $\theta_{ia} \leftarrow \arctan(\text{pool amplitude}(i,a))$ — opt-in only; off by default.
+    \Else
+        \State \textbf{Discarded} (default terminal case). $\theta_{ia} \leftarrow 0$ — a genuine Slater--Condon disconnection (rank $>4$, or symmetry-forbidden) from every seniority sector coupled to $\psiref$, verified to be a real selection rule and not an artifact: exhaustively checked, $0$ discarded pairs are ever traced to ``pair not applicable'' or a vanishing denominator.
+    \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+n2\_1\_10, real pipeline run, before/after the seeding fix: direct 32/32 unchanged, donor 388 $\to$ 3158, discarded 3055 $\to$ 285. Coverage of the 45 $i<a$ pool pairs goes 11/45 $\to$ 36/45; the remaining 9 are pairs where both $i,a$ sit inside $\psiref$'s own doubly-occupied set, unreachable by construction (checked: no sen-2/4 CSF connects to $\psiref$ for these either), so that's a real selection rule, not something else to fix.\\
+
+Bigger issue than coverage though: is $\psiref$ (lowest-diagonal-energy CSF in the sen0 sector) even close to the true ground state? Ran full FCI (10o10e, 252-dim) for the three N2 stretch geometries and checked $|\braket{\psiref|\text{FCI}}|$ (\texttt{notebooks/on\_picking\_a\_good\_reference\_state.ipynb}):
+
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+geometry & $E_{\text{FCI}}$ & $E_{\text{ref}}$ (sen0-diag) & gap & $|\braket{\psiref|\text{FCI}}|$ \\
+\midrule
+1.10 \AA & $-109.048232$ & $-108.953796$ & $-0.094$ & $0.9677$ \\
+1.50 \AA & $-108.923020$ & $-108.677514$ & $-0.246$ & $0.8921$ \\
+2.50 \AA & $-108.756972$ & $-108.262609$ & $-0.494$ & $\mathbf{0.0017}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At 2.50 \AA{} $\psiref$ is basically orthogonal to the truth. No donor-coverage fix rescues a perturbative expansion anchored that far off -- probably the real explanation for both "2.50 \AA{} looks bad" and a chunk of the MP2-vs-EN-CSF gap. (Caveat: the 2.50 \AA{} FCI solve has $\langle S^2\rangle=0.041$, not a pure singlet -- small next to the overlap collapse but worth knowing.) So the open question isn't really "why so many zero thetas" anymore (answered: real selection rule, mostly fixed by the seeding above) but "is lowest-diagonal-energy-in-a-fixed-sen-sector just a bad way to pick $\psiref$ for a stretched bond, and what's better?" Not resolved yet.
+
+\newpage
+\section{Claude's proposed improvement}
+
+
+\subsection{What is implemented}
+
+\texttt{per\_csf\_thetas.py} assigns a rotation angle to each triple
+$(\Phi, i, a)$ from two Epstein--Nesbet first-order coefficients taken
+relative to a high-seniority reference state $\psiref$:
+\begin{align}
+  E_r &= \bra{\psi_{\text{ref}}}H\ket{\psi_{\text{ref}}}, \\
+  c_1 &= \frac{\bra{\psi_{\text{ref}}}H\ket{\Phi}}{E_r - \bra{\Phi}H\ket{\Phi}},
+  \qquad
+  c_2 = \frac{\bra{\psi_{\text{ref}}}H\ket{\Phi^{(ia)}}}
+             {E_r - \bra{\Phi^{(ia)}}H\ket{\Phi^{(ia)}}}, \\
+  \theta &= \operatorname{atan2}\!\big(c_2\,\mathrm{sign}(c_1),\,|c_1|\big)
+  \in (-\tfrac{\pi}{2}, \tfrac{\pi}{2}).
+\end{align}
+Since $e^{\theta \hat T_{ia}}\ket{\Phi} = \cos\theta\ket{\Phi} +
+\sin\theta\ket{\Phi^{(ia)}}$, this makes the ratio of the two components
+match their ratio in the first-order wavefunction. Folding
+$\mathrm{sign}(c_1)$ onto the numerator keeps $\cos\theta > 0$, so the
+reference CSF never acquires a spurious global sign, while the relative sign
+of $\Phi$ and $\Phi^{(ia)}$ is preserved.
+
+This note records the three-state alternative that was considered and set
+aside, and---more importantly---the two places where the case originally made
+for it does not hold up.
+
+\subsection{The alternative}
+
+Build $H$ and the overlap $S$ in $\mathrm{span}\{\psi_{\text{ref}}, \Phi,
+\Phi^{(ia)}\}$, solve the generalised eigenproblem, and read $\theta$ off the
+relevant eigenvector $v$:
+\begin{equation}
+  H_3 = \begin{pmatrix}
+    E_r    & H_{01} & H_{02} \\
+    H_{01} & E_1    & H_{12} \\
+    H_{02} & H_{12} & E_2
+  \end{pmatrix},
+  \qquad
+  \theta_{3\times3} = \operatorname{atan2}\!\big(v_2\,\mathrm{sign}(v_1),\,|v_1|\big).
+\end{equation}
+The cost is six $H$ elements \emph{plus three overlap elements}
+$S_{01}, S_{02}, S_{12}$ per triple. $\psi_{\text{ref}}$ is automatically
+orthogonal to $\Phi$ only when their seniorities differ, so $S$ must be
+computed (\texttt{overlap\_CSFs}) rather than assumed to be the identity.
+
+\subsection{Objection 1: the first-order equivalence hides an assumption}
+
+It is tempting to claim $\theta_{3\times3}$ reduces to
+$\arctan(c_2/c_1)$ to first order. That is only true if $H_{12} =
+\bra{\Phi}H\ket{\Phi^{(ia)}}$ is \emph{also} treated as small---and $H_{12}$
+is precisely the coupling the rotation exists to resum. If it were small,
+plain perturbation theory would suffice and no $e^{\theta \hat T}$ would be
+needed.
+
+Concretely: diagonalising the lower $2\times2$ block first mixes $\Phi$ and
+$\Phi^{(ia)}$ by
+\begin{equation}
+  \tan 2\phi = \frac{2 H_{12}}{E_1 - E_2},
+\end{equation}
+\emph{before} $\psi_{\text{ref}}$ couples in. In that rotated basis the
+reference couplings become
+\begin{equation}
+  H_{01}' = H_{01}\cos\phi + H_{02}\sin\phi, \qquad
+  H_{02}' = -H_{01}\sin\phi + H_{02}\cos\phi,
+\end{equation}
+and the components on the \emph{original} $\Phi, \Phi^{(ia)}$ come out as
+$\phi$-rotated combinations of the primed first-order coefficients, not as
+$c_1$ and $c_2$ themselves. Equivalence holds only in the limit $\phi \to 0$.
+
+Stated sharply: \textbf{$\theta_{\mathrm{PT}}$ is blind to $H_{12}$}, whereas
+$\theta_{3\times3} \to \phi$ as $H_{12}$ grows. Measured with
+\texttt{study\_amplitudes/three\_state\_theta\_probe.py}
+($E_r = -2.0$, $E_1 = -0.6$, $E_2 = -1.0$, $H_{01} = 0.08$, $H_{02} = 0.05$):
+
+\begin{center}
+\begin{tabular}{rrrrr}
+\toprule
+$H_{12}$ & $\phi$ & $\theta_{3\times3}$ & $\theta_{\mathrm{PT}}$ & difference \\
+\midrule
+0.000 & $+0.00000$ & $+0.71784$ & $+0.71883$ & $-0.00099$ \\
+0.010 & $+0.02498$ & $+0.71527$ & $+0.71883$ & $-0.00356$ \\
+0.050 & $+0.12249$ & $+0.70452$ & $+0.71883$ & $-0.01431$ \\
+0.200 & $+0.39270$ & $+0.65644$ & $+0.71883$ & $-0.06239$ \\
+0.500 & $+0.59514$ & $+0.49980$ & $+0.71883$ & $-0.21903$ \\
+1.000 & $+0.68670$ & $-0.31099$ & $+0.71883$ & $-1.02982$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At $H_{12} = 1$ the two angles do not merely differ in magnitude---they have
+\emph{opposite signs}. Any adoption of the three-state form has to be
+justified on its own terms, not as a refinement that agrees with the shipped
+formula wherever it matters.
+
+\subsection{Objection 2: the NaN is not fixed for free}
+
+The second tempting claim is that the three-state form removes the $0/0$ that
+arises when $\psi_{\text{ref}}$ is disconnected. With $\psi_{\text{ref}}$ at
+seniority $\Omega_{\max}$ and $H$ a two-body operator, every CSF more than
+rank 2 away has $H_{01} = H_{02} = 0$ exactly, so the shipped formula yields
+$0/0$ and must fall back to a donor angle.
+
+$H_3$ does block-diagonalise in that case---but the \emph{global} ground
+eigenvector may simply be $\psi_{\text{ref}}$ itself, giving $v_1 = v_2 = 0$
+and the same $0/0$. The naive rule \texttt{eigh(...)[:, 0]} is therefore
+wrong, and so is ``the eigenvector with maximum overlap with
+$\psi_{\text{ref}}$'': that selector \emph{returns} $\psi_{\text{ref}}$ in
+exactly the degenerate case it was meant to rescue. Probe output, varying
+only $E_r$ with $H_{01} = H_{02} = 0$ and $H_{12} = 0.15$:
+
+\begin{center}
+\begin{tabular}{rlrl}
+\toprule
+$E_r$ & selection rule & idx & $v = (\psi_{\text{ref}}, \Phi, \Phi^{(ia)})$ \\
+\midrule
+$-3.0$ & lowest   & 0 & $(+1.000, +0.000, +0.000)$ \quad $\leftarrow 0/0$ \\
+$-3.0$ & weighted & 1 & $(+0.000, -0.949, +0.316)$ \\
+$-1.0$ & lowest   & 0 & $(+0.000, -0.949, +0.316)$ \\
+$+0.5$ & lowest   & 0 & $(+0.000, -0.949, +0.316)$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The rule that does work is \textbf{the lowest eigenvector carrying
+non-negligible weight in $\mathrm{span}\{\Phi, \Phi^{(ia)}\}$}, which reduces
+to the $2\times2$ block's lower eigenvector precisely when
+$\psi_{\text{ref}}$ decouples. It must be stated explicitly and tested; it is
+not something \texttt{eigh} gives by default.
+
+\subsection{Summary}
+
+\begin{itemize}
+  \item The three-state form is \emph{not} a strict generalisation that
+        agrees with the PT2 ratio in the perturbative regime. It agrees only
+        when $H_{12}$ is small as well, which is the regime where no rotation
+        was needed.
+  \item It does not fix the disconnected-sector $0/0$ for free. It needs an
+        explicit eigenvector-selection rule, and the obvious candidates
+        (lowest eigenvalue; maximum overlap with $\psi_{\text{ref}}$) both
+        fail in exactly the case of interest.
+  \item Use \texttt{atan2}, not \texttt{arctan}, in either scheme; the
+        quadrant ambiguity is identical.
+  \item Cost is six $H$ elements plus three overlaps, not six elements.
+\end{itemize}
+
+Given the above, the shipped implementation stays with the PT2 ratio plus an
+explicit donor-reuse tier, whose fallback rate is reported per run on the
+\texttt{[THETA]} line so the two contributions can be told apart.
+Reproduce every number here with:
+\begin{verbatim}
+python3 study_amplitudes/three_state_theta_probe.py
+\end{verbatim}
+
+
+\end{document}
