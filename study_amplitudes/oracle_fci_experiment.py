@@ -43,18 +43,54 @@ assert FRAME in ("saddle", "stable"), FRAME
 
 _EXP_BASE = os.path.join(ROOT, "experiments/N2_sweep/oracle_fci_angles")
 EXP = _EXP_BASE if FRAME == "saddle" else os.path.join(_EXP_BASE, "stable_HF")
+# Shot allocation: "uniform" (the original protocol) or "adaptive" = 9 rounds of the `en` scorer WITHOUT access to
+# the qSense amplitudes (--adaptive_sampling --adaptive_sampling_scorer en --no_explicit_access_to_qsense_amplitudes
+# --adaptive_n_rounds 9, exploration 0 / adaptation 1 as in the qsense_amp ablation). UCSF caches and ceilings are
+# allocation-independent and stay in EXP; samples, logs and results of the adaptive runs go to EXP/adaptive_en_noamp_9rounds.
+ALLOC = os.environ.get("ORACLE_ALLOC") or (
+    sys.argv[sys.argv.index("--alloc") + 1] if "--alloc" in sys.argv else "uniform")
+os.environ["ORACLE_ALLOC"] = ALLOC
+assert ALLOC in ("uniform", "adaptive"), ALLOC
+ADAPTIVE_FLAGS = ["--adaptive_sampling", "--adaptive_sampling_scorer", "en", "--no_explicit_access_to_qsense_amplitudes",
+                  "--adaptive_n_rounds", "9", "--exploration", "0.0", "--adaptation", "1.0"]
+# --paired: every stage-1 run gets --per_state_seeding (state i's shots from default_rng([seed, round, i]) instead of one
+# shared stream), which makes arms paired comparisons at equal seed. Paired runs live in their own directories, so the
+# original (shared-stream) uniform results in EXP are untouched.
+PAIRED = os.environ.get("ORACLE_PAIRED") == "1" or "--paired" in sys.argv
+os.environ["ORACLE_PAIRED"] = "1" if PAIRED else "0"
+OUT = os.path.join(EXP, ("paired_" if PAIRED else "") + {"uniform": "uniform", "adaptive": "adaptive_en_noamp_9rounds"}[ALLOC]) \
+    if (PAIRED or ALLOC == "adaptive") else EXP
 _HAM_ROOT = os.path.join(ROOT, "hamiltonians/N2_at_different_stretch_distances/10o")
 HAM = os.path.join(_HAM_ROOT, {"saddle": "minimal_examples_no_cheating_orbenes",
                                "stable": "minimal_example_no_cheating_orbenes_ensure_local_HF_stability"}[FRAME])
 # n2_1_10's FCIDUMP is byte-identical in both frames (checked with cmp), so the stable frame only
 # re-runs the geometries whose orbitals actually differ.
-GEOMS = ({"n2_1_10": "1.10 A (control)", "n2_2_50": "2.50 A (main)"} if FRAME == "saddle"
+GEOMS = ({"n2_1_10": "1.10 A (control)", "n2_1_50": "1.50 A", "n2_2_50": "2.50 A (main)"} if FRAME == "saddle"
          else {"n2_2_50": "2.50 A (main, stable RHF)"})
+# --geoms restricts every subcommand to some geometries (argv-parsed here for the same joblib reason as --frame)
+if "--geoms" in sys.argv:
+    _keep = sys.argv[sys.argv.index("--geoms") + 1].split(",")
+    GEOMS = {g: v for g, v in GEOMS.items() if g in _keep}
 FCIDUMP = {g: os.path.join(HAM, f"{g}_ccpvdz_10o10e_FCIDUMP") for g in GEOMS}
 PY = os.path.join(ROOT, ".venv/bin/python")
 
 ARMS = {
-    "A": dict(label="A  en-csf, --theta_ref_seniority 0 (psi_ref = Aufbau HF) [baseline]", flags=["--theta_ref_seniority", "0"]),
+    # A is the pre-cap-patch code: raw c2 in psi_ref's direct rows, CAPPED donor seeding. Since the cap patch,
+    # `--theta_ref_seniority 0` alone means cap everywhere, so A now spells the old behaviour out.
+    "A": dict(label="A  en-csf, sen-0 ref., raw self-row c2, capped donor seeding [baseline]",
+              flags=["--theta_ref_seniority", "0", "--theta_selfref_rule", "raw", "--theta_selfref_rule_seed_only_old"]),
+    "Ab": dict(label="Ab en-csf, sen-0 ref., raw self-row c2 in direct rows AND donor seeding",
+               flags=["--theta_ref_seniority", "0", "--theta_selfref_rule", "raw"]),
+    "G1": dict(label="G1 en-csf, self-row theta = MP2 amplitude (direct rows + seeding)",
+               flags=["--theta_ref_seniority", "0", "--theta_selfref_rule", "mp2"], orbene="auto"),
+    "G1i": dict(label="G1i G1 on the direct rows only (donor seeding keeps the cap)",
+                flags=["--theta_ref_seniority", "0", "--theta_selfref_rule", "mp2", "--theta_selfref_rule_seed_only_old"],
+                orbene="auto"),
+    "G2": dict(label="G2 en-csf, self-row theta = arctan(V/(E_est - E_phi')), E_est = E_HF + MP2 pair energies",
+               flags=["--theta_ref_seniority", "0", "--theta_selfref_rule", "e0", "--theta_selfref_e0", "hf_mp2"],
+               orbene="auto"),
+    "G2d": dict(label="G2d as G2 with E_est = E_FCI (diagnostic)",
+                flags=["--theta_ref_seniority", "0", "--theta_selfref_rule", "e0", "--theta_selfref_e0", "fci"]),
     "B": dict(label="B  oracle-raw", flags=["--oracle_fci_angles", "raw"]),
     "C": dict(label="C  oracle-cap (|theta|<=pi/4)", flags=["--oracle_fci_angles", "cap"]),
     "D": dict(label="D  all theta = 0 (floor)", flags=["--oracle_fci_angles", "zero"]),
@@ -65,32 +101,61 @@ ARMS = {
     # reproduction check of the stored baseline, not an experimental arm.
     "A0": dict(label="A0 arm A on the OLD (cache v1) UCSFs [reproduction]", flags=["--theta_ref_seniority", "0"],
                cache="ucsf_cache_old_v1_patched"),
+    # M = production MP2 (flags of HF_orbitals_sample-only: --pair_amplitude_source mp2 --mp2_ampld_thrsh 0.0
+    # --orbene_source sidecar --max_seniority 6, cache/UCSFs from main.py itself); needs a sidecar, not diag_h1.
+    "M": dict(label="M  production MP2 (pair_amplitude_source mp2, sidecar orbene)", flags=[], source="mp2", orbene="sidecar"),
+    # U = all angles pi/4 (flags of HF_orbitals_uniform_angles_ablation_sample-only: pair_amplitude_source uniform, diag_h1).
+    "U": dict(label="U  all angles pi/4 (pair_amplitude_source uniform)", flags=[], source="uniform"),
 }
-ARMS_BY_GEOM = {"n2_1_10": ["A", "B", "C", "D", "E", "A0"],
-                "n2_2_50": ["A", "B", "C", "D", "E", "F"] + (["A0"] if FRAME == "saddle" else [])}
+ARMS.pop("_", None)
+NEW_ARMS = ["Ab", "G1", "G1i", "G2", "G2d"]
+ARMS_BY_GEOM = {"n2_1_10": ["A", "B", "C", "D", "E", "F", "A0", "M", "U"] + NEW_ARMS,
+                "n2_2_50": ["A", "B", "C", "D", "E", "F"] + (["A0"] if FRAME == "saddle" else []) + ["M", "U"] + NEW_ARMS,
+                # 1.50 A (saddle frame only): no earlier arms exist there
+                "n2_1_50": ["A", "C", "D", "F", "M", "U"] + NEW_ARMS}
 SHOTS = [10_000, 100_000, 1_000_000, 10_000_000]
-SEEDS = [11, 22, 33, 44, 55]
+SEEDS = [int(x) for x in sys.argv[sys.argv.index("--seeds") + 1].split(",")] if "--seeds" in sys.argv else [11, 22, 33, 44, 55]
 CACHE = os.path.join(EXP, "ucsf_cache")
-RESULTS = os.path.join(EXP, "results.jsonl")
+RESULTS = os.path.join(OUT, "results.jsonl")
+
+
+# --no_1e7_geoms g1,g2: leave out the 1e7-shot cells of those geometries (adaptive cells cost ~15 min each)
+_NO_1E7 = sys.argv[sys.argv.index("--no_1e7_geoms") + 1].split(",") if "--no_1e7_geoms" in sys.argv else []
+
+
+def _shots(geom):
+    return [n for n in SHOTS if not (geom in _NO_1E7 and n == 10_000_000)]
+
+
+def _arms(geom):
+    """The arms of `geom` selected by --arms (default: all)."""
+    want = sys.argv[sys.argv.index("--arms") + 1].split(",") if "--arms" in sys.argv else None
+    return [a for a in ARMS_BY_GEOM[geom] if want is None or a in want]
 
 
 def sample_path(geom, arm, shots, seed):
-    return os.path.join(EXP, "samples", geom, arm, f"shots{shots}_seed{seed}.txt")
+    return os.path.join(OUT, "samples", geom, arm, f"shots{shots}_seed{seed}.txt")
 
 
 def stage1_cmd(geom, arm, shots, seed, out, nparal=1):
     """Same flags the sweep driver passes for the baseline uniform arm, plus the arm's own."""
     return ([PY, os.path.join(ROOT, "main.py"), FCIDUMP[geom], "0", "9", "0", "9",
              "--mp2_ampld_thrsh", "0.0", "--shots", str(shots), "--max_seniority", "6",
-             "--nparal", str(nparal), "--orbene_source", "diag_h1",
-             "--pair_amplitude_source", "en-csf"]
+             "--nparal", str(nparal), "--orbene_source", ARMS[arm].get("orbene", "diag_h1"),
+             "--pair_amplitude_source", ARMS[arm].get("source", "en-csf")]
             + ARMS[arm]["flags"]
-            + ["--cache_dir", os.path.join(EXP, ARMS[arm].get("cache", "ucsf_cache")), "--seed", str(seed), "--sample_only", "--sample_output", out])
+            + ["--cache_dir", os.path.join(EXP, ARMS[arm].get("cache", "ucsf_cache")), "--seed", str(seed), "--sample_only", "--sample_output", out]
+            + (["--per_state_seeding"] if PAIRED else [])
+            + (ADAPTIVE_FLAGS + ["--output_dir", out[:-len(".txt")] + "_out", "--export_round_history"]
+               if ALLOC == "adaptive" else []))
 
 
 def _run(cmd, log):
     os.makedirs(os.path.dirname(log), exist_ok=True)
-    env = dict(os.environ, PYTHONPATH=ROOT)
+    # one thread per process: the grid runs one process per core, and BLAS/OpenMP oversubscription (load average ~36
+    # on 15 cores) slows every adaptive cell down
+    env = dict(os.environ, PYTHONPATH=ROOT, OMP_NUM_THREADS="1", MKL_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
+               PYCI_NUM_THREADS="1")
     with open(log, "w") as fh:
         rc = subprocess.run(cmd, cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT, env=env).returncode
     return rc
@@ -98,8 +163,10 @@ def _run(cmd, log):
 
 def cmd_warm(args):
     """Build every (geometry, arm) UCSF cache entry once, so the grid is all cache hits."""
+    if ALLOC != "uniform":
+        raise SystemExit("warm builds allocation-independent caches: run it with --alloc uniform")
     os.makedirs(CACHE, exist_ok=True)
-    jobs = [(g, a) for g in GEOMS for a in ARMS_BY_GEOM[g]]
+    jobs = [(g, a) for g in GEOMS for a in _arms(g)]
     # E's joint optimisation is heavy: give it the cores; run the rest side by side.
     light = [j for j in jobs if j[1] != "E"]
     heavy = [j for j in jobs if j[1] == "E"]
@@ -122,14 +189,14 @@ def cmd_warm(args):
 
 
 def cmd_sample(args):
-    cells = [(g, a, n, s) for g in GEOMS for a in ARMS_BY_GEOM[g] for n in SHOTS for s in SEEDS]
+    cells = [(g, a, n, s) for g in GEOMS for a in _arms(g) for n in _shots(g) for s in SEEDS]
     todo = [c for c in cells if not os.path.exists(sample_path(*c))]
     print(f"{len(cells)} cells, {len(todo)} to sample", flush=True)
 
     def one(c):
         out = sample_path(*c)
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        rc = _run(stage1_cmd(c[0], c[1], c[2], c[3], out), os.path.join(EXP, "logs", f"{c[0]}_{c[1]}_{c[2]}_{c[3]}.log"))
+        rc = _run(stage1_cmd(c[0], c[1], c[2], c[3], out), os.path.join(OUT, "logs", f"{c[0]}_{c[1]}_{c[2]}_{c[3]}.log"))
         if rc and os.path.exists(out):
             os.remove(out)
         return c, rc
@@ -262,12 +329,37 @@ def _enrich_keys_main_style(sds):
     return [_key(e[0][0]) for e in seen.values()]
 
 
+def _final_round_sector_shots(sample_file):
+    """Shots of the LAST adaptive round by seniority sector (the state's leading seniority), from the round history
+    main.py exported next to the sample file, as fractions of that round's shots; plus the number of funded states."""
+    import csv
+    import glob as _g
+    hist = _g.glob(os.path.join(sample_file[:-len(".txt")] + "_out", "round_history_*.csv"))
+    if len(hist) != 1:
+        return None
+    rows = list(csv.DictReader(open(hist[0])))
+    last = max(int(r["round"]) for r in rows)
+    by_sen, funded = {}, 0
+    for r in rows:
+        if int(r["round"]) != last:
+            continue
+        sen = r["uid"].split("lead_sen=")[1]
+        n = int(r["shots_round_total"])
+        by_sen[sen] = by_sen.get(sen, 0) + n
+        funded += n > 0
+    tot = sum(by_sen.values())
+    return dict(round=last, funded_states=funded, total_shots=tot,
+                frac={k: (v / tot if tot else None) for k, v in sorted(by_sen.items())})
+
+
 def postprocess_cell(cell):
     import main as M
     geom, arm, shots, seed = cell
     sds = M.read_sds_from_file(sample_path(*cell))
     rec = _summarise(geom, _enrich_keys(sds), with_singlet=True)
     legacy = _summarise(geom, _enrich_keys_main_style(sds))
+    if ALLOC == "adaptive":
+        rec["final_round"] = _final_round_sector_shots(sample_path(*cell))
     rec.update(geom=geom, arm=arm, shots=shots, seed=seed, n_sampled=len(sds),
                E_main_dedup=legacy["E"], n_dets_main_dedup=legacy["n_dets"],
                S2_main_dedup=legacy["S2"])
@@ -280,7 +372,7 @@ def cmd_analyze(args):
         for line in open(RESULTS):
             r = json.loads(line)
             done.add((r["geom"], r["arm"], r["shots"], r["seed"]))
-    cells = [(g, a, n, s) for g in GEOMS for a in ARMS_BY_GEOM[g] for n in SHOTS for s in SEEDS
+    cells = [(g, a, n, s) for g in GEOMS for a in _arms(g) for n in _shots(g) for s in SEEDS
              if os.path.exists(sample_path(g, a, n, s)) and (g, a, n, s) not in done]
     print(f"{len(cells)} cells to post-process", flush=True)
     for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "PYCI_NUM_THREADS"):
@@ -294,20 +386,48 @@ def cmd_analyze(args):
 
 # ------------------------------------------------------------------ ceilings
 
+_ABSENT = object()
+
+
+def _arm_key_fields(arm):
+    """The UCSF-cache key fields (beyond molecule/en-csf) that identify `arm`; _ABSENT = field must not exist."""
+    f = ARMS[arm]["flags"]
+    val = lambda flag: f[f.index(flag) + 1] if flag in f else _ABSENT
+    if arm in "BCDE":
+        return {"oracle_fci_angles": val("--oracle_fci_angles")}
+    if arm == "F":
+        return {"theta_ref_seniority": "hf", "theta_selfref_rule": _ABSENT}
+    rule = val("--theta_selfref_rule")
+    return {"theta_ref_seniority": 0, "theta_selfref_rule": rule,
+            "theta_selfref_e0": val("--theta_selfref_e0"),
+            "theta_selfref_seed_rule": "cap" if "--theta_selfref_rule_seed_only_old" in f else _ABSENT}
+
+
 def _find_ucsf_entry(geom, arm):
+    """Cache entry of `arm`. Arm A (raw direct rows, capped seeding) is also accepted in its
+    PRE-flag form (built before --theta_selfref_rule existed: no rule field, no clip field), which
+    validate_selfref_reproduction.py shows holds identical UCSFs."""
     import csf_ucsf_cache as C
     fp = C.file_fingerprint(FCIDUMP[geom])
+    hits = []
     for d in sorted(glob.glob(os.path.join(CACHE, "ucsf__*"))):
         kf = json.load(open(os.path.join(d, "manifest.json")))["key_fields"]
-        if kf.get("molecule_fingerprint") != fp or kf.get("pair_amplitude_source") != "en-csf":
+        if kf.get("molecule_fingerprint") != fp or kf.get("pair_amplitude_source") != ARMS[arm].get("source", "en-csf"):
             continue
-        want = ARMS[arm]["flags"]
-        if arm == "A" and kf.get("theta_ref_seniority") == 0 and "oracle_fci_angles" not in kf:
-            return os.path.basename(d)
-        if arm == "F" and kf.get("theta_ref_seniority") == "hf":
-            return os.path.basename(d)
-        if arm in "BCDE" and kf.get("oracle_fci_angles") == want[1]:
-            return os.path.basename(d)
+        if arm in ("M", "U"):
+            if kf.get("orbene_source") == ARMS[arm].get("orbene", "diag_h1") and kf.get("cache_version") == 2:
+                hits.append((0, os.path.basename(d)))
+            continue
+        if arm == "A" and kf.get("theta_ref_seniority") == 0 and "oracle_fci_angles" not in kf \
+                and "theta_selfref_rule" not in kf and "en_csf_selfrow_clip" not in kf:
+            hits.append((1, os.path.basename(d)))
+        elif all((kf.get(k, _ABSENT) == v) for k, v in _arm_key_fields(arm).items()) \
+                and "en_csf_selfrow_clip" not in kf and (arm in "BCDE" or arm == "F" or "theta_selfref_rule" in kf):
+            hits.append((0, os.path.basename(d)))
+        elif arm == "F" and kf.get("theta_ref_seniority") == "hf":       # F: old (pre-patch) or new key, same UCSFs
+            hits.append((1, os.path.basename(d)))
+    if hits:
+        return sorted(hits)[0][1]
     raise FileNotFoundError(f"no cached UCSF entry for {geom} arm {arm} in {CACHE}")
 
 
@@ -324,9 +444,10 @@ def cmd_ceilings(args):
     """Infinite-shot limit: diagonalise H in the union of all UCSF supports."""
     import csf_ucsf_cache as C
     import utilcsf as U
-    res = {}
+    path = os.path.join(EXP, "ceilings.json")
+    res = json.load(open(path)) if os.path.exists(path) else {}       # merge: --arms/--geoms may select a subset
     for g in GEOMS:
-        for a in ARMS_BY_GEOM[g]:
+        for a in _arms(g):
             if a == "A0":
                 continue          # reproduction arm; its UCSFs are the old cache entry, see report
             key = _find_ucsf_entry(g, a)
@@ -334,13 +455,16 @@ def cmd_ceilings(args):
             keys = support_of(ucsfs)
             raw = _summarise(g, keys)
             sds = [[[np.array(k_to_onvec(k, 10))], [0], np.array([1.0])] for k in keys]
-            enr = _summarise(g, _enrich_keys(sds))
+            # the spin-completed support is closed under S^2, so its roots are spin eigenstates and the
+            # lowest singlet is meaningful there (not in the raw support)
+            enr = _summarise(g, _enrich_keys(sds), with_singlet=True)
             res[f"{g}:{a}"] = dict(raw=raw, spin_completed=enr, n_ucsf=len(ucsfs), key=key)
             print(f"{g} {a}: support {raw['n_dets']:6d} dets  err {raw['err_mHa']:8.3f} mHa  "
                   f"P_supp {raw['p_support']:.6f}  |  spin-completed {enr['n_dets']:6d} dets  "
                   f"err {enr['err_mHa']:8.3f} mHa  P_supp {enr['p_support']:.6f}  "
-                  f"S2 {enr['S2']:.3f}  ovl {enr['overlap']:.4f}", flush=True)
-    with open(os.path.join(EXP, "ceilings.json"), "w") as fh:
+                  f"S2 {enr['S2']:.3f}  ovl {enr['overlap']:.4f}  lowest singlet err "
+                  f"{enr.get('err_singlet_mHa')}", flush=True)
+    with open(path, "w") as fh:
         json.dump(res, fh, indent=1)
 
 
@@ -362,8 +486,10 @@ def cmd_report(args):
     ceil = json.load(open(os.path.join(EXP, "ceilings.json"))) if os.path.exists(
         os.path.join(EXP, "ceilings.json")) else {}
     lines = []
-    fig, axes = plt.subplots(1, 2, figsize=(14, 7))
-    colors = dict(A0="tab:cyan", A="tab:blue", B="tab:red", C="tab:orange", D="0.4", E="tab:green", F="tab:purple")
+    fig, axes = plt.subplots(1, len(GEOMS), figsize=(7 * len(GEOMS), 7), squeeze=False)
+    axes = axes[0]
+    colors = dict(A0="tab:cyan", A="tab:blue", B="tab:red", C="tab:orange", D="0.4", E="tab:green", F="tab:purple",
+                  Ab="navy", G1="tab:olive", G1i="tab:pink", G2="tab:brown", G2d="tab:gray")
     for ax, g in zip(axes, GEOMS):
         lines.append(f"\n### {GEOMS[g]}   (error = E_SQD - E_FCI[singlet], mHa; mean +- sd over seeds; "
                      f"'singlet' = seeds whose SQD ground state has <S^2> < 0.1)")
@@ -395,17 +521,17 @@ def cmd_report(args):
         ax.set_xscale("log"); ax.set_yscale("log"); ax.set_ylim(0.03, 80)
         ax.set_xlabel("shots"); ax.set_ylabel("E_SQD - E_FCI  (mHa)")
         ax.set_title(GEOMS[g]); ax.grid(alpha=0.3, which="both")
-    handles, labels = axes[1].get_legend_handles_labels()       # 2.50 A has every arm
+    handles, labels = axes[-1].get_legend_handles_labels()       # 2.50 A has every arm
     from matplotlib.lines import Line2D
     handles.append(Line2D([], [], color="k", ls=":", lw=1))
     labels.append("dotted, same colour: spin-completed support ceiling of that arm (infinite shots)")
     fig.legend(handles, labels, loc="lower center", ncol=2, fontsize=8, frameon=False)
     fig.suptitle("Oracle-angle SQD, uniform shot allocation: error vs shots (mean +- sd over 5 seeds)")
     fig.tight_layout(rect=(0, 0.17, 1, 0.96))
-    png = os.path.join(EXP, "oracle_fci_error_vs_shots.png")
+    png = os.path.join(OUT, "oracle_fci_error_vs_shots.png")
     fig.savefig(png, dpi=150)
     txt = "\n".join(lines)
-    with open(os.path.join(EXP, "results_table.md"), "w") as fh:
+    with open(os.path.join(OUT, "results_table.md"), "w") as fh:
         fh.write(txt)
     print(txt); print("\nplot:", png)
 
@@ -415,8 +541,15 @@ def main():
     p.add_argument("cmd", choices=["warm", "sample", "analyze", "ceilings", "report"])
     p.add_argument("--jobs", type=int, default=10)
     p.add_argument("--frame", choices=["saddle", "stable"], default="saddle")
+    p.add_argument("--seeds", default=None, help="comma-separated seeds (default 11,22,33,44,55)")
+    p.add_argument("--no_1e7_geoms", default=None, help="comma-separated geometries whose 1e7-shot cells are skipped")
+    p.add_argument("--paired", action="store_true", help="per-state seeding, own result directory (see PAIRED)")
+    p.add_argument("--alloc", choices=["uniform", "adaptive"], default="uniform",
+                   help="shot allocation of the runs to act on (see ADAPTIVE_FLAGS)")
+    p.add_argument("--arms", default=None, help="comma-separated arms to act on (default: all of the geometry's arms)")
+    p.add_argument("--geoms", default=None, help="comma-separated geometries to act on (default: all of the frame's)")
     args = p.parse_args()
-    os.makedirs(EXP, exist_ok=True)
+    os.makedirs(OUT, exist_ok=True)
     globals()["cmd_" + args.cmd](args)
 
 

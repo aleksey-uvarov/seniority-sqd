@@ -74,3 +74,12 @@ pre-fix output (raw c2 for the HF CSF's own pairs), kept for comparison. The fix
 2.50 A (the HF CSF's pi->pi* pairs, 1.37 -> 0.785) and 1 at stable 2.50 A, none elsewhere, and makes
 `en_csf` identical to `en_csf_hfdet` (max |dtheta| = 0). Hence SQD arm F of the oracle experiment IS the
 post-fix arm A; arm A's stored numbers are the pre-fix (raw) ones.
+
+## Self-reference angle rules (added 2026-09-29; uncommitted)
+`main.py --theta_selfref_rule {raw,cap,mp2,e0}` (+ `--theta_selfref_e0`, `--theta_selfref_rule_seed_only_old`) chooses the angle of
+psi_ref's own pairs. Conditions `en_csf_selfrow_rule_*` in `generate_angle_conditions.py` (`en_csf` = cap);
+`selfref_rule_angle_checks.py` -> `selfref_rules/` (metrics vs the oracle, per-row HF tables);
+`compare_angle_conditions.py --selfref` -> `theta_selfref_rules_*`, `theta_distributions_selfref_*`;
+`oracle_sqd_energy_plots.py` -> `selfref_rule_sqd_energy_error_vs_{shots,dim}`. SQD data and decision:
+`experiments/N2_sweep/oracle_fci_angles/` (`selfref_decision.md`, `REPRODUCE.md`). The old `en_csf_selfrow_raw` folder is a
+hand copy of the pre-cap output (= condition `en_csf_selfrow_rule_raw_seedcap` only for the direct rows; not regenerated).

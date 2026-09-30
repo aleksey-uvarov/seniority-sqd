@@ -60,7 +60,11 @@ ORBITAL_LABEL = {"saddle": "saddle-point RHF orbitals", "stable": "stable RHF or
 TICK = {"mp2": "MP2", "en": "EN\n(Aufbau)", "en_csf_prefix": "EN-CSF\nold",
         "en_csf": "EN-CSF\nnew", "en_selfref": "EN\nself-ref", "zero": "θ = 0",
         "en_csf_hfdet": "EN-CSF\nHF det.", "en_csf_selfrow_raw": "EN-CSF\nraw self-row", "oracle_raw": "oracle\nraw",
-        "oracle_cap": "oracle\ncap", "oracle_joint": "oracle\njoint"}
+        "oracle_cap": "oracle\ncap", "oracle_joint": "oracle\njoint",
+        "en_csf_selfrow_rule_raw": "raw\neverywhere", "en_csf_selfrow_rule_raw_seedcap": "raw,\nseed cap",
+        "en_csf_selfrow_rule_mp2": "MP2\nself-row", "en_csf_selfrow_rule_mp2_seedcap": "MP2 direct,\nseed cap",
+        "en_csf_selfrow_rule_e0_hf_mp2": "e0\nHF+MP2", "en_csf_selfrow_rule_e0_fci": "e0\nE_FCI",
+        "en_csf_selfrow_rule_e0_fci_plus_0p1": "e0\nE_FCI+0.1", "en_csf_selfrow_rule_e0_fci_plus_0p3": "e0\nE_FCI+0.3"}
 STYLE = {
     "mp2":           ("MP2", CB_PURPLE, "xx"),
     "en":            ("EN (Aufbau det.)", CB_SKY, "\\\\"),
@@ -73,7 +77,18 @@ STYLE = {
     "oracle_raw":    ("oracle (FCI), raw", CB_ORANGE, "--"),
     "oracle_cap":    ("oracle (FCI), |θ| ≤ π/4", CB_YELLOW, "||"),
     "oracle_joint":  ("oracle (FCI), joint optimum", "0.15", "oo"),
+    "en_csf_selfrow_rule_raw":         ("self-row raw $c_2$ (direct rows + seeding)", "#882255", "xx"),
+    "en_csf_selfrow_rule_raw_seedcap": ("self-row raw $c_2$, seeding capped (SQD arm A)", "#AA4499", "xx"),
+    "en_csf_selfrow_rule_mp2":         ("self-row MP2 amplitude", CB_GREEN, ".."),
+    "en_csf_selfrow_rule_mp2_seedcap": ("self-row MP2, direct rows only", CB_SKY, "\\\\"),
+    "en_csf_selfrow_rule_e0_hf_mp2":   ("self-row e0, $E_{est}=E_{HF}+$MP2", CB_VERMIL, "++"),
+    "en_csf_selfrow_rule_e0_fci":      ("self-row e0, $E_{est}=E_{FCI}$ (diagnostic)", CB_ORANGE, "--"),
+    "en_csf_selfrow_rule_e0_fci_plus_0p1": ("self-row e0, $E_{FCI}+0.1$", CB_YELLOW, "||"),
+    "en_csf_selfrow_rule_e0_fci_plus_0p3": ("self-row e0, $E_{FCI}+0.3$", "0.5", "oo"),
 }
+SELFROW_RULES = ["en_csf", "en_csf_selfrow_rule_raw_seedcap", "en_csf_selfrow_rule_raw", "en_csf_selfrow_rule_mp2",
+                 "en_csf_selfrow_rule_mp2_seedcap", "en_csf_selfrow_rule_e0_hf_mp2", "en_csf_selfrow_rule_e0_fci",
+                 "en_csf_selfrow_rule_e0_fci_plus_0p1", "en_csf_selfrow_rule_e0_fci_plus_0p3"]
 ORACLE_FOCUS = ["mp2", "en_csf_selfrow_raw", "en_csf", "oracle_raw", "oracle_cap", "oracle_joint"]
 DEFAULT_CONDITIONS = ["mp2", "en", "en_csf_prefix", "en_csf", "en_selfref"]
 
@@ -266,6 +281,66 @@ def figure_oracle_focus(orbitals, mol, tables, out_stem):
     plt.close(fig)
 
 
+def figure_selfref_rules(orbitals, mol, tables, out_stem):
+    """The HF CSF's own pair angles under each self-reference rule, against the oracle.
+
+    (a) theta per pair (the 25 rows, ordered by |theta_oracle|): bars = rules, black diamonds = oracle;
+    (b) mean |sin^2 theta - sin^2 theta_oracle| per rule on the HF rows and on all rows with oracle weight
+        c1^2 + c2^2 > 1e-4 (the other rows carry no information);
+    (c) theta_rule vs theta_oracle on the HF rows (the identity line is a perfect rule).
+    """
+    conds = [c for c in SELFROW_RULES if c in tables]
+    if "oracle_raw" not in tables or "en_csf" not in tables or len(conds) < 2:
+        print(f"[skip] {orbitals}/{mol}: needs en_csf, oracle_raw and >= 1 self-row rule for the self-row figure")
+        return
+    with open(os.path.join(IN_ROOT, orbitals, "oracle_raw", f"{orbitals}_{mol}_oracle_raw.csv")) as f:
+        weight = {(r["occ_csf"], int(r["i"]), int(r["a"])): float(r["c1"]) ** 2 + float(r["c2"]) ** 2
+                  for r in csv.DictReader(f)}
+    orc = {k: v[0] for k, v in tables["oracle_raw"].items()}
+    hf_occ = "2" * 5 + "0" * 5
+    hf = sorted((k for k in orc if k[0] == hf_occ), key=lambda k: -abs(orc[k]))
+    wtd = [k for k in orc if weight[k] > 1e-4]
+    d = lambda c, ks: np.array([abs(np.sin(tables[c][k][0]) ** 2 - np.sin(orc[k]) ** 2) for k in ks])
+
+    fig, axs = plt.subplots(1, 3, figsize=(13.0, 4.1), gridspec_kw={"width_ratios": [1.9, 1.15, 1.0]})
+    ax = axs[0]; panel_label(ax, "a")
+    w = 0.8 / len(conds)
+    for j, c in enumerate(conds):
+        ax.bar(np.arange(len(hf)) + j * w - 0.4 + w / 2, [tables[c][k][0] for k in hf], w, color=STYLE[c][1],
+               hatch=STYLE[c][2], edgecolor="k", linewidth=0.25, alpha=0.85, label=STYLE[c][0])
+    ax.plot(np.arange(len(hf)), [orc[k] for k in hf], "kD", ms=3.5, label="oracle (FCI), raw")
+    ax.set_xticks(np.arange(len(hf)), [f"{k[1]}→{k[2]}" for k in hf], rotation=90, fontsize=6)
+    ax.axhline(0, color="k", lw=0.5)
+    for v in (np.pi / 4, -np.pi / 4):
+        ax.axhline(v, color="grey", ls=":", lw=0.5)
+    ax.set_ylabel(r"$\theta$ (rad)"); ax.set_title(f"the HF CSF's own {len(hf)} pairs", fontsize=8)
+    ax.legend(fontsize=5.5, frameon=False, ncol=2, loc="lower right")
+
+    ax = axs[1]; panel_label(ax, "b")
+    y = np.arange(len(conds))
+    ax.barh(y - 0.2, [d(c, hf).mean() for c in conds], 0.38, color=CB_BLUE, edgecolor="k", linewidth=0.3,
+            label=f"HF CSF's own rows (n={len(hf)})")
+    ax.barh(y + 0.2, [d(c, wtd).mean() for c in conds], 0.38, color=CB_ORANGE, edgecolor="k", linewidth=0.3,
+            label=f"rows with oracle weight (n={len(wtd)})")
+    ax.set_yticks(y, [TICK[c].replace("\n", " ") for c in conds], fontsize=7); ax.invert_yaxis()
+    ax.set_xlabel(r"mean $|\sin^2\theta-\sin^2\theta_{\mathrm{oracle}}|$"); ax.legend(fontsize=6, frameon=False, loc="lower right")
+
+    ax = axs[2]; panel_label(ax, "c")
+    for c in conds:
+        ax.scatter([orc[k] for k in hf], [tables[c][k][0] for k in hf], s=14, color=STYLE[c][1], alpha=0.8,
+                   linewidths=0.3, edgecolors="k", label=None)
+    lim = np.pi / 2
+    ax.plot([-lim, lim], [-lim, lim], color="grey", ls="--", lw=0.6)
+    ax.axhline(0, color="grey", lw=0.4); ax.axvline(0, color="grey", lw=0.4)
+    ax.set_xlim(-0.7, 0.1); ax.set_ylim(-1.5, 1.5)
+    ax.set_xlabel(r"$\theta_{\mathrm{oracle}}$ (rad)"); ax.set_ylabel(r"$\theta_{\mathrm{rule}}$ (rad)")
+    fig.suptitle(f"Self-reference angle rules: N$_2$ {GEOM_LABEL.get(mol, mol)}, {ORBITAL_LABEL[orbitals]}", fontsize=9)
+    fig.tight_layout()
+    for ext in ("png", "pdf"):
+        fig.savefig(f"{out_stem}.{ext}", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
 def summary_rows(orbitals, mol, tables):
     rows = []
     for c, table in tables.items():
@@ -291,6 +366,10 @@ def main():
     ap.add_argument("--oracle", action="store_true",
                     help="also draw the theta_distributions/theta_vs_* figures for the oracle conditions, "
                          "with the *_oracle_* stem (default figures are unchanged)")
+    ap.add_argument("--selfref", action="store_true",
+                    help="draw ONLY the self-reference-rule figures (theta_selfref_rules_*, theta_distributions_selfref_*): "
+                         "en_csf (= rule cap) and the en_csf_selfrow_rule_* conditions against the oracle. Leaves the "
+                         "default figures and angle_condition_summary.csv untouched")
     ap.add_argument("--reference", default="mp2", choices=list(STYLE),
                     help="condition on the x axis of the paired scatter figure")
     args = ap.parse_args()
@@ -298,11 +377,25 @@ def main():
     conditions = list(args.conditions)
     if args.oracle:
         conditions += [c for c in ORACLE_FOCUS if c not in conditions]
+
     apply_style()
     plt.rcParams.update({"font.size": 9, "axes.labelsize": 10, "xtick.labelsize": 8,
                          "ytick.labelsize": 8, "legend.fontsize": 8})
     out_dir = os.path.join(HERE, "angle_condition_figures")
     os.makedirs(out_dir, exist_ok=True)
+
+    if args.selfref:
+        for orb in args.orbitals:
+            for mol in args.geometries:
+                sub = {c: t for c in SELFROW_RULES + ["oracle_raw"] if (t := load(orb, c, mol)) is not None}
+                if len(sub) < 3:
+                    print(f"[skip] {orb}/{mol}: self-row conditions not generated")
+                    continue
+                figure_selfref_rules(orb, mol, sub, os.path.join(out_dir, f"theta_selfref_rules_{orb}_{mol}"))
+                figure_distributions(orb, mol, {c: t for c, t in sub.items() if c != "oracle_raw"},
+                                     os.path.join(out_dir, f"theta_distributions_selfref_{orb}_{mol}"))
+                print(f"[done] selfref {orb}/{mol}: {', '.join(sub)}")
+        return
 
     all_rows = []
     for orb in args.orbitals:

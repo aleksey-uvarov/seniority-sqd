@@ -47,6 +47,7 @@ from plot_style import (apply_style, panel_label, CHEM_ACCURACY_HA, CB_BLUE, CB_
 EXP = os.path.join(REPO, "experiments/N2_sweep/oracle_fci_angles")
 SOURCES = {  # (frame, geometry) -> (results.jsonl, panel title)
     ("saddle", "n2_1_10"): (os.path.join(EXP, "results.jsonl"), "N$_2$ 1.10 Å (both frames identical)"),
+    ("saddle", "n2_1_50"): (os.path.join(EXP, "results.jsonl"), "N$_2$ 1.50 Å, saddle-point RHF orbitals"),
     ("saddle", "n2_2_50"): (os.path.join(EXP, "results.jsonl"), "N$_2$ 2.50 Å, saddle-point RHF orbitals"),
     ("stable", "n2_2_50"): (os.path.join(EXP, "stable_HF", "results.jsonl"), "N$_2$ 2.50 Å, stable RHF orbitals"),
 }
@@ -59,6 +60,21 @@ ARM = {  # arm -> (colour, label, linestyle)
     "D": ("0.4", "D  $\\theta = 0$ (no rotations)", "-"),
     "A0": (CB_SKY, "A0 arm A on the old UCSF cache", "--"),
 }
+# self-reference-rule study (selfref_rule_sqd_*): the arms that matter there, C = oracle cap as the reference
+ARM.update({
+    "Ab": ("#332288", "Ab raw self-row $c_2$ in direct rows and donor seeding", "--"),
+    "G1": (CB_GREEN, "G1 self-row $\\theta$ = MP2 amplitude", "-"),
+    "G1i": (CB_SKY, "G1i as G1, direct rows only (seeding capped)", "--"),
+    "G2": (CB_VERMIL, "G2 $\\theta=\\arctan\\,V/(E_{\\mathrm{est}}-E_{\\Phi'})$, $E_{\\mathrm{est}}=E_{\\mathrm{HF}}+$MP2", "-"),
+    "G2d": ("#999933", "G2d as G2, $E_{\\mathrm{est}}=E_{\\mathrm{FCI}}$ (diagnostic)", "--"),
+})
+ARM.update({
+    "M": ("#117733", "M  production MP2", "-"),
+    "U": ("#CC6677", "U  all angles $\\pi/4$", "-"),
+})
+ARMS_PAIRED = ["F", "M", "U", "D", "C"]
+ARMS_ORACLE = ["A", "F", "B", "C", "E", "D", "A0"]
+ARMS_SELFREF = ["A", "Ab", "F", "G1", "G1i", "G2", "G2d", "C"]
 SHOT_MARKER = {10_000: "o", 100_000: "s", 1_000_000: "^", 10_000_000: "D"}
 
 
@@ -91,8 +107,8 @@ def agg(rows, arm, shots):
     return sel, err, dim
 
 
-def _panels(data):
-    keys = [k for k in SOURCES if k in data]
+def _panels(data, sources=None):
+    keys = [k for k in (sources or [k for k in SOURCES if k != ("saddle", "n2_1_50")]) if k in data]
     fig_w = 4.3 * len(keys)
     return keys, fig_w
 
@@ -103,15 +119,15 @@ def _legend(fig, arms_present, extra=()):
     fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.0), ncol=2, fontsize=8, frameon=False)
 
 
-def plot_vs_shots(data, out):
-    keys, w = _panels(data)
+def plot_vs_shots(data, out, arms=ARMS_ORACLE, sources=None, title=None):
+    keys, w = _panels(data, sources)
     fig, axes = plt.subplots(2, len(keys), figsize=(w, 7.6), squeeze=False, sharex=True,
                              gridspec_kw={"height_ratios": [3, 1.1]})
     seen = []
     for col, key in enumerate(keys):
         rows, ax, ax2 = data[key], axes[0][col], axes[1][col]
         shots_all = sorted({r["shots"] for r in rows})
-        for arm in ARM:
+        for arm in arms:
             pts = []
             for n in shots_all:
                 sel, err, _dim = agg(rows, arm, n)
@@ -132,25 +148,26 @@ def plot_vs_shots(data, out):
         if col == 0:
             ax.set_ylabel("Abs. energy error (Ha)")
             ax2.set_ylabel("singlet fraction")
-        panel_label(ax, "abc"[col])
+        panel_label(ax, "abcd"[col])
     ax_l = axes[0][0]
-    _legend(fig, [a for a in ARM if a in seen],
+    _legend(fig, [a for a in arms if a in seen],
             [Line2D([], [], color="grey", ls="--", lw=0.8, label=f"chemical accuracy ({CHEM_ACCURACY_HA} Ha)")])
-    fig.suptitle("N$_2$ SQD, uniform shot allocation, en-csf pipeline (5 seeds; geometric mean, log-SEM)", y=1.0, fontsize=10)
+    fig.suptitle(title or "N$_2$ SQD, uniform shot allocation, en-csf pipeline (5 seeds; geometric mean, log-SEM)",
+                 y=1.0, fontsize=10)
     fig.tight_layout(rect=(0, 0.21, 1, 0.97))
     for ext in ("png", "pdf"):
         fig.savefig(f"{out}.{ext}", dpi=200, bbox_inches="tight")
     plt.close(fig)
 
 
-def plot_vs_dim(data, out):
-    keys, w = _panels(data)
+def plot_vs_dim(data, out, arms=ARMS_ORACLE, sources=None, title=None):
+    keys, w = _panels(data, sources)
     fig, axes = plt.subplots(1, len(keys), figsize=(w, 6.0), squeeze=False, sharey=True)
     seen = []
     for col, key in enumerate(keys):
         rows, ax = data[key], axes[0][col]
         shots_all = sorted({r["shots"] for r in rows})
-        for arm in ARM:
+        for arm in arms:
             centers = []
             for n in shots_all:
                 sel, err, dim = agg(rows, arm, n)
@@ -170,7 +187,7 @@ def plot_vs_dim(data, out):
                 seen.append(arm)
                 ax.plot(*zip(*centers), ls=ARM[arm][2], lw=0.9, color=ARM[arm][0], alpha=0.8)
         # label each shots group once, at the geometric-mean position of arm A (or the first arm present)
-        ref_arm = "A" if any(r["arm"] == "A" for r in rows) else next(iter(ARM))
+        ref_arm = "A" if any(r["arm"] == "A" for r in rows) else arms[0]
         for n in shots_all:
             sel, err, dim = agg(rows, ref_arm, n)
             if sel:
@@ -182,17 +199,42 @@ def plot_vs_dim(data, out):
         ax.set_xlabel("Final problem size (distinct determinants)")
         if col == 0:
             ax.set_ylabel("Abs. energy error (Ha)")
-        panel_label(ax, "abc"[col])
+        panel_label(ax, "abcd"[col])
     shot_handles = [Line2D([], [], marker=m, color="k", ls="", mfc="k", label=f"$10^{{{int(round(np.log10(n)))}}}$ shots")
                     for n, m in SHOT_MARKER.items()]
     shot_handles.append(Line2D([], [], marker="o", color="k", ls="", mfc="none", label="single seed, ground state not a singlet"))
     shot_handles.append(Line2D([], [], color="grey", ls="--", lw=0.8, label=f"chemical accuracy ({CHEM_ACCURACY_HA} Ha)"))
-    _legend(fig, [a for a in ARM if a in seen], shot_handles)
-    fig.suptitle("N$_2$ SQD: energy error vs final subspace dimension, grouped by shots", y=1.0, fontsize=10)
+    _legend(fig, [a for a in arms if a in seen], shot_handles)
+    fig.suptitle(title or "N$_2$ SQD: energy error vs final subspace dimension, grouped by shots", y=1.0, fontsize=10)
     fig.tight_layout(rect=(0, 0.21, 1, 0.97))
     for ext in ("png", "pdf"):
         fig.savefig(f"{out}.{ext}", dpi=200, bbox_inches="tight")
     plt.close(fig)
+
+
+def plot_paired(out_dir):
+    """F / M / U / D / C under uniform and adaptive allocation (paired seeds), saddle frame, one figure pair per
+    allocation: paired_<alloc>_sqd_energy_error_vs_{shots,dim}."""
+    titles = {"n2_1_10": "N$_2$ 1.10 Å", "n2_1_50": "N$_2$ 1.50 Å", "n2_2_50": "N$_2$ 2.50 Å (saddle-point RHF orbitals)"}
+    for alloc, sub, label in (("uniform", "paired_uniform", "uniform allocation"),
+                              ("adaptive", "paired_adaptive_en_noamp_9rounds",
+                               "adaptive allocation ($en$ scorer, no amplitude access, 9 rounds)")):
+        path = os.path.join(EXP, sub, "results.jsonl")
+        if not os.path.exists(path):
+            continue
+        rows = [json.loads(l) for l in open(path)]
+        keys, data = [], {}
+        for g, t in titles.items():
+            sel = [r for r in rows if r["geom"] == g]
+            if sel:
+                k = (alloc, g)
+                SOURCES[k] = (path, t)
+                data[k] = sel
+                keys.append(k)
+        ttl = f"N$_2$ SQD, {label}, paired seeds (5 seeds; geometric mean, log-SEM)"
+        plot_vs_shots(data, os.path.join(out_dir, f"paired_{alloc}_sqd_energy_error_vs_shots"), ARMS_PAIRED, keys, ttl)
+        plot_vs_dim(data, os.path.join(out_dir, f"paired_{alloc}_sqd_energy_error_vs_dim"), ARMS_PAIRED, keys,
+                    f"N$_2$ SQD, {label}: energy error vs final subspace dimension, grouped by shots")
 
 
 def main():
@@ -205,6 +247,12 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     plot_vs_shots(data, os.path.join(out_dir, "oracle_sqd_energy_error_vs_shots"))
     plot_vs_dim(data, os.path.join(out_dir, "oracle_sqd_energy_error_vs_dim"))
+    sel_sources = list(SOURCES)
+    sel_title = "N$_2$ SQD, self-reference angle rules, uniform allocation, en-csf (5 seeds; geometric mean, log-SEM)"
+    plot_vs_shots(data, os.path.join(out_dir, "selfref_rule_sqd_energy_error_vs_shots"), ARMS_SELFREF, sel_sources, sel_title)
+    plot_vs_dim(data, os.path.join(out_dir, "selfref_rule_sqd_energy_error_vs_dim"), ARMS_SELFREF, sel_sources,
+                "N$_2$ SQD, self-reference angle rules: energy error vs final subspace dimension, grouped by shots")
+    plot_paired(out_dir)
     print("panels:", [f"{k[0]}/{k[1]}" for k in data], "->", out_dir)
 
 

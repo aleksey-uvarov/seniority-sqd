@@ -57,6 +57,15 @@ en_csf_hfdet    EN-CSF with psi_ref = the literal Aufbau HF determinant from the
                 determinant as en_csf's psi_ref, but psi_ref is not matched to the sampled HF
                 CSF, so its OWN pairs go through the donor tier (clipped to pi/4) instead of the
                 raw self-reference c2 that en_csf uses.
+en_csf_selfrow_rule_*
+                EN-CSF with a different angle for psi_ref's OWN pairs (main.py --theta_selfref_rule;
+                en_csf itself is rule "cap"): _raw = c2 (raw everywhere; _raw_seedcap = raw direct rows, capped donor seeding = what the code did
+                before the cap patch, i.e. SQD arm A), _mp2 = the MP2 pool amplitude, _e0_* =
+                arctan(V/(E_est - E_Phi')) with E_est = E_Phi + MP2 pair energies of the HF CSF's
+                own pairs (_hf_mp2), E_FCI (_fci, DIAGNOSTIC), E_FCI + 0.1 / + 0.3 Ha (_fci_plus_*,
+                sensitivity scan); _mp2_seedcap applies mp2 to the direct rows only and keeps the cap in
+                the donor seeding. All other rows differ from en_csf only through the donor entries
+                that psi_ref seeds.
 oracle_raw      ORACLE, not a method: theta = atan2(c2 sign(c1), |c1|) with c1 = <Phi|FCI>,
 oracle_cap      c2 = <Phi^(ia)|FCI> from the spin-pure singlet FCI ground state (see
 oracle_joint    oracle_fci_angles.py). _cap clips |theta| to pi/4; _joint maximises
@@ -116,8 +125,20 @@ ORBITAL_SETS = {
 }
 GEOMETRIES = ["n2_1_10", "n2_1_50", "n2_2_50"]
 SENIORITIES = [0, 2, 4, 6]
+# condition -> (theta_selfref_rule, --theta_selfref_e0 spec, seed_only_old)
+SELFROW_RULE_CONDITIONS = {
+    "en_csf_selfrow_rule_raw":              ("raw", None, False),
+    "en_csf_selfrow_rule_raw_seedcap":      ("raw", None, True),   # = the pre-cap code = SQD arm A
+    "en_csf_selfrow_rule_mp2":              ("mp2", None, False),
+    "en_csf_selfrow_rule_mp2_seedcap":      ("mp2", None, True),
+    "en_csf_selfrow_rule_e0_hf_mp2":        ("e0", "hf_mp2", False),
+    "en_csf_selfrow_rule_e0_fci":           ("e0", "fci", False),
+    "en_csf_selfrow_rule_e0_fci_plus_0p1":  ("e0", "fci+0.1", False),
+    "en_csf_selfrow_rule_e0_fci_plus_0p3":  ("e0", "fci+0.3", False),
+}
 ALL_CONDITIONS = ["mp2", "en", "en_csf", "en_csf_prefix", "en_selfref", "zero",
                   "en_csf_hfdet", "oracle_raw", "oracle_cap", "oracle_joint"]
+SELFROW_CONDITIONS = list(SELFROW_RULE_CONDITIONS)     # opt-in: not in the default --conditions
 OUT_ROOT = os.path.join(HERE, "angle_conditions")
 
 # main.write_csf_pair_selection's header, verbatim.
@@ -235,6 +256,15 @@ class System:
                 self.orbene, onvec_ref, 0.0, list(range(self.actmo_start, self.actmo_end + 1)))
         return list(ampld), [list(p) for p in pairs]
 
+    def pool_full(self, source: str):
+        """(ampld, pairs, Ecorr): pool() plus the per-pair MP2 energies, aligned and sorted alike."""
+        onvec_ref = u.build_closed_shell_onvec(self.norb, self.nelec) if source == "en" else None
+        with quiet():
+            ampld, pairs, ecorr = u.prepare_grouped_ia_pair_amplitudes(
+                source, self.actmo_start, self.actmo_end, self.Enuc, self.obt, self.tbt,
+                self.orbene, onvec_ref, 0.0, list(range(self.actmo_start, self.actmo_end + 1)))
+        return list(ampld), [list(p) for p in pairs], list(ecorr)
+
     def selection(self, source: str, exact: bool = False):
         """list_list_ia as UCSFs_from_pair_amplitudes computes it.
 
@@ -299,7 +329,17 @@ def _pool_rows(sysm: System, list_list_ia, theta_of_pair, tier: str):
     return rows
 
 
-def _en_csf_rows(sysm: System, prefix: bool):
+def _resolve_e0_spec(sysm: System, spec: str, psi_ref, info):
+    """--theta_selfref_e0 spec -> number. `fci+<x>` (generator only) = E_FCI + x Ha, passed on as value:<E>."""
+    if spec.startswith("fci+"):
+        spec = f"value:{sysm.fci()[0] + float(spec[4:])!r}"
+    _amp, pairs, ecorr = sysm.pool_full("mp2")
+    return pct.resolve_selfref_e0_estimate(spec, psi_ref=psi_ref, E_ref=info["E_ref"], pool_pairs=pairs,
+                                           pool_ecorr=ecorr, e_fci=sysm.fci()[0] if spec == "fci" else None)
+
+
+def _en_csf_rows(sysm: System, prefix: bool, selfrow=None):
+    """selfrow = (theta_selfref_rule, e0 spec or None, seed_only_old) or None for the default (cap)."""
     list_list_ia, pool_lookup = sysm.selection("mp2")
     n, ne = sysm.norb, sysm.nelec
     psi_flags = (True, False) if prefix else None
@@ -310,14 +350,23 @@ def _en_csf_rows(sysm: System, prefix: bool):
         psi_ref, info = pct.build_seniority_reference_state(
             n, ne, sysm.actmo_start, sysm.actmo_end, 0, sysm.Enuc, sysm.obt, sysm.tbt,
             nparal=sysm.nparal, verbose=False)
+    kw, extra_rule = {}, {}
+    if selfrow is not None:
+        rule, e0_spec, seed_old = selfrow
+        e0 = _resolve_e0_spec(sysm, e0_spec, psi_ref, info) if rule == "e0" else None
+        kw = dict(theta_selfref_rule=rule, theta_selfref_e0_estimate=e0,
+                  theta_selfref_seed_rule="cap" if seed_old else None)
+        extra_rule = {"theta_selfref_rule": rule, "theta_selfref_e0": e0_spec,
+                      "theta_selfref_e0_estimate": e0, "theta_selfref_rule_seed_only_old": seed_old,
+                      "E_ref": info["E_ref"], "E_fci": sysm.fci()[0]}
     ctx = forced_casci_flags(*donor_flags) if donor_flags else contextlib.nullcontext()
     with ctx, quiet():
         _thetas, summary, rows = pct.compute_per_csf_thetas(
             sysm.list_CSF, list_list_ia, psi_ref, info, sysm.Enuc, sysm.obt, sysm.tbt,
             n, ne, sysm.actmo_start, sysm.actmo_end, pool_lookup,
-            nparal=sysm.nparal, want_rows=True, verbose=False)
+            nparal=sysm.nparal, want_rows=True, verbose=False, **kw)
     extra = {"psi_ref_occ": pct.occ_string(pct.csf_spatial_occupation(psi_ref)),
-             "theta_summary": summary}
+             "theta_summary": summary, **extra_rule}
     return rows, extra
 
 
@@ -399,6 +448,9 @@ def build_condition(sysm: System, cond: str):
     if cond in ("en_csf", "en_csf_prefix"):
         rows, extra = _en_csf_rows(sysm, prefix=(cond == "en_csf_prefix"))
         return rows, "en-csf", 0, extra
+    if cond in SELFROW_RULE_CONDITIONS:
+        rows, extra = _en_csf_rows(sysm, prefix=False, selfrow=SELFROW_RULE_CONDITIONS[cond])
+        return rows, "en-csf", 0, extra
     if cond == "en_selfref":
         return _selfref_rows(sysm), "en-selfref", None, {}
     if cond == "en_csf_hfdet":
@@ -478,7 +530,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--orbitals", nargs="+", default=["saddle", "stable"], choices=list(ORBITAL_SETS))
     ap.add_argument("--geometries", nargs="+", default=GEOMETRIES)
-    ap.add_argument("--conditions", nargs="+", default=ALL_CONDITIONS, choices=ALL_CONDITIONS)
+    ap.add_argument("--conditions", nargs="+", default=ALL_CONDITIONS, choices=ALL_CONDITIONS + SELFROW_CONDITIONS)
     ap.add_argument("--validate", action="store_true",
                     help="compare against main.py's own exports where they exist")
     ap.add_argument("--nparal", type=int, default=1)
@@ -497,7 +549,20 @@ def main():
                   f"({time.time() - t0:.0f}s setup)", flush=True)
             for cond in args.conditions:
                 t1 = time.time()
-                rows, source, tref, extra = build_condition(sysm, cond)
+                try:
+                    rows, source, tref, extra = build_condition(sysm, cond)
+                except ValueError as err:
+                    if cond not in SELFROW_RULE_CONDITIONS:
+                        raise
+                    # the rule's own guards (E_est not below E_Phi', theta outside (-pi/2, pi/2)):
+                    # record the refusal, do not write a CSV, keep going
+                    print(f"  {cond:14s} REFUSED: {err}", flush=True)
+                    out_dir = os.path.join(OUT_ROOT, orb, cond)
+                    os.makedirs(out_dir, exist_ok=True)
+                    with open(os.path.join(out_dir, f"manifest_{mol}.json"), "w") as f:
+                        json.dump({"condition": cond, "orbitals": orb, "geometry": mol,
+                                   "refused": str(err), "git": git}, f, indent=2)
+                    continue
                 out_dir = os.path.join(OUT_ROOT, orb, cond)
                 os.makedirs(out_dir, exist_ok=True)
                 # self-describing, so the files stay unambiguous once uploaded flat / out of their folders
