@@ -22,6 +22,7 @@ Example usage:
 """
 
 import argparse
+import json
 import numpy as np
 import pyscf
 import pyscf.cc
@@ -108,6 +109,41 @@ def parse_arguments():
              "warning): this is the standard, if imperfect, single-reference "
              "approximation past the Coulson-Fischer point."
     )
+    parser.add_argument(
+        "--stabilize",
+        action="store_true",
+        help="If the reference is internally unstable (converged to a saddle "
+             "point), repair it: rotate the orbitals along the stability "
+             "eigenvector, rebuild the density, reconverge, and repeat until "
+             "internally stable. WITHOUT this flag the instability is only "
+             "reported (with the energy it would recover, unless "
+             "--no_stability_probe), and the unrepaired reference is used -- "
+             "the historical behaviour. Turning this on CHANGES the FCIDUMP, "
+             "the orbital-energy sidecar and the CCSD amplitudes wherever the "
+             "reference was unstable (measured for N2/cc-pVDZ: nothing below "
+             "R=1.40 A, up to 0.32 Ha by R=3.00 A), so a sweep must use one "
+             "setting throughout -- a half-repaired curve has a "
+             "discontinuity that reads as physics. See scf_basin_map.py."
+    )
+    parser.add_argument(
+        "--no_stability_probe",
+        action="store_true",
+        help="Skip computing how much energy an internally unstable reference "
+             "is leaving on the table. The probe costs one extra SCF plus a "
+             "stability analysis and changes no results -- it only turns the "
+             "'unstable' warning into a number you can triage. Worth skipping "
+             "on large active spaces, where the stability analysis dominates."
+    )
+    parser.add_argument(
+        "--dm0_from",
+        help="Path to a '<outname>_dm0.npy' density written by a previous run, "
+             "used as the SCF initial guess. For a bond-stretch sweep, chaining "
+             "each geometry from the previous one keeps the whole curve on a "
+             "single SCF solution branch -- which matters more than any one "
+             "point being right, and (measured on N2) lands directly on the "
+             "stable branch from R=1.80 A outward with no repair needed. Every "
+             "--mol run writes its own '<outname>_dm0.npy' for the next link."
+    )
     parser.add_argument("--fcidump_file",
                         help="calculate tall the intial specifications from an existing fcidump file")
     parser.add_argument(
@@ -150,7 +186,71 @@ def build_molecule(geometry, basis, spin):
     return mol
 
 
-def resolve_reference(mol, allow_uhf=False):
+def check_stability(mf):
+    """
+    Stability analysis of a converged mean field.
+
+    Returns (mo_internal, mo_external, stable_internal, stable_external).
+    ROHF's external-stability analysis raises NotImplementedError in pyscf, so
+    open-shell references get the internal check only and stable_external comes
+    back None, meaning "not assessed" -- never "unstable".
+    """
+    if mf.istype('ROHF'):
+        res = mf.stability(internal=True, external=False, return_status=True)
+        return res[0], None, res[-2], None
+    mo_i, mo_e, stable_i, stable_e = mf.stability(
+        internal=True, external=True, return_status=True)
+    return mo_i, mo_e, stable_i, stable_e
+
+
+def repair_internal_instability(mol, mf, mo_i, max_rounds=8):
+    """
+    Walk an internally unstable reference down to an internally stable one.
+
+    The rotation is the whole trick. A plain re-kernel() reproduces the same
+    saddle point to ~1e-11: a converged density is a fixed point of the SCF
+    iteration by construction, so re-running or "warm starting" from
+    mf.make_rdm1() moves nothing. What moves is seeding from
+    mf.make_rdm1(mo_i, mf.mo_occ).
+
+    Three distinct objects are involved, easily conflated. The orbital Hessian's
+    lowest eigenvector lives in occupied->virtual rotation space (length
+    n_occ * n_virt) and is the thing carrying the negative eigenvalue; pyscf
+    never hands it out. It exponentiates it into a unitary and applies it to the
+    orbitals, and mo_i -- what mf.stability() actually returns -- is those
+    ROTATED ORBITALS. make_rdm1 then turns them into a density. SCF never
+    computes that direction for itself, because it only inspects first
+    derivatives and a saddle point has zero gradient like any other stationary
+    point -- which is exactly why the instability is invisible to it.
+
+    Loops rather than doing a single rotation: one rotation suffices from some
+    starting points but not all (measured over 208 configurations at N2 2.50 A,
+    some need two rounds), and each round costs one stability analysis.
+
+    Args:
+        mol: the molecule.
+        mf: converged, internally unstable mean field.
+        mo_i: rotated MO coefficients from mf's internal stability analysis
+            (NOT the Hessian eigenvector itself -- see above).
+        max_rounds (int): cap on repair iterations.
+
+    Returns:
+        (mf, rounds_used, reached_stable)
+    """
+    for rounds in range(1, max_rounds + 1):
+        dm = mf.make_rdm1(mo_i, mf.mo_occ)
+        cand = pyscf.scf.RHF(mol)
+        cand.max_cycle = 500
+        cand.kernel(dm0=dm)
+        mf = cand
+        mo_i, _, stable_i, _ = check_stability(mf)
+        if stable_i:
+            return mf, rounds, True
+    return mf, max_rounds, False
+
+
+def resolve_reference(mol, allow_uhf=False, stabilize=False, probe=True,
+                      dm0=None):
     """
     Run RHF (pyscf auto-dispatches to ROHF whenever mol.spin != 0) and check
     its stability. RHF/ROHF is used regardless of the result -- an unstable
@@ -164,9 +264,13 @@ def resolve_reference(mol, allow_uhf=False):
     to the unstable RHF point).
 
     Internal instability (a lower-energy solution exists WITHIN RHF's own
-    space -- SCF likely landed on a saddle point) is reported but not
-    auto-fixed by reconverging; if that matters, rerun with a different
-    initial guess.
+    space -- SCF landed on a saddle point) is reported. With stabilize=True it
+    is also repaired, via repair_internal_instability(); otherwise the
+    unrepaired reference is used, which is the historical behaviour. Note that
+    converged=True says nothing about this either way: SCF drives the orbital
+    gradient to zero, and a saddle point has zero gradient too. Only the
+    stability analysis, which inspects the orbital Hessian, can tell them
+    apart, and pyscf does not run it by default.
 
     ROHF's external-stability analysis raises NotImplementedError in pyscf
     as of this writing, so only the internal check runs for open-shell
@@ -175,25 +279,78 @@ def resolve_reference(mol, allow_uhf=False):
     Args:
         mol (pyscf.gto.Mole): Built molecule.
         allow_uhf (bool): Switch to UHF if RHF is externally unstable.
+        stabilize (bool): Repair an internally unstable reference instead of
+            only warning about it.
+        probe (bool): When internally unstable and stabilize=False, still
+            compute the repair so the warning can report the energy being
+            left behind. Costs one extra SCF and stability analysis; changes
+            no results.
+        dm0: Optional initial-guess density (e.g. the previous geometry's,
+            for a chained sweep).
 
     Returns:
         dict with 'reference' (mean-field class name, e.g. 'RHF', 'ROHF',
-        'UHF') and 'mf' (the converged mean-field object).
+        'UHF'), 'mf' (the mean-field object), and 'provenance' (a dict
+        recording convergence, stability, and any repair -- see
+        save_scf_provenance).
     """
-    mf = pyscf.scf.RHF(mol).run()
+    print(f"Running {type(mol).__name__} ")
+    mf = pyscf.scf.RHF(mol)
+    # Generous but not swept: on a stalling case the loop exits early anyway
+    # (pyscf's post-loop conv_check rejects a DIIS-extrapolated point whose
+    # non-extrapolated gradient is still large), so this can only help.
+    mf.max_cycle = 500
+    mf.kernel(dm0=dm0)
 
     if mf.istype('ROHF'):
-        # external check isn't implemented for ROHF in this pyscf version
-        stable_i, stable_e = mf.stability(internal=True, external=False, return_status=True)[2:]
-        mo_ext = None
-    else:
-        mo_ext, stable_i, stable_e = mf.stability(internal=True, external=True, return_status=True)[1:]
+        print("ROHF detected -- skipping external stability check (NotImplementedError in this pyscf version).")
+    mo_int, mo_ext, stable_i, stable_e = check_stability(mf)
 
-    if not stable_i:
-        print(f"WARNING: {type(mf).__name__} has an internal instability -- "
-              f"a lower-energy solution exists within its own orbital space "
-              f"(SCF likely converged to a saddle point, not the true "
-              f"minimum). Proceeding anyway.")
+    provenance = {
+        "reference": type(mf).__name__,
+        "e_tot": float(mf.e_tot),
+        "converged": bool(mf.converged),
+        "internally_stable": bool(stable_i),
+        "externally_stable": None if stable_e is None else bool(stable_e),
+        "stabilize_requested": bool(stabilize),
+        "stabilize_applied": False,
+        "repair_rounds": 0,
+        "e_tot_unrepaired": float(mf.e_tot),
+        "dm0_from": None,
+    }
+
+    if not mf.converged:
+        print(f"WARNING: {type(mf).__name__} did NOT converge. The stability "
+              f"analysis below is evaluated at a non-stationary point and is "
+              f"not meaningful; neither is repairing it.")
+    elif not stable_i:
+        recovered = None
+        if stabilize or probe:
+            repaired, rounds, ok = repair_internal_instability(mol, mf, mo_int)
+            recovered = repaired.e_tot - mf.e_tot
+            provenance["repair_rounds"] = rounds
+            if not ok:
+                print(f"WARNING: stability repair did not reach a stable "
+                      f"solution in {rounds} rounds.")
+        detail = ("" if recovered is None
+                  else f"A repaired solution lies {recovered:+.6f} Ha lower "
+                       f"({provenance['repair_rounds']} round(s)). ")
+        if stabilize and recovered is not None:
+            print(f"WARNING: {type(mf).__name__} was internally unstable "
+                  f"(converged to a saddle point). {detail}Using the repaired "
+                  f"reference.")
+            mf = repaired
+            mo_int, mo_ext, stable_i, stable_e = check_stability(mf)
+            provenance.update(stabilize_applied=True, e_tot=float(mf.e_tot),
+                              internally_stable=bool(stable_i),
+                              externally_stable=None if stable_e is None else bool(stable_e))
+        else:
+            print(f"WARNING: {type(mf).__name__} has an internal instability -- "
+                  f"a lower-energy solution exists within its own orbital space "
+                  f"(SCF converged to a saddle point, not the true minimum). "
+                  f"{detail}Proceeding with the unrepaired reference "
+                  f"(pass --stabilize to use the lower one).")
+
     if stable_e is False:
         if allow_uhf:
             print(f"WARNING: {type(mf).__name__} is externally unstable -- "
@@ -209,8 +366,8 @@ def resolve_reference(mol, allow_uhf=False):
         n_alpha, n_beta = mol.nelec
         occ_a = np.zeros(mol.nao); occ_a[:n_alpha] = 1
         occ_b = np.zeros(mol.nao); occ_b[:n_beta] = 1
-        dm0 = mf_uhf.make_rdm1(mo_ext, (occ_a, occ_b))
-        mf_uhf.kernel(dm0=dm0)
+        dm_uhf = mf_uhf.make_rdm1(mo_ext, (occ_a, occ_b))   # not dm0: that is the caller's
+        mf_uhf.kernel(dm0=dm_uhf)
         print("WARNING: reference is UHF -- pyscf.cc.CCSD() will silently "
               "run UCCSD instead of RCCSD (t1/t2 come back as alpha/beta "
               "tuples, saved as *_t1_uccsd.npz / *_t2_uccsd.npz, see "
@@ -219,9 +376,38 @@ def resolve_reference(mol, allow_uhf=False):
               "collapse it via to_rhf() (alpha orbitals only, beta "
               "discarded), which is wrong for a genuinely spin-contaminated "
               "reference -- only the CCSD amplitudes are saved.")
-        return {"reference": "UHF", "mf": mf_uhf}
+        provenance.update(reference="UHF", e_tot=float(mf_uhf.e_tot),
+                          converged=bool(mf_uhf.converged))
+        return {"reference": "UHF", "mf": mf_uhf, "provenance": provenance}
 
-    return {"reference": type(mf).__name__, "mf": mf}
+    return {"reference": type(mf).__name__, "mf": mf, "provenance": provenance}
+
+
+def save_scf_provenance(provenance, mf, output_prefix):
+    """
+    Record how the mean-field reference was obtained, next to the FCIDUMP.
+
+    Whether a given FCIDUMP came from a repaired or unrepaired reference is not
+    recoverable from the integrals themselves, and the difference can be
+    hundreds of mHa. Writing it down makes a dump self-describing instead of
+    depending on what flags were passed months earlier.
+
+    Output files:
+        - <output_prefix>_scf_provenance.json: convergence, both stability
+          flags, and any repair (rounds, energy before/after).
+        - <output_prefix>_dm0.npy: the converged density, so the next geometry
+          in a sweep can chain from it via --dm0_from.
+
+    Returns:
+        list[str]: paths of the files written.
+    """
+    prov_path = output_prefix + "_scf_provenance.json"
+    with open(prov_path, "w") as fh:
+        json.dump(provenance, fh, indent=2, sort_keys=True)
+
+    dm_path = output_prefix + "_dm0.npy"
+    np.save(dm_path, np.asarray(mf.make_rdm1()))
+    return [prov_path, dm_path]
 
 
 def get_frozen_orbitals(mol, ncas, nelecas):
@@ -531,10 +717,21 @@ if __name__ == "__main__":
         # Resolve the mean-field reference (RHF/ROHF, with a stability
         # check -- see resolve_reference()).
         print("Resolving mean-field reference (stability check)...")
-        reference = resolve_reference(mol, allow_uhf=args.allow_uhf)
+        dm0 = np.load(args.dm0_from) if args.dm0_from else None
+        if dm0 is not None:
+            print(f"Seeding SCF from {args.dm0_from}")
+        reference = resolve_reference(mol, allow_uhf=args.allow_uhf,
+                                      stabilize=args.stabilize,
+                                      probe=not args.no_stability_probe,
+                                      dm0=dm0)
         scf_result = reference["mf"]
+        reference["provenance"]["dm0_from"] = args.dm0_from
         print(f"Reference: {reference['reference']}")
         print(f"{reference['reference']} energy: {scf_result.e_tot:.8f} Ha")
+
+        for path in save_scf_provenance(reference["provenance"], scf_result,
+                                        args.outname):
+            print(f"  - {path}")
 
         # Determine frozen orbitals for CCSD
         frozen_orbitals = get_frozen_orbitals(mol, args.ncas, args.nelecas)
