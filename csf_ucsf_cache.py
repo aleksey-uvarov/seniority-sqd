@@ -143,6 +143,11 @@ def ucsf_cache_key(
         # cached thetas were built under the old, always-on MP2 pool
         # fallback, which is no longer what an omitted flag means).
         fields["supplement_en_by_mp2"] = bool(supplement_en_by_mp2)
+        # psi_ref's own row angle is capped at pi/4 (per_csf_thetas.clip_to_quarter_pi).
+        # Entries built before that held the RAW c2 (up to ~1.4 rad on N2 2.50 A), and the key
+        # encodes inputs, not the angle code (ledger O-8), so it must be busted here. en-csf
+        # only, so mp2/en/avo entries stay valid.
+        fields["en_csf_selfrow_clip"] = "pi/4"
     # seniority_spec is inherited from csf_fields (either ["max", N] or a
     # sorted explicit list) -- mirror csf_cache_key's sen_tag so UCSF cache
     # dirs are as distinguishable at a glance as CSF ones, instead of only

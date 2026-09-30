@@ -104,3 +104,20 @@ def test_theta_ref_seniority_defaults_to_none_for_other_sources():
         lowest_mo_ucsf=0, highest_mo_ucsf=9, mp2_ampld_thrsh=0.0, avo=False,
         pair_amplitude_source="mp2")
     assert fields["theta_ref_seniority"] is None
+
+
+def _ucsf_key(source, **kw):
+    csf_fields = {"seniority_spec": ["max", 6], "lowest_mo_csf": 0, "highest_mo_csf": 9,
+                  "molecule_fingerprint": "x"}
+    return cache.ucsf_cache_key(csf_fields=csf_fields, orbene_source="diag_h1",
+                                mo_energy_fingerprint=None, lowest_mo_ucsf=0, highest_mo_ucsf=9,
+                                mp2_ampld_thrsh=0.0, avo=False, pair_amplitude_source=source, **kw)
+
+
+def test_en_csf_key_encodes_the_self_row_clip_but_other_sources_do_not():
+    # psi_ref's own angle is capped at pi/4; entries built before held the raw c2 (ledger O-8:
+    # the key encodes inputs, not the angle code), so en-csf keys must differ from the old ones.
+    _, en_csf = _ucsf_key("en-csf", theta_ref_seniority=0)
+    assert en_csf["en_csf_selfrow_clip"] == "pi/4"
+    for source in ("mp2", "en", "uniform"):
+        assert "en_csf_selfrow_clip" not in _ucsf_key(source)[1]
