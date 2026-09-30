@@ -1542,27 +1542,27 @@ Examples:
                        help='Comma-separated scorer(s) for adaptive reallocation: '
                             'diagonal, en, en_bandit_loo, en_bandit_block, '
                             'en_bandit_loo_goodturing (default: "diagonal")')
-    parser.add_argument('--exploration', type=str, default='0.05',
+    parser.add_argument('--exploration', type=str, default='0.0',
                        help='Comma-separated exploration fraction(s) for adaptive sampling '
-                            '(default: "0.05")')
-    parser.add_argument('--adaptation', type=str, default='0.30',
+                            '(default: "0.0")')
+    parser.add_argument('--adaptation', type=str, default='1.0',
                        help='Comma-separated adaptation fraction(s) for adaptive sampling '
-                            '(default: "0.30")')
+                            '(default: "1.0")')
     parser.add_argument('--adaptive-n-rounds', type=str, default='4',
                        help='Comma-separated number(s) of rounds for adaptive sampling '
                             '(default: "4")')
-    parser.add_argument('--en-bandit-window', type=str, default='3',
+    parser.add_argument('--en-bandit-window', type=str, default='1',
                        help='Comma-separated sliding-window length(s) W for the EN-bandit UCB '
                             'average: only the last W rounds contribute to G_hat, so the scorer '
                             'forgets stale estimates as the budget landscape shifts. '
                             'Only used when --adaptive-sampling-scorer=en_bandit_loo, en_bandit_block, '
-                            'or en_bandit_loo_goodturing (default: "3")')
-    parser.add_argument('--en-bandit-beta', type=str, default='1.0',
+                            'or en_bandit_loo_goodturing (default: "1")')
+    parser.add_argument('--en-bandit-beta', type=str, default='0.0',
                        help='Comma-separated UCB exploration coefficient(s) beta for EN-bandit: '
                             'UCB_alpha = G_alpha + beta*sqrt(ln T / n_alpha). Higher beta = more '
                             'exploration of under-sampled states; beta=0 is pure greedy. '
                             'Only used when --adaptive-sampling-scorer=en_bandit_loo, en_bandit_block, '
-                            'or en_bandit_loo_goodturing (default: "1.0")')
+                            'or en_bandit_loo_goodturing (default: "0.0")')
     parser.add_argument('--en-bandit-skip-unfunded', type=str, default='false',
                        help='Comma-separated true/false values controlling whether an EN-bandit '
                             'round with zero shots for a state is excluded from that state\'s '

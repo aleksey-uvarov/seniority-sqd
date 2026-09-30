@@ -1091,10 +1091,10 @@ def make_parser():
                             action="store_true")
     parser.add_argument("--exploration",
                         help="fraction of budget for uniform scouting (adaptive sampling)",
-                        type=float, default=0.05)
+                        type=float, default=0.0)
     parser.add_argument("--adaptation",
                         help="fraction of budget for scorer-driven reallocation (adaptive sampling)",
-                        type=float, default=0.95)
+                        type=float, default=1.0)
     parser.add_argument("--adaptive_n_rounds",
                         help="number of rounds for adaptive sampling",
                         type=int, default=4)
