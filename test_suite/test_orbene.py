@@ -88,6 +88,11 @@ def test_explicit_diag_h1_runs_with_a_deprecation_warning(tiny_dump):
     assert orbene.shape == (tiny_dump["norb"],) and np.all(np.isfinite(orbene))
 
 
+def test_legacy_diag_h1_rows_still_parse_in_the_registry():
+    from sqdlab.registry import KNOBS
+    assert KNOBS["orbene"].check(["diag_h1"]) == ["diag_h1"]
+
+
 # ----------------------------------------------------------------------------
 # Slow tier: [2Fe-2S] (10e,10o), regenerated from the 20-orbital dump
 # ----------------------------------------------------------------------------

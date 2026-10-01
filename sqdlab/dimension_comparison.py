@@ -1,0 +1,80 @@
+"""Bracketed log-log dimension comparisons; no extrapolated accuracy claims.
+
+Writes ``csv/dimension_at_accuracy.csv`` (dimension at chemical accuracy of every QSENSE, UCJ and HCI curve) and
+``hci_matched_dimension.csv`` (QSENSE error interpolated at each HCI dimension)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .benchmark import UCJ_VARIANT
+from .config import Study
+from .plots import identity_name, level_label, scorer_style
+from .store import read
+
+
+def positive(curve: pd.DataFrame) -> pd.DataFrame:
+    """The points of a curve with a finite positive dimension and error."""
+    return curve[(curve['dim'] > 0) & (curve.err > 0) & np.isfinite(curve['dim']) & np.isfinite(curve.err)]
+
+
+def interpolate_error(curve: pd.DataFrame, dimension: float) -> float:
+    """The error at ``dimension``, log-log interpolated; NaN outside the observed dimension range."""
+    # Equal dimensions from distinct shot budgets retain the mean log error.
+    good = positive(curve).assign(log_error=lambda c: np.log(c.err)).groupby('dim').log_error.mean().sort_index()
+    if good.empty or dimension < good.index.min() or dimension > good.index.max():
+        return np.nan
+    return float(np.exp(np.interp(np.log(dimension), np.log(good.index), good.values)))
+
+
+def accuracy_dimension(curve: pd.DataFrame, threshold: float) -> dict:
+    """The dimension at which a curve first reaches ``threshold``: interpolated between the bracketing observations, an
+    upper bound if the smallest observed dimension is already accurate, never extrapolated."""
+    good = positive(curve).sort_values('dim')
+    below = good[good.err <= threshold]
+    if below.empty:
+        return dict(dimension=np.nan, status='not reached', lower=np.nan, upper=np.nan)
+    upper = below.iloc[0]
+    preceding = good[(good['dim'] < upper['dim']) & (good.err > threshold)]
+    if preceding.empty:
+        return dict(dimension=float(upper['dim']), status='upper bound at smallest observed dimension', lower=np.nan, upper=float(upper['dim']))
+    lower = preceding.iloc[-1]
+    fraction = (np.log(threshold) - np.log(lower.err)) / (np.log(upper.err) - np.log(lower.err))
+    estimate = np.exp(np.log(lower['dim']) + fraction * (np.log(upper['dim']) - np.log(lower['dim'])))
+    return dict(dimension=float(estimate), status='log-log interpolated first crossing', lower=float(lower['dim']), upper=float(upper['dim']))
+
+
+def run(study: Study, output: str | Path) -> pd.DataFrame:
+    output = Path(output)
+    csv = output / 'csv'
+    q, u, h = read(output, 'cells'), read(output, 'ucj_variants'), read(output, 'hci')
+    hc = read(output, 'hci_trajectories') if (csv / 'hci_trajectories.csv').exists() else h
+    if len(u):
+        u.insert(0, 'curve_id', ['ucj_' + identity_name({c: row[c] for c in UCJ_VARIANT}) for _, row in u.iterrows()])
+    curves = []
+    for method, frame in [('QSENSE', q), ('UCJ', u)]:
+        for cid, g in (frame.groupby('curve_id', sort=False) if len(frame) else []):
+            first = g.iloc[0]
+            label = (f"{scorer_style(first.scorer)[0]}, R={level_label(first.rounds)}, {first.angles}, {first.pp_rot}" if method == 'QSENSE'
+                     else f"UCJ reps={int(first.reps)}, {first.pp_rot}")
+            curves.append((dict(method=method, curve_id=cid, label=label, system=first.system, frame=first.frame),
+                           g.rename(columns={'mean_dim': 'dim', 'geom_mean': 'err'})))
+    for key, g in (hc.groupby(['system', 'frame', 'seed', 'eps'], sort=False) if len(hc) else []):
+        identity = dict(zip(['system', 'frame', 'seed', 'eps'], key))
+        curves.append((dict(method='HCI', curve_id=f'hci_{key[2]}_eps-{key[3]:g}', label=f'HCI {key[2].upper()}, eps={key[3]:g}', **identity), g))
+    thresholds, matched = [], []
+    for identity, curve in curves:
+        thresholds.append({**identity, **accuracy_dimension(curve, study.chem_acc_ha)})
+        if identity['method'] != 'QSENSE' or h.empty:
+            continue
+        for _, baseline in h[(h.system == identity['system']) & (h.frame == identity['frame'])].iterrows():
+            error = interpolate_error(curve, baseline['dim'])
+            matched.append({**identity, 'hci_seed': baseline.seed, 'hci_eps': baseline.eps, 'dimension': baseline['dim'],
+                            'qsense_error_interpolated': error, 'hci_error': baseline.err,
+                            'error_ratio_hci_over_qsense': baseline.err / error if error > 0 else np.nan})
+    threshold_table = pd.DataFrame(thresholds)
+    threshold_table.to_csv(csv / 'dimension_at_accuracy.csv', index=False)
+    pd.DataFrame(matched).to_csv(csv / 'hci_matched_dimension.csv', index=False)
+    return threshold_table

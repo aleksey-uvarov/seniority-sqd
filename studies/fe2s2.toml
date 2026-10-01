@@ -1,0 +1,273 @@
+# [2Fe-2S] (10e,10o) CASSCF active space. All paths are repo-relative.
+# Schema: sqdlab/config.py. Knob names: sqdlab/registry.py (KNOBS, UCJ_KNOBS). Existing data only.
+
+[study]
+name = "fe2s2"
+label = "[2Fe--2S] (10e,10o)"
+chem_acc_ha = 1.6e-3
+min_shots = 10_000
+sweep_root = "experiments/Fe2S2_sweep"     # generated experiments go in <sweep_root>/<experiment name>
+
+# One Hamiltonian, three orbital frames (distinct integrals); every frame must reproduce the
+# same FCI energy. A frame lists every FCIDUMP holding its integrals; sweeps use the first.
+# CASSCF  native CASSCF orbitals. The 20260805 dump (first MP2 sweep) and the older
+#         fe2s2_10e10o_FCIDUMP (UCJ-SQD 5-replicate data) agree with it to 1e-6 in H1/H2
+#         and 3.4e-6 in ECORE; they differ only in their orbital-energy sidecars, which the
+#         `orbene_file` knob selects.
+# DMRG    seniority-commutator-rotated orbitals, attempt 5 (DMRG reference)
+# reopt   RHF re-optimized basis of the 20260827 dump (legacy UCJ-SQD, 1 replicate; has CCSD T1/T2;
+#         experiments/FeS2/UCJ_SQD_CASSF_ROHF_orbenes/PROVENANCE.md)
+[systems.fe2s2]
+label = "[2Fe--2S]"
+nelec = [5, 5]
+af_blocks = [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]   # Fe1 / Fe2 orbitals, for the AF-Neel HCI seed
+[systems.fe2s2.frames]
+CASSCF = ["hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805",
+          "hamiltonians/Fe2S2/CASSF_ROHF_orbenes/fe2s2_10e10o_casscf_FCIDUMP_20260827",
+          "hamiltonians/Fe2S2/fe2s2_10e10o_FCIDUMP"]
+DMRG = "hamiltonians/Fe2S2/with_orbital_rotations_dmrg_ref/fe2s2_10e10o_FCIDUMP_local_seniority_NC_dmrg_bd100_analytic_fixed_attempt5_rotated_FCIDUMP"
+reopt = "hamiltonians/Fe2S2/CASSF_ROHF_orbenes/fe2s2_10e10o_casscf_20260827_reopt_FCIDUMP"
+
+# ── existing data (read only). `orbene_label` tells apart sweeps whose records all say
+# orbene_source="sidecar" but read different orbital-energy files. ──
+[[experiment]]
+dir = "experiments/Fe2S2_sweep/casscf_orbitals_sample-only"
+generate = false
+label = "MP2 angles, FFP orbital energies"
+tags = { orbene_label = "FFP" }
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep/casscf_orbitals_rohf_orbenes_sample-only"
+generate = false
+label = "MP2 angles, ROHF(S=5): explored, not followed up; deprioritized"
+tags = { orbene_label = "ROHF5" }
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep/casscf_orbitals_broken_orbenes_sample-only"
+generate = false
+label = "MP2 angles, closed-shell HF orbital energies"
+tags = { orbene_label = "broken" }
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep/casscf_orbitals_en_pair_source_sample-only"
+generate = false
+label = "EN angles (Aufbau reference)"
+tags = { orbene_label = "diag_h1" }
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep/casscf_orbitals_en_per_csf_orbene_sample-only"
+generate = false
+label = "EN-CSF angles"
+tags = { orbene_label = "diag_h1" }
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep/casscf_orbitals_en_per_csf_orbene_qsense_amp_ablation_sample-only"
+generate = false
+label = "EN-CSF angles (amplitude-access ablation)"
+tags = { orbene_label = "diag_h1" }
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep/casscf_orbitals_en_per_csf_orbene_en_bandit_goodturing_ablation-sample-only"
+generate = false
+label = "EN-CSF angles (Good--Turing ablation)"
+tags = { orbene_label = "diag_h1" }
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep/casscf_orbitals_en_per_csf_orbene_tol_sensitivity"
+generate = false
+label = "EN-CSF angles (eigensolver-tolerance sensitivity)"
+tags = { orbene_label = "diag_h1" }
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep/casscf_orbitals_en_per_csf_orbene_window_sensitivity"
+generate = false
+label = "EN-CSF angles (window sensitivity)"
+tags = { orbene_label = "diag_h1" }
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep/casscf_orbitals_en_per_csf_orbene_uniform_rotated_reference"
+generate = false
+label = "EN-CSF angles, uniform reference"
+tags = { orbene_label = "diag_h1" }
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep/dmrg_ref_rotated"
+generate = false
+label = "MP2 angles, DMRG-rotated orbitals (full mode)"
+tags = { orbene_label = "DMRG" }
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep/dmrg_ref_rotated_sample-only"
+generate = false
+label = "MP2 angles, DMRG-rotated orbitals"
+tags = { orbene_label = "DMRG" }
+
+# UCJ-SQD (standard_sqd.py: CCSD-initialized UCJOpSpinBalanced, not optimized). Its CSVs
+# record only the FCIDUMP base name, so the frame is declared.
+[[experiment]]
+dir = "experiments/FeS2/UCJ_SQD"
+generate = false
+driver = "ucj"
+frame = "CASSCF"
+label = "UCJ-SQD"
+
+[[experiment]]
+dir = "experiments/FeS2/UCJ_SQD_CASSF_ROHF_orbenes"
+generate = false
+driver = "ucj"
+frame = "reopt"
+label = "UCJ-SQD (legacy RHF re-optimized basis)"
+
+# Re-run recipes are in studies/fe2s2_important_reruns.toml.
+
+# ── analysis declarations ──────────────────────────────────────────────────────────────────
+# Headline, declared before the data (no picking afterwards): one experiment's rows; only the scorer and the
+# round count may differ between its curves. Legacy data, so this is an output test, not the manuscript headline.
+[benchmark]
+label = "Historical data: output test."
+
+[benchmark.qsense]
+condition = "casscf_orbitals_en_per_csf_orbene_qsense_amp_ablation_sample-only"
+method = "en"
+rounds = [3, 9]
+senset = "0-2-4-6-8-10"
+pp_rot = "analytical_max20"
+
+[benchmark.ucj]
+reps = [1, 2, 3]
+include_legacy = true
+frame = "CASSCF"      # UCJ_SQD only; the legacy re-optimized-basis source (frame reopt) is not a baseline (user, 2026-09-29)
+
+# Historical HCI benchmarks: all declared seeds and thresholds.
+[benchmark.hci]
+frames = ["CASSCF", "DMRG", "reopt"]
+eps = [1e-3, 1e-4, 1e-5]
+seeds = ["hf", "af"]
+af_valid_frames = ["CASSCF"]
+tol = 1e-8
+
+# Comparisons among the legacy runs (all sectors, EN-CSF angles, CASSCF orbitals, analytical rotation unless said
+# otherwise). Each declaration is one figure (columns: systems; rows: the listed knobs that vary).
+[[comparison]]
+name = "rounds_by_scorer"
+dimension = true
+description = "Error against shots at R = 3 and R = 9 for each adaptive scorer."
+factor = "rounds"
+reference = 3
+levels = [3, 9]
+filter = { condition = ["casscf_orbitals_en_per_csf_orbene_sample-only"], method = ["en", "en_bandit_loo", "en_bandit_block"], senset = ["0-2-4-6-8-10"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "method"]
+interaction = "method"
+
+[[comparison]]
+name = "adaptive_scorers"
+dimension = true
+description = "Exact PT, MLE deflated PT and block leave-out against shots, at each round count."
+factor = "method"
+reference = "en"
+levels = ["en", "en_bandit_loo", "en_bandit_block"]
+filter = { condition = ["casscf_orbitals_en_per_csf_orbene_sample-only"], senset = ["0-2-4-6-8-10"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+defined_by = ["amp_access", "window", "beta", "skip_unfunded"]      # the scorer's own settings
+
+[[comparison]]
+name = "good_turing"
+dimension = true
+description = "Good-Turing against maximum-likelihood deflation, over rounds, window and skipping unfunded states."
+factor = "method"
+reference = "en_bandit_loo"
+levels = ["en_bandit_loo", "en_bandit_loo_goodturing"]
+filter = { condition = ["casscf_orbitals_en_per_csf_orbene_en_bandit_goodturing_ablation-sample-only"], senset = ["0-2-4-6-8-10"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds", "window", "skip_unfunded"]
+
+[[ablation]]
+name = "amplitude_access"
+description = "Exact PT with and without amplitude access."
+factor = "amp_access"
+reference = false
+levels = [false, true]
+filter = { condition = ["casscf_orbitals_en_per_csf_orbene_qsense_amp_ablation_sample-only"], method = ["en"], senset = ["0-2-4-6-8-10"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+
+[[comparison]]
+name = "angle_source"
+description = "EN-CSF, MP2 (FFP orbital energies) and EN pair-source angles for exact PT."
+factor = "angles"
+reference = "en-csf"
+levels = ["en-csf", "mp2", "en"]
+filter = { condition = ["casscf_orbitals_en_per_csf_orbene_sample-only", "casscf_orbitals_sample-only", "casscf_orbitals_en_pair_source_sample-only"], method = ["en"], senset = ["0-2-4-6-8-10"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+defined_by = ["orbene", "orbene_file", "theta_ref", "supplement_mp2"]
+match = ["system", "frame", "csf_space", "ucsf_space", "senset", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot"]
+
+[[comparison]]
+name = "mp2_orbital_energies"
+description = "MP2 angles from the FFP, ROHF and closed-shell (broken) orbital energies. Historical: the FFP energies are now forbidden."
+factor = "orbene_label"
+reference = "FFP"
+levels = ["FFP", "ROHF5", "broken"]
+filter = { condition = ["casscf_orbitals_sample-only", "casscf_orbitals_rohf_orbenes_sample-only", "casscf_orbitals_broken_orbenes_sample-only"], method = ["en", "en_bandit_loo"], senset = ["0-2-4-6-8-10"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "method", "rounds"]
+defined_by = ["orbene", "orbene_file"]
+match = ["system", "frame", "csf_space", "ucsf_space", "senset", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot"]
+
+[[ablation]]
+name = "seniority_set"
+dimension = true
+description = "All seniority sectors against the restricted sets 6-8-10 and 8-10."
+factor = "senset"
+reference = "0-2-4-6-8-10"
+levels = ["0-2-4-6-8-10", "6-8-10", "8-10"]
+filter = { condition = ["casscf_orbitals_en_per_csf_orbene_sample-only"], method = ["en", "en_bandit_loo", "en_bandit_block"], rounds = [9], pp_rot = ["analytical_max20"] }
+blocks = ["system", "method"]
+
+[[comparison]]
+name = "orbital_frame"
+dimension = true
+description = "CASSCF against DMRG-rotated orbitals (MP2 angles, analytical rotation, R = 9)."
+factor = "frame"
+reference = "CASSCF"
+levels = ["CASSCF", "DMRG"]
+filter = { condition = ["casscf_orbitals_sample-only", "dmrg_ref_rotated_sample-only"], method = ["en", "en_bandit_loo"], senset = ["0-2-4-6-8-10"], rounds = [9], pp_rot = ["analytical_max20"] }
+blocks = ["system", "method"]
+defined_by = ["orbene_file"]
+match = ["system", "frame", "csf_space", "ucsf_space", "senset", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot"]
+
+[[ablation]]
+name = "rotation"
+description = "Post-sampling orbital rotation (none, analytical 20 macro-iterations); exact PT, R = 9, MP2 angles."
+factor = "pp_rot"
+reference = "none"
+levels = ["none", "analytical_max20"]
+filter = { condition = ["casscf_orbitals_sample-only"], method = ["en"], senset = ["0-2-4-6-8-10"], rounds = [9] }
+blocks = ["system"]
+bars = true
+
+[[ablation]]
+name = "window"
+dimension = true
+description = "Leave-out window W = 1 against W = 3 (DMRG frame, full mode, no rotation)."
+factor = "window"
+reference = 1
+levels = [1, 3]
+filter = { condition = ["dmrg_ref_rotated"], method = ["en_bandit_loo", "en_bandit_block"], senset = ["0-2-4-6-8-10"] }
+blocks = ["system", "method", "rounds"]
+
+# Parity of the regenerated summaries with the notebooks' (sqdlab/parity.py; results/fe2s2/parity_report.md).
+[[parity]]
+name = "Fe2S2_CASSCF_orbs_pp_rot_summary"
+notebook = "notebooks/Fe2S2_CASSCF_orbs_pp_rot_summary.csv"
+filter = { condition = "casscf_orbitals_sample-only", pp_rot = "analytical_max20" }
+keys = { senset = "senset", adaptive_sampling_scorer = "method", adaptive_n_rounds = "rounds", en_bandit_window = "window", en_bandit_beta = "beta", shots = "shots" }
+recode = { senset = { "full (0-10)" = "0-2-4-6-8-10" } }
+# Seniority-weight figure: the DMRG ground state at these bond dimensions (spin-adapted MPS multiplets) besides the FCI weights.
+[diagnostics]
+dmrg_bond_dims = [10]
+
+# Pilot power analysis (python -m sqdlab.report studies/fe2s2.toml --only power): the nuisance factors fixed
+# at one default, so the spread it measures is replicate-to-replicate. Rows whose knob does not apply
+# (uniform sampling has no window) pass. Crossed factors: scorer x rounds x angle source.
+[power]
+filter = { system = "fe2s2", frame = "CASSCF", senset = "0-2-4-6-8-10", window = 1, enrich_between_rounds = false, skip_unfunded = false, tol = "unset", angles = ["en-csf", "mp2", "uniform"] }
+pp_rot = ["analytical_max20", "none"]     # most preferred first; the one used is recorded in power/subset.json
+levels = { scorer = 5, rounds = 2, angles = 3 }     # the planned re-run design (sqdlab/PLAN.md, step 2)

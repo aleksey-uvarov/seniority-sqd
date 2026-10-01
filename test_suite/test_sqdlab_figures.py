@@ -1,0 +1,184 @@
+"""Figures: comparisons against ablations, legends, dimension lines, figure ``.tex`` files, DMRG weights."""
+from dataclasses import replace
+from math import comb
+from types import SimpleNamespace
+import numpy as np
+from test_suite.study_data import load_study_or_skip
+import pandas as pd
+import pytest
+from sqdlab import ablate, benchmark, figures, plots, seniority
+from sqdlab.analysis import prepare
+from sqdlab.columns import RUN_COLUMNS, UCJ_COLUMNS
+from sqdlab.references import attach_errors
+from sqdlab.config import ConfigError, load_study
+from sqdlab.provenance import Provenance, all_figures_tex, figure_tex
+
+def data():
+    rows = []
+    for method in ('uniform', 'en'):
+        for rep in range(1, 6):
+            for shots in (10000, 100000):
+                row = dict.fromkeys(RUN_COLUMNS, np.nan)
+                row.update(condition='synthetic', group='fe2s2', system='fe2s2', frame='CASSCF', method=method, replicate=rep, seed=rep,
+                           shots=shots, pp_rot='none', senset='0-2-4-6-8-10', kind='full',
+                           E_before=-10 + np.exp(.1 * rep) / shots * (2 if method == 'uniform' else 1), S2_before=0., dim=100,
+                           t_total=rep + shots / 1000, t_sample_total=np.nan)
+                rows.append(row)
+    refs = {'fe2s2': SimpleNamespace(energy=-10.)}
+    return attach_errors(pd.DataFrame(rows), refs), refs
+
+
+N2_SECTOR_DIMENSIONS = {0: 252, 2: 6300, 4: 25200, 6: 25200, 8: 6300, 10: 252}
+
+
+def test_sector_dimensions_are_the_known_ones_and_sum_to_the_hilbert_space():
+    dims = {s: seniority.sector_dimension(10, (5, 5), s) for s in range(0, 11, 2)}
+    assert dims == N2_SECTOR_DIMENSIONS and sum(dims.values()) == comb(10, 5) ** 2
+    assert seniority.sector_dimension(10, (5, 5), 3) == 0
+
+
+def test_dimension_lines_use_the_set_in_use():
+    study = load_study_or_skip('studies/n2.toml')
+    lines = dict(seniority.dimension_lines(study, '1.10', ['0-2-4-6', '0-2-4-6', '8-10']))
+    assert lines['Hilbert-space dimension'] == comb(10, 5) ** 2
+    assert lines[r'Seniority-sector dimension ($\Omega$ = 0-2-4-6)'] == 252 + 6300 + 25200 + 25200
+    assert lines[r'Seniority-sector dimension ($\Omega$ = 8-10)'] == 6300 + 252 and len(lines) == 3
+
+
+def test_scorer_names_apply_only_to_scorer_levels():
+    """``en`` is a scorer and an angle source: the angle-source legend must not read 'Exact PT'."""
+    assert plots.level_label('en', 'method') == 'Exact PT, amplitude access'
+    assert plots.level_label('en', 'angles') == 'EN angles'
+    assert plots.level_label('en') == 'en' and plots.level_label('en-csf', 'angles') == 'EN-CSF angles'
+
+
+def test_curve_label_states_angles_rounds_and_replicates():
+    frame = pd.DataFrame({'angles': ['en-csf'] * 3, 'rounds': [3.] * 3, 'n': [5, 3, 5]})
+    assert plots.curve_label('MLE deflated PT', frame) == 'MLE deflated PT, EN-CSF angles, R=3, n=3-5'
+    assert plots.curve_label('Uniform sampling', pd.DataFrame({'angles': ['mp2'], 'rounds': [np.nan], 'n': [5]})) == 'Uniform sampling, MP2 angles, n=5'
+    assert plots.curve_label('UCJ-SQD', pd.DataFrame({'n': [5]}), angles='CCSD') == 'UCJ-SQD, CCSD angles, n=5'
+
+
+def study_with(sections):
+    return replace(load_study_or_skip('studies/fe2s2.toml'), sections=sections)
+
+
+def test_comparisons_get_a_figure_and_a_table_but_no_tests(tmp_path):
+    from sqdlab import tables
+    frame, _ = data()
+    frame = pd.concat([frame.assign(rounds=3, angles='en-csf'), frame.assign(rounds=9, angles='en-csf')], ignore_index=True)
+    spec = {'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['system'], 'filter': {'method': ['en']}}
+    study = study_with({'ablation': [{**spec, 'name': 'rounds_on_off'}], 'comparison': [spec]})
+    ablate.run(study, frame, output_dir=tmp_path)
+    assert set(pd.read_csv(tmp_path / 'csv' / 'ablation_tests.csv').ablation) == {'rounds_on_off'}
+    assert set(pd.read_csv(tmp_path / 'csv' / 'ablation_by_shots.csv').ablation) == {'rounds_on_off'}
+    data_ = prepare(frame, study)
+    made = figures.ablations(study, data_, tmp_path) + figures.comparisons(study, data_, tmp_path)
+    names = {m.name for m in made}
+    assert 'ablations/ablation_rounds_on_off' in names and 'diagnostics/comparison_rounds' in names
+    assert 'ablations/comparison_rounds' not in names and not (tmp_path / 'figures' / 'ablations' / 'comparison_rounds.png').exists()
+    out = tmp_path / 'tables'
+    assert tables.ablation_table(study, spec, data_, out, 'comparison') == ['comparison_rounds']
+
+
+def test_every_figure_has_a_tex_with_provenance(tmp_path, monkeypatch):
+    frame, refs = data()
+    frame['rounds'] = 3
+    frame['angles'] = 'en-csf'
+    frame = attach_errors(frame, refs)
+    sections = {'benchmark': {'qsense': {'condition': 'synthetic', 'method': 'en', 'rounds': [3]}},
+                'power': {'filter': {'system': 'fe2s2'}, 'pp_rot': ['none']},
+                'comparison': [{'name': 'scorers', 'factor': 'method', 'reference': 'uniform', 'levels': ['uniform', 'en'], 'blocks': ['system']}]}
+    study = study_with(sections)
+    ucj = frame[frame.method == 'uniform'].assign(source='new_ucj', legacy=False, reps=1, split_spins=False).reindex(columns=UCJ_COLUMNS)
+    monkeypatch.setattr(benchmark, 'load_ucj', lambda s: ucj)
+    benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
+    index = figures.run(study, frame, output_dir=tmp_path, provenance=Provenance.build(study, {}))
+    assert 'benchmark/error_vs_shots_all_scorers' in set(index.figure) and 'benchmark/error_by_method_bars' in set(index.figure)
+    for name in index.figure:
+        tex = (tmp_path / 'figures' / f'{name}.tex').read_text()
+        assert (tmp_path / 'figures' / f'{name}.pdf').exists() and '\\includegraphics' in tex and '\\caption[' in tex
+        assert 'Generated' in tex and 'git commit' in tex
+    tex = (tmp_path / 'figures' / 'benchmark' / 'error_vs_shots.tex').read_text()
+    assert 'synthetic' in tex and 'replicates n = 5' in tex and 'EN-CSF' in tex
+    assert '\\graphicspath{{benchmark/}}' in (tmp_path / 'figures' / 'all_figures.tex').read_text()
+
+
+def test_figure_tex_escapes_and_names_the_pdf():
+    tex = figure_tex('error_vs_shots', 'Error against shots. Second sentence.', 'Experiment a_b.')
+    assert '{error\\_vs\\_shots.pdf}' not in tex and '{error_vs_shots.pdf}' in tex       # a file name is not escaped
+    assert '\\caption[{Error against shots}]{' in tex and 'a\\_b' in tex and '\\label{fig:error_vs_shots}' in tex
+    assert '\\label{fig:benchmark:error_vs_shots}' in figure_tex('error_vs_shots', 'x', 'y', 'benchmark')
+    assert '\\input{a/b.tex}' in all_figures_tex(['a/b'])
+
+
+def test_config_validates_diagnostics_and_shared_declaration_names():
+    from sqdlab.config import _check_analysis
+    top = {'ablation': [{'name': 'x', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9]}],
+           'comparison': [{'name': 'x', 'factor': 'method', 'reference': 'en', 'levels': ['en', 'uniform']}]}
+    with pytest.raises(ConfigError, match='unique'):
+        _check_analysis(top, set(), set())
+    for bad in ([1], [10.5], 'ten', [True]):
+        with pytest.raises(ConfigError, match='dmrg_bond_dims'):
+            _check_analysis({'diagnostics': {'dmrg_bond_dims': bad}}, set(), set())
+    with pytest.raises(ConfigError):
+        _check_analysis({'diagnostics': {'dmrg_bond_dim': [10]}}, set(), set())
+    _check_analysis({'diagnostics': {'dmrg_bond_dims': [10, 20]}}, set(), set())
+
+
+def test_dmrg_seniority_weights_approach_the_fci_ones(tmp_path):
+    pytest.importorskip('block2')
+    from sqdlab.dmrg import dmrg_weights
+    from sqdlab.references import study_references
+    study = load_study_or_skip('studies/n2.toml')
+    system = study.systems['1.10']
+    path = system.fcidump('HF')
+    fci = seniority.sector_weights(study_references(study)['1.10'].frames['HF'].civec(), seniority.norbitals(path), system.nelec)
+    table = dmrg_weights(path, system.nelec, 100, tmp_path)
+    assert np.isclose(table.weight.sum(), 1) and (table.dimension.to_numpy() == fci.dimension.to_numpy()).all()
+    assert np.allclose(table.weight.to_numpy(), fci.weight.to_numpy(), atol=2e-4)
+    assert table.energy[0] - study_references(study)['1.10'].energy < 1e-3
+    again = dmrg_weights(path, system.nelec, 100, tmp_path)          # the second call reads the cache
+    assert again.weight.tolist() == table.weight.tolist()
+
+
+def test_hci_curves_are_one_per_seed_and_frame():
+    fig, axes = plots.grid(1, 1)
+    hci = pd.DataFrame({'dim': [10, 20, 30, 12, 24, 36], 'err': [.1, .01, .001, .2, .02, .002], 'seed': 'hf', 'frame': ['HF'] * 3 + ['DMRG'] * 3})
+    figures.hci_curves(axes[0, 0], hci, prefix='HCI, ')
+    lines = axes[0, 0].get_lines()
+    assert [line.get_label() for line in lines] == ['HCI, HF seed, HF frame', 'HCI, HF seed, DMRG frame']
+    assert all(np.all(np.diff(line.get_xdata()) > 0) for line in lines)
+
+
+def test_line_styles_are_shared_by_panels_and_treat_missing_rounds_as_one_key():
+    frame = pd.DataFrame({'condition': ['a', 'a', 'b'], 'rounds': [3., np.nan, np.nan]})
+    styles = figures.line_styles(frame)
+    assert styles == {('a', 3.): 0, ('a', None): 1, ('b', None): 2}
+
+
+def test_subset_cells_refuse_a_filter_that_keeps_several_frames():
+    frame, _ = data()
+    frame = pd.concat([frame, frame.assign(frame='DMRG')], ignore_index=True)
+    frame['rounds'] = 3
+    frame['angles'] = 'en-csf'
+    study = study_with({'power': {'filter': {'system': 'fe2s2'}, 'pp_rot': ['none']}})
+    with pytest.raises(ValueError, match='several frames'):
+        figures.subset_cells(study, prepare(frame, study))
+
+
+def test_figures_run_without_any_figure_and_captions_separate_ucj_from_qsense(tmp_path):
+    study = study_with({})
+    (tmp_path / 'csv').mkdir()
+    assert figures.run(study, data()[0], output_dir=tmp_path).empty
+    assert (tmp_path / 'figures' / 'all_figures.tex').exists()
+    provenance = Provenance.build(study, {})
+    rows = pd.DataFrame({'condition': ['x', None], 'n': [5, 3], 'pp_rot': ['analytical_max20', 'none'], 'reps': [np.nan, 2], 'source': [None, 'UCJ_SQD']})
+    caption = provenance.caption(rows)
+    assert 'post-sampling rotation: analytical_max20.' in caption and 'post-sampling rotation: none.' in caption
+    assert 'analytical_max20/none' not in caption and 'UCJ-SQD data: UCJ_SQD' in caption
+
+
+def test_ols_level_names_are_cleaned_in_one_place():
+    assert ablate.clean_level("C(Q('rounds'), Treatment(reference=3))[T.9]") == '9' and ablate.clean_level('unavailable') == 'unavailable'
+    assert ablate.clean_level("C(Q('window'), Treatment(reference=1.0))[T.3.0]") == '3'

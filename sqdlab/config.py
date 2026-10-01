@@ -1,0 +1,509 @@
+"""Study configuration: one TOML file per system family (see ``studies/*.toml``).
+
+A study names its physical systems, each with its orbital frames, and its experiments.
+A frame is one set of integrals and may list several FCIDUMP files holding it; the first
+one is the file new sweeps use. An experiment is one results directory, and it serves
+both generating data and reading it:
+
+- ``generate = false`` + ``dir``: existing data, read only; named by its directory.
+- otherwise a knob grid the orchestrator (``sqdlab.sweep``) can run. Its directory
+  ``<study.sweep_root>/<name>`` is named by concatenating every knob fixed in the entry
+  (``Experiment.name``). Knobs given as lists are swept; lists one driver call cannot sweep
+  (e.g. ``senset``) become one group subdirectory per value (``Experiment.groups``).
+
+Sections this module does not model (``benchmark``, ``ablation``, ``comparison``, ``power``, ``parity``,
+``diagnostics``) are kept
+verbatim in ``Study.sections`` after their keys are checked (allowed keys, and column names
+against ``sqdlab.columns``); any other unknown key is an error, so a typo cannot silently
+drop a setting. Every knob value is validated against the registry. Paths are repo-relative.
+"""
+from __future__ import annotations
+
+import re
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass
+from itertools import product
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any, Literal
+from zoneinfo import ZoneInfo
+
+from .columns import LEGACY_COLUMNS, REFERENCE, RESERVED, RUN_COLUMNS, UCJ_COLUMNS
+from .layout import REPO_ROOT, repo_relative
+from .registry import KNOBS, METHODS, UCJ_KNOBS, Knob, KnobValues, SchemaError, in_round_stem
+
+DEFAULT_EXCLUDE = ("_STALE_", "_pre_phasefix", "_cache_warmup", "ucsf_cache", "_archive")
+DEFAULT_CHEM_ACC_HA = 1.6e-3
+DEFAULT_TIMEZONE = "America/Toronto"
+ANALYSIS_SECTIONS = ("benchmark", "ablation", "comparison", "power", "parity", "diagnostics")
+# An ablation flips one knob on/off (figure, table, tests); a comparison sets categorical variants of one knob (figure, table). Each section's
+# figures go to the ``figures/`` subfolder named here.
+CONTRAST_FAMILY = {"ablation": "ablations", "comparison": "diagnostics"}
+CONTRAST_SECTIONS = tuple(CONTRAST_FAMILY)
+
+
+def contrast_name(section: str, spec: Mapping[str, Any]) -> str:
+    """The file stem of a declaration's figures and table: ``ablation_<name>`` or ``comparison_<name>``."""
+    return f"{section}_{spec['name']}"
+POWER_FACTORS = ("scorer", "rounds", "angles")     # the crossed factors of the pilot power analysis
+DEFAULT_JOBS = {"sampling": {"default": 10, "uniform": 5}, "processing": {"default": 4}, "ucj": {"default": 4}}
+Driver = Literal["qsense", "ucj"]
+
+
+class ConfigError(ValueError):
+    """A study TOML that is malformed, inconsistent, or points at files that do not exist."""
+
+
+def _frozen(mapping: Mapping[str, Any]) -> Mapping[str, Any]:
+    return MappingProxyType(dict(mapping))
+
+
+@dataclass(frozen=True)
+class System:
+    name: str
+    label: str
+    nelec: tuple[int, int]
+    spin: int
+    frames: Mapping[str, tuple[str, ...]]   # frame -> repo-relative FCIDUMPs holding its integrals
+    reference_energy: float | None          # external reference; None -> FCI over every file
+    geometry: str                           # systems sharing a geometry but not an active space
+    af_blocks: tuple[tuple[int, ...], tuple[int, ...]] | None = None
+
+    def fcidump(self, frame: str) -> str:
+        """The file new sweeps use for ``frame``."""
+        return self.frames[frame][0]
+
+
+@dataclass(frozen=True)
+class Resources:
+    """``cores``/``max_concurrent`` ``None`` = all cores / one driver per method."""
+    cores: int | None
+    max_concurrent: int | None
+    jobs: Mapping[str, Mapping[str, int]]      # stage -> method (or "default") -> driver --n-jobs target
+
+    def jobs_for(self, stage: str, method: str) -> int:
+        table = self.jobs[stage]
+        return table.get(method, table["default"])
+
+
+@dataclass(frozen=True)
+class Group:
+    """One group subdirectory: a system and one value of every split knob."""
+    name: str
+    system: str
+    knobs: KnobValues
+
+
+@dataclass(frozen=True)
+class Experiment:
+    name: str
+    path: str                               # repo-relative results directory
+    label: str
+    driver: Driver
+    generate: bool
+    tags: Mapping[str, Any]
+    frame: str | None                       # None: legacy QSENSE data, frames come from the records
+    systems: tuple[str, ...]
+    methods: tuple[str, ...]
+    replicates: tuple[int, ...]
+    knobs: KnobValues                       # sampling knobs (UCJ: every knob); lists are swept
+    method_knobs: Mapping[str, KnobValues]
+    post: KnobValues | None                 # None -> one full-mode pass (sample + diagonalize)
+    pp_label: str | None
+    cache_dir: str | None
+    seed_salt: str
+    resources: Resources
+    stage_outputs: bool
+    groups: tuple[Group, ...] = ()
+
+    def cell_knobs(self, group: Group, method: str) -> KnobValues:
+        """Knob values of one (group, method) driver call; method settings override the
+        experiment's, split knobs take the group's value, processing knobs come from ``post``."""
+        return {**self.knobs, **self.method_knobs.get(method, {}), **group.knobs, **(self.post or {})}
+
+
+@dataclass(frozen=True)
+class Study:
+    name: str
+    label: str
+    source: Path
+    chem_acc_ha: float
+    min_shots: int
+    timezone: ZoneInfo
+    output_dir: Path
+    sweep_root: str | None
+    exclude_dirs: tuple[str, ...]
+    systems: Mapping[str, System]
+    experiments: Mapping[str, Experiment]
+    labels: Mapping[str, str]
+    sections: Mapping[str, Any]
+
+    def frame_index(self) -> dict[str, tuple[str, str]]:
+        """Repo-relative FCIDUMP path -> (system, frame)."""
+        return {path: (system.name, frame)
+                for system in self.systems.values() for frame, paths in system.frames.items() for path in paths}
+
+    def experiment(self, query: str) -> Experiment:
+        """The experiment named ``query``, or the only one whose name contains it."""
+        if query in self.experiments:
+            return self.experiments[query]
+        hits = [name for name in self.experiments if query in name]
+        if len(hits) != 1:
+            raise ConfigError(f"{query!r} matches {len(hits)} experiments{': ' + ', '.join(hits) if hits else ''}")
+        return self.experiments[hits[0]]
+
+
+def _check_keys(table: Mapping[str, Any], where: str, required: tuple[str, ...],
+                optional: tuple[str, ...] = ()) -> dict[str, Any]:
+    missing = [k for k in required if k not in table]
+    unknown = sorted(set(table) - set(required) - set(optional))
+    if missing:
+        raise ConfigError(f"{where}: missing key(s) {missing}")
+    if unknown:
+        raise ConfigError(f"{where}: unknown key(s) {unknown}; allowed {sorted(required + optional)}")
+    return dict(table)
+
+
+def _existing(path: str, where: str) -> str:
+    rel = repo_relative(path)
+    if not (REPO_ROOT / rel).exists():
+        raise ConfigError(f"{where}: path {rel!r} does not exist")
+    return rel
+
+
+def _knob_values(table: Mapping[str, Any], where: str, knobs: Mapping[str, Knob] = KNOBS) -> KnobValues:
+    out = {}
+    for name, value in table.items():
+        if name not in knobs:
+            raise ConfigError(f"{where}: unknown knob {name!r}; known {sorted(knobs)}")
+        values = value if isinstance(value, list) else [value]
+        if name == "orbene_file":
+            values = [_existing(v, f"{where}.{name}") for v in values]
+        try:
+            knob = knobs[name]
+            # a list of a single-valued knob is split into one group per value (_split_knobs)
+            out[name] = tuple(knob.check(values) if knob.listable or not values
+                              else [knob.check([v])[0] for v in values])
+        except SchemaError as exc:
+            raise ConfigError(f"{where}.{name}: {exc}") from exc
+    return _frozen(out)
+
+
+def _parse_system(name: str, raw: Mapping[str, Any]) -> System:
+    t = _check_keys(raw, f"systems.{name}", ("label", "nelec", "frames"),
+                    ("spin", "reference_energy", "af_blocks", "geometry"))
+    if len(t["nelec"]) != 2:
+        raise ConfigError(f"systems.{name}.nelec must be [n_alpha, n_beta]")
+    frames = {}
+    for frame, paths in t["frames"].items():
+        paths = [paths] if isinstance(paths, str) else list(paths)
+        if not paths:
+            raise ConfigError(f"systems.{name}.frames.{frame} lists no FCIDUMP")
+        frames[frame] = tuple(_existing(p, f"systems.{name}.frames.{frame}") for p in paths)
+    if not frames:
+        raise ConfigError(f"systems.{name}.frames is empty")
+    af = t.get("af_blocks")
+    if af is not None and len(af) != 2:
+        raise ConfigError(f"systems.{name}.af_blocks must be two orbital lists")
+    return System(name=name, label=t["label"], nelec=(int(t["nelec"][0]), int(t["nelec"][1])),
+                  spin=int(t.get("spin", 0)), frames=_frozen(frames), reference_energy=t.get("reference_energy"),
+                  geometry=str(t.get("geometry", name)),
+                  af_blocks=None if af is None else (tuple(map(int, af[0])), tuple(map(int, af[1]))))
+
+
+def _parse_resources(raw: Mapping[str, Any], where: str) -> Resources:
+    r = _check_keys(raw, where, (), ("cores", "max_concurrent", "jobs"))
+    jobs = {stage: dict(table) for stage, table in DEFAULT_JOBS.items()}
+    for stage, table in r.get("jobs", {}).items():
+        if stage not in jobs:
+            raise ConfigError(f"{where}.jobs: unknown stage {stage!r}; use {sorted(jobs)}")
+        bad = sorted(set(table) - set(METHODS) - {"default"})
+        if bad:
+            raise ConfigError(f"{where}.jobs.{stage}: unknown method(s) {bad}")
+        if any(int(v) < 1 for v in table.values()):
+            raise ConfigError(f"{where}.jobs.{stage}: job counts must be >= 1")
+        jobs[stage].update({k: int(v) for k, v in table.items()})
+    for key in ("cores", "max_concurrent"):
+        if key in r and int(r[key]) < 1:
+            raise ConfigError(f"{where}.{key} must be >= 1 (omit it for the default)")
+    return Resources(r.get("cores"), r.get("max_concurrent"),
+                     _frozen({stage: _frozen(table) for stage, table in jobs.items()}))
+
+
+def _parse_replicates(value: Any, where: str) -> tuple[int, ...]:
+    replicates = tuple(range(1, int(value) + 1)) if isinstance(value, int) else tuple(int(r) for r in value)
+    if not replicates or min(replicates) < 1 or len(set(replicates)) != len(replicates):
+        raise ConfigError(f"{where} must be a positive count or a list of distinct positive ints")
+    return replicates
+
+
+def _check_stage_placement(where: str, layers: list[tuple[str, KnobValues]]) -> None:
+    """With a ``post`` section, processing knobs live only there and sampling knobs never do."""
+    for label, layer in layers:
+        wrong = sorted(k for k in layer if (KNOBS[k].stage == "processing") != (label == "post"))
+        if wrong:
+            raise ConfigError(f"{where}.{label}: knob(s) {wrong} belong in "
+                              f"{'the sampling knobs' if label == 'post' else where + '.post'}")
+
+
+def _split_knobs(knobs: KnobValues, methods: tuple[str, ...]) -> list[str]:
+    """Knobs with several values that one driver call cannot sweep: each value gets its own
+    group. A sampling call sweeps only knobs main.py writes into its round-file names."""
+    return [name for name, values in knobs.items() if len(values) > 1 and (
+        not KNOBS[name].listable
+        or (KNOBS[name].stage == "sampling" and not all(in_round_stem(KNOBS[name], m) for m in methods)))]
+
+
+def _groups(systems: tuple[str, ...], knobs: KnobValues, split: list[str], knob_table: Mapping[str, Knob]
+            ) -> tuple[Group, ...]:
+    order = [name for name in knob_table if name in split]
+    groups = []
+    for system in systems:
+        for values in product(*(knobs[name] for name in order)):
+            tokens = [knob_table[name].name_token(v) for name, v in zip(order, values)]
+            groups.append(Group("_".join([system, *tokens]), system,
+                                _frozen({name: (v,) for name, v in zip(order, values)})))
+    names = [group.name for group in groups]
+    if len(names) != len(set(names)):
+        raise ConfigError('Sweep groups have duplicate directory names; use distinct input basenames or separate experiments with suffixes')
+    return tuple(groups)
+
+
+def experiment_name(study: str, systems: tuple[str, ...], frame: str, driver: Driver, fixed: KnobValues,
+                    suffix: str | None, knob_table: Mapping[str, Knob]) -> str:
+    """``<study>[_<system>+...]_<frame>[_ucj]_<fixed knob tokens in registry order>[_<suffix>]``."""
+    parts = [study]
+    if systems != (study,):
+        parts.append("+".join(systems))
+    parts.append(frame)
+    if driver == "ucj":
+        parts.append("ucj")
+    parts += [knob_table[name].name_token(fixed[name][0]) for name in knob_table if name in fixed]
+    if suffix:
+        parts.append(suffix)
+    return "_".join(parts)
+
+
+_LEGACY_KEYS = ("dir", "generate", "label", "tags", "driver", "frame", "systems")
+_GENERATED_KEYS = ("label", "tags", "driver", "frame", "system", "systems", "methods", "replicates", "knobs",
+                   "method_knobs", "post", "pp_label", "cache_dir", "seed_salt", "resources", "stage_outputs",
+                   "suffix", "generate")
+
+
+def _parse_tags(raw: Mapping[str, Any], where: str) -> Mapping[str, Any]:
+    tags = dict(raw)
+    clash = sorted(set(tags) & RESERVED)
+    if clash:
+        raise ConfigError(f"{where}.tags shadow run-table columns {clash}")
+    return _frozen(tags)
+
+
+def _parse_legacy(raw: Mapping[str, Any], where: str, systems: Mapping[str, System],
+                  resources: Resources) -> Experiment:
+    t = _check_keys(raw, where, ("dir", "generate"), _LEGACY_KEYS)
+    if t["generate"] is not False:
+        raise ConfigError(f"{where}: an entry with `dir` is existing data; set generate = false")
+    driver = t.get("driver", "qsense")
+    frame = t.get("frame")
+    if driver == "ucj" and frame is None:
+        raise ConfigError(f"{where}: UCJ CSVs record no FCIDUMP path, so declare the `frame` they ran in")
+    if frame is not None and not any(frame in s.frames for s in systems.values()):
+        raise ConfigError(f"{where}.frame {frame!r} is not a frame of any system")
+    path = _existing(t["dir"], f"{where}.dir")
+    name = Path(path).name
+    names = tuple(t.get("systems", systems))
+    if set(names) - set(systems):
+        raise ConfigError(f"{where}: unknown systems {set(names) - set(systems)}")
+    return Experiment(name=name, path=path, label=t.get("label", name), driver=driver, generate=False,
+                      tags=_parse_tags(t.get("tags", {}), where), frame=frame, systems=names, methods=(),
+                      replicates=(), knobs=_frozen({}), method_knobs=_frozen({}), post=None, pp_label=None,
+                      cache_dir=None, seed_salt="", resources=resources, stage_outputs=False)
+
+
+def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any], systems: Mapping[str, System]
+                     ) -> Experiment:
+    required = ("frame", "replicates", "knobs") + (("methods",) if raw.get("driver", "qsense") == "qsense" else ())
+    t = _check_keys(raw, where, required, _GENERATED_KEYS)
+    if t.get("generate", True) is not True:
+        raise ConfigError(f"{where}: generate = false needs the `dir` of the existing data")
+    if study.get("sweep_root") is None:
+        raise ConfigError(f"{where}: set study.sweep_root, the directory generated experiments go in")
+    driver: Driver = t.get("driver", "qsense")
+    if driver not in ("qsense", "ucj"):
+        raise ConfigError(f"{where}.driver must be 'qsense' or 'ucj'")
+    if ("system" in t) == ("systems" in t):
+        raise ConfigError(f"{where}: give exactly one of `system` or `systems`")
+    names = (t["system"],) if "system" in t else tuple(t["systems"])
+    for system in names:
+        if system not in systems:
+            raise ConfigError(f"{where}: system {system!r} is not declared")
+        if t["frame"] not in systems[system].frames:
+            raise ConfigError(f"{where}: system {system!r} has no frame {t['frame']!r}")
+    replicates = _parse_replicates(t["replicates"], f"{where}.replicates")
+    resources = _parse_resources(t.get("resources", {}), f"{where}.resources")
+    salt = str(t.get("seed_salt", study["name"]))
+    common = dict(label=t.get("label"), driver=driver, generate=True, tags=_parse_tags(t.get("tags", {}), where),
+                  frame=t["frame"], systems=names, replicates=replicates, seed_salt=salt, resources=resources,
+                  stage_outputs=bool(t.get("stage_outputs", study.get("stage_outputs", False))))
+    if driver == "ucj":
+        extra = sorted({"methods", "method_knobs", "post", "pp_label", "cache_dir"} & set(t))
+        if extra:
+            raise ConfigError(f"{where}: UCJ experiments take no {extra}")
+        knobs = _knob_values(t["knobs"], f"{where}.knobs", UCJ_KNOBS)
+        post, methods, method_knobs, groups = None, (), {}, _groups(names, knobs, [], UCJ_KNOBS)
+        fixed = {k: v for k, v in knobs.items() if len(v) == 1}
+        name = experiment_name(study["name"], names, t["frame"], driver, fixed, t.get("suffix"), UCJ_KNOBS)
+        cache_dir = None
+    else:
+        methods = tuple(t["methods"])
+        if len(methods) != len(set(methods)):
+            raise ConfigError(f'{where}.methods contains duplicates')
+        unknown = sorted(set(methods) - set(METHODS))
+        if unknown or not methods:
+            raise ConfigError(f"{where}.methods: unknown or empty {unknown}; known {sorted(METHODS)}")
+        knobs = _knob_values(t["knobs"], f"{where}.knobs")
+        method_knobs = {m: _knob_values(v, f"{where}.method_knobs.{m}") for m, v in t.get("method_knobs", {}).items()}
+        if set(method_knobs) - set(methods):
+            raise ConfigError(f"{where}.method_knobs names methods outside {where}.methods")
+        post = _knob_values(t["post"], f"{where}.post") if "post" in t else None
+        if post is not None:
+            _check_stage_placement(where, [("knobs", knobs), *((f"method_knobs.{m}", v) for m, v in
+                                                              method_knobs.items()), ("post", post)])
+        for label, layer, layer_methods in [*((f"method_knobs.{m}", v, (m,)) for m, v in method_knobs.items()),
+                                            ("post", post or {}, methods)]:
+            bad = _split_knobs(layer, layer_methods)
+            if bad:
+                raise ConfigError(f"{where}.{label}: {bad} cannot take several values there (one driver call "
+                                  "cannot sweep them); list them in the experiment's knobs instead")
+        split = _split_knobs(knobs, methods)
+        groups = _groups(names, knobs, split, KNOBS)
+        fixed = {k: v for k, v in {**knobs, **(post or {})}.items() if len(v) == 1}
+        name = experiment_name(study["name"], names, t["frame"], driver, fixed, t.get("suffix"), KNOBS)
+        if not t.get("cache_dir"):
+            raise ConfigError(f"{where}: set cache_dir (the UCSF cache the warm-up stage fills)")
+        cache_dir = repo_relative(t["cache_dir"])
+    path = f"{repo_relative(study['sweep_root'])}/{name}"
+    return Experiment(name=name, path=path, methods=methods, knobs=knobs, method_knobs=_frozen(method_knobs),
+                      post=post, pp_label=t.get("pp_label"), cache_dir=cache_dir, groups=groups,
+                      **{**common, "label": common["label"] or name})
+
+
+# columns an analysis section can filter or model on: the run table (with its errors), the UCJ table
+_RUN_COLUMNS = frozenset((*RUN_COLUMNS, *REFERENCE, *LEGACY_COLUMNS, "S2_headline"))
+_UCJ_COLUMNS = frozenset((*UCJ_COLUMNS, *REFERENCE, "S2_headline"))
+
+
+def _check_columns(names: Any, allowed: frozenset[str], where: str) -> None:
+    unknown = sorted(set(names) - allowed)
+    if unknown:
+        raise ConfigError(f"{where}: unknown column(s) {unknown}")
+
+
+def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str]) -> None:
+    """Keys of ``[benchmark.*]``, ``[[ablation]]``, ``[[comparison]]``, ``[[parity]]``, ``[diagnostics]`` and ``[power]``; the analysis modules read them
+    unchecked, so a typo would otherwise be ignored. ``tags`` are the experiments' tag columns, which an
+    ablation may use as a factor."""
+    if "benchmark" in top:
+        b = _check_keys(top["benchmark"], "benchmark", (), ("label", "qsense", "ucj", "hci"))
+        _check_columns(b.get("qsense", {}), _RUN_COLUMNS | {"experiment"}, "benchmark.qsense")
+        _check_columns(b.get("ucj", {}), _UCJ_COLUMNS | {"include_legacy"}, "benchmark.ucj")
+        if not isinstance(b.get("ucj", {}).get("include_legacy", True), bool):
+            raise ConfigError("benchmark.ucj.include_legacy must be true or false")
+        if "hci" in b:
+            h = _check_keys(b["hci"], "benchmark.hci", ("frames", "eps"), ("seeds", "af_valid_frames", "tol"))
+            for key in ("frames", "af_valid_frames"):
+                unknown = sorted(set(h.get(key, ())) - frames)
+                if unknown:
+                    raise ConfigError(f"benchmark.hci.{key}: {unknown} are not frames of any system")
+            if set(h.get("seeds", ("hf", "af"))) - {"hf", "af"}:
+                raise ConfigError("benchmark.hci.seeds: use 'hf' and/or 'af'")
+    names: set[str] = set()
+    for section in CONTRAST_SECTIONS:
+        for i, raw in enumerate(top.get(section, [])):
+            where = f"{section}[{i}]"
+            a = _check_keys(raw, where, ("name", "factor", "reference", "levels"),
+                            ("filter", "match", "blocks", "interaction", "defined_by", "bars", "description", "dimension"))
+            if not re.fullmatch(r"[A-Za-z0-9._-]+", str(a["name"])) or a["name"] in names:
+                raise ConfigError(f"{where}.name {a['name']!r} must be unique (across {' and '.join(CONTRAST_SECTIONS)}) and file-name safe "
+                                  "(letters, digits, . _ -)")
+            names.add(a["name"])
+            _check_columns([a["factor"], *a.get("blocks", ()), *a.get("match", ()), *a.get("filter", {}), *a.get("defined_by", ()),
+                            *([a["interaction"]] if "interaction" in a else [])], _RUN_COLUMNS | tags, where)
+            if a["factor"] in a.get("blocks", ()):
+                raise ConfigError(f"{where}: the factor {a['factor']!r} cannot also be a block")
+            if a["reference"] not in a["levels"] or len(a["levels"]) < 2:
+                raise ConfigError(f"{where}: levels {a['levels']} must hold the reference {a['reference']!r} and another level")
+    for i, raw in enumerate(top.get("parity", [])):
+        where = f"parity[{i}]"
+        p = _check_keys(raw, where, ("name", "notebook", "keys"), ("filter", "values", "note", "recode"))
+        _existing(p["notebook"], f"{where}.notebook")
+        _check_columns(p.get("filter", {}), _RUN_COLUMNS | tags, where + ".filter")
+        _check_columns(p["keys"].values(), _RUN_COLUMNS | {"mean_dim", "geom_mean", "n"}, where + ".keys")
+    if "diagnostics" in top:
+        d = _check_keys(top["diagnostics"], "diagnostics", (), ("dmrg_bond_dims",))
+        dims = d.get("dmrg_bond_dims", [])
+        if not isinstance(dims, list) or any(isinstance(v, bool) or not isinstance(v, int) or v < 2 for v in dims):
+            raise ConfigError("diagnostics.dmrg_bond_dims must be a list of bond dimensions (integers >= 2)")
+    if "power" in top:
+        p = _check_keys(top["power"], "power", ("filter",), ("pp_rot", "levels"))
+        _check_columns(p["filter"], _RUN_COLUMNS, "power.filter")
+        if not p.get("pp_rot", ["none"]) or not all(isinstance(v, str) for v in p.get("pp_rot", [])):
+            raise ConfigError("power.pp_rot must be a list of rotation names, most preferred first")
+        levels = _check_keys(p.get("levels", dict.fromkeys(POWER_FACTORS, 1)), "power.levels", POWER_FACTORS)
+        if any(not isinstance(v, int) or v < 1 for v in levels.values()):
+            raise ConfigError("power.levels must give the number of levels (>= 1) of each crossed factor")
+
+
+def _parse_exclude(value: Any) -> tuple[str, ...]:
+    if isinstance(value, str) or not all(isinstance(v, str) and v for v in value):
+        raise ConfigError("study.exclude_dirs must be a list of non-empty strings")
+    return tuple(value)
+
+
+def load_study(path: str | Path) -> Study:
+    path = Path(path)
+    with path.open("rb") as fh:
+        raw = tomllib.load(fh)
+    top = _check_keys(raw, path.name, ("study", "systems"), ("experiment", "labels") + ANALYSIS_SECTIONS)
+    s = _check_keys(top["study"], "study", ("name", "label"),
+                    ("chem_acc_ha", "min_shots", "timezone", "output_dir", "exclude_dirs", "stage_outputs",
+                     "sweep_root"))
+
+    systems = {name: _parse_system(name, sraw) for name, sraw in top["systems"].items()}
+    seen: dict[str, str] = {}
+    for system in systems.values():
+        for frame, fpaths in system.frames.items():
+            for fpath in fpaths:
+                if fpath in seen:
+                    raise ConfigError(f"FCIDUMP {fpath} is listed twice ({seen[fpath]} and {system.name}.{frame})")
+                seen[fpath] = f"{system.name}.{frame}"
+
+    default_resources = _parse_resources({}, "resources")
+    experiments: dict[str, Experiment] = {}
+    dirs: dict[str, str] = {}
+    for i, eraw in enumerate(top.get("experiment", [])):
+        where = f"experiment[{i}]"
+        exp = (_parse_legacy(eraw, where, systems, default_resources) if "dir" in eraw
+               else _parse_generated(eraw, where, s, systems))
+        if exp.name in experiments or exp.path in dirs:
+            raise ConfigError(f"{where}: experiment {exp.name!r} ({exp.path}) is declared twice; give one of them "
+                              "another knob value or a `suffix`")
+        experiments[exp.name] = exp
+        dirs[exp.path] = exp.name
+    _check_analysis(top, {frame for system in systems.values() for frame in system.frames},
+                    {tag for exp in experiments.values() for tag in exp.tags})
+    study = Study(
+        name=s["name"], label=s["label"], source=path.resolve(),
+        chem_acc_ha=float(s.get("chem_acc_ha", DEFAULT_CHEM_ACC_HA)), min_shots=int(s.get("min_shots", 0)),
+        timezone=ZoneInfo(s.get("timezone", DEFAULT_TIMEZONE)),
+        output_dir=REPO_ROOT / s.get("output_dir", f"results/{s['name']}"),
+        sweep_root=repo_relative(s["sweep_root"]) if s.get("sweep_root") else None,
+        exclude_dirs=_parse_exclude(s.get("exclude_dirs", DEFAULT_EXCLUDE)),
+        systems=_frozen(systems), experiments=_frozen(experiments), labels=_frozen(top.get("labels", {})),
+        sections=_frozen({k: top[k] for k in ANALYSIS_SECTIONS if k in top}),
+    )
+    named = study.sections.get("benchmark", {}).get("qsense", {}).get("experiment")
+    if named is not None:
+        study.experiment(named)     # ConfigError unless it names exactly one experiment
+    return study

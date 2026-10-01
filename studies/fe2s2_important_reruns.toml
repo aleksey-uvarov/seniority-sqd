@@ -1,0 +1,187 @@
+# Re-run recipes for Fe2S2, declared 2026-09-29, restricted 2026-09-30 (user). Nothing here has been launched; the user
+# launches sweeps. Grid: angle source {en-csf, mp2} x scorer {exact PT with and without amplitude access (en),
+# MLE deflated PT (en_bandit_loo), Good-Turing deflated PT (en_bandit_loo_goodturing)} x rounds {3, 9} x shots
+# {1e4, 1e5, 1e6, 1e7}; every nuisance fixed (completion off, W = 1, beta = 0, no unfunded skipping, spin completion
+# on, tol 1e-8). Rotation: final analytical rotation (at most 20 macro-iterations) and "none", post-processed from the
+# same samples. Three replicates per cell (chosen 2026-09-29). Per-state seeding on: the runs of a replicate share
+# one seed, and with it every draw their allocations allow, so scorer and budget comparisons are paired; each run's
+# law is unchanged (docs/per_state_seeding.tex).
+# MP2 near-degeneracy clip: 1e-5 Ha (utilcsf.py); mp2_thrsh below is amplitude pruning, a separate control.
+
+[study]
+name = "fe2s2"
+label = "[2Fe--2S] (10e,10o)"
+chem_acc_ha = 0.0016
+min_shots = 10000
+output_dir = "results/fe2s2/important_reruns"
+sweep_root = "experiments/Fe2S2_sweep"
+
+[systems."fe2s2"]
+geometry = "fe2s2"
+label = "[2Fe--2S]"
+nelec = [5, 5]
+af_blocks = [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]
+[systems."fe2s2".frames]
+CASSCF = "hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805"
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
+replicates = 3     # chosen by the user, 2026-09-29
+cache_dir = "experiments/Fe2S2_sweep/ucsf_cache"
+label = "EN-CSF angles"
+
+[experiment.knobs]
+per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [10000, 100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+
+[experiment.method_knobs.en]
+amp_access = [true, false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
+replicates = 3     # chosen by the user, 2026-09-29
+cache_dir = "experiments/Fe2S2_sweep/ucsf_cache"
+label = "MP2 angles, closed-shell HF orbital energies"
+
+[experiment.knobs]
+per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "mp2"
+orbene = "broken"
+shots = [10000, 100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+
+[experiment.method_knobs.en]
+amp_access = [true, false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+# ── analysis declarations ────────────────────────────────────────────────────────────────
+# [[ablation]] switches one knob on/off (tests, forest); [[comparison]] sets categorical variants of one knob against each other (figure and table only).
+# Headline, declared before the data (no picking afterwards): the EN-CSF main experiment, three scorers (exact PT with and
+# without amplitude access, MLE deflated PT, Good-Turing deflated PT), R = 3 and 9, final analytical rotation.
+[benchmark]
+label = "Declared headline: EN-CSF angles, W = 1, final analytical rotation (20), completion off."
+
+[benchmark.qsense]
+experiment = "fe2s2_CASSCF_csf0-9_ucsf0-9_sen0-2-4-6-8-10_angles-en-csf_thetaref10_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"
+method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
+rounds = [3, 9]
+pp_rot = "analytical_max20"
+
+[benchmark.hci]
+tol = 1e-8
+frames = ["CASSCF"]
+eps = [0.01, 0.003, 0.001, 0.0003, 0.0001]
+seeds = ["hf", "af"]
+af_valid_frames = ["CASSCF"]
+
+[[comparison]]
+name = "rounds_by_scorer"
+description = "Error against shots at R = 3 and R = 9 for each headline scorer."
+factor = "rounds"
+reference = 3
+levels = [3, 9]
+filter = { condition = ["fe2s2_CASSCF_csf0-9_ucsf0-9_sen0-2-4-6-8-10_angles-en-csf_thetaref10_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "method"]
+interaction = "method"
+
+[[comparison]]
+name = "adaptive_scorers"
+description = "The headline scorers against shots, at each round count."
+factor = "method"
+reference = "en"
+levels = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
+filter = { condition = ["fe2s2_CASSCF_csf0-9_ucsf0-9_sen0-2-4-6-8-10_angles-en-csf_thetaref10_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+defined_by = ["amp_access", "window", "beta", "skip_unfunded"]
+
+[[ablation]]
+name = "amplitude_access"
+description = "Exact PT with and without amplitude access."
+factor = "amp_access"
+reference = false
+levels = [false, true]
+filter = { condition = ["fe2s2_CASSCF_csf0-9_ucsf0-9_sen0-2-4-6-8-10_angles-en-csf_thetaref10_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], method = ["en"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+
+[[comparison]]
+name = "good_turing"
+description = "Good-Turing against maximum-likelihood deflation."
+factor = "method"
+reference = "en_bandit_loo"
+levels = ["en_bandit_loo", "en_bandit_loo_goodturing"]
+filter = { condition = ["fe2s2_CASSCF_csf0-9_ucsf0-9_sen0-2-4-6-8-10_angles-en-csf_thetaref10_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+
+[[comparison]]
+name = "angle_source"
+description = "EN-CSF against MP2 pair angles for exact PT with amplitude access."
+factor = "angles"
+reference = "en-csf"
+levels = ["en-csf", "mp2"]
+filter = { condition = ["fe2s2_CASSCF_csf0-9_ucsf0-9_sen0-2-4-6-8-10_angles-en-csf_thetaref10_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins", "fe2s2_CASSCF_csf0-9_ucsf0-9_sen0-2-4-6-8-10_angles-mp2_orbene-broken_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], method = ["en"], amp_access = [true], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+defined_by = ["orbene", "orbene_file", "theta_ref", "supplement_mp2"]
+match = ["system", "frame", "csf_space", "ucsf_space", "senset", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot"]
+
+[[ablation]]
+name = "rotation"
+description = "Post-sampling orbital rotation (none against analytical, 20 macro-iterations); exact PT, R = 9."
+factor = "pp_rot"
+reference = "none"
+levels = ["none", "analytical_max20"]
+filter = { condition = ["fe2s2_CASSCF_csf0-9_ucsf0-9_sen0-2-4-6-8-10_angles-en-csf_thetaref10_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], method = ["en"], rounds = [9] }
+blocks = ["system"]
+bars = true
+
+# Seniority-weight figure: the DMRG ground state at these bond dimensions (spin-adapted MPS multiplets) besides the FCI weights.
+[diagnostics]
+dmrg_bond_dims = [10]
+
+# Nuisance defaults of the pilot power analysis and of the configuration tables. Every knob is pinned to the value the recipes set
+# ("unset" would match nothing here); a knob that varies inside a cell is an error.
+[power]
+filter = { system = "fe2s2", frame = "CASSCF", senset = "0-2-4-6-8-10", window = 1, beta = 0.0, skip_unfunded = false, tol = 1e-8, enrich_between_rounds = false, angles = ["en-csf", "mp2"] }
+pp_rot = ["analytical_max20", "none"]
+levels = { scorer = 4, rounds = 2, angles = 2 }

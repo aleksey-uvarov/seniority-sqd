@@ -1,0 +1,268 @@
+from dataclasses import replace
+from types import SimpleNamespace
+import re
+import numpy as np
+from test_suite.study_data import load_study_or_skip
+import pandas as pd
+import pytest
+from sqdlab.analysis import ablation_grid
+from sqdlab.columns import RUN_COLUMNS, UCJ_COLUMNS
+from sqdlab.config import load_study
+from sqdlab.references import attach_errors
+from sqdlab import benchmark, diagnose, ablate
+
+
+def data():
+    rows = []
+    for method in ('uniform', 'en'):
+        for rep in range(1, 6):
+            for shots in (10000, 100000):
+                row = dict.fromkeys(RUN_COLUMNS, np.nan)
+                row.update(condition='synthetic', group='fe2s2', system='fe2s2', frame='CASSCF', method=method,
+                           replicate=rep, seed=rep, shots=shots, pp_rot='none', senset='0-2-4-6-8-10', kind='full',
+                           E_before=-10 + np.exp(.1 * rep) / shots * (2 if method == 'uniform' else 1),
+                           S2_before=0., dim=100, t_total=rep + shots / 1000, t_sample_total=np.nan)
+                rows.append(row)
+    refs = {'fe2s2': SimpleNamespace(energy=-10.)}
+    return attach_errors(pd.DataFrame(rows), refs), refs
+
+
+def test_report_statistics_and_headline_use_replicates(tmp_path, monkeypatch):
+    frame, refs = data()
+    study = load_study_or_skip('studies/fe2s2.toml')
+    study = replace(study, sections={'benchmark': {'qsense': {'condition': 'synthetic', 'method': 'en'}}})
+    ucj = frame[frame.method == 'uniform'].copy()
+    ucj = ucj.assign(source='new_ucj', legacy=False, reps=1, split_spins=False).reindex(columns=UCJ_COLUMNS)
+    monkeypatch.setattr(benchmark, 'load_ucj', lambda s: ucj)
+    benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
+    result = pd.read_csv(tmp_path / 'csv' / 'headline_comparison.csv')
+    assert np.allclose(result.error_ratio_ucj_over_qsense, 2)
+    assert result.n_qsense.tolist() == [5, 5]
+    with pytest.warns(UserWarning):
+        normal, times = diagnose.run(study, frame, output_dir=tmp_path)
+    assert set(normal.n) == {5}
+    assert np.allclose(normal.paired_min_two_sided_p, .0625)
+    assert times.query("metric=='t_end_to_end'").geom_mean.notna().all()
+
+
+def test_headline_may_differ_only_in_scorer_and_rounds():
+    frame, _ = data()
+    study = load_study_or_skip('studies/fe2s2.toml')
+    two_rounds = pd.concat([frame.assign(rounds=3), frame.assign(rounds=9)], ignore_index=True)
+    q, _ = benchmark.headline_rows(study, {'condition': 'synthetic', 'method': 'en'}, benchmark.prepare(two_rounds, study))
+    assert set(q.rounds) == {3, 9}
+    other_window = pd.concat([frame.assign(window=1.), frame.assign(window=3.)], ignore_index=True)
+    with pytest.raises(ValueError, match='multiple configurations'):
+        benchmark.headline_rows(study, {'condition': 'synthetic'}, benchmark.prepare(other_window, study))
+
+
+def test_paired_ablation_does_not_count_shot_budgets_as_replicates(tmp_path):
+    frame, _ = data()
+    study = load_study_or_skip('studies/fe2s2.toml')
+    study = replace(study, sections={'ablation': [{'name': 'method', 'factor': 'method', 'reference': 'uniform', 'levels': ['uniform', 'en']}]})
+    result = ablate.run(study, frame, output_dir=tmp_path)
+    pair = result[result.test == 'paired_wilcoxon'].iloc[0]
+    assert pair['n'] == 5 and pair.matched_cells == 10
+    assert pair['fold'] == pytest.approx(.5)
+    assert pair['p'] == pytest.approx(.0625)
+    by_shots = pd.read_csv(tmp_path / 'csv' / 'ablation_by_shots.csv')
+    assert by_shots.shots.tolist() == [10000, 100000] and np.allclose(by_shots.fold, .5) and np.allclose(by_shots.win_rate, 1)
+
+
+def test_ablation_coefficients_are_matched_by_exact_term(tmp_path):
+    import statsmodels.formula.api as smf
+    rng = np.random.default_rng(0)
+    frame = pd.DataFrame({'rounds': rng.choice([3, 9], 80), 'enrich_between_rounds': rng.choice([False, True], 80),
+                          'y': rng.normal(size=80)})
+    names = smf.ols("y ~ C(Q('rounds'), Treatment(reference=3)) + C(Q('enrich_between_rounds'))", frame).fit().model.exog_names
+    assert len(names) == 3
+    picked = [names[i] for i in ablate.factor_terms(names, 'rounds')]
+    assert len(picked) == 1 and 'enrich' not in picked[0]
+    assert [names[i] for i in ablate.factor_terms(names, 'enrich_between_rounds')] == [names[2]]
+    # the ablation table reports the declared factor only, not a block that contains its name
+    base, _ = data()
+    parts = []
+    for rounds in (3, 9):
+        for completion in (False, True):
+            part = base.copy()
+            part['rounds'] = rounds
+            part['enrich_between_rounds'] = completion
+            part['E_before'] += 1e-5 * (rounds + 2 * completion)
+            parts.append(part)
+    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={'ablation': [
+        {'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['enrich_between_rounds']}]})
+    result = ablate.run(study, pd.concat(parts, ignore_index=True), output_dir=tmp_path)
+    levels = result[result.test == 'ols'].level
+    assert len(levels) == 1 and "Q('rounds')" in levels.iloc[0]
+
+
+def test_missing_seeds_do_not_establish_pairs(tmp_path):
+    frame, _ = data()
+    frame['seed'] = np.nan
+    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={'ablation': [
+        {'name': 'method', 'factor': 'method', 'reference': 'uniform', 'levels': ['uniform', 'en']}]})
+    result = ablate.run(study, frame, output_dir=tmp_path)
+    pair = result[result.test == 'paired_wilcoxon'].iloc[0]
+    assert pair['n'] == 0 and pair.matched_cells == 0
+    assert pair.rows_missing_pair_seed == len(frame)
+
+
+@pytest.mark.parametrize('factor,reference,levels', [('method', 'uniform', ['uniform', 'en']),
+                                                    ('rounds', 3, [3, 9]), ('avo', False, [False, True])])
+def test_partial_ablation_does_not_fit_missing_reference(tmp_path, factor, reference, levels):
+    frame, _ = data()
+    frame = frame[frame.method == 'en'].copy()
+    frame[factor] = levels[1]
+    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={'ablation': [
+        {'name': 'partial', 'factor': factor, 'reference': reference, 'levels': levels}]})
+    result = ablate.run(study, frame, output_dir=tmp_path)
+    ols = result[result.test == 'ols'].iloc[0]
+    assert pd.isna(ols.fold) and pd.isna(ols.p) and 'unavailable' in ols.warning
+
+
+def test_attach_errors_sets_err_once_from_the_reported_energy():
+    frame = pd.DataFrame({'system': ['s', 's'], 'pp_rot': ['none', 'analytical_max20'],
+                          'E_before': [-9.9, -9.9], 'E_after': [np.nan, -9.99]})
+    out = attach_errors(frame, {'s': SimpleNamespace(energy=-10.)})
+    assert out.err.tolist() == pytest.approx([.1, .01])
+
+
+def test_figure_names_are_knob_tokens_not_hashes():
+    from sqdlab import plots
+    identity = {'system': 'fe2s2', 'frame': 'CASSCF', 'senset': '0-2-4-6', 'pp_rot': 'analytical_max20',
+                'enrich': True, 'theta_ref': np.nan}
+    assert plots.identity_name(identity) == 'fe2s2_CASSCF_sen0-2-4-6_pprot-analytical_max20_enrich'
+    assert plots.identity_name({'shots': np.int64(10000), 'enrich': np.bool_(False)}) == 'shots10000_noenrich'
+
+
+def test_stale_optional_headline_outputs_are_removed_when_the_declaration_goes(tmp_path, monkeypatch):
+    frame, refs = data()
+    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={})
+    monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
+    (tmp_path / 'csv').mkdir()
+    stale = [tmp_path / 'csv' / f'{name}.csv' for name in ('headline_curves', 'headline_ucj_best', 'headline_comparison', 'ucj_variants')]
+    for path in stale:
+        path.write_text('old result')
+    with pytest.warns(UserWarning, match='No benchmark.qsense'):
+        benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
+    assert not any(path.read_text() == 'old result' for path in stale if path.exists())
+    assert not (tmp_path / 'csv' / 'headline_curves.csv').exists()
+
+
+def test_plot_helpers_handle_object_dtype_and_decimal_system_names(tmp_path):
+    from sqdlab import plots
+    fig, axes = plots.grid(1, 1)
+    # Concatenating a missing baseline can leave numeric data with object dtype; zero errors stay off log axes.
+    frame = pd.DataFrame({'shots': [10000, 100000, 1000000], 'err': [.01, .001, 0.], 'band': [1.1, 1.2, np.nan]}, dtype=object)
+    plots.curve(axes[0, 0], frame.shots, frame.err, sem=frame.band, label='QSENSE')
+    assert len(axes[0, 0].lines[0].get_xdata()) == 2
+    plots.save(fig, tmp_path / 'benchmark_error_vs_shots_1.10')
+    assert (tmp_path / 'benchmark_error_vs_shots_1.10.png').exists() and (tmp_path / 'benchmark_error_vs_shots_1.10.pdf').exists()
+
+
+def test_minimum_shots_is_applied_to_diagnostics(tmp_path):
+    frame, _ = data()
+    study = replace(load_study_or_skip('studies/fe2s2.toml'), min_shots=100000)
+    with pytest.warns(UserWarning):
+        normal, times = diagnose.run(study, frame, output_dir=tmp_path)
+    assert set(normal.shots) == {100000}
+    assert set(times.shots) == {100000}
+
+
+def test_curated_report_is_a_few_named_files(tmp_path, monkeypatch):
+    """The figures and tables of a study are a handful of files named by content, however many configurations it has."""
+    from sqdlab import figures, tables
+    frame, refs = data()
+    frame['rounds'] = 3
+    extra = frame.copy()
+    extra['rounds'] = 9
+    extra['E_before'] += .0001
+    frame = attach_errors(pd.concat([frame, extra], ignore_index=True), refs)
+    sections = {'benchmark': {'qsense': {'condition': 'synthetic', 'method': 'en', 'rounds': [3, 9]}},
+                'ablation': [{'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['system'],
+                              'filter': {'method': ['en']}, 'description': 'R = 3 against R = 9.'}]}
+    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections=sections)
+    ucj = frame[frame.method == 'uniform'].copy()
+    ucj = ucj.assign(source='new_ucj', legacy=False, reps=ucj['rounds'] / 3, split_spins=False).reindex(columns=UCJ_COLUMNS)
+    monkeypatch.setattr(benchmark, 'load_ucj', lambda s: ucj)
+    benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
+    ablate.run(study, frame, output_dir=tmp_path)
+    with pytest.warns(UserWarning):
+        diagnose.run(study, frame, output_dir=tmp_path)
+    index = figures.run(study, frame, output_dir=tmp_path)
+    made = sorted(p.relative_to(tmp_path / 'figures').as_posix() for p in (tmp_path / 'figures').rglob('*.png'))
+    assert 'benchmark/error_vs_shots.png' in made and 'ablations/ablation_rounds.png' in made
+    assert len(made) == len(index) <= 20 and all(not re.search(r'[0-9a-f]{12}', name) for name in made)
+    cells = pd.read_csv(tmp_path / 'csv' / 'cells.csv')
+    assert len(cells) == 8 and cells.curve_id.nunique() == 4 and (cells['n'] == 5).all()
+    assert cells.curve_id.str.startswith('synthetic_fe2s2_CASSCF_').all() and not cells.curve_id.str.contains(r'[0-9a-f]{12}').any()
+    variants = pd.read_csv(tmp_path / 'csv' / 'ucj_variants.csv')
+    assert set(variants.reps) == {1, 3} and len(variants) == 4
+    written = tables.run(study, frame, output_dir=tmp_path)
+    assert 'headline' in written['benchmark'] and 'ablation_tests' in written['ablations']
+    assert '\\input{headline.tex}' in (tmp_path / 'tables' / 'all_tables.tex').read_text()
+
+
+def test_ablation_that_leaves_a_knob_varying_in_a_panel_is_an_error():
+    from sqdlab.analysis import prepare
+    frame, _ = data()
+    frame = pd.concat([frame.assign(rounds=3, window=1.), frame.assign(rounds=9, window=3.)], ignore_index=True)
+    study = load_study_or_skip('studies/fe2s2.toml')
+    spec = {'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['system'], 'filter': {'method': ['en']}}
+    with pytest.raises(ValueError, match=r"\['window'\] vary inside a panel"):
+        ablation_grid(spec, prepare(frame, study))
+    _, combos = ablation_grid({**spec, 'defined_by': ['window']}, prepare(frame, study))
+    assert combos == [{}]
+
+
+def test_hci_keeps_all_seeds_thresholds_and_growth_iterations(tmp_path, monkeypatch):
+    from sqdlab.baselines import hci
+    from experiments import fe2s2_hci_seed_comparison as engine
+    frame, refs = data()
+    study = load_study_or_skip('studies/fe2s2.toml')
+    calls = []
+
+    def fake(path, nelec, eps, **kw):
+        calls.append((eps, kw['seed']))
+        return pd.DataFrame({'num_dets': [1, 10, 10], 'energy': [-9., -9.9, -9.9]})
+    monkeypatch.setattr(engine, 'run_pyci_hci', fake)
+    (tmp_path / 'csv').mkdir()
+    settings = {'frames': ['CASSCF'], 'eps': [1e-3, 1e-4], 'seeds': ['hf', 'af'], 'af_valid_frames': ['CASSCF']}
+    result = hci(study, settings, refs, tmp_path)
+    assert len(result) == 4 and set(result.seed) == {'hf', 'af'}
+    trajectory = pd.read_csv(tmp_path / 'csv' / 'hci_trajectories.csv')
+    assert len(trajectory) == 12 and trajectory.groupby(['seed', 'eps']).size().eq(3).all()
+    hci(study, settings, refs, tmp_path)
+    assert len(calls) == 4  # unchanged science and tolerance reuse the cache
+
+
+def test_optional_hci_outputs_are_removed_and_theta_preserves_full_configs(tmp_path, monkeypatch):
+    from sqdlab.baselines import hci
+    frame, refs = data()
+    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={})
+    monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
+    with pytest.warns(UserWarning):
+        benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
+    trajectory = tmp_path / 'csv/hci_trajectories.csv'
+    trajectory.write_text('obsolete')
+    hci(study, None, refs, tmp_path)
+    assert not trajectory.exists()
+    with pytest.warns(UserWarning):
+        diagnose.run(study, frame, output_dir=tmp_path)
+    theta = pd.read_csv(tmp_path / 'csv/theta_tiers.csv')
+    assert len(theta) == len(frame)  # Different full-mode cells share seeds and sds_file=None.
+
+
+def test_hci_failure_cannot_publish_partial_cache(tmp_path, monkeypatch):
+    from sqdlab.baselines import hci
+    from experiments import fe2s2_hci_seed_comparison as engine
+    _, refs = data()
+    study = load_study_or_skip('studies/fe2s2.toml')
+
+    def fail(*args, **kw):
+        raise RuntimeError('interrupted calculation')
+    monkeypatch.setattr(engine, 'run_pyci_hci', fail)
+    settings = {'frames': ['CASSCF'], 'eps': [1e-3], 'seeds': ['hf']}
+    with pytest.raises(RuntimeError):
+        hci(study, settings, refs, tmp_path)
+    assert not list((tmp_path / 'cache/hci').glob('*.csv'))

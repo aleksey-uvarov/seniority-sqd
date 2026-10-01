@@ -310,3 +310,12 @@ def test_result_dict_carries_theta_tiers(molecule, captured_cmd, monkeypatch):
     out = sw.run_single_experiment(_cfg(shots=1000, mp2_ampld_thrsh=0.0, nparal=1,
                                         input_molecule=molecule))
     assert out["theta_tiers"]["donor"] == 2635
+
+
+def test_resume_key_distinguishes_orbital_inputs_and_sample_files():
+    base={'input_molecule':'h','seed':1}
+    assert sw.config_to_key(base)!=sw.config_to_key({**base,'orbene_source':'diag_h1'})
+    assert sw.config_to_key({**base,'orbene_input':'a.npy'})!=sw.config_to_key({**base,'orbene_input':'b.npy'})
+    assert sw.config_to_key({**base,'read_from':'a.txt'})!=sw.config_to_key({**base,'read_from':'b.txt'})
+    assert sw.config_to_key(base)==sw.config_to_key({**base,'seed':2})  # legacy launchers
+    assert sw.config_to_key(base,include_seed=True)!=sw.config_to_key({**base,'seed':2},include_seed=True)
