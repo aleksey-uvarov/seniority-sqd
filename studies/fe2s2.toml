@@ -270,4 +270,4 @@ dmrg_bond_dims = [10]
 [power]
 filter = { system = "fe2s2", frame = "CASSCF", senset = "0-2-4-6-8-10", window = 1, enrich_between_rounds = false, skip_unfunded = false, tol = "unset", angles = ["en-csf", "mp2", "uniform"] }
 pp_rot = ["analytical_max20", "none"]     # most preferred first; the one used is recorded in power/subset.json
-levels = { scorer = 5, rounds = 2, angles = 3 }     # the planned re-run design (sqdlab/PLAN.md, step 2)
+levels = { scorer = 4, rounds = 2, angles = 2 }     # the re-run design of studies/*_important_reruns.toml (2026-09-30)

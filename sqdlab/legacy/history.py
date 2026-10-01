@@ -90,11 +90,11 @@ CODE_CHANGES: tuple[CodeChange, ...] = (
     CodeChange("en_csf_pool_unpruned", "1080cab1", datetime.fromisoformat("2026-09-24T19:53:57-04:00"), "angles",
                lambda df: _en_csf(df) & df["mp2_thrsh"].fillna(0.0).gt(0.0),
                note="(i,a) pool no longer pruned by MP2 amplitude; a no-op at mp2_ampld_thrsh=0; merged by 54e32042"),
-    CodeChange("ucsf_order_deterministic", "uncommitted", datetime.fromisoformat("2026-09-25T19:32:30-04:00"),
+    CodeChange("ucsf_order_deterministic", "970c2eaa", datetime.fromisoformat("2026-09-25T19:32:30-04:00"),
                "angles", lambda df: df["angles"].notna(),
                note="pair order of every UCSF was a random draw (ARPACK start vector); now fixed and tie-broken "
                     "(select_ia_pairs_parallel.lowest_eigenpair/order_by_improvement; csf_ucsf_cache v2). "
-                    "Replace 'uncommitted' and the time with the commit's once committed."),
+                    "In the working tree from the time given; committed 2026-09-30 as 970c2eaa."),
     CodeChange("sen2_enrichment_fix", "caf1c0ae", datetime.fromisoformat("2026-09-24T19:58:59-04:00"),
                "processed", _enriched_with_sen2,
                note="seniority-2 spin completion keeps the sampled determinant; merged by 7fd4530e"),
