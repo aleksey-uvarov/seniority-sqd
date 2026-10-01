@@ -5,7 +5,7 @@ set -uo pipefail
 # N2 10o/10e, plain canonical-HF orbital frame, --pair-amplitude-source
 # "uniform" (every pair-excitation angle fixed at pi/4, no MP2/EN chemistry
 # behind it) -- diagonalization pass ("pp") for the ablation sampled by
-# run_ne_HF_orbitals_uniform_angles_sample-only.sh:
+# run_n2_HF_orbitals_uniform_angles_sample_only_local.sh:
 # experiments/N2_sweep/HF_orbitals_uniform_angles_ablation_sample-only/.
 #
 # This is the step that actually DIAGONALIZES. The sample-only sweep produced
@@ -32,8 +32,8 @@ set -uo pipefail
 # minimal_examples_no_cheating_orbenes/
 #
 # MUST run after the sample-only sweep has produced samples:
-#   ./run_ne_HF_orbitals_uniform_angles_sample-only.sh
-#   ./run_ne_HF_orbitals_uniform_angles_pp.sh
+#   ./run_n2_HF_orbitals_uniform_angles_sample_only_local.sh
+#   ./run_n2_HF_orbitals_uniform_angles_pp.sh
 #
 # Safe against a partially finished sample-only sweep: cells with no samples
 # directory (or no SD/jsonl files in it) are skipped with a warning.
@@ -105,7 +105,7 @@ export OMP_PLACES=cores
 
 CACHE_DIR="experiments/N2_sweep/ucsf_cache"
 
-# METHODS override, e.g. METHODS="en" ./run_ne_HF_orbitals_uniform_angles_pp.sh
+# METHODS override, e.g. METHODS="en" ./run_n2_HF_orbitals_uniform_angles_pp.sh
 # -- post-process whichever methods have finished sampling, independent of
 # the others.
 if [[ -n "${METHODS:-}" ]]; then

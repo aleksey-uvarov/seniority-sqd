@@ -126,7 +126,7 @@ CACHE_DIR="experiments/N2_sweep/ucsf_cache"
 if [[ -n "${METHODS:-}" ]]; then
     read -r -a METHODS <<< "$METHODS"
 else
-    METHODS=(en_bandit_loo en_bandit_loo_goodturing, en)
+    METHODS=(en_bandit_loo en_bandit_loo_goodturing)
 fi
 N_METHODS=${#METHODS[@]}
 CORES_PER_METHOD=$(( CORES / N_METHODS ))
@@ -193,7 +193,7 @@ for (( REP=REP_START; REP<=REPLICATES; REP++ )); do
             NPARAL=$(( CORES_PER_METHOD / N_JOBS ))
             (( NPARAL < 1 )) && NPARAL=1
 
-            METHOD_LOG="logs/n2_HF_orbitals_mp2_orbenes_en_bandit_goodturing_ablation_${MOL_NAME}_rep${REP}_${METHOD}_pp_local.out"
+            METHOD_LOG="logs/n2_HF_orbitals_en_csf_sen0_ref_en_bandit_goodturing_ablation_${MOL_NAME}_rep${REP}_${METHOD}_pp_local.out"
 
             echo "[$METHOD] ${N_SDS} SD file(s), ${N_JSONL} jsonl  n_jobs=$N_JOBS x nparal=$NPARAL -> $METHOD_LOG"
 
@@ -204,10 +204,10 @@ for (( REP=REP_START; REP<=REPLICATES; REP++ )); do
                 "${SENIORITY_ARGS[@]}" \
                 --shots "$SHOTS" \
                 --split-spins false --enrich-samples true --avo false \
-                --pair-amplitude-source "mp2" \
+                --pair-amplitude-source "en-csf" --theta-ref-seniority "0" \
                 --output-dir "$SAMPLES_DIR" \
                 --n-jobs "$N_JOBS" --nparal "$NPARAL" \
-                --orbene-source "broken" \
+                --orbene-source "diag_h1" \
                 --cache-dir "$CACHE_DIR" \
                 --from-samples --jsonl-dir "$SAMPLES_DIR" --sds-dir "$SAMPLES_DIR" \
                 --rotate-orbitals "$ROTATE_ORBITALS" --rotation-gradient-method "$ROTATION_GRADIENT_METHOD" \

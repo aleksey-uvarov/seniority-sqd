@@ -21,7 +21,7 @@ set -uo pipefail
 # script for this Hamiltonian set (e.g. a HF_orbitals analogue of
 # run_n2_dmrg_ref_sweep_local.sh, if/when one exists):
 #
-#   ./warmup_n2_HF_orbitals_cache_local.sh
+#   ./warmup_N2_HF_orbitals_mp2_orbenes.sh
 #
 # WHY THIS STEP EXISTS: the on-disk CSF/UCSF cache
 # (csf_ucsf_cache.py) is keyed on (molecule, active space, seniority
@@ -89,7 +89,7 @@ python3 -c "import pyscf, pyci, openfermion, joblib, tqdm, scienceplots; print('
     exit 1
 }
 
-# -- local core count (override with CORES=<n> ./warmup_n2_HF_orbitals_cache_local.sh) --
+# -- local core count (override with CORES=<n> ./warmup_N2_HF_orbitals_mp2_orbenes.sh) --
 if [ -z "${CORES:-}" ]; then
     if command -v sysctl >/dev/null 2>&1; then
         CORES=$(sysctl -n hw.ncpu)          # macOS

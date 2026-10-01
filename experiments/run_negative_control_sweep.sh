@@ -1,4 +1,6 @@
 #!/bin/bash
+# NOT RUNNABLE since 2026-03-05: the sweep driver's --negative-control option was removed in a38ceed4.
+# Kept as the record of how the negative-control results were produced.
 # =============================================================================
 # Script for Negative Control Parameter Sweep
 # Runs random bitstring generation as negative control

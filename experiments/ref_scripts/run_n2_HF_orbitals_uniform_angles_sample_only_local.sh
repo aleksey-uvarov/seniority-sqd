@@ -30,7 +30,7 @@ python3 -c "import pyscf, pyci, openfermion, joblib, tqdm, scienceplots; print('
     exit 1
 }
 
-# -- local core count (override with CORES=<n> ./run_n2_stable_HF_orbitals_en_csf_sen0_ref_qsense_amp_ablation_sample_only_local.sh) --
+# -- local core count (override with CORES=<n> ./run_n2_HF_orbitals_uniform_angles_sample_only_local.sh) --
 if [ -z "${CORES:-}" ]; then
     if command -v sysctl >/dev/null 2>&1; then
         CORES=$(sysctl -n hw.ncpu)          # macOS
