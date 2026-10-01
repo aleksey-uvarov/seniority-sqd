@@ -1,10 +1,12 @@
 """Declared knob comparisons with explicit pairs and replicate-aware inference.
 
-Each ``[[ablation]]`` names a factor, its levels and the reference level. Cells that agree on every
+Each ``[[ablation]]`` names a factor, its levels and the reference level. A ``pp_rot`` ablation compares each rotated run's
+``err_before`` with its ``err_after`` (analysis.rotation_before_after). Cells that agree on every
 other knob form pairs (shared seed), and one number per independent replicate enters a paired
 Wilcoxon test and, with the declared ``blocks``, a log-error OLS with replicate-clustered errors.
 Writes ``csv/ablation_tests.csv``, ``ablation_by_shots.csv`` (fold, win rate and runtime fold at each
-shot budget), ``ablation_pairs.csv`` and ``ablation_residuals.csv``.
+shot budget), ``ablation_pairs.csv`` and ``ablation_residuals.csv`` (each fitted row's system, angle source, rounds, scorer, seniority set and shots).
+An ablation with nothing to compare (no rows, or the reference or a second level missing) is reported on stdout; without any rows it is skipped.
 """
 from __future__ import annotations
 import re
@@ -15,14 +17,15 @@ import argparse
 import numpy as np
 import pandas as pd
 from scipy import stats
-from .analysis import prepare, select
+from .analysis import contrast_rows, has_contrast, no_data_note, prepare
 from .columns import CELL
-from .config import Study
+from .config import Study, contrast_name, contrast_specs
 from .stats import paired_effect, bh_adjust
 
 
 EFFECT_COLUMNS = ('ablation', 'factor', 'reference', 'level', 'system', 'shots', 'n_pairs', 'n_units', 'fold', 'fold_low', 'fold_high',
                   'win_rate', 'runtime_fold')          # what ``effects_by_shots`` writes; any other column of the table is a row knob
+RESIDUAL_COLUMNS = ('system', 'angles', 'rounds', 'scorer', 'senset', 'shots')     # what ``ablation_residuals.csv`` records of each fitted row
 LEVEL_UNAVAILABLE = 'unavailable'
 LEVEL_TERM = re.compile(r"C\(Q\('.*?'\).*?\)\[T\.(.*?)\]")
 
@@ -107,12 +110,13 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
     csv.mkdir(parents=True, exist_ok=True)
     data = prepare(runs, study)
     tests, pairs_all, by_shots, residuals = [], [], [], []
-    for spec in study.sections.get('ablation', []):
+    for spec in contrast_specs(study, 'ablation'):
         factor, name, reference = spec['factor'], spec['name'], spec['reference']
-        frame = select(data, spec.get('filter', {}))
-        if factor not in frame:
-            raise ValueError(f'{name}: unknown factor {factor}')
-        frame = frame[frame[factor].isin(spec['levels'])].copy()
+        frame = contrast_rows(spec, data)
+        if not has_contrast(frame, spec):          # nothing to compare: say so (the tests table records an unavailable OLS unless there are no rows at all)
+            print(no_data_note(contrast_name('ablation', spec), frame, spec))
+        if frame.empty:
+            continue
         # Identity of a random replicate, shared across repeated shot budgets/settings.
         frame['unit'] = frame.system.astype(str) + ':' + frame.seed.astype(str)
         unknown = frame.seed.isna()
@@ -134,8 +138,6 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
                       if c not in ('system', factor) and c in pairs and pairs[c].nunique(dropna=False) > 1]
             by_shots += [{'ablation': name, 'factor': factor, 'reference': reference, 'level': level, **row}
                          for row in effects_by_shots(pairs, facets)]
-        if frame.empty:
-            continue
         # A pooled OLS point estimate is allowed; inferential output needs enough independent clusters.
         fitted, positive = fit_ols(frame, spec)
         if fitted is None:
@@ -154,7 +156,8 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
                           'r_squared': float(fit.rsquared),
                           'warning': '' if infer else 'Fewer than 10 independent clusters or no residual degrees of freedom: descriptive OLS only.',
                           'formula': formula})
-        residuals.append(pd.DataFrame({'ablation': name, 'residual': np.asarray(fit.resid)}))
+        where = positive[[c for c in RESIDUAL_COLUMNS if c in positive]].reset_index(drop=True)      # the fitted rows, in the order of the residuals
+        residuals.append(where.assign(ablation=name, residual=np.asarray(fit.resid)))
     table = pd.DataFrame(tests)
     if len(table):
         table['q'] = bh_adjust(table.p)          # one family: every reported test of the study

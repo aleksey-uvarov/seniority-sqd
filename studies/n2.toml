@@ -6,6 +6,7 @@ name = "n2"
 label = "N$_2$ (cc-pVDZ, 10e,10o)"
 chem_acc_ha = 1.6e-3
 min_shots = 10_000
+output_dir = "results/n2/previous_data"     # the original runs' report; the re-runs report into results/n2/important_reruns
 sweep_root = "experiments/N2_sweep"     # generated experiments go in <sweep_root>/<experiment name>
 
 # ── systems: one per active-space Hamiltonian. Frames are distinct integrals of the same
@@ -129,6 +130,7 @@ label = "UCJ-SQD, post-sampling rotation"
 # round count may differ between its curves. Legacy data, so this is an output test, not the manuscript headline.
 [benchmark]
 label = "Historical data: output test."
+exact_pt_amplitude_access = "both"     # historical data: exact PT with and without amplitude access, as before this key existed
 
 [benchmark.qsense]
 condition = "HF_orbitals_sample-only"      # MP2 angles; the EN-CSF experiments' round files are ambiguous (two seeds per replicate folder)

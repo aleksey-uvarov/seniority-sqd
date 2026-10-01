@@ -17,8 +17,9 @@ SAMPLING_OUTCOMES = ("dim_sampled", "t_sampling", "t_sample_total", "theta_sourc
 # S2 is <S^2> of the pre-rotation eigenvector, i.e. it describes E_before, not E_after
 ENERGY_OUTCOMES = ("E_before", "E_after", "dim", "S2", "S2_before", "S2_after", "rot_converged", "rot_n_macro", "t_total", "t_diag")
 OUTCOMES = (*ENERGY_OUTCOMES, *SAMPLING_OUTCOMES)
-# dE, err: the reported deviation and error, the _after one where a post-sampling rotation ran (pp_rot != none), else the _before one
-REFERENCE = ("E_ref", "dE_before", "dE_after", "err_before", "err_after", "dE", "err")
+# dE, err: the reported deviation and error, the _after one where a post-sampling rotation ran (pp_rot != none), else the _before one;
+# energy_reported = "before" reports the _before one for every run (the unrotated energy of rotated runs)
+REFERENCE = ("E_ref", "dE_before", "dE_after", "err_before", "err_after", "dE", "err", "energy_reported")
 
 RUN_COLUMNS = (*PROVENANCE, *SYSTEM, *KNOB_COLUMNS, *OUTCOMES)
 # added by sqdlab.legacy.annotate for data produced before the sweep manifest existed
@@ -32,5 +33,5 @@ IDENTITY = ("condition", "kind", "system", "frame", "group", "replicate", "seed"
 CELL = ("condition", "system", "frame", "group", *KNOB_COLUMNS)
 
 UCJ_COLUMNS = ("source", "system", "frame", "legacy", "replicate", "seed", "shots", "reps", "split_spins", "pp_rot", "tol",
-               "ccsd_reference", "ccsd_converged",
+               "ccsd_reference", "ccsd_converged", "ccsd_status", "ccsd_status_source",
                "E_before", "E_after", "S2_before", "S2_after", "dim", "dim_sampled", "t_total", "csv", "line")

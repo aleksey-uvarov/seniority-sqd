@@ -102,11 +102,11 @@ class Provenance:
     def caption(self, data: pd.DataFrame | None, selection: str = '') -> str:
         """The provenance paragraph of a figure drawn from ``data`` (rows with any of the columns ``condition``, ``system``, ``frame``,
         ``senset``, ``angles``, ``rounds``, ``pp_rot``, ``n`` or ``n_replicates``). QSENSE rows are those with an experiment (``condition``); UCJ-SQD
-        rows have a ``source`` and no experiment and are described apart; other rows (HCI) add nothing but their systems."""
+        rows have a ``source`` and ``reps`` and no experiment and are described apart; other rows (HCI) add nothing but their systems."""
         study = self.study
         frame = data if data is not None else pd.DataFrame()
         marked = lambda name: frame[name].notna() if name in frame else pd.Series(False, index=frame.index)     # noqa: E731
-        qsense, ucj = frame[marked('condition')], frame[marked('source') & ~marked('condition')]
+        qsense, ucj = frame[marked('condition')], frame[marked('source') & marked('reps') & ~marked('condition')]
         conditions = list(dict.fromkeys(qsense['condition'].dropna().astype(str))) if 'condition' in qsense else []
         systems = list(dict.fromkeys(frame['system'].dropna().astype(str))) if 'system' in frame else []
         parts = [f'Generated {self.date} by sqdlab.report from {Path(study.source).name} at git commit {self.commit[:10]}'
@@ -115,7 +115,7 @@ class Provenance:
             parts.append('Experiments: ' + '; '.join(f'{c} ({study.experiments[c].label})' if c in study.experiments else c for c in conditions) + '.')
         if len(ucj):
             sources = ', '.join(dict.fromkeys(ucj['source'].dropna().astype(str)))
-            parts.append(f'UCJ-SQD data: {sources} (CCSD-initialized, not optimized, no spin completion). {facts_text(ucj)}')
+            parts.append(f'UCJ-SQD data: {sources} (CCSD-initialized, not optimized, no spin completion). {facts_text(ucj)} {ucj_text(ucj)}'.rstrip())
         if selection:
             parts.append(f'Selection: {selection}.')
         parts.append(f'QSENSE {facts_text(qsense)}' if len(ucj) and len(qsense) else facts_text(qsense))
@@ -123,6 +123,21 @@ class Provenance:
         if reference := self.reference_text(systems or list(study.systems)):
             parts.append(f'Reference energy: {reference}.')
         return ' '.join(part for part in parts if part)
+
+
+def ucj_text(ucj: pd.DataFrame) -> str:
+    """The CCSD convergence status of each system's UCJ amplitudes with its source, and, when the rows are the best reps of each shot budget (one per
+    system and budget), the reps that won."""
+    parts = []
+    if 'ccsd_status' in ucj and 'system' in ucj:
+        status = ucj[['system', 'ccsd_status', *(['ccsd_status_source'] if 'ccsd_status_source' in ucj else [])]].drop_duplicates()
+        parts.append('CCSD convergence: ' + '; '.join(
+            f'{row.system}: {row.ccsd_status}' + (f' (source: {row.ccsd_status_source})' if 'ccsd_status_source' in status and pd.notna(row.ccsd_status_source) else '')
+            for row in status.itertuples() if pd.notna(row.ccsd_status)) + '.')
+    if {'system', 'shots', 'reps'} <= set(ucj) and not ucj.duplicated(['system', 'shots']).any():
+        parts.append('Best reps by shot budget: ' + '; '.join(
+            f'{system}: ' + ', '.join(f'{int(r.reps)} at {int(r.shots):,} shots' for r in group.sort_values('shots').itertuples()) for system, group in ucj.groupby('system', sort=False)) + '.')
+    return ' '.join(parts)
 
 
 def facts_text(frame: pd.DataFrame) -> str:

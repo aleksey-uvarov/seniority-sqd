@@ -6,6 +6,7 @@ name = "fe2s2"
 label = "[2Fe--2S] (10e,10o)"
 chem_acc_ha = 1.6e-3
 min_shots = 10_000
+output_dir = "results/fe2s2/previous_data"     # the original runs' report; the re-runs report into results/fe2s2/important_reruns
 sweep_root = "experiments/Fe2S2_sweep"     # generated experiments go in <sweep_root>/<experiment name>
 
 # One Hamiltonian, three orbital frames (distinct integrals); every frame must reproduce the
@@ -125,6 +126,7 @@ label = "UCJ-SQD (legacy RHF re-optimized basis)"
 # round count may differ between its curves. Legacy data, so this is an output test, not the manuscript headline.
 [benchmark]
 label = "Historical data: output test."
+exact_pt_amplitude_access = "both"     # historical data: exact PT with and without amplitude access, as before this key existed
 
 [benchmark.qsense]
 condition = "casscf_orbitals_en_per_csf_orbene_qsense_amp_ablation_sample-only"

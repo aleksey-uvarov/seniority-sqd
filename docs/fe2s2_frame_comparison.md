@@ -37,7 +37,7 @@ For context, existing singlet FCI caches give:
 | CASSCF rerun | -116.51718030420881 | 32b7ca8665479885 |
 | UCJ reopt | -116.51718030420871 | 9e248736152966a9 |
 
-These were read from `results/fe2s2/cache/fci/*_5_5_S0.npz`; each cache's full
+These were read from `results/fe2s2/previous_data/cache/fci/*_5_5_S0.npz`; each cache's full
 SHA256 was verified against its current input file. No new FCI calculation was run.
 
 The production rerun TOML now uses **only the FFP FCIDUMP for all methods**.

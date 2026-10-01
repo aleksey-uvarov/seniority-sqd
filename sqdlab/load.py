@@ -346,6 +346,43 @@ def load_runs(study: Study, experiments: list[str] | None = None, *,
 
 # ── UCJ-SQD ─────────────────────────────────────────────────────────────────────
 
+CCSD_CONVERGED, CCSD_NOT_CONVERGED = "CCSD converged", "CCSD NOT converged"
+CCSD_NOT_RECORDED = "CCSD convergence not recorded"
+CCSD_JSON = "preparation metadata (JSON)"
+CCSD_LOG_SUFFIX = ".log"
+
+
+def ccsd_source_kind(source: str) -> str | None:
+    """``JSON`` or ``text log`` for a ``ccsd_status`` source, None when the status is not recorded."""
+    return "JSON" if source == CCSD_JSON else "text log" if source.endswith(CCSD_LOG_SUFFIX) else None
+
+
+def _ccsd_log_status(log: Path) -> str | None:
+    """``CCSD converged`` / ``CCSD NOT converged`` (with ``, unstable RHF reference`` when the log warns of it) from a ``make_fcidump_and_ccsd.py``
+    run log; None when the log is missing or CCSD did not finish (no ``E(CCSD)`` line)."""
+    try:
+        text = log.read_text()
+    except OSError:
+        return None
+    if "Running CCSD calculation" not in text or "E(CCSD) =" not in text:
+        return None
+    unstable = ", unstable RHF reference" if "RHF has an internal instability" in text else ""
+    return (CCSD_NOT_CONVERGED if "CCSD not converged" in text else CCSD_CONVERGED) + unstable
+
+
+def ccsd_status(converged: bool | None, fcidump: str | Path | None) -> tuple[str, str]:
+    """``(status, source)`` of the CCSD amplitudes a UCJ run started from, by the first record that has one: the ``ccsd_converged`` flag
+    of the preparation metadata (JSON, copied into the results CSV), the text log ``<FCIDUMP stem without _FCIDUMP>_run.log`` beside the
+    FCIDUMP, or :data:`CCSD_NOT_RECORDED`."""
+    if converged is not None:
+        return (CCSD_CONVERGED if converged else CCSD_NOT_CONVERGED), CCSD_JSON
+    if fcidump is not None:
+        log = (REPO_ROOT / fcidump).with_name(Path(fcidump).name.removesuffix("_FCIDUMP") + "_run.log")
+        if (status := _ccsd_log_status(log)) is not None:
+            return status, log.name
+    return CCSD_NOT_RECORDED, "none"
+
+
 def _parse_ucj_row(rec: pd.Series, systems: Mapping[str, str], path_replicate: int | None,
                    note: Note) -> dict[str, Any] | None:
     missing = [c for c in ("molecule", "shots", "reps", "split_spins", "E", "SDs_final", "status") if c not in rec]
@@ -385,7 +422,7 @@ def _parse_ucj_row(rec: pd.Series, systems: Mapping[str, str], path_replicate: i
     return {"system": system, "replicate": path_replicate if path_replicate is not None else (int(_num(replicate)) if pd.notna(replicate) else 1),
             "seed": rec.get("seed"), "shots": int(rec["shots"]), "reps": int(rec["reps"]), "split_spins": split,
             "tol": _num(rec.get("eigensolver_tol")),
-            "ccsd_reference": rec.get("ccsd_reference"), "ccsd_converged": ccsd_converged,
+            "ccsd_reference": rec.get("ccsd_reference"), "ccsd_converged": ccsd_converged, "molecule": str(rec["molecule"]),
             "pp_rot": read_pp_rot(rotated, rec.get("rotation_gradient_method"), rec.get("rotation_max_macro")),
             "E_before": e_before, "E_after": e_after, "dim": _num(rec["SDs_final"]),
             "S2_before": _num(rec.get("S2_before")), "S2_after": _num(rec.get("S2_after")),
@@ -483,6 +520,9 @@ def load_ucj(study: Study, report: LoadReport | None = None) -> pd.DataFrame:
                 line = int(rec["_line"])
                 row = _parse_ucj_row(rec, systems, replicate, partial(report.add, exp.name, detail=f"{rel}:{line}"))
                 if row is not None:
-                    rows.append({**row, "source": exp.name, "frame": exp.frame, "legacy": not exp.generate,
-                                 "csv": rel, "line": line})
+                    molecule = row.pop("molecule")
+                    dump = next((p for p in study.systems[row["system"]].frames[exp.frame] if Path(p).name == molecule), None)
+                    status, source = ccsd_status(row["ccsd_converged"], dump)
+                    rows.append({**row, "ccsd_status": status, "ccsd_status_source": source, "source": exp.name, "frame": exp.frame,
+                                 "legacy": not exp.generate, "csv": rel, "line": line})
     return pd.DataFrame(rows, columns=list(UCJ_COLUMNS))

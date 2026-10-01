@@ -203,6 +203,7 @@ pp_rot = ["none", "analytical_max20"]
 # Headline, declared before the data (no picking afterwards): the EN-CSF main experiment, four scorers (exact PT with and
 # without amplitude access, MLE deflated PT, Good-Turing deflated PT, block leave-out), R = 3 and 9, final analytical rotation.
 [benchmark]
+exact_pt_amplitude_access = false     # default: exact PT WITHOUT amplitude access in the headline, the all-scorers figures and the tables. true: with it; "both": both variants.
 label = "Declared headline: EN-CSF angles, W = 1, final analytical rotation (20), completion off."
 
 [benchmark.qsense]
@@ -231,6 +232,8 @@ levels = [3, 9]
 filter = { condition = ["h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-en-csf_thetaref0_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing", "en_bandit_block"], pp_rot = ["analytical_max20"] }
 blocks = ["system", "method"]
 interaction = "method"
+dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
+runtime = true       # adds the wall time against shots
 
 [[comparison]]
 name = "adaptive_scorers"
@@ -241,6 +244,8 @@ levels = ["en", "en_bandit_loo", "en_bandit_loo_goodturing", "en_bandit_block"]
 filter = { condition = ["h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-en-csf_thetaref0_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], pp_rot = ["analytical_max20"] }
 blocks = ["system", "rounds"]
 defined_by = ["amp_access", "window", "beta", "skip_unfunded"]
+dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
+runtime = true       # adds the wall time against shots
 
 [[ablation]]
 name = "amplitude_access"
@@ -259,17 +264,21 @@ reference = "en_bandit_loo"
 levels = ["en_bandit_loo", "en_bandit_loo_goodturing"]
 filter = { condition = ["h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-en-csf_thetaref0_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], pp_rot = ["analytical_max20"] }
 blocks = ["system", "rounds"]
+dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
+runtime = true       # adds the wall time against shots
 
 [[comparison]]
 name = "angle_source"
-description = "EN-CSF, MP2 and uniform pair angles for exact PT with amplitude access."
+description = "EN-CSF, MP2 and uniform pair angles for exact PT without amplitude access (the default exact-PT scorer)."
 factor = "angles"
 reference = "en-csf"
 levels = ["en-csf", "mp2", "uniform"]
-filter = { condition = ["h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-en-csf_thetaref0_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins", "h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-mp2_orbene-sidecar_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins", "h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-uniform_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], method = ["en"], amp_access = [true], pp_rot = ["analytical_max20"] }
+filter = { condition = ["h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-en-csf_thetaref0_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins", "h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-mp2_orbene-sidecar_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins", "h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-uniform_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], method = ["en"], amp_access = [false], pp_rot = ["analytical_max20"] }
 blocks = ["system", "rounds"]
 defined_by = ["orbene", "orbene_file", "theta_ref", "supplement_mp2"]
 match = ["system", "frame", "csf_space", "ucsf_space", "senset", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot"]
+dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
+runtime = true       # adds the wall time against shots
 
 [[ablation]]
 name = "completion"

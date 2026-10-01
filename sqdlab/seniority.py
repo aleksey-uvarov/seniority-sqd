@@ -72,7 +72,7 @@ def sector_weights(civec: np.ndarray, norb: int, nelec: tuple[int, int]) -> pd.D
 
 def run(study: Study, refs: Mapping[str, Any], *, output_dir: str | Path | None = None) -> pd.DataFrame:
     """Seniority weights of every declared frame, from the cached FCI vectors, and of the DMRG states at the bond dimensions
-    of ``[diagnostics] dmrg_bond_dims``: ``csv/seniority_weights.csv`` (``source``: FCI or ``DMRG M=<bond dimension>``).
+    of ``[diagnostics] dmrg_bond_dims``: ``csv/seniority_weights.csv`` (``source``: FCI or ``DMRG BD=<bond dimension>``; for DMRG rows also the largest discarded weight and the block2 version).
     External energy-only references have no FCI vector and are omitted from the FCI rows."""
     from .dmrg import dmrg_weights
     output = Path(output_dir or study.output_dir)
@@ -88,9 +88,10 @@ def run(study: Study, refs: Mapping[str, Any], *, output_dir: str | Path | None 
             singlet = system.nelec[0] == system.nelec[1]        # the DMRG state is a spin-adapted singlet
             for bond_dim in study.sections.get('diagnostics', {}).get('dmrg_bond_dims', []) if singlet else []:
                 table = dmrg_weights(path, system.nelec, bond_dim, output / 'cache' / 'dmrg')
-                rows += [dict(system=name, frame=frame, source=f'DMRG M={bond_dim}', energy=row.energy, fcidump_sha256=row.fcidump_sha256,
-                              seniority=row.seniority, weight=row.weight, dimension=row.dimension) for row in table.itertuples()]
-    table = pd.DataFrame(rows, columns=['system', 'frame', 'source', 'energy', 'fcidump_sha256', 'seniority', 'weight', 'dimension'])
+                rows += [dict(system=name, frame=frame, source=f'DMRG BD={bond_dim}', energy=row.energy, fcidump_sha256=row.fcidump_sha256,
+                              seniority=row.seniority, weight=row.weight, dimension=row.dimension, discarded_weight=row.discarded_weight, block2=row.block2)
+                         for row in table.itertuples()]
+    table = pd.DataFrame(rows, columns=['system', 'frame', 'source', 'energy', 'fcidump_sha256', 'seniority', 'weight', 'dimension', 'discarded_weight', 'block2'])
     (output / 'csv').mkdir(parents=True, exist_ok=True)
     table.to_csv(output / 'csv' / 'seniority_weights.csv', index=False)
     return table

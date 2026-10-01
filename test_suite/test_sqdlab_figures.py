@@ -94,7 +94,7 @@ def test_every_figure_has_a_tex_with_provenance(tmp_path, monkeypatch):
     monkeypatch.setattr(benchmark, 'load_ucj', lambda s: ucj)
     benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
     index = figures.run(study, frame, output_dir=tmp_path, provenance=Provenance.build(study, {}))
-    assert 'benchmark/error_vs_shots_all_scorers' in set(index.figure) and 'benchmark/error_by_method_bars' in set(index.figure)
+    assert {'benchmark/error_vs_shots_en_csf', 'benchmark/error_by_method_bars_en_csf'} <= set(index.figure)     # one figure per angle source by default
     for name in index.figure:
         tex = (tmp_path / 'figures' / f'{name}.tex').read_text()
         assert (tmp_path / 'figures' / f'{name}.pdf').exists() and '\\includegraphics' in tex and '\\caption[' in tex
@@ -151,10 +151,11 @@ def test_hci_curves_are_one_per_seed_and_frame():
     assert all(np.all(np.diff(line.get_xdata()) > 0) for line in lines)
 
 
-def test_line_styles_are_shared_by_panels_and_treat_missing_rounds_as_one_key():
-    frame = pd.DataFrame({'condition': ['a', 'a', 'b'], 'rounds': [3., np.nan, np.nan]})
-    styles = figures.line_styles(frame)
-    assert styles == {('a', 3.): 0, ('a', None): 1, ('b', None): 2}
+def test_line_styles_follow_the_round_count_not_the_order_of_appearance():
+    """R ascending: the smallest round count is solid, the next dashed, wherever it first appears; a missing one (uniform sampling) is solid."""
+    frame = pd.DataFrame({'condition': ['a', 'a', 'b', 'b'], 'rounds': [9., 3., np.nan, 9.]})
+    assert figures.line_styles(frame) == {3.: 0, 9.: 1}
+    assert plots.LINESTYLES == ('-', '--') and figures.line_styles(frame.drop(columns='rounds')) == {}
 
 
 def test_subset_cells_refuse_a_filter_that_keeps_several_frames():

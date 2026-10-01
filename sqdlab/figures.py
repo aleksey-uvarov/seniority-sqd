@@ -3,20 +3,24 @@ CSVs the analysis modules wrote, faceted only by the knobs that vary in the data
 
     figures/benchmark/     headline scorers and every scorer of the main-analysis subset against UCJ-SQD and HCI (error, dimension, ratio, bars,
                            UCJ reps, HCI seeds)
-    figures/convergence/   every scorer and round count of each experiment, on both cost axes
-    figures/ablations/     one figure per declared ``[[ablation]]`` (one knob switched on/off), a forest of all of them, residual Q-Q
-    figures/diagnostics/   one figure per declared ``[[comparison]]`` (categorical variants of one knob), rounds, per-state allocation, seniority
-                           shot share, theta tiers, runtime, spin, log-normality, seniority weights
+    figures/convergence/   every scorer and round count of each experiment: error against shots, error against dimension, dimension against shots
+    figures/ablations/     one figure per declared ``[[ablation]]`` (one knob switched on/off; ``by_angles`` gives one per angle source), a forest
+                           of all of them, effects by shots, residual Q-Q
+    figures/diagnostics/   one figure per declared ``[[comparison]]`` (categorical variants of one knob), rounds, seniority shot share,
+                           runtime, wrong-spin heatmap, log-normality, seniority weights
 
 Most figures have systems as columns; each is written as PDF and PNG, with a ``.tex`` next to it (``sqdlab.provenance``). Curves are
 geometric means over independent replicates with a multiplicative-SEM band; every legend entry states the replicate count, the
 pair-amplitude (angle) source and the adaptive rounds. Every dimension plot draws dotted lines for the Hilbert-space dimension
-and the dimension of the full seniority sectors of the set in use. Nothing is pooled across settings: a setting that varies inside
-a panel is an error in the declaration, not something the figure averages over.
+and the dimension of the full seniority sectors of the set in use. Line styles follow one convention: the smallest round count is
+solid, the next dashed (``line_styles``); UCJ-SQD is a solid black line, HCI dotted. Nothing is pooled across settings: a setting that
+varies inside a panel is an error in the declaration, not something the figure averages over.
 """
 from __future__ import annotations
 from collections.abc import Mapping
 import itertools
+import re
+import textwrap
 from pathlib import Path
 from typing import Any, NamedTuple
 import numpy as np
@@ -26,11 +30,12 @@ from matplotlib.figure import Figure
 from scipy.stats import probplot
 from . import plots
 from .ablate import EFFECT_COLUMNS, LEVEL_UNAVAILABLE, clean_level
-from .analysis import (ablation_grid, add_scorer, main_subset, panel_rows, prepare, restrict, shots_label, summarize,
-                       summarize_cells)
-from .columns import THETA_COLUMNS
+from .analysis import (ablation_grid, add_scorer, has_contrast, main_subset, no_data_note, panel_rows, prepare, restrict, select, shots_label,
+                       summarize, summarize_cells)
 from .benchmark import CURVE
-from .config import CONTRAST_FAMILY, Study, contrast_name
+from .dmrg import describe as describe_dmrg
+from .config import CONTRAST_FAMILY, Study, contrast_name, contrast_specs
+from .load import CCSD_NOT_RECORDED, ccsd_source_kind
 from .provenance import Provenance, all_figures_tex, write_figure_tex
 from .seniority import dimension_lines as sector_dimension_lines
 from .store import headline_selection, read
@@ -38,10 +43,14 @@ from .store import headline_selection, read
 SHOTS = 'Shots'
 ERROR = 'Absolute energy error (Ha)'
 DIMENSION = 'Diagonalized dimension'
-DIMENSION_COLORS = ('#8c8c8c', '#222222', '#5f5f5f', '#b0b0b0')      # the Hilbert space, then one per seniority set (cycled)
+RUNTIME = 'Wall time per calculation (s)'
+RUNTIME_CAVEAT = ('Wall times are subprocess times recorded while several sweep drivers shared a loaded, memory-starved machine, so they are '
+                  'inflated and noisy: compare levels with each other, not with an absolute cost.')
+DIMENSION_COLORS = ('#cc79a7', '#8c564b', '#17becf', '#7f7f7f')      # one per seniority set (cycled) when the figure does not colour by set; the Hilbert space is black
 HCI_MARKERS = '.x+*'                                                  # one per orbital frame
 SUBSET_KEYS = [*CURVE, 'shots']
 HATCHES = (None, '//', 'xx', '..')
+AXES = {'shots': SHOTS, 'geom_mean': ERROR, 'mean_dim': DIMENSION, 'runtime': RUNTIME}      # axis labels of the cost-axis views
 
 
 class Made(NamedTuple):
@@ -75,18 +84,19 @@ def systems_of(study: Study, frame: pd.DataFrame) -> list[str]:
     return [s for s in study.systems if s in set(frame['system'].astype(str))] if len(frame) else []
 
 
-def line_styles(frame: pd.DataFrame) -> dict[tuple[Any, Any], int]:
-    """An index into ``plots.LINESTYLES`` for each (experiment, rounds) of ``frame``, so that a figure's panels draw them alike."""
-    pairs = frame[[c for c in ('condition', 'rounds') if c in frame]].drop_duplicates().to_dict('records')
-    return {(pair.get('condition'), None if pd.isna(pair.get('rounds')) else pair['rounds']): i for i, pair in enumerate(pairs)}
+def line_styles(frame: pd.DataFrame) -> dict[Any, int]:
+    """An index into ``plots.LINESTYLES`` for each round count of ``frame``, ascending: the smallest is solid, the next dashed (the
+    convention of every figure; the bars hatch the second round count alike). A figure's panels share it by sharing the mapping. A
+    third round count reuses the first style, and a missing one (uniform sampling) is solid."""
+    return {rounds: i for i, rounds in enumerate(sorted(frame['rounds'].dropna().unique()) if 'rounds' in frame else [])}
 
 
 def scorer_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, sem: str | None = 'geom_sem_factor',
-                  experiments: Mapping[str, str] | None = None, styles: Mapping[tuple[Any, Any], int] | None = None) -> None:
-    """One curve per (experiment, scorer, rounds, angle source): the scorer sets colour and marker, each experiment and round count
-    its line style. The legend entry states the replicates, angle source and rounds; the experiment is named when the frame holds
-    several (``experiments`` maps a condition to its label). ``styles`` (from :func:`line_styles` of the whole figure) keeps a line style
-    the same in every panel; more than six (experiment, rounds) pairs reuse styles, and then the legend tells the curves apart."""
+                  experiments: Mapping[str, str] | None = None, styles: Mapping[Any, int] | None = None) -> None:
+    """One curve per (experiment, scorer, rounds, angle source): the scorer sets colour and marker, the round count the line style
+    (:func:`line_styles`). The legend entry states the replicates, angle source and rounds; the experiment is named when the frame holds
+    several (``experiments`` maps a condition to its label), and curves that differ only there share colour and line style.
+    ``styles`` (from :func:`line_styles` of the whole figure) keeps a line style the same in every panel."""
     keys = [c for c in ('condition', 'scorer', 'rounds', 'angles') if c in frame]
     several = 'condition' in frame and frame['condition'].nunique() > 1
     styles = styles if styles is not None else line_styles(frame)
@@ -94,19 +104,44 @@ def scorer_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, sem: str | N
         row = dict(zip(keys, key))
         label, color, marker = plots.scorer_style(row['scorer'])
         rounds = None if pd.isna(row.get('rounds')) else row['rounds']
-        ls = plots.LINESTYLES[styles.get((row.get('condition'), rounds), 0) % len(plots.LINESTYLES)]
+        ls = plots.LINESTYLES[styles.get(rounds, 0) % len(plots.LINESTYLES)]
         text = plots.curve_label(label, g)
         if several and experiments:
             text += f', {experiments.get(row["condition"], row["condition"])}'
         plots.curve(ax, g[x], g[y], sem=g[sem] if sem in g else None, label=text, color=color, ls=ls, marker=marker)
 
 
-def ucj_curve(ax: Axes, frame: pd.DataFrame, x: str, y: str) -> None:
+def ccsd_text(ucj: pd.DataFrame) -> str:
+    """The CCSD convergence status of the amplitudes behind the UCJ rows, with its source (``JSON`` for the preparation metadata, ``text log`` for
+    the run log beside the FCIDUMP): one status when every system agrees, else one per system."""
+    if ucj.empty or 'system' not in ucj:
+        return ''
+    status = ucj['ccsd_status'] if 'ccsd_status' in ucj else pd.Series(CCSD_NOT_RECORDED, index=ucj.index)
+    source = ucj['ccsd_status_source'] if 'ccsd_status_source' in ucj else pd.Series('none', index=ucj.index)
+    by_system = pd.DataFrame({'system': ucj.system.astype(str), 'status': status.fillna(CCSD_NOT_RECORDED), 'source': source.fillna('none')}
+                             ).drop_duplicates().sort_values('system', key=lambda c: pd.to_numeric(c, errors='coerce').fillna(0))
+    found = {ccsd_source_kind(text) for text in by_system.source}
+    text = ' / '.join(dict.fromkeys(by_system.status)) if by_system.status.nunique() == 1 else '; '.join(f'{r.system}: {r.status}' for r in by_system.itertuples())
+    return text + (f', from {"/".join(sorted(found - {None}))}' if found - {None} else '')
+
+
+def ucj_name(best: pd.DataFrame) -> str:
+    """Legend entry of the best-reps UCJ-SQD curve: the reps that won at each shot budget are annotated at the points (they differ with the budget)
+    and the CCSD status of its starting amplitudes is stated."""
+    return plots.curve_label(f'{plots.UCJ[0]} (reps annotated)', best, angles='CCSD') + (f' [{ccsd_text(best)}]' if len(best) else '')
+
+
+def ucj_curve(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, label: str | None = None) -> None:
+    """The best-reps UCJ-SQD curve (solid black), with the reps that won at each shot budget annotated at its points."""
     if frame.empty:
         return
-    label, color, marker = plots.UCJ
+    _, color, marker = plots.UCJ
     plots.curve(ax, frame[x], frame[y], sem=frame['geom_sem_factor'] if 'geom_sem_factor' in frame else None,
-                label=plots.curve_label(label, frame, angles='CCSD'), color=color, ls='-.', marker=marker)
+                label=label or ucj_name(frame), color=color, ls='-', marker=marker)
+    if 'reps' in frame:
+        for xv, yv, reps in zip(frame[x], frame[y], frame['reps']):
+            if pd.notna(xv) and pd.notna(yv) and pd.notna(reps) and xv > 0 and yv > 0:
+                ax.annotate(f'r={int(reps)}', (xv, yv), textcoords='offset points', xytext=(3, 3), fontsize=6, color=color)
 
 
 def hci_curves(ax: Axes, frame: pd.DataFrame, *, prefix: str = '', ls: str = ':') -> None:
@@ -117,12 +152,24 @@ def hci_curves(ax: Axes, frame: pd.DataFrame, *, prefix: str = '', ls: str = ':'
                     color=plots.style.CB_PURPLE if seed == 'hf' else 'gray', ls=ls, marker=HCI_MARKERS[frames.index(name) % len(HCI_MARKERS)])
 
 
-def dimension_lines(ax: Axes, study: Study, system: str, frame: pd.DataFrame, *, horizontal: bool) -> None:
-    """The dotted dimension lines of a dimension plot: the Hilbert space, and the full seniority sectors of the set the drawn rows use
-    (one line per set when they use several); vertical for a dimension axis at the bottom, horizontal for one at the side."""
-    sensets = frame['senset'].dropna().astype(str) if 'senset' in frame else []
-    for (label, value), color in zip(sector_dimension_lines(study, system, sensets), itertools.cycle(DIMENSION_COLORS)):
-        (ax.axhline if horizontal else ax.axvline)(value, color=color, ls=':', lw=1.1, label=label)
+def dimension_lines(ax: Axes, study: Study, system: str, frame: pd.DataFrame, *, horizontal: bool,
+                    colors: Mapping[str, str] | None = None) -> None:
+    """The dimension lines of a dimension plot: the Hilbert space (black), and the full seniority sectors of each set the drawn rows use,
+    in that set's colour from ``colors`` (its curve's, when the figure colours by set) or a distinct one. A sector as large as the
+    Hilbert space is not drawn twice: its set is named in the Hilbert-space label. Vertical for a dimension axis at the bottom,
+    horizontal for one at the side."""
+    sensets = list(dict.fromkeys(frame['senset'].dropna().astype(str))) if 'senset' in frame else []
+    (hilbert, space), *sectors = sector_dimension_lines(study, system, sensets)
+    palette, draw = itertools.cycle(DIMENSION_COLORS), (ax.axhline if horizontal else ax.axvline)
+    drawn = []
+    for senset, (label, value) in zip(sensets, sectors):
+        if value == space:
+            hilbert += f' = {label[0].lower()}{label[1:]}'
+        else:
+            drawn.append((value, (colors or {}).get(senset) or next(palette), label))
+    draw(space, color='black', ls=':', lw=1.3, zorder=1.5, label=hilbert)
+    for value, color, label in drawn:
+        draw(value, color=color, ls='--', lw=1.3, alpha=.9, zorder=1.5, label=label)
 
 
 def panels(study: Study, systems: list[str], *, rows: int = 1, panel: tuple[float, float] = (4.0, 3.3)) -> tuple[Figure, np.ndarray]:
@@ -154,6 +201,26 @@ def subset_selection(study: Study) -> str:
 
 # ── benchmark ─────────────────────────────────────────────────────────────────────────────────
 
+def slug(text: str) -> str:
+    return re.sub(r'[^a-z0-9]+', '_', text.lower()).strip('_')
+
+
+def figure_groups(cells: pd.DataFrame, *, by_angles: bool, by_scorer: bool) -> list[tuple[str, str, pd.DataFrame]]:
+    """``(file suffix, title, rows)`` of each benchmark figure of the all-scorers family: one per angle source (``by_angles``) and/or per
+    scorer family (``by_scorer``), only for the groups that hold rows. Neither gives one figure of everything."""
+    if not (by_angles or by_scorer):
+        return [('_all_scorers', '', cells)]
+    keyed = cells.assign(family=cells.scorer.map(lambda scorer: plots.SCORER_FAMILIES.get(scorer, scorer)))
+    columns = [c for c, on in (('angles', by_angles), ('family', by_scorer)) if on]
+    groups = []
+    for values, rows in keyed.groupby(columns, sort=False):
+        values = values if isinstance(values, tuple) else (values,)
+        labels = [plots.ANGLES.get(v, v) + ' angles' if c == 'angles' else v for c, v in zip(columns, values)]
+        groups.append(('_' + '_'.join(slug(str(v)) for v in values), ', '.join(labels), rows))
+    return groups
+
+
+
 def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Headline scorers and every scorer of the main-analysis subset against UCJ-SQD (best reps) and HCI; nothing is drawn without a
     declared headline."""
@@ -163,15 +230,19 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     systems = systems_of(study, q)
     hci, ucj = read(output, 'hci'), read(output, 'ucj_variants')
     comparison = read(output, 'headline_comparison')
-    cells = subset_cells(study, data)
+    options = study.sections.get('benchmark', {}).get('figures', {})
+    cells = subset_cells(study, select(data, options['filter']) if options.get('filter') else data)
     cells = cells[cells.system.isin(systems)] if len(cells) else cells
     labels = experiment_labels(study)
     headline = headline_text(headline_selection(output))
     subset = subset_selection(study)
+    ucj_label = ucj_name(best)
     made = []
 
-    def one(name, description, draw, *, xlabel, ylabel, source, selection, chem=True, wide=False):
+    def one(name, description, draw, *, xlabel, ylabel, source, selection, chem=True, wide=False, title=''):
         fig, axes = panels(study, systems, panel=(6.0, 5.0) if wide else (4.0, 3.3))
+        if title:
+            fig.suptitle(title, fontsize=10)
         for j, system in enumerate(systems):
             draw(axes[0, j], system)
             plots.loglog(axes[0, j], xlabel, ylabel, chem=study.chem_acc_ha if chem else None)
@@ -186,7 +257,7 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
 
         def draw(ax, system):
             scorer_curves(ax, sub(frame, system), 'shots', 'geom_mean', experiments=labels, styles=styles)
-            ucj_curve(ax, sub(best, system), 'shots', 'geom_mean')
+            ucj_curve(ax, sub(best, system), 'shots', 'geom_mean', label=ucj_label)
         return draw
 
     def error_vs_dimension(frame):
@@ -195,7 +266,7 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
         def draw(ax, system):
             g = sub(frame, system)
             scorer_curves(ax, g, 'mean_dim', 'geom_mean', experiments=labels, styles=styles)
-            ucj_curve(ax, sub(best, system), 'mean_dim', 'geom_mean')
+            ucj_curve(ax, sub(best, system), 'mean_dim', 'geom_mean', label=ucj_label)
             hci_curves(ax, sub(hci, system), prefix='HCI, ', ls=':')
             dimension_lines(ax, study, system, g, horizontal=False)
         return draw
@@ -203,22 +274,26 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     def dimension_vs_shots(ax, system):
         g = sub(q, system)
         scorer_curves(ax, g, 'shots', 'mean_dim')
-        ucj_curve(ax, sub(best, system), 'shots', 'mean_dim')
+        ucj_curve(ax, sub(best, system), 'shots', 'mean_dim', label=ucj_label)
         dimension_lines(ax, study, system, g, horizontal=True)
 
     one('error_vs_shots', 'Error of the declared headline scorers and best-reps UCJ-SQD against shots.', error_vs_shots(q),
         xlabel=SHOTS, ylabel=ERROR, source=stacked(q, best), selection=headline)
-    if len(cells):
-        one('error_vs_shots_all_scorers', 'Error of every scorer of the main-analysis subset and best-reps UCJ-SQD against shots.',
-            error_vs_shots(cells), xlabel=SHOTS, ylabel=ERROR, source=stacked(cells, best), selection=subset, wide=True)
-        one('error_vs_dimension_all_scorers', 'Error of every scorer of the main-analysis subset, best-reps UCJ-SQD and HCI against the '
-            'diagonalized dimension, with the Hilbert-space and seniority-sector dimensions.', error_vs_dimension(cells), xlabel=DIMENSION,
-            ylabel=ERROR, source=stacked(cells, best, hci), selection=subset, wide=True)
-        noamp = cells[cells.scorer == 'en_noamp']
+    for suffix, title, group in (figure_groups(cells, by_angles=options.get('by_angles', True), by_scorer=options.get('by_scorer', False))
+                                 if len(cells) else []):
+        of = f' ({title})' if title else ''
+        one(f'error_vs_shots{suffix}', f'Error of every scorer of the main-analysis subset{of} and best-reps UCJ-SQD against shots.',
+            error_vs_shots(group), xlabel=SHOTS, ylabel=ERROR, source=stacked(group, best), selection=subset, wide=True, title=title)
+        one(f'error_vs_dimension{suffix}', f'Error of every scorer of the main-analysis subset{of}, best-reps UCJ-SQD and HCI against the '
+            'diagonalized dimension, with the Hilbert-space and seniority-sector dimensions.', error_vs_dimension(group), xlabel=DIMENSION,
+            ylabel=ERROR, source=stacked(group, best, hci), selection=subset, wide=True, title=title)
+        noamp = group[group.scorer == 'en_noamp']
         if len(noamp):
-            one('error_vs_dimension_exact_pt_no_amplitude_access', 'Error of exact PT without amplitude access, best-reps UCJ-SQD and HCI against '
-                'the diagonalized dimension, with the Hilbert-space and seniority-sector dimensions.', error_vs_dimension(noamp),
-                xlabel=DIMENSION, ylabel=ERROR, source=stacked(noamp, best, hci), selection=subset + ', scorer en_noamp')
+            one(f'error_vs_dimension_exact_pt_no_amplitude_access{suffix if title else ""}', 'Error of exact PT without amplitude access'
+                f'{of}, best-reps UCJ-SQD and HCI against the diagonalized dimension, with the Hilbert-space and seniority-sector dimensions.',
+                error_vs_dimension(noamp), xlabel=DIMENSION, ylabel=ERROR, source=stacked(noamp, best, hci),
+                selection=subset + ', scorer en_noamp', title=title)
+        made += bars(study, group, best, systems, output, labels, subset, name=f'error_by_method_bars{suffix if title else ""}', title=title)
     one('dimension_vs_shots', 'Mean diagonalized dimension of the declared headline scorers against shots, with the Hilbert-space and '
         'seniority-sector dimensions.', dimension_vs_shots, xlabel=SHOTS, ylabel=DIMENSION, chem=False, source=stacked(q, best), selection=headline)
 
@@ -232,8 +307,6 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
             xlabel=SHOTS, ylabel='UCJ error / scorer error', chem=False, source=comparison, selection=headline)
     made += ucj_reps(study, ucj, systems, output)
     made += hci_seeds(study, hci, systems, output)
-    if len(cells):
-        made += bars(study, cells, best, systems, output, labels, subset)
     return made
 
 
@@ -249,7 +322,8 @@ def ucj_reps(study: Study, ucj: pd.DataFrame, systems: list[str], output: Path) 
         for j, system in enumerate(systems):
             ax = axes[i, j]
             for (r, rotation, source, frame, tol), g in ucj[(ucj.system == system) & (ucj.split_spins == split)].groupby(['reps', 'pp_rot', 'source', 'frame', 'tol'], sort=True, dropna=False):
-                base = f'reps={int(r)}, {"rotated" if rotation != "none" else "unrotated"}, {frame}, {source}' + ('' if pd.isna(tol) else f', tol {tol:g}')
+                base = (f'reps={int(r)}, {"rotated" if rotation != "none" else "unrotated"}, {frame}, {source}' + ('' if pd.isna(tol) else f', tol {tol:g}')
+                        + f' [{ccsd_text(g)}]')
                 plots.curve(ax, g['shots'], g['geom_mean'], sem=g['geom_sem_factor'], color=plots.CYCLE[reps.index(r) % len(plots.CYCLE)],
                             ls='-' if rotation != 'none' else '--', label=plots.curve_label(base, g, angles='CCSD'))
             plots.loglog(ax, SHOTS, ERROR, chem=study.chem_acc_ha)
@@ -273,10 +347,12 @@ def hci_seeds(study: Study, hci: pd.DataFrame, systems: list[str], output: Path)
 
 
 def bars(study: Study, cells: pd.DataFrame, best: pd.DataFrame, systems: list[str], output: Path, labels: Mapping[str, str],
-         selection: str) -> list[Made]:
+         selection: str, *, name: str = 'error_by_method_bars', title: str = '') -> list[Made]:
     """Geometric-mean error of every scorer of the main-analysis subset, and of UCJ, at every shot budget (grouped bars; hatched: the
     second round count; an experiment is named when a system has several)."""
     fig, axes = panels(study, systems, panel=(6.5, 3.8))
+    if title:
+        fig.suptitle(title, fontsize=10)
     budgets = sorted(cells.shots.unique())
     for j, system in enumerate(systems):
         ax = axes[0, j]
@@ -290,7 +366,7 @@ def bars(study: Study, cells: pd.DataFrame, best: pd.DataFrame, systems: list[st
             entries.append((text, color, g, HATCHES[rounds.index(r) % len(HATCHES)] if pd.notna(r) else None))
         b = best[best.system == system]
         if len(b):
-            entries.append((plots.curve_label(plots.UCJ[0], b, angles='CCSD'), plots.UCJ[1], b, None))
+            entries.append((ucj_name(best), plots.UCJ[1], b, None))
         width = .8 / max(len(entries), 1)
         for k, (label, color, g, hatch) in enumerate(entries):
             g = g.set_index('shots').reindex(budgets)
@@ -301,15 +377,15 @@ def bars(study: Study, cells: pd.DataFrame, best: pd.DataFrame, systems: list[st
         ax.set(yscale='log', xlabel=SHOTS, ylabel=ERROR)
         ax.axhline(study.chem_acc_ha, color='dimgray', ls=':', lw=.9, label='Chemical accuracy')
     plots.legend_below(fig, axes, columns=2)
-    return [emit(fig, output, 'benchmark/error_by_method_bars', 'Geometric-mean error of every scorer of the main-analysis subset and of UCJ-SQD at each shot budget.',
-                 stacked(cells, best), selection)]
+    return [emit(fig, output, f'benchmark/{name}', 'Geometric-mean error of every scorer of the main-analysis subset' + (f' ({title})' if title else '')
+                 + ' and of UCJ-SQD at each shot budget.', stacked(cells, best), selection)]
 
 
 # ── convergence ───────────────────────────────────────────────────────────────────────────────
 
 def convergence(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
-    """Every scorer and round count of each experiment of the main-analysis subset, error against shots and against the
-    diagonalized dimension. Rows are experiments (never pooled), columns systems; best-reps UCJ-SQD is drawn where it exists."""
+    """Every scorer and round count of each experiment of the main-analysis subset: error against shots, error against the diagonalized
+    dimension, and the dimension against shots. One panel per experiment and system (never pooled); best-reps UCJ-SQD is drawn where it exists."""
     cells = subset_cells(study, data)
     if cells.empty:
         return []
@@ -317,33 +393,34 @@ def convergence(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     systems = systems_of(study, cells)
     labels = experiment_labels(study)
     styles = line_styles(cells)
+    ucj_label = ucj_name(best)
     declared = list(study.experiments)
     conditions = sorted(set(cells.condition), key=lambda c: declared.index(c) if c in declared else len(declared))
     panels_ = [(c, s) for c in conditions for s in systems if len(cells[(cells.condition == c) & (cells.system == s)])]
     columns = min(max(len(systems), 1), 3) if len(panels_) > 3 else max(len(panels_), 1)
     made = []
-    for name, x, label in (('error_vs_shots', 'shots', SHOTS), ('error_vs_dimension', 'mean_dim', DIMENSION)):
+    for name, x, y, what in (('error_vs_shots', 'shots', 'geom_mean', 'Error against shots'),
+                             ('error_vs_dimension', 'mean_dim', 'geom_mean', 'Error against the diagonalized dimension'),
+                             ('dimension_vs_shots', 'shots', 'mean_dim', 'Diagonalized dimension against shots, with the Hilbert-space and seniority-sector dimensions,')):
         fig, axes = plots.grid(-(-len(panels_) // columns), columns)
         for ax, (condition, system) in zip(axes.flat, panels_):
             ax.set_title(f'{labels.get(condition, condition)}, {plots.system_title(study, system)}', fontsize=9)
             g = cells[(cells.condition == condition) & (cells.system == system)]
-            scorer_curves(ax, g, x, 'geom_mean', styles=styles)
+            scorer_curves(ax, g, x, y, styles=styles)
             if len(best):
-                ucj_curve(ax, best[best.system == system], x, 'geom_mean')
-            if x == 'mean_dim':
-                dimension_lines(ax, study, system, g, horizontal=False)
-            plots.loglog(ax, label, ERROR, chem=study.chem_acc_ha)
+                ucj_curve(ax, best[best.system == system], x, y, label=ucj_label)
+            if 'mean_dim' in (x, y):
+                dimension_lines(ax, study, system, g, horizontal=y == 'mean_dim')
+            plots.loglog(ax, AXES[x], AXES[y], chem=study.chem_acc_ha if y == 'geom_mean' else None)
         plots.hide_unused(axes, len(panels_))
         plots.legend_below(fig, axes)
-        made.append(emit(fig, output, f'convergence/{name}', f'Error against {"shots" if x == "shots" else "the diagonalized dimension"} for every scorer and round '
-                         'count of each experiment of the main-analysis subset (one panel per experiment and system).', stacked(cells, best),
-                         subset_selection(study)))
+        made.append(emit(fig, output, f'convergence/{name}', f'{what} for every scorer and round '
+                         'count of each experiment of the main-analysis subset (one panel per experiment and system; solid: the smaller round count, dashed: the larger).',
+                         stacked(cells, best), subset_selection(study)))
     return made
 
 
 # ── ablations and comparisons ─────────────────────────────────────────────────────────────────
-
-AXES = {'shots': SHOTS, 'geom_mean': ERROR, 'mean_dim': DIMENSION}
 
 
 def level_text(level: Any, factor: str, rows: pd.DataFrame, counts: Any) -> str:
@@ -356,19 +433,25 @@ def level_text(level: Any, factor: str, rows: pd.DataFrame, counts: Any) -> str:
 
 def contrast_panel(ax: Axes, frame: pd.DataFrame, spec: Mapping[str, Any], study: Study, *, as_bars: bool, x: str = 'shots',
                    y: str = 'geom_mean') -> None:
-    """One panel: a curve (or a group of bars) per level of the factor, ``y`` against ``x`` (shots or mean dimension), with the two
-    dimension lines on a dimension axis."""
+    """One panel: a curve (or a group of bars) per level of the factor, ``y`` (error, mean dimension or ``runtime``) against ``x`` (shots or mean
+    dimension), with the dimension lines on a dimension axis. A level without a recorded runtime (the unrotated copy of a rotation ablation) has
+    no curve in a runtime view."""
     factor = spec['factor']
     levels = [level for level in spec['levels'] if level in set(frame[factor])]
     if not levels:
         return
     scorer_factor = factor in ('method', 'scorer')
     budgets = sorted(frame.shots.unique())
+    level_colors = {}
+    runtime = y == 'runtime'
     for k, level in enumerate(levels):
         rows = frame[frame[factor] == level]
-        summary = summarize(rows, ['shots']).set_index('shots').reindex(budgets)
+        summary = summarize(rows, ['shots'], 't_end_to_end' if runtime else 'err').set_index('shots').reindex(budgets)
+        if runtime and not summary.geom_mean.notna().any():
+            continue
         label = level_text(level, factor, rows, summary.n)
         color = plots.scorer_style(level)[1] if scorer_factor and level in plots.SCORERS else plots.CYCLE[k % len(plots.CYCLE)]
+        level_colors[str(level)] = color
         if as_bars:
             width = .8 / len(levels)
             h, s = summary.geom_mean.to_numpy(float), summary.geom_sem_factor.fillna(1.0).to_numpy(float)
@@ -376,7 +459,7 @@ def contrast_panel(ax: Axes, frame: pd.DataFrame, spec: Mapping[str, Any], study
                    error_kw={'lw': .7})
         else:
             xs = summary.index if x == 'shots' else summary[x]
-            plots.curve(ax, xs, summary[y], sem=summary.geom_sem_factor if y == 'geom_mean' else None, color=color, label=label,
+            plots.curve(ax, xs, summary['geom_mean' if runtime else y], sem=summary.geom_sem_factor if y in ('geom_mean', 'runtime') else None, color=color, label=label,
                         marker=plots.SCORERS[level][2] if scorer_factor and level in plots.SCORERS else 'o')
     if as_bars:
         ax.set_xticks(np.arange(len(budgets)) + .4 - .4 / len(levels), [shots_label(b) for b in budgets])
@@ -384,7 +467,8 @@ def contrast_panel(ax: Axes, frame: pd.DataFrame, spec: Mapping[str, Any], study
         ax.axhline(study.chem_acc_ha, color='dimgray', ls=':', lw=.9)
     else:
         if 'mean_dim' in (x, y):
-            dimension_lines(ax, study, str(frame.system.iloc[0]), frame, horizontal=y == 'mean_dim')
+            dimension_lines(ax, study, str(frame.system.iloc[0]), frame, horizontal=y == 'mean_dim',
+                            colors=level_colors if factor == 'senset' else None)
         plots.loglog(ax, AXES[x], AXES[y], chem=study.chem_acc_ha if y == 'geom_mean' else None)
 
 
@@ -403,7 +487,9 @@ def draw_contrast(study: Study, spec: Mapping[str, Any], frame: pd.DataFrame, co
         else:
             contrast_panel(ax, panel, spec, study, as_bars=bool(spec.get('bars')), x=x, y=y)
     plots.hide_unused(axes, len(cells))
-    plots.legend_below(fig, axes, columns=2, title=plots.knob_title(spec['factor']))
+    scorers = list(dict.fromkeys(frame.scorer.dropna())) if 'scorer' in frame else []
+    fixed = f'; scorer: {plots.scorer_style(scorers[0])[0]}' if len(scorers) == 1 and spec['factor'] not in ('method', 'scorer') and 'scorer' not in {c for combo in combos for c in combo} else ''
+    plots.legend_below(fig, axes, columns=2, title=plots.knob_title(spec['factor']) + fixed)
     return fig
 
 
@@ -411,18 +497,22 @@ def contrast_figures(study: Study, section: str, data: pd.DataFrame, output: Pat
     """One figure per declaration of ``section`` (``ablation``: one knob switched on and off; ``comparison``: categorical variants of a
     knob), with its two cost-axis companions when declared. Written to ``figures/<family>/<section>_<name>``."""
     family, made = CONTRAST_FAMILY[section], []
-    for spec in study.sections.get(section, []):
+    for spec in contrast_specs(study, section):
         frame, combos = ablation_grid(spec, data)
-        systems = systems_of(study, frame)
-        if not systems:
-            continue
         name = contrast_name(section, spec)
+        systems = systems_of(study, frame)
+        if not systems or not has_contrast(frame, spec):
+            print(no_data_note(name, frame, spec))
+            continue
         description = spec.get('description', f"Error against shots for each level of {spec['factor']}.")
         selection = f'{section} {spec["name"]}: {filter_text(spec.get("filter", {}))}'
         views = [('', description, {})]
         if spec.get('dimension') and not spec.get('bars'):
             views += [('_vs_dimension', description + ' Error against the diagonalized dimension.', {'x': 'mean_dim'}),
                       ('_dimension', description + ' Diagonalized dimension against shots.', {'y': 'mean_dim'})]
+        if spec.get('runtime') and not spec.get('bars') and 't_end_to_end' in frame and frame.t_end_to_end.notna().any():         # a bar figure of errors has no runtime companion
+            views += [('_runtime', description + ' Wall time (sample plus processing, geometric mean over replicates) against shots. ' + RUNTIME_CAVEAT,
+                       {'y': 'runtime'})]
         for suffix, text, view in views:
             made.append(emit(draw_contrast(study, spec, frame, combos, systems, **view), output, f'{family}/{name}{suffix}', text, frame, selection))
     return made
@@ -474,17 +564,21 @@ def effects_forest(study: Study, output: Path) -> list[Made]:
                         ax.plot([r.fold_low, r.fold_high], [y, y], color=color, lw=.9)
         for li, level in enumerate(levels):
             ax.plot([], [], marker='osD^'[li % 4], color='gray', ms=4, ls='none',
-                    label=f'{name}: {plots.level_label(level, factor)}, fold against {plots.level_label(reference, factor)}')
+                    label=f'{name}: {plots.level_label(level, factor)} vs {plots.level_label(reference, factor)} (marker: fold = error of the level / error of the reference)')
         ax.set_yticks(range(len(keys)), [', '.join([*(plots.level_label(v, c) for c, v in zip(facets, key[:-1])), shots_label(key[-1])]) for key in keys], fontsize=7)
         ax.invert_yaxis()
         ax.axvline(1, color='gray', ls='--', lw=.8)
-        ax.set(xscale='log', xlabel='Error fold change against the reference')
-        ax.xaxis.set_minor_formatter(plots.NullFormatter())
+        ax.set(xlabel=f'Fold, level / {plots.level_label(reference, factor)} (< 1: level better)')
+        ax.xaxis.label.set_fontsize(8)
+        plots.fold_axis(ax)
         ax.set_title(name, fontsize=10)
+    ax.plot([], [], color='gray', lw=.9, label='line: 95% t-interval of the fold over independent replicates (needs more than 2)')
+    ax.plot([], [], color='gray', ls='--', lw=.8, label='dashed vertical line: fold = 1, no effect')
     plots.hide_unused(axes, len(names))
-    plots.legend_below(fig, axes, columns=2)
+    plots.legend_below(fig, axes, columns=1)
     return [emit(fig, output, 'ablations/effects_by_shots', 'Fold change of the error of every declared ablation level against its reference, at each shot budget and row '
-                 'setting, by system, with the 95% interval over independent replicates.', effects, 'every declared ablation')]
+                 'setting, by system (colour), with the 95% interval over independent replicates. Fold < 1: the level has the smaller error than the reference; '
+                 'win rate and runtime fold are in the effects table.', effects, 'every declared ablation')]
 
 
 def forest(tests: pd.DataFrame, output: Path) -> list[Made]:
@@ -505,21 +599,29 @@ def forest(tests: pd.DataFrame, output: Path) -> list[Made]:
             ax.plot([row.ci_low, row.ci_high], [pos, pos], '-', color=plots.style.CB_BLUE, lw=1)
         if pd.notna(row.get('q')):
             ax.text(1.02, pos, f'q={row.q:.2g}', transform=ax.get_yaxis_transform(), va='center', fontsize=7)
-    ax.set_yticks(range(len(tests)), [f'{r.ablation}: {r.level} ({"OLS" if r.test == "ols" else "paired"})' for r in tests.itertuples()],
-                  fontsize=7)
+    ax.set_yticks(range(len(tests)), [f'{r.ablation}: {r.level} vs {plots.level_label(r.reference, r.factor)} ({"OLS" if r.test == "ols" else "paired"})'
+                                      for r in tests.itertuples()], fontsize=7)
     ax.invert_yaxis()
     ax.axvline(1, color='gray', ls='--', lw=.8)
-    ax.set(xscale='log', xlabel='Error fold change against the declared reference (below 1: lower error)')
-    ax.xaxis.set_minor_formatter(plots.NullFormatter())
+    ax.set(xlabel='Error fold, level / reference (< 1: the level has the smaller error)')
+    plots.fold_axis(ax)
     ax.tick_params(axis='y', which='minor', left=False)
-    ax.plot([], [], 'o', color=plots.style.CB_BLUE, label='OLS, replicate-clustered 95% interval')
-    ax.plot([], [], 's', color='gray', mfc='none', label='Paired estimate')
-    for name, g in tests.groupby('ablation', sort=False):
-        factor, reference = g.factor.iloc[0], g.reference.iloc[0]
-        ax.plot([], [], ' ', label=f'{name}: fold against {plots.level_label(reference, factor)}')
-    plots.legend_below(fig, axes, columns=2)
-    return [emit(fig, output, 'ablations/forest', 'Every declared ablation: fold change of the error, OLS with replicate-clustered intervals and paired estimates.',
+    ax.plot([], [], 'o', color=plots.style.CB_BLUE, label='filled circle: OLS fold of the level (log-error model with the declared blocks)')
+    ax.plot([], [], '-', color=plots.style.CB_BLUE, lw=1, label='blue line: cluster-robust 95% interval (clusters = system x seed; drawn only with at least 10 clusters)')
+    ax.plot([], [], 's', color='gray', mfc='none', label='open square: paired fold (geometric mean over clusters of the paired level / reference errors); no interval')
+    ax.plot([], [], ' ', label='q (right of each row): BH-adjusted p of the OLS coefficient or of the paired Wilcoxon test')
+    ax.plot([], [], '--', color='gray', lw=.8, label='dashed vertical line: fold = 1, no effect')
+    plots.legend_below(fig, axes, columns=1)
+    return [emit(fig, output, 'ablations/forest', 'Every declared ablation: fold change of the error of each level against its reference (OLS with replicate-clustered intervals, '
+                 'and paired estimates). Fold < 1: the level has the smaller error than the reference; win rate and runtime fold are in the effects table.',
                  tests, 'every declared ablation')]
+
+
+def residual_label(rows: pd.DataFrame) -> str:
+    """What one ablation's OLS residuals pool: its angle sources, rounds, scorers, systems and seniority sets (the blocks of the model)."""
+    parts = [(prefix, plots.values_text(rows[column], factor)) for column, prefix, factor in
+             (('angles', '', 'angles'), ('rounds', 'R=', None), ('scorer', 'scorer ', 'scorer'), ('system', 'system ', None), ('senset', 'set ', None)) if column in rows]
+    return '; '.join(f'{prefix}{value}' for prefix, value in parts if value)
 
 
 def residual_qq(output: Path) -> list[Made]:
@@ -528,13 +630,15 @@ def residual_qq(output: Path) -> list[Made]:
         return []
     names = list(dict.fromkeys(residuals.ablation))
     cols = min(4, len(names))
-    fig, axes = plots.grid(-(-len(names) // cols), cols, panel=(3.2, 3.0))
+    fig, axes = plots.grid(-(-len(names) // cols), cols, panel=(3.4, 3.6))
     for ax, name in zip(axes.flat, names):
-        probplot(residuals[residuals.ablation == name].residual, dist='norm', plot=ax)
-        ax.set_title(name, fontsize=9)
+        rows = residuals[residuals.ablation == name]
+        probplot(rows.residual, dist='norm', plot=ax)
+        ax.set_title(f'{name}\n' + textwrap.fill(residual_label(rows), 44), fontsize=6)
         ax.set_ylabel('Log-error residual')
     plots.hide_unused(axes, len(names))
-    return [emit(fig, output, 'ablations/residual_qq', 'Normal Q-Q plots of each ablation OLS residuals.', None, 'every declared ablation')]
+    return [emit(fig, output, 'ablations/residual_qq', 'Normal Q-Q plots of each ablation OLS residuals; each panel states the angle sources, rounds, scorers, systems and '
+                 'seniority sets whose residuals it pools.', residuals, 'every declared ablation')]
 
 
 # ── diagnostics ───────────────────────────────────────────────────────────────────────────────
@@ -542,7 +646,7 @@ def residual_qq(output: Path) -> list[Made]:
 def diagnostics(study: Study, output: Path) -> list[Made]:
     selection = headline_selection(output)
     made = []
-    for draw in (round_shares, state_allocation, seniority_shares, theta_tiers, runtime, rotation_runtime, spin, lognormality, seniority_weights):
+    for draw in (round_shares, seniority_shares, runtime, rotation_runtime, spin, lognormality, seniority_weights):
         made += draw(study, output, selection)
     return made
 
@@ -586,34 +690,6 @@ def round_shares(study: Study, output: Path, selection: Mapping[str, Any]) -> li
     plots.legend_below(fig, axes, columns=2)
     return [emit(fig, output, 'diagnostics/round_shares', 'Per adaptive round: zero-score states and funded states that add no determinants (headline scorers).',
                  metrics, headline_text(selection))]
-
-
-def state_allocation(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """Score and cumulative shots of every state at the final round of the largest budget, states ranked, against the uniform share."""
-    states = read(output, 'state_allocation')
-    if states.empty:
-        return []
-    states = add_scorer(states)
-    systems = systems_of(study, states)
-    fig, axes = plots.grid(2, len(systems))
-    for j, system in enumerate(systems):
-        g = states[states.system == system]
-        axes[0, j].set_title(f'{plots.system_title(study, system)}, {shots_label(g.shots.iloc[0])} shots', fontsize=10)
-        rounds = sorted(g.rounds.dropna().unique())
-        for (scorer, r), s in g.groupby(['scorer', 'rounds'], sort=False):
-            label, color, _ = plots.scorer_style(scorer)
-            ls = plots.LINESTYLES[rounds.index(r) % len(plots.LINESTYLES)] if pd.notna(r) else '-'
-            text = plots.curve_label(label, s, counts=s.n_replicates)
-            for ax, column in zip(axes[:, j], ('geometric_score', 'mean_shots')):
-                values = np.sort(s[column].clip(lower=1e-30).to_numpy())[::-1]
-                ax.plot(np.arange(1, len(values) + 1), values, color=color, ls=ls, lw=1.2, label=text)
-        uniform = g.uniform_shots.iloc[0]
-        axes[1, j].axhline(uniform, color='gray', ls=':', lw=.9, label='Uniform over states')
-        for ax, ylabel in zip(axes[:, j], ('Geometric-mean score', 'Cumulative shots')):
-            ax.set(xscale='log', yscale='log', xlabel='State rank', ylabel=ylabel)
-    plots.legend_below(fig, axes, columns=2)
-    return [emit(fig, output, 'diagnostics/state_allocation', 'Score and cumulative shots of each state after the last round of the largest budget (states ranked, '
-                 'geometric mean / mean over replicates), against the uniform share.', states, headline_text(selection))]
 
 
 def rotation_runtime(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
@@ -663,67 +739,78 @@ def seniority_shares(study: Study, output: Path, selection: Mapping[str, Any]) -
                  shares, headline_text(selection))]
 
 
-def theta_tiers(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """How each experiment's EN-CSF angles were assigned: direct, donor, pool, or discarded."""
-    theta = read(output, 'theta_tiers')
-    tiers = [c for c in THETA_COLUMNS if c in theta]
-    if theta.empty or not tiers or not theta[tiers].notna().any().any():
-        return []
-    theta = theta[theta[tiers].notna().any(axis=1)].groupby(['condition', 'system'], sort=False)[tiers].mean().reset_index()
-    fig, axes = plots.grid(1, 1, panel=(7.0, max(2.5, .35 * len(theta) + 1.2)))
-    ax = axes[0, 0]
-    left = np.zeros(len(theta))
-    for tier, color in zip(tiers, plots.CYCLE):
-        values = theta[tier].fillna(0).to_numpy(float)
-        ax.barh(np.arange(len(theta)), values, left=left, color=color, label=tier.removeprefix('theta_'))
-        left += values
-    ax.set_yticks(np.arange(len(theta)), [f'{c}, {plots.system_title(study, s)}' for c, s in zip(theta.condition, theta.system)], fontsize=7)
-    ax.invert_yaxis()
-    ax.set(xlabel='Angle assignments per sample (mean)')
-    plots.legend_below(fig, axes, columns=4)
-    return [emit(fig, output, 'diagnostics/theta_tiers', 'EN-CSF angle assignments by tier (direct, donor, pool, discarded) per experiment.', theta, 'every sampled experiment')]
-
-
 def runtime(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    times = restrict(read(output, 'runtime_summary'), selection)
+    """Wall time of a sample plus its processing against shots: the declared headline scorers, then every scorer of the main-analysis subset
+    in the groups of the benchmark figures (one per angle source by default)."""
+    times = read(output, 'runtime_summary')
     times = times[times.metric == 't_end_to_end'] if len(times) else times
-    if times.empty or not times.geom_mean.notna().any():
+    times = times[times.geom_mean.notna()] if len(times) else times
+    if times.empty:
         return []
-    times = add_scorer(times)
-    systems = systems_of(study, times)
-    fig, axes = panels(study, systems)
-    for j, system in enumerate(systems):
-        scorer_curves(axes[0, j], times[times.system == system], 'shots', 'geom_mean')
-        plots.loglog(axes[0, j], SHOTS, 'Wall time per calculation (s)')
-    plots.legend_below(fig, axes)
-    return [emit(fig, output, 'diagnostics/runtime_vs_shots', 'Wall time of a sample plus its processing against shots (headline scorers).', times,
-                 headline_text(selection))]
+    times, made = add_scorer(times), []
+
+    def draw(name, frame, description, chosen, title=''):
+        systems = systems_of(study, frame)
+        fig, axes = panels(study, systems)
+        if title:
+            fig.suptitle(title, fontsize=10)
+        styles = line_styles(frame)
+        for j, system in enumerate(systems):
+            scorer_curves(axes[0, j], frame[frame.system == system], 'shots', 'geom_mean', styles=styles)
+            plots.loglog(axes[0, j], SHOTS, RUNTIME)
+        plots.legend_below(fig, axes)
+        made.append(emit(fig, output, f'diagnostics/{name}', f'{description} {RUNTIME_CAVEAT}', frame, chosen))
+
+    headline = restrict(times, selection)
+    if len(headline):
+        draw('runtime_vs_shots', headline, 'Wall time of a sample plus its processing against shots (headline scorers).', headline_text(selection))
+    options = study.sections.get('benchmark', {}).get('figures', {})
+    subset = main_subset(study, select(times, options['filter']) if options.get('filter') else times)
+    for suffix, title, group in (figure_groups(subset, by_angles=options.get('by_angles', True), by_scorer=options.get('by_scorer', False)) if len(subset) else []):
+        draw(f'runtime_vs_shots{suffix}', group, 'Wall time of a sample plus its processing against shots for every scorer of the main-analysis subset'
+             + (f' ({title})' if title else '') + '.', subset_selection(study), title)
+    return made
 
 
 def spin(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """<S^2> of the reported energy against shots; hollow markers flag budgets with a wrong-spin energy."""
-    spins = restrict(read(output, 'spin'), selection)
-    if spins.empty or not spins.S2_headline.notna().any():
+    """Which replicates report the target spin state: one heatmap per system, a row per scorer, round count and angle source of the
+    main-analysis subset, a column per shot budget; the colour is the fraction of replicates in the target spin state, the cell reads ``k/n``."""
+    cells = read(output, 'spin_fractions')
+    if cells.empty:
         return []
-    systems = systems_of(study, spins)
-    fig, axes = panels(study, systems)
+    systems = systems_of(study, cells)
+    if not systems:
+        return []
+    order = {scorer: i for i, scorer in enumerate(plots.SCORERS)}
+    several = cells.groupby(['system', 'angles', 'scorer', 'rounds'], dropna=False).condition.nunique().gt(1).any()
+    labels = experiment_labels(study)
+    fig, axes = plots.grid(1, len(systems), panel=(5.6, .3 * cells.groupby('system').apply(lambda g: len(g[['condition', 'angles', 'scorer', 'rounds']].drop_duplicates()),
+                                                                                         include_groups=False).max() + 1.6))
+    image = None
     for j, system in enumerate(systems):
-        ax = axes[0, j]
-        target = study.systems[system].spin * (study.systems[system].spin + 1)
-        rounds = sorted(spins[spins.system == system].rounds.dropna().unique())
-        for (scorer, r), g in spins[spins.system == system].groupby(['scorer', 'rounds'], sort=False, dropna=False):
-            label, color, marker = plots.scorer_style(scorer)
-            by = g.groupby('shots').agg(S2=('S2_headline', 'mean'), wrong=('spin_mismatch', 'any'))
-            per_shot = g.groupby('shots').replicate.nunique()
-            ax.plot(by.index, by.S2, color=color, ls=plots.LINESTYLES[rounds.index(r) % len(plots.LINESTYLES)] if pd.notna(r) else '-', lw=1,
-                    label=plots.curve_label(label, g, counts=per_shot))
-            ax.plot(by.index[~by.wrong], by.S2[~by.wrong], color=color, marker=marker, ls='none', markersize=4)
-            ax.plot(by.index[by.wrong], by.S2[by.wrong], color=color, marker=marker, ls='none', markersize=6, mfc='none')
-        ax.axhline(target, color='gray', ls='--', lw=.8, label='Target <S$^2$>')
-        ax.set(xscale='log', xlabel=SHOTS, ylabel=r'$\langle S^2\rangle$ of the reported energy')
-    plots.legend_below(fig, axes)
-    return [emit(fig, output, 'diagnostics/spin', 'Mean <S^2> of the reported energy against shots; hollow markers: some replicate has the wrong spin.', spins,
-                 headline_text(selection))]
+        ax, g = axes[0, j], cells[cells.system == system]
+        ax.set_title(plots.system_title(study, system), fontsize=10)
+        keys = g[['condition', 'angles', 'scorer', 'rounds']].drop_duplicates()
+        keys = keys.assign(rank=keys.scorer.map(lambda scorer: order.get(scorer, len(order)))).sort_values(['angles', 'rank', 'rounds'], kind='stable', na_position='first')
+        budgets = sorted(g.shots.unique())
+        grid = np.full((len(keys), len(budgets)), np.nan)
+        for r, key in enumerate(keys.itertuples()):
+            row = g[(g.condition == key.condition) & (g.scorer == key.scorer) & (g.angles == key.angles) & (g.rounds.eq(key.rounds) | (g.rounds.isna() & pd.isna(key.rounds)))]
+            for c, shots in enumerate(budgets):
+                cell = row[row.shots == shots]
+                if len(cell):
+                    grid[r, c] = cell.fraction.iloc[0]
+                    ax.text(c, r, f'{int(cell.n_target.iloc[0])}/{int(cell.n.iloc[0])}', ha='center', va='center', fontsize=7)
+        image = ax.imshow(grid, aspect='auto', cmap='RdYlGn', vmin=0, vmax=1)
+        ax.set_xticks(range(len(budgets)), [shots_label(b) for b in budgets])
+        ax.set_yticks(range(len(keys)), [plots.curve_label(plots.scorer_style(k.scorer)[0], angles=k.angles, rounds=None if pd.isna(k.rounds) else k.rounds)
+                                         + (f', {labels.get(k.condition, k.condition)}' if several else '') for k in keys.itertuples()], fontsize=7)
+        ax.set(xlabel=SHOTS)
+        ax.tick_params(length=0)
+    fig.colorbar(image, ax=axes.ravel().tolist(), shrink=.8, label='Fraction of replicates in the target spin state')
+    return [emit(fig, output, 'diagnostics/spin', 'Replicates whose reported energy is in the target spin state, per scorer, round count and angle source: colour is the fraction, '
+                 'each cell reads k/n (k replicates of n with a known spin whose <S^2> is within 1e-3 of S(S+1); a replicate with any wrong-spin run counts as wrong).',
+                 cells, subset_selection(study))]
 
 
 def lognormality(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
@@ -772,8 +859,9 @@ def seniority_weights(study: Study, output: Path, selection: Mapping[str, Any]) 
             else:
                 ax.set_ylim(0, 1)
     plots.legend_below(fig, axes, columns=2)
+    versions = sorted(set(weights.block2.dropna().astype(str))) if 'block2' in weights else []
     return [emit(fig, output, 'diagnostics/seniority_weights', 'Probability weight in each seniority sector of the FCI ground state and of the DMRG ground states at low bond '
-                 'dimension, per orbital frame (bars; linear scale above, logarithmic below).', weights,
+                 'dimension (BD), per orbital frame (bars; linear scale above, logarithmic below). ' + describe_dmrg(', '.join(versions) or None), weights,
                  'every declared frame; DMRG bond dimensions from [diagnostics]')]
 
 

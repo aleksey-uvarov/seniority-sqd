@@ -1,7 +1,8 @@
 """Spin, log-normality, sample-size warnings and runtime diagnostics, as CSVs and a note.
 
 Writes ``csv/lognormality.csv``, ``normality_qq_values.csv``, ``runtime_summary.csv``, ``spin.csv``,
-``theta_tiers.csv``, ``runtime_by_rotation.csv`` and ``diagnostics.md``; ``figures.py`` draws them.
+``spin_fractions.csv`` (replicates in the target spin state per scorer and budget, the table of the wrong-spin heatmap), ``theta_tiers.csv``,
+``runtime_by_rotation.csv`` and ``diagnostics.md``; ``figures.py`` draws them.
 """
 from __future__ import annotations
 import argparse
@@ -9,7 +10,7 @@ from pathlib import Path
 import warnings
 import numpy as np
 import pandas as pd
-from .analysis import prepare, replicate_values
+from .analysis import main_subset, prepare, replicate_values
 from .columns import CELL, THETA_COLUMNS
 from .config import Study, load_study
 from .load import load_runs
@@ -18,6 +19,20 @@ from .registry import KNOBS
 from .stats import geometric_summary, lognormality, power_warning, bh_adjust
 
 RUNTIME_METRICS = ('t_end_to_end', 't_processing', 't_sample_total', 't_sampling', 't_diag')
+SPIN_CELL = ['system', 'condition', 'angles', 'scorer', 'rounds', 'shots']      # one heatmap cell: a scorer's replicates at one shot budget
+
+
+def spin_fractions(spins: pd.DataFrame) -> pd.DataFrame:
+    """Per ``SPIN_CELL``: the replicates whose reported energy has a known spin (``n``), those in the target spin state (``n_target``) and their fraction.
+    A replicate with any run in a wrong spin state counts as wrong; rows with unknown spin are left out (``spin_mismatch`` is false for them)."""
+    known = spins[~spins.spin_unknown.astype(bool)]
+    rows = []
+    for key, group in known.groupby(SPIN_CELL, dropna=False, sort=False):
+        wrong = group.groupby('replicate').spin_mismatch.any()
+        rows.append({**dict(zip(SPIN_CELL, key)), 'n': len(wrong), 'n_target': int((~wrong).sum())})
+    table = pd.DataFrame(rows, columns=[*SPIN_CELL, 'n', 'n_target'])
+    table['fraction'] = table.n_target / table.n
+    return table
 
 
 def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Path | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -56,6 +71,8 @@ def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Pat
     spins['spin_mismatch'] = [bool(abs(s2 - study.systems[system].spin * (study.systems[system].spin + 1)) > 1e-3)
                               if pd.notna(s2) else False for s2, system in zip(spins.S2_headline, spins.system)]
     spins.to_csv(csv / 'spin.csv', index=False)
+    subset = main_subset(study, spins)         # the rows of the benchmark figures (all rows when no [power] subset is declared)
+    spin_fractions(subset if len(subset) else spins).to_csv(csv / 'spin_fractions.csv', index=False)
     # Theta counts belong to sampling records: one row per drawn sample, not per processing of it.
     sampling = [c for c in CELL if c not in KNOBS or KNOBS[c].stage != 'processing']
     theta = runs.drop_duplicates([*sampling, 'replicate', 'seed', 'sds_file', 'sample_jsonl'])

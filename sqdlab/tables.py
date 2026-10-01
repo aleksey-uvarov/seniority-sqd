@@ -27,7 +27,7 @@ from .ablate import EFFECT_COLUMNS, clean_level
 from .analysis import (ablation_grid, main_subset, panel_rows, prepare, restrict, shots_label, summarize,
                        summarize_cells, varying)
 from .columns import CELL, THETA_COLUMNS
-from .config import Study, contrast_name
+from .config import Study, contrast_name, contrast_specs
 from .store import headline_selection, read
 from .latex import escape, write_table
 
@@ -278,11 +278,11 @@ def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, ou
 
 
 def comparison_tables(study: Study, data: pd.DataFrame, out: Path) -> list[str]:
-    return [name for spec in study.sections.get('comparison', []) for name in ablation_table(study, spec, data, out, 'comparison')]
+    return [name for spec in contrast_specs(study, 'comparison') for name in ablation_table(study, spec, data, out, 'comparison')]
 
 
 def ablation_tables(study: Study, data: pd.DataFrame, tests: pd.DataFrame, by_shots: pd.DataFrame, out: Path) -> list[str]:
-    made = [name for spec in study.sections.get('ablation', []) for name in ablation_table(study, spec, data, out)]
+    made = [name for spec in contrast_specs(study, 'ablation') for name in ablation_table(study, spec, data, out)]
     if len(tests):
         shown = tests.reindex(columns=['ablation', 'test', 'level', 'fold', 'ci_low', 'ci_high', 'n', 'p', 'q', 'r_squared'])
         shown['level'] = shown.level.map(clean_level)

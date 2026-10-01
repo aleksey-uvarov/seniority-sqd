@@ -258,9 +258,29 @@ force-added analysis scripts (`372902de`).
 - `sqdlab/` (ACTIVE): `registry.py` (single source of truth for knobs/methods), `config.py`, `load.py`,
   `references.py` (FCI per FCIDUMP, frame identity by integrals), `analysis.py`, `stats.py`, `benchmark.py`,
   `ablate.py`, `diagnose.py`, `rounds.py`, `power.py`, `figures.py`, `tables.py`, `parity.py`, `report.py`
-  (`python -m sqdlab.report studies/<s>.toml`), `inventory.py`. Output: `results/{n2,fe2s2,h2o}/` (not tracked).
+  (`python -m sqdlab.report studies/<s>.toml`), `inventory.py`. Output (not tracked): `results/<s>/previous_data/` (the original runs, `studies/<s>.toml`) and `results/<s>/important_reruns/` (the re-runs, `studies/<s>_important_reruns.toml`), whose `unrotated/` subfolder is the `--energy before` view.
   `sqdlab/legacy/` (`history.py` `CODE_CHANGES`, `windows.py`, `probes.py`) tags legacy data by code epoch and is
   declared temporary.
+  Report conventions (`studies/*_important_reruns.toml`): the energy of a rotated run is `err_after`, and every rotated run also
+  records `err_before` (the unrotated energy). QSENSE is reported after its rotation by default; `python -m sqdlab.report … --energy
+  before` reports it before (`references.attach_errors(energy=…)`). UCJ-SQD is reported before rotation by default (`[benchmark.ucj]
+  rotated = false`, `analysis.unrotated_rows`); `rotated = true` with a pinned `pp_rot` reports it after. The `pp_rot` ablation compares
+  each rotated run's `err_before` with its `err_after` (`analysis.rotation_before_after`), so no separate unrotated pass is needed.
+  `[benchmark.figures]` (`by_angles`, default true; `by_scorer`, default false; optional `filter`) splits the all-scorers benchmark
+  figures per angle source and/or scorer family. `scorer` (method, `_noamp` for exact PT without amplitude access) is a legal column in
+  analysis declarations, and every `filter.condition` must name a declared experiment.
+  `[benchmark] exact_pt_amplitude_access` (`false` default: exact PT without amplitude access; `true`: with; `"both"`) selects the exact-PT
+  variant of the headline, the all-scorers figures and the tables (`analysis.exact_pt_filter`, applied in `benchmark.headline_rows` and
+  `analysis.main_subset`); the `amplitude_access` ablation and the `adaptive_scorers` comparison still compare both. An `[[ablation]]` or
+  `[[comparison]]` with `by_angles = true` expands into one declaration per angle source the experiments declare (`config.contrast_specs`),
+  named `<name>_<angle source>` and filtered by knobs, so no experiment name can go stale; `dimension = true` adds the error-against-dimension
+  and dimension-against-shots views, `runtime = true` the wall-time view (not for `bars`). A declaration with nothing to compare prints
+  `no data for <name>`. `csf_completion_between_rounds` compares the main experiments (completion off) with the UNLAUNCHED recipe
+  experiments (completion on; a separate experiment, since the knob is part of an experiment name). Line styles: R ascending is solid then
+  dashed everywhere, UCJ-SQD solid black, HCI dotted. UCJ legends annotate the reps that won at each budget and state the CCSD convergence
+  status (`load.ccsd_status`: the preparation-metadata flag, else the `<FCIDUMP>_run.log` beside the FCIDUMP, else "not recorded").
+  The wrong-spin heatmap reads `csv/spin_fractions.csv` (`diagnose.spin_fractions`); the theta-tier and state-allocation figures are gone
+  but their CSVs and the theta-tier table remain. The seniority-weight caption is built from `dmrg.describe`.
 - Notebooks (LEGACY for figures, per `docs/sqdlab_analysis_coverage.md`†): `notebooks/*.ipynb` with helpers
   `plot_fe2s2.py`, `plot_n2.py`, `plot_adaptive.py`, `plot_style.py`, `sweep_loading.py`, `fitting_models.py`,
   `adaptive_sampling_lib.py`, `latex_formating_utils.py`, `utils_comparing_prob_dist.py` (`FCIAnalyzer`, imported

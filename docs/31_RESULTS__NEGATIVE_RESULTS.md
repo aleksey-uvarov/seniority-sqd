@@ -93,7 +93,7 @@ entry lists its scope and what would be needed to reopen it.
 - **Evidence.** Every β ∈ {0.5, 1, √2, 2} gives numerically identical error, ~2× worse than β=0; the bonus
   (~1e-2–1e-1) swamps the per-shot reward (~1e-6 Ha), so allocation becomes inverse-count spreading
   (`docs/current_rough_draft.tex`, "Bandit exploration bonus (why β=0)"). H2O report: fold 5.58 for all three β
-  levels, q=0.0065 (`results/h2o/csv/ablation_tests.csv`, `beta`).
+  levels, q=0.0065 (`results/h2o/previous_data/csv/ablation_tests.csv`, `beta`).
 - **NOT PURSUED.** A bonus rescaled to the reward (~1e-6) or normalized terms: "not attempted here" (same section).
 
 ### A7. Sliding-window length W=3 versus W=1 — INCONCLUSIVE
@@ -112,7 +112,7 @@ Data sets, rotations and code regimes differ between these analyses.
 - **Tried.** Score off determinants seen exactly once over all cumulative draws, to break the absorbing zero
   (`447ad428`).
 - **Evidence.** Versus `en_bandit_loo`: Fe2S2 fold 0.65 (win rate 1.0, n=5, p=0.0625)
-  (`results/fe2s2/csv/ablation_tests.csv`, `good_turing`). In `results/fe2s2/csv/cells.csv` its errors are ≈ loo's
+  (`results/fe2s2/previous_data/csv/ablation_tests.csv`, `good_turing`). In `results/fe2s2/previous_data/csv/cells.csv` its errors are ≈ loo's
   (about 1 mHa at 1e5 shots), while the uniform EN_CSF baseline of a *different* sweep is 0.36 mHa (unrotated); no
   seed-paired comparison against uniform exists.
 - **Not run.** The stable-HF N2 Good–Turing ablation (`docs/n2_stretched_spin_and_mp2_handoff.md`† §2).

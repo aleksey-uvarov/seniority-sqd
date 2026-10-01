@@ -11,7 +11,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
-from matplotlib.ticker import NullFormatter
+from matplotlib.ticker import FuncFormatter, NullFormatter
 from notebooks import plot_style as style
 from .config import Study
 from .registry import KNOBS
@@ -27,9 +27,11 @@ SCORERS = {
     'en_bandit_loo_goodturing': ('Good-Turing deflated PT', style.CB_ORANGE, 'v'),
     'en_bandit_block': ('Block leave-out', style.CB_VERMIL, 'P'),
 }
+# the scorer families a benchmark figure can be split by (``[benchmark.figures] by_scorer``): exact PT with and without amplitude access are one family
+SCORER_FAMILIES = {'en': 'Exact PT', 'en_noamp': 'Exact PT', 'en_bandit_loo': 'MLE deflated PT', 'en_bandit_loo_goodturing': 'Good-Turing deflated PT'}
 UCJ = ('UCJ-SQD, best reps', 'black', 'X')
 ANGLES = {'en-csf': 'EN-CSF', 'mp2': 'MP2', 'en': 'EN', 'uniform': 'uniform'}      # pair-amplitude (angle) sources
-LINESTYLES = ('-', '--', '-.', (0, (5, 2)), (0, (3, 1, 1, 1)), (0, (1, 3, 5, 3)))      # dotted lines are the dimension lines
+LINESTYLES = ('-', '--')      # the smaller round count solid, the larger dashed; dotted lines are HCI and the dimension lines, and UCJ-SQD is solid black
 CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.CB_PURPLE, style.CB_SKY, '#7f7f7f', 'black')
 
 
@@ -151,6 +153,15 @@ def loglog(ax: Axes, xlabel: str, ylabel: str, *, chem: float | None = None) -> 
     ax.xaxis.set_minor_formatter(NullFormatter())
     if chem:
         ax.axhline(chem, color='dimgray', ls=':', lw=.9, label='Chemical accuracy')
+
+
+def fold_axis(ax: Axes) -> None:
+    """Log x axis of a fold-change plot, with the minor ticks labelled so that the folds can be read off."""
+    ax.set_xscale('log')
+    plain = FuncFormatter(lambda v, _: f'{v:g}')
+    ax.xaxis.set_major_formatter(plain)
+    ax.xaxis.set_minor_formatter(plain)
+    ax.tick_params(axis='x', which='both', labelsize=7)
 
 
 def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, title: str | None = None) -> None:

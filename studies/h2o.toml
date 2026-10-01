@@ -7,6 +7,7 @@ name = "h2o"
 label = "H$_2$O (cc-pVDZ, 6e,8o)"
 chem_acc_ha = 1.6e-3
 min_shots = 1_000
+output_dir = "results/h2o/previous_data"     # the original runs' report; the re-runs report into results/h2o/important_reruns
 
 [systems."0.96"]
 geometry = "0.96"
@@ -46,6 +47,7 @@ label = "UCJ-SQD"
 # round count may differ between its curves. Legacy data, so this is an output test, not the manuscript headline.
 [benchmark]
 label = "Historical data: output test."
+exact_pt_amplitude_access = "both"     # historical data: exact PT with and without amplitude access, as before this key existed
 
 [benchmark.qsense]
 method = ["en", "en_bandit_loo", "en_bandit_block"]

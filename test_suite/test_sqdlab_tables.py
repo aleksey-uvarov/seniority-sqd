@@ -91,7 +91,7 @@ def test_ucj_keeps_its_own_rotation_and_a_declared_rotation_pins_it(tmp_path, mo
     headline = {'condition': 'synthetic', 'method': 'en', 'pp_rot': 'analytical_max20'}
     for pinned, expect_rows in (({}, 4), ({'pp_rot': 'none'}, 4), ({'pp_rot': 'analytical_max20'}, 0)):
         name = str(pinned.get('pp_rot'))
-        study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={'benchmark': {'qsense': headline, 'ucj': pinned}})
+        study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={'benchmark': {'qsense': headline, 'ucj': pinned, 'exact_pt_amplitude_access': True}})
         benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path / name)
         comparison = pd.read_csv(tmp_path / name / 'csv' / 'headline_comparison.csv')
         assert comparison.geom_mean_ucj.notna().sum() == expect_rows

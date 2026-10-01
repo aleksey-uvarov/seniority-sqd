@@ -44,8 +44,33 @@ CONTRAST_SECTIONS = tuple(CONTRAST_FAMILY)
 
 
 def contrast_name(section: str, spec: Mapping[str, Any]) -> str:
-    """The file stem of a declaration's figures and table: ``ablation_<name>`` or ``comparison_<name>``."""
+    """The file stem of a declaration's figures and table: ``ablation_<name>`` or ``comparison_<name>`` (an expanded ``by_angles``
+    declaration carries its angle source in its name, :func:`angle_suffix`)."""
     return f"{section}_{spec['name']}"
+
+
+def angle_suffix(angles: str) -> str:
+    """``en-csf`` -> ``en_csf``: how an angle source enters the name of a per-angle declaration."""
+    return angles.replace("-", "_")
+
+
+def declared_angle_sources(experiments: Mapping[str, Experiment]) -> list[str]:
+    """The pair-amplitude (angle) sources the generated experiments sweep, in declaration order."""
+    return list(dict.fromkeys(a for exp in experiments.values() for a in exp.knobs.get("angles", ())))
+
+
+def contrast_specs(study: Study, section: str) -> list[Mapping[str, Any]]:
+    """The declarations of ``section`` with ``by_angles = true`` expanded: one per angle source the experiments declare, named
+    ``<name>_<angle source>`` and filtered to it (by the ``angles`` knob, so no experiment name can go stale). Other declarations pass."""
+    out: list[Mapping[str, Any]] = []
+    for spec in study.sections.get(section, []):
+        if not spec.get("by_angles"):
+            out.append(spec)
+            continue
+        out += [{**{k: v for k, v in spec.items() if k != "by_angles"}, "name": f"{spec['name']}_{angle_suffix(angle)}",
+                 "filter": {**spec.get("filter", {}), "angles": [angle]}}
+                for angle in declared_angle_sources(study.experiments)]
+    return out
 POWER_FACTORS = ("scorer", "rounds", "angles")     # the crossed factors of the pilot power analysis
 DEFAULT_JOBS = {"sampling": {"default": 10, "uniform": 5}, "processing": {"default": 4}, "ucj": {"default": 4}}
 Driver = Literal["qsense", "ucj"]
@@ -390,7 +415,7 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
 
 
 # columns an analysis section can filter or model on: the run table (with its errors), the UCJ table
-_RUN_COLUMNS = frozenset((*RUN_COLUMNS, *REFERENCE, *LEGACY_COLUMNS, "S2_headline"))
+_RUN_COLUMNS = frozenset((*RUN_COLUMNS, *REFERENCE, *LEGACY_COLUMNS, "S2_headline", "scorer"))     # scorer: method, with _noamp for exact PT without amplitude access
 _UCJ_COLUMNS = frozenset((*UCJ_COLUMNS, *REFERENCE, "S2_headline"))
 
 
@@ -400,14 +425,33 @@ def _check_columns(names: Any, allowed: frozenset[str], where: str) -> None:
         raise ConfigError(f"{where}: unknown column(s) {unknown}")
 
 
-def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str]) -> None:
+EXACT_PT_VARIANTS = (False, True, "both")      # [benchmark] exact_pt_amplitude_access: exact PT without / with amplitude access, or both
+
+
+def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], conditions: set[str] | None = None,
+                    angle_sources: list[str] | None = None) -> None:
     """Keys of ``[benchmark.*]``, ``[[ablation]]``, ``[[comparison]]``, ``[[parity]]``, ``[diagnostics]`` and ``[power]``; the analysis modules read them
     unchecked, so a typo would otherwise be ignored. ``tags`` are the experiments' tag columns, which an
     ablation may use as a factor."""
     if "benchmark" in top:
-        b = _check_keys(top["benchmark"], "benchmark", (), ("label", "qsense", "ucj", "hci"))
+        b = _check_keys(top["benchmark"], "benchmark", (), ("label", "qsense", "ucj", "hci", "figures", "exact_pt_amplitude_access"))
+        variant = b.get("exact_pt_amplitude_access", False)
+        if not (isinstance(variant, bool) or variant == "both"):
+            raise ConfigError(f"benchmark.exact_pt_amplitude_access must be one of {list(EXACT_PT_VARIANTS)} (false: exact PT without amplitude access, "
+                              "true: with it, \"both\": both variants)")
+        if "amp_access" in b.get("qsense", {}):
+            raise ConfigError("benchmark.qsense.amp_access is set by benchmark.exact_pt_amplitude_access; declare it there")
+        if "figures" in b:
+            f = _check_keys(b["figures"], "benchmark.figures", (), ("by_angles", "by_scorer", "filter"))
+            if not all(isinstance(f.get(key, True), bool) for key in ("by_angles", "by_scorer")):
+                raise ConfigError("benchmark.figures.by_angles and by_scorer must be true or false")
+            _check_columns(f.get("filter", {}), _RUN_COLUMNS | tags, "benchmark.figures.filter")
         _check_columns(b.get("qsense", {}), _RUN_COLUMNS | {"experiment"}, "benchmark.qsense")
-        _check_columns(b.get("ucj", {}), _UCJ_COLUMNS | {"include_legacy"}, "benchmark.ucj")
+        _check_columns(b.get("ucj", {}), _UCJ_COLUMNS | {"include_legacy", "rotated"}, "benchmark.ucj")
+        if "pp_rot" in b.get("ucj", {}) and not b["ucj"].get("rotated", False):
+            raise ConfigError("benchmark.ucj.pp_rot selects a rotation, so it needs benchmark.ucj.rotated = true (UCJ is otherwise unrotated)")
+        if not isinstance(b.get("ucj", {}).get("rotated", False), bool):
+            raise ConfigError("benchmark.ucj.rotated must be true or false")
         if not isinstance(b.get("ucj", {}).get("include_legacy", True), bool):
             raise ConfigError("benchmark.ucj.include_legacy must be true or false")
         if "hci" in b:
@@ -423,11 +467,20 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str]) ->
         for i, raw in enumerate(top.get(section, [])):
             where = f"{section}[{i}]"
             a = _check_keys(raw, where, ("name", "factor", "reference", "levels"),
-                            ("filter", "match", "blocks", "interaction", "defined_by", "bars", "description", "dimension"))
-            if not re.fullmatch(r"[A-Za-z0-9._-]+", str(a["name"])) or a["name"] in names:
-                raise ConfigError(f"{where}.name {a['name']!r} must be unique (across {' and '.join(CONTRAST_SECTIONS)}) and file-name safe "
-                                  "(letters, digits, . _ -)")
-            names.add(a["name"])
+                            ("filter", "match", "blocks", "interaction", "defined_by", "bars", "description", "dimension", "runtime", "by_angles"))
+            if not isinstance(a.get("by_angles", False), bool) or not isinstance(a.get("runtime", False), bool):
+                raise ConfigError(f"{where}: by_angles and runtime must be true or false")
+            expanded = [f"{a['name']}_{angle_suffix(angle)}" for angle in angle_sources or []] if a.get("by_angles") else [a["name"]]
+            if a.get("by_angles") and (not expanded or a["factor"] == "angles" or "angles" in a.get("filter", {})):
+                raise ConfigError(f"{where}: by_angles needs at least one declared angle source, and neither the factor nor the filter may fix `angles`")
+            if any(not re.fullmatch(r"[A-Za-z0-9._-]+", str(n)) or n in names for n in expanded):
+                raise ConfigError(f"{where}.name {a['name']!r} must be unique (across {' and '.join(CONTRAST_SECTIONS)}, also once expanded per angle "
+                                  "source) and file-name safe (letters, digits, . _ -)")
+            names.update(expanded)
+            wanted = a.get("filter", {}).get("condition", [])
+            unknown = [] if conditions is None else sorted(set([wanted] if isinstance(wanted, str) else wanted) - conditions)
+            if unknown:
+                raise ConfigError(f"{where}.filter.condition names no declared experiment: {unknown}")
             _check_columns([a["factor"], *a.get("blocks", ()), *a.get("match", ()), *a.get("filter", {}), *a.get("defined_by", ()),
                             *([a["interaction"]] if "interaction" in a else [])], _RUN_COLUMNS | tags, where)
             if a["factor"] in a.get("blocks", ()):
@@ -492,7 +545,7 @@ def load_study(path: str | Path) -> Study:
         experiments[exp.name] = exp
         dirs[exp.path] = exp.name
     _check_analysis(top, {frame for system in systems.values() for frame in system.frames},
-                    {tag for exp in experiments.values() for tag in exp.tags})
+                    {tag for exp in experiments.values() for tag in exp.tags}, set(experiments), declared_angle_sources(experiments))
     study = Study(
         name=s["name"], label=s["label"], source=path.resolve(),
         chem_acc_ha=float(s.get("chem_acc_ha", DEFAULT_CHEM_ACC_HA)), min_shots=int(s.get("min_shots", 0)),

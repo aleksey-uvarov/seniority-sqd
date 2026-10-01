@@ -250,15 +250,19 @@ def study_references(study: Study) -> dict[str, SystemReference]:
     return {name: system_reference(system, cache_dir) for name, system in study.systems.items()}
 
 
-def attach_errors(runs: pd.DataFrame, refs: Mapping[str, SystemReference]) -> pd.DataFrame:
+def attach_errors(runs: pd.DataFrame, refs: Mapping[str, SystemReference], energy: str = "after") -> pd.DataFrame:
     """Add ``E_ref``, signed ``dE_<x> = E_<x> - E_ref`` and ``err_<x> = |dE_<x>|`` (Ha), and
     ``dE`` and ``err``: the signed deviation and the error of the reported energy, the ``_after`` one where a
-    post-sampling rotation ran (``pp_rot != "none"``), else the ``_before`` one. Every analysis reads them.
+    post-sampling rotation ran (``pp_rot != "none"``), else the ``_before`` one. With ``energy="before"`` every run reports its
+    ``_before`` energy: the unrotated energy that each rotated run records. Every analysis reads them.
 
     A variational energy below the reference (``dE < 0``) signals a Hamiltonian or frame
     mis-assignment; :func:`variational_violations` lists them.
     """
+    if energy not in ("after", "before"):
+        raise ValueError(f"energy must be 'after' or 'before', not {energy!r}")
     out = runs.copy()
+    out["energy_reported"] = energy
     out["E_ref"] = out["system"].map({name: ref.energy for name, ref in refs.items()})
     missing = out.loc[out["E_ref"].isna(), "system"].unique()
     if len(missing):
@@ -269,7 +273,7 @@ def attach_errors(runs: pd.DataFrame, refs: Mapping[str, SystemReference]) -> pd
             out[f"dE_{suffix}"] = out[col] - out["E_ref"]
             out[f"err_{suffix}"] = out[f"dE_{suffix}"].abs()
     if {"pp_rot", "dE_before", "dE_after"} <= set(out):
-        out["dE"] = out["dE_before"].where(out["pp_rot"] == "none", out["dE_after"])
+        out["dE"] = out["dE_before"].where((out["pp_rot"] == "none") | (energy == "before"), out["dE_after"])
         out["err"] = out["dE"].abs()
     return out
 

@@ -15,7 +15,7 @@ import pandas as pd
 
 from .columns import CELL, KNOB_COLUMNS
 from .config import Study
-from .registry import KNOBS
+from .registry import KNOBS, NO_ROTATION
 from .stats import geometric_summary
 
 
@@ -35,7 +35,8 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
     out = frame[frame["shots"] >= study.min_shots].copy()
     if "method" in out:
         out = add_scorer(out)
-    out["S2_headline"] = out["S2_before"].where(out["pp_rot"] == "none", out["S2_after"])
+    unrotated = (out["pp_rot"] == "none") | (out.get("energy_reported", "after") == "before")
+    out["S2_headline"] = out["S2_before"].where(unrotated, out["S2_after"])
     if "t_sample_total" in out:
         out["t_end_to_end"] = out["t_total"].where(out["kind"] != "pp", out["t_total"] + out["t_sample_total"])
         out["t_processing"] = out["t_total"].where(out["kind"] == "pp")
@@ -69,14 +70,14 @@ def replicate_values(frame: pd.DataFrame, value: str) -> pd.Series:
     return frame.groupby("replicate", dropna=False)[value].mean().dropna()
 
 
-def summarize(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
-    """Per group of ``keys``: replicates ``n``, geometric mean error and its multiplicative SEM, mean and
-    standard deviation (over replicates) of the diagonalized dimension, and the rows whose reported spin is unknown."""
+def summarize(frame: pd.DataFrame, keys: list[str], value: str = "err") -> pd.DataFrame:
+    """Per group of ``keys``: replicates ``n``, geometric mean of ``value`` (the error; a runtime column for a runtime view) and its
+    multiplicative SEM, mean and standard deviation (over replicates) of the diagonalized dimension, and the rows whose reported spin is unknown."""
     rows = []
     for key, group in frame.groupby(keys, dropna=False, sort=False):
         key = key if isinstance(key, tuple) else (key,)
         dims = replicate_values(group, "dim")
-        rows.append({**dict(zip(keys, key)), **geometric_summary(replicate_values(group, "err")),
+        rows.append({**dict(zip(keys, key)), **geometric_summary(replicate_values(group, value)),
                      "mean_dim": dims.mean(), "std_dim": dims.std(ddof=1) if len(dims) > 1 else np.nan,
                      "n_spin_unknown": int(group["S2_headline"].isna().sum()) if "S2_headline" in group else len(group)})
     return pd.DataFrame(rows, columns=[*keys, "n", "geom_mean", "geom_sem_factor", "mean_dim", "std_dim", "n_spin_unknown"])
@@ -120,13 +121,21 @@ def select_subset(frame: pd.DataFrame, settings: Mapping[str, Any], moved: Mappi
     return chosen.iloc[0:0], None
 
 
+def exact_pt_filter(study: Study) -> dict[str, list[bool]]:
+    """The ``amp_access`` filter that ``[benchmark] exact_pt_amplitude_access`` stands for: exact PT without amplitude access (the default,
+    ``false``), with it (``true``), or both variants (``"both"``: no filter). Scorers without amplitude access (a knob of exact PT only) pass."""
+    variant = study.sections.get("benchmark", {}).get("exact_pt_amplitude_access", False)
+    return {} if variant == "both" else {"amp_access": [bool(variant)]}
+
+
 def main_subset(study: Study, data: pd.DataFrame, free: tuple[str, ...] = ()) -> pd.DataFrame:
     """Rows of the study's main-analysis subset over every system: the ``[power]`` filter without its system (and without the
-    ``free`` knobs, which the caller spans), with each system's own most preferred rotation."""
+    ``free`` knobs, which the caller spans), with exact PT as ``[benchmark] exact_pt_amplitude_access`` declares, and each system's own
+    most preferred rotation."""
     settings = study.sections.get("power")
     if not settings or data.empty:
         return data.iloc[0:0]
-    open_filter = {**settings, "filter": {k: v for k, v in settings["filter"].items() if k not in ("system", *free)}}
+    open_filter = {**settings, "filter": {**exact_pt_filter(study), **{k: v for k, v in settings["filter"].items() if k not in ("system", *free)}}}
     return pd.concat([select_subset(group, open_filter)[0] for _, group in data.groupby("system", sort=False)])
 
 
@@ -155,6 +164,51 @@ def panel_rows(frame: pd.DataFrame, combo: Mapping[str, Any]) -> pd.DataFrame:
     return frame
 
 
+def rotation_before_after(frame: pd.DataFrame, factor: str, levels: list[Any]) -> pd.DataFrame:
+    """Rows of a ``pp_rot`` ablation: each rotated run's ``err_before`` is the ``none`` level and its ``err_after`` the rotated
+    level. Rows recorded with ``pp_rot = none`` repeat ``err_before`` and are dropped, and the unrotated copy has no runtime.
+    Any other factor, and levels that do not pair ``none`` with exactly one rotation (their rotations are separate runs), pass through."""
+    rotated_levels = [level for level in levels if level != NO_ROTATION]
+    if factor != "pp_rot" or NO_ROTATION not in levels or len(rotated_levels) != 1:
+        return frame
+    rotated = frame[(frame["pp_rot"] == rotated_levels[0]) & frame["err_after"].notna()]
+    after = rotated.assign(err=rotated["err_after"], dE=rotated["dE_after"], S2_headline=rotated["S2_after"])
+    before = rotated.assign(pp_rot=NO_ROTATION, err=rotated["err_before"], dE=rotated["dE_before"],
+                            S2_headline=rotated["S2_before"])
+    for column in ("t_total", "t_end_to_end", "t_processing"):
+        if column in before:
+            before[column] = np.nan
+    return pd.concat([before, after], ignore_index=True)
+
+
+def unrotated_rows(frame: pd.DataFrame, identity: list[str]) -> pd.DataFrame:
+    """Every run as a ``pp_rot = none`` row reporting its energy before any rotation: a rotated run gives its ``err_before``. A run
+    recorded both unrotated and rotated counts once (``identity`` names the columns that tell runs apart, without ``pp_rot``; the unrotated energy tells apart unseeded runs of one replicate)."""
+    rows = frame.assign(pp_rot=NO_ROTATION, err=frame["err_before"], dE=frame["dE_before"], S2_headline=frame["S2_before"])
+    energy = frame["E_before"].round(8) if "E_before" in frame else 0.0
+    return rows.assign(_energy=energy).drop_duplicates([*(c for c in identity if c in rows), "_energy"]).drop(columns="_energy")
+
+
+def contrast_rows(spec: Mapping[str, Any], data: pd.DataFrame) -> pd.DataFrame:
+    """The rows a declared ablation or comparison reads: its filter, the rotation levels, and its factor's declared levels."""
+    factor = spec["factor"]
+    frame = rotation_before_after(select(data, spec.get("filter", {})), factor, spec["levels"])
+    if factor not in frame:
+        raise ValueError(f"{spec['name']}: unknown factor {factor}")
+    return frame[frame[factor].isin(spec["levels"])].copy()
+
+
+def has_contrast(frame: pd.DataFrame, spec: Mapping[str, Any]) -> bool:
+    """Whether ``frame`` (``contrast_rows`` of ``spec``) holds the reference and at least one other declared level of the factor."""
+    return spec["reference"] in set(frame[spec["factor"]]) and frame[spec["factor"]].nunique() >= 2
+
+
+def no_data_note(name: str, frame: pd.DataFrame, spec: Mapping[str, Any]) -> str:
+    """The one line printed for a declaration that has nothing to compare (``name``: its file stem)."""
+    present = sorted(map(str, set(frame[spec["factor"]]))) if len(frame) else []
+    return f"no data for {name}: {len(frame)} rows match its filter, levels present {present}, declared {[str(v) for v in spec['levels']]}"
+
+
 def ablation_grid(spec: Mapping[str, Any], data: pd.DataFrame, max_rows: int = 8) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     """The rows a declared ablation is drawn from, and the knobs that split them into panel rows.
 
@@ -162,8 +216,7 @@ def ablation_grid(spec: Mapping[str, Any], data: pd.DataFrame, max_rows: int = 8
     ``interaction``) that vary. A knob that varies and is not listed (nor in ``defined_by``: the knobs that come with the
     factor, such as the orbital energies with the angle source) would be averaged over in a panel, which is an error."""
     factor, name = spec["factor"], spec["name"]
-    frame = select(data, spec.get("filter", {}))
-    frame = frame[frame[factor].isin(spec["levels"])]
+    frame = contrast_rows(spec, data)
     listed = [c for c in dict.fromkeys([*spec.get("blocks", []), *([spec["interaction"]] if spec.get("interaction") else [])])
               if c not in ("system", factor)]
     rows = varying(frame, listed)

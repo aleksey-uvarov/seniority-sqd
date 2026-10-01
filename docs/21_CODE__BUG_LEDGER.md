@@ -101,7 +101,7 @@ directories without a marker check; FCI cache location ignores `--output-dir`; s
 ### O-13 Round files without seeds — OPEN (data)
 
 N2 EN-CSF round files carry no seed and some replicate folders hold two samples with different seeds, so their
-round diagnostics are skipped (`docs/sqdlab_analysis_coverage.md`†, "Limits"; `results/n2/csv/round_issues.csv`).
+round diagnostics are skipped (`docs/sqdlab_analysis_coverage.md`†, "Limits"; `results/n2/previous_data/csv/round_issues.csv`).
 
 ### O-14 Uncommitted fixes — RESOLVED (2026-09-30)
 

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 import warnings
 import pandas as pd
-from .analysis import add_scorer, prepare, select, summarize
+from .analysis import add_scorer, exact_pt_filter, prepare, select, summarize, unrotated_rows
 from .baselines import hci
 from .columns import CELL
 from .config import Study, load_study
@@ -27,6 +27,14 @@ from .store import MANIFEST
 HEADLINE_VARIES = ('method', 'amp_access', 'rounds')      # what a headline may span; everything else is fixed
 CURVE = ['system', 'condition', 'frame', 'senset', 'scorer', 'rounds', 'angles', 'pp_rot']
 UCJ_VARIANT = ['system', 'frame', 'source', 'reps', 'split_spins', 'pp_rot', 'tol']
+UCJ_SUMMARY = [*UCJ_VARIANT, 'shots']
+CCSD_COLUMNS = ['ccsd_status', 'ccsd_status_source']
+
+
+def with_ccsd_status(summary: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
+    """``summary`` with the CCSD status of its (system, source): an attribute of the amplitudes, so it never splits a variant's replicates."""
+    status = rows.drop_duplicates(['system', 'source']).reindex(columns=['system', 'source', *CCSD_COLUMNS])
+    return summary.merge(status, on=['system', 'source'], how='left')
 
 
 def regenerate_ucj(study: Study, *, dry_run: bool = False) -> None:
@@ -39,10 +47,12 @@ def regenerate_ucj(study: Study, *, dry_run: bool = False) -> None:
 
 
 def headline_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """The declared headline's rows, checked to differ only in the scorer and the rounds."""
+    """The declared headline's rows, checked to differ only in the scorer and the rounds. Exact PT is limited to the variant that
+    ``[benchmark] exact_pt_amplitude_access`` names; the returned selection records it."""
     selection = dict(settings)
     if 'experiment' in selection:
         selection['condition'] = study.experiment(selection.pop('experiment')).name
+    selection.update(exact_pt_filter(study))       # exact PT without (default) or with amplitude access, or both: [benchmark] exact_pt_amplitude_access
     q = select(data, selection)
     if q.empty:
         return q, selection
@@ -60,7 +70,7 @@ def headline_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame)
 
 
 def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, Any] | None = None, output_dir: str | Path | None = None,
-        force: bool = False, dry_run: bool = False) -> None:
+        force: bool = False, dry_run: bool = False, energy: str = "after") -> None:
     if force:
         regenerate_ucj(study, dry_run=dry_run)
         if dry_run:
@@ -76,7 +86,7 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     refs = refs or study_references(study)
     if runs is None:
         runs, _, _ = load_runs(study)
-        runs = attach_errors(runs, refs)
+        runs = attach_errors(runs, refs, energy)
     data = prepare(runs, study)
     cells = add_scorer(summarize(data, list(CELL)))
     cells.insert(0, 'curve_id', [identity_name({c: row[c] for c in CELL if c != 'shots'}) for _, row in cells.iterrows()])
@@ -88,18 +98,24 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     hci_variants.to_csv(csv / 'hci.csv', index=False)
     hci_best = hci_variants.sort_values('err').drop_duplicates(['system', 'frame', 'eps'])
     hci_best.to_csv(csv / 'hci_best.csv', index=False)
-    manifest = {'ucj_spin_completion': False, 'ucj_legacy_rows': int(ucj.legacy.sum()),
+    manifest = {'energy_reported': energy, 'ucj_energy_reported': 'after' if settings.get('ucj', {}).get('rotated', False) else 'before',
+                'ucj_spin_completion': False, 'ucj_legacy_rows': int(ucj.legacy.sum()),
                 'reference_energies': {k: v.energy for k, v in refs.items()}, 'warnings': [],
                 'hci_selection': hci_best.to_dict(orient='records')}
     if hci_variants.empty:
         manifest['warnings'].append('No HCI grid declared or eligible cached/generated curves.')
     ucj_settings = dict(settings.get('ucj', {}))
     include_legacy = ucj_settings.pop('include_legacy', False)
-    ucj_settings.setdefault('pp_rot', 'none')          # rotations belong to QSENSE; UCJ is unrotated unless a study pins another
-    candidates = select(ucj, ucj_settings)
+    ucj_rotated = ucj_settings.pop('rotated', False)
+    if ucj_rotated:
+        ucj_settings.setdefault('pp_rot', 'none')      # a study that wants rotated UCJ pins the rotation (pp_rot) it means
+        source = ucj
+    else:                                            # UCJ reports its energy before rotation: the rotated runs record it too
+        source = unrotated_rows(ucj, [*(c for c in UCJ_VARIANT if c != 'pp_rot'), 'replicate', 'seed', 'shots', 'legacy'])
+    candidates = select(source, ucj_settings)
     if not include_legacy:
         candidates = candidates[~candidates.legacy.astype(bool)]
-    summarize(candidates, [*UCJ_VARIANT, 'shots']).to_csv(csv / 'ucj_variants.csv', index=False)
+    with_ccsd_status(summarize(candidates, UCJ_SUMMARY), candidates).to_csv(csv / 'ucj_variants.csv', index=False)
     if not settings.get('qsense'):
         message = 'No benchmark.qsense headline declared; all-configuration summaries written, headline comparison omitted.'
         manifest['warnings'].append(message)
@@ -111,9 +127,9 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
         else:
             qs = summarize(q, [*CURVE, 'shots'])
             qs.to_csv(csv / 'headline_curves.csv', index=False)
-            # UCJ is not given the headline's rotation: its best ``reps`` at each budget (unrotated unless ``[benchmark.ucj]``
-            # pins ``pp_rot``); the rotation used is recorded in the comparison as ``pp_rot_ucj``.
-            variants = summarize(candidates[candidates.system.isin(q.system)], [*UCJ_VARIANT, 'shots'])
+            # UCJ is not given the headline's rotation: its best ``reps`` at each budget, reported before rotation unless
+            # ``[benchmark.ucj] rotated = true`` (then the rotation ``pp_rot`` pins); recorded in the comparison as ``pp_rot_ucj``.
+            variants = with_ccsd_status(summarize(candidates[candidates.system.isin(q.system)], UCJ_SUMMARY), candidates)
             best = variants.sort_values('geom_mean').drop_duplicates(['system', 'shots'])
             best.to_csv(csv / 'headline_ucj_best.csv', index=False)
             comparison = qs.merge(best.rename(columns={'frame': 'frame_ucj', 'pp_rot': 'pp_rot_ucj'}), on=['system', 'shots'], how='left',

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.metadata
+import itertools
 import json
 import shutil
 import tempfile
@@ -30,6 +31,24 @@ ENERGY_TOL = 1e-8
 NOISES = [1e-4] * 2 + [1e-5] * 2 + [1e-6] * 2 + [0.0]         # the last value repeats
 DAVIDSON_THRESHOLDS = [1e-8] * 4 + [1e-10]
 NORM_TOL = 1e-6                   # the expanded vector must be normalised to this
+
+
+def _schedule(values: list[float]) -> str:
+    """A per-sweep schedule as text: runs of equal values (``1e-04 x2, 1e-05 x2, 0 x1``), the last value repeating up to the sweep limit."""
+    runs = [(value, len(list(group))) for value, group in itertools.groupby(values)]
+    return ', '.join(f'{value:g} x{count}' for value, count in runs) + ' (the last value repeats)'
+
+
+def describe(version: str | None = None) -> str:
+    """How the DMRG seniority weights are produced, read from this module's constants so the caption of the seniority-weight figure cannot drift
+    from the code. ``version`` is the block2 version the weights were computed with."""
+    return (f'DMRG (BD: bond dimension): block2{f" {version}" if version else ""}, spin-adapted (SU2) singlet MPS, so BD counts spin multiplets. The orbitals '
+            'are kept in the order of the FCIDUMP (no reordering, no orbital symmetry) and the MPO is built from its one- and two-electron integrals, the core '
+            f'energy being added afterwards. Random initial MPS (seed {SEED}); BD is fixed for every sweep; at most {MAX_SWEEPS} sweeps, energy tolerance {ENERGY_TOL:g}; '
+            f'noise {_schedule(NOISES)}; Davidson thresholds {_schedule(DAVIDSON_THRESHOLDS)}; one thread. The converged state is converted to M_S = 0 (SZ symmetry), '
+            f'expanded into determinant coefficients with get_csf_coefficients (determinants pruned below |c| = {CI_CUTOFF:g}) and mapped into the CI layout of PySCF, '
+            'so the weights are summed per seniority exactly as for FCI. The energy is variational (the truncated MPS), and the largest discarded weight of the last '
+            'sweep is stored with it.')
 
 
 def _padded(values: list[float], count: int) -> list[float]:
