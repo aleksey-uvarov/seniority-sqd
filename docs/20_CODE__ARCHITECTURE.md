@@ -170,7 +170,7 @@ manuscript draft says preliminary tests found no noticeable difference and it is
 `file_fingerprint`. Content-addressed (FCIDUMP and sidecar bytes hashed), `.npy` + JSON manifest, never pickle.
 `CACHE_VERSION = 2` in the working tree (uncommitted; v1 entries hold the old random pair order). The key does
 **not** include the implementation of the angle code, so a code change in `per_csf_thetas.py` does not invalidate
-entries (`docs/en_csf_theta_selfref_investigation_handoff.md`, "Gotchas").
+entries (`docs/old_investigations/en_csf_theta_selfref_investigation_handoff.md`, "Gotchas").
 
 ### 3.6 Shot allocation without adaptation — ACTIVE (uniform) / LEGACY (priors)
 

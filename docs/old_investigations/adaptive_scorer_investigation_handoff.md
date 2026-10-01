@@ -1,5 +1,8 @@
 # Investigation: why the approximate adaptive scorers lose to uniform sampling
 
+> **Status (2026-09-30): closed.** Outcome: `docs/investigations/2026-09-15_adaptive_scorer_gauge_and_approximate_scorers.md`. Its
+> float64 round-off diagnosis was superseded: the cause was the determinant phase convention (`docs/adaptive_scorer_gauge_and_floors.md`).
+
 Repo: `/Users/rodrigo/Desktop/my_repos/seniority-sqd` (venv at `.venv`, activate before running).
 Continuing a prior session. Everything below is measured, not assumed.
 

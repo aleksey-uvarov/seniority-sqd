@@ -1,5 +1,7 @@
 # Handoff: EN-CSF reference-state investigation — coverage bugs fixed; headline finding is that the reference itself is the problem at stretched N2
 
+> **Status (2026-09-30): closed.** Outcome and where things are: `docs/investigations/2026-09-23_en_csf_reference_state_and_donor_coverage.md`.
+
 Repo: `/Users/rodrigo/Desktop/my_repos/seniority-sqd` (venv at `.venv`, activate before running).
 Continues a chain of prior sessions (see "Prior sessions" below for that history). Everything
 quantitative in the "This session" section was measured today unless marked otherwise. **Nothing

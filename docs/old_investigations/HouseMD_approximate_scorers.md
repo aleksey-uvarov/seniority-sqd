@@ -1,3 +1,6 @@
+> **Status (2026-09-30): superseded scratch note** (a pasted chat transcript). Its round-off diagnosis was wrong: the cause was
+> the determinant phase convention. Outcome: `docs/investigations/2026-09-15_adaptive_scorer_gauge_and_approximate_scorers.md`.
+
 Log, per skipped candidate: the actual value of en_denom (not just whether it tripped the guard) and whether d was skipped by en_denom_floor vs. contributed a real term. If late-round en_denom values cluster tightly near zero (genuinely near-degenerate diagonal energies, both positive and negative), that confirms the "physical near-degeneracy" story. If instead you see a lot of candidates with en_denom comfortably above 1e-12 but still contributing near-zero-magnitude junk terms (i.e., the sum is technically nonzero but so small it's indistinguishable from zero in practice), that would mean the round-off floor in the numerator is also doing damage independent of the denominator guard.
 
 

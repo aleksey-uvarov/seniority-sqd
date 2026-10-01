@@ -1,5 +1,8 @@
 # Handoff: sqdlab figure/table revision (2026-09-29)
 
+> **Status (2026-09-30): done.** The figure and table revision below was implemented on 2026-09-29 (see `sqdlab/PLAN.md`,
+> `docs/sqdlab_usage.md`). Regenerate a report with `python -m sqdlab.report studies/<n2|fe2s2|h2o>.toml --compile-tex`.
+
 Paste everything below the line into a new Claude Code session opened at the repo root. It supersedes `docs/sqdlab_orchestrator_handoff.md` (2026-09-26) for
 the analysis side; the orchestrator part of that file still holds.
 

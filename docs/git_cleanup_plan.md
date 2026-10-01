@@ -1,5 +1,46 @@
 # Git cleanup plan (Phase B), 2026-09-30
 
+## Outcome (2026-09-30)
+
+Executed. `main` = 16 commits on top of `6efe9a0d`, each green in a clean checkout; parity runs (en-csf 2.50 and
+1.10 A, MP2 2.50 A, uniform 1.10 A, adaptive en-csf 1.10 A) identical to this branch: same UCSF cache keys, byte-identical
+cached UCSFs, same energies and determinants.
+
+| commit | topic |
+|---|---|
+| `09266bee` | en-csf psi_ref from the sampled space; `discarded` tier; 15-field rows |
+| `23771828` | en-csf pool not pruned by MP2 magnitude |
+| `9dc0bb0d` | seniority-2 spin enrichment fix; optional completion between rounds |
+| `12796cb0` | uniform pi/4 angles |
+| `d599f783` | psi_ref self-row cap |
+| `970c2eaa` | deterministic UCSF pair order; CACHE_VERSION 2 |
+| `22c2bbba` | orbital-energy policy |
+| `518d7fd1` | <S^2> before/after rotation |
+| `fe28270f` | utilcsf documentation (AST-identical) |
+| `d387c418` | adaptive defaults: exploration 0, adaptation 1, W 1, beta 0 |
+| `f270c921` | `--per_state_seeding`, wired through the driver; `docs/per_state_seeding.tex` |
+| `cceb33d7` | raw run output, `.cube` files and ad hoc notebooks untracked |
+| `4f876aa6` | RHF stability repair, SCF basin map, stabilized N2 and reopt Fe2S2 inputs |
+| `d42d5eb8` | sqdlab (Python), studies (TOML), UCJ in the input basis, driver resume matching |
+| `86fc37f4` | launchers sanitized; amplitude-ablation plot scripts |
+| `eca96944` | investigation pages; architecture, ledger, negative results for main |
+
+Departures from the plan above, all by decision on 2026-09-30:
+- `--per_state_seeding` went to `main`, wired into the driver and sqdlab; the re-run recipes switch it on.
+- The N2 and Fe2S2 re-run recipes were restricted by the user to en-csf and MP2 angles x {exact PT with and without
+  amplitude access, MLE, Good-Turing}; uniform angles, UCJ, block leave-out, the uniform scorer and the robustness
+  experiments were dropped from them.
+- Tests that read the real studies skip when the sweep data is not checked out (`test_suite/study_data.py`); sqdlab's
+  path checks stay strict.
+- The repurposed launcher's "MP2 + broken" form only relabeled an en-csf `--from-samples` run (that mode takes the
+  angle and orbital-energy sources from the sample records), so `main` has the restored en-csf launcher only; the
+  as-run file is in snapshot A3 of this branch. `run_N2_HF_orbitals_mp2_energies_all_scorers.sh` (half-edited, runs
+  uniform angles) is on this branch only.
+- `docs/adaptive_scorer_gauge_and_floors.md` stays on `main` (code and tests cite it); the other two adaptive-scorer
+  docs are on this branch under `docs/old_investigations/`.
+- `results/`, the sqdlab `.md` files and the sqdlab/UCJ usage docs are on this branch only.
+- Data under `experiments/` added on this branch in `0cea4b16` was untracked here (A4); it stays in history.
+
 Plan only: nothing below has been executed. It implements `docs/git_cleanup_handoff.md` (Plan 2: archive + clean-main)
 with the decisions the user gave after Phase A. Phase C runs one step at a time, re-checks `git status` before each step,
 and keeps the full suite green in a clean worktree after each commit.
@@ -177,7 +218,7 @@ versions you may want to drop:
 
 | Doc | Branch | Before committing |
 |---|---|---|
-| `20_CODE__ARCHITECTURE.md`, `21_CODE__BUG_LEDGER.md`, `31_RESULTS__NEGATIVE_RESULTS.md` | both | They still link `docs/en_csf_theta_selfref_investigation_handoff.md`, which has moved, so repoint them to the investigation pages. The main copy describes main's code only (no oracle or self-ref flags). The ledger gets clean-main hashes. Negative results gets the self-ref rule study and the saddle vs stable frame findings. |
+| `20_CODE__ARCHITECTURE.md`, `21_CODE__BUG_LEDGER.md`, `31_RESULTS__NEGATIVE_RESULTS.md` | both | They still link `docs/old_investigations/en_csf_theta_selfref_investigation_handoff.md`, which has moved, so repoint them to the investigation pages. The main copy describes main's code only (no oracle or self-ref flags). The ledger gets clean-main hashes. Negative results gets the self-ref rule study and the saddle vs stable frame findings. |
 | `mp2_orbital_energy_policy.md` | both | lands with commit 7 |
 | `ucj_original_basis.md`, `sqdlab_usage.md`, `sqdlab_analysis_coverage.md` | archive | infrastructure docs; clean-main gets only Python/TOML infrastructure (D1) |
 | `pt_angles_reference_choice.md`, `fe2s2_frame_comparison.md`, `three_state_theta_alternative.tex` | both | check against the final code (the cap) |

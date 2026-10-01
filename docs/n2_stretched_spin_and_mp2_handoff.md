@@ -1,5 +1,7 @@
 # Handoff: stretched-N2 follow-up — stabilized Hamiltonians, the 2.50 Å wrong-spin failure, and why MP2 worked
 
+> **Status (2026-09-30): closed.** Outcome, numbers and where the data is: `docs/investigations/2026-09-24_n2_stretched_wrong_spin_and_mp2.md`.
+
 Repo: `/Users/rodrigo/Desktop/my_repos/seniority-sqd` (venv at `.venv`, activate before running).
 Follows [en_csf_theta_selfref_investigation_handoff.md](en_csf_theta_selfref_investigation_handoff.md),
 which ended on "the seniority-0 `psi_ref` has ~zero overlap with FCI at 2.50 Å; find out what that

@@ -1,5 +1,10 @@
 # Handoff: sqdlab sweep orchestrator + end-to-end analysis pipeline (2026-09-26)
 
+> **Status (2026-09-30): done.** The orchestrator and the report pipeline are in `sqdlab/` (also on `main`, Python only).
+> Plan a sweep: `python -m sqdlab.sweep studies/<study>_important_reruns.toml --all --dry-run`; report:
+> `python -m sqdlab.report studies/<study>.toml`. On 2026-09-30 the N2 and Fe2S2 re-run recipes were restricted to en-csf and
+> MP2 angles x exact PT (with and without amplitude access), MLE and Good-Turing, with per-state seeding (`main`).
+
 Paste everything below the line into a new Claude Code session opened at the repo root.
 
 ---

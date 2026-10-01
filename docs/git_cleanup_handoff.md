@@ -1,5 +1,7 @@
 # Handoff v2: build a clean `main` from a messy multi-agent repo (Plan 2: archive + clean-main)
 
+> **Status (2026-09-30): executed.** Plan, decisions and outcome: `docs/git_cleanup_plan.md`.
+
 You take over `seniority-sqd` (scientific code: SQD with Q-SENSE seniority states; see
 `docs/20_CODE__ARCHITECTURE.md`, `docs/21_CODE__BUG_LEDGER.md`, `docs/31_RESULTS__NEGATIVE_RESULTS.md`,
 `docs/current_rough_draft.tex`, `sqdlab/PLAN.md`). Several agents (Claude and Codex) edited ONE shared working

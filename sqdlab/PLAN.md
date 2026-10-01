@@ -1,5 +1,10 @@
 # sqdlab plan (updated 2026-09-28)
 
+> **Status 2026-09-30:** committed (Python and TOML on `main`, this plan on the archive branch). The N2 and Fe2S2 re-run recipes
+> were restricted by the user to en-csf and MP2 angles x exact PT (with and without amplitude access), MLE and Good-Turing
+> deflated PT, rounds {3, 9}, 3 replicates, per-state seeding on (`studies/{n2,fe2s2}_important_reruns.toml` on `main`).
+> Nothing has been launched.
+
 **Status 2026-09-29 (uncommitted):** Steps 0, 1 and 4 done: the power analysis (`results/{n2,fe2s2,h2o}/power/power_table.md`) and the curated report
 (`python -m sqdlab.report studies/<study>.toml [--compile-tex]`, ~30-90 figures and ~20-30 tables per study, `results/<study>/README.md` indexes them) are built,
 reviewed three rounds (`docs/sqdlab_adversarial_review.md`) and regenerated for n2, fe2s2 and h2o. `orbene = diag_h1` is deprecated and `auto` without a sidecar

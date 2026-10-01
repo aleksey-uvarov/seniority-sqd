@@ -2,7 +2,7 @@
 
 Written 2026-09-24, after the N2 reference-state investigation of 2026-09-23/24
 (`notebooks/on_picking_a_good_reference_state.ipynb`). Companions:
-`docs/en_csf_theta_selfref_investigation_handoff.md` (previous session),
+`docs/old_investigations/en_csf_theta_selfref_investigation_handoff.md` (previous session),
 `docs/full_rant_on_PT_angles.tex`, `docs/three_state_theta_alternative.tex`.
 
 Every number below was measured on the N2 cc-pVDZ 10o/10e FCIDUMPs at 1.10, 1.50

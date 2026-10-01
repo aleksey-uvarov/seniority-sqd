@@ -39,7 +39,7 @@ entry lists its scope and what would be needed to reopen it.
   (`utils_sample_reallocation_optimized.make_en_bandit_loo_scorer`), reallocate shots proportionally.
 - **Evidence.** Fe2S2, 5 replicates, geometric-mean |ΔE| (mHa): EN_CSF uniform 0.292, `en` 0.244, loo 0.542
   (1.85× uniform); FFP 2.687 / 1.203 / 2.961; ROHF5 2.750 / 1.308 / 3.470
-  (`docs/adaptive_scorer_investigation_handoff.md`, "The anomaly"). After the phase fix (regime C) "`loo` loses in
+  (`docs/old_investigations/adaptive_scorer_investigation_handoff.md`, "The anomaly"). After the phase fix (regime C) "`loo` loses in
   every cell and regime" (`docs/adaptive_scorer_gauge_and_floors.md` §6). N2 1.10 Å reproduces the failure
   (`notebooks/n2_1_10_adaptive_scorer_investigation.ipynb`). Current report: loo/en fold 1.22 (N2, q=0.0016),
   2.81 (Fe2S2, n=5), 7.9 (H2O) (`results/*/csv/ablation_tests.csv`, `adaptive_scorers`).
@@ -53,7 +53,7 @@ entry lists its scope and what would be needed to reopen it.
 ### A2. Oracle-free block leave-out scorer (`en_bandit_block`) versus uniform — FAILED
 
 - **Evidence.** Fe2S2 EN_CSF 0.411 vs uniform 0.292 mHa (1.41×), FFP/ROHF5 1.10×/1.13×
-  (`docs/adaptive_scorer_investigation_handoff.md`); round-9 zero-score fraction 99.6%; allocation oscillates
+  (`docs/old_investigations/adaptive_scorer_investigation_handoff.md`); round-9 zero-score fraction 99.6%; allocation oscillates
   between 3.9 and 512 effective states. Report: block/en fold 1.33 (N2), 2.12 (Fe2S2), 7.6 (H2O).
 - **Mechanism.** The leave-out energy lift of a 1–10 determinant batch is ~1e-13 Ha at any tolerance
   (table 1b of the same doc): the signal does not exist at double precision at that granularity.
@@ -63,7 +63,7 @@ entry lists its scope and what would be needed to reopen it.
 ### A3. Tightening the eigensolver tolerance to rescue loo/block — FAILED (hypothesis refuted)
 
 - **Evidence.** Round-9 zero-score fraction identical at tol 1e-8/1e-10/1e-12 (loo 0.9844, block 0.9961); energies
-  agree to 8+ decimals (`docs/adaptive_scorer_investigation_handoff.md`, Result 1). The "round-off floor" it was
+  agree to 8+ decimals (`docs/old_investigations/adaptive_scorer_investigation_handoff.md`, Result 1). The "round-off floor" it was
   meant to fix was actually the phase bug (R-2), so the conclusion "tolerance is not the problem" stands with a
   different cause (`…gauge_and_floors.md` §1).
 - **Note.** The three tight-tolerance cells are one run repeated, not independent evidence (§6 Caveats).
@@ -182,7 +182,7 @@ made them worse. Whether to use RHF or UHF is an open author question (`docs/pt_
 ### B4. Lowest-diagonal-energy CSF as reference — FAILED at 2.50 Å
 
 |⟨psi_ref|FCI⟩| = 0.9677 (1.10 Å), 0.8921 (1.50 Å), 0.0017 (2.50 Å, before `d5f0eabf`)
-(`docs/en_csf_theta_selfref_investigation_handoff.md`). Selecting by ⟨H⟩ instead of overlap "fails: the lowest-⟨H⟩
+(`docs/old_investigations/en_csf_theta_selfref_investigation_handoff.md`). Selecting by ⟨H⟩ instead of overlap "fails: the lowest-⟨H⟩
 CSF of a sector often has zero weight in the ground state" (`docs/pt_angles_reference_choice.md` §4). Alternatives
 (overlap with low-D DMRG, per-CSF self-reference, self-consistent reference from SQD rounds) are listed but not
 compared on energy (§5 plan, not built).
@@ -209,7 +209,7 @@ implementation stays with the PT2 ratio" (numbers from `study_amplitudes/three_s
 ### B7. `arctan` compression of seeded donor angles — NOT PURSUED
 
 "Tried first and works numerically, but was explicitly rejected" in favour of the existing π/4 hard cap, for
-consistency (`docs/en_csf_theta_selfref_investigation_handoff.md` §3). No energy comparison.
+consistency (`docs/old_investigations/en_csf_theta_selfref_investigation_handoff.md` §3). No energy comparison.
 
 ### B8. Donor table with `l_pair_ex=True` — SUPERSEDED
 
@@ -225,7 +225,7 @@ Was the implicit default; made opt-in in `447ad428` as "never physically motivat
 ### B10. `--theta_ref_hf` (literal HF determinant as reference) — SUPERSEDED
 
 Identical output to `--theta_ref_seniority 0` for canonical-HF orbitals after `d5f0eabf`; deprecated
-(`docs/en_csf_theta_selfref_investigation_handoff.md`, "Prior sessions").
+(`docs/old_investigations/en_csf_theta_selfref_investigation_handoff.md`, "Prior sessions").
 
 ### B11. Angle source comparison in the pilot data — mixed (INCONCLUSIVE for N2)
 
