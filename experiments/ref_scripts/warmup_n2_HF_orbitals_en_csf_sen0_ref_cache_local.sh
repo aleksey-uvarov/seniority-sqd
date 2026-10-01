@@ -4,7 +4,7 @@ set -uo pipefail
 # ============================================================
 # N2 10o/10e, plain canonical-HF orbital frame (no orbital rotation), three
 # stretch-distance geometries (1.10, 1.50, 2.50 A), EN-PER-CSF
-# pair-amplitude-source with a DIAGONALIZED-SENIORITY-0 psi_ref -- cache
+# pair-amplitude-source with a SENIORITY-0 psi_ref -- cache
 # warm-up, LOCAL (non-SLURM) script. Sibling of
 # warmup_n2_HF_orbitals_en_csf_hf_ref_cache_local.sh -- SAME molecules/cache
 # dir/seniority target/pair_amplitude_source, differing ONLY in
@@ -15,28 +15,42 @@ set -uo pipefail
 #                           HF/Aufbau determinant. No diagonalization: E_ref
 #                           is one Helm_between_CSFs call. (per_csf_thetas.py
 #                           build_hf_reference_state)
-#   --theta-ref-seniority 0  psi_ref = the LOWEST EIGENVECTOR of H
-#                           diagonalized across the FULL seniority-0 CSF
-#                           space -- every way to choose which 5 of the 10
-#                           active orbitals are doubly occupied, C(10,5) =
-#                           252 determinants for this active space (a
-#                           doubly-occupied-CI/DOCI-like reference, not a
-#                           single determinant). Same machinery Fe2S2's
-#                           default en-csf condition uses at the OPPOSITE end
-#                           of the seniority ladder (ref_sen=Omega_max=10
-#                           there; ref_sen=0 here).
+#   --theta-ref-seniority 0  psi_ref = the single lowest-diagonal-energy CSF
+#                           of the seniority-0 sector, which for this
+#                           canonical-HF frame IS the closed-shell HF/Aufbau
+#                           determinant. NO diagonalization happens below
+#                           Omega_max (measured: ref_ndets=1,
+#                           psi_ref_construction 0.000s). Fe2S2's default
+#                           en-csf condition still diagonalizes, because it
+#                           sits at the OPPOSITE end of the ladder
+#                           (ref_sen=Omega_max=10, 42 spin couplings, 252
+#                           determinants) where that is safe.
 #                           (per_csf_thetas.py build_seniority_reference_state)
 #
-# Both are still seniority-0 references (so `connected_donor_seniorities`
-# donates from ref_sen+2/+4 in both cases, per the bidirectional fix -- see
-# warmup_n2_HF_orbitals_en_csf_hf_ref_cache_local.sh's own comment on this),
-# but sen0-ref is variationally lower (a 252-determinant CI ground state can
-# only be <= the single-determinant HF energy) and has a DIFFERENT exact set
-# of nonzero <psi_ref|H|X> couplings (any of the 252 CSFs can couple, not
-# just the one HF determinant) -- so the direct/donor/pool tier split and the
-# resulting thetas are genuinely different, not two implementations of the
-# same reference. Compare their [THETA] summary lines and downstream energies
-# side by side.
+# HISTORICAL NOTE -- THIS COMPARISON IS NOW MOOT. The two options above were
+# genuinely different references when this script pair was written, and
+# comparing them was the whole point. They are now numerically IDENTICAL for
+# a canonical-HF frame: build_seniority_reference_state no longer
+# diagonalizes below Omega_max, because a multi-CSF seniority-0 psi_ref
+# shares support with the sampled seniority-0 CSFs (pair excitations preserve
+# seniority, so a sampled CSF's excited partner lands back inside psi_ref's
+# span, breaking the "X is external to psi_ref" assumption RSPT's c1/c2
+# need). It picks the single lowest-diagonal-energy CSF instead, which at
+# seniority 0 is the Aufbau determinant -- exactly what --theta-ref-hf
+# builds.
+#
+# Prefer --theta-ref-seniority 0. --theta-ref-hf is DEPRECATED
+# (build_hf_reference_state raises DeprecationWarning) and is the worse of
+# the two paths even though the determinant is the same: it hand-builds
+# psi_ref with a placeholder determinant index, so compute_per_csf_thetas'
+# is_ref_csf check never matches it and psi_ref's own pair excitations never
+# reach the direct tier. Both are still seniority-0 references, so
+# `connected_donor_seniorities` donates from ref_sen+2/+4 either way.
+#
+# Measured [THETA] from this warm-up, all three geometries (ref_ndets=1):
+#   n2_1_10  direct=32  donor=3061  pool=0  discarded=382  E_ref=-108.9537962409
+#   n2_1_50  direct=36  donor=3245  pool=0  discarded=194  E_ref=-108.6775138415
+#   n2_2_50  direct=58  donor=3223  pool=0  discarded=194  E_ref=-108.1197533876
 #
 # Hamiltonians: hamiltonians/N2_at_different_stretch_distances/10o/
 # minimal_examples_no_cheating_orbenes/ -- same FCIDUMPs every other N2
@@ -73,11 +87,10 @@ set -uo pipefail
 #
 # WHY THIS STEP EXISTS: see warmup_n2_HF_orbitals_cache_local.sh -- same
 # rationale (shared on-disk cache, safe-but-wasteful cold-cache race across
-# concurrent sweep workers; priming every key once here avoids it). Matters
-# more here than for the HF-ref sibling: the sen0 psi_ref build diagonalizes
-# a real 252x252 Hmat (cheap next to downstream diagonalizations, per
-# per_csf_thetas.build_seniority_reference_state's own docstring, but NOT
-# the near-zero cost of the single-determinant HF reference).
+# concurrent sweep workers; priming every key once here avoids it). The
+# psi_ref build itself is now free -- no diagonalization below Omega_max,
+# measured psi_ref_construction: 0.000s. What this actually primes is the
+# UCSF level, measured at 72-75s per geometry on a cache miss.
 #
 # --sample-only with the smallest --shots value: cheap, just primes the
 # cache rather than producing usable results.
@@ -167,12 +180,12 @@ CACHE_DIR="experiments/N2_sweep/ucsf_cache"
 mkdir -p "$CACHE_DIR" logs
 
 echo "=========================================="
-echo "N2 plain-HF-orbital, EN-PER-CSF diagonalized-seniority-0-reference cache warm-up (local)"
+echo "N2 plain-HF-orbital, EN-PER-CSF seniority-0-reference cache warm-up (local)"
 echo "Geometries: n2_1_10 n2_1_50 n2_2_50"
 echo "Seniority: max-seniority 6 (only)"
 echo "Cores available: $CORES"
 echo "Cache dir: $CACHE_DIR"
-echo "psi_ref: lowest eigenvector of H in the FULL seniority-0 CSF space (252 dets)"
+echo "psi_ref: single lowest-diagonal-energy seniority-0 CSF = the HF/Aufbau determinant (1 det)"
 echo "=========================================="
 
 OVERALL_OK=0

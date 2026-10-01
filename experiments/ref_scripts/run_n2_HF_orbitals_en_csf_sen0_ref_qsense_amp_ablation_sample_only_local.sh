@@ -4,16 +4,16 @@ set -uo pipefail
 # ============================================================
 # N2 10o/10e, plain canonical-HF orbital frame, three stretch-distance
 # geometries (1.10, 1.50, 2.50 A), EN-PER-CSF pair-amplitude-source with a
-# DIAGONALIZED-SENIORITY-0 psi_ref -- QSENSE-AMPLITUDE-ACCESS ablation for
+# SENIORITY-0 psi_ref -- QSENSE-AMPLITUDE-ACCESS ablation for
 # the "en" scorer, LOCAL (non-SLURM), sample-only.
 #
 # Sibling of run_n2_HF_orbitals_en_csf_hf_ref_qsense_amp_ablation_sample_only_local.sh:
 # byte-identical grid/method/dispatcher shape, differing ONLY in
 # --theta-ref-seniority "0" instead of --theta-ref-hf "true" -- see
 # warmup_n2_HF_orbitals_en_csf_sen0_ref_cache_local.sh for what that changes
-# (a 252-determinant diagonalized seniority-0 reference instead of the
-# single literal HF/Aufbau determinant) and why the two are worth comparing
-# side by side rather than being two implementations of the same thing.
+# (nothing, as of the psi_ref space-consistency fix: --theta-ref-seniority 0
+# and --theta-ref-hf now build the SAME single HF/Aufbau determinant for a
+# canonical-HF frame, and --theta-ref-hf is deprecated -- prefer this one).
 #
 # MUST run after warmup_n2_HF_orbitals_en_csf_sen0_ref_cache_local.sh has
 # completed for all three geometries (shared UCSF cache, keyed on molecule
@@ -170,12 +170,12 @@ wait_for_slot() {
 mkdir -p logs
 
 echo "=========================================="
-echo "N2 HF-orbital, EN-PER-CSF diagonalized-seniority-0-reference -- qsense-amplitude-access ablation (local, sample-only)"
+echo "N2 HF-orbital, EN-PER-CSF seniority-0-reference -- qsense-amplitude-access ablation (local, sample-only)"
 echo "Geometries: n2_1_10 n2_1_50 n2_2_50"
 echo "Cores available: $CORES   Cores per method: $CORES_PER_METHOD"
 echo "Replicates: $REPLICATES   Shots: $SHOTS"
 echo "Adaptive rounds: $NROUNDS_ADAPT   explicit-access-to-qsense-amplitudes: $QSENSE_VALUES"
-echo "psi_ref: lowest eigenvector of H in the FULL seniority-0 CSF space (--theta-ref-seniority 0)"
+echo "psi_ref: single lowest-diagonal-energy seniority-0 CSF = the HF/Aufbau determinant (--theta-ref-seniority 0)"
 echo "Tasks to run: $(( REPLICATES * 3 )) (geometries x replicates), sequentially"
 echo "=========================================="
 

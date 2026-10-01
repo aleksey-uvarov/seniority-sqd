@@ -3,7 +3,7 @@ set -uo pipefail
 
 # ============================================================
 # N2 10o/10e, plain canonical-HF orbital frame, EN-PER-CSF pair-amplitude-
-# source with a DIAGONALIZED-SENIORITY-0 psi_ref -- diagonalization pass ("pp") for the
+# source with a SENIORITY-0 psi_ref -- diagonalization pass ("pp") for the
 # EN-BANDIT GOOD-TURING ablation, on top of the sample-only sweep in
 # experiments/N2_sweep/HF_orbitals_en_csf_sen0_ref_en_bandit_goodturing_ablation-sample-only/.
 #
@@ -135,13 +135,13 @@ CORES_PER_METHOD=$(( CORES / N_METHODS ))
 mkdir -p logs
 
 echo "=========================================="
-echo "N2 HF-orbital, EN-PER-CSF diagonalized-seniority-0-reference -- EN-bandit Good-Turing ablation pp sweep (--from-samples, local)"
+echo "N2 HF-orbital, EN-PER-CSF seniority-0-reference -- EN-bandit Good-Turing ablation pp sweep (--from-samples, local)"
 echo "Geometries: n2_1_10 n2_1_50 n2_2_50"
 echo "Replicates: $REP_START..$REPLICATES   Shots: $SHOTS   Jobs/method: $JOBS_PER_METHOD"
 echo "rotate_orbitals: $ROTATE_ORBITALS   gradient: $ROTATION_GRADIENT_METHOD   max_macro: $ROTATION_MAX_MACRO"
 echo "Cores available: $CORES   Cores per method: $CORES_PER_METHOD"
 echo "Samples from: $SAMPLES_BASE_DIR"
-echo "psi_ref: lowest eigenvector of H in the FULL seniority-0 CSF space (--theta-ref-seniority 0)"
+echo "psi_ref: single lowest-diagonal-energy seniority-0 CSF = the HF/Aufbau determinant (--theta-ref-seniority 0)"
 echo "NOTE: --from-samples => --read_only in main.py; adaptive_sampling_scorer/en_bandit_window/"
 echo "      en_bandit_beta/en_bandit_skip_unfunded/adaptive_n_rounds ride along per-row from the"
 echo "      sample-only JSONL, not re-specified here."

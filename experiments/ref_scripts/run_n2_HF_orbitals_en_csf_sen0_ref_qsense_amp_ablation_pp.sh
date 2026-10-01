@@ -3,7 +3,7 @@ set -uo pipefail
 
 # ============================================================
 # N2 10o/10e, plain canonical-HF orbital frame, EN-PER-CSF pair-amplitude-
-# source with a DIAGONALIZED-SENIORITY-0 psi_ref -- diagonalization pass ("pp") for the
+# source with a SENIORITY-0 psi_ref -- diagonalization pass ("pp") for the
 # QSENSE-AMPLITUDE-ACCESS ablation, on top of the sample-only sweep in
 # experiments/N2_sweep/HF_orbitals_en_csf_sen0_ref_qsense_amp_ablation_sample-only/.
 #
@@ -90,7 +90,7 @@ REPLICATES="${REPLICATES:-5}"
 # so a single cell can be targeted without racing a neighbouring pp pass:
 # REP_START=5 REPLICATES=5 does replicate 5 only.
 REP_START="${REP_START:-1}"
-JOBS_PER_METHOD="${JOBS:-4}"
+JOBS_PER_METHOD="${JOBS:-5}"
 SHOTS="${SHOTS:-10000,100000,1000000,10000000}"
 ROTATE_ORBITALS="${ROTATE_ORBITALS:-true}"
 ROTATION_GRADIENT_METHOD="${ROTATION_GRADIENT_METHOD:-analytical}"
@@ -135,13 +135,13 @@ CORES_PER_METHOD=$(( CORES / N_METHODS ))
 mkdir -p logs
 
 echo "=========================================="
-echo "N2 HF-orbital, EN-PER-CSF diagonalized-seniority-0-reference -- qsense-amplitude-access ablation pp sweep (--from-samples, local)"
+echo "N2 HF-orbital, EN-PER-CSF seniority-0-reference -- qsense-amplitude-access ablation pp sweep (--from-samples, local)"
 echo "Geometries: n2_1_10 n2_1_50 n2_2_50"
 echo "Replicates: $REP_START..$REPLICATES   Shots: $SHOTS   Jobs/method: $JOBS_PER_METHOD"
 echo "rotate_orbitals: $ROTATE_ORBITALS   gradient: $ROTATION_GRADIENT_METHOD   max_macro: $ROTATION_MAX_MACRO"
 echo "Cores available: $CORES   Cores per method: $CORES_PER_METHOD"
 echo "Samples from: $SAMPLES_BASE_DIR"
-echo "psi_ref: lowest eigenvector of H in the FULL seniority-0 CSF space (--theta-ref-seniority 0)"
+echo "psi_ref: single lowest-diagonal-energy seniority-0 CSF = the HF/Aufbau determinant (--theta-ref-seniority 0)"
 echo "NOTE: --from-samples => --read_only in main.py; explicit_access_to_qsense_amplitudes"
 echo "      rides along per-row from the sample-only JSONL, not re-specified here."
 echo "=========================================="

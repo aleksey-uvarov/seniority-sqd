@@ -176,6 +176,7 @@ for MOL_IDX in 0 1 2; do
         --seed "42" \
         --orbene-source "sidecar" \
         --cache-dir "$CACHE_DIR" \
+        --export-pair-amplitudes \
         "${ORBENE_ARGS[@]}" \
         2>&1 | tee "logs/n2_HF_orbitals_cache_warmup_${MOL_NAME}_local.out"
 
