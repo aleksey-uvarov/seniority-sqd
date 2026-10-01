@@ -154,7 +154,7 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 | R-34 | Smaller historical fixes with little recorded detail: non-unique determinants with `--split_spins` (`162098bc`), line breaks when writing large determinants (`9e552d7f`), nuclear energy in the benchmarker (`a987fae2`), `select_ia_pairs` parallel bug (`53fcd366`, `ceacd85d`), UCSF/SD sampling mistakes (`05cee8fb`, `c543de2a`), `ModuleNotFoundError: utilcsf` (`92184144`) | commit subjects only | same commits | UNKNOWN |
 
 Test-suite state on `main` (2026-09-30): 381 passed, 45 skipped in a fresh clone (sweep data and notebook summary
-CSVs are not in git; three tests need an `FE2S2_FCIDUMP` env var); 422 passed with the data on disk. Each commit of the
+CSVs are not in git; three tests need an `FE2S2_FCIDUMP` env var); 423 passed, 3 skipped with the data on disk. Each commit of the
 cleanup passed the full suite in a clean checkout. The earlier handoffs recorded 2, then 8, failures in
 `test_per_csf_thetas.py` and 3 THETA-regex failures in `test_sweep_en_csf.py`; the 15-field schema update in
 `09266bee` brought the tests in line with the code.

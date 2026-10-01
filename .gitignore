@@ -289,3 +289,7 @@ fcidump_test.dat
 
 # Archived raw run output under experiments/ (CSV/JSONL are ignored above).
 experiments/**/*.zip
+
+# Orbital-rotation outputs written next to sweep results (--rotate_orbitals); no extension, so the
+# CSV/JSONL rules above miss them. Tracked Hamiltonians never start with this prefix.
+rotated_FCIDUMP_*

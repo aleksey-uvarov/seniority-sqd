@@ -1,8 +1,8 @@
 # Code architecture
 
 Snapshot: 2026-09-30, `main` after the repository cleanup (written 2026-09-29 against the working tree, updated for
-`main`). Test suite (`.venv/bin/python -m pytest -q test_suite`): 381 passed, 45 skipped in a fresh clone; 422 passed
-with the sweep data on disk. The skips are tests that read sweep data or notebook summary CSVs that are not in git
+`main`). Test suite (`.venv/bin/python -m pytest -q test_suite`): 381 passed, 45 skipped in a fresh clone; 423 passed,
+3 skipped with the sweep data on disk. The skips are tests that read sweep data or notebook summary CSVs that are not in git
 (`test_suite/study_data.py`), plus three that need an `FE2S2_FCIDUMP` env var (`test_suite/test_orbene.py`).
 
 Paths marked † are not on `main`: they live on the tag `investigations-2026-09-30` (branch
@@ -30,7 +30,7 @@ and "dressed" with pair-excitation rotations (UCSFs). Shots can be reallocated a
 adaptive rounds using a scorer. The standard UCJ-SQD pipeline and HCI serve as baselines.
 
 Systems with Hamiltonians in the repo: N2 cc-pVDZ 10o/10e at several bond lengths, [2Fe-2S] 10e/10o CASSCF
-active space, H2O cc-pVDZ 6o/8e at three geometries, H2/STO-3G (`hamiltonians/`).
+active space, H2O cc-pVDZ 6o/8e at three geometries, H2/STO-3G at 0.7414 Å (`hamiltonians/h2_sto3g_0.7414_*`).
 
 ---
 
@@ -301,7 +301,7 @@ helpers (`get_on_idx`, `get_S_squared`, …).
 | `--theta_ref_hf`, `build_hf_reference_state` | deprecated in `d5f0eabf` |
 | `--supplement_en_by_mp2` | kept only to reproduce pre-existing runs (`main.py`) |
 | `sqdlab/legacy/` | "Temporary. Delete this package …" (`sqdlab/legacy/__init__.py`) |
-| root files `n2_output_*`, `n2_10o10e_check_*`, `fcidump_test.dat` | untracked outputs of `make_fcidump_and_ccsd.py` runs and of `test_avo_simple.py` (`fcidump_test.dat`, ignored) |
+| `fcidump_test.dat`, `rotated_FCIDUMP_*` | written by `test_avo_simple.py` into the working directory, and by `--rotate_orbitals` next to sweep results; both ignored |
 
 ---
 
@@ -337,6 +337,8 @@ determinant counts the sweep parses; stderr carries `[TIMING]`, `[SPIN]`, `[THET
   `main._sd_to_decimal` since `6efe9a0d`, bug ledger R-35).
 - **Frames.** A frame is a distinct set of integrals, not a file (`sqdlab/references.py`); one input FCIDUMP per
   system for new runs (`docs/ucj_original_basis.md`†).
+- **Environment.** Python 3.12 (`.python-version`); dependencies in `pyproject.toml` / `uv.lock` (`uv sync`); PyCI has
+  no macOS wheel and is installed by `env/install_pyci_macos.sh`.
 - **Line endings.** `main.py` and `experiments/parameter_sweep_naive_grid_search.py` are CRLF; text-mode rewrites
   convert them silently and explode the diff.
 - **Reference energies.** Fe2S2 10e10o singlet FCI −116.5171803042 Ha via `direct_spin0`; a single-root
