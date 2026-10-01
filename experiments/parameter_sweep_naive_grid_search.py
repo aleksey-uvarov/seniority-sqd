@@ -636,7 +636,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
     unique_id_for_this_run += f"_{uuid.uuid4().hex[:8]}"  # Ensure uniqueness
 
     cmd = [
-        'python3', str(main_py_path), str(molecule_path),
+        sys.executable, str(main_py_path), str(molecule_path),
         str(config['lowest_mo_csf']), str(config['highest_mo_csf']),
         str(config['lowest_mo_ucsf']), str(config['highest_mo_ucsf']),
         '--mp2_ampld_thrsh', str(config.get('mp2_ampld_thrsh', 0.0)),

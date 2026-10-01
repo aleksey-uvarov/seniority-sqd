@@ -204,12 +204,16 @@ def execute(study, exp, calls, *, dry_run=False, force=False):
             failed=[]
             with ThreadPoolExecutor(max_workers=1 if stage=='warmup' else workers) as pool:
                 futures=[pool.submit(run,c) for c in stage_calls]
-                for future in as_completed(futures):
-                    call,record=future.result()
-                    with manifest.open('a') as fh:fh.write(json.dumps(record)+'\n')
-                    print(f"{stage}: {call.group}/{call.replicate}/{call.method}: exit {record['exit_code']}")
-                    if exp.stage_outputs:subprocess.run(['git','add','-f','--',str(call.output),str(manifest)],cwd=REPO_ROOT,check=True)
-                    if record['exit_code']:failed.append(record['log'])
+                try:
+                    for future in as_completed(futures):
+                        call,record=future.result()
+                        with manifest.open('a') as fh:fh.write(json.dumps(record)+'\n')
+                        print(f"{stage}: {call.group}/{call.replicate}/{call.method}: exit {record['exit_code']}")
+                        if exp.stage_outputs:subprocess.run(['git','add','-f','--',str(call.output),str(manifest)],cwd=REPO_ROOT,check=True)
+                        if record['exit_code']:failed.append(record['log'])
+                except BaseException:
+                    pool.shutdown(wait=False,cancel_futures=True)     # an interrupt must not start the queued calls
+                    raise
             if failed:raise RuntimeError(f'{stage} failed; dependent stages stopped. Logs: {failed}')
 
 

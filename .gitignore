@@ -263,7 +263,9 @@ nohup.out
 # extension-based rules above, FCIDUMP/.npy/.log files inside these specific
 # directories aren't caught by any blanket rule, so they're named explicitly.
 /experiments/Fe2S2_sweep/
+/experiments/Fe2S2_sweep_important_reruns/
 /experiments/N2_sweep/
+/experiments/N2_sweep_important_reruns/
 /logs/
 
 # Old N2 sampled-SD result dump, deliberately untracked (see "Untrack the
