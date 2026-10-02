@@ -1,0 +1,91 @@
+# N2 (10e,14o) pilot, declared 2026-10-02. Same recipe as studies/n2_important_reruns.toml, on the larger active space (frozen core orbitals 0, 1 and 12 frozen virtuals of the cc-pVDZ
+# calculation; active orbitals 2 to 15, so the 14 orbitals are 2sigma_g, 2sigma_u, 3sigma_g, 1pi_u, then the virtuals). Full space: C(14,5)^2 = 4,008,004 determinants (FCI: 25 s, 1 GB).
+# Fixed: EN-CSF angles, exact PT without amplitude access, pair window = all 14 orbitals (ucsf_space 0-13), seniority set 0-2-4-6, no post-sampling rotation (a separate pp pass on the same samples later).
+# Swept: the CSF window (orbitals that may hold open shells; those below it are permanently doubly occupied) 0-9 | 2-11 | 2-13, the round count, and the shot budget.
+# Singlet CSFs with seniority <= 6: 0-9 (10 e in 10 orbitals) 18,102; 2-11 (6 e in 10) 4,950; 2-13 (6 e in 12) 15,730. Nothing here has been launched; see docs/handoff_2026-10-02_n2_14o_pilot.md.
+
+[study]
+name = "n2_14o"
+label = "N$_2$ (cc-pVDZ, 10e,14o)"
+chem_acc_ha = 0.0016
+min_shots = 10000
+output_dir = "results/n2_14o/pilot"
+sweep_root = "experiments/N2_14o_sweep"
+
+[systems."1.10"]
+geometry = "1.10"
+label = "N$_2$ 1.10 \\AA"
+nelec = [5, 5]
+[systems."1.10".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_FCIDUMP"
+
+[systems."1.50"]
+geometry = "1.50"
+label = "N$_2$ 1.50 \\AA"
+nelec = [5, 5]
+[systems."1.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_FCIDUMP"
+
+[systems."2.50"]
+geometry = "2.50"
+label = "N$_2$ 2.50 \\AA"
+nelec = [5, 5]
+[systems."2.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_FCIDUMP"
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 5     # the pilot runs replicate 1 only (--replicates 1); the same five as the 10-orbital study later
+cache_dir = "experiments/N2_14o_sweep/ucsf_cache"
+label = "EN-CSF angles, exact PT without amplitude access"
+
+[experiment.knobs]
+per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+csf_space = ["0-9", "2-11", "2-13"]     # one group per window
+ucsf_space = "0-13"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [10000, 100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+# Pilot resources: few jobs per call, so the memory of one job is measurable and the machine is not oversubscribed; raise them once the cost is known.
+[experiment.resources]
+max_concurrent = 1
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none"]
+
+# The CSF window against the full-orbital window: error against shots and against the diagonalized dimension, per system and round count.
+[[comparison]]
+name = "csf_window"
+description = "CSF window 0-9 (10 electrons in 10 orbitals), 2-11 (6 electrons in 10 orbitals) and 2-13 (6 electrons in 12 orbitals), pair window 0-13, exact PT without amplitude access."
+factor = "csf_space"
+reference = "0-9"
+levels = ["0-9", "2-11", "2-13"]
+blocks = ["system", "rounds"]
+dimension = true
