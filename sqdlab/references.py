@@ -42,6 +42,12 @@ MAPPING_AGREEMENT_HA = 1e-9
 SPIN_TOL = 1e-6
 PYCI_TOL = 1e-15
 SOLVER_TAG = f"pyci-exact/tol{PYCI_TOL:g}/v4"
+# PyCI builds the whole sparse Hamiltonian: fine up to ~1e6 determinants, but (10e,14o) N2 (4,008,004) needed over 100 GB and was killed. Above this
+# size the ground state comes from PySCF's matrix-free direct_spin1 (4,008,004 determinants: 25 s, 1 GB), which also returns the CI vector in PySCF's layout.
+MATRIX_FREE_MIN_DETS = 1_000_000
+PYSCF_TOL = 1e-12
+MATRIX_FREE_TAG = f"pyscf-direct_spin1/tol{PYSCF_TOL:g}/v1"
+SOLVER_TAGS = (SOLVER_TAG, MATRIX_FREE_TAG)
 
 
 class ReferenceEnergyError(RuntimeError):
@@ -58,7 +64,7 @@ class FciResult:
     def civec(self) -> np.ndarray:
         """Ground-state CI vector in PySCF (alpha-string, beta-string) layout."""
         meta, civec = _read_cache(self.cache_path)
-        if meta is None or meta["sha256"] != self.sha256 or meta["solver"] != SOLVER_TAG:
+        if meta is None or meta["sha256"] != self.sha256 or meta["solver"] not in SOLVER_TAGS:
             raise ReferenceEnergyError(f"{self.cache_path} no longer holds this solve; recompute the reference")
         return civec
 
@@ -76,16 +82,12 @@ class SystemReference:
         return max(energies) - min(energies) if energies else 0.0
 
 
-def _solve(path: Path, nelec: tuple[int, int], spin: int) -> tuple[float, float, np.ndarray]:
-    try:
-        import pyci
-    except ImportError as exc:
-        raise ReferenceEnergyError("PyCI is required for reference energies (see env/README.md; "
-                                   "`uv sync` uninstalls it on macOS)") from exc
+def _solve(path: Path, nelec: tuple[int, int], spin: int) -> tuple[float, float, np.ndarray, str]:
+    """``(energy, <S^2>, CI vector in PySCF layout, solver tag)`` of the FCIDUMP's ground state."""
+    from math import comb
     from pyscf import fci
     from pyscf.fci import cistring
     from pyscf.tools import fcidump
-
     try:
         data = fcidump.read(str(path), verbose=False)
         norb = int(data["NORB"])
@@ -95,27 +97,38 @@ def _solve(path: Path, nelec: tuple[int, int], spin: int) -> tuple[float, float,
     if int(data["NELEC"]) != sum(nelec) or int(data.get("MS2", 0)) != nelec[0] - nelec[1]:
         raise ReferenceEnergyError(f"{path}: NELEC/MS2 = {data['NELEC']}/{data.get('MS2', 0)} "
                                    f"do not match the system's nelec={nelec}")
-    ham = pyci.hamiltonian(str(path))
-    wfn = pyci.fullci_wfn(ham.nbasis, *nelec)
-    wfn.add_all_dets()
-    energies, vectors = pyci.sparse_op(ham, wfn).solve(n=1, tol=PYCI_TOL)
-    energy = float(energies[0])
+    if comb(norb, nelec[0]) * comb(norb, nelec[1]) > MATRIX_FREE_MIN_DETS:
+        from pyscf import ao2mo
+        energy, civec = fci.direct_spin1.FCI().kernel(np.asarray(data["H1"]), ao2mo.restore(1, data["H2"], norb), norb, nelec,
+                                                      tol=PYSCF_TOL, max_cycle=500)
+        energy, tag = float(energy) + data["ECORE"], MATRIX_FREE_TAG
+    else:
+        try:
+            import pyci
+        except ImportError as exc:
+            raise ReferenceEnergyError("PyCI is required for reference energies (see env/README.md; "
+                                       "`uv sync` uninstalls it on macOS)") from exc
+        ham = pyci.hamiltonian(str(path))
+        wfn = pyci.fullci_wfn(ham.nbasis, *nelec)
+        wfn.add_all_dets()
+        energies, vectors = pyci.sparse_op(ham, wfn).solve(n=1, tol=PYCI_TOL)
+        energy, tag = float(energies[0]), SOLVER_TAG
 
-    dets = wfn.to_det_array()                     # (ndet, 2, nword) alpha/beta bit strings
-    if dets.shape[2] != 1:
-        raise ReferenceEnergyError(f"{path}: more than 64 orbitals is not supported")
-    civec = np.zeros((cistring.num_strings(norb, nelec[0]), cistring.num_strings(norb, nelec[1])))
-    civec[cistring.strs2addr(norb, nelec[0], dets[:, 0, 0].astype(np.int64)),
-          cistring.strs2addr(norb, nelec[1], dets[:, 1, 0].astype(np.int64))] = vectors[0]
-    remapped = fci.direct_spin1.energy(data["H1"], data["H2"], civec, norb, nelec) + data["ECORE"]
-    if abs(remapped - energy) > MAPPING_AGREEMENT_HA:
-        raise ReferenceEnergyError(f"{path}: PySCF energy of the mapped PyCI vector ({remapped:.12f}) "
-                                   f"differs from the eigenvalue ({energy:.12f}); determinant layout mismatch")
+        dets = wfn.to_det_array()                     # (ndet, 2, nword) alpha/beta bit strings
+        if dets.shape[2] != 1:
+            raise ReferenceEnergyError(f"{path}: more than 64 orbitals is not supported")
+        civec = np.zeros((cistring.num_strings(norb, nelec[0]), cistring.num_strings(norb, nelec[1])))
+        civec[cistring.strs2addr(norb, nelec[0], dets[:, 0, 0].astype(np.int64)),
+              cistring.strs2addr(norb, nelec[1], dets[:, 1, 0].astype(np.int64))] = vectors[0]
+        remapped = fci.direct_spin1.energy(data["H1"], data["H2"], civec, norb, nelec) + data["ECORE"]
+        if abs(remapped - energy) > MAPPING_AGREEMENT_HA:
+            raise ReferenceEnergyError(f"{path}: PySCF energy of the mapped PyCI vector ({remapped:.12f}) "
+                                       f"differs from the eigenvalue ({energy:.12f}); determinant layout mismatch")
     s2, _ = fci.spin_op.spin_square(civec, norb, nelec)
     if abs(s2 - spin * (spin + 1)) > SPIN_TOL:
         raise ReferenceEnergyError(f"{path}: FCI ground state has <S^2>={s2:.6g} but the system declares "
                                    f"S={spin}; the declared spin is not the ground state's")
-    return energy, float(s2), civec
+    return energy, float(s2), civec, tag
 
 
 def _atomic_savez(target: Path, **arrays: np.ndarray) -> None:
@@ -155,13 +168,13 @@ def fci_reference(path: str | Path, nelec: tuple[int, int], spin: int, cache_dir
     sha = hashlib.sha256(blob).hexdigest()
     cache_path = cache_dir / f"{sha[:16]}_{nelec[0]}_{nelec[1]}_S{spin}.npz"
     meta, _ = _read_cache(cache_path)
-    if meta is not None and meta.get("solver") == SOLVER_TAG and meta.get("sha256") == sha:
+    if meta is not None and meta.get("solver") in SOLVER_TAGS and meta.get("sha256") == sha:
         return FciResult(meta["energy"], meta["s2"], sha, cache_path)
     with tempfile.TemporaryDirectory() as scratch:
         snapshot = Path(scratch) / source.name
         snapshot.write_bytes(blob)
-        energy, s2, civec = _solve(snapshot, nelec, spin)
-    meta = {"energy": energy, "s2": s2, "sha256": sha, "solver": SOLVER_TAG, "fcidump": display_path(source)}
+        energy, s2, civec, tag = _solve(snapshot, nelec, spin)
+    meta = {"energy": energy, "s2": s2, "sha256": sha, "solver": tag, "fcidump": display_path(source)}
     _atomic_savez(cache_path, civec=civec, meta=np.array(json.dumps(meta)))
     return FciResult(energy, s2, sha, cache_path)
 

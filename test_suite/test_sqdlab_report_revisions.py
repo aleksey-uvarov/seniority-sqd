@@ -204,3 +204,12 @@ def test_ucj_legend_states_the_fixed_configuration_or_that_the_best_was_taken():
     assert figures.ucj_names(rows)['u'].startswith('UCJ-SQD, reps = 3, split spins on, CCSD angles, n=5')
     mixed = rows.assign(reps=[2, 3])
     assert 'best reps and split spins (reps annotated)' in figures.ucj_names(mixed)['u']
+
+
+def test_cache_warm_up_samples_the_smallest_declared_budget(tmp_path):
+    """A fixed 1000-shot warm-up failed ("fewer shots than UCSFs") for a window with 1,486 states although its real budgets (>= 1e4) are fine."""
+    from sqdlab.sweep import plan
+    sty = load_study(REPO_ROOT / 'studies' / 'n2_14o_pilot.toml')
+    exp = next(iter(sty.experiments.values()))
+    warm = [c for c in plan(sty, exp, replicates=[1], only=['1.10']) if c.stage == 'warmup']        # 1.10 A has no cache yet (1.50 A is warmed)
+    assert len(warm) == 3 and all(c.argv[c.argv.index('--shots') + 1] == str(min(exp.knobs['shots'])) for c in warm)

@@ -407,7 +407,7 @@ def test_files_of_one_frame_must_hold_the_same_integrals(tmp_path: Path) -> None
 def test_corrupt_fci_cache_is_recomputed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
     monkeypatch.setattr(references, "_solve",
-                        lambda path, nelec, spin: calls.append(path) or (-1.0, 0.0, np.zeros((2, 2))))
+                        lambda path, nelec, spin: calls.append(path) or (-1.0, 0.0, np.zeros((2, 2)), references.SOLVER_TAG))
     first = references.fci_reference(FCIDUMP, (5, 5), 0, tmp_path)
     first.cache_path.write_bytes(b"not a zip")
     second = references.fci_reference(FCIDUMP, (5, 5), 0, tmp_path)
@@ -447,3 +447,15 @@ def test_h2o_legacy_layout_loads_and_every_experiment_gets_one_raw_table(tmp_pat
     files = sorted((tmp_path / 'raw').glob('*.csv'))
     assert [f.stem for f in files] == ['H2O_compare_all', 'SQD']
     assert sum(len(pd.read_csv(f, low_memory=False)) for f in files) == len(runs) + len(samples) + len(ucj)
+
+
+def test_large_spaces_use_the_matrix_free_solver_and_agree_with_pyci_where_both_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Above MATRIX_FREE_MIN_DETS the reference comes from PySCF's direct_spin1 (PyCI's explicit Hamiltonian needs >100 GB at 4M determinants); the
+    two solvers must give the same energy, and the cache is read back under either solver tag."""
+    pytest.importorskip("pyci")
+    path = ("hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_10o10e_FCIDUMP")
+    pyci_result = references.fci_reference(path, (5, 5), 0, tmp_path / "pyci")
+    monkeypatch.setattr(references, "MATRIX_FREE_MIN_DETS", 1000)          # 63,504 determinants now count as large
+    free = references.fci_reference(path, (5, 5), 0, tmp_path / "free")
+    assert free.energy == pytest.approx(pyci_result.energy, abs=1e-9) and abs(free.s2) < 1e-8
+    assert free.civec().shape == (252, 252) and references.fci_reference(path, (5, 5), 0, tmp_path / "free").cache_path == free.cache_path
