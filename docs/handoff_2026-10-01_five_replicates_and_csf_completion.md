@@ -53,8 +53,8 @@ completion sweeps (the largest) until the main ones are done. Interrupting is sa
 1. `python -m sqdlab.report studies/<s>_important_reruns.toml` and the same with `--energy before`, for n2 and fe2s2 (all four in parallel is fine, ~30 s each).
 2. Check n = 5 in `csv/headline_curves.csv`, `cells.csv`, the legends, and that `ablations/ablation_csf_completion_between_rounds_{en_csf,mp2}*` exist (they print "no data for ..." until the ON level exists).
 3. Look at the SD bands and the replicate points: with five replicates the wide Good-Turing bands at 1e4 shots should tighten or stay; do not enlarge or hide anything.
-4. Known caveats that still hold: the clustered OLS needs 10 clusters (N2 has 9 systems x seeds clusters only with 5 replicates: 3 systems x 5 = 15, so it becomes inferential for N2; Fe2S2 has 5), the exact Wilcoxon
-   at n = 5 can reach p = 0.0625 two-sided at best, wrong-spin rows are still included in every statistic.
+4. Caveats that still hold: the clustered OLS needs 10 independent clusters (system x seed). N2 has 3 systems x 5 seeds = 15 after this run, so its OLS becomes inferential; Fe2S2 has 1 x 5 = 5, so
+   its OLS stays descriptive. At n = 5 pairs the smallest two-sided exact Wilcoxon p is 0.0625, still above 0.05. Wrong-spin rows are still included in every statistic.
 5. Update `docs/20_CODE__ARCHITECTURE.md` if the ablation set changes, then commit (no raw data; `experiments/` and `results/` are ignored).
 
 ## Open items (not part of this run)
