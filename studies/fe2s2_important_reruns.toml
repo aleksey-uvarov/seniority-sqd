@@ -4,7 +4,7 @@
 # {1e4, 1e5, 1e6, 1e7}; every nuisance fixed (completion off, W = 1, beta = 0, no unfunded skipping, spin completion
 # on, tol 1e-8). Rotation: final analytical rotation (at most 20 macro-iterations) and "none", post-processed from the
 # same samples. Seniority restriction (added 2026-10-01): EN-CSF and MP2 angles, sets 6-8-10 and 8-10,
-# same grid and seeds. Three replicates per cell (chosen 2026-09-29). Per-state seeding on: the runs of a replicate share
+# same grid and seeds. Five replicates per cell (three chosen 2026-09-29, replicates 4 and 5 added 2026-10-01). Per-state seeding on: the runs of a replicate share
 # one seed, and with it every draw their allocations allow, so scorer and budget comparisons are paired; each run's
 # law is unchanged (docs/per_state_seeding.tex).
 # MP2 near-degeneracy clip: 1e-5 Ha (utilcsf.py); mp2_thrsh below is amplitude pruning, a separate control.
@@ -32,7 +32,7 @@ reopt = "hamiltonians/Fe2S2/CASSF_ROHF_orbenes/fe2s2_10e10o_casscf_20260827_reop
 systems = ["fe2s2"]
 frame = "CASSCF"
 methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 3     # chosen by the user, 2026-09-29
+replicates = 5     # 3 chosen 2026-09-29; two more (4, 5) added 2026-10-01 so every experiment has five
 cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
 label = "EN-CSF angles"
 
@@ -69,7 +69,7 @@ pp_rot = ["none", "analytical_max20"]
 systems = ["fe2s2"]
 frame = "CASSCF"
 methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 3     # chosen by the user, 2026-09-29
+replicates = 5     # 3 chosen 2026-09-29; two more (4, 5) added 2026-10-01 so every experiment has five
 cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
 label = "MP2 angles, closed-shell HF orbital energies"
 
@@ -104,7 +104,7 @@ pp_rot = ["none", "analytical_max20"]
 systems = ["fe2s2"]
 frame = "CASSCF"
 methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 3     # same seeds as the full-set runs, so restricted and full sets are paired
+replicates = 5     # same seeds as the full-set runs, so restricted and full sets are paired (3 originally, 4 and 5 added 2026-10-01)
 cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
 label = "EN-CSF angles, restricted seniority sets"
 
@@ -141,7 +141,7 @@ pp_rot = ["none", "analytical_max20"]
 systems = ["fe2s2"]
 frame = "CASSCF"
 methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 3     # same seeds as the full-set runs, so restricted and full sets are paired
+replicates = 5     # same seeds as the full-set runs, so restricted and full sets are paired (3 originally, 4 and 5 added 2026-10-01)
 cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
 label = "MP2 angles, closed-shell HF orbital energies, restricted seniority sets"
 
@@ -176,12 +176,12 @@ pp_rot = ["none", "analytical_max20"]
 # to QSENSE), no spin completion. ccsd_reference = "input" keeps the FCIDUMP's own orbitals and their fixed Aufbau reference (no SCF re-optimization), as the earlier
 # UCJ_SQD data did; "hf" would re-optimize an RHF in the active space and rotate the state back (another reference state, see docs/ucj_original_basis.md).
 # CCSD does not converge for Fe2S2 (10e,10o), so the unconverged amplitudes are accepted explicitly; the legend says so. Grid of the earlier 5-replicate UCJ_SQD
-# data (reps x split spins x shots), with its 5 replicates (the QSENSE experiments have 3).
+# data (reps x split spins x shots), with its 5 replicates (the QSENSE experiments now have 5 as well).
 [[experiment]]
 driver = "ucj"
 systems = ["fe2s2"]
 frame = "CASSCF"
-replicates = 5     # as the earlier UCJ_SQD data; the QSENSE experiments have 3
+replicates = 5     # as the earlier UCJ_SQD data; the QSENSE experiments now have 5 as well
 label = "UCJ-SQD, CASSCF-basis Hamiltonian"
 
 [experiment.knobs]
@@ -198,7 +198,7 @@ pp_rot = "none"
 driver = "ucj"
 systems = ["fe2s2"]
 frame = "reopt"
-replicates = 5     # as the earlier UCJ_SQD data; the QSENSE experiments have 3
+replicates = 5     # as the earlier UCJ_SQD data; the QSENSE experiments now have 5 as well
 label = "UCJ-SQD, RHF-basis Hamiltonian"
 
 [experiment.knobs]
@@ -210,14 +210,14 @@ shots = [10000, 100000, 1000000, 10000000]
 split_spins = [false, true]
 pp_rot = "none"
 
-# Robustness (UNLAUNCHED): CSF completion between adaptive rounds ON (enrich_between_rounds = true), the same grid and seeds as the main experiments above, which
+# Robustness (UNLAUNCHED): CSF completion between adaptive rounds ON (enrich_between_rounds = true), the same seeds as the main experiments above and only the grid the ablation reads (R = 9, exact PT without amplitude access, MLE and Good-Turing deflated PT; all four shot budgets), which
 # are the OFF level of [[ablation]] csf_completion_between_rounds. A separate experiment, because the knob is part of an experiment name: a list in the existing
 # experiments would rename their directories and orphan their data.
 [[experiment]]
 systems = ["fe2s2"]
 frame = "CASSCF"
 methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 3     # chosen by the user, 2026-09-29
+replicates = 5     # the same five as every other experiment
 cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
 label = "EN-CSF angles, CSF completion between rounds"
 
@@ -231,7 +231,7 @@ supplement_mp2 = false
 theta_ref = "10"
 orbene = "diag_h1"
 shots = [10000, 100000, 1000000, 10000000]
-rounds = [3, 9]
+rounds = 9
 window = 1
 beta = 0.0
 avo = false
@@ -243,7 +243,7 @@ tol = 1e-8
 enrich_between_rounds = true
 
 [experiment.method_knobs.en]
-amp_access = [true, false]
+amp_access = [false]
 
 [experiment.post]
 enrich = true
@@ -254,7 +254,7 @@ pp_rot = ["none", "analytical_max20"]
 systems = ["fe2s2"]
 frame = "CASSCF"
 methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 3     # chosen by the user, 2026-09-29
+replicates = 5     # the same five as every other experiment
 cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
 label = "MP2 angles, closed-shell HF orbital energies, CSF completion between rounds"
 
@@ -266,7 +266,7 @@ senset = "0-2-4-6-8-10"
 angles = "mp2"
 orbene = "broken"
 shots = [10000, 100000, 1000000, 10000000]
-rounds = [3, 9]
+rounds = 9
 window = 1
 beta = 0.0
 avo = false
@@ -278,7 +278,7 @@ tol = 1e-8
 enrich_between_rounds = true
 
 [experiment.method_knobs.en]
-amp_access = [true, false]
+amp_access = [false]
 
 [experiment.post]
 enrich = true

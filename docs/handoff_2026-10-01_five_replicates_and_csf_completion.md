@@ -1,0 +1,63 @@
+# Handoff: five replicates everywhere, and the CSF-completion test (written 2026-10-01)
+
+## Prompt for the new session (paste this)
+
+> Read `docs/handoff_2026-10-01_five_replicates_and_csf_completion.md` and `docs/investigations/2026-10-01_fseventsd_memory_and_sweep_pressure.md`. Launch the sweeps it lists
+> for N2 and Fe2S2 (replicates 4 and 5 of every existing QSENSE experiment, and the new CSF-completion experiments, replicates 1 to 5), at most two sweeps at a time, and watch memory.
+> When they finish, regenerate the four reports, check that every curve has n = 5 and that the `csf_completion_between_rounds_*` ablations now have data, look at the new figures, and
+> commit. Never delete anything. Do not commit raw data.
+
+## State at handoff
+
+Branch `main`, commit `97af5460` plus the commit that adds this file. The TOMLs `studies/{n2,fe2s2}_important_reruns.toml` already declare `replicates = 5` for every QSENSE experiment (UCJ
+already had 5). The per-replicate seeds are deterministic (`seed_salt`, per-state seeding), so replicates 1 to 3 are unchanged and 4, 5 are new draws; the restricted-seniority experiments share the
+full-set seeds, so they stay paired. Nothing has been launched. Reports take about 30 seconds each, so regenerating is cheap; the sweeps are the expensive part.
+
+The CSF-completion experiments (`enrich_between_rounds = true`, 4 of them: N2 and Fe2S2, EN-CSF and MP2 angles) were trimmed to the grid the ablation reads: R = 9, exact PT without
+amplitude access, MLE and Good-Turing deflated PT, all four shot budgets. Their OFF level is the existing experiments (same seeds, `noenrichrounds`). They need replicates 1 to 5
+because nothing of them exists yet. If the full grid is wanted instead, put `rounds = [3, 9]` and `amp_access = [true, false]` back in those blocks (names change, so nothing already on disk is lost).
+
+## Commands (run from the repo root, `.venv/bin` first on `PATH`; each is resumable, the sweep manifest skips finished calls)
+
+Calls are driver invocations (one per group, replicate and method); each sample call runs the whole shots x rounds grid, and `pp` re-processes the samples (Fe2S2: rotations none and analytical).
+
+N2, replicates 4 and 5 of the main experiments (18 sample + 18 pp calls each):
+```
+python -m sqdlab.sweep studies/n2_important_reruns.toml "angles-en-csf_thetaref0_nosupmp2_orbene-sidecar_mp2thrsh0.0_noavo_expl" --replicates 4,5
+python -m sqdlab.sweep studies/n2_important_reruns.toml "angles-mp2_orbene-sidecar_mp2thrsh0.0_noavo_expl" --replicates 4,5
+```
+N2, CSF completion (45 + 45 calls each):
+```
+python -m sqdlab.sweep studies/n2_important_reruns.toml "angles-en-csf_thetaref0_nosupmp2_orbene-sidecar_mp2thrsh0.0_noavo_rounds9"
+python -m sqdlab.sweep studies/n2_important_reruns.toml "angles-mp2_orbene-sidecar_mp2thrsh0.0_noavo_rounds9"
+```
+Fe2S2, replicates 4 and 5 of the main experiments (6 + 6 calls each) and of the restricted seniority sets (12 + 12 each):
+```
+python -m sqdlab.sweep studies/fe2s2_important_reruns.toml "sen0-2-4-6-8-10_angles-en-csf_thetaref10_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl" --replicates 4,5
+python -m sqdlab.sweep studies/fe2s2_important_reruns.toml "sen0-2-4-6-8-10_angles-mp2_orbene-broken_mp2thrsh0.0_noavo_expl" --replicates 4,5
+python -m sqdlab.sweep studies/fe2s2_important_reruns.toml "ucsf0-9_angles-en-csf" --replicates 4,5
+python -m sqdlab.sweep studies/fe2s2_important_reruns.toml "ucsf0-9_angles-mp2" --replicates 4,5
+```
+Fe2S2, CSF completion (15 + 15 calls each):
+```
+python -m sqdlab.sweep studies/fe2s2_important_reruns.toml "sen0-2-4-6-8-10_angles-en-csf_thetaref10_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_rounds9"
+python -m sqdlab.sweep studies/fe2s2_important_reruns.toml "sen0-2-4-6-8-10_angles-mp2_orbene-broken_mp2thrsh0.0_noavo_rounds9"
+```
+Add `--dry-run` to any of them to print the calls. All ten resolve to exactly one experiment (checked 2026-10-01). Warm-up stages are already cached (0 warm-up calls).
+
+Resources: the machine was memory-starved earlier (a 35 GB `fseventsd`, see the investigation page). Run at most two sweeps at once, check `memory_pressure` / Activity Monitor first, and do not start the
+completion sweeps (the largest) until the main ones are done. Interrupting is safe: rerun the same command.
+
+## After the sweeps
+
+1. `python -m sqdlab.report studies/<s>_important_reruns.toml` and the same with `--energy before`, for n2 and fe2s2 (all four in parallel is fine, ~30 s each).
+2. Check n = 5 in `csv/headline_curves.csv`, `cells.csv`, the legends, and that `ablations/ablation_csf_completion_between_rounds_{en_csf,mp2}*` exist (they print "no data for ..." until the ON level exists).
+3. Look at the SD bands and the replicate points: with five replicates the wide Good-Turing bands at 1e4 shots should tighten or stay; do not enlarge or hide anything.
+4. Known caveats that still hold: the clustered OLS needs 10 clusters (N2 has 9 systems x seeds clusters only with 5 replicates: 3 systems x 5 = 15, so it becomes inferential for N2; Fe2S2 has 5), the exact Wilcoxon
+   at n = 5 can reach p = 0.0625 two-sided at best, wrong-spin rows are still included in every statistic.
+5. Update `docs/20_CODE__ARCHITECTURE.md` if the ablation set changes, then commit (no raw data; `experiments/` and `results/` are ignored).
+
+## Open items (not part of this run)
+
+- The UCJ preparation question (`docs/investigations/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md`): the Fe2S2 UCJ baseline (`ccsd_reference = "input"` in two frames) is a placeholder.
+- H2O re-runs are still not launched.

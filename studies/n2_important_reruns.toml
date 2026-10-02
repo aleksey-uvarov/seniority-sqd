@@ -3,7 +3,7 @@
 # MLE deflated PT (en_bandit_loo), Good-Turing deflated PT (en_bandit_loo_goodturing)} x rounds {3, 9} x shots
 # {1e4, 1e5, 1e6, 1e7}; every nuisance fixed (completion off, W = 1, beta = 0, no unfunded skipping, spin completion
 # on, tol 1e-8). Rotation: final analytical rotation (at most 20 macro-iterations) post-processed from the
-# same samples. Three replicates per cell (chosen 2026-09-29). Per-state seeding on: the runs of a replicate share
+# same samples. Five replicates per cell (three chosen 2026-09-29, replicates 4 and 5 added 2026-10-01). Per-state seeding on: the runs of a replicate share
 # one seed, and with it every draw their allocations allow, so scorer and budget comparisons are paired; each run's
 # law is unchanged (docs/per_state_seeding.tex).
 # MP2 near-degeneracy clip: 1e-5 Ha (utilcsf.py); mp2_thrsh below is amplitude pruning, a separate control.
@@ -41,7 +41,7 @@ HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_che
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 3     # chosen by the user, 2026-09-29
+replicates = 5     # 3 chosen 2026-09-29; two more (4, 5) added 2026-10-01 so every experiment has five
 cache_dir = "experiments/N2_sweep_important_reruns/ucsf_cache"
 label = "EN-CSF angles"
 
@@ -78,7 +78,7 @@ pp_rot = ["analytical_max20"]
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 3     # chosen by the user, 2026-09-29
+replicates = 5     # 3 chosen 2026-09-29; two more (4, 5) added 2026-10-01 so every experiment has five
 cache_dir = "experiments/N2_sweep_important_reruns/ucsf_cache"
 label = "MP2 angles, HF orbital energies"
 
@@ -117,14 +117,14 @@ systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 label = "UCJ-SQD, post-sampling rotation"
 
-# Robustness (UNLAUNCHED): CSF completion between adaptive rounds ON (enrich_between_rounds = true), the same grid and seeds as the main experiments above, which
+# Robustness (UNLAUNCHED): CSF completion between adaptive rounds ON (enrich_between_rounds = true), the same seeds as the main experiments above and only the grid the ablation reads (R = 9, exact PT without amplitude access, MLE and Good-Turing deflated PT; all four shot budgets), which
 # are the OFF level of [[ablation]] csf_completion_between_rounds. A separate experiment, because the knob is part of an experiment name: a list in the existing
 # experiments would rename their directories and orphan their data.
 [[experiment]]
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 3     # chosen by the user, 2026-09-29
+replicates = 5     # the same five as every other experiment
 cache_dir = "experiments/N2_sweep_important_reruns/ucsf_cache"
 label = "EN-CSF angles, CSF completion between rounds"
 
@@ -138,7 +138,7 @@ supplement_mp2 = false
 theta_ref = "0"
 orbene = "sidecar"
 shots = [10000, 100000, 1000000, 10000000]
-rounds = [3, 9]
+rounds = 9
 window = 1
 beta = 0.0
 avo = false
@@ -150,7 +150,7 @@ tol = 1e-8
 enrich_between_rounds = true
 
 [experiment.method_knobs.en]
-amp_access = [true, false]
+amp_access = [false]
 
 [experiment.post]
 enrich = true
@@ -161,7 +161,7 @@ pp_rot = ["analytical_max20"]
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 3     # chosen by the user, 2026-09-29
+replicates = 5     # the same five as every other experiment
 cache_dir = "experiments/N2_sweep_important_reruns/ucsf_cache"
 label = "MP2 angles, HF orbital energies, CSF completion between rounds"
 
@@ -173,7 +173,7 @@ senset = "0-2-4-6"
 angles = "mp2"
 orbene = "sidecar"
 shots = [10000, 100000, 1000000, 10000000]
-rounds = [3, 9]
+rounds = 9
 window = 1
 beta = 0.0
 avo = false
@@ -185,7 +185,7 @@ tol = 1e-8
 enrich_between_rounds = true
 
 [experiment.method_knobs.en]
-amp_access = [true, false]
+amp_access = [false]
 
 [experiment.post]
 enrich = true
