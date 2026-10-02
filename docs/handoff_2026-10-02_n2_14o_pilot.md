@@ -9,7 +9,7 @@
 ## State at handoff (all committed; nothing launched)
 
 - **Hamiltonians**, generated 2026-10-02 in seconds each, with the 10-orbital recipe on a larger window (`make_fcidump_and_ccsd.py --mol "N 0 0 0; N 0 0 R" --spin 0 --ncas 14 --nelecas 10 --basis cc-pvdz --no_cheating`):
-  `hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_{1_10,1_50,2_50}_ccpvdz_14o10e_*` (FCIDUMP, `_mo_energy.npy` sidecar, `_t1.txt`, `_t2.npy`, `_dm0.npy`, run log, SCF provenance).
+  `hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_{1_10,1_50,2_50}_ccpvdz_14o10e_*` (tracked: FCIDUMP, `_mo_energy.npy` sidecar, `_dm0.npy`, `_t2.npy`; on disk but ignored by `.gitignore`, as for the 10-orbital set: `_t1.txt`, `_run.log`, `_scf_provenance.json`).
   Frozen: cc-pVDZ orbitals 0, 1 (core) and 16 to 27 (virtuals); the active orbitals are 2 to 15. As in the 10-orbital set the RHF is internally unstable at 1.50 and 2.50 A (proceeded anyway, same as before) and CCSD does not converge at 2.50 A.
 - **Orbital order** (active-orbital energies, Ha): 1.10 A `-1.469 -0.775 -0.626 -0.607 -0.607 | 0.174 0.174 0.594 0.821 0.873 0.873 0.992 1.051 1.051`; so index 0, 1 = 2sigma_g, 2sigma_u, then 3sigma_g and the two 1pi_u, then
   the virtuals (1pi_g, 3sigma_u, ...). At 2.50 A the first two (-1.049, -0.997) are well separated from the rest (-0.405 ...). The CSF windows below rely on this ordering; recheck the sidecars if a Hamiltonian is regenerated.
