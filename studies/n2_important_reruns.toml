@@ -117,7 +117,7 @@ systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 label = "UCJ-SQD, post-sampling rotation"
 
-# Robustness (UNLAUNCHED): CSF completion between adaptive rounds ON (enrich_between_rounds = true), the same seeds and the full grid of the EN-CSF main experiment above (R = 3 and 9, exact PT with and without amplitude access, MLE and Good-Turing deflated PT; all four shot budgets). EN-CSF angles only: MP2 angles are not tested with completion. The OFF level of [[ablation]] csf_completion_between_rounds is the main experiment. A separate experiment, because the knob is part of an experiment name: a list in the existing
+# Robustness (run 2026-10-02, replicates 1 to 5): CSF completion between adaptive rounds ON (enrich_between_rounds = true), the same seeds and the full grid of the EN-CSF main experiment above (R = 3 and 9, exact PT with and without amplitude access, MLE and Good-Turing deflated PT; all four shot budgets). EN-CSF angles only: MP2 angles are not tested with completion. The OFF level of [[ablation]] csf_completion_between_rounds is the main experiment. A separate experiment, because the knob is part of an experiment name: a list in the existing
 # experiments would rename their directories and orphan their data.
 [[experiment]]
 systems = ["1.10", "1.50", "2.50"]

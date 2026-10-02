@@ -56,6 +56,15 @@ completion sweeps (the largest) until the main ones are done. Interrupting is sa
    its OLS stays descriptive. At n = 5 pairs the smallest two-sided exact Wilcoxon p is 0.0625, still above 0.05. Wrong-spin rows are still included in every statistic.
 5. Update `docs/20_CODE__ARCHITECTURE.md` if the ablation set changes, then commit (no raw data; `experiments/` and `results/` are ignored).
 
+## Outcome (2026-10-02)
+
+All sweeps ran and every call exited 0 (checked from the per-call lines in the sweep logs): replicates 4 and 5 of every QSENSE experiment, then the two EN-CSF completion experiments (N2 45 sample + 45 pp calls, Fe2S2 15 + 15).
+Reports regenerated for n2 and fe2s2, `--energy before` too. Every curve in `headline_curves.csv` and every cell in `cells.csv` has n = 5, and the legends say n = 5.
+`ablation_csf_completion_between_rounds_en_csf` now has data (it reads the R = 9, no-amplitude-access slice only; the rest of the completion grid is in `cells.csv`):
+N2 on/off error fold 1.07, win rate 0.67, Wilcoxon p = 0.67 (15 system x seed pairs), clustered OLS CI 0.96 to 1.19: no detectable effect, with ON worse at 2.50 A for 10^4 to 10^5 shots and equal from 10^6.
+Fe2S2 on/off fold 0.80, ON better in all 5 pairs, p = 0.0625 (the smallest possible at 5 pairs), BH q = 0.094, OLS descriptive only; exact PT without amplitude access is about 2x lower at 10^5 shots.
+The `_mp2` ablation prints "no data" by design.
+
 ## Open items (not part of this run)
 
 - The UCJ preparation question (`docs/investigations/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md`): the Fe2S2 UCJ baseline (`ccsd_reference = "input"` in two frames) is a placeholder.

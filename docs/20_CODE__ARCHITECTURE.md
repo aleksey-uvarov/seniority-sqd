@@ -276,8 +276,8 @@ force-added analysis scripts (`372902de`).
   named `<name>_<angle source>` and filtered by knobs, so no experiment name can go stale; `dimension = true` adds the error-against-dimension
   and dimension-against-shots views (not for `bars`). There is one runtime figure, the headline scorers' wall time against shots; the other
   runtime cuts are CSVs and tables only. The effects-by-shots figure was dropped (its CSV and table remain). A declaration with nothing to compare prints
-  `no data for <name>`. `csf_completion_between_rounds` compares the main experiments (completion off) with the UNLAUNCHED recipe
-  experiments (completion on; a separate experiment, since the knob is part of an experiment name). Line styles: R ascending is solid then
+  `no data for <name>`. `csf_completion_between_rounds` compares the main experiments (completion off) with the EN-CSF recipe
+  experiment (completion on, EN-CSF angles only, so the `_mp2` ablation has no ON level by design; a separate experiment, since the knob is part of an experiment name). Line styles: R ascending is solid then
   dashed everywhere, UCJ-SQD solid black, HCI dotted. UCJ legends annotate the reps that won at each budget and state the CCSD convergence
   status (`load.ccsd_status`: the preparation-metadata flag, else the `<FCIDUMP>_run.log` beside the FCIDUMP, else "not recorded").
   The wrong-spin heatmap reads `csv/spin_fractions.csv` (`diagnose.spin_fractions`); the theta-tier and state-allocation figures are gone
