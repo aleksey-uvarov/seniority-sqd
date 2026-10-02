@@ -266,6 +266,7 @@ nohup.out
 /experiments/Fe2S2_sweep_important_reruns/
 /experiments/N2_sweep/
 /experiments/N2_sweep_important_reruns/
+/experiments/N2_14o_sweep/
 /logs/
 
 # Old N2 sampled-SD result dump, deliberately untracked (see "Untrack the
