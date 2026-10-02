@@ -154,7 +154,7 @@ def test_plot_helpers_handle_object_dtype_and_decimal_system_names(tmp_path):
     fig, axes = plots.grid(1, 1)
     # Concatenating a missing baseline can leave numeric data with object dtype; zero errors stay off log axes.
     frame = pd.DataFrame({'shots': [10000, 100000, 1000000], 'err': [.01, .001, 0.], 'band': [1.1, 1.2, np.nan]}, dtype=object)
-    plots.curve(axes[0, 0], frame.shots, frame.err, sem=frame.band, label='QSENSE')
+    plots.curve(axes[0, 0], frame.shots, frame.err, factor=frame.band, label='QSENSE')
     assert len(axes[0, 0].lines[0].get_xdata()) == 2
     plots.save(fig, tmp_path / 'benchmark_error_vs_shots_1.10')
     assert (tmp_path / 'benchmark_error_vs_shots_1.10.png').exists() and (tmp_path / 'benchmark_error_vs_shots_1.10.pdf').exists()

@@ -12,14 +12,16 @@ Values = Sequence[float] | np.ndarray
 
 
 def geometric_summary(values: Values) -> dict:
-    """Replicates ``n``, geometric mean and multiplicative SEM of positive errors; NaN if any error is not positive."""
+    """Replicates ``n``, geometric mean of positive errors, and the multiplicative standard error (``geom_sem_factor`` = exp(SEM of the logs)) and standard
+    deviation (``geom_sd_factor`` = exp(SD of the logs): the run-to-run scatter) around it; NaN if any error is not positive."""
     x = np.asarray(values, dtype=float)
     x = x[np.isfinite(x)]
     if not len(x) or np.any(x <= 0):
-        return {'n': len(x), 'geom_mean': np.nan, 'geom_sem_factor': np.nan}
+        return {'n': len(x), 'geom_mean': np.nan, 'geom_sem_factor': np.nan, 'geom_sd_factor': np.nan}
     z = np.log(x)
     return {'n': len(x), 'geom_mean': float(np.exp(z.mean())),
-            'geom_sem_factor': float(np.exp(stats.sem(z))) if len(z) > 1 else np.nan}
+            'geom_sem_factor': float(np.exp(stats.sem(z))) if len(z) > 1 else np.nan,
+            'geom_sd_factor': float(np.exp(z.std(ddof=1))) if len(z) > 1 else np.nan}
 
 
 def power_warning(n: int, alpha: float = 0.05, comparisons: int = 1) -> dict:

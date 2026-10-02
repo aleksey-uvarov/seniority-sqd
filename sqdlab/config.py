@@ -442,12 +442,15 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         if "amp_access" in b.get("qsense", {}):
             raise ConfigError("benchmark.qsense.amp_access is set by benchmark.exact_pt_amplitude_access; declare it there")
         if "figures" in b:
-            f = _check_keys(b["figures"], "benchmark.figures", (), ("by_angles", "by_scorer", "filter"))
-            if not all(isinstance(f.get(key, True), bool) for key in ("by_angles", "by_scorer")):
-                raise ConfigError("benchmark.figures.by_angles and by_scorer must be true or false")
+            f = _check_keys(b["figures"], "benchmark.figures", (), ("by_angles", "by_scorer", "filter", "drop_replicate_points"))
+            if not all(isinstance(f.get(key, True), bool) for key in ("by_angles", "by_scorer", "drop_replicate_points")):
+                raise ConfigError("benchmark.figures.by_angles, by_scorer and drop_replicate_points must be true or false")
             _check_columns(f.get("filter", {}), _RUN_COLUMNS | tags, "benchmark.figures.filter")
         _check_columns(b.get("qsense", {}), _RUN_COLUMNS | {"experiment"}, "benchmark.qsense")
-        _check_columns(b.get("ucj", {}), _UCJ_COLUMNS | {"include_legacy", "rotated"}, "benchmark.ucj")
+        _check_columns(b.get("ucj", {}), _UCJ_COLUMNS | {"include_legacy", "rotated", "curve"}, "benchmark.ucj")
+        if not isinstance(b.get("ucj", {}).get("curve", {}), dict):
+            raise ConfigError("benchmark.ucj.curve must be a table of UCJ columns (e.g. reps, split_spins) that fix the configuration of the benchmark curve")
+        _check_columns(b.get("ucj", {}).get("curve", {}), _UCJ_COLUMNS, "benchmark.ucj.curve")
         if "pp_rot" in b.get("ucj", {}) and not b["ucj"].get("rotated", False):
             raise ConfigError("benchmark.ucj.pp_rot selects a rotation, so it needs benchmark.ucj.rotated = true (UCJ is otherwise unrotated)")
         if not isinstance(b.get("ucj", {}).get("rotated", False), bool):
@@ -467,9 +470,9 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         for i, raw in enumerate(top.get(section, [])):
             where = f"{section}[{i}]"
             a = _check_keys(raw, where, ("name", "factor", "reference", "levels"),
-                            ("filter", "match", "blocks", "interaction", "defined_by", "bars", "description", "dimension", "runtime", "by_angles"))
-            if not isinstance(a.get("by_angles", False), bool) or not isinstance(a.get("runtime", False), bool):
-                raise ConfigError(f"{where}: by_angles and runtime must be true or false")
+                            ("filter", "match", "blocks", "interaction", "defined_by", "bars", "description", "dimension", "by_angles"))
+            if not all(isinstance(a.get(key, False), bool) for key in ("by_angles", "dimension")):
+                raise ConfigError(f"{where}: by_angles and dimension must be true or false")
             expanded = [f"{a['name']}_{angle_suffix(angle)}" for angle in angle_sources or []] if a.get("by_angles") else [a["name"]]
             if a.get("by_angles") and (not expanded or a["factor"] == "angles" or "angles" in a.get("filter", {})):
                 raise ConfigError(f"{where}: by_angles needs at least one declared angle source, and neither the factor nor the filter may fix `angles`")

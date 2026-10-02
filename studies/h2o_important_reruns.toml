@@ -216,6 +216,13 @@ pp_rot = "analytical_max20"
 reps = [1, 2, 3]
 include_legacy = false
 
+# One benchmark figure per angle source by default; by_scorer = true also splits by scorer family. drop_replicate_points: false draws the individual replicates behind
+# every curve (small translucent points), true only the curve and its band.
+[benchmark.figures]
+by_angles = true
+by_scorer = false
+drop_replicate_points = false
+
 [benchmark.hci]
 tol = 1e-8
 frames = ["HF"]
@@ -233,7 +240,6 @@ filter = { condition = ["h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-en
 blocks = ["system", "method"]
 interaction = "method"
 dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
-runtime = true       # adds the wall time against shots
 
 [[comparison]]
 name = "adaptive_scorers"
@@ -245,7 +251,6 @@ filter = { condition = ["h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-en
 blocks = ["system", "rounds"]
 defined_by = ["amp_access", "window", "beta", "skip_unfunded"]
 dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
-runtime = true       # adds the wall time against shots
 
 [[ablation]]
 name = "amplitude_access"
@@ -265,7 +270,6 @@ levels = ["en_bandit_loo", "en_bandit_loo_goodturing"]
 filter = { condition = ["h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-en-csf_thetaref0_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], pp_rot = ["analytical_max20"] }
 blocks = ["system", "rounds"]
 dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
-runtime = true       # adds the wall time against shots
 
 [[comparison]]
 name = "angle_source"
@@ -278,7 +282,6 @@ blocks = ["system", "rounds"]
 defined_by = ["orbene", "orbene_file", "theta_ref", "supplement_mp2"]
 match = ["system", "frame", "csf_space", "ucsf_space", "senset", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot"]
 dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
-runtime = true       # adds the wall time against shots
 
 [[ablation]]
 name = "completion"

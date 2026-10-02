@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 import warnings
 import pandas as pd
-from .analysis import add_scorer, exact_pt_filter, prepare, select, summarize, unrotated_rows
+from .analysis import add_scorer, exact_pt_filter, prepare, replicate_points, select, summarize, unrotated_rows
 from .baselines import hci
 from .columns import CELL
 from .config import Study, load_study
@@ -81,7 +81,7 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     tables.mkdir(parents=True, exist_ok=True)
     # These outputs are optional. Never leave a previous headline looking current
     # after its declaration is removed or its new results are unavailable.
-    for name in ('headline_curves', 'headline_ucj_best', 'headline_comparison', 'ucj_variants'):
+    for name in ('headline_curves', 'headline_ucj_best', 'ucj_best_by_source', 'ucj_replicates', 'headline_comparison', 'ucj_variants'):
         (csv / f'{name}.csv').unlink(missing_ok=True)
     refs = refs or study_references(study)
     if runs is None:
@@ -107,14 +107,18 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     ucj_settings = dict(settings.get('ucj', {}))
     include_legacy = ucj_settings.pop('include_legacy', False)
     ucj_rotated = ucj_settings.pop('rotated', False)
+    curve_filter = ucj_settings.pop('curve', {})      # fixes the configuration of the benchmark curve; every variant stays in ucj_variants.csv
     if ucj_rotated:
         ucj_settings.setdefault('pp_rot', 'none')      # a study that wants rotated UCJ pins the rotation (pp_rot) it means
         source = ucj
     else:                                            # UCJ reports its energy before rotation: the rotated runs record it too
         source = unrotated_rows(ucj, [*(c for c in UCJ_VARIANT if c != 'pp_rot'), 'replicate', 'seed', 'shots', 'legacy'])
-    candidates = select(source, ucj_settings)
-    if not include_legacy:
-        candidates = candidates[~candidates.legacy.astype(bool)]
+    def eligible(settings: Mapping[str, Any]) -> pd.DataFrame:
+        rows = select(source, settings)
+        return rows if include_legacy else rows[~rows.legacy.astype(bool)]
+
+    candidates = eligible(ucj_settings)
+    every_frame = eligible({k: v for k, v in ucj_settings.items() if k != 'frame'})      # the benchmark figures draw every frame's UCJ, the headline one frame's
     with_ccsd_status(summarize(candidates, UCJ_SUMMARY), candidates).to_csv(csv / 'ucj_variants.csv', index=False)
     if not settings.get('qsense'):
         message = 'No benchmark.qsense headline declared; all-configuration summaries written, headline comparison omitted.'
@@ -130,8 +134,14 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
             # UCJ is not given the headline's rotation: its best ``reps`` at each budget, reported before rotation unless
             # ``[benchmark.ucj] rotated = true`` (then the rotation ``pp_rot`` pins); recorded in the comparison as ``pp_rot_ucj``.
             variants = with_ccsd_status(summarize(candidates[candidates.system.isin(q.system)], UCJ_SUMMARY), candidates)
-            best = variants.sort_values('geom_mean').drop_duplicates(['system', 'shots'])
+            best = select(variants, curve_filter).sort_values('geom_mean').drop_duplicates(['system', 'shots'])
             best.to_csv(csv / 'headline_ucj_best.csv', index=False)
+            replicate_points(every_frame[every_frame.system.isin(q.system)], UCJ_SUMMARY).to_csv(csv / 'ucj_replicates.csv', index=False)      # the points behind the curves
+            per_source = with_ccsd_status(summarize(every_frame[every_frame.system.isin(q.system)], UCJ_SUMMARY), every_frame)
+            declared = {name: i for i, name in enumerate(study.experiments)}      # curves in declaration order, so each experiment keeps its style
+            per_source = select(per_source, curve_filter).sort_values('geom_mean').drop_duplicates(['system', 'source', 'shots'])
+            per_source.sort_values(['system', 'source', 'shots'], key=lambda c: c.map(declared) if c.name == 'source' else c, kind='stable'
+                                   ).to_csv(csv / 'ucj_best_by_source.csv', index=False)
             comparison = qs.merge(best.rename(columns={'frame': 'frame_ucj', 'pp_rot': 'pp_rot_ucj'}), on=['system', 'shots'], how='left',
                                   suffixes=('_qsense', '_ucj'))
             comparison['error_ratio_ucj_over_qsense'] = comparison.geom_mean_ucj / comparison.geom_mean_qsense

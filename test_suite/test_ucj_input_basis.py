@@ -47,15 +47,16 @@ def test_bundle_checks_hamiltonian_and_convergence(tmp_path):
         load_preparation(bundle, dump, allow_nonconverged=True)
 
 
-@pytest.mark.parametrize('study_name,reference', [('n2', None), ('fe2s2', None), ('h2o', 'input')])
+@pytest.mark.parametrize('study_name,reference', [('n2', None), ('fe2s2', 'input'), ('h2o', 'input')])
 def test_production_recipes_share_one_input_per_system(study_name, reference):
     from sqdlab.sweep import plan
     study = load_study_or_skip(f'studies/{study_name}_important_reruns.toml')
-    assert all(len(system.frames) == 1 for system in study.systems.values())
-    # The N2 and Fe2S2 re-runs declare no UCJ experiment (restricted by the user, 2026-09-30).
-    ucj = [e for e in study.experiments.values() if e.driver == 'ucj']
-    assert [e.knobs['ccsd_reference'] for e in ucj] == ([] if reference is None else [(reference,)])
+    # The N2 re-run declares no generated UCJ experiment (its baseline is legacy data); Fe2S2 keeps the input orbitals and their Aufbau reference,
+    # like the earlier UCJ_SQD data, in its CASSCF frame and in the RHF-basis (reopt) form of the same Hamiltonian.
+    ucj = [e for e in study.experiments.values() if e.driver == 'ucj' and e.generate]
+    assert bool(ucj) == (reference is not None)
     for exp in ucj:
+        assert exp.knobs['ccsd_reference'] == (reference,)
         for call in plan(study, exp, replicates=[1]):
             assert call.argv[call.argv.index('--ccsd-reference') + 1] == reference
             assert '--allow-nonconverged-ccsd' in call.argv
@@ -63,11 +64,12 @@ def test_production_recipes_share_one_input_per_system(study_name, reference):
 
 @pytest.mark.parametrize('name', ['n2', 'fe2s2', 'n2_important_reruns', 'fe2s2_important_reruns'])
 def test_every_generation_recipe_uses_same_input_frame(name):
+    """QSENSE recipes of a system share one input; only a UCJ comparison may run in another frame (Fe2S2's RHF-basis form of the Hamiltonian)."""
     from sqdlab.config import load_study
     study = load_study_or_skip(f'studies/{name}.toml')
     for system in study.systems:
         inputs = {study.systems[system].fcidump(e.frame) for e in study.experiments.values()
-                  if e.generate and system in e.systems}
+                  if e.generate and e.driver == 'qsense' and system in e.systems}
         assert len(inputs) <= 1
         if name.startswith('fe2s2') and inputs:
             assert next(iter(inputs)).startswith('hamiltonians/Fe2S2/FFP/')

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
-from sqdlab import ablate, benchmark, diagnose, figures, report
+from sqdlab import ablate, benchmark, diagnose, figures, plots, report
 from sqdlab.analysis import exact_pt_filter, prepare, rotation_before_after
 from sqdlab.columns import RUN_COLUMNS
 from sqdlab.config import ConfigError, contrast_specs, load_study
@@ -155,3 +155,52 @@ def test_the_exact_pt_toggle_rejects_numbers(tmp_path):
     bad.write_text(text.replace('exact_pt_amplitude_access = false', 'exact_pt_amplitude_access = 0'))
     with pytest.raises(ConfigError, match='exact_pt_amplitude_access'):
         load_study(bad)
+
+
+def test_every_seniority_set_gets_its_own_row_in_the_full_set_first_order_and_shares_limits():
+    cells = pd.DataFrame({'senset': ['8-10', '0-2-4-6-8-10', '6-8-10', '8-10']})
+    assert figures.ordered_sets(cells) == ['0-2-4-6-8-10', '6-8-10', '8-10'] and figures.ordered_sets(pd.DataFrame()) == []
+    fig, axes = plots.grid(2, 1)
+    axes[0, 0].set_xlim(1, 10)
+    axes[1, 0].set_xlim(5, 100)
+    plots.share_limits(axes)
+    assert axes[0, 0].get_xlim() == axes[1, 0].get_xlim() == (1, 100)
+
+
+def test_error_vs_dimension_puts_every_set_in_one_panel_for_exact_pt_and_per_scorer(tmp_path):
+    cells = pd.DataFrame([dict(system='fe2s2', condition=f'c{s}', frame='CASSCF', senset=s, scorer=scorer, rounds=r, angles='en-csf', pp_rot='analytical_max20', shots=shots,
+                               n=3, geom_mean=1e-3 / shots ** .2, geom_sem_factor=1.1, mean_dim=d * shots ** .3)
+                          for s, d in (('0-2-4-6-8-10', 3.), ('8-10', 1.)) for scorer in ('en_noamp', 'en_bandit_loo', 'en_bandit_loo_goodturing')
+                          for r in (3, 9) for shots in (1e4, 1e5)])
+    best = pd.DataFrame({'system': 'fe2s2', 'frame': 'CASSCF', 'source': 'u', 'shots': [1e4, 1e5], 'reps': 1, 'geom_mean': [.2, .1], 'mean_dim': [50, 80], 'n': 5})
+    sty = study('fe2s2')
+    made = figures.error_vs_dimension_by_set(sty, cells, best, pd.DataFrame(columns=['system', 'dim', 'err', 'seed', 'frame']), ['fe2s2'], tmp_path,
+                                             {}, 'subset', suffix='_en_csf', title='EN-CSF angles')
+    assert [m.name for m in made] == ['benchmark/error_vs_dimension_exact_pt_en_csf', 'benchmark/error_vs_dimension_by_scorer_en_csf']
+    assert all((tmp_path / 'figures' / f'{m.name}.png').exists() for m in made)
+
+
+def test_bands_are_one_standard_deviation_over_the_replicates_on_the_axis_they_are_drawn_on():
+    frame = pd.DataFrame({'geom_sd_factor': [1.1, 1.2], 'std_dim': [30., 40.], 'n': [9, 4]})
+    error = plots.uncertainty(frame, 'mean_dim', 'geom_mean')
+    assert error['factor'].tolist() == [1.1, 1.2] and error['yerr'] is None and error['xerr'].tolist() == [30., 40.]
+    assert plots.uncertainty(frame, 'shots', 'mean_dim')['yerr'].tolist() == [30., 40.]
+    assert plots.uncertainty(pd.DataFrame({'a': [1]}), 'shots', 'geom_mean') == {'factor': None, 'yerr': None, 'xerr': None}
+
+
+def test_geometric_summary_reports_the_sd_of_the_logs_and_replicate_points_keep_each_replicate():
+    from sqdlab.analysis import replicate_points
+    from sqdlab.stats import geometric_summary
+    x = np.array([1e-3, 2e-3, 4e-3])
+    out = geometric_summary(x)
+    assert out['geom_sd_factor'] == pytest.approx(np.exp(np.log(x).std(ddof=1))) and out['geom_sem_factor'] == pytest.approx(out['geom_sd_factor'] ** (1 / np.sqrt(3)))
+    runs = pd.DataFrame({'shots': [1e4] * 4, 'replicate': [1, 2, 3, 3], 'seed': [7, 8, 9, 9], 'err': [1., 2., 3., 5.], 'dim': [10., 20., 30., 50.]})
+    points = replicate_points(runs, ['shots'])
+    assert points.err.tolist() == [1., 2., 4.] and points.dim.tolist() == [10., 20., 40.]       # a repeated seed is one replicate, averaged
+
+
+def test_ucj_legend_states_the_fixed_configuration_or_that_the_best_was_taken():
+    rows = pd.DataFrame({'source': 'u', 'frame': 'CASSCF', 'reps': [3, 3], 'split_spins': [True, True], 'n': 5, 'system': 's'})
+    assert figures.ucj_names(rows)['u'].startswith('UCJ-SQD, reps = 3, split spins on, CCSD angles, n=5')
+    mixed = rows.assign(reps=[2, 3])
+    assert 'best reps and split spins (reps annotated)' in figures.ucj_names(mixed)['u']

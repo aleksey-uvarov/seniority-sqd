@@ -70,17 +70,28 @@ def replicate_values(frame: pd.DataFrame, value: str) -> pd.Series:
     return frame.groupby("replicate", dropna=False)[value].mean().dropna()
 
 
-def summarize(frame: pd.DataFrame, keys: list[str], value: str = "err") -> pd.DataFrame:
-    """Per group of ``keys``: replicates ``n``, geometric mean of ``value`` (the error; a runtime column for a runtime view) and its
+def summarize(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
+    """Per group of ``keys``: replicates ``n``, geometric mean error and its
     multiplicative SEM, mean and standard deviation (over replicates) of the diagonalized dimension, and the rows whose reported spin is unknown."""
     rows = []
     for key, group in frame.groupby(keys, dropna=False, sort=False):
         key = key if isinstance(key, tuple) else (key,)
         dims = replicate_values(group, "dim")
-        rows.append({**dict(zip(keys, key)), **geometric_summary(replicate_values(group, value)),
+        rows.append({**dict(zip(keys, key)), **geometric_summary(replicate_values(group, "err")),
                      "mean_dim": dims.mean(), "std_dim": dims.std(ddof=1) if len(dims) > 1 else np.nan,
                      "n_spin_unknown": int(group["S2_headline"].isna().sum()) if "S2_headline" in group else len(group)})
-    return pd.DataFrame(rows, columns=[*keys, "n", "geom_mean", "geom_sem_factor", "mean_dim", "std_dim", "n_spin_unknown"])
+    return pd.DataFrame(rows, columns=[*keys, "n", "geom_mean", "geom_sem_factor", "geom_sd_factor", "mean_dim", "std_dim", "n_spin_unknown"])
+
+
+def replicate_points(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
+    """One row per independent replicate of each group of ``keys`` (the same replicates ``summarize`` averages): the keys, the replicate's error ``err``
+    and its diagonalized dimension ``dim``."""
+    rows = []
+    for key, group in frame.groupby(keys, dropna=False, sort=False):
+        key = key if isinstance(key, tuple) else (key,)
+        err, dim = replicate_values(group, "err"), replicate_values(group, "dim")
+        rows.append(pd.DataFrame({**dict(zip(keys, key)), "err": err.to_numpy(), "dim": dim.reindex(err.index).to_numpy()}))
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(columns=[*keys, "err", "dim"])
 
 
 def varying(frame: pd.DataFrame, columns: Iterable[str], *, count_missing: bool = True) -> list[str]:

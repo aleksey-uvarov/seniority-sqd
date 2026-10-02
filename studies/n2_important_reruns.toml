@@ -219,12 +219,18 @@ frame = "HF"
 rotated = false       # UCJ-SQD energy before its rotation (default). true: the rotated energy; then pin the rotation, e.g. pp_rot = "fd_max20"
                       # (the only rotation this data has: finite-difference gradient, 20 macro-iterations; QSENSE uses the analytical gradient)
 
+# The benchmark curve is ONE fixed configuration, not the best variant at each budget (that choice used the true error). The N2 UCJ data has split spins off only;
+# every variant stays in csv/ucj_variants.csv and benchmark/ucj_reps.
+[benchmark.ucj.curve]
+reps = [3]
+
 # One benchmark figure per angle source (EN-CSF, MP2) by default; by_scorer = true also splits by scorer family (exact PT with and
 # without amplitude access, MLE deflated PT, Good-Turing deflated PT), one figure per angle source and family. false/false pools everything.
 # filter (optional, any run column) leaves out runs the benchmark did not explore, e.g. filter = { orbene = ["sidecar"] }.
 [benchmark.figures]
 by_angles = true
 by_scorer = false
+drop_replicate_points = false     # false: every curve figure also draws the individual replicates behind its curve (small translucent points); true: only the curve and its band
 
 [benchmark.hci]
 tol = 1e-8
@@ -243,7 +249,6 @@ filter = { condition = ["n2_1.10+1.50+2.50_HF_csf0-9_ucsf0-9_sen0-2-4-6_angles-e
 blocks = ["system", "scorer"]
 interaction = "scorer"
 dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
-runtime = true       # adds the wall time against shots
 
 [[comparison]]
 name = "adaptive_scorers"
@@ -255,7 +260,6 @@ filter = { condition = ["n2_1.10+1.50+2.50_HF_csf0-9_ucsf0-9_sen0-2-4-6_angles-e
 blocks = ["system", "rounds"]
 defined_by = ["method", "amp_access", "window", "beta", "skip_unfunded"]
 dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
-runtime = true       # adds the wall time against shots
 
 [[ablation]]
 name = "amplitude_access"
@@ -267,7 +271,6 @@ levels = [false, true]
 filter = { senset = ["0-2-4-6"], enrich_between_rounds = [false], method = ["en"], pp_rot = ["analytical_max20"] }
 blocks = ["system", "rounds"]
 dimension = true
-runtime = true
 
 [[comparison]]
 name = "good_turing"
@@ -278,7 +281,6 @@ levels = ["en_bandit_loo", "en_bandit_loo_goodturing"]
 filter = { condition = ["n2_1.10+1.50+2.50_HF_csf0-9_ucsf0-9_sen0-2-4-6_angles-en-csf_thetaref0_nosupmp2_orbene-sidecar_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins_pprot-analytical_max20"], pp_rot = ["analytical_max20"] }
 blocks = ["system", "rounds"]
 dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
-runtime = true       # adds the wall time against shots
 
 [[comparison]]
 name = "angle_source"
@@ -291,7 +293,6 @@ blocks = ["system", "rounds"]
 defined_by = ["orbene", "orbene_file", "theta_ref", "supplement_mp2"]
 match = ["system", "frame", "csf_space", "ucsf_space", "senset", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot"]
 dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
-runtime = true       # adds the wall time against shots
 
 [[ablation]]
 name = "csf_completion_between_rounds"
@@ -303,7 +304,6 @@ levels = [false, true]
 filter = { senset = ["0-2-4-6"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], amp_access = [false], rounds = [9], pp_rot = ["analytical_max20"] }
 blocks = ["system", "scorer"]
 dimension = true
-runtime = true
 
 [[ablation]]
 name = "rotation"

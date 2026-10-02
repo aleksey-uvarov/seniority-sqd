@@ -274,7 +274,8 @@ force-added analysis scripts (`372902de`).
   `analysis.main_subset`); the `amplitude_access` ablation and the `adaptive_scorers` comparison still compare both. An `[[ablation]]` or
   `[[comparison]]` with `by_angles = true` expands into one declaration per angle source the experiments declare (`config.contrast_specs`),
   named `<name>_<angle source>` and filtered by knobs, so no experiment name can go stale; `dimension = true` adds the error-against-dimension
-  and dimension-against-shots views, `runtime = true` the wall-time view (not for `bars`). A declaration with nothing to compare prints
+  and dimension-against-shots views (not for `bars`). There is one runtime figure, the headline scorers' wall time against shots; the other
+  runtime cuts are CSVs and tables only. The effects-by-shots figure was dropped (its CSV and table remain). A declaration with nothing to compare prints
   `no data for <name>`. `csf_completion_between_rounds` compares the main experiments (completion off) with the UNLAUNCHED recipe
   experiments (completion on; a separate experiment, since the knob is part of an experiment name). Line styles: R ascending is solid then
   dashed everywhere, UCJ-SQD solid black, HCI dotted. UCJ legends annotate the reps that won at each budget and state the CCSD convergence

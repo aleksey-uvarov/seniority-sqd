@@ -29,7 +29,7 @@ SCORERS = {
 }
 # the scorer families a benchmark figure can be split by (``[benchmark.figures] by_scorer``): exact PT with and without amplitude access are one family
 SCORER_FAMILIES = {'en': 'Exact PT', 'en_noamp': 'Exact PT', 'en_bandit_loo': 'MLE deflated PT', 'en_bandit_loo_goodturing': 'Good-Turing deflated PT'}
-UCJ = ('UCJ-SQD, best reps', 'black', 'X')
+UCJ_STYLES = (('black', 'X'), ('dimgray', 'P'), ('saddlebrown', '*'))      # colour and marker of the first, second, third UCJ-SQD experiment drawn in a figure
 ANGLES = {'en-csf': 'EN-CSF', 'mp2': 'MP2', 'en': 'EN', 'uniform': 'uniform'}      # pair-amplitude (angle) sources
 LINESTYLES = ('-', '--')      # the smaller round count solid, the larger dashed; dotted lines are HCI and the dimension lines, and UCJ-SQD is solid black
 CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.CB_PURPLE, style.CB_SKY, '#7f7f7f', 'black')
@@ -133,19 +133,42 @@ def grid(rows: int, cols: int, *, panel: tuple[float, float] = (4.0, 3.3)) -> tu
                         layout='constrained')
 
 
-def curve(ax: Axes, x: Any, y: Any, *, sem: Any = None, label: str | None = None, color: str | None = None, ls: str = '-',
-          marker: str = 'o') -> None:
-    """One curve on log-log axes; non-positive or non-finite points stay out of the plot."""
+def uncertainty(frame: Any, x: str, y: str) -> dict[str, Any]:
+    """The shaded-band arguments of :func:`curve` for ``y`` against ``x`` of a summary ``frame`` (columns ``geom_sd_factor``, ``std_dim``): one standard
+    deviation over the replicates, of the log error on an error axis (a factor around the geometric mean) and of the dimension on a dimension axis."""
+    spread = frame['std_dim'] if 'std_dim' in frame else None
+    return {'factor': frame['geom_sd_factor'] if y == 'geom_mean' and 'geom_sd_factor' in frame else None,
+            'yerr': spread if y == 'mean_dim' else None, 'xerr': spread if x == 'mean_dim' else None}
+
+
+def curve(ax: Axes, x: Any, y: Any, *, factor: Any = None, xerr: Any = None, yerr: Any = None, label: str | None = None, color: str | None = None,
+          ls: str = '-', marker: str = 'o') -> None:
+    """One curve on log-log axes; non-positive or non-finite points stay out of the plot. Shaded bands: ``factor`` (multiplicative, around y) and the
+    additive half-widths ``xerr`` and ``yerr``."""
     x, y = pd.to_numeric(pd.Series(x), errors='coerce').to_numpy(float), pd.to_numeric(pd.Series(y), errors='coerce').to_numpy(float)
     good = np.isfinite(x) & np.isfinite(y) & (x > 0) & (y > 0)
     order = np.argsort(x[good])
     xs, ys = x[good][order], y[good][order]
     ax.plot(xs, ys, color=color, ls=ls, marker=marker, markersize=4, label=label)
-    if sem is not None:
-        s = pd.to_numeric(pd.Series(sem), errors='coerce').to_numpy(float)[good][order]
+    if factor is not None:
+        s = pd.to_numeric(pd.Series(factor), errors='coerce').to_numpy(float)[good][order]
         band = np.isfinite(s) & (s >= 1)
         if band.any():
-            ax.fill_between(xs[band], (ys / s)[band], (ys * s)[band], color=color, alpha=.12, linewidth=0)
+            ax.fill_between(xs[band], (ys / s)[band], (ys * s)[band], color=color, alpha=.15, linewidth=0)
+    for half, shade in ((yerr, ax.fill_between), (xerr, ax.fill_betweenx)):
+        if half is not None:
+            e = pd.to_numeric(pd.Series(half), errors='coerce').to_numpy(float)[good][order]
+            ok = np.isfinite(e) & (e > 0)
+            if ok.any():
+                centre, low = (xs, ys) if shade == ax.fill_betweenx else (ys, xs)
+                shade(low[ok], np.maximum(centre[ok] - e[ok], centre[ok] * 1e-3), centre[ok] + e[ok], color=color, alpha=.15, linewidth=0)
+
+
+def replicates(ax: Axes, x: Any, y: Any, *, color: str | None = None, marker: str = 'o') -> None:
+    """The individual replicates behind a curve: small translucent points (non-positive or non-finite values stay out)."""
+    x, y = pd.to_numeric(pd.Series(x), errors='coerce').to_numpy(float), pd.to_numeric(pd.Series(y), errors='coerce').to_numpy(float)
+    good = np.isfinite(x) & np.isfinite(y) & (x > 0) & (y > 0)
+    ax.plot(x[good], y[good], ls='none', marker=marker, markersize=3, markerfacecolor=color, markeredgecolor='none', alpha=.4, zorder=1.8)
 
 
 def loglog(ax: Axes, xlabel: str, ylabel: str, *, chem: float | None = None) -> None:
@@ -162,6 +185,15 @@ def fold_axis(ax: Axes) -> None:
     ax.xaxis.set_major_formatter(plain)
     ax.xaxis.set_minor_formatter(plain)
     ax.tick_params(axis='x', which='both', labelsize=7)
+
+
+def share_limits(axes: np.ndarray) -> None:
+    """The union of the axis limits of every panel of ``axes`` on all of them."""
+    flat = np.ravel(axes)
+    for getter, setter in ((Axes.get_xlim, Axes.set_xlim), (Axes.get_ylim, Axes.set_ylim)):
+        limits = [getter(ax) for ax in flat]
+        for ax in flat:
+            setter(ax, min(low for low, _ in limits), max(high for _, high in limits))
 
 
 def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, title: str | None = None) -> None:

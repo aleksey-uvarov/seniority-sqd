@@ -126,17 +126,23 @@ class Provenance:
 
 
 def ucj_text(ucj: pd.DataFrame) -> str:
-    """The CCSD convergence status of each system's UCJ amplitudes with its source, and, when the rows are the best reps of each shot budget (one per
-    system and budget), the reps that won."""
+    """The CCSD convergence status of each system's (and orbital frame's) UCJ amplitudes with its source, and, when the rows are the best reps of
+    each shot budget (one per system, frame and budget), the reps that won."""
+    cell = [c for c in ('system', 'frame') if c in ucj]
+    name = lambda key: ' '.join(map(str, key if isinstance(key, tuple) else (key,)))     # noqa: E731
     parts = []
-    if 'ccsd_status' in ucj and 'system' in ucj:
-        status = ucj[['system', 'ccsd_status', *(['ccsd_status_source'] if 'ccsd_status_source' in ucj else [])]].drop_duplicates()
+    if 'ccsd_status' in ucj and cell:
+        status = ucj[[*cell, 'ccsd_status', *(['ccsd_status_source'] if 'ccsd_status_source' in ucj else [])]].drop_duplicates()
         parts.append('CCSD convergence: ' + '; '.join(
-            f'{row.system}: {row.ccsd_status}' + (f' (source: {row.ccsd_status_source})' if 'ccsd_status_source' in status and pd.notna(row.ccsd_status_source) else '')
+            f'{name(tuple(getattr(row, c) for c in cell))}: {row.ccsd_status}'
+            + (f' (source: {row.ccsd_status_source})' if 'ccsd_status_source' in status and pd.notna(row.ccsd_status_source) else '')
             for row in status.itertuples() if pd.notna(row.ccsd_status)) + '.')
-    if {'system', 'shots', 'reps'} <= set(ucj) and not ucj.duplicated(['system', 'shots']).any():
-        parts.append('Best reps by shot budget: ' + '; '.join(
-            f'{system}: ' + ', '.join(f'{int(r.reps)} at {int(r.shots):,} shots' for r in group.sort_values('shots').itertuples()) for system, group in ucj.groupby('system', sort=False)) + '.')
+    if cell and {'shots', 'reps'} <= set(ucj) and not ucj.duplicated([*cell, 'shots']).any():
+        fixed = ucj.groupby(cell, sort=False).reps.nunique().eq(1).all()
+        parts.append(('UCJ-SQD configuration: ' if fixed else 'Best reps by shot budget: ') + '; '.join(
+            f'{name(key)}: ' + (f'reps = {int(group.reps.iloc[0])}' + (f', split spins {"on" if str(group.split_spins.iloc[0]) == "True" else "off"}' if 'split_spins' in group else '')
+                                if fixed else ', '.join(f'{int(r.reps)} at {int(r.shots):,} shots' for r in group.sort_values('shots').itertuples()))
+            for key, group in ucj.groupby(cell, sort=False)) + '.')
     return ' '.join(parts)
 
 
