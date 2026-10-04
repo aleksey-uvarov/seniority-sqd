@@ -247,7 +247,7 @@ the unrotated one. Flags `--rotate_orbitals`, `--rotation_gradient_method {fd,an
 | `experiments/parameter_sweep_naive_grid_search.py` | grid expansion (`generate_parameter_grid*`, `build_param_ranges_from_args`), subprocess execution of `main.py` (`run_single_experiment`), stdout/stderr parsers (`parse_energy_from_stdout`, `parse_sds_from_stdout`, `parse_spin_info_from_stderr`, `parse_theta_tiers_from_stderr`), resume/dedup (`config_to_key`, `load_completed_configs`, `filter_pending_configs`), `--from-samples` post-processing (`matchmaker`, `generate_param_grid_from_samples`) |
 | `experiments/ref_scripts/*.sh` | the launchers behind every existing sweep: `warmup_*` (fill UCSF cache), `*_sample_only_local.sh`, `*_pp.sh` |
 | `experiments/run_step3_postprocess.py` | parallel `--from-samples` over replicate folders |
-| `sqdlab/sweep.py` + `studies/*_important_reruns.toml` | orchestrator: one `[[experiment]]` per results directory, deterministic seeds shared by every method of a replicate, `sweep_manifest.jsonl`. The N2 and Fe2S2 re-run recipes (2026-09-30): en-csf and MP2 angles × exact PT with and without amplitude access, MLE and Good-Turing deflated PT, per-state seeding on; checked by dry-run, not launched |
+| `sqdlab/sweep.py` + `studies/*_important_reruns.toml` | orchestrator: one `[[experiment]]` per results directory, deterministic seeds shared by every method of a replicate, `sweep_manifest.jsonl`. The N2 and Fe2S2 re-run recipes (2026-09-30): en-csf and MP2 angles × exact PT with and without amplitude access, MLE and Good-Turing deflated PT, per-state seeding on. Run 2026-10-03: R = 3, 9, 12 everywhere; Fe2S2 EN-CSF experiments 10 replicates (MP2 5); window W = 3 for the bandit scorers in separate EN-CSF experiments (the window is part of the experiment name); uniform sampling in the Fe2S2 main experiments; exact PT with amplitude access only in replicates 1-5 at R = 3 and 9 (`amp_access = [false]` since). Resume is per configuration (the driver reads every JSONL in a results directory), so a longer `rounds` list runs only the new rounds and the pp stage skips processed samples |
 
 Directory layout: `<experiment>/<group>/replicate_<N>/<method>/Results_<tag>_stretch/[pp_<label>/]` (`sqdlab/layout.py`
 docstring). Sweep outputs under `experiments/N2_sweep/`, `experiments/Fe2S2_sweep/` are gitignored except for
@@ -277,11 +277,12 @@ force-added analysis scripts (`372902de`).
   and dimension-against-shots views (not for `bars`). There is one runtime figure, the headline scorers' wall time against shots; the other
   runtime cuts are CSVs and tables only. The effects-by-shots figure was dropped (its CSV and table remain). A declaration with nothing to compare prints
   `no data for <name>`. `csf_completion_between_rounds` compares the main experiments (completion off) with the EN-CSF recipe
-  experiment (completion on, EN-CSF angles only, so the `_mp2` ablation has no ON level by design; a separate experiment, since the knob is part of an experiment name). Line styles: R ascending is solid then
-  dashed everywhere, UCJ-SQD solid black, HCI dotted. UCJ legends annotate the reps that won at each budget and state the CCSD convergence
+  experiment (completion on, EN-CSF angles only, so the `_mp2` ablation has no ON level by design; a separate experiment, since the knob is part of an experiment name). It is pinned to `window = [1]`; `csf_completion_between_rounds_window3` is the W = 3 counterpart, and `bandit_window` (Fe2S2 also `bandit_window_restricted_sets`, R = 9) compares W = 1 with W = 3. Panel rows of a declaration are ordered numerically for numeric knobs (`analysis.ablation_grid`). Line styles: R ascending is solid, dashed,
+  dash-dot everywhere (bars: plain, `//`, `xx`), UCJ-SQD solid black, HCI dotted. UCJ legends annotate the reps that won at each budget and state the CCSD convergence
   status (`load.ccsd_status`: the preparation-metadata flag, else the `<FCIDUMP>_run.log` beside the FCIDUMP, else "not recorded").
   The wrong-spin heatmap reads `csv/spin_fractions.csv` (`diagnose.spin_fractions`); the theta-tier and state-allocation figures are gone
-  but their CSVs and the theta-tier table remain. The seniority-weight caption is built from `dmrg.describe`.
+  (the state-allocation CSV remains). The tables `top_configurations`, `theta_tiers` and `runtime_by_rotation` and their CSVs were removed
+  2026-10-03 (the theta-tier counts stay in the raw run CSVs). The seniority-weight caption is built from `dmrg.describe`.
 - Notebooks (LEGACY for figures, per `docs/sqdlab_analysis_coverage.md`†): `notebooks/*.ipynb` with helpers
   `plot_fe2s2.py`, `plot_n2.py`, `plot_adaptive.py`, `plot_style.py`, `sweep_loading.py`, `fitting_models.py`,
   `adaptive_sampling_lib.py`, `latex_formating_utils.py`, `utils_comparing_prob_dist.py` (`FCIAnalyzer`, imported

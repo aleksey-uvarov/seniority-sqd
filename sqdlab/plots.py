@@ -31,7 +31,7 @@ SCORERS = {
 SCORER_FAMILIES = {'en': 'Exact PT', 'en_noamp': 'Exact PT', 'en_bandit_loo': 'MLE deflated PT', 'en_bandit_loo_goodturing': 'Good-Turing deflated PT'}
 UCJ_STYLES = (('black', 'X'), ('dimgray', 'P'), ('saddlebrown', '*'))      # colour and marker of the first, second, third UCJ-SQD experiment drawn in a figure
 ANGLES = {'en-csf': 'EN-CSF', 'mp2': 'MP2', 'en': 'EN', 'uniform': 'uniform'}      # pair-amplitude (angle) sources
-LINESTYLES = ('-', '--')      # the smaller round count solid, the larger dashed; dotted lines are HCI and the dimension lines, and UCJ-SQD is solid black
+LINESTYLES = ('-', '--', '-.')      # round counts ascending: solid, dashed, dash-dot; dotted lines are HCI and the dimension lines, and UCJ-SQD is solid black
 CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.CB_PURPLE, style.CB_SKY, '#7f7f7f', 'black')
 
 

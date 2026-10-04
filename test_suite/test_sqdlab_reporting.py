@@ -236,7 +236,7 @@ def test_hci_keeps_all_seeds_thresholds_and_growth_iterations(tmp_path, monkeypa
     assert len(calls) == 4  # unchanged science and tolerance reuse the cache
 
 
-def test_optional_hci_outputs_are_removed_and_theta_preserves_full_configs(tmp_path, monkeypatch):
+def test_optional_hci_outputs_are_removed(tmp_path, monkeypatch):
     from sqdlab.baselines import hci
     frame, refs = data()
     study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={})
@@ -247,10 +247,6 @@ def test_optional_hci_outputs_are_removed_and_theta_preserves_full_configs(tmp_p
     trajectory.write_text('obsolete')
     hci(study, None, refs, tmp_path)
     assert not trajectory.exists()
-    with pytest.warns(UserWarning):
-        diagnose.run(study, frame, output_dir=tmp_path)
-    theta = pd.read_csv(tmp_path / 'csv/theta_tiers.csv')
-    assert len(theta) == len(frame)  # Different full-mode cells share seeds and sds_file=None.
 
 
 def test_hci_failure_cannot_publish_partial_cache(tmp_path, monkeypatch):

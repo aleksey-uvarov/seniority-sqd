@@ -112,9 +112,9 @@ def draw_points(ax: Axes, points: pd.DataFrame | None, curve: pd.DataFrame, x: s
 
 
 def line_styles(frame: pd.DataFrame) -> dict[Any, int]:
-    """An index into ``plots.LINESTYLES`` for each round count of ``frame``, ascending: the smallest is solid, the next dashed (the
-    convention of every figure; the bars hatch the second round count alike). A figure's panels share it by sharing the mapping. A
-    third round count reuses the first style, and a missing one (uniform sampling) is solid."""
+    """An index into ``plots.LINESTYLES`` for each round count of ``frame``, ascending: solid, dashed, dash-dot (the convention of
+    every figure; the bars hatch the second and third round counts alike). A figure's panels share it by sharing the mapping. A fourth
+    round count reuses the first style, and a missing one (uniform sampling) is solid."""
     return {rounds: i for i, rounds in enumerate(sorted(frame['rounds'].dropna().unique()) if 'rounds' in frame else [])}
 
 
@@ -198,11 +198,12 @@ def ucj_draw(ax: Axes, best: pd.DataFrame, x: str, y: str, names: Mapping[Any, s
         ucj_curve(ax, rows, x, y, label=names[source], index=list(names).index(source), points=mine)
 
 
-def hci_curves(ax: Axes, frame: pd.DataFrame, *, prefix: str = '', ls: str = ':') -> None:
-    """One HCI curve per (seed, orbital frame): the seed sets the colour, the frame the marker; one point per declared threshold."""
+def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':') -> None:
+    """One HCI curve per (seed, orbital frame): the seed sets the colour, the frame the marker; one point per declared threshold,
+    which the legend says."""
     frames = list(dict.fromkeys(frame['frame']))
     for (seed, name), g in frame.groupby(['seed', 'frame'], sort=False):
-        plots.curve(ax, g['dim'], g['err'], label=f'{prefix}{seed.upper()} seed, {name} frame',
+        plots.curve(ax, g['dim'], g['err'], label=f'HCI, {seed.upper()} seed, {name} frame (points: selection threshold $\\epsilon$)',
                     color=plots.style.CB_PURPLE if seed == 'hf' else 'gray', ls=ls, marker=HCI_MARKERS[frames.index(name) % len(HCI_MARKERS)])
 
 
@@ -377,7 +378,7 @@ def error_vs_dimension_by_set(study: Study, group: pd.DataFrame, best: pd.DataFr
         g = frame[frame.system == system]
         set_curves(ax, g, colors, styles, named_scorer=named_scorer, points=points)
         ucj_draw(ax, best[best.system == system], 'mean_dim', 'geom_mean', ucj_label, ucj_points)
-        hci_curves(ax, hci[hci.system == system], prefix='HCI, ', ls=':')
+        hci_curves(ax, hci[hci.system == system], ls=':')
         dimension_lines(ax, study, system, g, horizontal=False, colors=colors)
         plots.loglog(ax, DIMENSION, ERROR, chem=study.chem_acc_ha)
 
@@ -445,7 +446,7 @@ def hci_seeds(study: Study, hci: pd.DataFrame, systems: list[str], output: Path)
 def bars(study: Study, cells: pd.DataFrame, best: pd.DataFrame, systems: list[str], output: Path, labels: Mapping[str, str],
          selection: str, *, name: str = 'error_by_method_bars', title: str = '') -> list[Made]:
     """Geometric-mean error of every scorer of the main-analysis subset, and of UCJ, at every shot budget (grouped bars; hatched: the
-    second round count; an experiment is named when a system has several)."""
+    second and third round counts; an experiment is named when a system has several)."""
     fig, axes = panels(study, systems, panel=(6.5, 3.8))
     if title:
         fig.suptitle(title, fontsize=10)

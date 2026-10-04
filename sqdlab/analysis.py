@@ -231,7 +231,9 @@ def ablation_grid(spec: Mapping[str, Any], data: pd.DataFrame, max_rows: int = 8
     listed = [c for c in dict.fromkeys([*spec.get("blocks", []), *([spec["interaction"]] if spec.get("interaction") else [])])
               if c not in ("system", factor)]
     rows = varying(frame, listed)
-    combos = [dict(zip(rows, values)) for values in itertools.product(*(sorted(frame[c].unique(), key=str) for c in rows))]
+    # numbers in numeric order (R = 3, 9, 12, not 12, 3, 9), anything else by its text
+    order = lambda v: (0, float(v), '') if isinstance(v, (int, float, np.number)) and not isinstance(v, bool) else (1, 0.0, str(v))
+    combos = [dict(zip(rows, values)) for values in itertools.product(*(sorted(frame[c].unique(), key=order) for c in rows))]
     if len(combos) > max_rows:
         raise ValueError(f"ablation {name!r} needs {len(combos)} panel rows (> {max_rows}); narrow its filter")
     others = [c for c in CELL if c not in ("shots", "condition", "group", "system", factor, *rows, *spec.get("defined_by", []))]

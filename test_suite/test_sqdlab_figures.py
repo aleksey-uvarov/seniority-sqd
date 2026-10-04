@@ -145,9 +145,10 @@ def test_dmrg_seniority_weights_approach_the_fci_ones(tmp_path):
 def test_hci_curves_are_one_per_seed_and_frame():
     fig, axes = plots.grid(1, 1)
     hci = pd.DataFrame({'dim': [10, 20, 30, 12, 24, 36], 'err': [.1, .01, .001, .2, .02, .002], 'seed': 'hf', 'frame': ['HF'] * 3 + ['DMRG'] * 3})
-    figures.hci_curves(axes[0, 0], hci, prefix='HCI, ')
+    figures.hci_curves(axes[0, 0], hci)
     lines = axes[0, 0].get_lines()
-    assert [line.get_label() for line in lines] == ['HCI, HF seed, HF frame', 'HCI, HF seed, DMRG frame']
+    eps = r' (points: selection threshold $\epsilon$)'
+    assert [line.get_label() for line in lines] == ['HCI, HF seed, HF frame' + eps, 'HCI, HF seed, DMRG frame' + eps]
     assert all(np.all(np.diff(line.get_xdata()) > 0) for line in lines)
 
 
@@ -155,7 +156,7 @@ def test_line_styles_follow_the_round_count_not_the_order_of_appearance():
     """R ascending: the smallest round count is solid, the next dashed, wherever it first appears; a missing one (uniform sampling) is solid."""
     frame = pd.DataFrame({'condition': ['a', 'a', 'b', 'b'], 'rounds': [9., 3., np.nan, 9.]})
     assert figures.line_styles(frame) == {3.: 0, 9.: 1}
-    assert plots.LINESTYLES == ('-', '--') and figures.line_styles(frame.drop(columns='rounds')) == {}
+    assert plots.LINESTYLES == ('-', '--', '-.') and figures.line_styles(frame.drop(columns='rounds')) == {}
 
 
 def test_subset_cells_refuse_a_filter_that_keeps_several_frames():

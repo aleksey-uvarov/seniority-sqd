@@ -1,8 +1,8 @@
 """Spin, log-normality, sample-size warnings and runtime diagnostics, as CSVs and a note.
 
 Writes ``csv/lognormality.csv``, ``normality_qq_values.csv``, ``runtime_summary.csv``, ``spin.csv``,
-``spin_fractions.csv`` (replicates in the target spin state per scorer and budget, the table of the wrong-spin heatmap), ``theta_tiers.csv``,
-``runtime_by_rotation.csv`` and ``diagnostics.md``; ``figures.py`` draws them.
+``spin_fractions.csv`` (replicates in the target spin state per scorer and budget, the table of the wrong-spin heatmap) and
+``diagnostics.md``; ``figures.py`` draws them.
 """
 from __future__ import annotations
 import argparse
@@ -11,11 +11,10 @@ import warnings
 import numpy as np
 import pandas as pd
 from .analysis import main_subset, prepare, replicate_values
-from .columns import CELL, THETA_COLUMNS
+from .columns import CELL
 from .config import Study, load_study
 from .load import load_runs
 from .references import attach_errors, study_references
-from .registry import KNOBS
 from .stats import geometric_summary, lognormality, power_warning, bh_adjust
 
 RUNTIME_METRICS = ('t_end_to_end', 't_processing', 't_sample_total', 't_sampling', 't_diag')
@@ -73,19 +72,6 @@ def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Pat
     spins.to_csv(csv / 'spin.csv', index=False)
     subset = main_subset(study, spins)         # the rows of the benchmark figures (all rows when no [power] subset is declared)
     spin_fractions(subset if len(subset) else spins).to_csv(csv / 'spin_fractions.csv', index=False)
-    # Theta counts belong to sampling records: one row per drawn sample, not per processing of it.
-    sampling = [c for c in CELL if c not in KNOBS or KNOBS[c].stage != 'processing']
-    theta = runs.drop_duplicates([*sampling, 'replicate', 'seed', 'sds_file', 'sample_jsonl'])
-    theta[['condition', 'system', 'frame', 'replicate', 'seed', 'shots', 'senset', 'theta_source', *THETA_COLUMNS]
-          ].to_csv(csv / 'theta_tiers.csv', index=False)
-    # Processing time by rotation, for experiments that ran several rotations on the same samples.
-    timed = runs[(runs.kind == 'pp') & runs.t_processing.notna()]
-    several = timed.groupby('condition').pp_rot.nunique()
-    timed = timed[timed.condition.isin(several[several > 1].index)]
-    rotation = timed.groupby(['system', 'pp_rot', 'shots']).t_processing.agg(mean_s='mean', median_s='median', rows='size').reset_index()
-    baseline = rotation[rotation.pp_rot == 'none'].set_index(['system', 'shots']).mean_s
-    rotation['mean_vs_none'] = [m / baseline.get((s, n), np.nan) for m, s, n in zip(rotation.mean_s, rotation.system, rotation.shots)]
-    rotation.to_csv(csv / 'runtime_by_rotation.csv', index=False)
     messages, flagged = [], []
     if len(normals):
         low = int(normals.paired_warning.ne('').sum())

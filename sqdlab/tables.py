@@ -26,7 +26,7 @@ from . import logs, plots
 from .ablate import EFFECT_COLUMNS, clean_level
 from .analysis import (ablation_grid, main_subset, panel_rows, prepare, restrict, shots_label, summarize,
                        summarize_cells, varying)
-from .columns import CELL, THETA_COLUMNS
+from .columns import CELL
 from .config import Study, contrast_name, contrast_specs
 from .store import headline_selection, read
 from .latex import escape, write_table
@@ -170,18 +170,6 @@ def scorer_comparison(subset: pd.DataFrame, best: pd.DataFrame, study: Study, ou
                  '(bold: best scorer in the row; underlined: at or below chemical accuracy).', raw=True)
     return made + write(out, 'scorer_dimensions', pd.DataFrame(dims), note + 'Diagonalized dimension: mean $\\pm$ standard deviation over replicates. '
                         'Companion to the error table.', raw=True)
-
-
-def top_configurations(subset: pd.DataFrame, study: Study, out: Path, k: int = 5) -> list[str]:
-    if subset.empty:
-        return []
-    cells = summarize_cells(subset, ['system', 'condition', *CONFIG, 'shots'])
-    keep = config_keys(cells)
-    cells['rank'] = cells.groupby(['system', 'shots']).geom_mean.rank(method='min')
-    top = labelled(cells[cells['rank'] <= k].sort_values(['system', 'shots', 'rank']), study)
-    top = top[['system', 'experiment', 'shots', 'rank', *keep, 'geom_mean', 'geom_sem_factor', 'n', 'mean_dim']]
-    return write(out, 'top_configurations', top, f'The {k} lowest-error configurations of the main-analysis subset at each shot budget. '
-                 'A descriptive ranking; it never selects a new headline.')
 
 
 def per_seniority_best(data: pd.DataFrame, best: pd.DataFrame, study: Study, out: Path) -> list[str]:
@@ -367,16 +355,6 @@ def diagnostic_tables(study: Study, output: Path, selection: Mapping[str, Any], 
                                                                      wrong=('spin_mismatch', 'sum')).reset_index()
         summary['scorer'] = summary.scorer.map(scorer_name)
         made += write(out, 'spin', summary, r'Reported energies per scorer and budget with unknown $\langle S^2\rangle$ and with a recorded spin mismatch.', raw=True)
-    theta = read(output, 'theta_tiers')
-    tiers = [c for c in THETA_COLUMNS if c in theta]
-    if len(theta) and tiers and theta[tiers].notna().any().any():
-        summary = theta.groupby(['condition', 'system'], sort=False)[tiers].mean().dropna(how='all').reset_index()
-        made += write(out, 'theta_tiers', labelled(summary, study), 'Mean number of EN-CSF angle assignments per sample by tier '
-                      '(direct, donor, pool, discarded).')
-    rotation = read(output, 'runtime_by_rotation')
-    if len(rotation):
-        made += write(out, 'runtime_by_rotation', rotation, 'Wall time of the processing stage by post-sampling rotation: mean and median seconds per '
-                      'diagonalization, and the mean relative to no rotation, for experiments that ran several rotations.')
     made += write(out, 'rotation_logs', logs.rotation_logs(study), 'DMRG-based orbital-rotation optimization of the declared frames, from the result file of '
                   'the last attempt of each chain: bond dimensions, cost function before and after, iterations. The earlier attempts of a '
                   'chain are not on disk, so chain totals cannot be reported.')
@@ -416,7 +394,7 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
         accuracy = accuracy[(accuracy.method != 'QSENSE') | accuracy.curve_id.isin(main_ids)]
     made = {
         'benchmark': headline(read(output, 'headline_comparison'), study, out),
-        'configurations': [*scorer_comparison(subset, best, study, out), *top_configurations(subset, study, out),
+        'configurations': [*scorer_comparison(subset, best, study, out),
                            *per_seniority_best(data, best, study, out), *accuracy_tables(subset, study, out)],
         'ablations': ablation_tables(study, data, read(output, 'ablation_tests'), read(output, 'ablation_by_shots'), out),
         'comparisons': comparison_tables(study, data, out),

@@ -7,6 +7,9 @@
 # same grid and seeds. Five replicates per cell (three chosen 2026-09-29, replicates 4 and 5 added 2026-10-01). Per-state seeding on: the runs of a replicate share
 # one seed, and with it every draw their allocations allow, so scorer and budget comparisons are paired; each run's
 # law is unchanged (docs/per_state_seeding.tex).
+# 2026-10-03 (owner): R = 12 added to every experiment; EN-CSF experiments to 10 replicates (MP2 stays at 5); uniform (non-adaptive)
+# sampling added to the EN-CSF and MP2 main experiments; window W = 3 for the two bandit scorers, EN-CSF angles only (main, restricted sets,
+# completion; separate blocks below). The rounds check found no bug behind "R = 9 worse than R = 3" (smaller uniform round 1).
 # MP2 near-degeneracy clip: 1e-5 Ha (utilcsf.py); mp2_thrsh below is amplitude pruning, a separate control.
 
 [study]
@@ -31,8 +34,8 @@ reopt = "hamiltonians/Fe2S2/CASSF_ROHF_orbenes/fe2s2_10e10o_casscf_20260827_reop
 [[experiment]]
 systems = ["fe2s2"]
 frame = "CASSCF"
-methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 5     # 3 chosen 2026-09-29; two more (4, 5) added 2026-10-01 so every experiment has five
+methods = ["uniform", "en", "en_bandit_loo", "en_bandit_loo_goodturing"]     # uniform (non-adaptive) added 2026-10-03
+replicates = 10    # 3 chosen 2026-09-29; 4 and 5 added 2026-10-01; 6 to 10 added 2026-10-03 (clustered OLS needs 10 clusters; Fe2S2 is one system)
 cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
 label = "EN-CSF angles"
 
@@ -46,7 +49,7 @@ supplement_mp2 = false
 theta_ref = "10"
 orbene = "diag_h1"
 shots = [10000, 100000, 1000000, 10000000]
-rounds = [3, 9]
+rounds = [3, 9, 12]
 window = 1
 beta = 0.0
 avo = false
@@ -58,7 +61,7 @@ tol = 1e-8
 enrich_between_rounds = false
 
 [experiment.method_knobs.en]
-amp_access = [true, false]
+amp_access = [false]     # with amplitude access (true) dropped for new runs 2026-10-03 (owner); its data (replicates 1-5, R = 3 and 9) stay
 
 [experiment.post]
 enrich = true
@@ -68,8 +71,8 @@ pp_rot = ["none", "analytical_max20"]
 [[experiment]]
 systems = ["fe2s2"]
 frame = "CASSCF"
-methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 5     # 3 chosen 2026-09-29; two more (4, 5) added 2026-10-01 so every experiment has five
+methods = ["uniform", "en", "en_bandit_loo", "en_bandit_loo_goodturing"]     # uniform (non-adaptive) added 2026-10-03
+replicates = 5     # 3 chosen 2026-09-29; two more (4, 5) added 2026-10-01 so every experiment has five; MP2 stays at 5 (owner, 2026-10-03)
 cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
 label = "MP2 angles, closed-shell HF orbital energies"
 
@@ -81,7 +84,7 @@ senset = "0-2-4-6-8-10"
 angles = "mp2"
 orbene = "broken"
 shots = [10000, 100000, 1000000, 10000000]
-rounds = [3, 9]
+rounds = [3, 9, 12]
 window = 1
 beta = 0.0
 avo = false
@@ -93,7 +96,7 @@ tol = 1e-8
 enrich_between_rounds = false
 
 [experiment.method_knobs.en]
-amp_access = [true, false]
+amp_access = [false]     # with amplitude access (true) dropped for new runs 2026-10-03 (owner); its data (replicates 1-5, R = 3 and 9) stay
 
 [experiment.post]
 enrich = true
@@ -104,7 +107,7 @@ pp_rot = ["none", "analytical_max20"]
 systems = ["fe2s2"]
 frame = "CASSCF"
 methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 5     # same seeds as the full-set runs, so restricted and full sets are paired (3 originally, 4 and 5 added 2026-10-01)
+replicates = 10    # same seeds as the full-set runs, so restricted and full sets are paired (3 originally, 4 and 5 added 2026-10-01, 6 to 10 2026-10-03)
 cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
 label = "EN-CSF angles, restricted seniority sets"
 
@@ -118,7 +121,7 @@ supplement_mp2 = false
 theta_ref = "10"
 orbene = "diag_h1"
 shots = [10000, 100000, 1000000, 10000000]
-rounds = [3, 9]
+rounds = [3, 9, 12]
 window = 1
 beta = 0.0
 avo = false
@@ -130,7 +133,7 @@ tol = 1e-8
 enrich_between_rounds = false
 
 [experiment.method_knobs.en]
-amp_access = [true, false]
+amp_access = [false]     # with amplitude access (true) dropped for new runs 2026-10-03 (owner); its data (replicates 1-5, R = 3 and 9) stay
 
 [experiment.post]
 enrich = true
@@ -153,7 +156,7 @@ senset = ["6-8-10", "8-10"]   # one group per set; the full set is the second ex
 angles = "mp2"
 orbene = "broken"
 shots = [10000, 100000, 1000000, 10000000]
-rounds = [3, 9]
+rounds = [3, 9, 12]
 window = 1
 beta = 0.0
 avo = false
@@ -165,7 +168,7 @@ tol = 1e-8
 enrich_between_rounds = false
 
 [experiment.method_knobs.en]
-amp_access = [true, false]
+amp_access = [false]     # with amplitude access (true) dropped for new runs 2026-10-03 (owner); its data (replicates 1-5, R = 3 and 9) stay
 
 [experiment.post]
 enrich = true
@@ -216,7 +219,7 @@ pp_rot = "none"
 systems = ["fe2s2"]
 frame = "CASSCF"
 methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-replicates = 5     # the same five as every other experiment
+replicates = 10    # the same seeds as the EN-CSF main experiment (6 to 10 added 2026-10-03)
 cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
 label = "EN-CSF angles, CSF completion between rounds"
 
@@ -230,7 +233,7 @@ supplement_mp2 = false
 theta_ref = "10"
 orbene = "diag_h1"
 shots = [10000, 100000, 1000000, 10000000]
-rounds = [3, 9]
+rounds = [3, 9, 12]
 window = 1
 beta = 0.0
 avo = false
@@ -242,7 +245,112 @@ tol = 1e-8
 enrich_between_rounds = true
 
 [experiment.method_knobs.en]
-amp_access = [true, false]
+amp_access = [false]     # with amplitude access (true) dropped for new runs 2026-10-03 (owner); its data (replicates 1-5, R = 3 and 9) stay
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+# Window W = 3 for the bandit scorers (owner, 2026-10-03), EN-CSF angles only: the main experiment, its restricted seniority sets and its CSF-completion
+# counterpart, with the same seeds and every other knob identical, so the W = 1 experiments are the paired reference level of [[comparison]] bandit_window.
+# Separate experiments, because the window is part of an experiment name: a list in the existing experiments would rename their directories and orphan their data.
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en_bandit_loo", "en_bandit_loo_goodturing"]     # the window applies to the bandit scorers only
+replicates = 10    # the same seeds as the W = 1 experiment
+cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
+label = "EN-CSF angles, W = 3"
+
+[experiment.knobs]
+per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [10000, 100000, 1000000, 10000000]
+rounds = [3, 9, 12]
+window = 3
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en_bandit_loo", "en_bandit_loo_goodturing"]     # the window applies to the bandit scorers only
+replicates = 10    # the same seeds as the W = 1 experiment
+cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
+label = "EN-CSF angles, restricted seniority sets, W = 3"
+
+[experiment.knobs]
+per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = ["6-8-10", "8-10"]   # one group per set
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [10000, 100000, 1000000, 10000000]
+rounds = [3, 9, 12]
+window = 3
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en_bandit_loo", "en_bandit_loo_goodturing"]     # the window applies to the bandit scorers only
+replicates = 10    # the same seeds as the W = 1 experiment
+cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"
+label = "EN-CSF angles, CSF completion between rounds, W = 3"
+
+[experiment.knobs]
+per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [10000, 100000, 1000000, 10000000]
+rounds = [3, 9, 12]
+window = 3
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
 
 [experiment.post]
 enrich = true
@@ -252,7 +360,8 @@ pp_rot = ["none", "analytical_max20"]
 # ── analysis declarations ────────────────────────────────────────────────────────────────
 # [[ablation]] switches one knob on/off (tests, forest); [[comparison]] sets categorical variants of one knob against each other (figure and table only).
 # Headline, declared before the data (no picking afterwards): the EN-CSF main experiment, three scorers (exact PT with and
-# without amplitude access, MLE deflated PT, Good-Turing deflated PT), R = 3 and 9, final analytical rotation.
+# without amplitude access, MLE deflated PT, Good-Turing deflated PT), R = 3 and 9, final analytical rotation. Added 2026-10-03 (owner):
+# R = 12 and uniform (non-adaptive) sampling.
 # Which energy the benchmark compares: QSENSE is reported after its final analytical rotation (the headline); UCJ-SQD is reported
 # BEFORE any rotation (benchmark.ucj.rotated = false, the default), so the headline sets rotated QSENSE against unrotated UCJ.
 # A rotated run also records the energy it had before rotating, so the unrotated numbers need no separate run.
@@ -265,8 +374,8 @@ label = "Declared headline: EN-CSF angles, W = 1, final analytical rotation (20)
 
 [benchmark.qsense]
 experiment = "fe2s2_CASSCF_csf0-9_ucsf0-9_sen0-2-4-6-8-10_angles-en-csf_thetaref10_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"
-method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-rounds = [3, 9]
+method = ["uniform", "en", "en_bandit_loo", "en_bandit_loo_goodturing"]
+rounds = [3, 9, 12]     # uniform sampling has no rounds and passes this filter
 pp_rot = "analytical_max20"
 
 [benchmark.ucj]
@@ -298,10 +407,10 @@ af_valid_frames = ["CASSCF"]
 
 [[comparison]]
 name = "rounds_by_scorer"
-description = "Error against shots at R = 3 and R = 9 for each headline scorer."
+description = "Error against shots at R = 3, 9 and 12 for each headline scorer."
 factor = "rounds"
 reference = 3
-levels = [3, 9]
+levels = [3, 9, 12]
 filter = { condition = ["fe2s2_CASSCF_csf0-9_ucsf0-9_sen0-2-4-6-8-10_angles-en-csf_thetaref10_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], pp_rot = ["analytical_max20"] }
 blocks = ["system", "scorer"]
 interaction = "scorer"
@@ -321,7 +430,7 @@ dimension = true     # adds the error against the diagonalized dimension and the
 [[ablation]]
 name = "amplitude_access"
 by_angles = true     # one ablation per declared angle source, named amplitude_access_<angle source>; filtered by knobs, so no experiment name can go stale
-description = "Exact PT with and without amplitude access."
+description = "Exact PT with and without amplitude access (with access: replicates 1 to 5, R = 3 and 9 only; not run for later replicates or R = 12)."
 factor = "amp_access"
 reference = false
 levels = [false, true]
@@ -354,12 +463,44 @@ dimension = true     # adds the error against the diagonalized dimension and the
 [[ablation]]
 name = "csf_completion_between_rounds"
 by_angles = true     # one per angle source; the ON level exists only once the recipe experiments above have been run (until then: "no data" note)
-description = "CSF completion between adaptive rounds (enrich_between_rounds), off against on; exact PT without amplitude access, MLE and Good-Turing deflated PT, R = 9."
+description = "CSF completion between adaptive rounds (enrich_between_rounds), off against on; exact PT without amplitude access, MLE and Good-Turing deflated PT, R = 9, W = 1."
 factor = "enrich_between_rounds"
 reference = false
 levels = [false, true]
-filter = { senset = ["0-2-4-6-8-10"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], amp_access = [false], rounds = [9], pp_rot = ["analytical_max20"] }
+filter = { senset = ["0-2-4-6-8-10"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], amp_access = [false], rounds = [9], window = [1], pp_rot = ["analytical_max20"] }
 blocks = ["system", "scorer"]
+dimension = true
+
+[[ablation]]
+name = "csf_completion_between_rounds_window3"
+description = "CSF completion between adaptive rounds, off against on, at bandit window W = 3 (EN-CSF angles; MLE and Good-Turing deflated PT, R = 9)."
+factor = "enrich_between_rounds"
+reference = false
+levels = [false, true]
+filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], method = ["en_bandit_loo", "en_bandit_loo_goodturing"], rounds = [9], window = [3], pp_rot = ["analytical_max20"] }
+blocks = ["system", "scorer"]
+dimension = true
+
+[[comparison]]
+name = "bandit_window"
+description = "Bandit sliding window W = 1 against W = 3 (EN-CSF angles, all seniority sectors, completion off; MLE and Good-Turing deflated PT), at each round count."
+factor = "window"
+reference = 1
+levels = [1, 3]
+filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], method = ["en_bandit_loo", "en_bandit_loo_goodturing"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+interaction = "scorer"
+dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
+
+[[comparison]]
+name = "bandit_window_restricted_sets"
+description = "Bandit sliding window W = 1 against W = 3 on the restricted seniority sets 6-8-10 and 8-10 (EN-CSF angles, completion off; MLE and Good-Turing deflated PT; R = 9, as the seniority_set ablation)."
+factor = "window"
+reference = 1
+levels = [1, 3]
+filter = { senset = ["6-8-10", "8-10"], angles = ["en-csf"], enrich_between_rounds = [false], method = ["en_bandit_loo", "en_bandit_loo_goodturing"], rounds = [9], pp_rot = ["analytical_max20"] }
+blocks = ["senset"]
+interaction = "scorer"
 dimension = true
 
 [[ablation]]
@@ -402,4 +543,4 @@ dmrg_bond_dims = [10]
 [power]
 filter = { system = "fe2s2", frame = "CASSCF", senset = "0-2-4-6-8-10", window = 1, beta = 0.0, skip_unfunded = false, tol = 1e-8, enrich_between_rounds = false, angles = ["en-csf", "mp2"] }
 pp_rot = ["analytical_max20", "none"]
-levels = { scorer = 4, rounds = 2, angles = 2 }
+levels = { scorer = 5, rounds = 3, angles = 2 }
