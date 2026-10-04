@@ -24,6 +24,10 @@ one says what replaces each of them.
 
 ## Replace: item, what replaces it, what the caption must change
 
+Main text = the Results section, L1529-1976 (items at L1594 to L1903); everything from L2061 is an appendix (Extended results L2530,
+Multi-Armed Bandit Optimizations L3183, orbital rotation L3428, UCJ reps L2355, computational environment L3769). Which configuration
+the main text shows, and which levels move to the appendices, is decided by part 1 of `docs/handoff_2026-10-04_exploration_share.md`.
+
 | Draft item (line) | Replacement (report-relative; N2 = `results/n2/important_reruns`, Fe2S2 = `results/fe2s2/important_reruns`) | Caption changes |
 |---|---|---|
 | N2 convergence placeholders `fig:placeholder` (L1594 shots, L1601 dimension) | N2 `figures/benchmark/error_vs_shots_headline_en_csf_W1`, `error_vs_dimension_by_scorer_en_csf_W1` | HF frame + post-sampling rotation, R = 3/9/12, n = 5; give them real labels |

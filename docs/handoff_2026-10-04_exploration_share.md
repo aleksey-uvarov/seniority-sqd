@@ -4,7 +4,8 @@
 
 > Read `docs/handoff_2026-10-04_exploration_share.md`. Do part 1 first: it is analysis of existing data only. Write the decision rule of
 > section 1.C into a document before computing the full comparison, then run it, report the recommended default configuration (rounds,
-> bandit window, CSF completion between rounds), and wait for my decision before changing the headline. Then part 2: set up the
+> bandit window, CSF completion between rounds) and the replacements it implies for my manuscript's main-text tables and figures and its
+> appendices (section 1.D), and wait for my decision before changing the headline. Then part 2: set up the
 > exploration-share experiments at the default I chose, declare their analysis, print the dry-run call counts and a time estimate, and
 > wait for my go before launching. Never delete anything. Do not commit raw data. Leave the uncommitted files of other sessions alone.
 
@@ -22,7 +23,9 @@ The manuscript needs one default configuration of the knobs that are not the sub
 bandit sliding window W, and CSF completion between rounds (on/off). The final analytical rotation stays the default. Two criteria, which
 may disagree: (a) the configuration that is best overall, across systems and scorers; (b) the configuration that best shows the
 differences between scorers and between systems. The current headline (W = 1, completion off, all R) was declared before the data; any
-change is a decision of the owner, recorded as such.
+change is a decision of the owner, recorded as such. The default then decides what goes into the manuscript: if W = 3, or 3, 9 or 12
+rounds, or completion on, is significantly better by the rule below, the main-text tables and figures should use it, and the other levels
+move to the appendices as sensitivity results.
 
 ### 1.B The data (no new runs needed)
 
@@ -62,13 +65,34 @@ geometric-mean error over replicates, err(c).
    (same seeds) and how many pairs differ at p < 0.05 (Wilcoxon over replicates, BH over the pairs); (b) the gap to uniform sampling and
    to UCJ-SQD; (c) the stability of the scorer ranking across systems and budgets (Kendall's tau). A configuration that is best by 1
    but makes the scorers indistinguishable is not a good main-text default; report both and let the owner choose.
-3. Secondary checks: the Fe2S2 restricted sets (R x W only); the before-rotation energies (`--energy before`); the spin trap at N2
+3. Adopting a level other than the current headline (W = 1, completion off; R: the headline shows all three): adopt it as the main-text
+   default only if (i) it has the lower geometric-mean regret in step 1, (ii) its paired test against the current level (the
+   `rounds_<scorer>`, `window_<scorer>` and `csf_completion_between_rounds*` ablations, or the same test on the new interactions) is
+   significant after the BH correction (q < 0.05) pooled over the headline scorers, and (iii) it is not significantly worse for any headline
+   scorer in either system. Otherwise keep the current level and report the other as a sensitivity result. For R, which the headline shows
+   in full, the same rule picks the single R of the main-text tables (the figures may keep all three).
+4. Secondary checks: the Fe2S2 restricted sets (R x W only); the before-rotation energies (`--energy before`); the spin trap at N2
    2.50 A, 1e4 to 1e5 shots (wrong-spin runs, `figures/diagnostics/spin_*`), which depends on R through the diagonalized dimension.
 
-Output: a short document (`docs/investigations/`) with the rule, the regret table, the separation table, the recommendation and its
-runner-up, and the figures that would change. Do not change the headline declaration without the owner's decision; when it changes, the
-benchmark figures and tables are regenerated under the same names (the W token in each name follows the data), and
-`docs/manuscript_outdated_items.md` must be updated with the chosen R, W and completion for the captions.
+### 1.D Output, including the manuscript replacements
+
+A short document (`docs/investigations/`) with the rule, the regret table, the separation table, the recommendation and its runner-up, and
+a manuscript section that turns the recommendation into replacements, starting from `docs/manuscript_outdated_items.md` (which maps every
+draft label to a report file at the current headline):
+
+- Main text (`docs/current_rough_draft.tex`, Results L1529-1976): for each item at L1594, L1601, L1629, L1657, L1691, L1725, L1754, L1817 and
+  L1903 (the Fe2S2 round-scaling table), the report file at the recommended default and the caption it needs (R, W, completion, n). The H2O
+  table (L1850) has no re-run data. If R moves to a single value, the round-scaling table becomes an appendix item.
+- Appendices (from L2061): the levels not chosen become the sensitivity results: rounds (`tab:round-scaling`, `tab:fe2s2-round-scaling`,
+  `fig:rounds-effect-combined` -> the `ablation_rounds_*` files and the forest), window (`tab:ols-window-all`, "Multi-Armed Bandit
+  Optimizations" -> the `ablation_window_*` files), completion (new appendix item -> the `ablation_csf_completion_between_rounds*` files),
+  plus the Extended-results items (N2 benchmark tables and figures, the duplicated Fe2S2 section, `tab:fe2s2-sen810`) at the default.
+- If the default changes from the current headline, say which figures must be regenerated (the benchmark files follow the
+  `[benchmark.qsense]` declaration) and give the exact TOML change (headline experiment and filters) for the owner to approve.
+
+Do not change the headline declaration without the owner's decision; when it changes, the benchmark figures and tables are regenerated
+under the same names (the W token in each name follows the data), and `docs/manuscript_outdated_items.md` is updated with the chosen R, W
+and completion for the captions.
 
 ---
 
