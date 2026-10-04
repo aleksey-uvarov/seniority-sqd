@@ -65,7 +65,7 @@ def test_important_reruns_studies_load_and_reject_a_misspelt_condition(tmp_path)
         load_study(REPO_ROOT / "studies" / f"{name}_important_reruns.toml")
     text = (REPO_ROOT / "studies" / "n2_important_reruns.toml").read_text()
     typo = tmp_path / "typo.toml"
-    typo.write_text(text.replace('filter = { condition = ["n2_1.10', 'filter = { condition = ["TYPO_n2_1.10', 1))
+    typo.write_text(text.replace('filter = { condition = ["n2_HF', 'filter = { condition = ["TYPO_n2_HF', 1))
     with pytest.raises(ConfigError, match="names no declared experiment"):
         load_study(typo)
 

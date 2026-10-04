@@ -17,6 +17,9 @@ chem_acc_ha = 0.0016
 min_shots = 10000
 output_dir = "results/n2/important_reruns"
 sweep_root = "experiments/N2_sweep_important_reruns"
+# Experiment directory names (2026-10-04): only these knobs, and no systems list; every other knob is constant in this study and
+# recorded in each run record. Two experiments that would share a name are refused at load.
+name_knobs = ["senset", "angles", "window", "enrich_between_rounds", "enrich", "split_spins", "pp_rot"]
 
 [systems."1.10"]
 geometry = "1.10"
@@ -244,7 +247,7 @@ exact_pt_amplitude_access = false     # default: exact PT WITHOUT amplitude acce
 label = "Declared headline: EN-CSF angles, W = 1, final analytical rotation (20), completion off."
 
 [benchmark.qsense]
-experiment = "n2_1.10+1.50+2.50_HF_csf0-9_ucsf0-9_sen0-2-4-6_angles-en-csf_thetaref0_nosupmp2_orbene-sidecar_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins_pprot-analytical_max20"
+experiment = "n2_HF_sen0-2-4-6_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20"
 method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
 rounds = [3, 9, 12]
 pp_rot = "analytical_max20"
@@ -282,7 +285,7 @@ description = "The four headline scorers (exact PT with and without amplitude ac
 factor = "scorer"
 reference = "en"
 levels = ["en", "en_noamp", "en_bandit_loo", "en_bandit_loo_goodturing"]
-filter = { condition = ["n2_1.10+1.50+2.50_HF_csf0-9_ucsf0-9_sen0-2-4-6_angles-en-csf_thetaref0_nosupmp2_orbene-sidecar_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins_pprot-analytical_max20"], pp_rot = ["analytical_max20"] }
+filter = { condition = ["n2_HF_sen0-2-4-6_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20"], pp_rot = ["analytical_max20"] }
 blocks = ["system", "rounds"]
 defined_by = ["method", "amp_access", "window", "beta", "skip_unfunded"]
 dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
@@ -304,7 +307,7 @@ description = "Good-Turing against maximum-likelihood deflation."
 factor = "method"
 reference = "en_bandit_loo"
 levels = ["en_bandit_loo", "en_bandit_loo_goodturing"]
-filter = { condition = ["n2_1.10+1.50+2.50_HF_csf0-9_ucsf0-9_sen0-2-4-6_angles-en-csf_thetaref0_nosupmp2_orbene-sidecar_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins_pprot-analytical_max20"], pp_rot = ["analytical_max20"] }
+filter = { condition = ["n2_HF_sen0-2-4-6_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20"], pp_rot = ["analytical_max20"] }
 blocks = ["system", "rounds"]
 dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
 
@@ -314,7 +317,7 @@ description = "EN-CSF against MP2 pair angles for exact PT without amplitude acc
 factor = "angles"
 reference = "en-csf"
 levels = ["en-csf", "mp2"]
-filter = { condition = ["n2_1.10+1.50+2.50_HF_csf0-9_ucsf0-9_sen0-2-4-6_angles-en-csf_thetaref0_nosupmp2_orbene-sidecar_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins_pprot-analytical_max20", "n2_1.10+1.50+2.50_HF_csf0-9_ucsf0-9_sen0-2-4-6_angles-mp2_orbene-sidecar_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins_pprot-analytical_max20"], method = ["en"], amp_access = [false], pp_rot = ["analytical_max20"] }
+filter = { condition = ["n2_HF_sen0-2-4-6_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20", "n2_HF_sen0-2-4-6_angles-mp2_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20"], method = ["en"], amp_access = [false], pp_rot = ["analytical_max20"] }
 blocks = ["system", "rounds"]
 defined_by = ["orbene", "orbene_file", "theta_ref", "supplement_mp2"]
 match = ["system", "frame", "csf_space", "ucsf_space", "senset", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot"]

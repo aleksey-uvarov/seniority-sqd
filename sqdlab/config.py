@@ -296,15 +296,26 @@ def _groups(systems: tuple[str, ...], knobs: KnobValues, split: list[str], knob_
 
 
 def experiment_name(study: str, systems: tuple[str, ...], frame: str, driver: Driver, fixed: KnobValues,
-                    suffix: str | None, knob_table: Mapping[str, Knob]) -> str:
-    """``<study>[_<system>+...]_<frame>[_ucj]_<fixed knob tokens in registry order>[_<suffix>]``."""
+                    suffix: str | None, knob_table: Mapping[str, Knob], name_knobs: tuple[str, ...] | None = None,
+                    split: KnobValues | None = None) -> str:
+    """``<study>[_<system>+...]_<frame>[_ucj]_<fixed knob tokens in registry order>[_<suffix>]``. With ``name_knobs`` (``[study] name_knobs``)
+    only those knobs are named and the systems are left out; a named knob whose values split the experiment into groups (``split``) is
+    named by all its values, e.g. ``sen6-8-10+8-10``. The run records keep every knob."""
     parts = [study]
-    if systems != (study,):
+    if systems != (study,) and name_knobs is None:
         parts.append("+".join(systems))
     parts.append(frame)
     if driver == "ucj":
         parts.append("ucj")
-    parts += [knob_table[name].name_token(fixed[name][0]) for name in knob_table if name in fixed]
+    for name, knob in knob_table.items():
+        if name_knobs is not None and name not in name_knobs:
+            continue
+        if name in fixed:
+            parts.append(knob.name_token(fixed[name][0]))
+        elif name_knobs is not None and split and name in split:
+            first, *rest = (knob.name_token(v) for v in split[name])
+            prefix = knob.token or knob.name.replace("_", "")
+            parts.append("+".join([first, *(t[len(prefix):].lstrip("-") for t in rest)]))
     if suffix:
         parts.append(suffix)
     return "_".join(parts)
@@ -404,7 +415,8 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
         split = _split_knobs(knobs, methods)
         groups = _groups(names, knobs, split, KNOBS)
         fixed = {k: v for k, v in {**knobs, **(post or {})}.items() if len(v) == 1}
-        name = experiment_name(study["name"], names, t["frame"], driver, fixed, t.get("suffix"), KNOBS)
+        name = experiment_name(study["name"], names, t["frame"], driver, fixed, t.get("suffix"), KNOBS,
+                               tuple(study["name_knobs"]) if "name_knobs" in study else None, {k: knobs[k] for k in split})
         if not t.get("cache_dir"):
             raise ConfigError(f"{where}: set cache_dir (the UCSF cache the warm-up stage fills)")
         cache_dir = repo_relative(t["cache_dir"])
@@ -524,7 +536,10 @@ def load_study(path: str | Path) -> Study:
     top = _check_keys(raw, path.name, ("study", "systems"), ("experiment", "labels") + ANALYSIS_SECTIONS)
     s = _check_keys(top["study"], "study", ("name", "label"),
                     ("chem_acc_ha", "min_shots", "timezone", "output_dir", "exclude_dirs", "stage_outputs",
-                     "sweep_root"))
+                     "sweep_root", "name_knobs"))
+    unknown = sorted(set(s.get("name_knobs", ())) - set(KNOBS))
+    if unknown:
+        raise ConfigError(f"study.name_knobs: unknown knob(s) {unknown}; known {sorted(KNOBS)}")
 
     systems = {name: _parse_system(name, sraw) for name, sraw in top["systems"].items()}
     seen: dict[str, str] = {}
