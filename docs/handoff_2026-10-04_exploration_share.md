@@ -184,8 +184,8 @@ reference curves, R and W ablations), `48ddf5e8` (short directory names, `[study
 `RENAMED_2026-10-04.json`), `59f5b827` and later (N2 uniform, this handoff). N2 uniform ran 2026-10-04 10:01 to 10:09
 (`logs/sweeps_2026-10-04_n2_uniform.log`), all 30 calls exit 0; reports regenerated. The manuscript replacement list is
 `docs/manuscript_outdated_items.md`. N2 MP2 orbital energies: the sidecar and the "broken" (closed-shell HF reconstruction) pipelines give
-the same one- and two-electron integrals exactly and orbital energies within 1.2e-7 Ha (end-to-end energy check in this session's
-answer). Fe2S2 MP2 runs all land on one S = 5 energy (15.78 mHa); not investigated.
+the same one- and two-electron integrals exactly and orbital energies within 1.2e-7 Ha; end to end (3 geometries x MP2 and EN-CSF
+angles x uniform and exact PT R = 3, 1e5 shots, the same seed) the energies and dimensions are identical to the last printed digit. Fe2S2 MP2 runs all land on one S = 5 energy (15.78 mHa); not investigated.
 
 Uncommitted files that are not yours: the modified `docs/investigations/` files,
 `docs/investigations/2026-10-02_ucj_support_and_preparation_report.md`, `docs/PT_angle_investigation*`,
