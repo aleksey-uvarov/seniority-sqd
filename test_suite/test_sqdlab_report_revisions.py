@@ -33,7 +33,7 @@ def test_by_angles_expands_one_declaration_per_angle_source_filtered_by_knobs():
 def test_by_angles_rejects_a_filter_that_fixes_the_angle_source(tmp_path):
     text = (REPO_ROOT / 'studies' / 'n2_important_reruns.toml').read_text()
     bad = tmp_path / 'bad.toml'
-    bad.write_text(text.replace('filter = { senset = ["0-2-4-6"], enrich_between_rounds = [false], method = ["en"], rounds = [9] }',
+    bad.write_text(text.replace('filter = { senset = ["0-2-4-6"], enrich_between_rounds = [false], method = ["en"], amp_access = [false], rounds = [9] }',
                                 'filter = { angles = ["mp2"], senset = ["0-2-4-6"], method = ["en"], rounds = [9] }'))
     with pytest.raises(ConfigError, match='by_angles'):
         load_study(bad)

@@ -83,8 +83,12 @@ def labelled(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
     return out
 
 
-def write(out: Path, name: str, frame: pd.DataFrame, caption: str, *, long: bool = True, raw: bool = False) -> list[str]:
+def write(out: Path, name: str, frame: pd.DataFrame, caption: str, *, long: bool = True, raw: bool = False,
+          source: pd.DataFrame | None = None) -> list[str]:
+    """Write ``tables/<name>.tex``, the name extended by the angle sources and bandit windows (``plots.tagged``) of ``source``, the rows the
+    table was built from (default: the table itself)."""
     if len(frame):
+        name = plots.tagged(name, frame if source is None else source)
         write_table(frame, out / f'{name}.tex', caption, long=long, raw=raw)
         return [name]
     (out / f'{name}.tex').unlink(missing_ok=True)
@@ -117,7 +121,7 @@ def headline(comparison: pd.DataFrame, study: Study, out: Path) -> list[str]:
                      '_key': (list(study.systems).index(r.system), ordered_index(r.scorer),
                               r.rounds if pd.notna(r.rounds) else 0, r.shots)})
     table = pd.DataFrame(rows).sort_values('_key').drop(columns='_key')
-    return write(out, 'headline', table, 'Declared headline scorers against the best-reps UCJ-SQD on both cost axes. Error: geometric mean in mHa '
+    return write(out, 'headline', table, source=comparison, caption='Declared headline scorers against the best-reps UCJ-SQD on both cost axes. Error: geometric mean in mHa '
                  'with the multiplicative SEM; underlined: at or below chemical accuracy. $D$: mean $\\pm$ standard deviation of the diagonalized '
                  'dimension. Fold$_E$ = UCJ error / adaptive error (above 1: adaptive more accurate); Fold$_D$ = adaptive $D$ / UCJ $D$ '
                  '(above 1: adaptive diagonalizes more determinants). UCJ has no spin completion; -- means no matched baseline.',
@@ -166,9 +170,9 @@ def scorer_comparison(subset: pd.DataFrame, best: pd.DataFrame, study: Study, ou
                 add(system, condition, np.nan, r.shots, {'uniform': r})
     note = ('Every scorer of the main-analysis subset at each shot budget, per experiment and round count; the last column is the best-reps '
             'UCJ-SQD of the headline. ')
-    made = write(out, 'scorers', pd.DataFrame(errors), note + 'Absolute energy error: geometric mean in mHa with the multiplicative SEM '
+    made = write(out, 'scorers', pd.DataFrame(errors), source=subset, caption=note + 'Absolute energy error: geometric mean in mHa with the multiplicative SEM '
                  '(bold: best scorer in the row; underlined: at or below chemical accuracy).', raw=True)
-    return made + write(out, 'scorer_dimensions', pd.DataFrame(dims), note + 'Diagonalized dimension: mean $\\pm$ standard deviation over replicates. '
+    return made + write(out, 'scorer_dimensions', pd.DataFrame(dims), source=subset, caption=note + 'Diagonalized dimension: mean $\\pm$ standard deviation over replicates. '
                         'Companion to the error table.', raw=True)
 
 
@@ -195,7 +199,7 @@ def per_seniority_best(data: pd.DataFrame, best: pd.DataFrame, study: Study, out
                          r'UCJ $|\Delta E|$ (mHa)': error_cell(u.geom_mean.iloc[0], u.geom_sem_factor.iloc[0], study.chem_acc_ha) if len(u) else '--',
                          r'Fold$_E$': sig(u.geom_mean.iloc[0] / r.geom_mean, 2) if len(u) else '--',
                          r'Fold$_D$': sig(r.mean_dim / u.mean_dim.iloc[0], 2) if len(u) else '--'})
-    return write(out, 'per_seniority_best', pd.DataFrame(out_rows), 'Lowest-error configuration for each seniority set and shot budget, against the '
+    return write(out, 'per_seniority_best', pd.DataFrame(out_rows), source=rows, caption='Lowest-error configuration for each seniority set and shot budget, against the '
                  'best-reps UCJ-SQD (Fold$_E$ = UCJ / adaptive error; Fold$_D$ = adaptive / UCJ dimension). Everything else at the main-analysis defaults.',
                  raw=True)
 
@@ -219,9 +223,9 @@ def accuracy_tables(subset: pd.DataFrame, study: Study, out: Path) -> list[str]:
     reached = pd.DataFrame(reached)
     reached['rank'] = reached.groupby('system').first_shots.rank(method='min')
     reached = labelled(reached.sort_values(['system', 'rank', 'final_error']), study)
-    made = write(out, 'shots_to_accuracy', reached, 'First observed shot budget at which each configuration of the main-analysis '
+    made = write(out, 'shots_to_accuracy', reached, source=subset, caption='First observed shot budget at which each configuration of the main-analysis '
                  'subset reaches chemical accuracy (blank: not reached), ranked; the final error is at the largest budget.')
-    return made + write(out, 'dimension_growth', labelled(pd.DataFrame(growth), study) if growth else pd.DataFrame(), 'Growth of the mean diagonalized dimension between '
+    return made + write(out, 'dimension_growth', labelled(pd.DataFrame(growth), study) if growth else pd.DataFrame(), source=subset, caption='Growth of the mean diagonalized dimension between '
                         'adjacent shot budgets, and its exponent d log(dim) / d log(shots).')
 
 
@@ -262,7 +266,7 @@ def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, ou
     caption = (f"{escape(spec.get('description', section.capitalize() + '.'))} Error: geometric mean in mHa with the multiplicative SEM (underlined: at or below chemical "
                f"accuracy); $D$: mean $\\pm$ standard deviation of the diagonalized dimension. Ratio columns are the level over the reference "
                f"({escape(plots.level_label(reference, factor))}); below 1 the level has the lower error or dimension.")
-    return write(out, contrast_name(section, spec), pd.DataFrame(rows), caption, raw=True)
+    return write(out, contrast_name(section, spec), pd.DataFrame(rows), caption, raw=True, source=frame)
 
 
 def comparison_tables(study: Study, data: pd.DataFrame, out: Path) -> list[str]:
@@ -354,7 +358,7 @@ def diagnostic_tables(study: Study, output: Path, selection: Mapping[str, Any], 
         summary = spin.groupby(['system', 'scorer', 'shots']).agg(rows=('spin_unknown', 'size'), unknown=('spin_unknown', 'sum'),
                                                                      wrong=('spin_mismatch', 'sum')).reset_index()
         summary['scorer'] = summary.scorer.map(scorer_name)
-        made += write(out, 'spin', summary, r'Reported energies per scorer and budget with unknown $\langle S^2\rangle$ and with a recorded spin mismatch.', raw=True)
+        made += write(out, 'spin', summary, source=spin, caption=r'Reported energies per scorer and budget with unknown $\langle S^2\rangle$ and with a recorded spin mismatch.', raw=True)
     made += write(out, 'rotation_logs', logs.rotation_logs(study), 'DMRG-based orbital-rotation optimization of the declared frames, from the result file of '
                   'the last attempt of each chain: bond dimensions, cost function before and after, iterations. The earlier attempts of a '
                   'chain are not on disk, so chain totals cannot be reported.')

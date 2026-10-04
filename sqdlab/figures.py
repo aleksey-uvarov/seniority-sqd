@@ -66,9 +66,10 @@ class Made(NamedTuple):
     selection: str = ''
 
 
-def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFrame | None = None, selection: str = '') -> Made:
-    """Write ``figures/<name>.pdf`` and ``.png`` (``name`` is ``<family>/<figure>``) and return the record whose ``.tex`` and index entry
-    use the same name."""
+def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFrame | None = None, selection: str = '', view: str = '') -> Made:
+    """Write ``figures/<name>.pdf`` and ``.png`` (``name`` is ``<family>/<figure>``, extended by the angle sources and bandit windows of ``data``
+    (``plots.tagged``) and then the ``view``, e.g. ``_vs_shots``) and return the record whose ``.tex`` and index entry use the same name."""
+    name = plots.tagged(name, data) + view
     plots.save(fig, Path(output) / 'figures' / name)
     return Made(name, description, data, selection)
 
@@ -330,7 +331,7 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
             ucj_draw(ax, sub(best, system), 'shots', 'geom_mean', ucj_label, ucj_points)
         return draw
 
-    one('error_vs_shots', f'Error of the declared headline scorers and the UCJ-SQD baseline against shots. {band_note(study)}', error_vs_shots(q, headline_points),
+    one('error_vs_shots_headline', f'Error of the declared headline scorers and the UCJ-SQD baseline against shots. {band_note(study)}', error_vs_shots(q, headline_points),
         xlabel=SHOTS, ylabel=ERROR, source=stacked(q, best), selection=headline)
     split = dict(by_angles=options.get('by_angles', True), by_scorer=options.get('by_scorer', False))
     for suffix, title, group in (figure_groups(cells, **split) if len(cells) else []):
@@ -353,12 +354,14 @@ def set_curves(ax: Axes, frame: pd.DataFrame, colors: Mapping[str, str], styles:
     keys = [c for c in ('senset', 'scorer', 'rounds', 'angles', 'condition') if c in frame]
     for key, g in frame.groupby(keys, dropna=False, sort=False):
         row = dict(zip(keys, key))
-        label, _, marker = plots.scorer_style(row['scorer'])
+        label, uniform_color, marker = plots.scorer_style(row['scorer'])
+        uniform = row['scorer'] == 'uniform'          # grey, and always named: it is the reference in every panel
+        color = uniform_color if uniform else colors[row['senset']]
         rounds = None if pd.isna(row.get('rounds')) else row['rounds']
-        base = f'$\\Omega$ = {row["senset"]}' + (f', {label}' if named_scorer else '')
-        plots.curve(ax, g['mean_dim'], g['geom_mean'], **plots.uncertainty(g, 'mean_dim', 'geom_mean'), label=plots.curve_label(base, g), color=colors[row['senset']],
+        base = f'$\\Omega$ = {row["senset"]}' + (f', {label}' if named_scorer or uniform else '')
+        plots.curve(ax, g['mean_dim'], g['geom_mean'], **plots.uncertainty(g, 'mean_dim', 'geom_mean'), label=plots.curve_label(base, g), color=color,
                     ls=plots.LINESTYLES[styles.get(rounds, 0) % len(plots.LINESTYLES)], marker=marker)
-        draw_points(ax, points, g, 'mean_dim', 'geom_mean', color=colors[row['senset']], marker=marker)
+        draw_points(ax, points, g, 'mean_dim', 'geom_mean', color=color, marker=marker)
 
 
 def error_vs_dimension_by_set(study: Study, group: pd.DataFrame, best: pd.DataFrame, hci: pd.DataFrame, systems: list[str], output: Path,
@@ -382,8 +385,9 @@ def error_vs_dimension_by_set(study: Study, group: pd.DataFrame, best: pd.DataFr
         dimension_lines(ax, study, system, g, horizontal=False, colors=colors)
         plots.loglog(ax, DIMENSION, ERROR, chem=study.chem_acc_ha)
 
-    exact = group[group.scorer.isin(EXACT_PT)]
-    if len(exact):
+    uniform = group[group.scorer == 'uniform']
+    exact = group[group.scorer.isin([*EXACT_PT, 'uniform'])]
+    if len(exact) > len(uniform):
         fig, axes = panels(study, systems, panel=(6.0, 5.0))
         if title:
             fig.suptitle(title, fontsize=10)
@@ -391,19 +395,20 @@ def error_vs_dimension_by_set(study: Study, group: pd.DataFrame, best: pd.DataFr
             paint(axes[0, j], exact, system, named_scorer=exact.scorer.nunique() > 1)
         plots.legend_below(fig, axes, columns=2)
         made.append(emit(fig, output, f'benchmark/error_vs_dimension_exact_pt{suffix}', f'Error of exact PT{of} against the diagonalized dimension for every seniority set, with '
-                         f'best-reps UCJ-SQD and HCI. {how}', stacked(exact, best, hci), selection + ' (every seniority set), exact PT'))
-    scorers = [s for s in plots.SCORERS if s in set(group.scorer)] + sorted(set(group.scorer) - set(plots.SCORERS))
+                         f'uniform sampling (grey) where it ran, best-reps UCJ-SQD and HCI. {how}', stacked(exact, best, hci), selection + ' (every seniority set), exact PT'))
+    adaptive = set(group.scorer) - {'uniform'}
+    scorers = [s for s in plots.SCORERS if s in adaptive] + sorted(adaptive - set(plots.SCORERS))
     fig, axes = plots.grid(len(systems), len(scorers), panel=(4.6, 3.6))
     if title:
         fig.suptitle(title, fontsize=10)
     for i, system in enumerate(systems):
         for j, scorer in enumerate(scorers):
-            paint(axes[i, j], group[group.scorer == scorer], system, named_scorer=False)
+            paint(axes[i, j], pd.concat([group[group.scorer == scorer], uniform]), system, named_scorer=False)
             axes[i, j].set_title(f'{plots.system_title(study, system)}, {plots.scorer_style(scorer)[0]}', fontsize=9)
         plots.share_limits(axes[i:i + 1])
     plots.legend_below(fig, axes, columns=3)
     made.append(emit(fig, output, f'benchmark/error_vs_dimension_by_scorer{suffix}', f'Error against the diagonalized dimension for every seniority set, one subplot per scorer{of} '
-                     f'(rows: systems), with best-reps UCJ-SQD and HCI. {how}', stacked(group, best, hci), selection + ' (every seniority set)'))
+                     f'(rows: systems), with uniform sampling (grey) where it ran, best-reps UCJ-SQD and HCI. {how}', stacked(group, best, hci), selection + ' (every seniority set)'))
     return made
 
 
@@ -529,9 +534,11 @@ def level_text(level: Any, factor: str, rows: pd.DataFrame, counts: Any) -> str:
                              rounds=None if factor == 'rounds' else rows.get('rounds'), counts=counts)
 
 
-def contrast_panel(ax: Axes, frame: pd.DataFrame, spec: Mapping[str, Any], study: Study, *, as_bars: bool, x: str = 'shots') -> None:
+def contrast_panel(ax: Axes, frame: pd.DataFrame, spec: Mapping[str, Any], study: Study, *, as_bars: bool, x: str = 'shots',
+                   reference: pd.DataFrame | None = None) -> None:
     """One panel: a curve (or a group of bars) per level of the factor, the error against ``x`` (shots or mean dimension), with the replicates behind
-    each curve and, on a dimension axis, the dimension lines."""
+    each curve and, on a dimension axis, the dimension lines. ``reference`` (uniform sampling of the panel's system) adds a grey reference curve
+    when the panel has one angle source, seniority set and rotation and uniform sampling ran there."""
     factor = spec['factor']
     levels = [level for level in spec['levels'] if level in set(frame[factor])]
     if not levels:
@@ -557,6 +564,15 @@ def contrast_panel(ax: Axes, frame: pd.DataFrame, spec: Mapping[str, Any], study
             if keep_points(study):
                 points = replicate_points(rows, ['shots'])
                 plots.replicates(ax, points[POINT_COLUMN[x]], points.err, color=color, marker=marker)
+    if reference is not None and len(reference) and not as_bars:
+        same = [frame[c].dropna().unique() for c in ('angles', 'senset', 'pp_rot')]
+        if all(len(v) == 1 for v in same):
+            rows = reference[(reference.angles == same[0][0]) & (reference.senset == same[1][0]) & (reference.pp_rot == same[2][0])]
+            if len(rows):
+                summary = summarize(rows, ['shots']).sort_values('shots')
+                label, color, marker = plots.scorer_style('uniform')
+                plots.curve(ax, summary['shots'] if x == 'shots' else summary[x], summary.geom_mean, **plots.uncertainty(summary, x, 'geom_mean'),
+                            color=color, marker=marker, label=plots.curve_label(f'{label} (reference)', angles=rows.get('angles'), counts=summary.n))
     if as_bars:
         ax.set_xticks(np.arange(len(budgets)) + .4 - .4 / len(levels), [shots_label(b) for b in budgets])
         ax.set(yscale='log', xlabel=SHOTS, ylabel=ERROR)
@@ -568,7 +584,7 @@ def contrast_panel(ax: Axes, frame: pd.DataFrame, spec: Mapping[str, Any], study
 
 
 def draw_contrast(study: Study, spec: Mapping[str, Any], frame: pd.DataFrame, combos: list[dict[str, Any]], systems: list[str], *,
-                  x: str = 'shots') -> Figure:
+                  x: str = 'shots', reference: pd.DataFrame | None = None) -> Figure:
     """The declaration's panel grid: systems are columns; a single system wraps its panel rows into a grid instead of a thin strip."""
     cells = [(combo, system) for combo in combos for system in systems]
     columns = len(systems) if len(systems) > 1 else min(len(combos), 4)
@@ -580,7 +596,8 @@ def draw_contrast(study: Study, spec: Mapping[str, Any], frame: pd.DataFrame, co
         if panel.empty:
             ax.set_visible(False)
         else:
-            contrast_panel(ax, panel, spec, study, as_bars=bool(spec.get('bars')), x=x)
+            contrast_panel(ax, panel, spec, study, as_bars=bool(spec.get('bars')), x=x,
+                           reference=None if reference is None else reference[reference.system == system])
     plots.hide_unused(axes, len(cells))
     scorers = list(dict.fromkeys(frame.scorer.dropna())) if 'scorer' in frame else []
     fixed = f'; scorer: {plots.scorer_style(scorers[0])[0]}' if len(scorers) == 1 and spec['factor'] not in ('method', 'scorer') and 'scorer' not in {c for combo in combos for c in combo} else ''
@@ -601,11 +618,13 @@ def contrast_figures(study: Study, section: str, data: pd.DataFrame, output: Pat
             continue
         description = spec.get('description', f"Error against shots for each level of {spec['factor']}.") + (' ' + band_note(study) if not spec.get('bars') else ' Error bars: one standard deviation of the log error over the replicates.')
         selection = f'{section} {spec["name"]}: {filter_text(spec.get("filter", {}))}'
-        views = [('', description, {})]
+        views = [('_vs_shots', description, {})]
         if spec.get('dimension') and not spec.get('bars'):
             views += [('_vs_dimension', description + ' Error against the diagonalized dimension.', {'x': 'mean_dim'})]
+        uniform = data[data.method == 'uniform']
         for suffix, text, view in views:
-            made.append(emit(draw_contrast(study, spec, frame, combos, systems, **view), output, f'{family}/{name}{suffix}', text, frame, selection))
+            made.append(emit(draw_contrast(study, spec, frame, combos, systems, reference=uniform, **view), output, f'{family}/{name}', text, frame, selection,
+                             view=suffix))
     return made
 
 

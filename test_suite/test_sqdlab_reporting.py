@@ -191,7 +191,7 @@ def test_curated_report_is_a_few_named_files(tmp_path, monkeypatch):
         diagnose.run(study, frame, output_dir=tmp_path)
     index = figures.run(study, frame, output_dir=tmp_path)
     made = sorted(p.relative_to(tmp_path / 'figures').as_posix() for p in (tmp_path / 'figures').rglob('*.png'))
-    assert 'benchmark/error_vs_shots.png' in made and 'ablations/ablation_rounds.png' in made
+    assert 'benchmark/error_vs_shots_headline.png' in made and 'ablations/ablation_rounds_vs_shots.png' in made
     assert len(made) == len(index) <= 20 and all(not re.search(r'[0-9a-f]{12}', name) for name in made)
     cells = pd.read_csv(tmp_path / 'csv' / 'cells.csv')
     assert len(cells) == 8 and cells.curve_id.nunique() == 4 and (cells['n'] == 5).all()

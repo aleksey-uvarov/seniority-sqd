@@ -75,10 +75,10 @@ def test_comparisons_get_a_figure_and_a_table_but_no_tests(tmp_path):
     data_ = prepare(frame, study)
     made = figures.ablations(study, data_, tmp_path) + figures.comparisons(study, data_, tmp_path)
     names = {m.name for m in made}
-    assert 'ablations/ablation_rounds_on_off' in names and 'diagnostics/comparison_rounds' in names
+    assert 'ablations/ablation_rounds_on_off_en_csf_vs_shots' in names and 'diagnostics/comparison_rounds_en_csf_vs_shots' in names     # angle source and view in every name
     assert 'ablations/comparison_rounds' not in names and not (tmp_path / 'figures' / 'ablations' / 'comparison_rounds.png').exists()
     out = tmp_path / 'tables'
-    assert tables.ablation_table(study, spec, data_, out, 'comparison') == ['comparison_rounds']
+    assert tables.ablation_table(study, spec, data_, out, 'comparison') == ['comparison_rounds_en_csf']
 
 
 def test_every_figure_has_a_tex_with_provenance(tmp_path, monkeypatch):
@@ -99,7 +99,7 @@ def test_every_figure_has_a_tex_with_provenance(tmp_path, monkeypatch):
         tex = (tmp_path / 'figures' / f'{name}.tex').read_text()
         assert (tmp_path / 'figures' / f'{name}.pdf').exists() and '\\includegraphics' in tex and '\\caption[' in tex
         assert 'Generated' in tex and 'git commit' in tex
-    tex = (tmp_path / 'figures' / 'benchmark' / 'error_vs_shots.tex').read_text()
+    tex = (tmp_path / 'figures' / 'benchmark' / 'error_vs_shots_headline_en_csf.tex').read_text()
     assert 'synthetic' in tex and 'replicates n = 5' in tex and 'EN-CSF' in tex
     assert '\\graphicspath{{benchmark/}}' in (tmp_path / 'figures' / 'all_figures.tex').read_text()
 

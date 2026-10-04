@@ -406,17 +406,6 @@ seeds = ["af"]     # antiferromagnetic seeds only; the HF-seed curve adds nothin
 af_valid_frames = ["CASSCF"]
 
 [[comparison]]
-name = "rounds_by_scorer"
-description = "Error against shots at R = 3, 9 and 12 for each headline scorer."
-factor = "rounds"
-reference = 3
-levels = [3, 9, 12]
-filter = { condition = ["fe2s2_CASSCF_csf0-9_ucsf0-9_sen0-2-4-6-8-10_angles-en-csf_thetaref10_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], pp_rot = ["analytical_max20"] }
-blocks = ["system", "scorer"]
-interaction = "scorer"
-dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
-
-[[comparison]]
 name = "adaptive_scorers"
 description = "The four headline scorers (exact PT with and without amplitude access, MLE and Good-Turing deflated PT) against shots, at each round count."
 factor = "scorer"
@@ -482,17 +471,6 @@ blocks = ["system", "scorer"]
 dimension = true
 
 [[comparison]]
-name = "bandit_window"
-description = "Bandit sliding window W = 1 against W = 3 (EN-CSF angles, all seniority sectors, completion off; MLE and Good-Turing deflated PT), at each round count."
-factor = "window"
-reference = 1
-levels = [1, 3]
-filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], method = ["en_bandit_loo", "en_bandit_loo_goodturing"], pp_rot = ["analytical_max20"] }
-blocks = ["system", "rounds"]
-interaction = "scorer"
-dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
-
-[[comparison]]
 name = "bandit_window_restricted_sets"
 description = "Bandit sliding window W = 1 against W = 3 on the restricted seniority sets 6-8-10 and 8-10 (EN-CSF angles, completion off; MLE and Good-Turing deflated PT; R = 9, as the seniority_set ablation)."
 factor = "window"
@@ -503,15 +481,67 @@ blocks = ["senset"]
 interaction = "scorer"
 dimension = true
 
+# Tests of the round count and of the bandit window (2026-10-04, replacing the rounds_by_scorer and bandit_window comparisons, which had figures but
+# no tests): one ablation per scorer, since R moves the scorers in opposite directions. Filtered by knobs, so no experiment name can go stale.
+[[ablation]]
+name = "rounds_exact_pt"
+description = "Adaptive rounds R = 3 (reference) against 9 and 12, exact PT without amplitude access (EN-CSF angles, all seniority sectors, W = 1, completion off)."
+factor = "rounds"
+reference = 3
+levels = [3, 9, 12]
+filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], window = [1], method = ["en"], amp_access = [false], pp_rot = ["analytical_max20"] }
+blocks = ["system"]
+dimension = true
+
+[[ablation]]
+name = "rounds_mle"
+description = "Adaptive rounds R = 3 (reference) against 9 and 12, MLE deflated PT (EN-CSF angles, all seniority sectors, W = 1, completion off)."
+factor = "rounds"
+reference = 3
+levels = [3, 9, 12]
+filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], window = [1], method = ["en_bandit_loo"], pp_rot = ["analytical_max20"] }
+blocks = ["system"]
+dimension = true
+
+[[ablation]]
+name = "rounds_goodturing"
+description = "Adaptive rounds R = 3 (reference) against 9 and 12, Good-Turing deflated PT (EN-CSF angles, all seniority sectors, W = 1, completion off)."
+factor = "rounds"
+reference = 3
+levels = [3, 9, 12]
+filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], window = [1], method = ["en_bandit_loo_goodturing"], pp_rot = ["analytical_max20"] }
+blocks = ["system"]
+dimension = true
+
+[[ablation]]
+name = "window_mle"
+description = "Bandit sliding window W = 1 (reference) against W = 3, MLE deflated PT (EN-CSF angles, all seniority sectors, completion off), at each round count."
+factor = "window"
+reference = 1
+levels = [1, 3]
+filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], method = ["en_bandit_loo"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+dimension = true
+
+[[ablation]]
+name = "window_goodturing"
+description = "Bandit sliding window W = 1 (reference) against W = 3, Good-Turing deflated PT (EN-CSF angles, all seniority sectors, completion off), at each round count."
+factor = "window"
+reference = 1
+levels = [1, 3]
+filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], method = ["en_bandit_loo_goodturing"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds"]
+dimension = true
+
 [[ablation]]
 name = "rotation"
 by_angles = true     # one ablation per declared angle source, named rotation_<angle source>
-description = "Post-sampling orbital rotation: each run's error before (err_before) against after (err_after) its analytical rotation, 20 macro-iterations; the same sample at both levels. Exact PT, R = 9."
+description = "Post-sampling orbital rotation: each run's error before (err_before) against after (err_after) its analytical rotation, 20 macro-iterations; the same sample at both levels. Exact PT without amplitude access (the headline exact PT), R = 9. Until 2026-10-04 it also split by amplitude access."
 factor = "pp_rot"
 reference = "none"
 levels = ["none", "analytical_max20"]
-filter = { senset = ["0-2-4-6-8-10"], enrich_between_rounds = [false], method = ["en"], rounds = [9] }
-blocks = ["system", "amp_access"]
+filter = { senset = ["0-2-4-6-8-10"], enrich_between_rounds = [false], method = ["en"], amp_access = [false], rounds = [9] }
+blocks = ["system"]
 bars = true
 
 [[ablation]]

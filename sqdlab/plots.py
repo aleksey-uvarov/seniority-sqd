@@ -55,6 +55,33 @@ def identity_name(identity: Mapping[str, Any]) -> str:
     return '_'.join(parts)
 
 
+def name_tokens(frame: pd.DataFrame | None) -> list[str]:
+    """The angle sources and bandit windows of the rows a figure or table shows, as file-name tokens (``en_csf``, ``mp2``, ``W1``), so
+    every file name says which angle source and window it is about. Read from the ``angles`` and ``window`` columns, else from the
+    experiment names (``condition``) or labels (``experiment``)."""
+    if frame is None or not len(frame):
+        return []
+    names = [str(v) for c in ('condition', 'experiment') if c in frame for v in frame[c].dropna().unique()]
+    if 'angles' in frame:
+        angles = set(frame['angles'].dropna().astype(str))
+    else:
+        angles = {a for n in names for a in re.findall(r'angles-(en-csf|mp2)', n)} | {a for n in names for a, label in
+                  (('en-csf', 'EN-CSF angles'), ('mp2', 'MP2 angles')) if label in n}
+    if 'window' in frame:
+        windows = {int(w) for w in frame['window'].dropna()}
+    else:       # an experiment name carries its window for every method; only the bandit scorers have one
+        kind = next((c for c in ('scorer', 'method') if c in frame), None)
+        rows = frame[frame[kind].astype(str).str.startswith('en_bandit')] if kind else frame
+        windows = {int(w) for n in rows.get('condition', pd.Series(dtype=str)).dropna().astype(str).unique() for w in re.findall(r'_window(\d+)', n)}
+    return [a.replace('-', '_') for a in ANGLES if a in angles] + [f'W{w}' for w in sorted(windows)]
+
+
+def tagged(name: str, frame: pd.DataFrame | None) -> str:
+    """``name`` with the :func:`name_tokens` of ``frame`` it does not already carry appended (``ablation_x`` -> ``ablation_x_en_csf_W1``)."""
+    base = Path(name).name
+    return '_'.join([name, *(t for t in name_tokens(frame) if not re.search(rf'(^|_){t}(_|$)', base))])
+
+
 def scorer_style(scorer: str) -> tuple[str, str, str]:
     return SCORERS.get(scorer, (str(scorer), 'black', 'o'))
 
