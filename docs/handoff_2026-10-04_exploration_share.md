@@ -37,12 +37,15 @@ Evidence (EN-CSF angles, final rotation; fold = error ratio, Wilcoxon p; `result
 | Good-Turing, W = 3 against 1 | 1.00 (ns) | 1.18 (p 0.002) |
 
 - The other endpoint, u = 1 (uniform sampling, `method = "uniform"`): Fe2S2 uniform beats both bandit scorers at every R (bandit error over
-  uniform 1.2 to 2.3); only exact PT beats it (about 0.5). N2 uniform was added 2026-10-04 (EN-CSF main experiment, 5 replicates).
+  uniform 1.2 to 2.3); only exact PT beats it (about 0.5). N2 is the opposite (uniform added 2026-10-04, EN-CSF main
+  experiment, 5 replicates): every adaptive scorer beats uniform at every R, by far at 1.10 A (adaptive over uniform 0.09 to 0.28) and
+  least at 2.50 A (0.54 to 0.97), and the margin shrinks as R grows. So the best uniform share also depends on the system.
 - Mechanisms found by the rounds check: after round 1 only 60 to 110 of N2's 466 states are funded; R = 9 sits on or below the R = 3
   error-against-dimension curve (the loss is a smaller subspace, not a worse one); the MLE bandit has an absorbing zero (W = 1, beta = 0, no
   exploration: a state whose round finds nothing new scores 0 and is never funded again). e > 0 funds every state every round, so it also
   removes the absorbing zero: for MLE, exploration acts on two things at once.
-- Reading so far: the best uniform share depends on the scorer: low for exact PT, high for the bandits (perhaps close to 1 on Fe2S2).
+- Reading so far: the best uniform share depends on the scorer and the system: low for exact PT and for N2 near equilibrium, high for
+  the bandits on Fe2S2 (perhaps close to 1).
 
 Theory, for the write-up: explore-then-commit bandit results say the exploration fraction should shrink as the budget grows, which fits
 the R effects being largest at 1e4 shots. Here the arms rot (a state's unseen tail is depleted), so no off-the-shelf formula applies. A
@@ -88,7 +91,7 @@ Mechanics to verify, not to assume:
 ## State at handoff
 
 Commits `c3c69f67` (sweeps), `2cfd409b` (report names, uniform curves, R and W tests), `48ddf5e8` (short directory names). The N2 uniform
-sweep was launched 2026-10-04 (`logs/sweeps_2026-10-04_n2_uniform.log`); check it finished before starting. Uncommitted files that are not
+sweep ran 2026-10-04 10:01 to 10:09 (`logs/sweeps_2026-10-04_n2_uniform.log`), all 30 calls exit 0; reports regenerated. Uncommitted files that are not
 yours: the modified `docs/investigations/` files, `docs/investigations/2026-10-02_ucj_support_and_preparation_report.md`,
 `docs/PT_angle_investigation*`, `experiments/ucj_support_investigation_2026-10-02/`, `hamiltonians/.../14o/gs_seniority_14o.ipynb` and
 `utils_gs_sector_seclection_cheating.py`. A separate session owns the N2 (10e,14o) pilot (`studies/n2_14o_pilot.toml`).
