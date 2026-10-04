@@ -45,7 +45,7 @@ HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_che
 [[experiment]]
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
-methods = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
+methods = ["uniform", "en", "en_bandit_loo", "en_bandit_loo_goodturing"]     # uniform (non-adaptive) added 2026-10-04
 replicates = 5     # 3 chosen 2026-09-29; two more (4, 5) added 2026-10-01 so every experiment has five
 cache_dir = "experiments/N2_sweep_important_reruns/ucsf_cache"
 label = "EN-CSF angles"
@@ -248,8 +248,8 @@ label = "Declared headline: EN-CSF angles, W = 1, final analytical rotation (20)
 
 [benchmark.qsense]
 experiment = "n2_HF_sen0-2-4-6_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20"
-method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-rounds = [3, 9, 12]
+method = ["uniform", "en", "en_bandit_loo", "en_bandit_loo_goodturing"]
+rounds = [3, 9, 12]     # uniform sampling has no rounds and passes this filter
 pp_rot = "analytical_max20"
 
 [benchmark.ucj]
