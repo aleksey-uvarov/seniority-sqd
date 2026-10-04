@@ -1,51 +1,83 @@
-# Which manuscript tables and figures are outdated (2026-09-29)
+# Manuscript tables and figures: what to replace, and with what (updated 2026-10-04; first version 2026-09-29)
 
-Basis: the captions in `docs/current_rough_draft.tex`, the settings each experiment on disk actually covers (`results/*/csv/cells.csv`), and the code
-regimes of the data (`sqdlab/legacy/history.py`, annotated in memory for this audit). I did **not** trace each image file back to its notebook, so an item's
-data source is inferred from its stated conditions; check the ones marked (inferred).
+Basis: the labels and captions of `docs/current_rough_draft.tex` (line numbers below are of that file), and the regenerated reports of the
+re-runs, `results/n2/important_reruns/` and `results/fe2s2/important_reruns/` (`figures/<family>/<name>.pdf`, `tables/<name>.tex`; the same
+names under `unrotated/` are the before-rotation view). The previous version of this list (2026-09-29) said which items could not survive; this
+one says what replaces each of them.
 
-What the data on disk is: no experiment has R = 4, 12 or 27 for N2 or Fe2S2 (R in {3, 9}, plus 15 for the Fe2S2 DMRG frame and 27 only for H2O), no N2 data has
-Omega_max = 4 (all N2 is `0-2-4-6`), and beta > 0 exists only for H2O. Every run predates the UCSF-order fix (2026-09-25, pair order was a random draw). The scorer
-gauge fix (2026-09-14) matters for `en` (oracle EN) and `en_bandit_loo` (deflated EN): the N2 HF/DMRG sweeps, the Fe2S2 CASSCF/DMRG/ROHF sweeps and all of H2O are
-regime A (pre-fix, split round tolerance) for those scorers; only the newer Fe2S2 `en_per_csf_orbene` and the N2 amp-ablation sweeps are regime C (gauge-fixed).
+## What the re-run data are (and how they differ from what the draft describes)
 
-## Certainly outdated: the numbers cannot survive, whatever the re-runs give
+- Systems and frames: N2 (cc-pVDZ, 10e,10o) at 1.10, 1.50 and 2.50 A in the **HF frame**, seniority set Omega = 0-2-4-6 (sectors 8 and 10 are
+  left out); Fe2S2 (10e,10o) in the **CASSCF frame**, the full set 0-2-4-6-8-10 and the restricted sets 6-8-10 and 8-10. The orbitals are
+  rotated **after sampling** (final analytical rotation, at most 20 macro-iterations); the draft's "DMRG-seniority-rotated" and "local-seniority
+  rotated" frames are **not** part of the re-runs. Every caption that says rotated orbitals, R = 4, R = 27, Omega_max = 4, n = 3 or beta > 0 has
+  to change, not only its numbers.
+- Grid: EN-CSF and MP2 angles; exact PT (without amplitude access; with it only for replicates 1-5 at R = 3 and 9), MLE and Good-Turing deflated
+  PT, and uniform sampling; R = 3, 9, 12; bandit window W = 1 and 3 (EN-CSF); CSF completion between rounds off and on (EN-CSF); shots 1e4 to 1e7.
+  Replicates: N2 5; Fe2S2 10 for EN-CSF, 5 for MP2. Every run is after the gauge fix (2026-09-14) and the UCSF-order fix (2026-09-25).
+- Fe2S2 MP2: every run lands on the same S = 5 energy (15.78 mHa above the reference), so the Fe2S2 MP2 items carry no information; the owner
+  does not use the MP2 analyses (every file name carries its angle source, `en_csf` or `mp2`, so they can be skipped).
+- **The main-text default configuration (R, W, completion) is not decided yet**: that is the first investigation of
+  `docs/handoff_2026-10-04_exploration_share.md`. The replacement files below are the declared headline (W = 1, completion off, all R). Once the
+  default is chosen, the headline declaration changes and these files are regenerated under the same names (with the new W token); captions must
+  then state the chosen R, W and completion.
 
-**A. Protocols that no data on disk and no planned re-run covers** (R = 4/12/15/27 for N2 or Fe2S2, Omega_max = 4, W = 3, beta > 0 for N2/Fe2S2):
+## Replace: item, what replaces it, what the caption must change
 
-| Item | Why |
+| Draft item (line) | Replacement (report-relative; N2 = `results/n2/important_reruns`, Fe2S2 = `results/fe2s2/important_reruns`) | Caption changes |
+|---|---|---|
+| N2 convergence placeholders `fig:placeholder` (L1594 shots, L1601 dimension) | N2 `figures/benchmark/error_vs_shots_headline_en_csf_W1`, `error_vs_dimension_by_scorer_en_csf_W1` | HF frame + post-sampling rotation, R = 3/9/12, n = 5; give them real labels |
+| `fig:fe2s2-full-sen-shots` (L1629) | Fe2S2 `figures/benchmark/error_vs_shots_headline_en_csf_W1` (headline scorers, uniform in grey) or `error_vs_shots_en_csf_W1` (every scorer) | CASSCF frame, n = 10, R = 3/9/12, uniform baseline |
+| `fig:fe2s2-sen-8-10`, `-sen-6-8-10`, `-seniority-restriction` (L1657, and the second copy L2937) | Fe2S2 `figures/ablations/ablation_seniority_set_en_csf_W1_vs_shots` | R = 9, n = 10, all three scorers per panel |
+| `fig:fe2s2-dim-*`, `-seniority-dimension-comparison` (L1691, L2959) | Fe2S2 `figures/ablations/ablation_seniority_set_en_csf_W1_vs_dimension`; all sets in one panel: `figures/benchmark/error_vs_dimension_exact_pt_en_csf` | as above |
+| `fig:fe2s2-seniority-full-comparison` (L1725, L2979), rotated against canonical frame | no frame comparison in the re-runs; closest: Fe2S2 `figures/ablations/ablation_rotation_en_csf_vs_shots` (each run before and after its post-sampling rotation) | a different question; rewrite or drop |
+| `tab:fe2s2-rotated-headline` (L1754, L2875) | Fe2S2 `tables/headline_en_csf_W1` | adaptive against UCJ-SQD, both cost axes; CASSCF frame, n = 10, R = 3/9/12 |
+| `tab:fe2s2-rotated-scorers` (L1817, L3004) | Fe2S2 `tables/scorers_en_csf_mp2_W1` (errors) and `tables/scorer_dimensions_en_csf_mp2_W1` (dimensions) | every scorer incl. uniform; drop the MP2 rows |
+| `tab:fe2s2-round-scaling` (L1903, L2566), `fig:fe2s2-rounds-forest` (L2619) | Fe2S2 `tables/ablation_rounds_{exact_pt,mle,goodturing}_*`, `figures/ablations/ablation_rounds_*_vs_shots`/`_vs_dimension`; fold and p in `tables/ablation_tests`, all folds in `figures/ablations/forest` | R = 9 and 12 against 3, per scorer, paired Wilcoxon and clustered OLS |
+| `tab:round-scaling` (L2537), `fig:n2-rounds-forest` (L2619) | N2 `tables/ablation_rounds_*`, `figures/ablations/ablation_rounds_*`, `forest` | R = 27 does not exist; R = 3/9/12, Omega <= 6 |
+| `tab:n2-dual-axis` (L2665), `fig:n2-convergence` (L2709) | N2 `tables/headline_en_csf_W1`; `figures/benchmark/error_vs_shots_headline_en_csf_W1`, `error_vs_dimension_exact_pt_en_csf` | Omega_max = 6 (not 4), HF frame, R = 3/9/12 |
+| `fig:summary-all` (L2729) | N2 and Fe2S2 `figures/benchmark/error_by_method_bars_en_csf_W1` | per system and R, not averaged; W = 1 |
+| `fig:n2-sen6-shots`, `fig:n2-sen6-dim` (L2741, L2748) | N2 `figures/benchmark/error_vs_shots_en_csf_W1`, `error_vs_dimension_by_scorer_en_csf_W1` | HF frame, R = 3/9/12, n = 5 |
+| `tab:n2-sen6-dual-axis` (L2759) | N2 `tables/headline_en_csf_W1` | as above |
+| `tab:n2-sen6-scorers` (L2811), `tab:n2-sen6-dims` (L3087) | N2 `tables/scorers_en_csf_mp2_W1`, `tables/scorer_dimensions_en_csf_mp2_W1` | as above |
+| `Fe2S2_rotated_senset*` figures (L2855, L2863) | Fe2S2 `figures/benchmark/error_vs_shots_en_csf_W1`, `error_vs_dimension_by_scorer_en_csf_W1` | second copies of the Fe2S2 section: keep one |
+| `Fe2S2_09_per_seniority_nss` placeholder (L3042), `tab:fe2s2-sen810` (L3048) | Fe2S2 `tables/per_seniority_best_en_csf_mp2_W1` | best configuration per seniority set and budget against UCJ-SQD; drop MP2 rows |
+| `tab:ols-window-all` (L3320; and the undefined `tab:ols-window-n2-full`, L3328) | N2 and Fe2S2 `tables/ablation_window_{mle,goodturing}_en_csf_W1_W3`, folds in `tables/ablation_tests`, figures `figures/ablations/ablation_window_*`; Fe2S2 restricted sets: `figures/diagnostics/comparison_bandit_window_restricted_sets_*` | W = 3 against 1, paired; result differs by system (N2 MLE better at W = 3, Fe2S2 both worse) |
+| `tab:n2-rotation` (L3692), `fig:orbital_rotations_comparison_shots`/`_dim` (L3737, L3744), Fe2S2 rotated-vs-canonical placeholders (L3752, L3759) | N2/Fe2S2 `tables/ablation_rotation_en_csf`, `figures/ablations/ablation_rotation_en_csf_vs_shots` | post-sampling rotation (before against after, the same samples), exact PT without amplitude access, R = 9; not a frame comparison |
+| `tab:ucj-reps` (L2357) | N2/Fe2S2 `tables/ucj_reps`, `figures/benchmark/ucj_reps` | per system and frame |
+| `tab:software` (L3778) | `tables/software` (regenerate last) | |
+
+## No replacement in the re-run data
+
+| Draft item | Why |
 |---|---|
-| `tab:n2-dual-axis`, `fig:n2-convergence` | Omega_max = 4, oracle R = 3, W = 3 oracle-free scorers |
-| `fig:summary-all` | W = 3, averaged over stretches and rounds |
-| `tab:n2-seniority-cutoff` | needs Omega_max = 4 |
-| `tab:round-scaling`, `fig:n2-rounds-forest` | N2 R = 27, Omega_max = 4 |
-| `tab:n2-rotation` | Omega_max = 4, R = 3 against R = 4 (the caption already says it is not a pure rotation effect) |
-| `tab:beta-collapse`, `fig:beta-collapse` | N2, W = 3, beta > 0 |
-| `tab:ols-window-all` (and the missing `tab:ols-window-n2-full`) | window sensitivity is W = 3 against 1, out of scope for the re-runs; the N2 beta sweep is not on disk |
-| `tab:fe2s2-round-scaling` (both copies), `fig:fe2s2-rounds-forest` | R = 4 to 12, and R = 9/15 against 3 with a 4-round base |
-| The whole "R = 4, n = 3" set: `tab:n2-sen6-dual-axis`, `tab:n2-sen6-scorers`, `tab:n2-sen6-dims`, `tab:n2-sen6-*` figures `fig:n2-sen6-shots/dim`, `tab:fe2s2-rotated-headline`/`-scorers` (second copies, L2875 and L3004), `Fe2S2_rotated_senset*` figures (L2855-2983) | R = 4 exists nowhere on disk; 3 replicates |
+| `tab:h2o-sen4` (L1850) | the H2O re-runs (`studies/h2o_important_reruns.toml`) were declared but never launched |
+| `tab:n2-seniority-cutoff` (L3133) | N2 has one seniority set (0-2-4-6); there is no cutoff to compare |
+| `tab:beta-collapse`, `fig:beta-collapse` (L3220, L3254) | beta > 0 was not re-run (the re-runs fix beta = 0) |
 
-**B. Numbers that exist on disk but were produced before the gauge fix** (`en`, `en_bandit_loo`; regime A) and before the UCSF fix (all methods):
-`tab:fe2s2-rotated-headline`/`-scorers` (first copies, L1754, L1817, R = 3, n = 5, DMRG frame), `fig:fe2s2-full-sen-shots`, `fig:fe2s2-seniority-restriction`,
-`fig:fe2s2-seniority-dimension-comparison`, `fig:fe2s2-seniority-full-comparison` (first copies), the two N2 DMRG convergence figures (L1594, L1601), `tab:h2o-sen4`,
-`tab:fe2s2-sen810`, `Fe2S2_09_per_seniority_nss.pdf`, `N2_unrotated_vs_rotated_*` and `Fe2S2_rotated_vs_canonical_*` (inferred: "exact EN scorer").
+## New results with no item in the draft yet
 
-## Probably outdated: will be replaced by the re-runs; the qualitative statement may survive
-
-- `tab:ucj-reps` (N2 UCJ against reps): UCJ does not depend on either fix, so the numbers may stand, but the UCJ baseline is regenerated (best reps, `-f`) and the
-  table becomes per system/frame/source.
-- `tab:software`: regenerate at the end (the report writes it from the running environment).
-- The text around all of the above ("saturates at 14 mHa", "descends through chemical accuracy by 1e6", fold values quoted in the prose): those come from the tables and figures above.
+- CSF completion between rounds: Fe2S2 `tables/ablation_csf_completion_between_rounds_en_csf_W1` and `_window3_en_csf_W3`, figures under
+  `figures/ablations/` (n = 10: fold 0.84, 8 of 10, p = 0.0098; W = 3: 0.79, p = 0.006); N2 no effect.
+- Uniform sampling as a baseline in every benchmark figure (Fe2S2 n = 10, N2 n = 5): on Fe2S2 it beats both bandit scorers; on N2 every adaptive
+  scorer beats it.
+- Amplitude access: `tables/ablation_amplitude_access_en_csf`, `figures/ablations/ablation_amplitude_access_en_csf_*`.
+- Good-Turing against MLE: `figures/diagnostics/comparison_good_turing_en_csf_W1_*`; the four scorers side by side:
+  `figures/diagnostics/comparison_adaptive_scorers_en_csf_W1_*`.
+- Diagnostics worth a sentence or a supplement figure: `figures/diagnostics/spin_*` (the N2 2.50 A spin trap below about 16k determinants),
+  `round_shares_*` (zero-score and funded states per round), `seniority_shot_share_*`, `runtime_vs_shots_*`.
 
 ## Not outdated (not sweep results)
 
-`fig:pipeline`, `fig:csf-pair-rotation`, `fig:allocation-lattice`, the algorithm boxes, `tab:casci_crosscheck`, `tab:fe2s2-causal` (Hamiltonian construction),
-`tab:fe2s2-senweights` (FCI weights, deterministic), and `tab:dmrg-rotation-logs`, `tab:rotation-logs`, `tab:fci-rotation-logs` (frame optimization; they change only if a frame is re-rotated).
+`fig:pipeline`, `fig:csf-pair-rotation`, `fig:allocation-lattice`, the algorithm boxes, `tab:casci_crosscheck`, `tab:fe2s2-causal`,
+`tab:fe2s2-senweights` (FCI weights; the report also writes `tables/seniority_weights`), and `tab:dmrg-rotation-logs`, `tab:rotation-logs`,
+`tab:fci-rotation-logs` (frame optimization; the reports do not regenerate them).
 
-## Defects in the draft independent of data
+## Defects in the draft independent of data (unchanged)
 
 - Two versions of the Fe2S2 section coexist and share labels: `tab:fe2s2-rotated-headline`, `tab:fe2s2-rotated-scorers`, `tab:fe2s2-round-scaling`,
   `fig:fe2s2-sen-8-10`, `fig:fe2s2-sen-6-8-10`, `fig:fe2s2-seniority-restriction`, `fig:fe2s2-dim-*`, `fig:fe2s2-seniority-dimension-comparison` and
-  `fig:fe2s2-seniority-full-comparison` are each defined twice (R = 3, n = 5 at L1594-1917; R = 4, n = 3 at L2565-3010).
+  `fig:fe2s2-seniority-full-comparison` are each defined twice (R = 3, n = 5 at L1594-1917; R = 4, n = 3 at L2565-3010). The replacements above
+  serve both copies: keep one section.
 - Five figures still have the label `fig:placeholder` and captions "Caption" / "N2 (10e10o)" (L1594, L1601, L3042, L3752, L3759).
 - `tab:ols-window-n2-full` is referenced (L3328) and not defined.
