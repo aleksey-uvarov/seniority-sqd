@@ -296,3 +296,6 @@ experiments/**/*.zip
 # Orbital-rotation outputs written next to sweep results (--rotate_orbitals); no extension, so the
 # CSV/JSONL rules above miss them. Tracked Hamiltonians never start with this prefix.
 rotated_FCIDUMP_*
+
+# Session handoff notes stay local, off main (owner, 2026-10-05)
+docs/handoff_*.md

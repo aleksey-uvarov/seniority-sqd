@@ -17,16 +17,22 @@ one says what replaces each of them.
   Replicates: N2 5; Fe2S2 10 for EN-CSF, 5 for MP2. Every run is after the gauge fix (2026-09-14) and the UCSF-order fix (2026-09-25).
 - Fe2S2 MP2: every run lands on the same S = 5 energy (15.78 mHa above the reference), so the Fe2S2 MP2 items carry no information; the owner
   does not use the MP2 analyses (every file name carries its angle source, `en_csf` or `mp2`, so they can be skipped).
-- **The main-text default configuration (R, W, completion) is not decided yet**: that is the first investigation of
-  `docs/handoff_2026-10-04_exploration_share.md`. The replacement files below are the declared headline (W = 1, completion off, all R). Once the
+- **The main-text default configuration (R, W, completion) is not decided yet**: a planned investigation chooses it from the existing
+  R x W x completion data (the handoff notes for it are kept outside the repository). The replacement files below are the declared headline (W = 1, completion off, all R). Once the
   default is chosen, the headline declaration changes and these files are regenerated under the same names (with the new W token); captions must
   then state the chosen R, W and completion.
+- **Status 2026-10-05 (not yet applied; the owner decides):** at exploration e = 0 the declared rule picks R = 3, W = 1, completion off
+  (`docs/investigations/2026-10-04_main_text_default_configuration.md`). With 25 % of the budget spent uniformly in round 1 (new opt-in
+  `exploration_first_round`), R = 9 beats R = 3 at e = 0: pooled fold 0.90, p = 0.02 (10 replicates, 1e4 to 1e6; Fe2S2 0.70-0.87 and
+  significant, N2 1.04-1.05 and not significant). See `docs/investigations/2026-10-04_exploration_share.md`. If R = 9, e = 0.25 in round 1
+  becomes the default, the benchmark has to be rerun at that setting first: the files below have no such runs. Captions would then state R = 9,
+  W = 1, completion off, exploration 0.25 spent in round 1, and the shot budgets and replicates of the rerun.
 
 ## Replace: item, what replaces it, what the caption must change
 
 Main text = the Results section, L1529-1976 (items at L1594 to L1903); everything from L2061 is an appendix (Extended results L2530,
 Multi-Armed Bandit Optimizations L3183, orbital rotation L3428, UCJ reps L2355, computational environment L3769). Which configuration
-the main text shows, and which levels move to the appendices, is decided by part 1 of `docs/handoff_2026-10-04_exploration_share.md`.
+the main text shows, and which levels move to the appendices, is decided by that default-configuration investigation.
 
 | Draft item (line) | Replacement (report-relative; N2 = `results/n2/important_reruns`, Fe2S2 = `results/fe2s2/important_reruns`) | Caption changes |
 |---|---|---|
