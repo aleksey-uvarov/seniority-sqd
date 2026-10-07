@@ -1,6 +1,7 @@
 # UCJ-SQD ansatz preparation: `input` against `hf` reference (Fe2S2)
 
-Status: **open, pinned for its own investigation** (2026-10-01). Nothing here is decided; the UCJ baseline of the Fe2S2 report is a placeholder until it is.
+Status: **investigated 2026-10-02; the baseline choice is still open.** See [2026-10-02_ucj_support_and_preparation_report](2026-10-02_ucj_support_and_preparation_report.md).
+Questions 0 to 4 are answered there, and question 5 is set up as a decision. The UCJ baseline of the Fe2S2 report remains a placeholder until it is chosen.
 
 ## Question
 
@@ -37,6 +38,9 @@ shots, which is not the historical 0.23 / 0.22: that explanation of the historic
 
 ## Open questions
 
+0. (Added 2026-10-02) Is the code that generates the UCJ samples correct, given that the results make little sense? In principle, does the UCJ ansatz have support over the
+   full Hilbert space? If it does not, SQD sampling from it cannot cover the space. This is both a code-review question and a scientific one: which determinants a
+   CCSD-seeded UCJ state can reach, and whether those are the ones the ground state needs.
 1. What did the historical data do? Its numbers match the consistent RHF-basis run, but its FCIDUMP equals the CASSCF dump to 1e-6 (Aufbau determinant at -105.32 Ha), and its
    PROVENANCE note says the dump was rewritten in the re-optimized basis.
 2. Sampling in the RHF basis gives subspaces of 1e3 to 2e4 determinants; rotating the same kind of state into the CASSCF basis spreads it over almost the whole Hilbert space

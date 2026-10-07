@@ -22,9 +22,10 @@ one says what replaces each of them.
   default is chosen, the headline declaration changes and these files are regenerated under the same names (with the new W token); captions must
   then state the chosen R, W and completion.
 - **Status 2026-10-05 (not yet applied; the owner decides):** at exploration e = 0 the declared rule picks R = 3, W = 1, completion off
-  (`docs/investigations/2026-10-04_main_text_default_configuration.md`). With 25 % of the budget spent uniformly in round 1 (new opt-in
-  `exploration_first_round`), R = 9 beats R = 3 at e = 0: pooled fold 0.90, p = 0.02 (10 replicates, 1e4 to 1e6; Fe2S2 0.70-0.87 and
-  significant, N2 1.04-1.05 and not significant). See `docs/investigations/2026-10-04_exploration_share.md`. If R = 9, e = 0.25 in round 1
+  (`docs/unsolved/2026-10-04_main_text_default_configuration.md`). With 25 % of the budget spent uniformly in round 1 (new opt-in
+  `exploration_first_round`; round 1 then equals that of R = 3, e = 0), R = 9 beats R = 3, e = 0 on Fe2S2 and shows no detectable
+  difference on N2: pooled fold 0.90, p = 0.02 (10 replicates, 1e4 to 1e6; Fe2S2 0.70-0.87 and significant, N2 1.04-1.05 and not
+  significant). The confirmation reuses the replicates that selected the setting, so state it as "better on Fe2S2", not as a general gain. See `docs/unsolved/2026-10-04_exploration_share.md`. If R = 9, e = 0.25 in round 1
   becomes the default, the benchmark has to be rerun at that setting first: the files below have no such runs. Captions would then state R = 9,
   W = 1, completion off, exploration 0.25 spent in round 1, and the shot budgets and replicates of the rerun.
 
@@ -36,24 +37,24 @@ the main text shows, and which levels move to the appendices, is decided by that
 
 | Draft item (line) | Replacement (report-relative; N2 = `results/n2/important_reruns`, Fe2S2 = `results/fe2s2/important_reruns`) | Caption changes |
 |---|---|---|
-| N2 convergence placeholders `fig:placeholder` (L1594 shots, L1601 dimension) | N2 `figures/benchmark/error_vs_shots_headline_en_csf_W1`, `error_vs_dimension_by_scorer_en_csf_W1` | HF frame + post-sampling rotation, R = 3/9/12, n = 5; give them real labels |
+| N2 convergence placeholders `fig:placeholder` (L1594 shots, L1601 dimension) | N2 `figures/benchmark/error_vs_shots_headline_en_csf_W1`, `error_vs_dimension_en_csf_W1` | HF frame + post-sampling rotation, R = 3/9/12, n = 5; give them real labels |
 | `fig:fe2s2-full-sen-shots` (L1629) | Fe2S2 `figures/benchmark/error_vs_shots_headline_en_csf_W1` (headline scorers, uniform in grey) or `error_vs_shots_en_csf_W1` (every scorer) | CASSCF frame, n = 10, R = 3/9/12, uniform baseline |
 | `fig:fe2s2-sen-8-10`, `-sen-6-8-10`, `-seniority-restriction` (L1657, and the second copy L2937) | Fe2S2 `figures/ablations/ablation_seniority_set_en_csf_W1_vs_shots` | R = 9, n = 10, all three scorers per panel |
-| `fig:fe2s2-dim-*`, `-seniority-dimension-comparison` (L1691, L2959) | Fe2S2 `figures/ablations/ablation_seniority_set_en_csf_W1_vs_dimension`; all sets in one panel: `figures/benchmark/error_vs_dimension_exact_pt_en_csf` | as above |
-| `fig:fe2s2-seniority-full-comparison` (L1725, L2979), rotated against canonical frame | no frame comparison in the re-runs; closest: Fe2S2 `figures/ablations/ablation_rotation_en_csf_vs_shots` (each run before and after its post-sampling rotation) | a different question; rewrite or drop |
+| `fig:fe2s2-dim-*`, `-seniority-dimension-comparison` (L1691, L2959) | Fe2S2 `figures/ablations/ablation_seniority_set_en_csf_W1_vs_dimension` (all sets of one scorer: that ablation figure; the benchmark dimension figure shows the main set only since 2026-10-07) | as above |
+| `fig:fe2s2-seniority-full-comparison` (L1725, L2979), rotated against canonical frame | no frame comparison in the re-runs; closest: Fe2S2 `figures/ablations/ablation_rotation_en_csf_mp2_vs_shots` (each run before and after its post-sampling rotation) | a different question; rewrite or drop |
 | `tab:fe2s2-rotated-headline` (L1754, L2875) | Fe2S2 `tables/headline_en_csf_W1` | adaptive against UCJ-SQD, both cost axes; CASSCF frame, n = 10, R = 3/9/12 |
-| `tab:fe2s2-rotated-scorers` (L1817, L3004) | Fe2S2 `tables/scorers_en_csf_mp2_W1` (errors) and `tables/scorer_dimensions_en_csf_mp2_W1` (dimensions) | every scorer incl. uniform; drop the MP2 rows |
-| `tab:fe2s2-round-scaling` (L1903, L2566), `fig:fe2s2-rounds-forest` (L2619) | Fe2S2 `tables/ablation_rounds_{exact_pt,mle,goodturing}_*`, `figures/ablations/ablation_rounds_*_vs_shots`/`_vs_dimension`; fold and p in `tables/ablation_tests`, all folds in `figures/ablations/forest` | R = 9 and 12 against 3, per scorer, paired Wilcoxon and clustered OLS |
-| `tab:round-scaling` (L2537), `fig:n2-rounds-forest` (L2619) | N2 `tables/ablation_rounds_*`, `figures/ablations/ablation_rounds_*`, `forest` | R = 27 does not exist; R = 3/9/12, Omega <= 6 |
-| `tab:n2-dual-axis` (L2665), `fig:n2-convergence` (L2709) | N2 `tables/headline_en_csf_W1`; `figures/benchmark/error_vs_shots_headline_en_csf_W1`, `error_vs_dimension_exact_pt_en_csf` | Omega_max = 6 (not 4), HF frame, R = 3/9/12 |
-| `fig:summary-all` (L2729) | N2 and Fe2S2 `figures/benchmark/error_by_method_bars_en_csf_W1` | per system and R, not averaged; W = 1 |
-| `fig:n2-sen6-shots`, `fig:n2-sen6-dim` (L2741, L2748) | N2 `figures/benchmark/error_vs_shots_en_csf_W1`, `error_vs_dimension_by_scorer_en_csf_W1` | HF frame, R = 3/9/12, n = 5 |
+| `tab:fe2s2-rotated-scorers` (L1817, L3004) | Fe2S2 `tables/scorers_en_csf_mp2_W1` (errors) and `csv/cells.csv` `mean_dim` (dimensions; the scorer_dimensions table was removed 2026-10-06) | every scorer incl. uniform; drop the MP2 rows |
+| `tab:fe2s2-round-scaling` (L1903, L2566), `fig:fe2s2-rounds-forest` (L2619) | Fe2S2 `tables/ablation_rounds_en_csf_W1` (one row group per scorer), `figures/ablations/ablation_rounds_en_csf_W1_vs_shots`/`_vs_dimension` (scorers as curves); fold and p in `tables/ablation_tests` (the forest figure was removed 2026-10-06; its folds are that table) | R = 9 and 12 against 3, per scorer, paired Wilcoxon and clustered OLS |
+| `tab:round-scaling` (L2537), `fig:n2-rounds-forest` (L2619) | N2 `tables/ablation_rounds_en_csf_W1`, `figures/ablations/ablation_rounds_en_csf_W1_*`, folds in `tables/ablation_tests` (no forest figure since 2026-10-06) | R = 27 does not exist; R = 3/9/12, Omega <= 6 |
+| `tab:n2-dual-axis` (L2665), `fig:n2-convergence` (L2709) | N2 `tables/headline_en_csf_W1`; `figures/benchmark/error_vs_shots_headline_en_csf_W1`, `error_vs_dimension_en_csf_W1` (its exact-PT curve) | Omega_max = 6 (not 4), HF frame, R = 3/9/12 |
+| `fig:summary-all` (L2729) | N2 and Fe2S2 `tables/scorers_en_csf_mp2_W1` (the bar figure with the same numbers was removed 2026-10-06) | per system and R, not averaged; W = 1 |
+| `fig:n2-sen6-shots`, `fig:n2-sen6-dim` (L2741, L2748) | N2 `figures/benchmark/error_vs_shots_en_csf_W1`, `error_vs_dimension_en_csf_W1` | HF frame, R = 3/9/12, n = 5 |
 | `tab:n2-sen6-dual-axis` (L2759) | N2 `tables/headline_en_csf_W1` | as above |
-| `tab:n2-sen6-scorers` (L2811), `tab:n2-sen6-dims` (L3087) | N2 `tables/scorers_en_csf_mp2_W1`, `tables/scorer_dimensions_en_csf_mp2_W1` | as above |
-| `Fe2S2_rotated_senset*` figures (L2855, L2863) | Fe2S2 `figures/benchmark/error_vs_shots_en_csf_W1`, `error_vs_dimension_by_scorer_en_csf_W1` | second copies of the Fe2S2 section: keep one |
+| `tab:n2-sen6-scorers` (L2811), `tab:n2-sen6-dims` (L3087) | N2 `tables/scorers_en_csf_mp2_W1`, dimensions in `csv/cells.csv` (the scorer_dimensions table was removed 2026-10-06) | as above |
+| `Fe2S2_rotated_senset*` figures (L2855, L2863) | Fe2S2 `figures/benchmark/error_vs_shots_en_csf_W1`, `error_vs_dimension_en_csf_W1` | second copies of the Fe2S2 section: keep one |
 | `Fe2S2_09_per_seniority_nss` placeholder (L3042), `tab:fe2s2-sen810` (L3048) | Fe2S2 `tables/per_seniority_best_en_csf_mp2_W1` | best configuration per seniority set and budget against UCJ-SQD; drop MP2 rows |
-| `tab:ols-window-all` (L3320; and the undefined `tab:ols-window-n2-full`, L3328) | N2 and Fe2S2 `tables/ablation_window_{mle,goodturing}_en_csf_W1_W3`, folds in `tables/ablation_tests`, figures `figures/ablations/ablation_window_*`; Fe2S2 restricted sets: `figures/diagnostics/comparison_bandit_window_restricted_sets_*` | W = 3 against 1, paired; result differs by system (N2 MLE better at W = 3, Fe2S2 both worse) |
-| `tab:n2-rotation` (L3692), `fig:orbital_rotations_comparison_shots`/`_dim` (L3737, L3744), Fe2S2 rotated-vs-canonical placeholders (L3752, L3759) | N2/Fe2S2 `tables/ablation_rotation_en_csf`, `figures/ablations/ablation_rotation_en_csf_vs_shots` | post-sampling rotation (before against after, the same samples), exact PT without amplitude access, R = 9; not a frame comparison |
+| `tab:ols-window-all` (L3320; and the undefined `tab:ols-window-n2-full`, L3328) | N2 and Fe2S2 `tables/ablation_window_en_csf_W1_W3` (scorers as row groups), folds in `tables/ablation_tests`, figures `figures/ablations/ablation_window_*`; Fe2S2 restricted sets: `figures/diagnostics/comparison_bandit_window_restricted_sets_*` | W = 3 against 1, paired; result differs by system (N2 MLE better at W = 3, Fe2S2 both worse) |
+| `tab:n2-rotation` (L3692), `fig:orbital_rotations_comparison_shots`/`_dim` (L3737, L3744), Fe2S2 rotated-vs-canonical placeholders (L3752, L3759) | N2/Fe2S2 `tables/ablation_rotation_en_csf_mp2`, `figures/ablations/ablation_rotation_en_csf_mp2_vs_shots` | post-sampling rotation (before against after, the same samples), exact PT without amplitude access, R = 9; not a frame comparison |
 | `tab:ucj-reps` (L2357) | N2/Fe2S2 `tables/ucj_reps`, `figures/benchmark/ucj_reps` | per system and frame |
 | `tab:software` (L3778) | `tables/software` (regenerate last) | |
 
@@ -71,11 +72,11 @@ the main text shows, and which levels move to the appendices, is decided by that
   `figures/ablations/` (n = 10: fold 0.84, 8 of 10, p = 0.0098; W = 3: 0.79, p = 0.006); N2 no effect.
 - Uniform sampling as a baseline in every benchmark figure (Fe2S2 n = 10, N2 n = 5): on Fe2S2 it beats both bandit scorers; on N2 every adaptive
   scorer beats it.
-- Amplitude access: `tables/ablation_amplitude_access_en_csf`, `figures/ablations/ablation_amplitude_access_en_csf_*`.
-- Good-Turing against MLE: `figures/diagnostics/comparison_good_turing_en_csf_W1_*`; the four scorers side by side:
-  `figures/diagnostics/comparison_adaptive_scorers_en_csf_W1_*`.
+- Amplitude access: `tables/ablation_amplitude_access_en_csf_mp2`, `figures/ablations/ablation_amplitude_access_en_csf_mp2_*` (angle sources as curves).
+- Good-Turing against MLE, and the four scorers side by side: `figures/diagnostics/comparison_adaptive_scorers_en_csf_W1_*` (the separate
+  Good-Turing comparison was a subset of it and was removed 2026-10-06).
 - Diagnostics worth a sentence or a supplement figure: `figures/diagnostics/spin_*` (the N2 2.50 A spin trap below about 16k determinants),
-  `round_shares_*` (zero-score and funded states per round), `seniority_shot_share_*`, `runtime_vs_shots_*`.
+  `round_shares_*` (zero-score and funded states per round), `seniority_shot_share_*`, `runtime_vs_shots_*` (since 2026-10-06 only with `[diagnostics] statistical_and_sampling_figures = true`).
 
 ## Not outdated (not sweep results)
 

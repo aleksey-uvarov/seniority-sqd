@@ -41,12 +41,13 @@ FRAME_AGREEMENT_HA = 1e-8
 MAPPING_AGREEMENT_HA = 1e-9
 SPIN_TOL = 1e-6
 PYCI_TOL = 1e-15
+DEFAULT_SOLVER_TOL_HA = 1e-8       # main.py's eigensolver tolerance when a run records none (--eigensolver-tol)
 SOLVER_TAG = f"pyci-exact/tol{PYCI_TOL:g}/v4"
 # PyCI builds the whole sparse Hamiltonian: fine up to ~1e6 determinants, but (10e,14o) N2 (4,008,004) needed over 100 GB and was killed. Above this
 # size the ground state comes from PySCF's matrix-free direct_spin1 (4,008,004 determinants: 25 s, 1 GB), which also returns the CI vector in PySCF's layout.
 MATRIX_FREE_MIN_DETS = 1_000_000
 PYSCF_TOL = 1e-12
-MATRIX_FREE_TAG = f"pyscf-direct_spin1/tol{PYSCF_TOL:g}/v1"
+MATRIX_FREE_TAG = f"pyscf-direct_spin1/tol{PYSCF_TOL:g}/v2"     # v2: convergence checked; a v1 cache could hold an unconverged energy
 SOLVER_TAGS = (SOLVER_TAG, MATRIX_FREE_TAG)
 
 
@@ -99,8 +100,10 @@ def _solve(path: Path, nelec: tuple[int, int], spin: int) -> tuple[float, float,
                                    f"do not match the system's nelec={nelec}")
     if comb(norb, nelec[0]) * comb(norb, nelec[1]) > MATRIX_FREE_MIN_DETS:
         from pyscf import ao2mo
-        energy, civec = fci.direct_spin1.FCI().kernel(np.asarray(data["H1"]), ao2mo.restore(1, data["H2"], norb), norb, nelec,
-                                                      tol=PYSCF_TOL, max_cycle=500)
+        solver = fci.direct_spin1.FCI()
+        energy, civec = solver.kernel(np.asarray(data["H1"]), ao2mo.restore(1, data["H2"], norb), norb, nelec, tol=PYSCF_TOL, max_cycle=500)
+        if not solver.converged:          # an unconverged Davidson energy lies above the ground state and would understate every error
+            raise ReferenceEnergyError(f"{path}: PySCF direct CI did not converge to tol {PYSCF_TOL:g} in 500 cycles")
         energy, tag = float(energy) + data["ECORE"], MATRIX_FREE_TAG
     else:
         try:
@@ -266,7 +269,8 @@ def study_references(study: Study) -> dict[str, SystemReference]:
 def attach_errors(runs: pd.DataFrame, refs: Mapping[str, SystemReference], energy: str = "after") -> pd.DataFrame:
     """Add ``E_ref``, signed ``dE_<x> = E_<x> - E_ref`` and ``err_<x> = |dE_<x>|`` (Ha), and
     ``dE`` and ``err``: the signed deviation and the error of the reported energy, the ``_after`` one where a
-    post-sampling rotation ran (``pp_rot != "none"``), else the ``_before`` one. With ``energy="before"`` every run reports its
+    post-sampling rotation ran (``pp_rot != "none"``), else the ``_before`` one. Errors are clamped at ``err_floor``, the run's eigensolver
+    tolerance (``tol``; main.py's default 1e-8 Ha where none is recorded): below it the digits are solver noise. With ``energy="before"`` every run reports its
     ``_before`` energy: the unrotated energy that each rotated run records. Every analysis reads them.
 
     A variational energy below the reference (``dE < 0``) signals a Hamiltonian or frame
@@ -280,14 +284,16 @@ def attach_errors(runs: pd.DataFrame, refs: Mapping[str, SystemReference], energ
     missing = out.loc[out["E_ref"].isna(), "system"].unique()
     if len(missing):
         raise ReferenceEnergyError(f"no reference energy for system(s) {sorted(missing)}")
+    # significant figures: an energy is known to the eigensolver tolerance, so an error below it is the tolerance (the floor), not a number
+    out["err_floor"] = pd.to_numeric(out["tol"]).fillna(DEFAULT_SOLVER_TOL_HA) if "tol" in out else DEFAULT_SOLVER_TOL_HA
     for col in ("E_before", "E_after"):
         if col in out:
             suffix = col.removeprefix("E_")
             out[f"dE_{suffix}"] = out[col] - out["E_ref"]
-            out[f"err_{suffix}"] = out[f"dE_{suffix}"].abs()
+            out[f"err_{suffix}"] = out[f"dE_{suffix}"].abs().clip(lower=out["err_floor"])
     if {"pp_rot", "dE_before", "dE_after"} <= set(out):
         out["dE"] = out["dE_before"].where((out["pp_rot"] == "none") | (energy == "before"), out["dE_after"])
-        out["err"] = out["dE"].abs()
+        out["err"] = out["dE"].abs().clip(lower=out["err_floor"])
     return out
 
 

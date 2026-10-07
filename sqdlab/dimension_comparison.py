@@ -11,7 +11,8 @@ import pandas as pd
 
 from .benchmark import UCJ_VARIANT
 from .config import Study
-from .plots import identity_name, level_label, scorer_style
+from .analysis import separating_knobs
+from .plots import identity_name, knobs_text, level_label, scorer_style
 from .store import read
 
 
@@ -46,6 +47,14 @@ def accuracy_dimension(curve: pd.DataFrame, threshold: float) -> dict:
     return dict(dimension=float(estimate), status='log-log interpolated first crossing', lower=float(lower['dim']), upper=float(upper['dim']))
 
 
+LABELLED = ('system', 'scorer', 'rounds', 'angles', 'pp_rot')     # a QSENSE curve label states these (and its system is the table row's)
+
+
+def distinguishing(curves: pd.DataFrame) -> list[str]:
+    """The knobs, constant along each curve, that separate curves sharing a label (e.g. the sector-growth arms)."""
+    return [c for c in separating_knobs(curves, list(LABELLED)) if curves.groupby('curve_id')[c].nunique(dropna=False).max() == 1]
+
+
 def run(study: Study, output: str | Path) -> pd.DataFrame:
     output = Path(output)
     csv = output / 'csv'
@@ -54,11 +63,15 @@ def run(study: Study, output: str | Path) -> pd.DataFrame:
     if len(u):
         u.insert(0, 'curve_id', ['ucj_' + identity_name({c: row[c] for c in UCJ_VARIANT}) for _, row in u.iterrows()])
     curves = []
+    extra = distinguishing(q) if len(q) else []
     for method, frame in [('QSENSE', q), ('UCJ', u)]:
         for cid, g in (frame.groupby('curve_id', sort=False) if len(frame) else []):
             first = g.iloc[0]
-            label = (f"{scorer_style(first.scorer)[0]}, R={level_label(first.rounds)}, {first.angles}, {first.pp_rot}" if method == 'QSENSE'
-                     else f"UCJ reps={int(first.reps)}, {first.pp_rot}")
+            if method == 'QSENSE':
+                rounds = f", {level_label(first.rounds)} rounds" if pd.notna(first.rounds) else ''
+                label = f"{scorer_style(first.scorer)[0]}{rounds}, {first.angles}, {first.pp_rot}{knobs_text(first, extra, title=str)}"
+            else:
+                label = f"UCJ reps={int(first.reps)}, {first.pp_rot}"
             curves.append((dict(method=method, curve_id=cid, label=label, system=first.system, frame=first.frame),
                            g.rename(columns={'mean_dim': 'dim', 'geom_mean': 'err'})))
     for key, g in (hc.groupby(['system', 'frame', 'seed', 'eps'], sort=False) if len(hc) else []):

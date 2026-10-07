@@ -1,17 +1,21 @@
 """
 Adaptive sampling optimizer for Q-SENSE.
 
-Budget is governed by three knobs that must sum to 1:
+The budget has two parts:
 
-    exploration  -- uniform scouting across ALL states (rescues zero-prior ones)
-    adaptation   -- greedy reallocation by scorer output
-    wisdom       -- = 1 - exploration - adaptation  (trust whatever prior you fed in)
+    adaptation   -- round 1 is one uniform pool over the active states (no score exists yet; its size is
+                    first_round_uniform_frac of the budget, or an even 1/R share), rounds 2..R are scorer-driven
+    wisdom       -- = 1 - adaptation  (trust whatever prior you fed in)
+
+The former third part, `exploration` (a uniform slice of every round), is retired; first_round_uniform_frac is the
+only uniform budget (docs/unsolved/plan_2026-10-06_unify_first_round_share.md).
 """
 from __future__ import annotations
 
 import numpy as np
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass, field
+from fractions import Fraction
 from typing import Any, Callable, Deque, Dict, List, Optional, Set, Tuple
 import os
 import inspect
@@ -166,6 +170,123 @@ def _distribute_weighted(uids: List[str], w: np.ndarray,
     return {u: int(alloc[i]) for i, u in enumerate(uids)}
 
 
+# ── round schedule ───────────────────────────────────────────────────────────
+
+# Score a never-sampled state exactly 0 at beta = 0 (beta > 0 funds it at the wrong scale, negative result A6), so under
+# gradual sector growth they would never fund a sector opened after round 1: refused there, whatever beta is.
+SCORERS_BLIND_TO_NEVER_SAMPLED_STATES = frozenset({"en_bandit_loo", "en_bandit_loo_goodturing", "en_bandit_block"})
+
+
+def parse_first_round_uniform_frac(value: Any) -> Optional[Fraction]:
+    """first_round_uniform_frac as an exact fraction, converted through its text: 0.1 is exactly 1/10 (Fraction(0.1),
+    from the binary float, is not), and a fraction string such as "1/3" is accepted. None stays None."""
+    if value is None:
+        return None
+    try:
+        frac = Fraction(str(value).strip())
+    except ValueError as exc:
+        raise ValueError(f"first_round_uniform_frac must be a decimal or a fraction such as 1/3, got {value!r}") from exc
+    if not 0 < frac < 1:
+        raise ValueError(f"first_round_uniform_frac must be in (0, 1), got {value!r}")
+    return frac
+
+
+def active_sectors_by_round(sectors: List[int], initial_sectors: List[int], sector_expansions: int,
+                            sector_step: int, n_rounds: int) -> List[frozenset]:
+    """Active sectors of every round under gradual sector growth: the initial sectors in round 1, then at the start of
+    each of the next `sector_expansions` rounds every sector of `sectors` within `sector_step` of an active one."""
+    active = set(initial_sectors)
+    out = [frozenset(active)]
+    for r in range(1, n_rounds):
+        if r <= sector_expansions:
+            active |= {t for t in sectors if any(abs(t - s) <= sector_step for s in active)}
+        out.append(frozenset(active))
+    return out
+
+
+def _round_schedule(
+    total_shots: int,
+    n_rounds: int,
+    first_round_uniform_frac: Any,
+    states_per_sector: Dict[Any, int],
+    *,
+    adaptation: float = 1.0,
+    gradual_sector_growth: bool = False,
+    initial_sectors: Optional[List[int]] = None,
+    sector_expansions: Optional[int] = None,
+    sector_step: Optional[int] = None,
+    scorer_name: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Every round's budget and active sectors; raises ValueError for any configuration that cannot run.
+
+    One dict per round: ``uniform`` (round 1 only: one uniform pool over the active states, ceil(u*N) shots when
+    first_round_uniform_frac u is set, else an even share of the adaptation pool), ``prior`` (the prior share,
+    1 - adaptation, split evenly over the rounds), ``scorer`` (rounds 2..R: the rest of the adaptation pool, split
+    evenly) and ``active_sectors`` (a frozenset under growth, else None). ``states_per_sector`` maps every sector to
+    its number of states; without growth only the total is used.
+    """
+    if n_rounds < 1:
+        raise ValueError(f"needs at least 1 round, got {n_rounds}")
+    if not 0.0 <= adaptation <= 1.0:
+        raise ValueError(f"adaptation must be in [0, 1], got {adaptation}")
+    u = parse_first_round_uniform_frac(first_round_uniform_frac)
+    if u is not None and n_rounds < 2:
+        raise ValueError("first_round_uniform_frac needs at least 2 rounds")
+    if u is not None and adaptation != 1.0:
+        raise ValueError(f"first_round_uniform_frac needs adaptation 1 (no prior share), got {adaptation}")
+
+    growth_settings = dict(initial_sectors=initial_sectors, sector_expansions=sector_expansions, sector_step=sector_step)
+    sectors = sorted(s for s, n in states_per_sector.items() if n > 0)
+    if gradual_sector_growth:
+        missing = [k for k, v in growth_settings.items() if v is None]
+        if missing:
+            raise ValueError(f"gradual sector growth needs initial_sectors, sector_expansions and sector_step; missing {missing}")
+        if not initial_sectors:
+            raise ValueError("initial_sectors is empty")
+        if sector_expansions < 0 or sector_step < 1:
+            raise ValueError(f"sector_expansions must be >= 0 and sector_step >= 1, got {sector_expansions} and {sector_step}")
+        phantom = sorted(set(initial_sectors) - set(sectors))
+        if phantom:
+            raise ValueError(f"initial sectors {phantom} have no states (sectors with states: {sectors})")
+        if scorer_name in SCORERS_BLIND_TO_NEVER_SAMPLED_STATES:
+            raise ValueError(f"scorer {scorer_name} scores never-sampled states 0, so it would never fund a sector opened "
+                             f"after round 1; it is refused under gradual sector growth, whatever beta is")
+        active = active_sectors_by_round(sectors, initial_sectors, sector_expansions, sector_step, n_rounds)
+    else:
+        given = [k for k, v in growth_settings.items() if v is not None]
+        if given:
+            raise ValueError(f"{given} only apply to gradual sector growth, which is off")
+        active = [None] * n_rounds
+
+    def first_round(shots: int) -> Tuple[int, List[int], List[int]]:
+        prior = _split_budget(int((1.0 - adaptation) * shots), n_rounds)
+        adapt_total = shots - sum(prior)
+        uniform = -(-u.numerator * shots // u.denominator) if u is not None else _split_budget(adapt_total, n_rounds)[0]
+        return uniform, prior, _split_budget(adapt_total - uniform, n_rounds - 1) if n_rounds > 1 else []
+
+    def round_one_shots(shots: int) -> int:
+        uniform, prior, _ = first_round(shots)
+        return uniform + prior[0]
+
+    uniform, prior, scorer = first_round(total_shots)
+    n_first = (sum(states_per_sector.values()) if active[0] is None
+               else sum(states_per_sector.get(s, 0) for s in active[0]))
+    if uniform + prior[0] < n_first:
+        # round 1's size never decreases with the budget: bisect for the smallest budget that funds every state
+        lo, smallest = total_shots + 1, 2 * total_shots + 1
+        while round_one_shots(smallest) < n_first:
+            lo, smallest = smallest + 1, 2 * smallest
+        while lo < smallest:
+            mid = (lo + smallest) // 2
+            lo, smallest = (lo, mid) if round_one_shots(mid) >= n_first else (mid + 1, smallest)
+        raise ValueError(
+            f"round 1 has {uniform + prior[0]} shots for {n_first} active states, so some get none; it needs "
+            f"--shots >= {smallest}" + (f" or first_round_uniform_frac >= {n_first}/{total_shots}" if u is not None else ""))
+
+    return [dict(uniform=uniform if r == 0 else 0, prior=prior[r], scorer=0 if r == 0 else scorer[r - 1],
+                 active_sectors=active[r]) for r in range(n_rounds)]
+
+
 # ── main loop ────────────────────────────────────────────────────────────────
 
 def adaptive_sample(
@@ -176,23 +297,48 @@ def adaptive_sample(
     rng: np.random.Generator,
     scorer_args: ReoptScorerArgs,
     *,
-    exploration: float = 0.05,
     adaptation: float = 0.30,
     n_rounds: int = 4,
     enrich_fn: Optional[Callable[[Any], List[Any]]] = None,
     per_state_seed: Optional[int] = None,
+    first_round_uniform_frac: Any = None,
+    sector_of: Optional[Dict[str, int]] = None,
+    gradual_sector_growth: bool = False,
+    initial_sectors: Optional[List[int]] = None,
+    sector_expansions: Optional[int] = None,
+    sector_step: Optional[int] = None,
+    scorer_name: Optional[str] = None,
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
 
     Parameters
     ----------
+    first_round_uniform_frac : decimal or fraction in (0, 1), optional
+        Round 1 is ONE uniform pool of ceil(u*N) shots over the round-1 active states (no score exists yet),
+        converted through its text (0.1 is exactly 1/10; "1/3" is accepted); rounds 2..R split the rest evenly,
+        all scorer-driven. Needs adaptation = 1 (no prior share). None (default): round 1 is an even 1/R share of
+        the adaptation pool, still one uniform pool. Either way round 1 is recorded as ``shots_explore``
+        (``shots_adapt`` = 0), and the same round-1 total gives the same round 1 draw for draw under per-state
+        seeding (R = 9 at "1/3" against R = 3 unset).
+    sector_of, gradual_sector_growth, initial_sectors, sector_expansions, sector_step : gradual sector growth
+        Off unless ``gradual_sector_growth``, which needs all three settings (given without it they are an
+        error). ``sector_of`` maps every uid to its global seniority sector. Round 1 allocates only over the
+        states of ``initial_sectors`` (each must have states); at the start of each of the next
+        ``sector_expansions`` rounds the active set grows by every sector within ``sector_step`` of an active one
+        (only sectors that have states; step 2 adds the neighbours +-2, step 4 the sectors up to 4 away), and
+        stays fixed afterwards. Every allocation component and the scorer itself see only the active states; an
+        inactive state gets no shots and is not scored. Rounds never reset: a newly opened sector gets no extra
+        batch, its states compete in the scorer like every other active state.
+    scorer_name : str, optional
+        The scorer's ``--adaptive_sampling_scorer`` name; the scorers in SCORERS_BLIND_TO_NEVER_SAMPLED_STATES
+        are refused under gradual sector growth.
     per_state_seed : int, optional
         If given, state i's draws in round r come from default_rng([per_state_seed, r, i]) instead of the
         shared `rng`, so a state's random numbers do not depend on how many shots OTHER states got.
     wisdom : dict {uid: weight}
         Normalised prior allocation weights (e.g. from Boltzmann model).
-        States with weight 0 are still reachable via exploration/adaptation.
+        States with weight 0 are still reachable via round 1 and the scorer.
     enrich_fn : callable(sd) -> list of sd, optional
         Spin-completion applied to each round's newly-sampled determinants
         BEFORE that round's intermediate diagonalization (e.g.
@@ -218,8 +364,8 @@ def adaptive_sample(
         ``round`` (1-indexed), ``uid``, ``score`` (the scorer's output for
         that state this round, or ``None`` when adaptation fell back to the
         prior/uniform for the round -- e.g. round 0, or before the ground
-        state was available), ``shots_explore``, ``shots_wisdom``,
-        ``shots_adapt`` (the three budget components actually allocated to
+        state was available), ``shots_explore`` (round 1's uniform pool),
+        ``shots_wisdom``, ``shots_adapt`` (the three budget components actually allocated to
         the state this round), ``shots_round_total`` (their sum),
         ``shots_cumulative`` (total shots allocated to the state so far,
         through this round), ``new_dets_this_round`` (globally-novel SDs
@@ -237,19 +383,19 @@ def adaptive_sample(
         not diagonalize or the diagonalization failed), and ``diag_tol``
         (the tolerance used for that diagonalization, or ``None``).
     """
-    trust_prior = 1.0 - exploration - adaptation
-    if trust_prior < -1e-9:
-        raise ValueError(f"exploration ({exploration}) + adaptation ({adaptation}) > 1 " f"-- no room left for wisdom" )
-
-    assert 0.0 <= exploration <= 1.0
-    assert 0.0 <= adaptation <= 1.0
-    assert 0.0 <= trust_prior <= 1.0
-
     S = len(tagged_states)
     if S == 0:
         return [], {}, [], []
 
     all_uids = [uid for _, uid in tagged_states]
+
+    if gradual_sector_growth and (sector_of is None or any(u not in sector_of for u in all_uids)):
+        raise ValueError("gradual sector growth needs sector_of to map every state to its seniority sector")
+    schedule = _round_schedule(
+        total_shots, n_rounds, first_round_uniform_frac,
+        Counter(sector_of[u] for u in all_uids) if gradual_sector_growth else {None: S},
+        adaptation=adaptation, gradual_sector_growth=gradual_sector_growth, initial_sectors=initial_sectors,
+        sector_expansions=sector_expansions, sector_step=sector_step, scorer_name=scorer_name)
 
     # ── prior weights (normalised) ──
     raw_w = np.array([wisdom.get(u, 0.0) for u in all_uids], dtype=float)
@@ -258,7 +404,7 @@ def adaptive_sample(
     n_zero = int((raw_w == 0).sum())
     if n_zero:
         print(f"  {n_zero}/{S} states have zero prior weight"
-              f" -- exploration will scout them")
+              f" -- round 1 and the scorer can still fund them")
 
     # ── per-state bookkeeping ──
     info: Dict[str, dict] = {}
@@ -283,15 +429,6 @@ def adaptive_sample(
             seen=set(), k=0, draw_counts={},
         )
 
-    # ── pool sizes ──
-    explore_total = int(exploration * total_shots)
-    wisdom_total  = int(trust_prior * total_shots)
-    adapt_total   = total_shots - explore_total - wisdom_total
-
-    explore_per_round = _split_budget(explore_total, n_rounds)
-    wisdom_per_round  = _split_budget(wisdom_total,  n_rounds)
-    adapt_per_round   = _split_budget(adapt_total,   n_rounds)
-
     # ── collection ──
     unique_decimal_repr_of_sampled_states: Set[int] = set()
     unique_sds: List[Any] = []
@@ -302,36 +439,47 @@ def adaptive_sample(
     round_history: List[Dict[str, Any]] = []
     round_summary: List[Dict[str, Any]] = []
 
-    for r in range(n_rounds):
+    for r, budgets in enumerate(schedule):
         print(f"\n  -- round {r+1}/{n_rounds} ", end="")
+
+        active_sectors = budgets["active_sectors"]
+        if active_sectors is not None:
+            act_idx = [i for i, u in enumerate(all_uids) if sector_of[u] in active_sectors]
+            print(f"| sectors {sorted(active_sectors)} ", end="")
+        else:
+            act_idx = list(range(S))
+        act_uids = [all_uids[i] for i in act_idx]
+        w_act = raw_w[act_idx]
+        w_act = w_act / w_act.sum() if w_act.sum() > 0 else np.ones(len(act_idx)) / len(act_idx)
 
         budget: Dict[str, int] = {u: 0 for u in all_uids}
 
-        # (a) exploration -- uniform; same every round to keep rescuing zero-prior states
-        explore_alloc = _distribute_uniform(all_uids, explore_per_round[r])
+        # (a) round 1 -- one uniform pool over the active states (no score exists yet); 0 in later rounds
+        explore_alloc = _distribute_uniform(act_uids, budgets["uniform"])
         for u, v in explore_alloc.items():
             budget[u] += v
 
         # (b) wisdom -- trust the prior (but still have to turn it into integer shots)
-        wisdom_alloc = _distribute_weighted(all_uids, w_norm, wisdom_per_round[r])
+        wisdom_alloc = _distribute_weighted(act_uids, w_act, budgets["prior"])
         for u, v in wisdom_alloc.items():
             budget[u] += v
 
-        # (c) adaptation -- scorer-driven. Round 0 (or any round with no adapt budget, or before
-        # the ground-state diagonalization is ready) has no score to drive it, so it falls back
-        # to `_distribute_uniform` below instead of calling the scorer at all.
+        # (c) adaptation -- scorer-driven (rounds 2..R). A round with no scorer budget (round 1), or
+        # one before the ground-state diagonalization is ready, has no score to drive it, so it falls
+        # back to `_distribute_uniform` below instead of calling the scorer at all.
         scores_this_round: Dict[str, Optional[float]] = {u: None for u in all_uids}
         _diag_needed = scorer_args.diagonalize_fn is not None
         _diag_ready  = '_E0' in diag_cache
-        if r == 0 or adapt_per_round[r] == 0 or (_diag_needed and not _diag_ready):
-            if r > 0 and adapt_per_round[r] > 0 and _diag_needed and not _diag_ready:
+        adapt_budget = budgets["scorer"]
+        if r == 0 or adapt_budget == 0 or (_diag_needed and not _diag_ready):
+            if r > 0 and adapt_budget > 0 and _diag_needed and not _diag_ready:
                 # diag_cache is still empty -- the round-0 diagonalization either
                 # failed (exception caught silently) or was skipped because too few
                 # SDs were collected.  Fall back to the prior rather than crashing
                 # inside the EN scorer.
                 print("     | ground state not yet available (diag hiccup?), "
                       "falling back to uniform for adaptation")
-            adapt_alloc = _distribute_uniform(all_uids, adapt_per_round[r])
+            adapt_alloc = _distribute_uniform(act_uids, adapt_budget)
             for u, v in adapt_alloc.items():
                 budget[u] += v
         else:
@@ -356,7 +504,8 @@ def adaptive_sample(
                 ctx.ground_state_vector = diag_cache['_vec']
 
             scores = {}
-            for i, uid in enumerate(all_uids):
+            for i in act_idx:
+                uid = all_uids[i]
                 curr_state_info = info[uid] # unpack the info dict for this state to construct the snapshot
                 snap = StateSnapshot(
                     uid=uid, state=curr_state_info["state"],
@@ -376,21 +525,20 @@ def adaptive_sample(
                 )
                 scores[uid] = scorer(snap, ctx)
 
-            assert all(u in scores for u in all_uids), "Scorer did not return a score for every state"
+            assert all(u in scores for u in act_uids), "Scorer did not return a score for every state"
             assert all(s >= 0 for s in scores.values()), "Scorer returned negative scores, which is not allowed"
-            sarr = np.array([scores[u] for u in all_uids], dtype=float)
+            sarr = np.array([scores[u] for u in act_uids], dtype=float)
             scores_this_round = scores
 
             if sarr.sum() > 0:
-                adapt_alloc = _distribute_weighted(all_uids, sarr / sarr.sum(),
-                                           adapt_per_round[r])
+                adapt_alloc = _distribute_weighted(act_uids, sarr / sarr.sum(), adapt_budget)
             else:
                 print("     | all scores zero, using prior for adaptation")
-                adapt_alloc = _distribute_weighted(all_uids, w_norm, adapt_per_round[r])
+                adapt_alloc = _distribute_weighted(act_uids, w_act, adapt_budget)
             for u, v in adapt_alloc.items():
                 budget[u] += v
 
-            rescued = [u for u in all_uids if wisdom.get(u, 0.0) == 0 and adapt_alloc.get(u, 0) > 0]
+            rescued = [u for u in act_uids if wisdom.get(u, 0.0) == 0 and adapt_alloc.get(u, 0) > 0]
             if rescued:
                 print(f"| {len(rescued)} zero-prior states rescued ", end="")
 
@@ -507,6 +655,7 @@ def adaptive_sample(
         round_summary.append({
             "round": r + 1,
             "n_active": n_active,
+            "active_sectors": "-".join(str(x) for x in sorted(active_sectors)) if active_sectors is not None else "",
             "new_this_round": new_this_round,
             "enriched_this_round": enriched_this_round,
             "cumulative_unique_dets": len(unique_sds),
@@ -588,6 +737,11 @@ def _h_coupling_to_bag(
 
 
 # ── EN scorer (oracle): Epstein-Nesbet perturbative energy lowering ─────────
+
+def make_uniform_scorer() -> ScorerFn:
+    """Constant score: the scorer-driven pool is spread evenly over the active states (the sector-growth arm without a scorer)."""
+    return lambda snap, ctx: 1.0
+
 
 def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     """
@@ -996,7 +1150,7 @@ def make_en_bandit_loo_scorer(
     def g_hat_fn(snap: "StateSnapshot", ctx: "GlobalContext",
                  new_dets: Set[int], shots_this_rnd: int) -> float:
         # Nothing new to score -> no evidence this round, recorded as 0. Only the SW-UCB
-        # bonus (beta), exploration, or adaptive_sample's all-scores-zero fallback can
+        # bonus (beta), a prior share, or adaptive_sample's all-scores-zero fallback can
         # give the state shots again (the absorbing-zero mechanism).
         if shots_this_rnd <= 0 or not new_dets:
             return 0.0

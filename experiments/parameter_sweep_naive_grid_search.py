@@ -271,6 +271,16 @@ def validate_config(config, n_orbitals, n_electrons):
                   "pair_amplitude_source='en-csf'")
             return False
 
+    # Gradual sector growth (main.py --gradual_sector_growth): its three settings are mandatory with it, invalid without it.
+    if config.get('adaptive_sampling'):
+        growth_settings = [k for k in ('initial_sectors', 'sector_expansions', 'sector_step') if config.get(k) is not None]
+        if config.get('gradual_sector_growth') and len(growth_settings) != 3:
+            print(f"Invalid gradual_sector_growth=True: needs initial_sectors, sector_expansions and sector_step, got {growth_settings}")
+            return False
+        if not config.get('gradual_sector_growth') and growth_settings:
+            print(f"Invalid {growth_settings} without gradual_sector_growth=True")
+            return False
+
     return True
 
 
@@ -285,6 +295,11 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
     'explicit_access_to_qsense_amplitudes',
     'export_round_history',
     'enrich_between_rounds',
+    'first_round_uniform_frac',
+    'gradual_sector_growth',
+    'initial_sectors',
+    'sector_expansions',
+    'sector_step',
 })
 
 _ROTATION_ONLY_PARAMS = frozenset({
@@ -719,6 +734,16 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             cmd.append('--no_explicit_access_to_qsense_amplitudes')
         if config.get('enrich_between_rounds'):
             cmd.append('--enrich_between_rounds')
+        if config.get('first_round_uniform_frac') is not None:
+            cmd.extend(['--first_round_uniform_frac', str(config['first_round_uniform_frac'])])
+        if config.get('gradual_sector_growth'):
+            cmd.append('--gradual_sector_growth')
+        if config.get('initial_sectors') is not None:
+            cmd.extend(['--initial_sectors', str(config['initial_sectors'])])
+        if config.get('sector_expansions') is not None:
+            cmd.extend(['--sector_expansions', str(config['sector_expansions'])])
+        if config.get('sector_step') is not None:
+            cmd.extend(['--sector_step', str(config['sector_step'])])
 
     if config.get('rotate_orbitals'):
         if config.get('rotation_gradient_method') is not None:
@@ -982,17 +1007,24 @@ def config_to_key(config, include_seed=False):
                   'en_bandit_window', 'en_bandit_beta', 'en_bandit_skip_unfunded',
                   'explicit_access_to_qsense_amplitudes', "sen_greater_than",
                   'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro',
-                  'eigensolver_tol', 'enrich_between_rounds', 'per_state_seeding']
+                  'eigensolver_tol', 'enrich_between_rounds', 'per_state_seeding', 'exploration_first_round',
+                  'initial_sectors', 'sector_expansions', 'sector_step', 'first_round_share',
+                  'first_round_uniform_frac', 'gradual_sector_growth']
     if include_seed:
         key_params.append('seed')
     # The sample UUID distinguishes independent post-processing inputs.
     config = {**config, 'orbene_source': config.get('orbene_source') or 'auto',
               'read_from': Path(config['read_from']).name if config.get('read_from') else None}
     key_params.append('read_from')
+    # Growth rows written before --gradual_sector_growth (2026-10-07) switched it on through initial_sectors alone, and
+    # main.py then defaulted sector_expansions and sector_step to 2: fill them, so such a row keys like the same run today.
+    if config.get('initial_sectors') is not None:
+        config = {**config, 'gradual_sector_growth': True,
+                  **{k: 2 for k in ('sector_expansions', 'sector_step') if config.get(k) is None}}
     # Keys added after results already exist: False and absent (rows written
     # before the key existed) mean the same run, so both map to None --
     # otherwise every pre-existing row would look pending.
-    falsy_as_none = {'enrich_between_rounds', 'per_state_seeding'}
+    falsy_as_none = {'enrich_between_rounds', 'per_state_seeding', 'exploration_first_round', 'gradual_sector_growth'}
     def _hashable(v):
         # 'seniorities' is a tuple in freshly-generated configs but comes back
         # as an unhashable JSON list when a config is round-tripped through a
@@ -1348,6 +1380,11 @@ def augment_param_grid(base_configs: List[Dict[str, Any]], extra_param_ranges: D
     return augmented_configs
 
 
+def _split_or_none(text, cast):
+    """Comma-separated values cast one by one; None when the flag was not given."""
+    return None if text is None else [cast(v.strip()) for v in text.split(',') if v.strip()]
+
+
 def parse_args():
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
@@ -1588,6 +1625,23 @@ Examples:
                             'true). A SAMPLING-time setting -- it changes the scorer\'s psi_0 and so '
                             'the shot allocation -- unlike --enrich-samples, which is applied '
                             'post-hoc. Only used with --adaptive-sampling true (default: "false")')
+    parser.add_argument('--first-round-uniform-frac', type=str, default=None,
+                       help='Comma-separated decimals or fractions in (0, 1), e.g. "0.25,1/3": round 1 is one uniform pool of ceil(u*N) shots, '
+                            'the other rounds split the rest evenly (main.py --first_round_uniform_frac). Only used with --adaptive-sampling '
+                            'true (default: an even 1/R share in round 1)')
+    parser.add_argument('--gradual-sector-growth', type=str, default='false',
+                       help='Comma-separated true/false values: gradual sector growth (main.py --gradual_sector_growth); with true, '
+                            '--initial-sectors, --sector-expansions and --sector-step are mandatory, without it they are dropped as '
+                            'invalid. Only used with --adaptive-sampling true (default: "false")')
+    parser.add_argument('--initial-sectors', type=str, default=None,
+                       help='Comma-separated seniority-sector sets, each written 0-2-4 (dash separated): round 1 allocates only over the states '
+                            'of these sectors (main.py --initial_sectors). Only with --gradual-sector-growth true')
+    parser.add_argument('--sector-expansions', type=str, default=None,
+                       help='Comma-separated integers: how many times the active sectors grow, at the start of rounds 2, 3, ... '
+                            '(main.py --sector_expansions). Only with --gradual-sector-growth true')
+    parser.add_argument('--sector-step', type=str, default=None,
+                       help='Comma-separated integers: each sector expansion adds every sector within this many seniorities of an active one '
+                            '(main.py --sector_step). Only with --gradual-sector-growth true')
     parser.add_argument('--per-state-seeding', type=str, default='false',
                        help='Comma-separated true/false values: draw each state\'s shots (per round) '
                             'from its own RNG stream default_rng([seed, round, state]) instead of one '
@@ -1821,6 +1875,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     if True in adaptive_sampling_list:
         adaptive_scorer_list = [s.strip() for s in args.adaptive_sampling_scorer.split(',')]
         exploration_list = parse_float_list(args.exploration)
+        if any(e != 0 for e in exploration_list):
+            raise ValueError("--exploration is retired; use --first-round-uniform-frac")
         adaptation_list = parse_float_list(args.adaptation)
         adaptive_n_rounds_list = parse_int_list(args.adaptive_n_rounds)
         en_bandit_window_list = parse_int_list(args.en_bandit_window)
@@ -1831,6 +1887,11 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             getattr(args, 'explicit_access_to_qsense_amplitudes', 'true'))
         enrich_between_rounds_list = parse_bool_list(
             getattr(args, 'enrich_between_rounds', 'false'))
+        gradual_sector_growth_list = parse_bool_list(getattr(args, 'gradual_sector_growth', 'false'))
+        initial_sectors_list = _split_or_none(getattr(args, 'initial_sectors', None), str)
+        sector_expansions_list = _split_or_none(getattr(args, 'sector_expansions', None), int)
+        sector_step_list = _split_or_none(getattr(args, 'sector_step', None), int)
+        first_round_uniform_frac_list = _split_or_none(getattr(args, 'first_round_uniform_frac', None), str)
     else:
         adaptive_scorer_list = None
         exploration_list = None
@@ -1841,6 +1902,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         en_bandit_skip_unfunded_list = None
         explicit_access_to_qsense_amplitudes_list = None
         enrich_between_rounds_list = None
+        gradual_sector_growth_list = None
+        initial_sectors_list = sector_expansions_list = sector_step_list = first_round_uniform_frac_list = None
 
     # Build orbital-rotation dimension, same "true,false" sweep pattern as
     # adaptive_sampling above. Not offered for --sample-only: main.py exits
@@ -1900,6 +1963,11 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             if 'en' in adaptive_scorer_list:
                 param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
             param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
+            param_ranges['gradual_sector_growth'] = gradual_sector_growth_list
+            for _name, _values in (('initial_sectors', initial_sectors_list), ('sector_expansions', sector_expansions_list), ('sector_step', sector_step_list),
+                                   ('first_round_uniform_frac', first_round_uniform_frac_list)):
+                if _values is not None:
+                    param_ranges[_name] = _values
         param_ranges['rotate_orbitals'] = rotate_orbitals_list
         if True in rotate_orbitals_list:
             param_ranges['rotation_gradient_method'] = rotation_gradient_method_list
@@ -1951,6 +2019,11 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             if 'en' in adaptive_scorer_list:
                 param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
             param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
+            param_ranges['gradual_sector_growth'] = gradual_sector_growth_list
+            for _name, _values in (('initial_sectors', initial_sectors_list), ('sector_expansions', sector_expansions_list), ('sector_step', sector_step_list),
+                                   ('first_round_uniform_frac', first_round_uniform_frac_list)):
+                if _values is not None:
+                    param_ranges[_name] = _values
 
     return param_ranges
 

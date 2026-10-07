@@ -12,6 +12,7 @@ import pickle
 import pyci
 import warnings
 from typing import Dict, List, Tuple, Optional, Union, Any
+from collections import Counter
 from collections.abc import Callable
 from scipy.sparse import SparseEfficiencyWarning
 
@@ -33,14 +34,20 @@ from csf_ucsf_cache import (
 import per_csf_thetas
 from utils_sample_reallocation_optimized import (
     adaptive_sample,
+    _round_schedule,
+    active_sectors_by_round,
     ReoptScorerArgs,
     make_en_scorer,
+    make_uniform_scorer,
     make_en_bandit_loo_scorer,
     make_en_bandit_block_scorer,
     make_en_bandit_loo_goodturing_scorer,
     make_pyci_diagonalizer
 )
 from orbital_rotation_utils import run_rotation_and_report
+
+# --split_spins: Davidson iteration cap of the pyscf SelectedCI solve (pyscf default 100; bug ledger R-38)
+SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000
 
 def _sd_to_decimal(sd_array: np.ndarray) -> int:
     """Convert a binary spin-orbital occupation vector to a unique integer.
@@ -558,6 +565,16 @@ def validate_arguments(args: Any) -> None:
     if args.enrich_between_rounds and not args.adaptive_sampling:
         raise ValueError("--enrich_between_rounds requires --adaptive_sampling "
                           "(non-adaptive sampling has no rounds; use --enrich_samples)")
+    if args.exploration != 0.0 and not args.read_only:
+        # read_only post-processing of a sample written before the retirement may still carry its exploration
+        raise ValueError("--exploration is retired; use --first_round_uniform_frac")
+    _growth_settings = (args.initial_sectors, args.sector_expansions, args.sector_step)
+    if (args.first_round_uniform_frac is not None or args.gradual_sector_growth
+            or any(v is not None for v in _growth_settings)) and not args.adaptive_sampling:
+        raise ValueError("--first_round_uniform_frac, --gradual_sector_growth and its settings require --adaptive_sampling "
+                         "(non-adaptive sampling has no rounds)")
+    if args.gradual_sector_growth and args.no_pairs:
+        raise ValueError("--gradual_sector_growth needs the UCSF states (it is not defined with --no_pairs)")
     if args.rotate_orbitals and args.split_spins:
         raise NotImplementedError("--rotate_orbitals is not implemented for --split_spins")
     if args.pair_amplitude_source == "en-csf" and args.avo:
@@ -595,6 +612,45 @@ def validate_arguments(args: Any) -> None:
     # todo:if shots are fewer than states*rounds, throw an error
     # if args.shots < args.rounds * (some combinatorial function of max seniority and spin and number of orbitals and number of electrons) throw an error 
     
+def round_schedule_options(args, target_seniorities: Optional[List[int]], nelec: int) -> Tuple[Optional[List[int]], Dict[str, Any]]:
+    """Check the adaptive round schedule before any CSF is built; return the seniorities to generate and the
+    schedule options of adaptive_sample.
+
+    All validation lives in utils_sample_reallocation_optimized._round_schedule; it runs here with one stand-in state
+    per sector (and again in main once the CSFs are counted). The sector universe U is --seniorities, else
+    0..--max_seniority, else (neither given) every seniority the CSF window allows; always within the window. Under
+    --gradual_sector_growth an initial sector outside U is an error; when neither option is given, only the sectors
+    growth reaches are generated; when one is, sectors growth never reaches get a loud warning (the sweep driver
+    always passes --max_seniority, so a declared senset is never shrunk). args.max_seniority may still be None here.
+    """
+    sen_window_max = per_csf_thetas.max_attainable_seniority(
+        args.highest_mo_csf - args.lowest_mo_csf + 1, nelec - 2 * args.lowest_mo_csf)
+    declared = target_seniorities is not None or args.max_seniority is not None
+    sector_universe = [s for s in (target_seniorities if target_seniorities is not None
+                                   else range(0, (args.max_seniority if args.max_seniority is not None else sen_window_max) + 1, 2))
+                       if s <= sen_window_max]
+    initial_sectors = [int(x) for x in args.initial_sectors.split("-")] if args.initial_sectors is not None else None
+    schedule_options = dict(
+        adaptation=args.adaptation, gradual_sector_growth=args.gradual_sector_growth, initial_sectors=initial_sectors,
+        sector_expansions=args.sector_expansions, sector_step=args.sector_step, scorer_name=args.adaptive_sampling_scorer)
+    _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac,
+                    {s: 1 for s in sector_universe}, **schedule_options)
+    if args.gradual_sector_growth:
+        reached_sectors = sorted(active_sectors_by_round(
+            sector_universe, initial_sectors, args.sector_expansions, args.sector_step, args.adaptive_n_rounds)[-1])
+        unreached_sectors = sorted(set(sector_universe) - set(reached_sectors))
+        if not declared:
+            print(f"Gradual sector growth reaches sectors {reached_sectors}; only those are generated")
+            return reached_sectors, schedule_options
+        if unreached_sectors:
+            warnings.warn(
+                f"\n{'!' * 80}\n  GRADUAL SECTOR GROWTH NEVER REACHES SECTORS {unreached_sectors} of --seniorities "
+                f"{sector_universe}: from {initial_sectors}, {args.sector_expansions} expansion(s) of step "
+                f"{args.sector_step} in {args.adaptive_n_rounds} rounds reach only {reached_sectors}. Their states are "
+                f"built but never sampled.\n{'!' * 80}", stacklevel=2)
+    return target_seniorities, schedule_options
+
+
 def write_sampled_sds(unique_sds: List[Any], output_file: str) -> None:
     """Write sampled Slater determinants to file."""
     print(f"Writing {len(unique_sds)} unique sampled SDs to {output_file}")
@@ -925,6 +981,9 @@ def estimate_optimal_sample_allocation_boltzmann(
 
     return shots_allocation
 
+DEFAULT_MAX_SENIORITY = 4     # --max_seniority when omitted (None until main resolves it, so gradual sector growth can tell)
+
+
 def make_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument("input", help="Path to the input file (FCIDUMP format as written by PySCF)")
@@ -1010,8 +1069,8 @@ def make_parser():
     parser.add_argument("--nparal", help="Number of parallel processes", default=2, type=int)
     parser.add_argument("--shots", help="Number of measurements",
                         type=int, default=10000)
-    parser.add_argument("--max_seniority", help="Maximum seniority of CSFs",
-                        type=int, default=4)
+    parser.add_argument("--max_seniority", help=f"Maximum seniority of CSFs (default {DEFAULT_MAX_SENIORITY})",
+                        type=int, default=None)
     parser.add_argument("--seniorities",
                         help="Comma-separated list of exact target seniorities to generate "
                              "(e.g. '10' or '0,4,10'), instead of the contiguous "
@@ -1092,7 +1151,8 @@ def make_parser():
                             help="Disable explicit access to qSense amplitudes for adaptive sampling (only applies in conjunction with --adaptive_sampling_scorer 'en').",
                             action="store_true")
     parser.add_argument("--exploration",
-                        help="fraction of budget for uniform scouting (adaptive sampling)",
+                        help="Retired: accepts only 0 (it was a uniform slice of every round). The only uniform budget is "
+                             "round 1, sized by --first_round_uniform_frac.",
                         type=float, default=0.0)
     parser.add_argument("--adaptation",
                         help="fraction of budget for scorer-driven reallocation (adaptive sampling)",
@@ -1134,6 +1194,29 @@ def make_parser():
                              "Changes which shots get allocated, so it is a sampling-time setting, "
                              "unlike --enrich_samples.",
                         action="store_true")
+    parser.add_argument("--first_round_uniform_frac",
+                        help="Adaptive sampling only: round 1 is one uniform pool of ceil(u*N) shots over the round-1 active states "
+                             "(no score exists yet), the other rounds split the rest evenly, all scorer-driven. A decimal as typed "
+                             "(0.25, converted through its text, so 0.1 is exactly 1/10) or a fraction such as 1/3. Needs "
+                             "--adaptation 1. Default: round 1 is an even 1/R share.",
+                        type=str, default=None)
+    parser.add_argument("--gradual_sector_growth", action="store_true",
+                        help="Adaptive sampling only: round 1 allocates only over --initial_sectors; at the start of each of the next "
+                             "--sector_expansions rounds every sector within --sector_step of an active one is added. All three are "
+                             "then mandatory. The approximate scorers (en_bandit_loo, en_bandit_loo_goodturing, en_bandit_block) "
+                             "are refused under it: they score never-sampled states 0.")
+    parser.add_argument("--initial_sectors",
+                        help="With --gradual_sector_growth (mandatory there, an error without it): the seniority sectors round 1 "
+                             "allocates over, dash separated (e.g. '0' or '0-2-4'); each must be among the generated sectors.",
+                        type=str, default=None)
+    parser.add_argument("--sector_expansions",
+                        help="With --gradual_sector_growth (mandatory there): how many times the active sectors grow (at the start "
+                             "of rounds 2, 3, ...).",
+                        type=int, default=None)
+    parser.add_argument("--sector_step",
+                        help="With --gradual_sector_growth (mandatory there): each expansion adds every sector within this many "
+                             "seniorities of an active one (2: the neighbours +-2; 4: {0} -> {0, 2, 4} -> {0, 2, 4, 6, 8}).",
+                        type=int, default=None)
     parser.add_argument("--per_state_seeding", action="store_true",
                         help="Draw state i's shots (round r) from default_rng([seed, r, i]) instead of one RNG "
                              "stream shared by all states, so a state's random numbers no longer depend on the "
@@ -1447,6 +1530,11 @@ if __name__=="__main__":
             [int(s) for s in args.seniorities.split(",")] if args.seniorities is not None else None
         )
 
+        if args.adaptive_sampling:
+            target_seniorities, schedule_options = round_schedule_options(args, target_seniorities, nelec)
+        if args.max_seniority is None:
+            args.max_seniority = DEFAULT_MAX_SENIORITY
+
         # Cache setup: identical (molecule, active-space, seniority, ...)
         # combinations recur constantly across a parameter sweep (different
         # shots/seed/split_spins/enrich_samples/allocation-mode never affect
@@ -1491,6 +1579,12 @@ if __name__=="__main__":
             if cache_dir:
                 cache_save_entries(cache_dir, csf_key, csf_fields, filtered_CSFs,
                                     somo_dmo=filtered_SOMO_DMO)
+
+        if args.adaptive_sampling:
+            # One UCSF per CSF, and a pair excitation keeps the seniority, so the CSF counts are the states' sector sizes:
+            # a configuration whose round 1 cannot fund every active state fails here, before the UCSFs are built.
+            _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac,
+                            Counter(seniority(csf[0][0]) for csf in filtered_CSFs), **schedule_options)
 
         if args.clairvoyant:
             # didn't work
@@ -1755,6 +1849,9 @@ if __name__=="__main__":
                 scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
                 scorer = make_en_scorer(scorer_args)
 
+            elif args.adaptive_sampling_scorer == "uniform_sectors":
+                scorer = make_uniform_scorer()
+
             elif args.adaptive_sampling_scorer == "en_bandit_loo":
                 if args.adaptive_n_rounds < 2:
                     print("WARNING: en_bandit_loo scorer with adaptive_n_rounds=1 — "
@@ -1805,11 +1902,14 @@ if __name__=="__main__":
                 scorer=scorer,
                 rng=rng,
                 scorer_args=scorer_args,
-                exploration=args.exploration,
                 adaptation=args.adaptation,
                 n_rounds=args.adaptive_n_rounds,
                 enrich_fn=check_and_enrich_ucsf if args.enrich_between_rounds else None,
                 per_state_seed=args.seed if args.per_state_seeding else None,
+                first_round_uniform_frac=args.first_round_uniform_frac,
+                sector_of=({uid: int(uid.rsplit("lead_sen=", 1)[1]) for _, uid in tagged_states}
+                           if args.gradual_sector_growth else None),
+                **schedule_options,
             )
 
             for sd in unique_sds_adaptive:
@@ -1846,6 +1946,11 @@ if __name__=="__main__":
                 # Only appended when set, so existing filenames are unchanged.
                 if args.enrich_between_rounds:
                     _adaptive_sampling_infix += "_enrichrounds"
+                if args.gradual_sector_growth:
+                    _adaptive_sampling_infix += (
+                        f"_sectors{args.initial_sectors}_expand{args.sector_expansions}_step{args.sector_step}")
+                if args.first_round_uniform_frac is not None:
+                    _adaptive_sampling_infix += f"_firstrounduniformfrac{args.first_round_uniform_frac.replace('/', '-')}"
                 # en_bandit_loo/en_bandit_block/en_bandit_loo_goodturing are parameterized
                 # by window and beta; without these in the filename, different window/beta
                 # runs of the same scorer collide and silently overwrite each other's
@@ -2050,11 +2155,16 @@ if __name__=="__main__":
         print("*"*20)
 
         eri = pyscf.ao2mo.restore(1, fcidump_data["H2"], obt_spatial.shape[0])
+        # pyscf stops silently at 100 Davidson iterations by default, too few in some frames (bug ledger R-38)
+        myci.max_cycle = SPLIT_SPIN_DAVIDSON_MAX_CYCLE
         w = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
                                                      eri,
                                                      obt_spatial.shape[0], nelec,
                                                      (ci_strs_a, ci_strs_b),
                                                      ecore=fcidump_data["ECORE"])
+        if not myci.converged:
+            raise RuntimeError(f"Split-spin Davidson did not converge in {myci.max_cycle} iterations "
+                               f"({len(ci_strs_a)} x {len(ci_strs_b)} strings)")
         _checkpoint("diagonalization")
 
         civec = w[1]

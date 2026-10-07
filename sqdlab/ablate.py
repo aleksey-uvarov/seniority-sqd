@@ -1,9 +1,9 @@
 """Declared knob comparisons with explicit pairs and replicate-aware inference.
 
 Each ``[[ablation]]`` names a factor, its levels and the reference level. A ``pp_rot`` ablation compares each rotated run's
-``err_before`` with its ``err_after`` (analysis.rotation_before_after). Cells that agree on every
-other knob form pairs (shared seed), and one number per independent replicate enters a paired
-Wilcoxon test and, with the declared ``blocks``, a log-error OLS with replicate-clustered errors.
+``err_before`` with its ``err_after`` (analysis.rotation_before_after). Only the replicates present at every level are read,
+in each cell (analysis.matched_units; ``unpaired_runs`` counts the runs left out). Cells that agree on every other knob form pairs (shared seed), and one
+number per independent replicate enters a paired Wilcoxon test and, with the declared ``blocks``, a log-error OLS with replicate-clustered errors.
 Writes ``csv/ablation_tests.csv``, ``ablation_by_shots.csv`` (fold, win rate and runtime fold at each
 shot budget), ``ablation_pairs.csv`` and ``ablation_residuals.csv`` (each fitted row's system, angle source, rounds, scorer, seniority set and shots).
 An ablation with nothing to compare (no rows, or the reference or a second level missing) is reported on stdout; without any rows it is skipped.
@@ -17,8 +17,7 @@ import argparse
 import numpy as np
 import pandas as pd
 from scipy import stats
-from .analysis import contrast_rows, has_contrast, no_data_note, prepare
-from .columns import CELL
+from .analysis import contrast_rows, contrasted, has_contrast, no_data_note, pairing_keys, panel_rows, prepare
 from .config import Study, contrast_name, contrast_specs
 from .stats import paired_effect, bh_adjust
 
@@ -47,9 +46,9 @@ def factor_terms(exog_names: list[str], factor: str) -> list[int]:
 def paired_cells(frame: pd.DataFrame, factor: str, reference: Any, level: Any, keys: list[str]) -> tuple[pd.DataFrame, int, int]:
     """Cells at ``reference`` and ``level`` of ``factor`` that agree on ``keys``. A replicate folder
     number does not establish a random pair, so only rows with a recorded seed pair; duplicate rows
-    inside a cell never become extra pairs."""
+    inside a cell never become extra pairs. Errors that differ by no more than the eigensolver tolerance (``err_floor``) are a tie."""
     seeded = frame[frame.seed.notna()]
-    columns = {'err': ('err', 'mean')}
+    columns = {'err': ('err', 'mean'), **({'floor': ('err_floor', 'max')} if 'err_floor' in frame else {})}
     if 't_end_to_end' in frame:
         columns['t'] = ('t_end_to_end', 'mean')
     a = seeded[seeded[factor] == reference].groupby(keys, dropna=False).agg(**columns, unit=('unit', 'first')).reset_index()
@@ -57,6 +56,9 @@ def paired_cells(frame: pd.DataFrame, factor: str, reference: Any, level: Any, k
     pairs = a.merge(b, on=keys, suffixes=('_reference', '_level'))
     pairs = pairs[(pairs.err_reference > 0) & (pairs.err_level > 0)].copy()
     pairs['log_difference'] = np.log(pairs.err_level) - np.log(pairs.err_reference)
+    if 'floor_reference' in pairs:          # errors that agree within the eigensolver tolerance are a tie, not a difference
+        tied = (pairs.err_level - pairs.err_reference).abs() <= pairs[['floor_reference', 'floor_level']].max(axis=1)
+        pairs.loc[tied, 'log_difference'] = 0.0
     return pairs, len(a), len(b)
 
 
@@ -104,6 +106,52 @@ def fit_ols(frame: pd.DataFrame, spec: Mapping[str, Any]) -> tuple[tuple[Any, bo
     return (fit, infer, formula), positive
 
 
+def contrast_tests(spec: Mapping[str, Any], frame: pd.DataFrame, every: pd.DataFrame, tagged: Mapping[str, Any], tests: list, pairs_all: list,
+                   by_shots: list, residuals: list) -> None:
+    """The paired Wilcoxon per level, the per-budget effects and the OLS of one declaration (or of one ``curves_by`` value of it, ``tagged``
+    onto every row it adds), appended to the four lists."""
+    factor, name, reference = spec['factor'], spec['name'], spec['reference']
+    model = {**spec, 'blocks': [b for b in spec.get('blocks', []) if b not in tagged]}       # a knob held at one value is no block
+    unpaired = len(every) - len(frame)          # runs whose replicate lacks a level of their cell: left out of everything
+    keys = [*pairing_keys(spec, frame), 'replicate', 'seed']
+    for level in spec['levels']:
+        if level == reference:
+            continue
+        pairs, n_reference, n_level = paired_cells(frame, factor, reference, level, keys)
+        independent = pairs.groupby('unit').log_difference.mean()
+        result = paired_effect(np.ones(len(independent)), np.exp(independent.to_numpy()))
+        tests.append({'ablation': name, **tagged, 'factor': factor, 'reference': reference, 'level': level,
+                      'test': 'paired_wilcoxon', **result, 'matched_cells': len(pairs),
+                      'rows_missing_pair_seed': int(frame.seed.isna().sum()),
+                      'unmatched_reference_cells': n_reference - len(pairs), 'unmatched_level_cells': n_level - len(pairs),
+                      'unpaired_runs': unpaired})
+        pairs_all.append(pairs.assign(ablation=name, level=level, **tagged))
+        facets = [c for c in dict.fromkeys([*model.get('blocks', []), *([spec['interaction']] if spec.get('interaction') else [])])
+                  if c not in ('system', factor) and c in pairs and pairs[c].nunique(dropna=False) > 1]
+        by_shots += [{'ablation': name, **tagged, 'factor': factor, 'reference': reference, 'level': level, **row}
+                     for row in effects_by_shots(pairs, facets)]
+    # A pooled OLS point estimate is allowed; inferential output needs enough independent clusters.
+    fitted, positive = fit_ols(contrasted(frame, spec), model)          # single-level cells add clusters without information
+    if fitted is None:
+        tests.append({'ablation': name, **tagged, 'test': 'ols', 'factor': factor, 'level': LEVEL_UNAVAILABLE, 'reference': reference,
+                      'fold': np.nan, 'p': np.nan, 'n': positive.unit.nunique(),
+                      'warning': 'OLS unavailable: need the reference and at least one other declared level with complete model inputs.'})
+        return
+    fit, infer, formula = fitted
+    names, conf = fit.model.exog_names, np.asarray(fit.conf_int())
+    for i in factor_terms(names, factor):
+        tests.append({'ablation': name, **tagged, 'test': 'ols', 'factor': factor, 'level': names[i], 'reference': reference,
+                      'fold': float(np.exp(np.asarray(fit.params)[i])),
+                      'ci_low': float(np.exp(conf[i, 0])) if infer else np.nan,
+                      'ci_high': float(np.exp(conf[i, 1])) if infer else np.nan,
+                      'p': float(np.asarray(fit.pvalues)[i]) if infer else np.nan, 'n': positive.unit.nunique(),
+                      'r_squared': float(fit.rsquared) if positive.log_error.var() > 1e-12 else np.nan,      # constant errors: no R^2
+                      'warning': '' if infer else 'Fewer than 10 independent clusters or no residual degrees of freedom: descriptive OLS only.',
+                      'formula': formula, 'unpaired_runs': unpaired})
+    where = positive[[c for c in RESIDUAL_COLUMNS if c in positive]].reset_index(drop=True)      # the fitted rows, in the order of the residuals
+    residuals.append(where.assign(ablation=name, residual=np.asarray(fit.resid), **tagged))
+
+
 def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None) -> pd.DataFrame:
     output = Path(output_dir or study.output_dir)
     csv = output / 'csv'
@@ -111,53 +159,17 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
     data = prepare(runs, study)
     tests, pairs_all, by_shots, residuals = [], [], [], []
     for spec in contrast_specs(study, 'ablation'):
-        factor, name, reference = spec['factor'], spec['name'], spec['reference']
-        frame = contrast_rows(spec, data)
+        every = contrast_rows(spec, data)
+        frame = contrast_rows(spec, data, paired=True)          # the paired test, the OLS, the tables and the figures read the same replicates
         if not has_contrast(frame, spec):          # nothing to compare: say so (the tests table records an unavailable OLS unless there are no rows at all)
             print(no_data_note(contrast_name('ablation', spec), frame, spec))
         if frame.empty:
             continue
-        # Identity of a random replicate, shared across repeated shot budgets/settings.
-        frame['unit'] = frame.system.astype(str) + ':' + frame.seed.astype(str)
-        unknown = frame.seed.isna()
-        frame.loc[unknown, 'unit'] = frame.loc[unknown, 'condition'].astype(str) + ':rep' + frame.loc[unknown, 'replicate'].astype(str)
-        keys = spec.get('match', [c for c in CELL if c not in ('condition', 'group', factor, *spec.get('defined_by', []))])
-        keys = [c for c in dict.fromkeys([*keys, 'replicate', 'seed']) if c != factor]
-        for level in spec['levels']:
-            if level == reference:
-                continue
-            pairs, n_reference, n_level = paired_cells(frame, factor, reference, level, keys)
-            independent = pairs.groupby('unit').log_difference.mean()
-            result = paired_effect(np.ones(len(independent)), np.exp(independent.to_numpy()))
-            tests.append({'ablation': name, 'factor': factor, 'reference': reference, 'level': level,
-                          'test': 'paired_wilcoxon', **result, 'matched_cells': len(pairs),
-                          'rows_missing_pair_seed': int(frame.seed.isna().sum()),
-                          'unmatched_reference_cells': n_reference - len(pairs), 'unmatched_level_cells': n_level - len(pairs)})
-            pairs_all.append(pairs.assign(ablation=name, level=level))
-            facets = [c for c in dict.fromkeys([*spec.get('blocks', []), *([spec['interaction']] if spec.get('interaction') else [])])
-                      if c not in ('system', factor) and c in pairs and pairs[c].nunique(dropna=False) > 1]
-            by_shots += [{'ablation': name, 'factor': factor, 'reference': reference, 'level': level, **row}
-                         for row in effects_by_shots(pairs, facets)]
-        # A pooled OLS point estimate is allowed; inferential output needs enough independent clusters.
-        fitted, positive = fit_ols(frame, spec)
-        if fitted is None:
-            tests.append({'ablation': name, 'test': 'ols', 'factor': factor, 'level': LEVEL_UNAVAILABLE, 'reference': reference,
-                          'fold': np.nan, 'p': np.nan, 'n': positive.unit.nunique(),
-                          'warning': 'OLS unavailable: need the reference and at least one other declared level with complete model inputs.'})
-            continue
-        fit, infer, formula = fitted
-        names, conf = fit.model.exog_names, np.asarray(fit.conf_int())
-        for i in factor_terms(names, factor):
-            tests.append({'ablation': name, 'test': 'ols', 'factor': factor, 'level': names[i], 'reference': reference,
-                          'fold': float(np.exp(np.asarray(fit.params)[i])),
-                          'ci_low': float(np.exp(conf[i, 0])) if infer else np.nan,
-                          'ci_high': float(np.exp(conf[i, 1])) if infer else np.nan,
-                          'p': float(np.asarray(fit.pvalues)[i]) if infer else np.nan, 'n': positive.unit.nunique(),
-                          'r_squared': float(fit.rsquared),
-                          'warning': '' if infer else 'Fewer than 10 independent clusters or no residual degrees of freedom: descriptive OLS only.',
-                          'formula': formula})
-        where = positive[[c for c in RESIDUAL_COLUMNS if c in positive]].reset_index(drop=True)      # the fitted rows, in the order of the residuals
-        residuals.append(where.assign(ablation=name, residual=np.asarray(fit.resid)))
+        by = spec.get('curves_by')          # e.g. the scorer: one figure and one table, but every value tested on its own
+        parts = [(value, panel_rows(frame, {by: value}), panel_rows(every, {by: value})) for value in pd.unique(frame[by])] if by else [(None, frame, every)]
+        for value, frame, every in parts:
+            tagged = {by: value} if by else {}
+            contrast_tests(spec, frame, every, tagged, tests, pairs_all, by_shots, residuals)
     table = pd.DataFrame(tests)
     if len(table):
         table['q'] = bh_adjust(table.p)          # one family: every reported test of the study

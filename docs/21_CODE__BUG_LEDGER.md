@@ -1,9 +1,10 @@
 # Bug ledger
 
 Snapshot: written 2026-09-29 against the working tree, updated 2026-09-30 for `main` after the repository cleanup
-(fix commits below are `main` commits). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
+(fix commits below are `main` commits), and updated 2026-10-06 against the working tree of branch `sector-growth` (R-38 to R-43,
+O-15 to O-19; fixes marked "uncommitted" are in that working tree only). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
 `sqdlab/legacy/history.py` (`CODE_CHANGES`). Paths marked † live on the tag `investigations-2026-09-30`
-(`docs/investigations/README.md`).
+(`docs/solved/README.md`).
 
 Rules used here:
 - An item is listed as a bug only when there is evidence of wrong behaviour: a commit that says so, a measurement,
@@ -18,7 +19,7 @@ Rules used here:
 
 ### O-2 No spin targeting in any diagonalization — OPEN
 
-- **Evidence.** `docs/investigations/2026-09-24_n2_stretched_wrong_spin_and_mp2.md`: every 2.50 Å en-csf SQD energy is the wrong
+- **Evidence.** `docs/solved/2026-09-24_n2_stretched_wrong_spin_and_mp2.md`: every 2.50 Å en-csf SQD energy is the wrong
   spin state (original Hamiltonian: 89 triplets, 9 quintets, 2 septets of 100; stabilized: 100 septets at
   11.75 mHa). The solver returns the lowest root of the sampled subspace (`main.py`; round loop in
   `utils_sample_reallocation_optimized.adaptive_sample`).
@@ -26,6 +27,9 @@ Rules used here:
   round's ψ0 spin-complete but "not a singlet" (commit `caf1c0ae`).
 - **Recommended fix in the repo.** H + λ(Ŝ²−S(S+1)) or several roots and pick the target S (handoff, "Recommended
   next steps" 1). Not implemented.
+- **Status 2026-10-06.** Postponed by the owner. Everything known (where it shows up in the re-runs, the structural zero of the
+  exact-PT scorer on spin-pure S > 0 roots, why completion between rounds makes it worse, what was tried) is collected in
+  `docs/unsolved/spin_targeting_and_spin_traps.md`.
 
 ### O-3 Fe2S2 MP2 (`broken` orbital energies) runs all land on one energy — DISPUTED cause
 
@@ -37,6 +41,9 @@ Rules used here:
 - **Status.** The symptom is explained as convergence to a high-spin eigenstate (consistent with O-2), not as a
   post-processing code error, but no document records a root-cause test. That "MP2-RHF" and the `broken` condition
   are the same runs is inferred from the identical energy.
+- **Re-runs (2026-10-01 to 03).** Every Fe2S2 MP2 run, all scorers and uniform sampling included, reports the same energy, 15.78 mHa
+  above the singlet FCI with <S^2> = 30, so every Fe2S2 MP2 contrast is exactly 1 (`docs/solved/handoff_2026-10-03_rounds_check_and_next_sweeps.md`,
+  Outcome). Still not investigated; listed in `docs/unsolved/spin_targeting_and_spin_traps.md`.
 
 ### O-4 Occupations assume M_S = 0 in `main.py` — OPEN (acknowledged limitation)
 
@@ -85,6 +92,8 @@ at 1e-4 in the re-run (`docs/old_investigations/adaptive_scorer_investigation_ha
 - `--adaptive_sampling_scorer` help still lists `product_space_en` and `string_novelty` (`main.py`),
   removed in `8aa8a0a7`; passing them raises `ValueError`.
 - `main.fcidump_to_utilcsf` docstring: "Unused" (`main.py`), but it is called for `--orbene_source broken`.
+- `--en_bandit_window` and `--en_bandit_beta` help say they apply to `en_bandit_loo` and `en_bandit_block` only; `main.py` passes both
+  to `en_bandit_loo_goodturing` too, and that scorer uses the window (checked 2026-10-06; the question was open in the 2026-10-03 handoff).
 
 ### O-11 `format_fci_as_dataframe` wrong for nα ≠ nβ — OPEN (latent)
 
@@ -103,6 +112,40 @@ directories without a marker check; FCI cache location ignores `--output-dir`; s
 N2 EN-CSF round files carry no seed and some replicate folders hold two samples with different seeds, so their
 round diagnostics are skipped (`docs/sqdlab_analysis_coverage.md`†, "Limits"; `results/n2/previous_data/csv/round_issues.csv`).
 
+### O-15 `_distribute_uniform` gives every remainder to the same lowest-index states — OPEN (minor, not fixed)
+
+When a uniform pool is smaller than the number of active states, or leaves a remainder, `utils_sample_reallocation_optimized._distribute_uniform`
+hands the extra shots to the first states in fixed index order (ordered by seniority), the same states in every round. With the
+retired spread exploration this meant, at 1e4 shots, N2 R = 9, e = 0.25: one shot to 278 of 466 states every round
+(`docs/unsolved/2026-10-04_exploration_share.md`, "Defect found after the narrow run"). Left unfixed on purpose: changing it
+changes round 1 against all existing data (rounds check, `docs/solved/handoff_2026-10-03_rounds_check_and_next_sweeps.md`).
+
+### O-16 Paired statistics: ties — OPEN (analysis)
+
+`sqdlab.stats.paired_effect`: (a) a contrast whose pairs are all tied gets p = 1.0 and stays in the Benjamini-Hochberg family (this
+makes the q values of the other contrasts more conservative; every Fe2S2 MP2 contrast is such a case, O-3); (b) `win_rate` is
+`(d < 0).mean()`, so ties count as losses. Listed in `docs/unsolved/handoff_2026-10-01_sqdlab_report_revisions.md` §6; checked
+in the code 2026-10-06. Wrong-spin rows are included in every statistic (O-2).
+
+### O-17 Sector growth: phantom sectors, never-funded opened sectors, round-file matching — OPEN (fix planned)
+
+From `docs/unsolved/plan_2026-10-06_unify_first_round_share.md` (approved, not implemented): (a) an `--initial_sectors` entry
+that is not in `--seniorities` stays in the active set and opens its neighbours a round early; (b) under growth the approximate scorers
+(MLE, Good-Turing, block) score a never-sampled state exactly 0 at β = 0, so a sector opened after round 1 is never sampled; (c) old
+growth runs write `_step<k>` only when k ≠ 2, so a TOML that omitted `sector_expansions` or wrote `sector_step = 2` gives runs whose
+round files `sqdlab.rounds.match_file` silently fails to match (the resume key has the same gap). The plan fixes all three (step S3).
+
+### O-18 A test that depends on the cache state on disk — OPEN (tests)
+
+`test_suite/test_sqdlab_report_revisions.py::test_cache_warm_up_samples_the_smallest_declared_budget` assumes "1.10 A has no cache
+yet" for the 14o pilot. The 14o sector-growth study built that cache on 2026-10-06, so the planner now emits 2 warm-up calls, not 3,
+and the test fails (2026-10-06 full run: 504 passed, 3 skipped, this 1 failed). The code under test is fine.
+
+### O-19 `--nparal 15` deadlocks the pair selection at 14 orbitals — OPEN (gotcha)
+
+The sweep's warm-up call with `--nparal 15` deadlocked the forkserver pool in the pair selection twice at N2 (10e,14o); the 14o study
+sets `cores = 6` (`docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md`, Part 4). Cause not investigated.
+
 ### O-14 Uncommitted fixes — RESOLVED (2026-09-30)
 
 Everything the shared working tree held is committed: the fixes on `main` (`09266bee` .. `f270c921`), the
@@ -118,7 +161,7 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 | R-1 | UCSF pair order was a random draw: ARPACK started from a random vector and near-tied `improve` values reordered non-commuting pair rotations | Fe2S2: 144–153 of 512 states differed between cold runs; N2 MP2: 342 of 466 UCSFs differed by up to 0.12 in \|c\| (`docs/n2_stretched_spin_and_mp2_handoff.md`† §7) | `select_ia_pairs_parallel.lowest_eigenpair`, `order_by_improvement`, `CACHE_VERSION=2` — **FIXED** (`970c2eaa`) | every earlier UCSF-based result is one random draw of the pair order (tag `ucsf_order_deterministic`) |
 | R-2 | pyci/Helm determinant sign-convention mismatch in the `en` oracle and `en_bandit_loo` | max\|Hc−E0c\| = 0.159 Ha at any tol; 84% of oracle couplings² off by >10% (`docs/adaptive_scorer_gauge_and_floors.md` §1) | `802f1d7a` (`pyci_to_interleaved_phase`; closed-form LOO); test `test_scorer_gauge.py` | all pre-09-14 `en`/`en_bandit_loo` results; Fe2S2 re-run: `en` modestly better, no ranking change (§6) |
 | R-3 | Earlier diagnosis of R-2 as a float64 "round-off floor" | superseded by R-2 (§1 "Why it passed for round-off") | analysis corrected in docs | conclusions in `docs/old_investigations/adaptive_scorer_investigation_handoff.md`† about `_sigma_d` round-off are wrong |
-| R-4 | N2 1.50/2.50 Å FCIDUMPs built on an internally unstable RHF (saddle point) | 2.50 Å: −253 mHa lower RHF after following the instability; CCSD failed to converge (`docs/pt_angles_reference_choice.md` §2.1) | `af853509` (`--stabilize`); new FCIDUMPs in `…/minimal_example_no_cheating_orbenes_ensure_local_HF_stability/` | old and new 1.50/2.50 Å files are different Hamiltonians (active-space FCI +3.1 / +30.3 mHa); never pool them |
+| R-4 | N2 1.50/2.50 Å FCIDUMPs built on an internally unstable RHF (saddle point) | 2.50 Å: −253 mHa lower RHF after following the instability; CCSD failed to converge (`docs/unsolved/pt_angles_reference_choice.md` §2.1) | `af853509` (`--stabilize`); new FCIDUMPs in `…/minimal_example_no_cheating_orbenes_ensure_local_HF_stability/` | old and new 1.50/2.50 Å files are different Hamiltonians (active-space FCI +3.1 / +30.3 mHa); never pool them |
 | R-5 | `psi_ref` searched in a larger CSF space than the one sampled | 2.50 Å `psi_ref` `2202220000` not sampled, overlap 0.002 with FCI, argmin tie (`d5f0eabf` body) | `d5f0eabf`, `752b740b` | en-csf angles before 09-24 |
 | R-6 | Donor table built with `l_pair_ex=True` (regression window 09-21 → 09-24) | `sqdlab/legacy/history.py` `en_csf_donor_table` | reverted by `d5f0eabf` | en-csf runs in that window; also made two tests stop exercising the pool tier (§4) |
 | R-7 | `psi_ref`'s own angles never reached the donor pool | 3055 → 285 discarded rows after fix (`docs/old_investigations/en_csf_theta_selfref_investigation_handoff.md`† §2) | `_seed_donor_table_with_psi_ref` (`d5f0eabf`) | en-csf runs before |
@@ -143,15 +186,23 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 | R-26 | Resume key drift re-ran MP2-RHF `block`/`uniform` cells by accident | `docs/adaptive_scorer_gauge_and_floors.md` §6 Caveats | old files archived in `experiments/Fe2S2_sweep_pre_phasefix/` | mixed regimes; documented |
 | R-27 | Notebook compared the pre-enrichment round `E0` with uniform's final energy | memory note of 2026-09-14; `…gauge_and_floors.md` §6 ("It is the same quantity in every pipeline") | notebook fixed to use `calculated_ground_state_energy` | an early "`en` behind uniform" reading was wrong |
 | R-28 | Fe2S2 FCI reference taken from a spin-contaminated `direct_spin1` root | 4.6 µHa too high (`…gauge_and_floors.md` §6) | `direct_spin0` reference −116.5171803042 | errors quoted earlier understated by 4.6 µHa |
-| R-29 | DMRG reported energy was the Davidson value, not ⟨MPS\|H\|MPS⟩; SZ-mode DMRG converged to quintet/septet at 2.50 Å | `docs/pt_angles_reference_choice.md` §2.3 | notebook uses ⟨H⟩ and SU2 mode | reference-state notebook only |
+| R-29 | DMRG reported energy was the Davidson value, not ⟨MPS\|H\|MPS⟩; SZ-mode DMRG converged to quintet/septet at 2.50 Å | `docs/unsolved/pt_angles_reference_choice.md` §2.3 | notebook uses ⟨H⟩ and SU2 mode | reference-state notebook only |
 | R-30 | Nested multiprocessing deadlock in pair selection | `ba0f65c2`, `db4e0979`; design note in `select_ia_pairs_parallel.py` docstring | serial inner Hmat build | none recorded |
 | R-31 | `construct_Hmat_CSFs_paral_triu` hung at seniority ≥ 6 | `f249ffd8` subject | `f249ffd8` | none recorded |
 | R-32 | `env/` swallowed by a case-insensitive `ENV/` gitignore rule | `0c34529b` | same | none |
 | R-33 | `generate_fcidump_sweep.py` launched a system `python3` without numpy | `af853509` | `sys.executable` | none |
 | R-35 | Read-path determinant keys `(α_str << norb) \| β_str` differed from the interleaved keys of sampling and enrichment: on `--read_only --enrich_samples` the same determinant entered twice (inflated dimension counts, 13% on one N2 2.50 Å file) and two *different* determinants could share a key | 8109 keyed entries for 7173 determinants on one file; distinct-determinant collisions measured on N2: 316 of 20293 dropped (1.6%), energy up to +0.016 mHa (`study_amplitudes/dedup_key_collision_demo.py`†) | `6efe9a0d` (`_sd_to_decimal` returns the interleaved key; 5 tests) | pp runs with `--enrich_samples` from stored samples before 2026-09-29 |
-| R-36 | psi_ref's own pair angles used the raw first-order ratio c2 (up to 1.37 rad at N2 2.50 Å, wrong sign against the FCI-derived angles) | SQD ground state a triplet at every budget up to 1e7 shots at N2 2.50 Å (`docs/investigations/2026-09-29_oracle_fci_angles_saddle_vs_stable_frames.md`) | `clip_to_quarter_pi`, cache key field `en_csf_selfrow_clip` (`d599f783`) | en-csf runs before 2026-09-29 with a reference whose own angles exceed π/4 |
+| R-36 | psi_ref's own pair angles used the raw first-order ratio c2 (up to 1.37 rad at N2 2.50 Å, wrong sign against the FCI-derived angles) | SQD ground state a triplet at every budget up to 1e7 shots at N2 2.50 Å (`docs/solved/2026-09-29_oracle_fci_angles_saddle_vs_stable_frames.md`) | `clip_to_quarter_pi`, cache key field `en_csf_selfrow_clip` (`d599f783`) | en-csf runs before 2026-09-29 with a reference whose own angles exceed π/4 |
 | R-37 | `--orbene_source auto` fell back silently to diag(H1) eigenvalues when no sidecar was found, which are not orbital energies | MP2 amplitudes from diag(H1) are unphysical (`docs/mp2_orbital_energy_policy.md`) | `auto` and `sidecar` stop without a mean-field sidecar; `diag_h1` only on request, deprecated (`22c2bbba`) | MP2/EN runs on FCIDUMPs without a sidecar |
+| R-38 | Split-spin diagonalization stopped silently at pyscf's default of 100 Davidson iterations (`SelectedCI.max_cycle`), with no convergence check | Fe2S2 RHF-basis (`reopt`) split-spin UCJ energies 3.7 to 9.4 mHa too high at 1e5 to 1e7 shots; CASSCF-frame energies unaffected (`docs/unsolved/2026-10-02_ucj_support_and_preparation_report.md` §2); reproduced 2026-10-06 on the full 252 × 252 `reopt` space: 100 iterations stop unconverged 0.82 mHa above FCI, 1000 converge to FCI | `SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000` and a `RuntimeError` when `myci.converged` is false, in `standard_sqd.py` and in `main.py` (`--split_spins`); test `test_ucj_string_order_and_split_spin.py` — **FIXED** (2026-10-06, uncommitted) | Fe2S2 `reopt` split-spin UCJ rows and any other RHF-basis split-spin data; not re-solved. The Fe2S2 headline UCJ (CASSCF basis, split spins on) has zero bias; N2 UCJ runs split spins off; QSENSE `--split_spins` is not used in reported results |
+| R-39 | `standard_sqd.py` read ffsim's `BitstringType.STRING` as alpha then beta; it is the beta string followed by the alpha string. `revert_and_interleave` (`--sample_only` output) and `pretty_print_bitstring` had the same swap | ffsim prints `001011` for alpha in orbitals 0, 1 and beta in 0 (`2026-10-02_ucj_support_and_preparation_report.md` §2, checked again 2026-10-06) | `ffsim_string_to_alpha_beta` used for every split; `revert_and_interleave` emits a0 b0 a1 b1 …; tests against ffsim's own alpha/beta split — **FIXED** (2026-10-06, uncommitted) | none for (5,5) and a spin-free Hamiltonian (every shipped system: the swap maps the sampled set onto its spin-flipped partner with the same energy); wrong for any open-shell use. `--sample_only` files written before the fix hold the spin-flipped determinants |
+| R-40 | `utilcsf.make_pair_ex_space_fast`: the sign flip of a reverse (vmo→dmo) pair move sat inside the per-determinant loop, so a CSF with n determinants was multiplied by (−1)^n instead of −1 | `docs/solved/PT_angle_investigation_review/CONSOLIDATED_REVIEW.md` B6; reproduced 2026-10-06: a 2-determinant seniority-2 CSF came out with no flip | flip once per pair after the loop; test `test_pair_ex_reverse_sign.py` — **FIXED** (2026-10-06, uncommitted) | latent: the review counted 0 reverse rows in the stored data. A reverse move needs a pool pair whose particle orbital is doubly occupied and hole orbital empty in the sampled CSF. The UCSF cache key does not encode this code (O-8), so a cache entry built through a reverse move would not be invalidated |
+| R-41 | Cache warm-up sampled a fixed 1000 shots and failed with "Fewer shots than UCSFs" for windows with more states (N2 14o window 2-13: 1,486 states) | `docs/unsolved/handoff_2026-10-02_n2_14o_pilot.md`, Pilot results | the warm-up samples the experiment's smallest declared budget (`sqdlab/sweep.py`), tested — **FIXED** (`3de808b8`) | none (the cache was written before the failure) |
+| R-42 | The report's PyCI FCI reference built an explicit sparse Hamiltonian and was killed at 4,008,004 determinants (109 GB after 22 min) | same handoff | `sqdlab/references.py` uses PySCF's matrix-free `direct_spin1` above `MATRIX_FREE_MIN_DETS = 1_000_000` (agrees with PyCI to 1e-9 Ha on 10o; cache tag v2 checks convergence) — **FIXED** (`3de808b8`) | none |
+| R-43 | `--exploration` was split evenly over all rounds, not spent in round 1, so the 2026-10-04 narrow exploration grid never tested more initial exploration; slices smaller than the number of states went to the same states every round (O-15) | `docs/unsolved/2026-10-04_exploration_share.md`, "Defect found after the narrow run" | opt-in `--exploration_first_round` (uncommitted); the spread data were deleted 2026-10-06; `--exploration` is to be retired (plan rev 7) — **FIXED** for new runs | the narrow-grid exploration results (deleted) |
 | R-34 | Smaller historical fixes with little recorded detail: non-unique determinants with `--split_spins` (`162098bc`), line breaks when writing large determinants (`9e552d7f`), nuclear energy in the benchmarker (`a987fae2`), `select_ia_pairs` parallel bug (`53fcd366`, `ceacd85d`), UCSF/SD sampling mistakes (`05cee8fb`, `c543de2a`), `ModuleNotFoundError: utilcsf` (`92184144`) | commit subjects only | same commits | UNKNOWN |
+
+Test-suite state, working tree of `sector-growth` (2026-10-06, with the sweep data on disk): 504 passed, 3 skipped, 1 failed (O-18).
 
 Test-suite state on `main` (2026-09-30): 381 passed, 45 skipped in a fresh clone (sweep data and notebook summary
 CSVs are not in git; three tests need an `FE2S2_FCIDUMP` env var); 423 passed, 3 skipped with the data on disk. Each commit of the
@@ -187,6 +238,8 @@ other than intended.
 - The per-round `E0` in `round_summary_*.csv` is pre-enrichment and not comparable to the final energy; this is a
   definition, recorded to avoid repeating R-27.
 - `notebooks/compare_fe2s2_en_per_csf.py`: `groupby("csf_index")` → `groupby("occ_csf")` change marked "not
-  independently re-run" (`docs/investigations/2026-09-23_en_csf_reference_state_and_donor_coverage.md`).
+  independently re-run" (`docs/solved/2026-09-23_en_csf_reference_state_and_donor_coverage.md`).
+- `utilcsf.make_pair_ex_space_fast`: when a pair combination is skipped ("MO … is not doubly occupied or empty"), the loop breaks
+  but the partly modified determinants are still appended to the excitation space. Not traced to any result.
 - `notebooks/on_picking_a_good_reference_state_v2.ipynb`†: early cells describe the pre-`d5f0eabf` `psi_ref`
   (stale numbers, print-only mismatch) (`docs/n2_stretched_spin_and_mp2_handoff.md`† §5).

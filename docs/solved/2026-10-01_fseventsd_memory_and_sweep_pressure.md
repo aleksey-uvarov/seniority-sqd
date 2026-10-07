@@ -1,6 +1,7 @@
 # fseventsd memory and the memory pressure during the 2026-10-01 re-runs
 
-**Status: open.** The cause of the growth is unknown, and it is not a bug in this repository. Written up so that the next
+**Status: solved (2026-10-06).** The owner resolved the memory problem on the machine. The cause of the `fseventsd` growth was not
+identified here, and it is not a bug in this repository. Written up so that the next
 memory problem on the sweep machine is not misattributed to the sweep. Nothing was changed on the machine.
 
 ## Question

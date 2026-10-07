@@ -711,7 +711,6 @@ thesis); this closed form makes the rotations cheap to apply.
 
 
 
-
 % =====================================================================
 \section{Methods}
 \label{sec:methods}
@@ -899,7 +898,9 @@ instead spends the round monotonically in the score while leaving every state a
 non-zero share (the scores are non-negative for all three scorers of
 Section~\ref{sec:scorers}). The round count $R$ interpolates between the two
 regimes, which is one reason it is swept rather than fixed
-(Section~\ref{sec:round-scaling}).
+(Section~\ref{sec:round-scaling}).\\
+
+The weights $p_{\alpha,i}$ in \eqref{eq:en-scorer} are not needed: dropping them altogether (Scorer~A$'$, Section~\ref{sec:scorer-noamp}) gives a lower error, not a higher one.
 
 
 \subsection{Practical scorers}
@@ -908,6 +909,23 @@ regimes, which is one reason it is swept rather than fixed
 Scorer~A, the \textbf{exact perturbative energy} (Algorithm~\ref{alg:scorer-en}),
 is too impractical to implement on hardware. It sums \eqref{eq:en-q} over the entire unseen tail $\mathcal{U}_\alpha$ --- exponentially many in the naive case ---, and
 weights each term by $p_{\alpha,i} = |\braket{\varphi_i|\phi_\alpha}|^2$ amplitudes a device doesn't necessarily hands us.
+
+\subsubsection{Scorer A\texorpdfstring{$'$}{'}: exact PT without amplitude access}
+\label{sec:scorer-noamp}
+
+Of the two things Scorer~A needs that a device does not provide, the probabilities are the easier to give up. Scorer~A$'$ keeps the perturbative energy \eqref{eq:en-q} of every unseen determinant and gives each one the same weight:
+\begin{align}
+  G^{\mathrm{PT}'}_\alpha(\mathcal{S})
+  := \sum_{i \in \mathcal{U}_\alpha} q_i .
+  \label{eq:en-scorer-noamp}
+\end{align}
+It still needs the support $\mathcal{D}_\alpha$ of each state, the Ritz pair $(\ket{\psi_0^{(r)}}, E_0^{(r)})$ and the Hamiltonian matrix elements, but not a single $p_{\alpha,i}$. The support is fixed when the state is built: it consists of the determinants of the CSF and of the pair excitations selected for it. It is therefore known classically, whatever the amplitudes turn out to be on hardware. [AU: confirm we want to claim this. Pairs with a zero angle (the \texttt{discarded} tier) do not enlarge the support, which is also known classically.] The cost is the same as Scorer~A's: one EN term per unseen determinant per round. In the code the only change is $p_{\alpha,i}\to 1$ (\texttt{--no\_explicit\_access\_to\_qsense\_amplitudes}). Because every weight is then 1, the probability cutoff $p_{\min}$ never fires, so the sum runs over the whole unseen support.
+
+Equation~\eqref{eq:en-scorer-noamp} is no longer an estimate of the ideal gain (Definition~\ref{def:ideal-gain}). It is the second-order energy still held by $\alpha$'s unseen tail, so it measures how much energy is left to find rather than how much one more shot is expected to find. Under the proportional rule \eqref{eq:proportional-rule}, a state whose tail holds many improbable but strongly coupled determinants therefore gets more shots than under Scorer~A, which discounts each of those terms by its small $p_{\alpha,i}$. Whether this is why Scorer~A$'$ does better has not been tested.
+
+Scorer~A$'$ beats Scorer~A in the seed-paired re-runs. With amplitude access, the geometric-mean error ratio is 1.14 on N$_2$ with EN-CSF angles (15 system--replicate pairs; amplitude access wins 1 of 15, $q=4\times10^{-4}$), 1.29 on N$_2$ with MP2 angles (wins 0 of 15, $q=4\times10^{-4}$), and 1.39 on [2Fe--2S] with EN-CSF angles (wins 0 of 5; $p=0.0625$, the smallest $p$ a Wilcoxon test can reach with five pairs). Unless stated otherwise, ``exact PT'' in Section~\ref{sec:numerics} means Scorer~A$'$. [AU: tables built from the earlier sweeps (e.g.\ Table~\ref{tab:fe2s2-rotated-scorers}) use Scorer~A and still need replacing.]
+% Source: results/{n2,fe2s2}/important_reruns/csv/ablation_tests.csv, ablations amplitude_access_en_csf / amplitude_access_mp2
+% (paired Wilcoxon; replicates 1-5 at R = 3 and 9, the only runs with amplitude access). Earlier pilot data agreed (fold 1.14 N2, 1.37 Fe2S2).
 
 Scorers~B and~C estimate the same target, from the only window into $\mathcal{U}_\alpha$ that sampling opens: the determinants that surfaced during the round, $\mathcal{N}_\alpha^{(r)} = \mathcal{S}_\alpha^{(r)} \setminus \mathcal{S}_\alpha^{(r-1)}$, scored using only the shot count $n_\alpha^{(r)}$ and the Ritz pair $(\ket{\psi_0^{(r)}}, E_0^{(r)})$ the round's diagonalization already produced. Both are written $\hat G_\alpha^{(r)}$ and differ only in how they aggregate the batch, which is where redundancy between determinants lives. We drop round superscripts where unambiguous.
 
@@ -975,7 +993,7 @@ Alright sure, but remember we want the projected energy \textit{minus} the unpro
 = \frac{||c_i||^2(H_{ii}-E_0)}{1 - ||c_i||^2 }
 \end{align}
 
-\subsubsection{Scorer C: full batch leave-out rediagonalization}
+\subsection{Scorer C: full batch leave-out rediagonalization}
 
 
 Scorer~C (Algorithm~\ref{alg:scorer-block}) asks the complementary question --- how much energy the subspace would lose if the whole latest batch from $\alpha$ were removed:
@@ -991,14 +1009,61 @@ block numerator is by construction insensitive to both.
 
 The cost is $k$ rediagonalizations per round, each on a subspace only slightly smaller than $\mathcal{S}^{(r)}$; however, they are embarrassingly parallel across $\alpha$, so with enough cores the wall-clock cost is closer to one diagonalization than to $k+1$.
 
+\subsection{Scorer D: Good--Turing deflated PT estimator}
+\label{sec:scorer-gt}
 
+Scorer~B scores a round by the determinants it surfaced for the first time, $\mathcal{N}_\alpha^{(r)}$. Being seen is monotone, so this has two consequences. First, a state that drew shots but surfaced nothing new scores exactly 0, even when its unseen tail is far from exhausted: the estimator cannot tell ``nothing left to find'' from ``nothing new found this round''. Second, a state that drew no shots has $\mathcal{N}_\alpha^{(r)}=\emptyset$ and also scores 0. With $\beta=0$ and no exploration share, the proportional rule \eqref{eq:proportional-rule} then gives it no shots in the next round either, so zero is an absorbing state. Scorer~D replaces the novelty indicator with the oldest tool for estimating what a sample has not yet shown: the Good--Turing count of singletons~\cite{good1953population}.
+
+\paragraph*{Good--Turing estimate of the unseen tail.}
+Let $X_i$ be the number of times determinant $i$ appears among $n$ i.i.d.\ draws from $\Gamma_\alpha$, so that $X_i\sim\mathrm{Binomial}(n,p_{\alpha,i})$, and let $f_i$ be any fixed weight. Then
+\begin{align}
+  \mathbb{E}\Big[\frac{1}{n}\sum_{i\in\mathcal{D}_\alpha} f_i\,\mathbb{1}[X_i=1]\Big]
+  = \sum_{i\in\mathcal{D}_\alpha} f_i\,p_{\alpha,i}\,(1-p_{\alpha,i})^{n-1}
+  = \mathbb{E}\Big[\sum_{i\in\mathcal{U}_\alpha^{(n-1)}} p_{\alpha,i}\,f_i\Big],
+  \label{eq:good-turing}
+\end{align}
+where $\mathcal{U}_\alpha^{(n-1)}$ is the unseen tail after $n-1$ draws. The first equality uses $\Pr[X_i=1]=n\,p_{\alpha,i}(1-p_{\alpha,i})^{n-1}$, and the second uses $\Pr[i\in\mathcal{U}_\alpha^{(n-1)}]=(1-p_{\alpha,i})^{n-1}$. With $f_i=1$ this is Turing's estimate of the missing mass, $F_1/n$, where $F_1$ is the number of singletons. With $f_i=q_i$ the right-hand side is the perturbative gain \eqref{eq:en-scorer} averaged over the pools that $n-1$ draws can produce, which by Lemma~\ref{lem:marginal-score} is the one-shot lowering one shot back. The singletons of a sample therefore estimate, without bias, the quantity the allocation rule needs, and they do it without access to any $p_{\alpha,i}$. A determinant drawn exactly once sits at the edge of what the sample has resolved. A determinant drawn many times is worked out, and it stops contributing as soon as it is drawn a second time.
+
+\paragraph*{The estimator.}
+A singleton has been drawn, so it is already in $\mathcal{S}$, and its bare EN term \eqref{eq:en-q} is not available: that formula assumes $\ket{\varphi_i}\notin\spn(\mathcal{S})$. As in Scorer~B, we use the deflated term \eqref{eq:deflated-en} in its place. Scorer~D (Algorithm~\ref{alg:scorer-gt}) is then
+\begin{align}
+  \hat G_\alpha^{\mathrm{GT}}
+  = \frac{1}{n_\alpha}\sum_{d\in F_{1,\alpha}} q_d^{\mathrm{defl}},
+  \qquad
+  F_{1,\alpha} = \{\, d\in\mathcal{D}_\alpha : X_d = 1 \,\},
+  \label{eq:scorer-gt}
+\end{align}
+where $X_d$ and $n_\alpha$ count \emph{all} shots fired at $\ket{\phi_\alpha}$ in every round so far, not only the last round's. Determinants added by spin completion are not draws, so they never count as singletons. Scorer~D differs from Scorer~B in three ways:
+\begin{enumerate}
+  \item it scores singletons rather than first appearances, and is zero only when every determinant drawn from $\alpha$ has been drawn at least twice, which is exactly when the Good--Turing estimate of $\alpha$'s missing mass is zero;
+  \item it divides by the cumulative shot count, so it estimates the current, depleted reward that the rotting-bandit picture asks for (Section~\ref{sec:rotting-bandit}) rather than the average reward of the last batch;
+  \item a state that gets no shots in a round keeps its singletons and its $n_\alpha$, so its score is carried over (changing only through the new Ritz pair) instead of collapsing to zero. This removes the absorbing zero without an exploration bonus.
+\end{enumerate}
+The sliding window and the proportional rule are the same as for Scorer~B. With $W=1$ the score is just the current value of \eqref{eq:scorer-gt}. The cost per determinant is also the same as Scorer~B's: $c_d$, $h_{dd}$ and $E_0$, no off-diagonal matrix elements and no extra diagonalization.
+
+Equation~\eqref{eq:good-turing} is exact only under conditions the run does not meet, in three ways. The weights $q_d^{\mathrm{defl}}$ are evaluated against the current pool, which depends on the same draws (and on the other states' draws). The deflated term stands in for the EN term of a determinant outside $\mathcal{S}$. And $n_\alpha$ is not fixed in advance: it is set by earlier scores, which depend on $\alpha$'s own earlier draws.
+
+\paragraph*{Performance.}
+In the seed-paired re-runs at the main-text configuration ($R=3$, $W=1$, EN-CSF angles, energies after the final orbital rotation), Scorer~D splits by system. Against uniform sampling, the geometric-mean error ratio is 0.34 on N$_2$ (Scorer~B 0.25, Scorer~A$'$ 0.21) and 1.21 on [2Fe--2S] (Scorer~B 1.72, Scorer~A$'$ 0.55). On [2Fe--2S] Scorer~D therefore loses to uniform sampling by less than Scorer~B does, and the error ratio B/D is 1.43. On N$_2$ the order is reversed, with B/D at 0.74. Both differences are significant after Benjamini--Hochberg correction. Scorer~A$'$ ranks first in every system and budget. More rounds hurt Scorer~D on N$_2$ ($R=12$ against $R=3$: 1.42, $q=0.006$) and change nothing on [2Fe--2S] (1.05). A wider window hurts it on [2Fe--2S] ($W=3$ against $W=1$: 1.18, $q=0.004$) and changes nothing on N$_2$ (1.00).
+% Sources: docs/unsolved/2026-10-04_main_text_default_configuration.md, Step 2 (c1 = R3 W1 off; units = system x replicate,
+% N2 15, Fe2S2 10; fold = exp mean over units of the budget-averaged log error difference; Wilcoxon, BH over the three scorer pairs).
+% Rounds and window: results/{n2,fe2s2}/important_reruns/csv/ablation_tests.csv, rounds_goodturing and window_goodturing (paired Wilcoxon).
 \subsection{Picking the right PT for the system}
 MP2 vs ratio-adjusted EN2. [see the PT-specifci document]
 
+\subsection{What rotation amplitudes actually mean}
+
+Adaptive allocation cannot repair a sufficiently bad determinant probability distribution. \\
+
+We sample from  QSENSE basis states. We get *one* CSF per symmetry sector, but...the sectors aren't necessarily one-dimensional, so we pick some fixed DOMO configuration, and some fixed geneological scheme (that one that has the largest amount of SDs). We might need to define $\hat{V}$ more carefully than the QSENSE paper because of this). The PT angle document has some justification for this
+
+\subsection{Exploring versus exploiting: How often should we reallocate samples}
+One would think more samples = better, always, but nope. This would be the case if we were using direct energies , but because we are using estimatorsss things get less straighforward. 
+We need to explore states before reliably reallocating samples. If we add more rounds, each state gets less shots in the initial, exploratory round. In practice, we find that this worsens adaptive sampling improvement at low shot budgets. To counteract this we add an "exploration" knob, which allocates a fixed number of shots to the uniform sampling stage, regardless of the number of rounds. There is an obvious analogy to multi-armed bandit theory, and even reinforcement learning. We explore this in [some appendix], but we found that those frameworks did not provide ways to get substantial improvement in our methods. It is entriedly possible that this is as skill issue on our part, and smarter researchers will find a way to leverage these frameworks better, so if you think you're one of them please read the appendix. 
 \subsection{The rotting multi-armed bandit picture}
 \label{sec:rotting-bandit}
 
-[still need to look at this more carefully] We also framed the allocation problem as a multi-armed bandit: the arms are the
+[deprecated, should go to appendix and all references should be fixed] We also framed the allocation problem as a multi-armed bandit: the arms are the
 $k$ QSENSE states, a pull is one shot, and the reward is the energy lowering
 bought by the determinant that shot returns --- the ideal gain
 $G_\alpha(\mathcal{S})$ of Definition~\ref{def:ideal-gain}. The framing is
@@ -1061,14 +1126,12 @@ Appendix~\ref{app:mab-assessment}.
 \Require Unseen set $\mathcal{U}_\alpha$ with probabilities $\{p_{\alpha,i}\}$,
          current ground state $\ket{\phi_0^{(r)}} = \sum_{\ket{\varphi_i}\in \mathcal{S}} c_i \ket{\varphi_i}$ with energy $E_0^{(r)}$
 \Ensure Marginal gain $G_\alpha$
-\If{$\ket{\psi_0^{(r)}}$ not yet available}
-    \State \Return $\sum_{i \in \mathcal{U}_\alpha} p_{\alpha,i}$ \Comment{Fall back to missing mass}
-\EndIf
+\Statex \textit{// not called before the first Ritz pair exists: the loop allocates that round uniformly}
 \State $G_\alpha \gets 0$
-\For{$i \in \mathcal{U}_\alpha$}
-    \State \textbf{if} $\bra{\varphi_i}H\ket{\varphi_i} - E_0^{(r)} < 10^{-12}$ \textbf{then skip} \Comment{EN denominator guard}
+\For{$i \in \mathcal{U}_\alpha$ with $p_{\alpha,i} \ge p_{\min}$}
+    \State \textbf{if} $\bra{\varphi_i}H\ket{\varphi_i} - E_0^{(r)} < \epsilon_{\mathrm{div}}$ \textbf{then skip} \Comment{intruder guard}
     \State $q_i \gets \dfrac{|\bra{\phi_0^{(r)}} H \ket{\varphi_i}|^2}{\bra{\varphi_i} H \ket{\varphi_i} - E_0^{(r)}}$
-    \State $G_\alpha \gets G_\alpha + q_i \cdot p_{\alpha,i}$
+    \State $G_\alpha \gets G_\alpha + q_i \cdot p_{\alpha,i}$ \Comment{Scorer~A$'$: $p_{\alpha,i} \to 1$}
 \EndFor
 \State \Return $G_\alpha$
 \end{algorithmic}
@@ -1079,12 +1142,14 @@ Appendix~\ref{app:mab-assessment}.
 \label{alg:scorer-loo}
 \begin{algorithmic}[1]
 \Require Last batch $\mathcal{N}_\alpha^{(r-1)} = \mathcal{S}_\alpha^{(r-1)} \setminus \mathcal{S}_\alpha^{(r-2)}$ with shot count $n_\alpha^{(r-1)}$,
-         current ground state $\ket{\psi_0^{(r-1)}}$ with energy $E_0^{(r-1)}$
+         current ground state $\ket{\psi_0^{(r-1)}} = \sum_{d\in\mathcal{S}} c_d\ket{\varphi_d}$ with energy $E_0^{(r-1)}$
 \Ensure Marginal gain $\hat{G}_\alpha$
+\State \textbf{if} $n_\alpha^{(r-1)} = 0$ \textbf{or} $\mathcal{N}_\alpha^{(r-1)} = \emptyset$ \textbf{then return} $0$ \Comment{the absorbing zero}
 \State $\hat{G}_\alpha \gets 0$
 \For{$d \in \mathcal{N}_\alpha^{(r-1)}$}
-    \State $\hat{G}_\alpha \gets \hat{G}_\alpha + \\frac{|\bra{\psi_0}H\ket{\varphi_i} - (\bra{\varphi_i}\ket{\psi_0})\,\bra{\varphi_i}H\ket{\varphi_i}|^2}{\big(1-|\bra{\varphi_i}\ket{\psi_0}|^2\big)\big(\bra{\varphi_i}H\ket{\varphi_i} - E_0\big)}$
-           \Comment{denominator is skipped $\epsilon_{\mathrm{den}}=10^{-12}$}
+    \State \textbf{if} $1 - c_d^2 < \epsilon_{\mathrm{div}}$ \textbf{then skip} \Comment{$d$ is numerically $\ket{\psi_0}$}
+    \State $\hat{G}_\alpha \gets \hat{G}_\alpha + \dfrac{c_d^2\,\max\!\big(h_{dd} - E_0^{(r-1)},\,0\big)}{1 - c_d^2}$
+           \Comment{closed form of \eqref{eq:deflated-en}}
 \EndFor
 \State \Return $\hat{G}_\alpha / n_\alpha^{(r-1)}$
 \end{algorithmic}
@@ -1102,6 +1167,24 @@ Appendix~\ref{app:mab-assessment}.
 \end{algorithmic}
 \end{algorithm}
 
+\begin{algorithm}[H]
+\caption{Scorer D --- Good--Turing deflated PT (oracle-free, cumulative)}
+\label{alg:scorer-gt}
+\begin{algorithmic}[1]
+\Require Draw counts $X_d$ over all shots fired at $\ket{\phi_\alpha}$ so far, cumulative shot count $n_\alpha$,
+         current ground state $\ket{\psi_0^{(r-1)}} = \sum_{d\in\mathcal{S}} c_d\ket{\varphi_d}$ with energy $E_0^{(r-1)}$
+\Ensure Marginal gain $\hat{G}_\alpha$
+\State $F_{1,\alpha} \gets \{d : X_d = 1\}$ \Comment{singletons over every round so far}
+\State \textbf{if} $F_{1,\alpha} = \emptyset$ \textbf{or} $n_\alpha = 0$ \textbf{then return} $0$
+\State $\hat{G}_\alpha \gets 0$
+\For{$d \in F_{1,\alpha}$}
+    \State \textbf{if} $1 - c_d^2 < \epsilon_{\mathrm{div}}$ \textbf{then skip} \Comment{$d$ is numerically $\ket{\psi_0}$}
+    \State $\hat{G}_\alpha \gets \hat{G}_\alpha + \dfrac{c_d^2\,\max\!\big(h_{dd} - E_0^{(r-1)},\,0\big)}{1 - c_d^2}$
+\EndFor
+\State \Return $\hat{G}_\alpha / n_\alpha$ \Comment{cumulative, not per-round, shots}
+\end{algorithmic}
+\end{algorithm}
+
 \paragraph*{Implementation optimizations.}
 It is also important to note that in our actual code implementation, many optimizations were made --- such as warm-starting the sparse eigensolver every round after the first one (with the result from the previous round), and pruning all SDs not connected by the Hamiltonian (i.e.\ more than two electron excitations away from each other) before evaluating any $\bra{i}H\ket{j}$ expressions --- but
 none of them change anything fundamental. More details about such performance optimizations are given in \ref{app:slater-condon}, and in the published code.
@@ -1115,12 +1198,6 @@ diagonalized with PyCI~\cite{pyci2024} (determinant-based full CI over the
 sampled set, \texttt{pyci.fullci\_wfn} + \texttt{pyci.sparse\_op}, which uses the implicitly restarted
 Lanczos method to compute eigenvalues). 
 
-\paragraph*{Diagonalization and convergence.}
-Subspace ground states are obtained with the sparse eigensolver
-\texttt{op.solve(n=1, tol=$10^{-9}$)} for the final/benchmark energies. Inside the
-adaptive loop, the intermediate per-round diagonalizations that feed the scorers
-use a looser tolerance ($10^{-4}$ for non-final rounds, tightened to $10^{-8}$ on
-the last round) for speed.
 
 \paragraph*{Split-spin (Cartesian-product) diagonalization.}
 Optionally, after sampling one can expand the subspace by recording all
@@ -1132,13 +1209,43 @@ information. More importantly, it dramatically increases the subspace dimension;
 Cartesian-product option is not used in any reported table or figure.
 
 \paragraph*{Numerical guards.}
-In the oracle EN scorer, a candidate is \emph{skipped} when its EN denominator
-$\bra{\varphi_i}\hat H\ket{\varphi_i}-E_0^{(r)} < 10^{-12}$ (the formula breaks down when
-$E_0^{(r)}$ sits at or above a diagonal element), and couplings below $10^{-15}$
-are treated as zero. In the deflated-LOO scorer the denominator is \emph{floored} at $\epsilon_{\mathrm{den}}=10^{-12}$ (with deflation-norm floor
-$10^{-12}$). The unseen-probability cutoff is $p_{\min}=10^{-16}$ (machine epsilon, effectively disabled).
-The four guard constants are therefore $10^{-12}$ (EN denominator, skip in Scorer~A / floor in Scorer~B), $10^{-15}$
-(coupling), $10^{-12}$ (deflation norm), and $10^{-16}$ ($p_{\min}$). 
+The scorers share three thresholds and two sign clamps (Table~\ref{tab:scorer-guards}). We deliberately do not use one shared $\epsilon$, because the different kinds of guard fail in opposite directions. A cutoff on a \emph{numerator} (a small coefficient, a small probability) drops terms that were small anyway, so its error is bounded. A guard on a \emph{denominator} drops the terms that would have been the largest, since $V^2/\Delta$ grows as $\Delta\to0$. A clamp implied by the variational principle is not a threshold at all: any value other than zero would hand every state a spurious score.
+
+\begin{table}[htbp]
+\centering
+\caption{Numerical guards of the scorers. $\epsilon_{\mathrm{div}}$, $c_{\min}$ and $p_{\min}$ are \texttt{DIV\_GUARD}, \texttt{COEFF\_CUTOFF} and \texttt{P\_MIN} in \texttt{utils\_sample\_reallocation\_optimized.py}.}
+\label{tab:scorer-guards}
+\footnotesize
+\begin{tabular}{@{}l l l l@{}}
+\toprule
+guard & value & applies to & scorers and action \\
+\midrule
+$\epsilon_{\mathrm{div}}$ & $10^{-13}$ & $h_{ii}-E_0$, $i$ unseen & A, A$'$: skip candidate (intruder) \\
+                          &            & $1-c_d^2$, $d\in\mathcal{S}$ & B, D: skip determinant ($q_d$ is $0/0$) \\
+$c_{\min}$ & $10^{-13}$ & $|c_{d'}|$ in $\bra{\varphi_i}H\ket{\psi_0}=\sum_{d'} c_{d'}\bra{\varphi_i}H\ket{\varphi_{d'}}$ & A, A$'$: drop $d'$ from the sum \\
+$p_{\min}$ & $10^{-16}$ & $p_{\alpha,i}$, $i$ unseen & A: skip candidate; never fires in A$'$ ($p\to1$) \\
+clamp & $0$ & $h_{dd}-E_0$, $d\in\mathcal{S}$ & B, D: $\max(h_{dd}-E_0,0)$ \\
+clamp & $0$ & $E_0(\mathcal{S}\setminus\mathcal{N}_\alpha)-E_0$ & C: $\max(\cdot,0)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\emph{Intruders (Scorers A and A$'$).} For a determinant outside the pool, $h_{ii}\le E_0^{(r)}$ is physically possible: it is a low-lying determinant that the pool has not picked up yet. Epstein--Nesbet is undefined there, so the candidate is skipped. It thus scores zero exactly when adding it would lower the energy the most, and just above the guard $V_i^2/\Delta_i$ is unbounded. The two-state energy $\sqrt{(\Delta_i/2)^2+V_i^2}-\Delta_i/2$, with $V_i=\bra{\varphi_i}H\ket{\psi_0}$ and $\Delta_i=h_{ii}-E_0$, is the selection criterion of adaptive CI~\cite{schriber2016adaptive}. It is finite for either sign of $\Delta_i$, agrees with \eqref{eq:en-q} to relative order $(V_i/\Delta_i)^2$ when $\Delta_i\gg|V_i|$, and is a lower bound on the lowering obtained by adding $i$ and re-diagonalizing. We do not use it, for two reasons: it would change Scorer~A's values relative to every earlier run, and we never measured how often intruders occur in production runs.
+
+\emph{Determinants that are the whole wavefunction (Scorers B and D).} For $d\in\mathcal{S}$, $1-c_d^2\to0$ only when $d$ carries essentially all of $\ket{\psi_0}$. In that limit $h_{dd}-E_0\to0$ as well, so $q_d^{\mathrm{defl}}$ is $0/0$ and its value is noise; such a $d$ contributes nothing. Clamping the denominator instead, as an earlier version did, turns that noise into noise$/\epsilon$. Scorer~C follows the same policy when a state's batch is the entire pool and the reduced subspace is empty: it scores zero.
+
+\emph{Sign clamps (Scorers B, C, D).} Since $d\in\mathcal{S}$, $h_{dd}$ is a Rayleigh quotient on $\spn(\mathcal{S})$, so $h_{dd}\ge E_0$. Likewise, removing determinants cannot lower the ground-state energy. A negative value of either quantity can only come from the eigensolver residual and is clamped to zero.
+
+\emph{Scale.} Matrix elements and energies here are sums of terms of order $|E|\approx10^2$~Ha, so double-precision round-off in a difference of two of them is $\epsilon_{\mathrm{mach}}|E|\approx2\times10^{-14}$~Ha, accumulating to about $10^{-13}$~Ha. $\epsilon_{\mathrm{div}}$ therefore trusts any denominator that is resolved at double precision, and it sits ten orders of magnitude below the mHa scale of interest. $c_{\min}$ applies to a normalized vector, so it is relative to $\max_d|c_d|$. Each dropped term changes $V_i$ by at most $c_{\min}|\bra{\varphi_i}H\ket{\varphi_{d'}}|$. Before $c_{\min}$ is applied, the coupling sum is restricted to the pool determinants within a double excitation of $\varphi_i$. That restriction is exact by the Slater--Condon rules (Appendix~\ref{app:slater-condon}). $p_{\min}$ is below machine epsilon, so in practice it is disabled.
+
+\emph{Eigensolver tolerance.} Every per-round diagonalization uses a tolerance of $10^{-8}$, and the final one uses $10^{-9}$. The residual of $\ket{\psi_0^{(r)}}$ enters every scorer through $c_d$ or $E_0$. In a pilot, tightening the per-round tolerance to $10^{-10}$ and $10^{-12}$ did not change the fraction of zero scores of Scorers B and C, and the final energies agreed to at least eight decimals. [AU: one [2Fe--2S] run per tolerance, made before the phase-convention fix.] Loosening it to $10^{-6}$ or $10^{-4}$ made the orbital-rotation step fail its variational check in some runs, so we never loosen it.
+
+\emph{Allocation fallbacks.} Before the first Ritz pair exists (round 1, or after a failed solve), the adaptation share of the round is spread uniformly. If every state scores exactly zero, the round falls back to the prior weights, which are uniform in all reported runs. In the sliding-window bonus, the windowed shot count is floored at 1 and the argument of the logarithm at 2. With $\beta=0$, as in every reported run, the bonus vanishes and these floors have no effect.
+% History (for the author, not the paper): before 2026-09-14 (commit 802f1d7a) the guards were 1e-12 (EN denominator skip in A),
+% 1e-15 (coupling skip in A), a 1e-10 coupling floor and a 1e-12 denominator skip in B, and a 1e-12 floor on 1 - c_d^2 in B; they
+% were replaced by the three constants above when the determinant phase convention was fixed
+% (docs/adaptive_scorer_gauge_and_floors.md section 3). Every re-run reported here postdates the change.
+% Tolerance evidence: docs/31_RESULTS__NEGATIVE_RESULTS.md A3 (tight) and A4 / docs/21_CODE__BUG_LEDGER.md O-9 (loose).
 
 
 \paragraph*{MP2 amplitude guards.}
@@ -1150,7 +1257,7 @@ Exactly degenerate pairs ($|F^{\mathrm{gen}}_{ss}-F^{\mathrm{gen}}_{rr}|\approx0
 energy (\texttt{l\_no\_sym=True} in all reported runs).
 Near-degenerate pairs satisfying
 $0<|F^{\mathrm{gen}}_{ss}-F^{\mathrm{gen}}_{rr}|<\delta_{\mathrm{nd}}$ (default
-$\delta_{\mathrm{nd}}=10^{-4}$~Ha, not overridden at the call site) are retained
+$\delta_{\mathrm{nd}}=10^{-5}$~Ha, not overridden at the call site) are retained
 but their amplitudes are clipped:
 \begin{align}
   \theta_{\mathrm{clip}}
@@ -1158,17 +1265,18 @@ but their amplitudes are clipped:
     \min\!\big(|\theta_{\mathrm{raw}}|,\,\tfrac{\pi}{4}\big).
   \label{eq:theta-clip}
 \end{align}
-Note that the guard constants $10^{-12}$ and $10^{-15}$ are numerical-stability floors
-chosen to sit many orders of magnitude above double-precision round-off
-($\epsilon_{\mathrm{mach}}\approx2.2\times10^{-16}$) and many orders of
-magnitude below the energy scale of interest (mHa); they prevent division by
-near-zero denominators. The near-degeneracy clipping threshold
-$\delta_{\mathrm{nd}}=10^{-4}$~Ha is different in kind: it is set to the
-scale of chemical accuracy itself, since denominators below this scale would
-generate MP2 pair amplitudes larger than physically sensible at the target
-accuracy.
+Unlike the scorer guards above, which only keep floating-point arithmetic
+meaningful, the near-degeneracy threshold $\delta_{\mathrm{nd}}=10^{-5}$~Ha
+regularizes a physically ill-conditioned denominator. It sits about two orders
+of magnitude below chemical accuracy.
+% delta_nd: utilcsf.prepare_mp2_amplitudes_actmo / prepare_en_amplitudes_actmo default 1e-5 (commit b5916a3a changed 1e-4 -> 1e-5);
+% confirmed as intended 2026-09-27 (docs/mp2_orbital_energy_policy.md). sqdlab/legacy/history.py still calls 1e-4 the intended value
+% (docs/21_CODE__BUG_LEDGER.md O-5) -- one of the two records should be updated.
 
 (Section~\ref{sec:orbenes}).
+
+\paragraph*{EN2 amplitude guards.}
+...
 
 \subsection{Hamiltonian generation}
 \label{sec:hamgen}
@@ -1230,6 +1338,9 @@ which orbital frame the QSENSE states use.
 For all systems, CCSD is run with \texttt{max\_cycle}$=200$ and
 \texttt{diis\_space}$=10$ (PySCF defaults: 50 and~6; the larger budget
 accommodates near-degenerate references at stretched geometries).
+[note on teh fact that we can technically use CCSD amplitudes from a HF optimization procedure, but then diagonalize a Hamiltonian that's in a different frame... I think a bunch of our current results do that]
+
+
 \subsection{Implementing orbital rotations}
 \label{sec:orbital-rotations}
  
@@ -1365,7 +1476,7 @@ canonical orbitals---the convention the original Q-SENSE
 paper~\cite{Patel_Jayakumar_Huang_Zeng_Izmaylov_2026} adopted.  Because
 this work targets multireference systems (stretched N$_2$, [2Fe--2S]),
 where the HF Fock diagonal misrepresents active-orbital energies, we
-instead use the [need to update this...]
+instead use the [need to update this with our new EN2, and MP2 schemes, and send off the generalized Fock matrix to a supplementary info section or something like that]
 
 diagonal of an effective generalized Fock matrix built from the
 correlated one-particle density matrix~$\gamma$,
@@ -1489,13 +1600,6 @@ All calculations use a singlet ($2S=0$) spin state.
       Over $90\%$ of the FCI ground-state weight sits in the
       maximum-seniority $\Omega{=}10$ sector
       ($\langle\Omega\rangle=9.785$).
-
-\subsubsection{$H_2O$}
-\textbf{H$_2$O} (cc-pVDZ, 8e6o active space): symmetric O--H stretch with O
-        at the origin, the $C_{2v}$ axis along $+z$, both O--H bonds in the
-        $xz$-plane at $\theta=104.5^\circ$, H at
-        $(\pm r\sin\tfrac{\theta}{2},0,r\cos\tfrac{\theta}{2})$; bond lengths
-        $r\in\{0.96,1.44,1.92\}$~\AA. Hilbert dimension $\binom{6}{4}^2=225$.
 
 
 \subsection{Benchmarks: UCJ-SQD and HCI}

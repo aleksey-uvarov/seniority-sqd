@@ -69,7 +69,7 @@ reach". The magnitude rules round-off out: float64 error on sums of terms of
 
 **This supersedes** the "~6.6e-4 to 1.7e-2 Ha round-off floor in `_sigma_d`"
 conclusion in the investigation handoff (`docs/old_investigations/adaptive_scorer_investigation_handoff.md` on the tag
-`investigations-2026-09-30`; summary in `docs/investigations/2026-09-15_adaptive_scorer_gauge_and_approximate_scorers.md`) and in the
+`investigations-2026-09-30`; summary in `docs/solved/2026-09-15_adaptive_scorer_gauge_and_approximate_scorers.md`) and in the
 score-floors planning note. The finding that tightening `eigensolver_tol` did
 not help still stands. That was the right observation with the wrong cause.
 

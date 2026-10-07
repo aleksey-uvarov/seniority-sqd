@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Iterable, Mapping
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
@@ -37,10 +38,43 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
         out = add_scorer(out)
     unrotated = (out["pp_rot"] == "none") | (out.get("energy_reported", "after") == "before")
     out["S2_headline"] = out["S2_before"].where(unrotated, out["S2_after"])
+    if "rounds" in out and "exploration" in out:
+        # share of the whole budget spent in round 1 (uniform: no score exists yet): first_round_uniform_frac; for rows written before it
+        # (2026-10-07) the legacy first_round_share, e + (1 - e)/R when exploration_first_round spent the exploration in round 1, else 1/R
+        # (an even split); missing for non-adaptive sampling
+        e = out["exploration"].fillna(0)
+        flag = _column(out, "exploration_first_round").fillna(False).astype(bool)
+        first = (_uniform_frac(out).fillna(pd.to_numeric(_column(out, "first_round_share")))
+                 .fillna((e + (1 - e) / out["rounds"]).where(flag, 1 / out["rounds"])))
+        out["round1_budget_share"] = first.round(4).where(out["rounds"].notna())
+        # share of the budget drawn uniformly: round 1's, except on rows that spread a retired exploration slice over every round, e + (1 - e)/R;
+        # 1 for uniform sampling
+        spread = (e > 0) & ~flag
+        out["uniform_budget_share"] = (out["round1_budget_share"].where(~spread, (e + (1 - e) / out["rounds"]).round(4))
+                                       .where(out["rounds"].notna(), 1.0))
+    if "initial_sectors" in out:
+        # gradual sector growth: the knob (rows written before it: initial_sectors set), False rather than missing for uniform sampling, so a
+        # filter on it keeps or drops those rows like any other; and the run's round-1 share as a label ("even": 1/R of the budget in round 1;
+        # "none": no growth)
+        growth = _column(out, "gradual_sector_growth").fillna(out["initial_sectors"].notna()).astype(bool)
+        out["gradual_sector_growth"] = growth
+        legacy = pd.to_numeric(_column(out, "first_round_share"))
+        declared = _column(out, "first_round_uniform_frac").where(lambda v: v.notna(), legacy.map(lambda v: f"{v:g}", na_action="ignore"))
+        out["round1_share"] = declared.where(declared.notna(), "even").where(growth, "none")
     if "t_sample_total" in out:
         out["t_end_to_end"] = out["t_total"].where(out["kind"] != "pp", out["t_total"] + out["t_sample_total"])
         out["t_processing"] = out["t_total"].where(out["kind"] == "pp")
     return out
+
+
+def _column(frame: pd.DataFrame, name: str) -> pd.Series:
+    """A column, or missing values where the frame predates it."""
+    return frame[name] if name in frame else pd.Series(None, index=frame.index, dtype=object)
+
+
+def _uniform_frac(frame: pd.DataFrame) -> pd.Series:
+    """first_round_uniform_frac as a number ("1/3" -> 0.333...), missing where unset."""
+    return pd.to_numeric(_column(frame, "first_round_uniform_frac").map(lambda v: float(Fraction(str(v))), na_action="ignore"))
 
 
 UNSET = "unset"
@@ -72,15 +106,18 @@ def replicate_values(frame: pd.DataFrame, value: str) -> pd.Series:
 
 def summarize(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
     """Per group of ``keys``: replicates ``n``, geometric mean error and its
-    multiplicative SEM, mean and standard deviation (over replicates) of the diagonalized dimension, and the rows whose reported spin is unknown."""
+    multiplicative SEM, mean and standard deviation (over replicates) of the diagonalized dimension, the rows whose reported spin is unknown,
+    and the error floor (the eigensolver tolerance the errors are clamped at)."""
     rows = []
     for key, group in frame.groupby(keys, dropna=False, sort=False):
         key = key if isinstance(key, tuple) else (key,)
         dims = replicate_values(group, "dim")
         rows.append({**dict(zip(keys, key)), **geometric_summary(replicate_values(group, "err")),
                      "mean_dim": dims.mean(), "std_dim": dims.std(ddof=1) if len(dims) > 1 else np.nan,
-                     "n_spin_unknown": int(group["S2_headline"].isna().sum()) if "S2_headline" in group else len(group)})
-    return pd.DataFrame(rows, columns=[*keys, "n", "geom_mean", "geom_sem_factor", "geom_sd_factor", "mean_dim", "std_dim", "n_spin_unknown"])
+                     "n_spin_unknown": int(group["S2_headline"].isna().sum()) if "S2_headline" in group else len(group),
+                     "err_floor": group["err_floor"].max() if "err_floor" in group else np.nan})
+    return pd.DataFrame(rows, columns=[*keys, "n", "geom_mean", "geom_sem_factor", "geom_sd_factor", "mean_dim", "std_dim", "n_spin_unknown",
+                                       "err_floor"])
 
 
 def replicate_points(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
@@ -100,12 +137,24 @@ def varying(frame: pd.DataFrame, columns: Iterable[str], *, count_missing: bool 
     return [c for c in columns if c in frame and frame[c].nunique(dropna=not count_missing) > 1]
 
 
-def unpooled_knobs(frame: pd.DataFrame, keys: list[str]) -> list[str]:
-    """The knob columns outside ``keys`` that take several values within some group of ``keys``: settings that a summary
-    by ``keys`` would silently pool into one number."""
-    knobs = [c for c in ("condition", "group", "frame", *KNOB_COLUMNS) if c in frame and c not in keys]
-    groups = frame.groupby(keys, dropna=False, sort=False)
+def unpooled_knobs(frame: pd.DataFrame, keys: list[str], candidates: Iterable[str] = ("condition", "group", "frame", *KNOB_COLUMNS)) -> list[str]:
+    """The ``candidates`` outside ``keys`` that take several values (missing is a value) within some group of ``keys``: settings that a
+    summary by ``keys`` would silently pool into one number."""
+    knobs = [c for c in candidates if c in frame and c not in keys]
+    if frame.empty or not knobs:
+        return []
+    groups = frame.groupby([k for k in keys if k in frame] or (lambda _: 0), dropna=False, sort=False)
     return [c for c in knobs if bool((groups[c].nunique(dropna=False) > 1).any())]
+
+
+def separating_knobs(frame: pd.DataFrame, keys: list[str]) -> list[str]:
+    """The knobs that a table or legend keyed on ``keys`` must add so that no two of its rows or curves read alike (:func:`unpooled_knobs`
+    over the registry knobs). A knob with a single value, set on exactly the rows of an already-found one, is implied by it and left out."""
+    found: list[str] = []
+    for c in unpooled_knobs(frame, keys, KNOBS):
+        if not (frame[c].nunique() == 1 and any(frame[c].isna().equals(frame[f].isna()) for f in found)):
+            found.append(c)
+    return found
 
 
 def summarize_cells(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
@@ -141,12 +190,13 @@ def exact_pt_filter(study: Study) -> dict[str, list[bool]]:
 
 def main_subset(study: Study, data: pd.DataFrame, free: tuple[str, ...] = ()) -> pd.DataFrame:
     """Rows of the study's main-analysis subset over every system: the ``[power]`` filter without its system (and without the
-    ``free`` knobs, which the caller spans), with exact PT as ``[benchmark] exact_pt_amplitude_access`` declares, and each system's own
-    most preferred rotation."""
+    ``free`` knobs, which the caller spans), the study's ``held_fixed`` settings, exact PT as ``[benchmark] exact_pt_amplitude_access``
+    declares, and each system's own most preferred rotation."""
     settings = study.sections.get("power")
     if not settings or data.empty:
         return data.iloc[0:0]
-    open_filter = {**settings, "filter": {**exact_pt_filter(study), **{k: v for k, v in settings["filter"].items() if k not in ("system", *free)}}}
+    held = {k: [v] for k, v in study.held_fixed.items() if k not in free}          # e.g. R = 3, W = 1, as every figure holds them
+    open_filter = {**settings, "filter": {**exact_pt_filter(study), **held, **{k: v for k, v in settings["filter"].items() if k not in ("system", *free)}}}
     return pd.concat([select_subset(group, open_filter)[0] for _, group in data.groupby("system", sort=False)])
 
 
@@ -200,13 +250,66 @@ def unrotated_rows(frame: pd.DataFrame, identity: list[str]) -> pd.DataFrame:
     return rows.assign(_energy=energy).drop_duplicates([*(c for c in identity if c in rows), "_energy"]).drop(columns="_energy")
 
 
-def contrast_rows(spec: Mapping[str, Any], data: pd.DataFrame) -> pd.DataFrame:
-    """The rows a declared ablation or comparison reads: its filter, the rotation levels, and its factor's declared levels."""
+def add_units(frame: pd.DataFrame) -> pd.DataFrame:
+    """``unit``: the identity of an independent replicate, shared across shot budgets and settings: ``system:seed``, or, without a recorded
+    seed (a replicate folder number does not pair runs), ``condition:rep<replicate>``."""
+    if not {"system", "seed", "condition", "replicate"} <= set(frame):
+        return frame
+    unit = frame.system.astype(str) + ":" + frame.seed.astype(str)
+    return frame.assign(unit=unit.where(frame.seed.notna(), frame.condition.astype(str) + ":rep" + frame.replicate.astype(str)))
+
+
+def pairing_keys(spec: Mapping[str, Any], frame: pd.DataFrame) -> list[str]:
+    """The columns two runs of a declared contrast must share to be compared (one cell): its ``match``, else every cell knob but the factor,
+    the knobs that come with it (``defined_by``) and the experiment; plus the derived ``scorer`` (method and amplitude access) unless the
+    factor sets it, so a contrast blocked on ``scorer`` keeps its scorers apart."""
+    factor, defined = spec["factor"], spec.get("defined_by", [])
+    keys = list(spec.get("match", [c for c in CELL if c not in ("condition", "group", factor, *defined)]))
+    if "scorer" in frame and not {"scorer", "method", "amp_access"} & {factor, *defined}:
+        keys.append("scorer")
+    return [c for c in dict.fromkeys(keys) if c != factor and c in frame]
+
+
+def cells_of(frame: pd.DataFrame, spec: Mapping[str, Any]) -> pd.Series:
+    """Each row's cell: its group of :func:`pairing_keys` (one cell when there are no keys)."""
+    keys = pairing_keys(spec, frame)
+    return frame.groupby(keys, dropna=False).ngroup() if keys else pd.Series(0, index=frame.index)
+
+
+def contrasted(frame: pd.DataFrame, spec: Mapping[str, Any]) -> pd.DataFrame:
+    """The rows of cells that hold at least two levels of the factor: the only ones a contrast can test. A cell with one level (R = 12 run
+    only without amplitude access) is shown in the tables and figures but enters no test, and its replicates are no inference clusters."""
+    if frame.empty:
+        return frame
+    return frame[frame[spec["factor"]].groupby(cells_of(frame, spec)).transform("nunique") > 1]
+
+
+def matched_units(frame: pd.DataFrame, spec: Mapping[str, Any]) -> pd.DataFrame:
+    """The rows a paired contrast shows, tests and models: in each cell (:func:`pairing_keys`), the replicates (``unit``) present at every
+    level the cell has, so a table's level/reference ratio is the paired fold. A cell where no replicate has every level keeps the replicates
+    that pair with the reference; a cell with one level, or with nothing to pair, is kept as it is."""
+    factor, reference = spec["factor"], spec["reference"]
+    if frame.empty or "unit" not in frame:
+        return frame
+    cell = cells_of(frame, spec)
+    levels_in_cell = frame[factor].groupby(cell).transform("nunique")
+    levels_of_unit = frame[factor].groupby([cell, frame.unit]).transform("nunique")
+    complete = levels_of_unit == levels_in_cell
+    pairs_reference = (frame[factor] == reference).groupby([cell, frame.unit]).transform("any") & (levels_of_unit > 1)
+    any_complete, any_pair = complete.groupby(cell).transform("any"), pairs_reference.groupby(cell).transform("any")
+    keep = (levels_in_cell < 2) | complete | (~any_complete & (pairs_reference | ~any_pair))
+    return frame[keep]
+
+
+def contrast_rows(spec: Mapping[str, Any], data: pd.DataFrame, *, paired: bool = False) -> pd.DataFrame:
+    """The rows a declared ablation or comparison reads: its filter, the rotation levels, and its factor's declared levels, with their
+    replicate ``unit``; ``paired`` (an ablation) keeps, in each cell, only the replicates present at every level (:func:`matched_units`)."""
     factor = spec["factor"]
     frame = rotation_before_after(select(data, spec.get("filter", {})), factor, spec["levels"])
     if factor not in frame:
         raise ValueError(f"{spec['name']}: unknown factor {factor}")
-    return frame[frame[factor].isin(spec["levels"])].copy()
+    frame = add_units(frame[frame[factor].isin(spec["levels"])].copy())
+    return matched_units(frame, spec) if paired else frame
 
 
 def has_contrast(frame: pd.DataFrame, spec: Mapping[str, Any]) -> bool:
@@ -220,30 +323,35 @@ def no_data_note(name: str, frame: pd.DataFrame, spec: Mapping[str, Any]) -> str
     return f"no data for {name}: {len(frame)} rows match its filter, levels present {present}, declared {[str(v) for v in spec['levels']]}"
 
 
-def ablation_grid(spec: Mapping[str, Any], data: pd.DataFrame, max_rows: int = 8) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+def ablation_grid(spec: Mapping[str, Any], data: pd.DataFrame, max_rows: int = 8, *, paired: bool = False) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     """The rows a declared ablation is drawn from, and the knobs that split them into panel rows.
 
     Panel columns are the systems; panel rows are the combinations of the other knobs the declaration lists (``blocks``,
     ``interaction``) that vary. A knob that varies and is not listed (nor in ``defined_by``: the knobs that come with the
-    factor, such as the orbital energies with the angle source) would be averaged over in a panel, which is an error."""
+    factor, such as the orbital energies with the angle source) would be averaged over in a panel, which is an error. ``curves_by`` (a knob,
+    e.g. the scorer) is drawn as separate curves in each panel instead. ``paired``: the replicates of :func:`contrast_rows`."""
     factor, name = spec["factor"], spec["name"]
-    frame = contrast_rows(spec, data)
+    frame = contrast_rows(spec, data, paired=paired)
     listed = [c for c in dict.fromkeys([*spec.get("blocks", []), *([spec["interaction"]] if spec.get("interaction") else [])])
-              if c not in ("system", factor)]
+              if c not in ("system", factor, spec.get("curves_by"))]          # the curves_by knob shares a panel (its own curves)
     rows = varying(frame, listed)
     # numbers in numeric order (R = 3, 9, 12, not 12, 3, 9), anything else by its text
     order = lambda v: (0, float(v), '') if isinstance(v, (int, float, np.number)) and not isinstance(v, bool) else (1, 0.0, str(v))
     combos = [dict(zip(rows, values)) for values in itertools.product(*(sorted(frame[c].unique(), key=order) for c in rows))]
     if len(combos) > max_rows:
         raise ValueError(f"ablation {name!r} needs {len(combos)} panel rows (> {max_rows}); narrow its filter")
-    others = [c for c in CELL if c not in ("shots", "condition", "group", "system", factor, *rows, *spec.get("defined_by", []))]
-    extra = sorted({c for system in frame.system.unique() for combo in combos
-                    for c in varying(panel_rows(frame[frame.system == system], combo), others)})
+    together = ["method", "amp_access"] if spec.get("curves_by") == "scorer" else [spec.get("curves_by")]      # the scorer is method and access
+    others = [c for c in CELL if c not in ("shots", "condition", "group", "system", factor, *rows, *spec.get("defined_by", []), *together)]
+    by = spec.get("curves_by")
+    curves = [{by: value} for value in pd.unique(frame[by])] if by else [{}]       # a setting may differ between curves, never inside one
+    extra = sorted({c for system in frame.system.unique() for combo in combos for curve in curves
+                    for c in varying(panel_rows(frame[frame.system == system], {**combo, **curve}), others)})
     if extra:
         raise ValueError(f"ablation {name!r}: {extra} vary inside a panel; narrow its filter or list them in blocks")
     for system in frame.system.unique():
         for combo in combos:
-            per_level = panel_rows(frame[frame.system == system], combo).groupby([factor, "shots"])[["condition", "group"]].nunique()
+            per_level = panel_rows(frame[frame.system == system], combo).groupby([factor, "shots", *([by] if by else [])], dropna=False)[
+                ["condition", "group"]].nunique()
             if (per_level > 1).any(axis=None):
                 raise ValueError(f"ablation {name!r}: a level of {factor} at one shot budget comes from several experiments; "
                                  "their replicates would be pooled, so narrow its filter")

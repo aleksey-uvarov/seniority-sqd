@@ -26,7 +26,7 @@ per-CSF angles a good one?
 ## Decision
 Keep the coverage fixes and the sampled-space psi_ref (`09266bee`). Better reference rules (overlap with low-bond-
 dimension DMRG, per-CSF self-reference, self-consistent reference) were listed, not built
-(`docs/pt_angles_reference_choice.md`, `docs/31_RESULTS__NEGATIVE_RESULTS.md` B4). Follow-up: the 2026-09-24 page.
+(`docs/unsolved/pt_angles_reference_choice.md`, `docs/31_RESULTS__NEGATIVE_RESULTS.md` B4). Follow-up: the 2026-09-24 page.
 
 ## Reproduce
     git checkout investigations-2026-09-30

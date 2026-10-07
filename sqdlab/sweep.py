@@ -4,7 +4,7 @@ python -m sqdlab.sweep studies/n2.toml <experiment substring> --dry-run
 """
 from __future__ import annotations
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -16,8 +16,11 @@ import os
 from pathlib import Path
 import re
 import shlex
+import signal
 import subprocess
 import sys
+import threading
+import time
 import uuid
 
 from .config import Experiment, Study, load_study
@@ -136,6 +139,67 @@ def plan(study: Study, exp: Experiment, *, replicates=None, only=None) -> list[C
 def utcnow():return datetime.now(timezone.utc).isoformat()
 
 
+class Drivers:
+    """The driver processes of a sweep. Each starts in its own process group, because the real work (main.py, its joblib workers) runs
+    under the driver: ``stop`` signals the whole group. Once stopping, no new driver starts, and a worker that was still waiting (on the
+    warm-up lock, or between leaving the queue and starting) never starts one."""
+    def __init__(self) -> None:
+        self.lock=threading.Lock();self.running:set[subprocess.Popen]=set();self.stopping=False
+
+    def start(self, argv, **kwargs) -> subprocess.Popen | None:
+        with self.lock:
+            if self.stopping:return None
+            proc=subprocess.Popen(argv,start_new_session=True,**kwargs);self.running.add(proc);return proc
+
+    def finished(self, proc: subprocess.Popen) -> None:
+        with self.lock:self.running.discard(proc)
+
+    def stop(self, grace: float = 30) -> None:
+        """SIGTERM to every running driver's process group, SIGKILL to what is left after ``grace`` seconds (one deadline for all); returns when
+        the drivers have exited. Further interrupts are held off meanwhile, so a second Ctrl-C cannot leave a group running."""
+        with interrupts_held():
+            with self.lock:self.stopping=True;procs=list(self.running)
+            if procs:print(f'Stopping {len(procs)} running driver(s) and their children ...',file=sys.stderr)
+            for proc in procs:signal_group(proc,signal.SIGTERM)
+            deadline=time.monotonic()+grace
+            for proc in procs:
+                try:proc.wait(timeout=max(0.,deadline-time.monotonic()))
+                except subprocess.TimeoutExpired:pass
+                signal_group(proc,signal.SIGKILL);proc.wait()      # the driver's children too, whether or not the driver exited
+
+
+def signal_group(proc: subprocess.Popen, signum: int) -> None:
+    try:os.killpg(proc.pid,signum)
+    except ProcessLookupError:pass      # the whole group has exited
+
+
+INTERRUPTS=(signal.SIGINT,signal.SIGTERM,signal.SIGHUP)
+
+
+@contextmanager
+def interrupts_held():
+    """Block the interrupting signals in the main thread for the duration (they are delivered afterwards)."""
+    main=threading.current_thread() is threading.main_thread()
+    if main:signal.pthread_sigmask(signal.SIG_BLOCK,INTERRUPTS)
+    try:yield
+    finally:
+        if main:signal.pthread_sigmask(signal.SIG_UNBLOCK,INTERRUPTS)
+
+
+@contextmanager
+def signals_as_interrupt():
+    """While a sweep runs in the main thread, SIGTERM (``kill <pid>``) and SIGHUP (the terminal closed; the drivers run in their own sessions
+    and do not get it) take the Ctrl-C path: queued calls are cancelled and running drivers stopped before the locks are released. The
+    previous handlers are restored afterwards."""
+    if threading.current_thread() is not threading.main_thread():
+        yield;return
+    def interrupt(signum, frame):raise KeyboardInterrupt(f'signal {signum}')
+    previous={signum:signal.signal(signum,interrupt) for signum in (signal.SIGTERM,signal.SIGHUP)}
+    try:yield
+    finally:
+        for signum,handler in previous.items():signal.signal(signum,handler)
+
+
 def execute(study, exp, calls, *, dry_run=False, force=False):
     if dry_run:
         for call in calls:print(f'[{call.stage}] {shlex.join(call.argv)}')
@@ -143,7 +207,7 @@ def execute(study, exp, calls, *, dry_run=False, force=False):
         print(json.dumps({'calls':counts}))
         return
     root=REPO_ROOT/exp.path;root.mkdir(parents=True,exist_ok=True)
-    with (root/'.sweep.lock').open('a') as lock:
+    with (root/'.sweep.lock').open('a') as lock, signals_as_interrupt():
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise RuntimeError(f'Another sweep is writing {root}') from None
         commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=REPO_ROOT,text=True).strip()
@@ -165,6 +229,8 @@ def execute(study, exp, calls, *, dry_run=False, force=False):
             if output is not None:
                 latest_ucj[output] = record
         env={**os.environ,**{k:'1' for k in THREAD_VARS}}
+        drivers=Drivers()      # the drivers in flight: stopped before the sweep lock is released, so no orphan keeps writing unlocked
+        manifest_lock=threading.Lock()      # one record per line from the worker threads
         def run(call):
             call.output.mkdir(parents=True,exist_ok=True)
             log=root/f'{call.stage}_{uuid.uuid4().hex}.log'
@@ -177,9 +243,16 @@ def execute(study, exp, calls, *, dry_run=False, force=False):
                     cache_dir.mkdir(parents=True,exist_ok=True)
                     cache_lock=stack.enter_context((cache_dir/'.warmup.lock').open('a'))
                     fcntl.flock(cache_lock,fcntl.LOCK_EX)
-                try:code=subprocess.run(call.argv,cwd=REPO_ROOT,env=env,stdout=fh,stderr=subprocess.STDOUT).returncode
-                except OSError as exc:fh.write(str(exc));code=127
-            return call,{**record,'end':utcnow(),'exit_code':code}
+                try:proc=drivers.start(call.argv,cwd=REPO_ROOT,env=env,stdout=fh,stderr=subprocess.STDOUT)
+                except OSError as exc:fh.write(str(exc));proc=None;code=127
+                else:
+                    code=None              # not started: the sweep was stopping
+                    if proc is not None:
+                        try:code=proc.wait()
+                        finally:drivers.finished(proc)
+            record={**record,'end':utcnow(),'exit_code':code}
+            with manifest_lock,manifest.open('a') as fh:fh.write(json.dumps(record)+'\n')      # written as the driver ends, collected or not
+            return call,record
         workers=min(exp.resources.max_concurrent or max(1,len(exp.methods)),exp.resources.cores or os.cpu_count() or 1)
         for stage in ('warmup','sample','full','pp','ucj'):
             stage_calls=[c for c in calls if c.stage==stage]
@@ -202,18 +275,22 @@ def execute(study, exp, calls, *, dry_run=False, force=False):
                         archive=root/'_archive'/uuid.uuid4().hex/c.output.relative_to(root)
                         archive.parent.mkdir(parents=True,exist_ok=True);c.output.rename(archive)
             failed=[]
-            with ThreadPoolExecutor(max_workers=1 if stage=='warmup' else workers) as pool:
-                futures=[pool.submit(run,c) for c in stage_calls]
-                try:
-                    for future in as_completed(futures):
-                        call,record=future.result()
-                        with manifest.open('a') as fh:fh.write(json.dumps(record)+'\n')
-                        print(f"{stage}: {call.group}/{call.replicate}/{call.method}: exit {record['exit_code']}")
-                        if exp.stage_outputs:subprocess.run(['git','add','-f','--',str(call.output),str(manifest)],cwd=REPO_ROOT,check=True)
-                        if record['exit_code']:failed.append(record['log'])
-                except BaseException:
-                    pool.shutdown(wait=False,cancel_futures=True)     # an interrupt must not start the queued calls
-                    raise
+            try:
+                with ThreadPoolExecutor(max_workers=1 if stage=='warmup' else workers) as pool:
+                    try:
+                        futures=[pool.submit(run,c) for c in stage_calls]
+                        for future in as_completed(futures):
+                            call,record=future.result()
+                            print(f"{stage}: {call.group}/{call.replicate}/{call.method}: exit {record['exit_code']}")
+                            if exp.stage_outputs:subprocess.run(['git','add','-f','--',str(call.output),str(manifest)],cwd=REPO_ROOT,check=True)
+                            if record['exit_code']:failed.append(record['log'])
+                    except BaseException as exc:
+                        pool.shutdown(wait=False,cancel_futures=True)     # neither an interrupt nor an error starts the queued calls
+                        if not isinstance(exc,Exception):drivers.stop()  # an interrupt stops the running drivers; after an error they finish under the lock
+                        raise
+            except KeyboardInterrupt:
+                drivers.stop()      # also an interrupt while the pool waits for the running drivers after an error: none outlives the lock
+                raise
             if failed:raise RuntimeError(f'{stage} failed; dependent stages stopped. Logs: {failed}')
 
 

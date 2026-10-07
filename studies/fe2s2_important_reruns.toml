@@ -22,6 +22,7 @@ sweep_root = "experiments/Fe2S2_sweep_important_reruns"
 # Experiment directory names (2026-10-04): only these knobs, and no systems list; every other knob is constant in this study and
 # recorded in each run record. Two experiments that would share a name are refused at load.
 name_knobs = ["senset", "angles", "window", "enrich_between_rounds", "enrich", "split_spins", "pp_rot"]
+held_fixed = { rounds = 3, window = 1 }     # every figure and table holds these unless it varies them (the rounds and window ablations)
 
 [systems."fe2s2"]
 geometry = "fe2s2"
@@ -377,8 +378,8 @@ label = "Declared headline: EN-CSF angles, W = 1, final analytical rotation (20)
 
 [benchmark.qsense]
 experiment = "fe2s2_CASSCF_sen0-2-4-6-8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins"
-method = ["uniform", "en", "en_bandit_loo", "en_bandit_loo_goodturing"]
-rounds = [3, 9, 12]     # uniform sampling has no rounds and passes this filter
+method = ["en"]     # the headline: exact PT (amplitude access as benchmark.exact_pt_amplitude_access says) at the default R
+rounds = [3]
 pp_rot = "analytical_max20"
 
 [benchmark.ucj]
@@ -388,7 +389,7 @@ include_legacy = false      # only the UCJ experiment above; the earlier 5-repli
 rotated = false             # UCJ-SQD energy before any rotation
 
 # The benchmark curve is ONE fixed configuration, not the best variant at each budget (that choice used the true error and was noise: reps barely matters, see
-# docs/investigations/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md). Every variant stays in csv/ucj_variants.csv and benchmark/ucj_reps.
+# docs/unsolved/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md). Every variant stays in csv/ucj_variants.csv and benchmark/ucj_reps.
 [benchmark.ucj.curve]
 reps = [3]
 split_spins = [true]
@@ -421,24 +422,14 @@ dimension = true     # adds the error against the diagonalized dimension and the
 
 [[ablation]]
 name = "amplitude_access"
-by_angles = true     # one ablation per declared angle source, named amplitude_access_<angle source>; filtered by knobs, so no experiment name can go stale
+curves_by = "angles"        # one figure and one table, the angle sources as curves; each tested on its own
 description = "Exact PT with and without amplitude access (with access: replicates 1 to 5, R = 3 and 9 only; not run for later replicates or R = 12)."
 factor = "amp_access"
 reference = false
 levels = [false, true]
 filter = { senset = ["0-2-4-6-8-10"], enrich_between_rounds = [false], method = ["en"], pp_rot = ["analytical_max20"] }
-blocks = ["system", "rounds"]
+blocks = ["system", "rounds", "angles"]
 dimension = true
-
-[[comparison]]
-name = "good_turing"
-description = "Good-Turing against maximum-likelihood deflation."
-factor = "method"
-reference = "en_bandit_loo"
-levels = ["en_bandit_loo", "en_bandit_loo_goodturing"]
-filter = { condition = ["fe2s2_CASSCF_sen0-2-4-6-8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins"], pp_rot = ["analytical_max20"] }
-blocks = ["system", "rounds"]
-dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
 
 [[comparison]]
 name = "angle_source"
@@ -461,6 +452,7 @@ reference = false
 levels = [false, true]
 filter = { senset = ["0-2-4-6-8-10"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], amp_access = [false], rounds = [9], window = [1], pp_rot = ["analytical_max20"] }
 blocks = ["system", "scorer"]
+curves_by = "scorer"        # one figure, the scorers as curves; each tested on its own
 dimension = true
 
 [[ablation]]
@@ -471,6 +463,7 @@ reference = false
 levels = [false, true]
 filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], method = ["en_bandit_loo", "en_bandit_loo_goodturing"], rounds = [9], window = [3], pp_rot = ["analytical_max20"] }
 blocks = ["system", "scorer"]
+curves_by = "scorer"        # one figure, the scorers as curves; each tested on its own
 dimension = true
 
 [[comparison]]
@@ -484,88 +477,51 @@ blocks = ["senset"]
 interaction = "scorer"
 dimension = true
 
-# Tests of the round count and of the bandit window (2026-10-04, replacing the rounds_by_scorer and bandit_window comparisons, which had figures but
-# no tests): one ablation per scorer, since R moves the scorers in opposite directions. Filtered by knobs, so no experiment name can go stale.
+# Tests of the round count and of the bandit window: one ablation each, the scorers as curves of one figure and rows of one table, but each
+# scorer tested on its own (curves_by), since R moves the scorers in opposite directions. Filtered by knobs, so no experiment name can go stale.
 [[ablation]]
-name = "rounds_exact_pt"
-description = "Adaptive rounds R = 3 (reference) against 9 and 12, exact PT without amplitude access (EN-CSF angles, all seniority sectors, W = 1, completion off)."
+name = "rounds"
+description = "Adaptive rounds R = 3 (reference) against 9 and 12, per scorer: exact PT without amplitude access, MLE and Good-Turing deflated PT (EN-CSF angles, all seniority sectors, W = 1, completion off)."
 factor = "rounds"
 reference = 3
 levels = [3, 9, 12]
-filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], window = [1], method = ["en"], amp_access = [false], pp_rot = ["analytical_max20"] }
-blocks = ["system"]
+filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], window = [1], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], amp_access = [false], pp_rot = ["analytical_max20"] }
+blocks = ["system", "scorer"]
+curves_by = "scorer"
 dimension = true
 
 [[ablation]]
-name = "rounds_mle"
-description = "Adaptive rounds R = 3 (reference) against 9 and 12, MLE deflated PT (EN-CSF angles, all seniority sectors, W = 1, completion off)."
-factor = "rounds"
-reference = 3
-levels = [3, 9, 12]
-filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], window = [1], method = ["en_bandit_loo"], pp_rot = ["analytical_max20"] }
-blocks = ["system"]
-dimension = true
-
-[[ablation]]
-name = "rounds_goodturing"
-description = "Adaptive rounds R = 3 (reference) against 9 and 12, Good-Turing deflated PT (EN-CSF angles, all seniority sectors, W = 1, completion off)."
-factor = "rounds"
-reference = 3
-levels = [3, 9, 12]
-filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], window = [1], method = ["en_bandit_loo_goodturing"], pp_rot = ["analytical_max20"] }
-blocks = ["system"]
-dimension = true
-
-[[ablation]]
-name = "window_mle"
-description = "Bandit sliding window W = 1 (reference) against W = 3, MLE deflated PT (EN-CSF angles, all seniority sectors, completion off), at each round count."
+name = "window"
+description = "Bandit sliding window W = 1 (reference) against W = 3, per scorer: MLE and Good-Turing deflated PT (EN-CSF angles, all seniority sectors, completion off), at each round count."
 factor = "window"
 reference = 1
 levels = [1, 3]
-filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], method = ["en_bandit_loo"], pp_rot = ["analytical_max20"] }
-blocks = ["system", "rounds"]
-dimension = true
-
-[[ablation]]
-name = "window_goodturing"
-description = "Bandit sliding window W = 1 (reference) against W = 3, Good-Turing deflated PT (EN-CSF angles, all seniority sectors, completion off), at each round count."
-factor = "window"
-reference = 1
-levels = [1, 3]
-filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], method = ["en_bandit_loo_goodturing"], pp_rot = ["analytical_max20"] }
-blocks = ["system", "rounds"]
+filter = { senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], method = ["en_bandit_loo", "en_bandit_loo_goodturing"], pp_rot = ["analytical_max20"] }
+blocks = ["system", "rounds", "scorer"]
+curves_by = "scorer"
 dimension = true
 
 [[ablation]]
 name = "rotation"
-by_angles = true     # one ablation per declared angle source, named rotation_<angle source>
+curves_by = "angles"        # one figure and one table, the angle sources as curves; each tested on its own
 description = "Post-sampling orbital rotation: each run's error before (err_before) against after (err_after) its analytical rotation, 20 macro-iterations; the same sample at both levels. Exact PT without amplitude access (the headline exact PT), R = 9. Until 2026-10-04 it also split by amplitude access."
 factor = "pp_rot"
 reference = "none"
 levels = ["none", "analytical_max20"]
 filter = { senset = ["0-2-4-6-8-10"], enrich_between_rounds = [false], method = ["en"], amp_access = [false], rounds = [9] }
-blocks = ["system"]
+blocks = ["system", "angles"]
 bars = true
 
 [[ablation]]
 name = "seniority_set"
 dimension = true
-description = "All seniority sectors against the restricted sets 6-8-10 and 8-10 (EN-CSF angles, R = 9)."
+description = "All seniority sectors against the restricted sets 6-8-10 and 8-10 (EN-CSF and MP2 angles as curves, each tested on its own; R = 9)."
 factor = "senset"
 reference = "0-2-4-6-8-10"
 levels = ["0-2-4-6-8-10", "6-8-10", "8-10"]
-filter = { condition = ["fe2s2_CASSCF_sen0-2-4-6-8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins", "fe2s2_CASSCF_sen6-8-10+8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], rounds = [9], pp_rot = ["analytical_max20"] }
-blocks = ["system", "scorer"]
-
-[[ablation]]
-name = "seniority_set_mp2"
-dimension = true
-description = "All seniority sectors against the restricted sets 6-8-10 and 8-10 (MP2 angles, R = 9)."
-factor = "senset"
-reference = "0-2-4-6-8-10"
-levels = ["0-2-4-6-8-10", "6-8-10", "8-10"]
-filter = { condition = ["fe2s2_CASSCF_sen0-2-4-6-8-10_angles-mp2_window1_noenrichrounds_enrich_nosplitspins", "fe2s2_CASSCF_sen6-8-10+8-10_angles-mp2_window1_noenrichrounds_enrich_nosplitspins"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], rounds = [9], pp_rot = ["analytical_max20"] }
-blocks = ["system", "scorer"]
+filter = { condition = ["fe2s2_CASSCF_sen0-2-4-6-8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins", "fe2s2_CASSCF_sen6-8-10+8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins", "fe2s2_CASSCF_sen0-2-4-6-8-10_angles-mp2_window1_noenrichrounds_enrich_nosplitspins", "fe2s2_CASSCF_sen6-8-10+8-10_angles-mp2_window1_noenrichrounds_enrich_nosplitspins"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], rounds = [9], pp_rot = ["analytical_max20"] }
+blocks = ["system", "scorer", "angles"]
+curves_by = "angles"
 
 # Seniority-weight figure: the DMRG ground state at these bond dimensions (spin-adapted MPS multiplets) besides the FCI weights.
 [diagnostics]

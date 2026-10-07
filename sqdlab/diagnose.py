@@ -10,7 +10,7 @@ from pathlib import Path
 import warnings
 import numpy as np
 import pandas as pd
-from .analysis import main_subset, prepare, replicate_values
+from .analysis import main_subset, prepare, replicate_values, separating_knobs
 from .columns import CELL
 from .config import Study, load_study
 from .load import load_runs
@@ -22,14 +22,16 @@ SPIN_CELL = ['system', 'condition', 'angles', 'scorer', 'rounds', 'shots']      
 
 
 def spin_fractions(spins: pd.DataFrame) -> pd.DataFrame:
-    """Per ``SPIN_CELL``: the replicates whose reported energy has a known spin (``n``), those in the target spin state (``n_target``) and their fraction.
-    A replicate with any run in a wrong spin state counts as wrong; rows with unknown spin are left out (``spin_mismatch`` is false for them)."""
+    """Per ``SPIN_CELL`` and every knob that separates its rows (``separating_knobs``: e.g. a sector-growth arm): the replicates whose reported energy
+    has a known spin (``n``), those in the target spin state (``n_target``) and their fraction. A replicate with any run in a wrong spin state counts
+    as wrong; rows with unknown spin are left out (``spin_mismatch`` is false for them)."""
     known = spins[~spins.spin_unknown.astype(bool)]
+    cell = [*SPIN_CELL, *separating_knobs(known, SPIN_CELL)]
     rows = []
-    for key, group in known.groupby(SPIN_CELL, dropna=False, sort=False):
+    for key, group in known.groupby(cell, dropna=False, sort=False):
         wrong = group.groupby('replicate').spin_mismatch.any()
-        rows.append({**dict(zip(SPIN_CELL, key)), 'n': len(wrong), 'n_target': int((~wrong).sum())})
-    table = pd.DataFrame(rows, columns=[*SPIN_CELL, 'n', 'n_target'])
+        rows.append({**dict(zip(cell, key)), 'n': len(wrong), 'n_target': int((~wrong).sum())})
+    table = pd.DataFrame(rows, columns=[*cell, 'n', 'n_target'])
     table['fraction'] = table.n_target / table.n
     return table
 

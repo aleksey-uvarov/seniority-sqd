@@ -96,16 +96,59 @@ def test_ucj_interrupted_force_cannot_reuse_previous_success(tmp_path,monkeypatc
     out=tmp_path/'replicate_1';artifact=out/'value'
     call=Call('ucj','g',1,'ucj',(sys.executable,'-c',f'open({str(artifact)!r},"w").write("complete")'),out,9)
     execute(study,exp,[call])
-    real_run=sweep.subprocess.run
+    real_popen=sweep.subprocess.Popen
     def interrupted(*args,**kwargs):
         if args[0] == call.argv:raise KeyboardInterrupt()
-        return real_run(*args,**kwargs)
+        return real_popen(*args,**kwargs)
     with monkeypatch.context() as patch:
-        patch.setattr(sweep.subprocess,'run',interrupted)
+        patch.setattr(sweep.subprocess,'Popen',interrupted)
         with pytest.raises(KeyboardInterrupt):execute(study,exp,[call],force=True)
     assert not artifact.exists()
     execute(study,exp,[call])
     assert artifact.read_text()=='complete'
+
+
+def test_an_interrupt_stops_the_running_drivers_before_the_sweep_lock_is_released(tmp_path,monkeypatch):
+    """A killed or interrupted orchestrator must not leave its drivers, or their children, writing after it releases .sweep.lock."""
+    import time
+    from sqdlab import sweep
+    study=load_study_or_skip('studies/h2o_important_reruns.toml')
+    exp=replace(next(e for e in study.experiments.values() if e.generate and e.driver=='ucj'),path=str(tmp_path))
+    artifact=tmp_path/'late'
+    late_write=f'import time; time.sleep(5); open({str(artifact)!r},"w").write("x")'
+    # the driver hands the work to a child, as parameter_sweep_naive_grid_search.py does with main.py: the child must stop too
+    driver=f'import subprocess, sys; subprocess.run([sys.executable, "-c", {late_write!r}])'
+    call=Call('ucj','g',1,'ucj',(sys.executable,'-c',driver),tmp_path/'replicate_1',9)
+    def interrupt_soon(futures):
+        time.sleep(1);raise KeyboardInterrupt()
+        yield
+    monkeypatch.setattr(sweep,'as_completed',interrupt_soon)
+    started=time.monotonic()
+    with pytest.raises(KeyboardInterrupt):execute(study,exp,[call])
+    assert time.monotonic()-started<4          # the driver was terminated, not waited for
+    time.sleep(5)
+    assert not artifact.exists()
+
+
+def test_a_sigterm_while_the_sweep_waits_after_an_error_still_stops_the_drivers(tmp_path):
+    """An ordinary error lets the running drivers finish under the lock; a real SIGTERM during that wait must stop them (and their children)."""
+    import os, signal, threading, time
+    from sqdlab import sweep
+    study=load_study_or_skip('studies/h2o_important_reruns.toml')
+    exp=next(e for e in study.experiments.values() if e.generate and e.driver=='ucj')
+    exp=replace(exp,path=str(tmp_path),resources=replace(exp.resources,max_concurrent=2,cores=2))
+    artifact=tmp_path/'late'
+    late_write=f'import time; time.sleep(4); open({str(artifact)!r},"w").write("x")'
+    long=Call('ucj','g',1,'ucj',(sys.executable,'-c',f'import subprocess, sys; subprocess.run([sys.executable, "-c", {late_write!r}])'),tmp_path/'replicate_1',9)
+    (tmp_path/'not_a_dir').write_text('')
+    broken=Call('ucj','g',2,'ucj',(sys.executable,'-c','pass'),tmp_path/'not_a_dir',10)       # its output cannot be created: an ordinary error
+    threading.Timer(1.5,os.kill,(os.getpid(),signal.SIGTERM)).start()
+    with pytest.raises(KeyboardInterrupt):execute(study,exp,[long,broken],force=True)
+    time.sleep(4)
+    assert not artifact.exists()
+    import json
+    records=[json.loads(l) for l in (tmp_path/'sweep_manifest.jsonl').read_text().splitlines()]
+    assert any(r['output']==str(long.output) and r.get('end') for r in records)      # the stopped driver still has its record
 
 
 def fe2s2_mp2_experiment(tmp_path):

@@ -86,9 +86,9 @@ def test_dimension_comparison_survives_no_ucj_and_no_hci(tmp_path):
 def test_tables_survive_one_shot_budget_and_ablation_tests_without_a_fit(tmp_path):
     study = study_with()
     subset = prepare(runs(shots=(10000,)), study)
-    assert tables.accuracy_tables(subset, study, tmp_path) == ['shots_to_accuracy']            # no growth between budgets: no growth table
+    assert tables.accuracy_tables(subset, study, tables.TableDir(tmp_path)) == ['shots_to_accuracy']            # no growth between budgets: no growth table
     tests = pd.DataFrame({'ablation': ['a'], 'test': ['ols'], 'level': ['unavailable'], 'fold': [np.nan], 'n': [2], 'p': [np.nan]})
-    assert tables.ablation_tables(study, subset, tests, pd.DataFrame(), tmp_path) == ['ablation_tests']
+    assert tables.ablation_tables(study, subset, tests, pd.DataFrame(), tables.TableDir(tmp_path)) == ['ablation_tests']
 
 
 def test_power_analysis_of_an_unreplicated_pilot_writes_nothing(tmp_path):

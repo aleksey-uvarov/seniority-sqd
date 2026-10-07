@@ -12,28 +12,43 @@ from typing import Optional, Any
 import framesqd
 from orbital_rotation_utils import load_spatial_integrals_from_fcidump, run_rotation_and_report
 
+# Split-spin solves (pyscf SelectedCI) stop silently at pyscf's default of 100 Davidson iterations, which is
+# too few in the RHF basis (bug ledger R-38); a solve that still does not converge raises.
+SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000
+
+
 def pretty_print_bitstring(sd: str) -> None:
+    """Print an ffsim STRING (beta string, then alpha string) as one symbol per orbital, orbital 0 first."""
     if len(sd) % 2 != 0:
         raise ValueError("a Slater determinant must have an even number of spin-orbitals")
+    norb = len(sd) // 2
     s = []
-    for i in range(len(sd) // 2):
-        if sd[i] == "1" and sd[i + len(sd) // 2] == "1":
+    for i in range(norb):
+        beta, alpha = sd[i], sd[i + norb]
+        if alpha == "1" and beta == "1":
             s.append("*")
-        elif (sd[i] == "1" and sd[i + len(sd) // 2] == "0"):
+        elif alpha == "1":
             s.append("^")
-        elif (sd[i] == "0" and sd[i + len(sd) // 2] == "1"):
+        elif beta == "1":
             s.append("v")
         else:
             s.append("_")
     print("".join(s)[::-1])
 
 
+def ffsim_string_to_alpha_beta(s: str, norb: int) -> tuple:
+    """(alpha, beta) integer strings of an ffsim STRING bitstring, which is the beta string followed by the alpha
+    string, each with orbital 0 as its rightmost character."""
+    return int(s[norb:], base=2), int(s[:norb], base=2)
+
+
 def revert_and_interleave(s: str) -> str:
+    """ffsim STRING (beta string, then alpha string) to the interleaved order a0 b0 a1 b1 ... of utilcsf."""
     if len(s) % 2 != 0:
         raise ValueError("Only even-length strings accepted")
-    s_up = s[:len(s) // 2][::-1]
-    s_down = s[len(s) // 2:][::-1]
-    return "".join([s_up[i] + s_down[i] for i in range(len(s) // 2)])
+    s_alpha = s[len(s) // 2:][::-1]
+    s_beta = s[:len(s) // 2][::-1]
+    return "".join([s_alpha[i] + s_beta[i] for i in range(len(s) // 2)])
 
 
 def bitstring_to_array(s: str) -> np.ndarray:
@@ -167,8 +182,7 @@ if __name__=="__main__":
     )
     print("Unique strings sampled:", len(chosen_amplitudes))
 
-    halved_bitstrings = [[x[:norb], x[norb:]] for x in strings]
-    ci_dets = [(int(a, base=2), int(b, base=2)) for a, b in halved_bitstrings]
+    ci_dets = [ffsim_string_to_alpha_beta(x, norb) for x in strings]
     if args.sample_only:
         print(f"Writing {len(strings)} unique sampled SDs to {args.sample_output}")
         with open(args.sample_output, "w") as f:
@@ -183,11 +197,6 @@ if __name__=="__main__":
         exit(0)
 
     if not args.split_spins:
-        halved_bitstrings = [[x[:norb], x[norb:]] for x in strings]
-        # halved_bitstrings = list(chain(*halved_bitstrings))
-        # halved_bitstrings = set(halved_bitstrings)
-        ci_dets = [(int(a, base=2), int(b, base=2)) for a, b in halved_bitstrings]
-
         ham = pyci.hamiltonian(args.fcidump)
         # occs = (nelec // 2, nelec - nelec // 2)
         wfn = pyci.fullci_wfn(ham.nbasis, *nelec)
@@ -230,11 +239,6 @@ if __name__=="__main__":
         #                       return_eigenvectors=False)
         # print("SQD energy:", np.min(energies))
     else:
-        halved_bitstrings = [[x[:norb], x[norb:]] for x in strings]
-        ci_dets = [(int(a, base=2), int(b, base=2)) for a, b in halved_bitstrings]
-        # halved_bitstrings = list(chain(*halved_bitstrings))
-        # halved_bitstrings = set(halved_bitstrings)
-        # myci = pyscf.fci.selected_ci.SelectedCI()
 
         ci_strs_a = set()
         ci_strs_b = set()
@@ -259,6 +263,7 @@ if __name__=="__main__":
                                   fcidump_data["NORB"])
 
         myci = pyscf.fci.selected_ci.SelectedCI()
+        myci.max_cycle = SPLIT_SPIN_DAVIDSON_MAX_CYCLE
         if args.eigensolver_tol is not None:
             myci.conv_tol = args.eigensolver_tol
         w = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
@@ -267,6 +272,9 @@ if __name__=="__main__":
                                                      fcidump_data["NELEC"],
                                                      (ci_strs_a, ci_strs_b),
                                                      ecore=fcidump_data["ECORE"])
+        if not myci.converged:
+            raise RuntimeError(f"Split-spin Davidson did not converge in {myci.max_cycle} iterations "
+                               f"({len(ci_strs_a)} x {len(ci_strs_b)} strings)")
         print(len(chosen_amplitudes))
         print(len(ci_strs_a) * len(ci_strs_b))
         print(w[0])

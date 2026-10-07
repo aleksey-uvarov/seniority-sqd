@@ -74,7 +74,7 @@ def _sampled(h4, states, shots, wisdom, seed, per_state):
     sds, _, _, _ = adaptive_sample(
         tagged_states=states, total_shots=shots, wisdom=wisdom,
         scorer=lambda snap, ctx: 1.0, rng=np.random.default_rng(seed), scorer_args=args,
-        exploration=0.0, adaptation=0.0, n_rounds=1,
+        adaptation=0.0, n_rounds=1,
         per_state_seed=seed if per_state else None)
     return {sd[1][0] for sd in sds}
 

@@ -8,6 +8,7 @@ chem_acc_ha = 1.6e-3
 min_shots = 10_000
 output_dir = "results/fe2s2/previous_data"     # the original runs' report; the re-runs report into results/fe2s2/important_reruns
 sweep_root = "experiments/Fe2S2_sweep"     # generated experiments go in <sweep_root>/<experiment name>
+held_fixed = { rounds = 3, window = 1 }     # every figure and table holds these unless it varies them (the rounds and window ablations)
 
 # One Hamiltonian, three orbital frames (distinct integrals); every frame must reproduce the
 # same FCI energy. A frame lists every FCIDUMP holding its integrals; sweeps use the first.
@@ -130,8 +131,8 @@ exact_pt_amplitude_access = "both"     # historical data: exact PT with and with
 
 [benchmark.qsense]
 condition = "casscf_orbitals_en_per_csf_orbene_qsense_amp_ablation_sample-only"
-method = "en"
-rounds = [3, 9]
+method = ["en"]     # the headline: exact PT (amplitude access as benchmark.exact_pt_amplitude_access says) at the default R
+rounds = [3]
 senset = "0-2-4-6-8-10"
 pp_rot = "analytical_max20"
 

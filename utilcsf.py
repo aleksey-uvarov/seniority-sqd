@@ -798,6 +798,7 @@ def make_pair_ex_space_fast(
             for pair in pair_comb:  # apply this pair's excitation to every determinant
                 dmo, vmo = pair[0],pair[1]
                 dmoa, dmob,vmoa, vmob = 2*dmo, 2*dmo+1, 2*vmo, 2*vmo+1
+                l_reverse_pair = False
                 for ii, onvec in enumerate(list_ex_SD):
                    #judge whether dmo is doubly occupied and vmo is empty, or
                    #whether dmo is empty and vmo is doubly occupied. All the other situations are not good! 
@@ -828,10 +829,12 @@ def make_pair_ex_space_fast(
                         onvec[dmoa],onvec[dmob],onvec[vmoa],onvec[vmob] = 0.0,0.0,1.0,1.0
                     elif l_ndmo0_nvmo2:
                         onvec[vmoa],onvec[vmob],onvec[dmoa],onvec[dmob] = 0.0,0.0,1.0,1.0
-                        list_ex_coef *= -1.0  # vmo->dmo direction flips the CSF's sign
+                        l_reverse_pair = True
 
                     if l_skip: break
                 if l_skip: break
+                if l_reverse_pair:
+                    list_ex_coef *= -1.0  # vmo->dmo direction flips the CSF's sign, once per pair
             list_ex_idx = []
             for onvec in list_ex_SD:
                 list_ex_idx.append(get_on_idx(onvec))

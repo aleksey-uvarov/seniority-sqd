@@ -52,7 +52,7 @@ def test_ablation_table_has_a_column_group_per_level_and_ratios_to_the_reference
     spec = {'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['system'],
             'description': 'Rounds 3 against 9.'}
     study = replace(study, sections={'ablation': [spec]})
-    made = tables.ablation_table(study, spec, prepare(synthetic(), study), tmp_path)
+    made = tables.ablation_table(study, spec, prepare(synthetic(), study), tables.TableDir(tmp_path))
     assert made == ['ablation_rounds']
     text = (tmp_path / 'ablation_rounds.tex').read_text()
     for header in (r'3 $|\Delta E|$', r'9 $D$', r'9 / 3: $|\Delta E|$', r'9 / 3: $D$'):
@@ -108,6 +108,6 @@ def test_rotation_logs_come_from_the_result_file_of_the_frames_last_attempt():
 
 def test_software_table_lists_the_running_environment(tmp_path):
     import platform
-    assert tables.software(tmp_path) == ['software']
+    assert tables.software(tables.TableDir(tmp_path)) == ['software']
     text = (tmp_path / 'software.tex').read_text()
     assert platform.python_version() in text and 'PySCF' in text

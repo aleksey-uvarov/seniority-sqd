@@ -22,10 +22,12 @@ def study(name='n2'):
 
 def test_by_angles_expands_one_declaration_per_angle_source_filtered_by_knobs():
     specs = {spec['name']: spec for spec in contrast_specs(study(), 'ablation')}
-    assert {'amplitude_access_en_csf', 'amplitude_access_mp2', 'rotation_en_csf', 'rotation_mp2'} <= set(specs)
-    assert 'amplitude_access' not in specs
-    assert specs['rotation_mp2']['filter']['angles'] == ['mp2'] and specs['rotation_en_csf']['filter']['angles'] == ['en-csf']
-    assert 'condition' not in specs['rotation_mp2']['filter'] and 'by_angles' not in specs['rotation_mp2']
+    assert {'csf_completion_between_rounds_en_csf', 'csf_completion_between_rounds_mp2'} <= set(specs)
+    assert 'csf_completion_between_rounds' not in specs
+    mp2, en_csf = specs['csf_completion_between_rounds_mp2'], specs['csf_completion_between_rounds_en_csf']
+    assert mp2['filter']['angles'] == ['mp2'] and en_csf['filter']['angles'] == ['en-csf']
+    assert 'condition' not in mp2['filter'] and 'by_angles' not in mp2
+    assert specs['amplitude_access']['curves_by'] == 'angles'           # the angle sources as curves of one declaration instead
     plain = {spec['name'] for spec in contrast_specs(study(), 'comparison')}
     assert 'angle_source' in plain                                      # not expanded
 
@@ -33,8 +35,9 @@ def test_by_angles_expands_one_declaration_per_angle_source_filtered_by_knobs():
 def test_by_angles_rejects_a_filter_that_fixes_the_angle_source(tmp_path):
     text = (REPO_ROOT / 'studies' / 'n2_important_reruns.toml').read_text()
     bad = tmp_path / 'bad.toml'
-    bad.write_text(text.replace('filter = { senset = ["0-2-4-6"], enrich_between_rounds = [false], method = ["en"], amp_access = [false], rounds = [9] }',
-                                'filter = { angles = ["mp2"], senset = ["0-2-4-6"], method = ["en"], rounds = [9] }'))
+    old = 'filter = { senset = ["0-2-4-6"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], amp_access = [false], rounds = [9], window = [1]'
+    assert old in text
+    bad.write_text(text.replace(old, old.replace('filter = {', 'filter = { angles = ["mp2"],')))
     with pytest.raises(ConfigError, match='by_angles'):
         load_study(bad)
 
@@ -157,29 +160,6 @@ def test_the_exact_pt_toggle_rejects_numbers(tmp_path):
         load_study(bad)
 
 
-def test_every_seniority_set_gets_its_own_row_in_the_full_set_first_order_and_shares_limits():
-    cells = pd.DataFrame({'senset': ['8-10', '0-2-4-6-8-10', '6-8-10', '8-10']})
-    assert figures.ordered_sets(cells) == ['0-2-4-6-8-10', '6-8-10', '8-10'] and figures.ordered_sets(pd.DataFrame()) == []
-    fig, axes = plots.grid(2, 1)
-    axes[0, 0].set_xlim(1, 10)
-    axes[1, 0].set_xlim(5, 100)
-    plots.share_limits(axes)
-    assert axes[0, 0].get_xlim() == axes[1, 0].get_xlim() == (1, 100)
-
-
-def test_error_vs_dimension_puts_every_set_in_one_panel_for_exact_pt_and_per_scorer(tmp_path):
-    cells = pd.DataFrame([dict(system='fe2s2', condition=f'c{s}', frame='CASSCF', senset=s, scorer=scorer, rounds=r, angles='en-csf', pp_rot='analytical_max20', shots=shots,
-                               n=3, geom_mean=1e-3 / shots ** .2, geom_sem_factor=1.1, mean_dim=d * shots ** .3)
-                          for s, d in (('0-2-4-6-8-10', 3.), ('8-10', 1.)) for scorer in ('en_noamp', 'en_bandit_loo', 'en_bandit_loo_goodturing')
-                          for r in (3, 9) for shots in (1e4, 1e5)])
-    best = pd.DataFrame({'system': 'fe2s2', 'frame': 'CASSCF', 'source': 'u', 'shots': [1e4, 1e5], 'reps': 1, 'geom_mean': [.2, .1], 'mean_dim': [50, 80], 'n': 5})
-    sty = study('fe2s2')
-    made = figures.error_vs_dimension_by_set(sty, cells, best, pd.DataFrame(columns=['system', 'dim', 'err', 'seed', 'frame']), ['fe2s2'], tmp_path,
-                                             {}, 'subset', suffix='_en_csf', title='EN-CSF angles')
-    assert [m.name for m in made] == ['benchmark/error_vs_dimension_exact_pt_en_csf', 'benchmark/error_vs_dimension_by_scorer_en_csf']
-    assert all((tmp_path / 'figures' / f'{m.name}.png').exists() for m in made)
-
-
 def test_bands_are_one_standard_deviation_over_the_replicates_on_the_axis_they_are_drawn_on():
     frame = pd.DataFrame({'geom_sd_factor': [1.1, 1.2], 'std_dim': [30., 40.], 'n': [9, 4]})
     error = plots.uncertainty(frame, 'mean_dim', 'geom_mean')
@@ -201,7 +181,7 @@ def test_geometric_summary_reports_the_sd_of_the_logs_and_replicate_points_keep_
 
 def test_ucj_legend_states_the_fixed_configuration_or_that_the_best_was_taken():
     rows = pd.DataFrame({'source': 'u', 'frame': 'CASSCF', 'reps': [3, 3], 'split_spins': [True, True], 'n': 5, 'system': 's'})
-    assert figures.ucj_names(rows)['u'].startswith('UCJ-SQD, reps = 3, split spins on, CCSD angles, n=5')
+    assert figures.ucj_names(rows)['u'].startswith('UCJ-SQD, reps = 3, split spins on, CCSD angles, 5 replicates')
     mixed = rows.assign(reps=[2, 3])
     assert 'best reps and split spins (reps annotated)' in figures.ucj_names(mixed)['u']
 

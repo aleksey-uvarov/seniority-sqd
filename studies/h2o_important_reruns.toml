@@ -14,6 +14,7 @@ chem_acc_ha = 0.0016
 min_shots = 1000
 output_dir = "results/h2o/important_reruns"
 sweep_root = "experiments/H2O_sweep"
+held_fixed = { rounds = 3, window = 1 }     # every figure and table holds these unless it varies them (the rounds and window ablations)
 
 [systems."0.96"]
 geometry = "0.96"
@@ -208,8 +209,8 @@ label = "Declared headline: EN-CSF angles, W = 1, final analytical rotation (20)
 
 [benchmark.qsense]
 experiment = "h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-en-csf_thetaref0_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"
-method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing", "en_bandit_block"]
-rounds = [3, 9]
+method = ["en"]     # the headline: exact PT (amplitude access as benchmark.exact_pt_amplitude_access says) at the default R
+rounds = [3]
 pp_rot = "analytical_max20"
 
 [benchmark.ucj]
@@ -260,16 +261,6 @@ reference = false
 levels = [false, true]
 filter = { condition = ["h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-en-csf_thetaref0_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], method = ["en"], pp_rot = ["analytical_max20"] }
 blocks = ["system", "rounds"]
-
-[[comparison]]
-name = "good_turing"
-description = "Good-Turing against maximum-likelihood deflation."
-factor = "method"
-reference = "en_bandit_loo"
-levels = ["en_bandit_loo", "en_bandit_loo_goodturing"]
-filter = { condition = ["h2o_0.96+1.44+1.92_HF_csf0-5_ucsf0-5_sen0-2-4_angles-en-csf_thetaref0_nosupmp2_orbene-diag_h1_mp2thrsh0.0_noavo_expl0.0_adapt1.0_window1_beta0.0_noskipunfunded_noenrichrounds_perstateseed_tol1e-08_enrich_nosplitspins"], pp_rot = ["analytical_max20"] }
-blocks = ["system", "rounds"]
-dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
 
 [[comparison]]
 name = "angle_source"

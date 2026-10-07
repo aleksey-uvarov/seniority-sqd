@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
+from fractions import Fraction
 from itertools import product
 from pathlib import Path
 from typing import Any, Literal
@@ -39,7 +40,7 @@ class SchemaError(ValueError):
 class Method:
     key: str
     label: str
-    family: Literal["baseline", "oracle", "bandit"]
+    family: Literal["baseline", "oracle", "bandit", "adaptive_uniform"]
     amp_access: bool = False          # reads --explicit-access-to-qsense-amplitudes
     gauge_sensitive: bool = False     # scores through the Helm/pyci coupling phase (legacy/history.py)
 
@@ -54,6 +55,8 @@ METHODS: dict[str, Method] = {m.key: m for m in (
     Method("en_bandit_loo", "Deflated PT (MLE)", "bandit", gauge_sensitive=True),
     Method("en_bandit_loo_goodturing", "Deflated PT (Good--Turing)", "bandit", gauge_sensitive=True),
     Method("en_bandit_block", "Full-batch leave-out", "bandit"),
+    # Constant score: every round spreads its budget evenly over the ACTIVE states (the sector-growth arm without a scorer).
+    Method("uniform_sectors", "Uniform over active sectors", "adaptive_uniform"),
 )}
 BASELINE = next(m.key for m in METHODS.values() if not m.adaptive)
 
@@ -252,19 +255,21 @@ class Knob:
     flag: str | None = None
     token: str = ""                   # experiment-name token (default: name without underscores)
     ucsf_key: bool = False            # feeds the csf_ucsf_cache UCSF key (sqdlab.sweep warm-up)
+    legacy: bool = False              # read-only, kept so old records and round-file tokens still load
 
     def name_token(self, value: Any) -> str:
         """``value`` as an experiment-name fragment: ``csf0-9``, ``angles-en-csf``, ``enrich``/``noenrich``."""
         token = self.token or self.name.replace("_", "")
         if isinstance(value, bool):
             return token if value else f"no{token}"
-        text = Path(value).stem if self.name == "orbene_file" else _fmt(value)
+        text = Path(value).stem if self.name == "orbene_file" else _fmt(value).replace("/", "-")
         return f"{token}{text}" if text[:1].isdigit() else f"{token}-{text}"
 
     def check(self, values: Sequence[Any]) -> list[Any]:
         """Canonical form of a sweep's value list, validated; raises SchemaError."""
         if self.encode is None:
-            raise SchemaError(f"knob {self.name!r} is read-only; sweeps cannot set it")
+            raise SchemaError(f"knob {self.name!r} is " + ("a legacy knob, read-only" if self.legacy else "read-only")
+                              + "; sweeps cannot set it")
         if not values:
             raise SchemaError(f"knob {self.name!r} has an empty value list")
         if not self.listable and len(values) != 1:
@@ -393,6 +398,40 @@ def _read_orbene_file(cfg: Config) -> str | None:
     return _repo_path(cfg["orbene_input"]) if cfg.get("orbene_input") else None
 
 
+def _canonical_uniform_frac(value: Any) -> str:
+    """first_round_uniform_frac as typed (``0.25``, ``1/3``); the round-file token writes ``/`` as ``-``."""
+    text = str(value).strip().replace("-", "/")
+    try:
+        frac = Fraction(text)
+    except ValueError as exc:
+        raise SchemaError(f"first_round_uniform_frac {value!r} is not a decimal or a fraction like 1/3") from exc
+    if not 0 < frac < 1:
+        raise SchemaError(f"first_round_uniform_frac {value!r} is not in (0, 1)")
+    return text
+
+
+# main.py's sector_expansions and sector_step when absent, before --gradual_sector_growth made them mandatory (2026-10-07):
+# growth rows and round files of that time that omit them mean 2 (old file names drop `_step2`).
+LEGACY_GROWTH_DEFAULT = 2
+
+
+def _read_gradual_sector_growth(cfg: Config) -> bool:
+    """Records written before the explicit mode switched growth on through ``initial_sectors`` alone."""
+    return parse_bool(cfg.get("gradual_sector_growth"), missing=cfg.get("initial_sectors") is not None)
+
+
+def _read_growth_setting(key: str) -> Callable[[Config], int | None]:
+    def read(cfg: Config) -> int | None:
+        if cfg.get(key) is not None:
+            return parse_int(cfg[key])
+        return LEGACY_GROWTH_DEFAULT if cfg.get("initial_sectors") is not None else None
+    return read
+
+
+def _legacy(knob: Knob) -> Knob:
+    return replace(knob, encode=None, legacy=True, default=Default.OMIT, flag=None)     # the driver no longer has its flag
+
+
 def _read_prior(cfg: Config) -> str:
     for key, label in (("clairvoyant", "clairvoyant"), ("approx_clairvoyance_exp", "exp"),
                        ("approx_clairvoyance_boltzmann", "boltzmann")):
@@ -439,8 +478,10 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     _simple("shots", "shots", "--shots", cast=parse_int, label="$N$", stem=Stem("shots")),
     _simple("rounds", "adaptive_n_rounds", "--adaptive-n-rounds", cast=parse_int, label="$R$", applies=_ADAPTIVE,
             pp_forward=False, stem=Stem("rounds")),
+    # Retired 2026-10-07 (a uniform slice of every round): sweeps may set only 0. Old flag rows keep their recorded value, the parameter
+    # of their enlarged round 1 (exploration_first_round).
     _simple("exploration", "exploration", "--exploration", cast=parse_float, label="exploration", applies=_ADAPTIVE,
-            default=(0.0,), pp_forward=False, stem=Stem("exploration"), token="expl"),
+            default=(0.0,), pp_forward=False, stem=Stem("exploration"), token="expl", choices=frozenset({0.0})),
     _simple("adaptation", "adaptation", "--adaptation", cast=parse_float, label="adaptation", applies=_ADAPTIVE,
             default=(1.0,), pp_forward=False, stem=Stem("adaptation"), token="adapt"),
     _simple("window", "en_bandit_window", "--en-bandit-window", cast=parse_int, label="$W$", applies=_BANDIT,
@@ -456,6 +497,34 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     _simple("enrich_between_rounds", "enrich_between_rounds", "--enrich-between-rounds", cast=parse_bool,
             label="between-round spin completion", missing=False, applies=_ADAPTIVE, default=(False,),
             pp_forward=False, stem=Stem("enrichrounds", flag=True), token="enrichrounds"),
+    # Round 1 is one uniform pool of ceil(u*N) shots, the other rounds split the rest evenly
+    # (utils_sample_reallocation_optimized._round_schedule); absent = an even 1/R share. A decimal as typed, or a fraction such as "1/3".
+    _simple("first_round_uniform_frac", "first_round_uniform_frac", "--first-round-uniform-frac", cast=_canonical_uniform_frac,
+            label="round-1 uniform share", applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
+            stem=Stem("firstrounduniformfrac"), token="firstrounduniformfrac"),
+    # Legacy (replaced by first_round_uniform_frac, 2026-10-07; plan_2026-10-06_unify_first_round_share.md maps every old setting):
+    # exploration all in round 1, merged with round 1's uniform adaptation share (records before the flag: False) ...
+    _legacy(_simple("exploration_first_round", "exploration_first_round", "--exploration-first-round", cast=parse_bool,
+                    label="exploration in round 1", missing=False, applies=_ADAPTIVE, pp_forward=False,
+                    stem=Stem("explfirstround", flag=True), token="explfirstround")),
+    # ... and the share of the adaptation pool spent in round 1 (absent = an even split over all rounds).
+    _legacy(_simple("first_round_share", "first_round_share", "--first-round-share", cast=parse_float, label="round-1 share",
+                    applies=_ADAPTIVE, pp_forward=False, stem=Stem("firstshare"), token="firstshare")),
+    # Gradual sector growth (utils_sample_reallocation_optimized._round_schedule): round 1 allocates only over the states of the initial
+    # seniority sectors; at the start of each of the next `sector_expansions` rounds every sector within `sector_step` of an active one joins.
+    # The mode makes all three mandatory. Records written before the mode (2026-10-07) switched it on through initial_sectors alone, and
+    # their missing sector_expansions / sector_step mean 2. The mode's file token is `_sectors`.
+    replace(_simple("gradual_sector_growth", "gradual_sector_growth", "--gradual-sector-growth", cast=parse_bool,
+                    label="gradual sector growth", applies=_ADAPTIVE, default=Default.OMIT, listable=False, pp_forward=False,
+                    stem=Stem("sectors", flag=True), token="gradualsectorgrowth"), read=_read_gradual_sector_growth),
+    _simple("initial_sectors", "initial_sectors", "--initial-sectors", cast=str, label="initial sectors", applies=_ADAPTIVE,
+            default=Default.OMIT, listable=False, pp_forward=False, stem=Stem("sectors"), token="sectors"),
+    replace(_simple("sector_expansions", "sector_expansions", "--sector-expansions", cast=parse_int, label="sector expansions",
+                    applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False, stem=Stem("expansions"), token="expansions"),
+            read=_read_growth_setting("sector_expansions")),
+    replace(_simple("sector_step", "sector_step", "--sector-step", cast=parse_int, label="sector step", applies=_ADAPTIVE,
+                    default=Default.OMIT, pp_forward=False, stem=Stem("step"), token="step"),
+            read=_read_growth_setting("sector_step")),
     # Per-state RNG streams (main.py --per_state_seeding, docs/per_state_seeding.tex): same law per run, common
     # random numbers across runs that share a seed. Records written before the flag existed used the shared stream.
     _simple("per_state_seeding", "per_state_seeding", "--per-state-seeding", cast=parse_bool,

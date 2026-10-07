@@ -54,9 +54,9 @@ def test_scorer_names_apply_only_to_scorer_levels():
 
 def test_curve_label_states_angles_rounds_and_replicates():
     frame = pd.DataFrame({'angles': ['en-csf'] * 3, 'rounds': [3.] * 3, 'n': [5, 3, 5]})
-    assert plots.curve_label('MLE deflated PT', frame) == 'MLE deflated PT, EN-CSF angles, R=3, n=3-5'
-    assert plots.curve_label('Uniform sampling', pd.DataFrame({'angles': ['mp2'], 'rounds': [np.nan], 'n': [5]})) == 'Uniform sampling, MP2 angles, n=5'
-    assert plots.curve_label('UCJ-SQD', pd.DataFrame({'n': [5]}), angles='CCSD') == 'UCJ-SQD, CCSD angles, n=5'
+    assert plots.curve_label('MLE deflated PT', frame) == 'MLE deflated PT, EN-CSF angles, 3 rounds, 3-5 replicates'
+    assert plots.curve_label('Uniform sampling', pd.DataFrame({'angles': ['mp2'], 'rounds': [np.nan], 'n': [5]})) == 'Uniform sampling, MP2 angles, 5 replicates'
+    assert plots.curve_label('UCJ-SQD', pd.DataFrame({'n': [5]}), angles='CCSD') == 'UCJ-SQD, CCSD angles, 5 replicates'
 
 
 def study_with(sections):
@@ -77,7 +77,7 @@ def test_comparisons_get_a_figure_and_a_table_but_no_tests(tmp_path):
     names = {m.name for m in made}
     assert 'ablations/ablation_rounds_on_off_en_csf_vs_shots' in names and 'diagnostics/comparison_rounds_en_csf_vs_shots' in names     # angle source and view in every name
     assert 'ablations/comparison_rounds' not in names and not (tmp_path / 'figures' / 'ablations' / 'comparison_rounds.png').exists()
-    out = tmp_path / 'tables'
+    out = tables.TableDir(tmp_path / 'tables')
     assert tables.ablation_table(study, spec, data_, out, 'comparison') == ['comparison_rounds_en_csf']
 
 
@@ -94,7 +94,8 @@ def test_every_figure_has_a_tex_with_provenance(tmp_path, monkeypatch):
     monkeypatch.setattr(benchmark, 'load_ucj', lambda s: ucj)
     benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
     index = figures.run(study, frame, output_dir=tmp_path, provenance=Provenance.build(study, {}))
-    assert {'benchmark/error_vs_shots_en_csf', 'benchmark/error_by_method_bars_en_csf'} <= set(index.figure)     # one figure per angle source by default
+    assert {'diagnostics/error_vs_shots_all_scorers_en_csf', 'diagnostics/error_vs_dimension_all_scorers_en_csf'} <= set(index.figure)     # one per angle source
+    assert not any('bars' in f or 'by_scorer' in f or f.startswith('convergence/') for f in index.figure)
     for name in index.figure:
         tex = (tmp_path / 'figures' / f'{name}.tex').read_text()
         assert (tmp_path / 'figures' / f'{name}.pdf').exists() and '\\includegraphics' in tex and '\\caption[' in tex
@@ -184,3 +185,20 @@ def test_figures_run_without_any_figure_and_captions_separate_ucj_from_qsense(tm
 def test_ols_level_names_are_cleaned_in_one_place():
     assert ablate.clean_level("C(Q('rounds'), Treatment(reference=3))[T.9]") == '9' and ablate.clean_level('unavailable') == 'unavailable'
     assert ablate.clean_level("C(Q('window'), Treatment(reference=1.0))[T.3.0]") == '3'
+
+
+def test_fixed_conditions_box_lists_constants_and_per_system_constants():
+    from dataclasses import replace
+    from sqdlab import figures
+    study = replace(load_study_or_skip('studies/fe2s2.toml'), fixed_conditions=('Fe2S2 (30e, 20o)',))
+    frame = pd.DataFrame({'system': ['a', 'a', 'b', 'b'], 'shots': [1e4, 1e5, 1e4, 1e5], 'angles': ['en-csf'] * 4, 'rounds': [3, 9, 3, 9],
+                          'initial_sectors': ['0', '0', '0-2-4', '0-2-4'], 'senset': ['0-2-4-6'] * 4, 'round1_budget_share': [1 / 3, 1 / 9, 1 / 3, 1 / 9]})
+    text = ' | '.join(figures.fixed_conditions_lines(study, frame))
+    assert text.startswith('Fe2S2 (30e, 20o)')
+    assert 'pair angles: EN-CSF angles' in text
+    assert 'initial sectors:' in text and '{0}' in text and '{0, 2, 4}' in text
+    assert 'share of the budget in round 1: even split (1/R)' in text
+    assert '$R$:' not in text          # rounds vary: they are drawn, not fixed
+    assert text.endswith('shots: $10^{4}$ to $10^{5}$')
+    arms = frame.assign(round1_budget_share=[0.25, 0.25, 1 / 3, 1 / 9])
+    assert 'R = 3: 0.25, 0.333' in ' | '.join(figures.fixed_conditions_lines(study, arms))

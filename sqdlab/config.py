@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import product
 from pathlib import Path
 from types import MappingProxyType
@@ -59,11 +59,25 @@ def declared_angle_sources(experiments: Mapping[str, Experiment]) -> list[str]:
     return list(dict.fromkeys(a for exp in experiments.values() for a in exp.knobs.get("angles", ())))
 
 
+def held_fixed_in(study: Study, spec: Mapping[str, Any]) -> Mapping[str, Any]:
+    """``spec`` with the study's ``held_fixed`` settings (e.g. R = 3, W = 1): each joins its filter, and leaves its blocks and interaction, unless
+    it is the factor or the declaration's own filter already sets it. One setting varies per figure; the others stay at the study's default."""
+    fixed = {k: v for k, v in study.held_fixed.items() if k != spec["factor"] and k not in spec.get("filter", {})}
+    if not fixed:
+        return spec
+    out = {**spec, "filter": {**spec.get("filter", {}), **{k: [v] for k, v in fixed.items()}},
+           "blocks": [b for b in spec.get("blocks", []) if b not in fixed]}
+    if out.get("interaction") in fixed:
+        del out["interaction"]
+    return out
+
+
 def contrast_specs(study: Study, section: str) -> list[Mapping[str, Any]]:
     """The declarations of ``section`` with ``by_angles = true`` expanded: one per angle source the experiments declare, named
-    ``<name>_<angle source>`` and filtered to it (by the ``angles`` knob, so no experiment name can go stale). Other declarations pass."""
+    ``<name>_<angle source>`` and filtered to it (by the ``angles`` knob, so no experiment name can go stale). Other declarations pass. Every
+    declaration first gets the study's ``held_fixed`` settings (:func:`held_fixed_in`)."""
     out: list[Mapping[str, Any]] = []
-    for spec in study.sections.get(section, []):
+    for spec in (held_fixed_in(study, spec) for spec in study.sections.get(section, [])):
         if not spec.get("by_angles"):
             out.append(spec)
             continue
@@ -163,6 +177,8 @@ class Study:
     experiments: Mapping[str, Experiment]
     labels: Mapping[str, str]
     sections: Mapping[str, Any]
+    fixed_conditions: tuple[str, ...] = ()     # lines for the box every figure carries (what the data cannot tell: electrons, orbitals, basis, ...)
+    held_fixed: Mapping[str, Any] = field(default_factory=dict)     # knob -> the value every figure holds it at unless the figure varies it
 
     def frame_index(self) -> dict[str, tuple[str, str]]:
         """Repo-relative FCIDUMP path -> (system, frame)."""
@@ -427,7 +443,7 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
 
 
 # columns an analysis section can filter or model on: the run table (with its errors), the UCJ table
-_RUN_COLUMNS = frozenset((*RUN_COLUMNS, *REFERENCE, *LEGACY_COLUMNS, "S2_headline", "scorer"))     # scorer: method, with _noamp for exact PT without amplitude access
+_RUN_COLUMNS = frozenset((*RUN_COLUMNS, *REFERENCE, *LEGACY_COLUMNS, "S2_headline", "scorer", "uniform_budget_share", "round1_share", "round1_budget_share"))     # scorer: method, with _noamp for exact PT without amplitude access; uniform_budget_share: analysis.prepare
 _UCJ_COLUMNS = frozenset((*UCJ_COLUMNS, *REFERENCE, "S2_headline"))
 
 
@@ -482,7 +498,8 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         for i, raw in enumerate(top.get(section, [])):
             where = f"{section}[{i}]"
             a = _check_keys(raw, where, ("name", "factor", "reference", "levels"),
-                            ("filter", "match", "blocks", "interaction", "defined_by", "bars", "description", "dimension", "by_angles"))
+                            ("filter", "match", "blocks", "interaction", "defined_by", "bars", "description", "dimension", "by_angles",
+                             "curves_by", "folder"))
             if not all(isinstance(a.get(key, False), bool) for key in ("by_angles", "dimension")):
                 raise ConfigError(f"{where}: by_angles and dimension must be true or false")
             expanded = [f"{a['name']}_{angle_suffix(angle)}" for angle in angle_sources or []] if a.get("by_angles") else [a["name"]]
@@ -500,6 +517,10 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
                             *([a["interaction"]] if "interaction" in a else [])], _RUN_COLUMNS | tags, where)
             if a["factor"] in a.get("blocks", ()):
                 raise ConfigError(f"{where}: the factor {a['factor']!r} cannot also be a block")
+            if "curves_by" in a and a["curves_by"] not in a.get("blocks", ()):
+                raise ConfigError(f"{where}: curves_by {a['curves_by']!r} must also be a block (each of its values is tested apart)")
+            if "folder" in a and not re.fullmatch(r"[A-Za-z0-9_-]+", str(a["folder"])):
+                raise ConfigError(f"{where}: folder must be one file-name safe word (e.g. tests)")
             if a["reference"] not in a["levels"] or len(a["levels"]) < 2:
                 raise ConfigError(f"{where}: levels {a['levels']} must hold the reference {a['reference']!r} and another level")
     for i, raw in enumerate(top.get("parity", [])):
@@ -509,7 +530,9 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         _check_columns(p.get("filter", {}), _RUN_COLUMNS | tags, where + ".filter")
         _check_columns(p["keys"].values(), _RUN_COLUMNS | {"mean_dim", "geom_mean", "n"}, where + ".keys")
     if "diagnostics" in top:
-        d = _check_keys(top["diagnostics"], "diagnostics", (), ("dmrg_bond_dims",))
+        d = _check_keys(top["diagnostics"], "diagnostics", (), ("dmrg_bond_dims", "statistical_and_sampling_figures"))
+        if not isinstance(d.get("statistical_and_sampling_figures", False), bool):
+            raise ConfigError("diagnostics.statistical_and_sampling_figures must be true or false")
         dims = d.get("dmrg_bond_dims", [])
         if not isinstance(dims, list) or any(isinstance(v, bool) or not isinstance(v, int) or v < 2 for v in dims):
             raise ConfigError("diagnostics.dmrg_bond_dims must be a list of bond dimensions (integers >= 2)")
@@ -536,7 +559,9 @@ def load_study(path: str | Path) -> Study:
     top = _check_keys(raw, path.name, ("study", "systems"), ("experiment", "labels") + ANALYSIS_SECTIONS)
     s = _check_keys(top["study"], "study", ("name", "label"),
                     ("chem_acc_ha", "min_shots", "timezone", "output_dir", "exclude_dirs", "stage_outputs",
-                     "sweep_root", "name_knobs"))
+                     "sweep_root", "name_knobs", "fixed_conditions", "held_fixed"))
+    if not isinstance(s.get("held_fixed", {}), dict) or set(s.get("held_fixed", {})) - set(KNOBS):
+        raise ConfigError(f"study.held_fixed must map registry knobs to one value each, e.g. {{ rounds = 3, window = 1 }}; known {sorted(KNOBS)}")
     unknown = sorted(set(s.get("name_knobs", ())) - set(KNOBS))
     if unknown:
         raise ConfigError(f"study.name_knobs: unknown knob(s) {unknown}; known {sorted(KNOBS)}")
@@ -573,6 +598,8 @@ def load_study(path: str | Path) -> Study:
         exclude_dirs=_parse_exclude(s.get("exclude_dirs", DEFAULT_EXCLUDE)),
         systems=_frozen(systems), experiments=_frozen(experiments), labels=_frozen(top.get("labels", {})),
         sections=_frozen({k: top[k] for k in ANALYSIS_SECTIONS if k in top}),
+        fixed_conditions=tuple(str(line) for line in s.get("fixed_conditions", ())),
+        held_fixed=_frozen(dict(s.get("held_fixed", {}))),
     )
     named = study.sections.get("benchmark", {}).get("qsense", {}).get("experiment")
     if named is not None:

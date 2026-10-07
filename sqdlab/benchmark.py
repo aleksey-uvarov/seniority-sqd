@@ -91,7 +91,6 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     cells = add_scorer(summarize(data, list(CELL)))
     cells.insert(0, 'curve_id', [identity_name({c: row[c] for c in CELL if c != 'shots'}) for _, row in cells.iterrows()])
     cells.to_csv(csv / 'cells.csv', index=False)
-    cells.drop_duplicates('curve_id')[['curve_id', *[c for c in CELL if c != 'shots']]].to_csv(csv / 'curves.csv', index=False)
     ucj = prepare(attach_errors(load_ucj(study), refs), study)
     settings = study.sections.get('benchmark', {})
     hci_variants = hci(study, settings.get('hci'), refs, output)

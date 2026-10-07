@@ -8,6 +8,7 @@ chem_acc_ha = 1.6e-3
 min_shots = 10_000
 output_dir = "results/n2/previous_data"     # the original runs' report; the re-runs report into results/n2/important_reruns
 sweep_root = "experiments/N2_sweep"     # generated experiments go in <sweep_root>/<experiment name>
+held_fixed = { rounds = 3, window = 1 }     # every figure and table holds these unless it varies them (the rounds and window ablations)
 
 # ── systems: one per active-space Hamiltonian. Frames are distinct integrals of the same
 # Hamiltonian (sqdlab.references asserts equal FCI energies); a frame lists every FCIDUMP
@@ -134,8 +135,8 @@ exact_pt_amplitude_access = "both"     # historical data: exact PT with and with
 
 [benchmark.qsense]
 condition = "HF_orbitals_sample-only"      # MP2 angles; the EN-CSF experiments' round files are ambiguous (two seeds per replicate folder)
-method = ["en", "en_bandit_loo", "en_bandit_block"]
-rounds = [3, 9]
+method = ["en"]     # the headline: exact PT (amplitude access as benchmark.exact_pt_amplitude_access says) at the default R
+rounds = [3]
 senset = "0-2-4-6"
 window = [1]
 beta = [0.0]

@@ -5,8 +5,14 @@ Snapshot: 2026-09-30, `main` after the repository cleanup (written 2026-09-29 ag
 3 skipped with the sweep data on disk. The skips are tests that read sweep data or notebook summary CSVs that are not in git
 (`test_suite/study_data.py`), plus three that need an `FE2S2_FCIDUMP` env var (`test_suite/test_orbene.py`).
 
+Update 2026-10-06, against the working tree of branch `sector-growth` (much of it uncommitted; marked "uncommitted" below): the
+round-1 and sector-growth options of the adaptive sampler (§3.8), the split-spin and ffsim-bitstring fixes (§3.10, §3.12, bug ledger
+R-38, R-39), the reverse pair-move sign fix (§3.4, R-40), the 14-orbital N2 system and its studies (§1, §3.13), the matrix-free FCI
+reference (§3.14). Test suite with the sweep data on disk: 504 passed, 3 skipped, 1 failed (a test that depends on the cache state on
+disk, bug ledger O-18). Open problems that are not investigations have pages in `docs/unsolved/`.
+
 Paths marked † are not on `main`: they live on the tag `investigations-2026-09-30` (branch
-`archive/investigations-2026-09-30`; see `docs/investigations/README.md`).
+`archive/investigations-2026-09-30`; see `docs/solved/README.md`).
 
 Every implementation claim below names a file and, where possible, a function. Status labels:
 
@@ -29,8 +35,12 @@ UCJ state of standard SQD is replaced by a family of states built from spin-adap
 and "dressed" with pair-excitation rotations (UCSFs). Shots can be reallocated across these states over several
 adaptive rounds using a scorer. The standard UCJ-SQD pipeline and HCI serve as baselines.
 
-Systems with Hamiltonians in the repo: N2 cc-pVDZ 10o/10e at several bond lengths, [2Fe-2S] 10e/10o CASSCF
-active space, H2O cc-pVDZ 6o/8e at three geometries, H2/STO-3G at 0.7414 Å (`hamiltonians/h2_sto3g_0.7414_*`).
+Systems with Hamiltonians in the repo: N2 cc-pVDZ 10o/10e at several bond lengths, N2 cc-pVDZ (10e,14o) at 1.10, 1.50 and
+2.50 Å (`hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/`, generated 2026-10-02; active
+orbitals 2 to 15), [2Fe-2S] 10e/10o CASSCF active space, H2O cc-pVDZ 6o/8e at three geometries, H2/STO-3G at 0.7414 Å
+(`hamiltonians/h2_sto3g_0.7414_*`). For the 14o system, `hamiltonians/N2_at_different_stretch_distances/14o/utils_gs_sector_seclection_cheating.py`
+(`seniority_truncated_ground_state`, sector weights, low-bond-dimension DMRG comparison) and `gs_seniority_14o.ipynb` analyse the exact
+state; they read the exact ground state and are diagnostics, not part of the method.
 
 ---
 
@@ -140,7 +150,7 @@ Tiers: `direct`, `donor`, `pool` (only with `--supplement_en_by_mp2`, kept "only
 `main.py`), `discarded` (θ=0).
 
 Investigated and kept off `main`: angles read off the exact FCI vector ("oracle" angles), alternative rules for
-psi_ref's own angles, and a psi_ref orthogonal to the sampled spin coupling (`docs/investigations/`).
+psi_ref's own angles, and a psi_ref orthogonal to the sampled spin coupling (`docs/solved/`).
 
 ### 3.4 Pair selection and UCSF construction — ACTIVE
 
@@ -153,6 +163,9 @@ psi_ref's own angles, and a psi_ref orthogonal to the sampled spin coupling (`do
 
 Known modelling limitation, stated in the `per_csf_thetas.py` docstring ("Known limitation"): with several
 pairs per CSF, each θ is derived as if alone, so the reference weight is ∏cos θ (over-rotation).
+
+`make_pair_ex_space_fast` applies a reverse move (pair in the particle orbital, hole orbital empty) with one sign flip per pair; until
+2026-10-06 the flip sat inside the per-determinant loop (bug ledger R-40, uncommitted fix; latent, no reverse rows in stored data).
 
 AVO (`--avo`): `main.ucsfs_from_avo` (`main.py`) → `select_ia_pairs_avo_parallel.select_ia_pairs_AVO_1by1_parallel`
 → `avo_utils.py` (`opt_E_UCSF_manual`, `E_UCSF_manual`, …; extracted from the deleted `util_CSF_and_UCSF_2.py` in
@@ -188,9 +201,11 @@ are deduplicated on the fly by their integer key `sd[1][0]` (`main.py`).
 
 | object | responsibility |
 |---|---|
-| `adaptive_sample` | R rounds; exploration/adaptation/wisdom budget split; round-by-round diagonalization; `round_history` and `round_summary`; optional `enrich_fn` (`--enrich_between_rounds`) |
+| `adaptive_sample` | R rounds on the schedule of `_round_schedule`; round-by-round diagonalization; `round_history` and `round_summary`; optional `enrich_fn` (`--enrich_between_rounds`) |
+| `_round_schedule` | every round's budget (round 1's uniform pool, the prior share, the scorer-driven rest) and active sectors; the one place that validates the round-1 knob and the growth mode (`ValueError`) |
+| `active_sectors_by_round`, `parse_first_round_uniform_frac`, `SCORERS_BLIND_TO_NEVER_SAMPLED_STATES` | growth's active sets; the round-1 share as an exact fraction; the scorers refused under growth |
 | `ReoptScorerArgs`, `StateSnapshot`, `GlobalContext` | data passed to scorers |
-| `make_en_scorer` | **oracle** EN score over the full unseen-determinant distribution of each state; `explicit_access_to_qsense_amplitudes` toggles probability weighting (`--no_explicit_access_to_qsense_amplitudes`) |
+| `make_en_scorer` | exact PT: EN score over the full unseen-determinant distribution of each state; `explicit_access_to_qsense_amplitudes` toggles probability weighting (`--no_explicit_access_to_qsense_amplitudes`) |
 | `_make_en_bandit_core` | sliding-window (W) average + SW-UCB bonus (β); shared by the oracle-free scorers |
 | `make_en_bandit_loo_scorer` | oracle-free "deflated PT"/MLE: closed form q_d = c_d²(h_dd−E0)/(1−c_d²) |
 | `make_en_bandit_block_scorer` | oracle-free leave-out re-diagonalization of each state's latest batch |
@@ -198,6 +213,51 @@ are deduplicated on the fly by their integer key `sd[1][0]` (`main.py`).
 | `make_pyci_diagonalizer` | incremental, warm-started PyCI ground-state solver kept in a closure |
 | `pyci_to_interleaved_phase` | converts pyci (α-string then β-string) eigenvector signs to the interleaved convention of `utilcsf.Helm_between_SDs` |
 | `P_MIN`, `COEFF_CUTOFF`, `DIV_GUARD` | numerical guards (`docs/adaptive_scorer_gauge_and_floors.md` §3) |
+
+`make_uniform_scorer` (`--adaptive_sampling_scorer uniform_sectors`, uncommitted) scores every active state the same; it is the
+uniform-allocation arm under sector growth.
+
+Round 1 and gradual sector growth (2026-10-07, uncommitted, branch `sector-growth`;
+`docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, revision 7; `adaptive_sample` arguments, `main.py` options, driver options
+with dashes, sqdlab knobs of the same names):
+
+| option | effect |
+|---|---|
+| `--first_round_uniform_frac` u | round 1 is one uniform pool of `ceil(u*N)` shots over the round-1 active states (no score exists yet); rounds 2..R split the rest evenly (`_split_budget(N - ceil(u*N), R - 1)`), all scorer-driven. A decimal as typed (`0.25`) or a fraction (`1/3`), converted through its text, so 0.1 is exactly 1/10 (`Fraction(0.1)` from the float would give 1001 shots at 1e4). Needs `--adaptation 1` and R ≥ 2. Unset: round 1 is `_split_budget(N, R)[0]` = ceil(N/R), still one uniform pool, which is exactly the former e = 0 schedule. File token `_firstrounduniformfrac<value>` (`/` written `-`) |
+| `--exploration` | **retired**: accepts only 0 (`main.py`, the driver and the sqdlab knob refuse anything else; `--read_only` post-processing of old samples still accepts their value). It was a uniform slice of every round (bug ledger R-43). Kept as an option, a driver dimension and a knob so TOMLs and resume keys stay valid; `_expl0.0` stays in file names |
+| `--gradual_sector_growth` with `--initial_sectors`, `--sector_expansions`, `--sector_step` | round 1 allocates only over the initial sectors; at the start of each of the next `sector_expansions` rounds every sector within `sector_step` of an active one joins (only sectors with states). All three settings are mandatory with the mode and an error without it (no defaults); every initial sector must have states (no phantom sectors). File token `_sectors<s>_expand<n>_step<k>`, always all three |
+
+- **Schedule and checks** live in `_round_schedule(N, R, u, states per sector, growth settings, scorer name)`. It raises `ValueError` when
+  round 1 has fewer shots than round-1 active states (the message gives the smallest N, and the smallest u when u is set), when the growth
+  settings are inconsistent or name a sector without states, and when an approximate scorer is used under growth. `adaptive_sample` calls
+  it before round 1; `main.round_schedule_options` calls it before any CSF is built (one stand-in state per sector), and `main.py` again
+  once the CSFs are counted (one UCSF per CSF, and a pair excitation keeps the seniority), before the UCSFs are built.
+- **Sector universe in `main.py`:** `--seniorities`, else 0..`--max_seniority`, else (neither given) every even seniority the CSF window
+  allows, always capped by the window. With neither option, only the sectors growth reaches are generated. With either, sectors growth never
+  reaches get a loud warning, not an error (the 10o {0} blocks with senset 0-2-4-6 reach only {0, 2, 4}). The sweep driver always passes
+  `--max_seniority`, so a declared senset is never shrunk. `--max_seniority` defaults to None (read as 4) so that `main.py` can tell.
+- **Who funds a newly opened sector:** rounds never reset; a sector opening after round 1 gets no extra batch and its states compete in
+  the scorer like every other active state. Exact PT scores a never-sampled state from its full unseen distribution (a fresh sector may
+  take most of a round: the scorer doing its job); `uniform_sectors` scores every active state the same. MLE, Good-Turing and block
+  deflated PT score a never-sampled state exactly 0 at β = 0 (and at the wrong scale for β > 0, negative result A6), so they are refused
+  under growth whatever β is; the Good-UCB scorer (`docs/unsolved/2026-10-06_en_bandit_goodturing_ucb.md`) is meant to be allowed there.
+- **Old settings** map exactly (golden fixtures `test_suite/data/round_one_fixtures.json`, recorded from the code before the change and
+  replayed draw for draw by `test_first_round_uniform_frac.py`): `--exploration_first_round` with e = 0.1 / 0.25 is u = 0.4 / 0.5 at R = 3
+  and 0.2 / `1/3` at R = 9 (u = e + (1 - e)/R); `--first_round_share` f is u = f; old growth with defaults is `--gradual_sector_growth`
+  with `--sector_expansions 2 --sector_step 2`.
+- **Legacy knobs:** `exploration_first_round` and `first_round_share` are gone from `main.py` and the driver and stay in the registry as
+  read-only knobs (`Knob.legacy`), so old rows fill their columns and old tokens (`_explfirstround`, `_firstshare`) parse; a generated
+  block that sets them is refused ("legacy knob, read-only"); the driver's resume key keeps them, so old flagged rows stay distinct. The
+  `exploration` column keeps its recorded meaning on old flag rows (the parameter of their enlarged round 1).
+- **Old growth records and round files:** a missing `sector_expansions` / `sector_step` on a row with `initial_sectors` reads as 2
+  (registry and `layout.parse_round_file`, which old `_step2`-less names need), and such a row reads `gradual_sector_growth = true`; the
+  driver's `config_to_key` fills the same, so old rows key like the same run today.
+- **Round-1 label:** round 1 is logged as `shots_explore` (`shots_adapt` = 0) for every new run; old `--first_round_share` round files
+  have it in `shots_adapt`. No analysis reads the split (`sqdlab/rounds.py` only requires the column and uses `shots_round_total`).
+- **Derived columns** (`sqdlab.analysis.prepare`): `round1_budget_share` reads u first, then the legacy share, e + (1 - e)/R for flag rows,
+  else 1/R; `uniform_budget_share` equals it except on rows that spread a retired exploration slice (e + (1 - e)/R) and is 1 for uniform
+  sampling (on old `first_round_share` rows it went from 1/R to f, a fix); `round1_share` labels growth runs by u (or the legacy share, or
+  "even"); `sector_growth` was renamed `gradual_sector_growth` (the knob, False for uniform sampling).
 
 `--en_bandit_skip_unfunded` (`remember_only_the_good_times`) stops a zero-shot round from writing a 0 score into the
 window. The scorers `product_space_en`, `string_novelty`, `diagonal` and the single `en_bandit` scorer are gone
@@ -218,9 +278,10 @@ shells, input first (rewritten in `caf1c0ae`). Applied once after sampling+dedup
 `main.py`: PyCI `fullci_wfn` + `sparse_op`, `op.solve(n=1, tol=--eigensolver_tol or 1e-9)`;
 occupations assumed `(NELEC//2, NELEC−NELEC//2)` (comment: "this is lo-key a bug", `main.py`).
 `main.compute_spin_expectation` prints `[SPIN]`. `--split_spins`: PySCF `selected_ci.kernel_fixed_space` over the
-α×β product of sampled strings (`main.py`); not used in reported results
+α×β product of sampled strings (`main.py`), with `SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000` Davidson iterations and a `RuntimeError` if it
+does not converge (PySCF's default of 100 stopped silently; bug ledger R-38, uncommitted fix); not used in reported results
 (`docs/current_rough_draft.tex:1125-1132`). There is **no spin targeting**: the lowest root of the subspace is
-returned whatever its spin (`docs/investigations/2026-09-24_n2_stretched_wrong_spin_and_mp2.md`).
+returned whatever its spin (`docs/solved/2026-09-24_n2_stretched_wrong_spin_and_mp2.md`).
 
 ### 3.11 Post-sampling orbital rotation — ACTIVE
 
@@ -234,7 +295,12 @@ the unrotated one. Flags `--rotate_orbitals`, `--rotation_gradient_method {fd,an
 ### 3.12 Baselines — ACTIVE
 
 - UCJ-SQD: `standard_sqd.py` (ffsim `UCJOpSpinBalanced` from T1/T2, sampling, PyCI; `--reps`, `--ccsd_preparation`,
-  `--allow_nonconverged_ccsd`, rotation flags). `sqdlab/prepare_ucj.py` builds a CCSD bundle with the
+  `--allow_nonconverged_ccsd`, rotation flags). Sampled ffsim `STRING` bitstrings are the beta string followed by the alpha string;
+  `ffsim_string_to_alpha_beta` splits them and `revert_and_interleave` writes the interleaved `--sample_only` files (until 2026-10-06 both
+  read them as alpha then beta, bug ledger R-39, uncommitted fix). `--split_spins` uses the same Davidson cap and convergence check as
+  `main.py` (R-38). Which recipe is the Fe2S2 UCJ baseline of the manuscript is open
+  (`docs/unsolved/2026-10-02_ucj_support_and_preparation_report.md` §9: RHF-CCSD UCJ is orthogonal, ~1e-7, to the
+  antiferromagnetic ground state; the current `input` + CASSCF curve should not be shown). `sqdlab/prepare_ucj.py` builds a CCSD bundle with the
   reference→input basis matrix C and the state is rotated back into the input basis before sampling
   (`docs/ucj_original_basis.md`†). Sweeps: `experiments/parameter_sweep_standard_sqd.py`.
 - HCI: `experiments/fe2s2_hci_seed_comparison.py` (HF vs antiferromagnetic Néel seeds, PyCI and PySCF);
@@ -249,6 +315,14 @@ the unrotated one. Flags `--rotate_orbitals`, `--rotation_gradient_method {fd,an
 | `experiments/run_step3_postprocess.py` | parallel `--from-samples` over replicate folders |
 | `sqdlab/sweep.py` + `studies/*_important_reruns.toml` | orchestrator: one `[[experiment]]` per results directory, deterministic seeds shared by every method of a replicate, `sweep_manifest.jsonl`. The N2 and Fe2S2 re-run recipes (2026-09-30): en-csf and MP2 angles × exact PT with and without amplitude access, MLE and Good-Turing deflated PT, per-state seeding on. Run 2026-10-03: R = 3, 9, 12 everywhere; Fe2S2 EN-CSF experiments 10 replicates (MP2 5); window W = 3 for the bandit scorers in separate EN-CSF experiments (the window is part of the experiment name); uniform sampling in the Fe2S2 main experiments; exact PT with amplitude access only in replicates 1-5 at R = 3 and 9 (`amp_access = [false]` since). Resume is per configuration (the driver reads every JSONL in a results directory), so a longer `rounds` list runs only the new rounds and the pp stage skips processed samples. Directory names (2026-10-04): `[study] name_knobs` (opt-in; both studies use senset, angles, window, enrich_between_rounds, enrich, split_spins, pp_rot) names an experiment by those knobs only and drops the systems list, e.g. `fe2s2_CASSCF_sen6-8-10+8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins`; the existing directories were moved, old to new in `<sweep_root>/RENAMED_2026-10-04.json`. Runs link by file basename, so moving a directory keeps resume and loading intact |
 
+Other studies (2026-10-02 to 06): `studies/n2_14o_pilot.toml` (N2 14o, three CSF windows `0-9`, `2-11`, `2-13`, pair window `0-13`,
+exact PT without amplitude access, `pp_rot = analytical_max20`; tracked), `studies/n2_14o_sector_growth.toml` (window 0-9, growth arms
+against the no-growth baseline, one replicate, `cores = 6` because `--nparal 15` deadlocked the pair selection, bug ledger O-19) and
+`studies/{n2,fe2s2}_exploration_first_round.toml` (round-1 share at R = 3, 9, 12; completed, so their generated blocks became `dir`
+entries on 2026-10-07, the recipes kept as comments) are untracked. The 10-orbital sector-growth study
+(`results/n2/sector_growth`) was deleted by the owner on 2026-10-06. Cache warm-up samples the experiment's smallest declared budget
+(`sqdlab/sweep.py`, `3de808b8`; a fixed 1000 shots failed for windows with more states than that, bug ledger R-41).
+
 Directory layout: `<experiment>/<group>/replicate_<N>/<method>/Results_<tag>_stretch/[pp_<label>/]` (`sqdlab/layout.py`
 docstring). Sweep outputs under `experiments/N2_sweep/`, `experiments/Fe2S2_sweep/` are gitignored except for
 force-added analysis scripts (`372902de`).
@@ -256,7 +330,8 @@ force-added analysis scripts (`372902de`).
 ### 3.14 Analysis and reporting
 
 - `sqdlab/` (ACTIVE): `registry.py` (single source of truth for knobs/methods), `config.py`, `load.py`,
-  `references.py` (FCI per FCIDUMP, frame identity by integrals), `analysis.py`, `stats.py`, `benchmark.py`,
+  `references.py` (FCI per FCIDUMP, frame identity by integrals; PyCI below `MATRIX_FREE_MIN_DETS = 1_000_000` determinants, PySCF
+  matrix-free `direct_spin1` above, convergence checked, bug ledger R-42), `analysis.py`, `stats.py`, `benchmark.py`,
   `ablate.py`, `diagnose.py`, `rounds.py`, `power.py`, `figures.py`, `tables.py`, `parity.py`, `report.py`
   (`python -m sqdlab.report studies/<s>.toml`), `inventory.py`. Output (not tracked): `results/<s>/previous_data/` (the original runs, `studies/<s>.toml`) and `results/<s>/important_reruns/` (the re-runs, `studies/<s>_important_reruns.toml`), whose `unrotated/` subfolder is the `--energy before` view.
   `sqdlab/legacy/` (`history.py` `CODE_CHANGES`, `windows.py`, `probes.py`) tags legacy data by code epoch and is
@@ -304,7 +379,7 @@ helpers (`get_on_idx`, `get_S_squared`, …).
 | `sqd.py` | `expected_unique(p, n)` | used only by `main.sample_from_csf`'s non-default `method="pick_top"` branch (`main.py`); production runs use `"honest"` |
 | `study_amplitudes/three_state_theta_probe.py` | numbers for `docs/three_state_theta_alternative.tex` | set aside (see negative results) |
 | `study_amplitudes/generate_qsense_states*.py`, `get_ucj_distribution.py` | save states/amplitudes instead of regenerating | LEGACY per `60defde6` |
-| `experiments/N2_sweep/n2_pair_amplitude_investigation/{generate,compare}_angle_conditions.py`† | computes every angle scheme on identical rows (`docs/pt_angles_reference_choice.md` §7) | investigation |
+| `experiments/N2_sweep/n2_pair_amplitude_investigation/{generate,compare}_angle_conditions.py`† | computes every angle scheme on identical rows (`docs/unsolved/pt_angles_reference_choice.md` §7) | investigation |
 | `notebooks/on_picking_a_good_reference_state{,_v2}.ipynb`† | FCI/DMRG references for judging `psi_ref` | investigation; some cells stale |
 
 ### 3.17 Benchmarks — ACTIVE (auxiliary)
@@ -354,6 +429,8 @@ determinant counts the sweep parses; stderr carries `[TIMING]`, `[SPIN]`, `[THET
 - **Determinant sign gauge.** `utilcsf` uses interleaved spin orbitals (α0 β0 α1 β1 …); PyCI and PySCF use α-string
   then β-string. Any code mixing a PyCI vector with `Helm_between_SDs` must apply `pyci_to_interleaved_phase`
   (`docs/adaptive_scorer_gauge_and_floors.md` §1).
+- **ffsim bitstrings.** `BitstringType.STRING` is the beta string followed by the alpha string, each with orbital 0 as its rightmost
+  character (`standard_sqd.ffsim_string_to_alpha_beta`; bug ledger R-39).
 - **Determinant integer keys.** Sampling, enrichment and the read path all key determinants by the big-endian
   integer of the interleaved vector (`utils_ferm.get_on_idx`; `int("".join(...), 2)` in `check_and_enrich_ucsf`;
   `main._sd_to_decimal` since `6efe9a0d`, bug ledger R-35).
@@ -364,7 +441,7 @@ determinant counts the sweep parses; stderr carries `[TIMING]`, `[SPIN]`, `[THET
 - **Line endings.** `main.py` and `experiments/parameter_sweep_naive_grid_search.py` are CRLF; text-mode rewrites
   convert them silently and explode the diff.
 - **Reference energies.** Fe2S2 10e10o singlet FCI −116.5171803042 Ha via `direct_spin0`; a single-root
-  `direct_spin1` solve gives a spin-contaminated root 4.6 µHa higher (`docs/investigations/2026-09-15_adaptive_scorer_gauge_and_approximate_scorers.md`).
+  `direct_spin1` solve gives a spin-contaminated root 4.6 µHa higher (`docs/solved/2026-09-15_adaptive_scorer_gauge_and_approximate_scorers.md`).
 
 ---
 
@@ -388,7 +465,11 @@ determinant counts the sweep parses; stderr carries `[TIMING]`, `[SPIN]`, `[THET
 | `test_read_path_dedup.py` (5) | read-path determinant keys (`6efe9a0d`) |
 | `test_ucj_input_basis.py` (11) | UCJ state rotated to the input basis (H4 energy to 1e-11) |
 | `test_sweep_en_csf.py` (29) | sweep-driver parsing and config keys |
-| `test_sqdlab_*.py` (162 total) | registry, layout, loading, stats, power, tables, sweep planning, review regressions |
+| `test_sqdlab_*.py` (162 total on 2026-09-30) | registry, layout, loading, stats, power, tables, sweep planning, review regressions |
+| `test_sqdlab_pairing.py` (11, uncommitted) | pairing of runs across arms |
+| `test_first_round_uniform_frac.py` (68), `test_sector_growth.py` (21), `test_exploration_first_round.py` (4) (uncommitted) | round-1 schedules: golden fixtures of the old options replayed draw for draw through the new ones (`test_suite/data/round_one_fixtures.json`), the R = 9 at `1/3` against R = 3 pairing, the round-1 guard, the growth mode and its checks in `main.py`, the legacy knobs |
+| `test_pair_ex_reverse_sign.py` (3, uncommitted) | one sign flip per reverse pair move (R-40) |
+| `test_ucj_string_order_and_split_spin.py` (3, uncommitted) | ffsim STRING order against ffsim's own alpha/beta split; the split-spin Davidson cap reaches FCI on the full Fe2S2 RHF-basis space (R-38, R-39) |
 
 
 ---

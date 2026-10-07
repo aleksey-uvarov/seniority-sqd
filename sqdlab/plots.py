@@ -1,6 +1,6 @@
 """Shared plotting helpers of ``figures.py``: scorer styles, curve names, and panel grids."""
 from __future__ import annotations
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 import re
@@ -26,6 +26,7 @@ SCORERS = {
     'en_bandit_loo': ('MLE deflated PT', style.CB_GREEN, '^'),
     'en_bandit_loo_goodturing': ('Good-Turing deflated PT', style.CB_ORANGE, 'v'),
     'en_bandit_block': ('Block leave-out', style.CB_VERMIL, 'P'),
+    'uniform_sectors': ('Uniform, active sectors', '#CC79A7', 'X'),
 }
 # the scorer families a benchmark figure can be split by (``[benchmark.figures] by_scorer``): exact PT with and without amplitude access are one family
 SCORER_FAMILIES = {'en': 'Exact PT', 'en_noamp': 'Exact PT', 'en_bandit_loo': 'MLE deflated PT', 'en_bandit_loo_goodturing': 'Good-Turing deflated PT'}
@@ -86,8 +87,23 @@ def scorer_style(scorer: str) -> tuple[str, str, str]:
     return SCORERS.get(scorer, (str(scorer), 'black', 'o'))
 
 
+# Derived analysis columns (sqdlab.analysis.prepare) and how their levels read in a legend: knob name -> (title, {level: text})
+DERIVED_FACTORS = {
+    'gradual_sector_growth': ('gradual sector growth', {False: 'no sector growth (all sectors from round 1)',
+                                                        True: 'gradual sector growth (initial sectors, then wider)'}),
+    'round1_share': ('round-1 share', {'none': 'no sector growth', 'even': 'even split (1/R of the budget in round 1)', '0.1': '10 % of the budget in round 1',
+                                       '0.25': '25 % of the budget in round 1'}),
+    'uniform_budget_share': ('uniform share of the budget', {}),
+    'round1_budget_share': ('share of the budget in round 1', {}),
+}
+
+
 def level_label(value: Any, factor: str | None = None) -> str:
     """A factor level as legend text. Scorer names apply only to levels of the scorer factor: ``en`` is also an angle source."""
+    if factor in DERIVED_FACTORS and not (isinstance(value, float) and pd.isna(value)):
+        text = DERIVED_FACTORS[factor][1].get(value)
+        if text is not None:
+            return text
     if isinstance(value, (bool, np.bool_)):
         return 'on' if value else 'off'
     if factor in ('method', 'scorer') and isinstance(value, str) and value in SCORERS:
@@ -114,9 +130,15 @@ def count_text(counts: Any) -> str | None:
     return str(low) if low == high else f'{low}-{high}'
 
 
+def replicates_text(counts: Any) -> str | None:
+    """``5 replicates`` (``1 replicate``, ``3-5 replicates``), None when there is no count."""
+    text = count_text(counts) if counts is not None else None
+    return None if not text else f'{text} replicate' + ('' if text == '1' else 's')
+
+
 def curve_label(base: str, frame: Any = None, *, angles: Any = None, rounds: Any = None, counts: Any = None) -> str:
     """A legend entry: ``base`` with its pair-amplitude (angle) source, adaptive rounds and replicates, e.g.
-    ``MLE deflated PT, EN-CSF angles, R=3, n=5``. Each part is left out when there is no value (uniform sampling has no
+    ``MLE deflated PT, EN-CSF angles, 3 rounds, 5 replicates``. Each part is left out when there is no value (uniform sampling has no
     rounds); ``frame`` supplies the ``angles``, ``rounds`` and ``n`` columns that are not given."""
     if frame is not None:
         angles = frame['angles'] if angles is None and 'angles' in frame else angles
@@ -124,17 +146,25 @@ def curve_label(base: str, frame: Any = None, *, angles: Any = None, rounds: Any
         counts = frame['n'] if counts is None and 'n' in frame else counts
     parts = [base]
     for text in (values_text(np.atleast_1d(angles), 'angles') if angles is not None else None,
-                 f'R={values_text(np.atleast_1d(rounds))}' if values_text(np.atleast_1d(rounds)) else None,
-                 f'n={count_text(counts)}' if counts is not None and count_text(counts) else None):
+                 f'{values_text(np.atleast_1d(rounds))} rounds' if values_text(np.atleast_1d(rounds)) else None,
+                 replicates_text(counts)):
         if text:
             parts.append(text)
     return ', '.join(parts)
+
+
+def knobs_text(row: pd.Series, columns: list[str], title: Callable[[str], str] | None = None) -> str:
+    """``, initial sectors 0, round-1 share 0.1``: the set knobs of ``row`` among ``columns``, as a label suffix. ``title`` names a knob
+    (default :func:`knob_title`, whose labels may be TeX; ``str`` for the plain column name, e.g. in text that a table escapes)."""
+    return ''.join(f', {(title or knob_title)(c)} {level_label(row[c], c)}' for c in columns if pd.notna(row[c]))
 
 
 def knob_title(name: str) -> str:
     """Human name of a column (the registry label of a knob)."""
     if name in ('method', 'scorer'):
         return 'scorer'
+    if name in DERIVED_FACTORS:
+        return DERIVED_FACTORS[name][0]
     return KNOBS[name].label if name in KNOBS else name
 
 
@@ -149,7 +179,7 @@ def save(fig: Figure, path: str | Path) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     for suffix in ('.png', '.pdf'):
-        fig.savefig(path.parent / (path.name + suffix))
+        fig.savefig(path.parent / (path.name + suffix), bbox_inches='tight')
     plt.close(fig)
 
 
@@ -214,15 +244,6 @@ def fold_axis(ax: Axes) -> None:
     ax.tick_params(axis='x', which='both', labelsize=7)
 
 
-def share_limits(axes: np.ndarray) -> None:
-    """The union of the axis limits of every panel of ``axes`` on all of them."""
-    flat = np.ravel(axes)
-    for getter, setter in ((Axes.get_xlim, Axes.set_xlim), (Axes.get_ylim, Axes.set_ylim)):
-        limits = [getter(ax) for ax in flat]
-        for ax in flat:
-            setter(ax, min(low for low, _ in limits), max(high for _, high in limits))
-
-
 def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, title: str | None = None) -> None:
     """One legend under the whole figure, from the labelled artists of every axes, without repeats."""
     handles, labels = [], []
@@ -234,6 +255,13 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, title: str 
     if handles:
         fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.0), ncol=min(columns, len(labels)),
                    fontsize=9, frameon=False, title=title)
+
+
+def fixed_box(fig: Figure, lines: list[str]) -> None:
+    """A small box above the top-right corner of the figure listing the conditions held fixed (outside the axes, so it covers nothing)."""
+    if lines:
+        fig.text(1.0, 1.0, '\n'.join(lines), ha='right', va='bottom', fontsize=7, linespacing=1.2, transform=fig.transFigure,
+                 bbox={'boxstyle': 'round,pad=0.35', 'facecolor': 'white', 'edgecolor': '0.6', 'linewidth': 0.6})
 
 
 def hide_unused(axes: np.ndarray, used: int) -> None:

@@ -2,11 +2,11 @@
 
 Written 2026-09-24, after the N2 reference-state investigation of 2026-09-23/24
 (`notebooks/on_picking_a_good_reference_state.ipynb`†). Companions:
-`docs/investigations/2026-09-23_en_csf_reference_state_and_donor_coverage.md` (previous session),
+`docs/solved/2026-09-23_en_csf_reference_state_and_donor_coverage.md` (previous session),
 `docs/full_rant_on_PT_angles.tex`†, `docs/three_state_theta_alternative.tex`. Paths marked † live on the tag
-`investigations-2026-09-30` (`docs/investigations/README.md`); what came of this note is in
-`docs/investigations/2026-09-29_oracle_fci_angles_saddle_vs_stable_frames.md` and
-`docs/investigations/2026-09-29_psi_ref_self_row_rule_study.md`.
+`investigations-2026-09-30` (`docs/solved/README.md`); what came of this note is in
+`docs/solved/2026-09-29_oracle_fci_angles_saddle_vs_stable_frames.md` and
+`docs/solved/2026-09-29_psi_ref_self_row_rule_study.md`.
 
 Every number below was measured on the N2 cc-pVDZ 10o/10e FCIDUMPs at 1.10, 1.50
 and 2.50 Å, sampled seniorities 0–6 (466 CSFs, 3475 (CSF, i, a) rows).

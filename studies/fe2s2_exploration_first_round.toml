@@ -1,0 +1,167 @@
+# Exploration share with the exploration spent in ROUND 1 (exploration_first_round = true), declared 2026-10-04 before the runs. Rerun of
+# studies/fe2s2_exploration_share.toml (owner, 2026-10-04; invalid, deleted 2026-10-06): there, exploration was a uniform slice in every round, so round 1 stayed N/R whatever e,
+# and at 1e4 the slice reached only the first states in index order (docs/unsolved/2026-10-04_exploration_share.md). Here round 1 is one
+# uniform pool of e*N + (1 - e)*N/R shots and later rounds are purely scorer-driven. Grid identical to that study: e in {0.1, 0.25} x R in {3, 9},
+# exact PT and Good-Turing, 1e4 to 1e6 shots, 10 replicates (1e6, and Fe2S2 1e5, added 17:30); every other knob pinned to the main experiment. R = 9 at e = 0.25 has the same round 1 as
+# R = 3 at e = 0 (N/3 uniform; identical draws under per-state seeding). Separate study, runs and report, so nothing mixes.
+
+[study]
+name = "fe2s2_exploration_first_round"
+label = "[2Fe--2S] (10e,10o), exploration in round 1"
+chem_acc_ha = 0.0016
+min_shots = 10000
+output_dir = "results/fe2s2/exploration_first_round"
+sweep_root = "experiments/Fe2S2_sweep_exploration_first_round"
+name_knobs = ["senset", "angles", "window", "enrich_between_rounds", "enrich", "split_spins", "pp_rot"]
+held_fixed = { rounds = 3, window = 1 }     # every figure and table holds these unless it varies them (the rounds and window ablations)
+
+[systems."fe2s2"]
+geometry = "fe2s2"
+label = "[2Fe--2S]"
+nelec = [5, 5]
+af_blocks = [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]
+[systems."fe2s2".frames]
+CASSCF = "hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805"
+
+# The e = 0 reference: the EN-CSF main experiment of studies/fe2s2_important_reruns.toml, read in place (not copied, not regenerated).
+[[experiment]]
+dir = "experiments/Fe2S2_sweep_important_reruns/fe2s2_CASSCF_sen0-2-4-6-8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins"
+generate = false
+frame = "CASSCF"
+label = "EN-CSF angles, exploration 0 (main experiment of the important re-runs)"
+
+# The two exploration-in-round-1 experiments, completed 2026-10-05 and read in place (generate = false). They were generated with the
+# options retired on 2026-10-07 (exploration e with exploration_first_round, adaptation 1 - e); in today's options each is
+# first_round_uniform_frac = e + (1 - e)/R with exploration 0 and adaptation 1: e = 0.1 -> 0.4 at R = 3, 0.2 at R = 9;
+# e = 0.25 -> 0.5 at R = 3, "1/3" at R = 9 (docs/unsolved/plan_2026-10-06_unify_first_round_share.md, section 2).
+[[experiment]]
+dir = "experiments/Fe2S2_sweep_exploration_first_round/fe2s2_exploration_first_round_CASSCF_sen0-2-4-6-8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_expl0.1_adapt0.9"
+generate = false
+frame = "CASSCF"
+systems = ["fe2s2"]
+label = "EN-CSF angles, exploration 0.1 in round 1"
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep_exploration_first_round/fe2s2_exploration_first_round_CASSCF_sen0-2-4-6-8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_expl0.25_adapt0.75"
+generate = false
+frame = "CASSCF"
+systems = ["fe2s2"]
+label = "EN-CSF angles, exploration 0.25 in round 1"
+
+# The recipe they were generated with (2026-10-04), kept for the record; it no longer runs (exploration_first_round is a legacy knob).
+# [[experiment]]
+# systems = ["fe2s2"]
+# frame = "CASSCF"
+# methods = ["en", "en_bandit_loo_goodturing"]
+# replicates = 10     # the same ten seeds as the EN-CSF main experiment
+# seed_salt = "fe2s2"     # the seeds of studies/fe2s2_important_reruns.toml, so every run pairs with its e = 0 run
+# cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"     # the existing UCSF cache (exploration is not part of its key)
+# suffix = "expl0.1_adapt0.9"
+# label = "EN-CSF angles, exploration 0.1 in round 1"
+#
+# [experiment.knobs]
+# per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+# csf_space = "0-9"
+# ucsf_space = "0-9"
+# senset = "0-2-4-6-8-10"
+# angles = "en-csf"
+# supplement_mp2 = false
+# theta_ref = "10"
+# orbene = "diag_h1"
+# shots = [10000, 100000, 1000000]     # 1e6 (and Fe2S2 1e5) added 2026-10-04 17:30 (owner); the sweep resumes, finished budgets are kept
+# rounds = [3, 9]
+# window = 1
+# beta = 0.0
+# avo = false
+# skip_unfunded = false
+# exploration = 0.1
+# adaptation = 0.9
+# mp2_thrsh = 0.0
+# tol = 1e-8
+# enrich_between_rounds = false
+# exploration_first_round = true     # all exploration in round 1
+#
+# [experiment.method_knobs.en]
+# amp_access = [false]
+#
+# [experiment.post]
+# enrich = true
+# split_spins = false
+# pp_rot = ["analytical_max20"]
+#
+# [experiment.resources]
+# max_concurrent = 4     # 4 driver calls at once (default: one per scorer, 2); each call has only 2 to 4 configurations
+#
+# [[experiment]]
+# systems = ["fe2s2"]
+# frame = "CASSCF"
+# methods = ["en", "en_bandit_loo_goodturing"]
+# replicates = 10     # the same ten seeds as the EN-CSF main experiment
+# seed_salt = "fe2s2"     # the seeds of studies/fe2s2_important_reruns.toml, so every run pairs with its e = 0 run
+# cache_dir = "experiments/Fe2S2_sweep_important_reruns/ucsf_cache"     # the existing UCSF cache (exploration is not part of its key)
+# suffix = "expl0.25_adapt0.75"
+# label = "EN-CSF angles, exploration 0.25 in round 1"
+#
+# [experiment.knobs]
+# per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+# csf_space = "0-9"
+# ucsf_space = "0-9"
+# senset = "0-2-4-6-8-10"
+# angles = "en-csf"
+# supplement_mp2 = false
+# theta_ref = "10"
+# orbene = "diag_h1"
+# shots = [10000, 100000, 1000000]     # 1e6 (and Fe2S2 1e5) added 2026-10-04 17:30 (owner); the sweep resumes, finished budgets are kept
+# rounds = [3, 9]
+# window = 1
+# beta = 0.0
+# avo = false
+# skip_unfunded = false
+# exploration = 0.25
+# adaptation = 0.75
+# mp2_thrsh = 0.0
+# tol = 1e-8
+# enrich_between_rounds = false
+# exploration_first_round = true     # all exploration in round 1
+#
+# [experiment.method_knobs.en]
+# amp_access = [false]
+#
+# [experiment.post]
+# enrich = true
+# split_spins = false
+# pp_rot = ["analytical_max20"]
+#
+# [experiment.resources]
+# max_concurrent = 8     # 8 driver calls at once (2026-10-05: replicates 4-10 at 1e5/1e6, so the 7 exact-PT calls run together)
+
+# ── analysis declarations (before the data) ──────────────────────────────────────────────
+# exploration (per scorer, curves_by): e = 0 against 0.1 and 0.25, R = 3 and 9; the exploration x rounds interaction of the OLS checks the owner's hypothesis (more
+# exploration makes more rounds pay off). rounds_fixed_uniform_share (per scorer, written to tests/): R = 3 (e = 0) against R = 9 (e = 0.25), both with a uniform share u = 1/3
+# (uniform_budget_share, a derived column of sqdlab.analysis.prepare, rounded to 4 decimals).
+[[ablation]]
+name = "exploration"
+description = "Exploration share e = 0 (reference) against 0.1 and 0.25 spent in round 1 (adaptation 1 - e), per scorer (exact PT without amplitude access; Good-Turing deflated PT), at R = 3 and 9 (EN-CSF angles, all seniority sectors, W = 1, completion off, 1e4 to 1e6 shots)."
+factor = "exploration"
+reference = 0.0
+levels = [0.0, 0.1, 0.25]
+filter = { rounds = [3, 9], senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], window = [1], shots = [10000, 100000, 1000000], pp_rot = ["analytical_max20"], method = ["en", "en_bandit_loo_goodturing"], amp_access = [false] }
+blocks = ["system", "scorer"]
+curves_by = "scorer"        # one figure and one table, each scorer tested on its own
+interaction = "rounds"
+defined_by = ["adaptation", "exploration_first_round"]     # e = 0 (flag unset) pairs with e > 0 (flag set)
+dimension = true
+
+[[ablation]]
+name = "rounds_fixed_uniform_share"
+description = "Adaptive rounds R = 3 (reference, exploration 0) against R = 9 (exploration 0.25), both with a uniform share u = 1/3 of the budget, per scorer (exact PT without amplitude access; Good-Turing deflated PT) (EN-CSF angles, all seniority sectors, W = 1, completion off, 1e4 to 1e6 shots)."
+factor = "rounds"
+reference = 3
+levels = [3, 9]
+filter = { uniform_budget_share = [0.3333], senset = ["0-2-4-6-8-10"], angles = ["en-csf"], enrich_between_rounds = [false], window = [1], shots = [10000, 100000, 1000000], pp_rot = ["analytical_max20"], method = ["en", "en_bandit_loo_goodturing"], amp_access = [false] }
+blocks = ["system", "scorer"]
+curves_by = "scorer"        # one figure and one table, each scorer tested on its own
+folder = "tests"        # a confirmatory test of the main-text default: its table and figures go to tests/
+defined_by = ["exploration", "adaptation", "exploration_first_round"]
+dimension = true
+

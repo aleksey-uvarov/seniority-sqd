@@ -25,7 +25,7 @@ from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
-from .registry import BASELINE, KNOBS, in_round_stem
+from .registry import BASELINE, KNOBS, LEGACY_GROWTH_DEFAULT, in_round_stem
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DRIVER = REPO_ROOT / "experiments" / "parameter_sweep_naive_grid_search.py"
@@ -204,7 +204,9 @@ ROUND_FILE = re.compile(
     r"_sen(?P<sen>\d+(?:-\d+)*)_shots(?P<shots>\d+)"
     r"_(?P<prior>uniform|clairvoyant_cut[^_]+|exp_g[^_]+|boltz_b[^_]+)"
     r"(?:_adaptive_scorer(?P<scorer>[a-z_]+?)_expl(?P<exploration>[^_]+)_adapt(?P<adaptation>[^_]+)"
-    r"_rounds(?P<rounds>\d+)(?:_tol(?P<tol>[^_]+))?(?P<enrichrounds>_enrichrounds)?"
+    r"_rounds(?P<rounds>\d+)(?:_tol(?P<tol>[^_]+))?(?P<enrichrounds>_enrichrounds)?(?P<explfirstround>_explfirstround)?"
+    r"(?:_sectors(?P<sectors>\d+(?:-\d+)*))?(?:_expand(?P<expansions>\d+))?(?:_step(?P<step>\d+))?(?:_firstshare(?P<firstshare>[^_]+?))?"
+    r"(?:_firstrounduniformfrac(?P<firstrounduniformfrac>[^_]+?))?"
     r"(?:_window(?P<window>\d+)_beta(?P<beta>[^_]+?)(?P<skipunfunded>_skipunfunded)?)?"
     r"(?P<noqsenseamp>_noqsenseamp)?)?"
     r"\.(?:csv|txt)$"
@@ -244,4 +246,8 @@ def parse_round_file(name: str) -> dict[str, Any] | None:
         else:
             value = knob.canonical(raw) if raw else None
         out[knob.name] = value if in_round_stem(knob, method) and knob.applies(out) else None
+    if out.get("initial_sectors") is not None:
+        # a growth file written before --gradual_sector_growth (2026-10-07) drops `_step2`, and its run record may lack both
+        for name in ("sector_expansions", "sector_step"):
+            out[name] = LEGACY_GROWTH_DEFAULT if out[name] is None else out[name]
     return out

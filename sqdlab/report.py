@@ -74,7 +74,7 @@ def _run(study: Study, *, output_dir: str | Path | None, force: bool, dry_run: b
     dimension_comparison.run(study, output)
     provenance = Provenance.build(study, refs, runs, issues)
     figures_made = figures.run(study, runs, output_dir=output, provenance=provenance)
-    tables_made = tables.run(study, runs, output_dir=output)
+    tables_made = tables.run(study, runs, output_dir=output, provenance=provenance)
     finalize(study, output, len(runs), len(samples), figures_made, tables_made, compile_tex=compile_tex, energy=energy)
     return runs
 

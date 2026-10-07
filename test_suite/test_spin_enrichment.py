@@ -192,7 +192,7 @@ def _run(h4, enrich_fn, n_rounds=3, shots=4000, seed=7):
         tagged_states=states, total_shots=shots,
         wisdom={uid: 1.0 for _, uid in states},
         scorer=lambda snap, ctx: 1.0, rng=np.random.default_rng(seed),
-        scorer_args=args, exploration=0.0, adaptation=1.0, n_rounds=n_rounds,
+        scorer_args=args, adaptation=1.0, n_rounds=n_rounds,
         enrich_fn=enrich_fn)
     return sds, summary, bags
 

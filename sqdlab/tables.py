@@ -16,6 +16,7 @@ frame, one seniority set, W=1, completion off, the preferred rotation). ``all_ta
 """
 from __future__ import annotations
 import importlib.metadata
+from dataclasses import dataclass
 import platform
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -23,12 +24,13 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from . import logs, plots
-from .ablate import EFFECT_COLUMNS, clean_level
-from .analysis import (ablation_grid, main_subset, panel_rows, prepare, restrict, shots_label, summarize,
+from .ablate import clean_level
+from .analysis import (ablation_grid, contrast_rows, main_subset, panel_rows, prepare, shots_label, summarize,
                        summarize_cells, varying)
 from .columns import CELL
 from .config import Study, contrast_name, contrast_specs
-from .store import headline_selection, read
+from .provenance import Provenance, contrast_text
+from .store import read
 from .latex import escape, write_table
 
 CONFIG = ['scorer', *(c for c in CELL if c not in ('condition', 'system', 'frame', 'group', 'shots', 'method', 'amp_access', 'senset'))]
@@ -45,13 +47,15 @@ def sig(value: float, digits: int = 3) -> str:
     return f'{value:,.0f}'.replace(',', r'\,') if 'e+' in text or abs(value) >= 10 ** digits else text
 
 
-def error_cell(geom_mean: float, sem: float, chem_acc: float, *, bold: bool = False) -> str:
-    """An error in Ha as ``6.73 (x1.10)`` mHa, underlined at or below chemical accuracy."""
+def error_cell(geom_mean: float, sem: float, chem_acc: float, *, bold: bool = False, floor: float = np.nan) -> str:
+    """An error in Ha as ``6.73 (x1.10)`` mHa, underlined at or below chemical accuracy; at the error ``floor`` (the eigensolver tolerance)
+    it reads ``<= 1e-05``: no digits below the solver's precision."""
     if pd.isna(geom_mean):
         return '--'
-    text = sig(1000 * geom_mean)
-    if pd.notna(sem):
-        text += rf'\,($\times${sem:.2f})'
+    if pd.notna(floor) and geom_mean <= floor * (1 + 1e-6):
+        text = rf'$\le${sig(1000 * floor)}'
+    else:
+        text = sig(1000 * geom_mean) + (rf'\,($\times${sem:.2f})' if pd.notna(sem) else '')
     text = rf'\underline{{{text}}}' if geom_mean <= chem_acc else text
     return rf'\textbf{{{text}}}' if bold else text
 
@@ -83,15 +87,25 @@ def labelled(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
     return out
 
 
-def write(out: Path, name: str, frame: pd.DataFrame, caption: str, *, long: bool = True, raw: bool = False,
-          source: pd.DataFrame | None = None) -> list[str]:
+@dataclass(frozen=True)
+class TableDir:
+    """Where the tables go (``path``) and what every caption states about its data (``provenance``)."""
+    path: Path
+    provenance: Provenance | None = None
+
+
+def write(out: TableDir, name: str, frame: pd.DataFrame, caption: str, *, long: bool = True, raw: bool = False,
+          source: pd.DataFrame | None = None, result: bool = True) -> list[str]:
     """Write ``tables/<name>.tex``, the name extended by the angle sources and bandit windows (``plots.tagged``) of ``source``, the rows the
-    table was built from (default: the table itself)."""
+    table was built from (default: the table itself). The caption ends with the provenance of ``source`` (date, commit, experiments, data, code
+    regimes, reference energies), as a figure's does, and, with ``result`` (a table of errors), what the errors show."""
+    source = frame if source is None else source
     if len(frame):
-        name = plots.tagged(name, frame if source is None else source)
-        write_table(frame, out / f'{name}.tex', caption, long=long, raw=raw)
+        name = plots.tagged(name, source)          # a ``folder/name`` is written under tables/folder/
+        origin = out.provenance.caption(source, result=result) if out.provenance else ''
+        write_table(frame, out.path / f'{name}.tex', f'{caption} {escape(origin) if raw else origin}'.rstrip(), long=long, raw=raw)
         return [name]
-    (out / f'{name}.tex').unlink(missing_ok=True)
+    (out.path / f'{name}.tex').unlink(missing_ok=True)
     return []
 
 
@@ -105,7 +119,7 @@ def ordered(scorers: Iterable[str]) -> list[str]:
 
 # ── benchmark and configurations ─────────────────────────────────────────────────────────────
 
-def headline(comparison: pd.DataFrame, study: Study, out: Path) -> list[str]:
+def headline(comparison: pd.DataFrame, study: Study, out: TableDir) -> list[str]:
     """Adaptive scorers against best-reps UCJ on both cost axes, with both folds."""
     if comparison.empty:
         return []
@@ -128,9 +142,8 @@ def headline(comparison: pd.DataFrame, study: Study, out: Path) -> list[str]:
                  raw=True)
 
 
-def scorer_comparison(subset: pd.DataFrame, best: pd.DataFrame, study: Study, out: Path) -> list[str]:
-    """Every scorer of the main subset side by side, per experiment, round count and shot budget: the errors with UCJ-SQD,
-    and (a companion table) the diagonalized dimensions."""
+def scorer_comparison(subset: pd.DataFrame, best: pd.DataFrame, study: Study, out: TableDir) -> list[str]:
+    """Every scorer of the main subset side by side, per experiment, round count and shot budget: the errors with UCJ-SQD."""
     if subset.empty:
         return []
     cells = summarize_cells(subset, ['system', 'condition', 'scorer', 'rounds', 'shots'])
@@ -138,23 +151,20 @@ def scorer_comparison(subset: pd.DataFrame, best: pd.DataFrame, study: Study, ou
     uniform = cells[cells.scorer == 'uniform']
     adaptive = cells[cells.scorer != 'uniform']
     groups = adaptive.groupby(['system', 'condition', 'rounds'], dropna=False, sort=False) if len(adaptive) else []
-    errors, dims = [], []
+    errors = []
 
     def add(system, condition, rounds, shots, found):
         best_error = min((r.geom_mean for r in found.values() if pd.notna(r.geom_mean)), default=np.nan)
         head = {'System': system_label(study, system), 'Experiment': escape(study.experiments[condition].label),
                 'R': '--' if pd.isna(rounds) else plots.level_label(rounds), '$N$': shots_label(shots)}
-        error_row, dim_row = dict(head), dict(head)
+        error_row = dict(head)
         for s in scorers:
             r = found.get(s)
-            error_row[scorer_name(s)] = error_cell(r.geom_mean, r.geom_sem_factor, study.chem_acc_ha,
+            error_row[scorer_name(s)] = error_cell(r.geom_mean, r.geom_sem_factor, study.chem_acc_ha, floor=getattr(r, 'err_floor', np.nan),
                                                    bold=r.geom_mean == best_error) if r is not None else '--'
-            dim_row[scorer_name(s)] = dim_cell(r.mean_dim, r.std_dim) if r is not None else '--'
         u = best[(best.system == system) & (best.shots == shots)] if len(best) else best
         error_row['UCJ-SQD'] = error_cell(u.geom_mean.iloc[0], u.geom_sem_factor.iloc[0], study.chem_acc_ha) if len(u) else '--'
-        dim_row['UCJ-SQD'] = dim_cell(u.mean_dim.iloc[0], u.std_dim.iloc[0]) if len(u) else '--'
         errors.append(error_row)
-        dims.append(dim_row)
 
     seen = set()
     for (system, condition, rounds), g in groups:
@@ -170,13 +180,11 @@ def scorer_comparison(subset: pd.DataFrame, best: pd.DataFrame, study: Study, ou
                 add(system, condition, np.nan, r.shots, {'uniform': r})
     note = ('Every scorer of the main-analysis subset at each shot budget, per experiment and round count; the last column is the best-reps '
             'UCJ-SQD of the headline. ')
-    made = write(out, 'scorers', pd.DataFrame(errors), source=subset, caption=note + 'Absolute energy error: geometric mean in mHa with the multiplicative SEM '
+    return write(out, 'scorers', pd.DataFrame(errors), source=subset, caption=note + 'Absolute energy error: geometric mean in mHa with the multiplicative SEM '
                  '(bold: best scorer in the row; underlined: at or below chemical accuracy).', raw=True)
-    return made + write(out, 'scorer_dimensions', pd.DataFrame(dims), source=subset, caption=note + 'Diagonalized dimension: mean $\\pm$ standard deviation over replicates. '
-                        'Companion to the error table.', raw=True)
 
 
-def per_seniority_best(data: pd.DataFrame, best: pd.DataFrame, study: Study, out: Path) -> list[str]:
+def per_seniority_best(data: pd.DataFrame, best: pd.DataFrame, study: Study, out: TableDir) -> list[str]:
     """The lowest-error configuration for each seniority set and shot budget, against UCJ-SQD (everything else at the
     main-analysis defaults)."""
     settings = study.sections.get('power')
@@ -194,7 +202,7 @@ def per_seniority_best(data: pd.DataFrame, best: pd.DataFrame, study: Study, out
         out_rows.append({'System': system_label(study, r.system), r'$\Omega$ set': escape(r.senset), '$N$': shots_label(r.shots),
                          'Experiment': escape(study.experiments[r.condition].label) if r.condition in study.experiments else escape(r.condition),
                          'Best configuration': scorer_name(r.scorer) + (', ' + config if config else ''),
-                         r'Adaptive $|\Delta E|$ (mHa)': error_cell(r.geom_mean, r.geom_sem_factor, study.chem_acc_ha),
+                         r'Adaptive $|\Delta E|$ (mHa)': error_cell(r.geom_mean, r.geom_sem_factor, study.chem_acc_ha, floor=getattr(r, 'err_floor', np.nan)),
                          'Adaptive $D$': dim_cell(r.mean_dim, r.std_dim),
                          r'UCJ $|\Delta E|$ (mHa)': error_cell(u.geom_mean.iloc[0], u.geom_sem_factor.iloc[0], study.chem_acc_ha) if len(u) else '--',
                          r'Fold$_E$': sig(u.geom_mean.iloc[0] / r.geom_mean, 2) if len(u) else '--',
@@ -204,37 +212,37 @@ def per_seniority_best(data: pd.DataFrame, best: pd.DataFrame, study: Study, out
                  raw=True)
 
 
-def accuracy_tables(subset: pd.DataFrame, study: Study, out: Path) -> list[str]:
-    """First observed shot budget at chemical accuracy (never interpolated), and the dimension growth between budgets."""
+def accuracy_tables(subset: pd.DataFrame, study: Study, out: TableDir) -> list[str]:
+    """First observed shot budget at chemical accuracy (never interpolated)."""
     if subset.empty:
         return []
     cells = summarize_cells(subset, ['system', 'condition', *CONFIG, 'shots'])
     keep = ['system', 'condition', *config_keys(cells)]
-    reached, growth = [], []
+    reached = []
     for key, g in cells.groupby(keep, dropna=False, sort=False):
         g = g.sort_values('shots')
         hit = g[g.geom_mean <= study.chem_acc_ha]
         identity = dict(zip(keep, key))
         reached.append({**identity, 'first_shots': hit.shots.min() if len(hit) else np.nan,
                         'final_error': g.geom_mean.iloc[-1], 'max_shots': g.shots.max()})
-        for (_, a), (_, b) in zip(g.iloc[:-1].iterrows(), g.iloc[1:].iterrows()):
-            growth.append({**identity, 'from_shots': a.shots, 'to_shots': b.shots, 'dimension_growth': b.mean_dim / a.mean_dim,
-                           'exponent': np.log(b.mean_dim / a.mean_dim) / np.log(b.shots / a.shots)})
     reached = pd.DataFrame(reached)
     reached['rank'] = reached.groupby('system').first_shots.rank(method='min')
     reached = labelled(reached.sort_values(['system', 'rank', 'final_error']), study)
-    made = write(out, 'shots_to_accuracy', reached, source=subset, caption='First observed shot budget at which each configuration of the main-analysis '
+    return write(out, 'shots_to_accuracy', reached, source=subset, caption='First observed shot budget at which each configuration of the main-analysis '
                  'subset reaches chemical accuracy (blank: not reached), ranked; the final error is at the largest budget.')
-    return made + write(out, 'dimension_growth', labelled(pd.DataFrame(growth), study) if growth else pd.DataFrame(), source=subset, caption='Growth of the mean diagonalized dimension between '
-                        'adjacent shot budgets, and its exponent d log(dim) / d log(shots).')
 
 
 # ── ablations ─────────────────────────────────────────────────────────────────────────────────
 
-def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, out: Path, section: str = 'ablation') -> list[str]:
+def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, out: TableDir, section: str = 'ablation',
+                   effects: pd.DataFrame | None = None, tests: pd.DataFrame | None = None) -> list[str]:
     """One table per declared ablation or comparison (``section``): for every panel (system, and the row knobs that vary) and shot budget, a column group
-    per level (error and dimension) and, for every level but the reference, the ratios of error and of dimension to it."""
-    frame, combos = ablation_grid(spec, data)
+    per level (error and dimension) and, for every level but the reference, the ratios of error and of dimension to it. An ablation reads only
+    the replicates present at every level of each cell (``analysis.matched_units``), so its error ratio is the paired fold (``csv/ablation_by_shots.csv``)."""
+    paired = section == 'ablation'
+    frame, combos = ablation_grid(spec, data, paired=paired)
+    if by := spec.get('curves_by'):          # its values share a figure panel, and get their own rows here
+        combos = [{**combo, by: value} for combo in combos for value in pd.unique(frame[by])]
     factor, reference = spec['factor'], spec['reference']
     levels = [level for level in spec['levels'] if level in set(frame[factor])]
     if len(levels) < 2:
@@ -253,7 +261,7 @@ def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, ou
                 base = summary[reference].loc[shots] if reference in summary and shots in summary[reference].index else None
                 for level in levels:
                     r = summary[level].loc[shots] if shots in summary[level].index else None
-                    row[f'{name(level)} $|\\Delta E|$'] = error_cell(r.geom_mean, r.geom_sem_factor, study.chem_acc_ha) if r is not None else '--'
+                    row[f'{name(level)} $|\\Delta E|$'] = error_cell(r.geom_mean, r.geom_sem_factor, study.chem_acc_ha, floor=r.get('err_floor', np.nan)) if r is not None else '--'
                     row[f'{name(level)} $D$'] = dim_cell(r.mean_dim, r.std_dim) if r is not None else '--'
                 for level in levels:
                     if level == reference:
@@ -263,35 +271,35 @@ def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, ou
                     row[f'{name(level)} / {name(reference)}: $|\\Delta E|$'] = sig(r.geom_mean / base.geom_mean, 2) if ok else '--'
                     row[f'{name(level)} / {name(reference)}: $D$'] = sig(r.mean_dim / base.mean_dim, 2) if ok else '--'
                 rows.append(row)
-    caption = (f"{escape(spec.get('description', section.capitalize() + '.'))} Error: geometric mean in mHa with the multiplicative SEM (underlined: at or below chemical "
+    facts = contrast_text(study, spec, frame, contrast_rows(spec, data) if paired else None, effects, tests, warn=True)      # the figure stays quiet
+    caption = (f"{escape(spec.get('description', section.capitalize() + '.'))} {escape(facts)} Error: geometric mean in mHa with the multiplicative SEM (underlined: at or below chemical "
                f"accuracy); $D$: mean $\\pm$ standard deviation of the diagonalized dimension. Ratio columns are the level over the reference "
                f"({escape(plots.level_label(reference, factor))}); below 1 the level has the lower error or dimension.")
-    return write(out, contrast_name(section, spec), pd.DataFrame(rows), caption, raw=True, source=frame)
+    name = contrast_name(section, spec)
+    return write(out, f"{spec['folder']}/{name}" if 'folder' in spec else name, pd.DataFrame(rows), caption, raw=True, source=frame)
 
 
-def comparison_tables(study: Study, data: pd.DataFrame, out: Path) -> list[str]:
+def comparison_tables(study: Study, data: pd.DataFrame, out: TableDir) -> list[str]:
     return [name for spec in contrast_specs(study, 'comparison') for name in ablation_table(study, spec, data, out, 'comparison')]
 
 
-def ablation_tables(study: Study, data: pd.DataFrame, tests: pd.DataFrame, by_shots: pd.DataFrame, out: Path) -> list[str]:
-    made = [name for spec in contrast_specs(study, 'ablation') for name in ablation_table(study, spec, data, out)]
+def ablation_tables(study: Study, data: pd.DataFrame, tests: pd.DataFrame, by_shots: pd.DataFrame, out: TableDir) -> list[str]:
+    made = [name for spec in contrast_specs(study, 'ablation') for name in ablation_table(study, spec, data, out, 'ablation', by_shots, tests)]
     if len(tests):
-        shown = tests.reindex(columns=['ablation', 'test', 'level', 'fold', 'ci_low', 'ci_high', 'n', 'p', 'q', 'r_squared'])
+        tested_apart = [c for c in ('scorer', 'angles') if c in tests and tests[c].notna().any()]       # curves_by values, each tested on its own
+        shown = tests.reindex(columns=['ablation', *tested_apart, 'test', 'level', 'fold', 'ci_low', 'ci_high', 'n', 'p', 'q', 'r_squared'])
         shown['level'] = shown.level.map(clean_level)
-        made += write(out, 'ablation_tests', shown, 'Declared ablations. fold = exp(gamma): the geometric-mean error of the level over '
-                      'the reference (paired: the mean over independent replicates of the paired log differences; OLS: the level coefficient '
-                      'with replicate-clustered 95% interval, r_squared of the model). BH correction covers all reported tests of the study.')
-    if len(by_shots):
-        row_knobs = [c for c in by_shots if c not in EFFECT_COLUMNS and by_shots[c].notna().any()]
-        shown = by_shots[['ablation', 'level', 'reference', 'system', *row_knobs, 'shots', 'n_pairs', 'fold', 'fold_low', 'fold_high', 'win_rate', 'runtime_fold']]
-        made += write(out, 'ablation_effects_by_shots', shown, 'Effect of each declared level against its reference at each system and shot budget: '
-                      'geometric-mean error fold (below 1: lower error), fraction of pairs the level wins, and runtime fold.')
+        made += write(out, 'ablation_tests', shown, 'Declared ablations. fold = exp(gamma). Paired: the geometric-mean error of the level over '
+                      'the reference, i.e. exp of the mean over independent replicates of the paired log differences. OLS: the level coefficient with '
+                      'its replicate-clustered 95% interval (only with at least 10 replicate clusters) and the model r_squared; in a model with an '
+                      'interaction knob, a level row is the fold at the reference value of that knob and a level:value row is the ratio of the fold '
+                      'at that value to it. BH correction covers all reported tests of the study.', source=shown.drop(columns=['angles'], errors='ignore'))      # one name
     return made
 
 
 # ── baselines and diagnostics ─────────────────────────────────────────────────────────────────
 
-def baseline_tables(ucj: pd.DataFrame, accuracy: pd.DataFrame, study: Study, out: Path) -> list[str]:
+def baseline_tables(ucj: pd.DataFrame, accuracy: pd.DataFrame, study: Study, out: TableDir) -> list[str]:
     made = []
     if len(ucj):
         rows = []
@@ -314,7 +322,7 @@ def baseline_tables(ucj: pd.DataFrame, accuracy: pd.DataFrame, study: Study, out
     return made
 
 
-def software(out: Path) -> list[str]:
+def software(out: TableDir) -> list[str]:
     """Versions of the packages on the computational path, in the environment that generated the report."""
     def version(*names):
         for name in names:
@@ -337,7 +345,7 @@ def software(out: Path) -> list[str]:
     return write(out, 'software', frame, 'Software versions of the environment that generated this report.', long=False, raw=True)
 
 
-def diagnostic_tables(study: Study, output: Path, selection: Mapping[str, Any], out: Path) -> list[str]:
+def diagnostic_tables(study: Study, output: Path, out: TableDir) -> list[str]:
     made = []
     weights = read(output, 'seniority_weights')
     if len(weights):
@@ -347,25 +355,13 @@ def diagnostic_tables(study: Study, output: Path, selection: Mapping[str, Any], 
         made += write(out, 'seniority_weights', wide.reset_index().merge(dimensions, on=['system', 'seniority']),
                       'Probability weight of each seniority sector of the FCI ground state and of the DMRG ground states at the declared bond '
                       'dimensions (spin-adapted MPS: multiplets), in each declared orbital frame, and the determinant count of the sector.')
-    sectors = read(output, 'sector_shots_summary')
-    if len(sectors):
-        final = restrict(sectors, selection)
-        cols = ['system', 'method', 'rounds', 'shots', 'lead_sen', 'cumulative_share', 'uniform_share', 'n_replicates']
-        made += write(out, 'sector_shots', final[[c for c in cols if c in final]], 'Final-round cumulative shot share per leading seniority; '
-                      'the uniform share counts UCSF states, not determinants.')
-    spin = read(output, 'spin')
-    if len(spin):
-        summary = spin.groupby(['system', 'scorer', 'shots']).agg(rows=('spin_unknown', 'size'), unknown=('spin_unknown', 'sum'),
-                                                                     wrong=('spin_mismatch', 'sum')).reset_index()
-        summary['scorer'] = summary.scorer.map(scorer_name)
-        made += write(out, 'spin', summary, source=spin, caption=r'Reported energies per scorer and budget with unknown $\langle S^2\rangle$ and with a recorded spin mismatch.', raw=True)
     made += write(out, 'rotation_logs', logs.rotation_logs(study), 'DMRG-based orbital-rotation optimization of the declared frames, from the result file of '
                   'the last attempt of each chain: bond dimensions, cost function before and after, iterations. The earlier attempts of a '
                   'chain are not on disk, so chain totals cannot be reported.')
     return made
 
 
-def power_table(output: Path, out: Path) -> list[str]:
+def power_table(output: Path, out: TableDir) -> list[str]:
     """The compact form of the pilot power analysis, when ``--only power`` has been run for the study."""
     path = Path(output) / 'power' / 'power_table.csv'
     if not path.exists():
@@ -382,15 +378,15 @@ def power_table(output: Path, out: Path) -> list[str]:
                  'paired t, Wilcoxon signed-rank, and the three-factor OLS contrast. `--`: not applicable or beyond the grid.')
 
 
-def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None) -> dict[str, list[str]]:
-    """Write every table to ``tables/`` and ``tables/all_tables.tex``; returns the names written, by family."""
+def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None, provenance: Provenance | None = None) -> dict[str, list[str]]:
+    """Write every table to ``tables/`` and ``tables/all_tables.tex``; returns the names written, by family. ``provenance`` (built by the
+    report) states the data's origin in every caption."""
     output = Path(output_dir or study.output_dir)
-    out = output / 'tables'
-    out.mkdir(parents=True, exist_ok=True)
+    out = TableDir(output / 'tables', provenance or Provenance.build(study, {}))
+    out.path.mkdir(parents=True, exist_ok=True)
     data = prepare(runs, study)
     subset = main_subset(study, data)
     cells = read(output, 'cells')
-    selection = headline_selection(output)
     best = read(output, 'headline_ucj_best')
     accuracy = read(output, 'dimension_at_accuracy')
     if len(accuracy) and len(cells) and 'power' in study.sections:
@@ -403,10 +399,10 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
         'ablations': ablation_tables(study, data, read(output, 'ablation_tests'), read(output, 'ablation_by_shots'), out),
         'comparisons': comparison_tables(study, data, out),
         'baselines': baseline_tables(read(output, 'ucj_variants'), accuracy, study, out),
-        'diagnostics': [*diagnostic_tables(study, output, selection, out), *software(out)],
+        'diagnostics': [*diagnostic_tables(study, output, out), *software(out)],
         'power': power_table(output, out),
     }
-    (out / 'all_tables.tex').write_text(all_tables(made))
+    (out.path / 'all_tables.tex').write_text(all_tables(made))
     return made
 
 

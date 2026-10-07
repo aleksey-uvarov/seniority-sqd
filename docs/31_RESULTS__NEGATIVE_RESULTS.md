@@ -1,10 +1,11 @@
 # Negative, inconclusive and abandoned results
 
-Snapshot: written 2026-09-29, updated 2026-09-30 for `main` (B5, B13 and the caveats). Sources: `docs/`,
+Snapshot: written 2026-09-29, updated 2026-09-30 for `main` (B5, B13 and the caveats), updated 2026-10-06 with the re-runs
+(2026-10-01 to 03) and the investigations of 2026-10-02 to 06 (A1, A5, A7, A8, A10, A14, A15, B4, B14, C6, D3, D5, E, F). Sources: `docs/`,
 `docs/current_rough_draft.tex`, notebooks, `experiments/`, `results/` (sqdlab report regenerated from existing data),
 code comments and git history. Every number is quoted from the file named next to it; nothing was re-run for this
-document. Paths marked † live on the tag `investigations-2026-09-30`; closed investigations have one page each in
-`docs/investigations/`.
+document. Paths marked † live on the tag `investigations-2026-09-30`; solved investigations have one page each in
+`docs/solved/`, open ones in `docs/unsolved/`.
 
 ## Labels
 
@@ -21,12 +22,15 @@ entry lists its scope and what would be needed to reopen it.
 ### Caveats that apply to almost all numbers below
 
 1. **Random UCSF pair order.** Before the determinism fix (in effect from 2026-09-25, `970c2eaa`) every UCSF was one random draw
-   of the pair order (`docs/21_CODE__BUG_LEDGER.md` R-1). All sqdlab report numbers come from such data.
+   of the pair order (`docs/21_CODE__BUG_LEDGER.md` R-1). The `results/<system>/previous_data/` reports come from such data; the
+   re-runs (`results/{n2,fe2s2}/important_reruns/`, run 2026-10-01 to 03) are after the gauge fix, the UCSF-order fix and the psi_ref
+   self-row cap, with per-state seeding. Entries updated 2026-10-06 say which data they quote.
 2. **Code regimes.** `en`/`en_bandit_loo` results before 2026-09-14 used the wrong determinant phase (R-2);
    `docs/adaptive_scorer_gauge_and_floors.md` §6 defines regimes A/B/C.
 3. **Spin.** No diagonalization targets spin (O-2). Several conditions end on high-spin states (N2 2.50 Å en-csf;
-   Fe2S2 `broken` MP2).
-4. **Replicates.** Most cells have 1–5 replicates; the pilot power analysis (`results/<system>/power/power_table.md`)
+   Fe2S2 `broken` MP2), and wrong-spin rows are included in every statistic. Postponed by the owner; everything known is in
+   `docs/unsolved/spin_targeting_and_spin_traps.md`.
+4. **Replicates.** Most cells of the previous data have 1–5 replicates (re-runs: N2 5 per geometry; Fe2S2 10 for EN-CSF, 5 for MP2); the pilot power analysis (`results/<system>/power/power_table.md`)
    exists because many planned contrasts are underpowered.
 5. **Folds** in `results/<system>/csv/ablation_tests.csv` are geometric means of error(level)/error(reference);
    above 1 means the level is worse.
@@ -50,7 +54,12 @@ entry lists its scope and what would be needed to reopen it.
   (`…gauge_and_floors.md` §6, "Why `loo` collapses faster after the fix").
 - **Scope.** β=0, exploration=0, adaptation=1.0, W∈{1,3}, R∈{3,9}. The bar is uniform, not `en`: the oracle reads
   the full unseen distribution, which hardware never provides (`…investigation_handoff.md`, "Do not redo").
-- **Reopen with.** An estimator that is not zero after an unfunded round, or a nonzero exploration floor (A6, A7).
+- **Re-runs (2026-10-01 to 03, after every fix; block not re-run).** Fe2S2: uniform sampling beats both MLE and Good-Turing deflated
+  PT at every R (bandit/uniform error 1.2–2.3); only exact PT beats uniform (0.47–0.55) (`docs/solved/handoff_2026-10-03_rounds_check_and_next_sweeps.md`,
+  Outcome). N2: every adaptive scorer beats uniform (`docs/manuscript_outdated_items.md`, "New results"). So the label holds for
+  Fe2S2 and not for N2.
+- **Reopen with.** An estimator that is not zero after an unfunded round, or a nonzero exploration floor (A6, A7). Opened
+  2026-10-06 as the Good-UCB scorer (`docs/unsolved/2026-10-06_en_bandit_goodturing_ucb.md`, pre-registered, not implemented).
 
 ### A2. Oracle-free block leave-out scorer (`en_bandit_block`) versus uniform — FAILED
 
@@ -87,6 +96,16 @@ entry lists its scope and what would be needed to reopen it.
   (`docs/current_rough_draft.tex:1960-1962`); H2O R=27 main-effect folds are not tested (n=9, NaN p).
 - **Explanation offered (not tested).** Per-round batch N/(RS) shrinks, so the Ritz reference and the estimator
   both degrade (`docs/current_rough_draft.tex`, "Rounds help the oracle but hurt the oracle-free scorers").
+- **Re-runs and the rounds check (2026-10-03).** Not a bug: shots per round add up, seeds are shared as intended, and uniform
+  sampling is flat in R. At exploration 0, R = 9 and 12 are worse than R = 3 for both bandit scorers in both systems and for exact
+  PT on N2 (exact PT on Fe2S2: better, fold 0.86); R = 9 sits on or below the R = 3 error-against-dimension curve, so the loss is a
+  smaller subspace. Causes: only round 1 is uniform (1/R of the budget); the MLE absorbing zero leaves 2–8 funded states in late
+  rounds; the N2 2.50 Å spin trap below ~16k determinants.
+- **Round 1 held fixed (2026-10-04/05).** With 1/3 of the budget uniform in round 1 at R = 9 (round 1 identical to R = 3), R = 9 beats
+  R = 3 on Fe2S2 (exact PT 0.867, Good-Turing 0.703, q 0.008) and shows no detectable difference on N2 (1.055, 1.035); pooled 0.903,
+  p 0.020, Fe2S2-driven, confirmation not independent (`docs/unsolved/2026-10-04_exploration_share.md`). Whether this becomes
+  the headline is the owner's decision (open).
+- **Label now.** EXPLAINED for e = 0; mixed (Fe2S2 gain, N2 null) with round 1 fixed.
 
 ### A6. UCB exploration bonus (β > 0) — FAILED
 
@@ -106,6 +125,8 @@ Evidence conflicts:
 - Commit `447ad428`: widening W helps "by diluting zero rounds" without making either estimator accurate.
 - Current report: N2 fold 0.92 (q=0.004, W=3 better); Fe2S2 0.95 (q=0.25); H2O 0.93 (q=0.36).
 Data sets, rotations and code regimes differ between these analyses.
+- Re-runs (2026-10-03, W = 3 against 1, EN-CSF): N2 MLE better at W = 3 (0.80–0.82 at R = 9/12); Fe2S2 both bandit scorers worse or
+  equal (1.0–1.35) (`handoff_2026-10-03_rounds_check_and_next_sweeps.md`, Outcome). Still INCONCLUSIVE: the sign depends on the system.
 
 ### A8. Good–Turing singleton scorer (`en_bandit_loo_goodturing`) — INCONCLUSIVE
 
@@ -116,6 +137,8 @@ Data sets, rotations and code regimes differ between these analyses.
   (about 1 mHa at 1e5 shots), while the uniform EN_CSF baseline of a *different* sweep is 0.36 mHa (unrotated); no
   seed-paired comparison against uniform exists.
 - **Not run.** The stable-HF N2 Good–Turing ablation (`docs/n2_stretched_spin_and_mp2_handoff.md`† §2).
+- **Re-runs.** On Fe2S2, Good-Turing loses to uniform sampling at every R together with MLE (A1). With 1/3 of the budget in round 1,
+  R = 9 Good-Turing beats R = 3 on Fe2S2 (0.703, 10 of 10; A5). Its successor is the Good-UCB scorer (A1, "Reopen with").
 
 ### A9. `--en_bandit_skip_unfunded` — INCONCLUSIVE
 
@@ -130,6 +153,10 @@ an ablation in `studies/fe2s2.toml`.
 - **Evidence.** amp_access=True vs False: fold 1.14 (N2, n=31, q=3e-4), 1.37 (Fe2S2, n=7, q=0.027), i.e. the
   privileged weighting did *worse* (`results/*/csv/ablation_tests.csv`, `amplitude_access`). No interpretation is
   written anywhere in the repo; data are pre-determinism-fix.
+- **Re-runs confirm it** (`results/{n2,fe2s2}/important_reruns/csv/ablation_tests.csv`, read 2026-10-06): N2 en-csf fold 1.14
+  (15 pairs, amplitude access better in 1 of 15, q = 5e-4), N2 MP2 1.29 (0 of 15, q = 5e-4); Fe2S2 en-csf 1.39 (0 of 5, p = 0.0625, the
+  smallest possible at 5 pairs; OLS descriptive). Fe2S2 MP2 is degenerate (every run on one energy, O-3). Still no interpretation.
+  Exact PT without amplitude access is the headline variant; with access was dropped for new runs from 2026-10-03.
 
 ### A11. Energy-based priors in place of adaptation (clairvoyant, exponential, Boltzmann) — SUPERSEDED
 
@@ -155,6 +182,27 @@ using them remain in older notebooks (`notebooks/plot_n2.py`, `plot_fe2s2.py` st
 Derived and justified in `docs/adaptive_scorer_gauge_and_floors.md` §4; deliberately not implemented to keep
 comparability and because intruder frequency was never measured. The measurement needed is spelled out there.
 
+### A14. `--exploration` as a uniform slice of every round — SUPERSEDED (defect)
+
+The exploration budget was split evenly over the rounds instead of spent in round 1, so the 2026-10-04 narrow exploration grid
+never tested more initial exploration (bug ledger R-43). Those data were deleted on 2026-10-06; `--exploration_first_round` replaced
+the schedule, and the approved plan retires `--exploration` in favour of `first_round_uniform_frac`
+(`docs/unsolved/plan_2026-10-06_unify_first_round_share.md`).
+
+### A15. Gradual sector growth (round 1 on a few seniority sectors, then growing) — INCONCLUSIVE
+
+- **Tried.** `--initial_sectors` with `--sector_expansions` and `--sector_step` (uncommitted, branch `sector-growth`), exact PT and
+  uniform over the active sectors (`docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md`, Part 2).
+- **Evidence.** N2 10o (3 replicates): exact PT with growth is worse at R = 3 (1.25–1.34) and neutral at R = 9; the {0} starts were
+  capped at Ω = 4 by the two-expansion schedule. N2 14o (1 replicate, window 0-9): the same energy as no growth, in a 2.4–3.3× smaller
+  diagonalized space. Growth with uniform allocation beats non-adaptive uniform (0.30–0.36 on 10o).
+- **Why inconclusive.** The exact-PT scorer floods a newly opened sector (32,796 of 33,333 shots in one round), so "worse at R = 3" is
+  confounded with the scorer; the 14o testbed sits on the window floor (D5); the approximate scorers cannot be used under growth
+  (bug ledger O-17). The owner deleted the 10o study (TOML, runs, `results/n2/sector_growth`, `sector_growth_analysis.py`,
+  `sector_growth_tests.csv`) on 2026-10-06; the 10o numbers are quoted from the investigation page.
+- **Reopen with.** A deliberately chosen score for unsampled states (Good-UCB), three expansions or a {0, 2} start on 10o, window 2-13
+  on 14o.
+
 ---
 
 ## B. Pair-rotation angles and references
@@ -179,20 +227,23 @@ state (2.89 mHa, lowest singlet 63.9 mHa) (`docs/n2_stretched_spin_and_mp2_hando
 
 RHF −253 mHa lower, but active-space FCI +30 mHa higher and the aufbau determinant's FCI weight 0.12 → 0.0001
 (`docs/n2_stretched_spin_and_mp2_handoff.md`† TL;DR 4). This fixed a real bug (R-4); as a route to better results it
-made them worse. Whether to use RHF or UHF is an open author question (`docs/pt_angles_reference_choice.md` §8).
+made them worse. Whether to use RHF or UHF is an open author question (`docs/unsolved/pt_angles_reference_choice.md` §8).
 
 ### B4. Lowest-diagonal-energy CSF as reference — FAILED at 2.50 Å
 
 |⟨psi_ref|FCI⟩| = 0.9677 (1.10 Å), 0.8921 (1.50 Å), 0.0017 (2.50 Å, before `d5f0eabf`)
 (`docs/old_investigations/en_csf_theta_selfref_investigation_handoff.md`†). Selecting by ⟨H⟩ instead of overlap "fails: the lowest-⟨H⟩
-CSF of a sector often has zero weight in the ground state" (`docs/pt_angles_reference_choice.md` §4). Alternatives
+CSF of a sector often has zero weight in the ground state" (`docs/unsolved/pt_angles_reference_choice.md` §4). Alternatives
 (overlap with low-D DMRG, per-CSF self-reference, self-consistent reference from SQD rounds) are listed but not
 compared on energy (§5 plan, not built).
+**Status 2026-10-06.** The angle rule is settled (the π/4 cap, B5, B13), but no general heuristic for choosing `psi_ref` was adopted:
+the code takes the lowest-diagonal-energy CSF of the sector `--theta_ref_seniority` (default Ω_max) from the sampled space, and the
+studies set that sector by hand (N2 re-runs `thetaref0`, i.e. the HF determinant; Fe2S2 `thetaref10`). Open; the owner may revisit it.
 
 ### B5. Oracle FCI angles (upper-bound experiment) — FAILED to beat the perturbative angles where the reference is good
 
 - **Tried.** Replace en-csf angles by angles read off the exact singlet FCI vector, same CSFs and pairs (arms A-F;
-  `docs/investigations/2026-09-29_oracle_fci_angles_saddle_vs_stable_frames.md`).
+  `docs/solved/2026-09-29_oracle_fci_angles_saddle_vs_stable_frames.md`).
 - **Evidence** (5 seeds, mHa): at 1.10 Å and 1e7 shots the perturbative angles (A 0.80 ± 0.21) beat oracle raw
   (B 1.56 ± 0.39), cap (C 0.99) and joint (E 1.00). At 2.50 Å the uncapped perturbative arm never reaches the
   singlet, while capping psi_ref's own angles at π/4 (F) does from 1e5 shots (1.33 ± 0.10 at 1e7 vs C 0.81). In the
@@ -205,8 +256,18 @@ compared on energy (§5 plan, not built).
 - **Tried.** For the 25 pairs of the sampled CSF that is psi_ref: raw c2, the MP2 amplitude of the same pair, or
   arctan(V/(E_est − E_Φ')) with E_est = E_HF + MP2 or E_FCI, against the π/4 cap; pre-registered decision rule.
 - **Evidence.** No rule passes: none gives a singlet in every seed from 1e5 shots at N2 2.50 Å and beats the cap
-  beyond the seed spread at 1e6 and 1e7 (`docs/investigations/2026-09-29_psi_ref_self_row_rule_study.md`).
+  beyond the seed spread at 1e6 and 1e7 (`docs/solved/2026-09-29_psi_ref_self_row_rule_study.md`).
 - **Decision.** The cap stays; the rule flags are archive-only.
+
+### B14. en-csf discarded (θ = 0) rows set the N2 2.50 Å ceiling — NOT PURSUED (control not run)
+
+The adversarial review of the PT-angle report (`docs/solved/PT_angle_investigation_review/CONSOLIDATED_REVIEW.md` A1): the discarded rows come
+from a donor table built from one canonical placement (`l_pair_ex=False`), and they are not a selection rule. Saddle 2.50 Å: 98 of the
+194 discarded rows account for 88 % of the FCI weight that the en-csf support misses, which gives a 0.71 mHa infinite-shot ceiling
+(adaptive en-csf at 1e7: 0.82 mHa; MP2 0.23, capped oracle 0.25). Stable 2.50 Å: the 191 discarded rows carry 13 % of the FCI weight.
+The control (`--supplement_en_by_mp2` or donors from all placements) was never run, and the N2 re-runs ran without it, so the en-csf
+against MP2 comparison at 2.50 Å reflects the discard tier as much as the angle values. Fe2S2 at Ω_ref = 10 has no discarded rows. The
+owner considers the angle question closed (the cap); this entry records the caveat.
 
 ### B6. Three-state (3×3) angle formula — NOT PURSUED
 
@@ -223,7 +284,7 @@ consistency (`docs/old_investigations/en_csf_theta_selfref_investigation_handoff
 
 Gave full pair coverage (6o/6e: 15/15 pairs in every donor sector vs 9/15 at Ω=0 with `False`, `752b740b`), but
 borrowed angles from placements outside the sampled space; reverted in `d5f0eabf`. Energy effect "untested"
-(`docs/pt_angles_reference_choice.md` §8).
+(`docs/unsolved/pt_angles_reference_choice.md` §8).
 
 ### B9. `--supplement_en_by_mp2` (MP2 angle for rows with no EN signal) — SUPERSEDED
 
@@ -238,7 +299,7 @@ Identical output to `--theta_ref_seniority 0` for canonical-HF orbitals after `d
 ### B11. Angle source comparison in the pilot data — mixed (INCONCLUSIVE for N2)
 
 Report folds vs en-csf (`results/*/csv/ablation_tests.csv`, `angle_source`, OLS only, no seed pairs; a seed-paired N2
-comparison with the self-row cap is in `docs/investigations/2026-09-30_paired_allocation_mp2_vs_en_csf_vs_uniform.md`):
+comparison with the self-row cap is in `docs/solved/2026-09-30_paired_allocation_mp2_vs_en_csf_vs_uniform.md`):
 - N2: MP2 1.04 (q=0.84, no difference detected); uniform π/4 4.35 (q=3e-5, worse).
 - Fe2S2: MP2 2.54 worse (q=1e-11); EN (Aufbau reference) 125× worse (q=1e-20).
 The Fe2S2 MP2 rows use FFP/ROHF/broken orbital energies (C1), so "MP2 worse" there is confounded with the
@@ -287,6 +348,23 @@ converge to a worse local minimum than `fd` on scattered subspaces (`main.py` he
 ordering with a fixed aufbau reference gave −105.32 Ha and 26 determinants at 1e5 shots
 (`docs/ucj_original_basis.md`†). Now SUPERSEDED by rotating the UCJ state into the input basis (`sqdlab/prepare_ucj.py`).
 
+### C6. RHF-CCSD UCJ as the Fe2S2 baseline — FAILED (as a baseline; decision open)
+
+From `docs/unsolved/2026-10-02_ucj_support_and_preparation_report.md`:
+- The CCSD-seeded spin-balanced UCJ has full support in principle but overlap |<FCI|UCJ>|² = 4e-8 to 1.4e-7 with the antiferromagnetic
+  ground state; it gives the covalent seniority-10 sector (91 % of the FCI weight) 0.4–0.7 % of its probability and the Néel pair
+  p ~ 1e-14. In the RHF basis: 130–170 mHa at 1e4 determinants.
+- `input` on the CASSCF dump is not a reference (Aufbau determinant with all 10 electrons on one Fe, −105.32 Ha, inverted Fock gap,
+  T2 ~ 0); the current `input` + CASSCF curve (3.6 → 0.7 Ha) should not be shown.
+- `hf` rotated into the CASSCF basis reaches FCI only by covering the whole space; at equal dimension it is worse than uniform random
+  determinants beyond a few thousand (49 against 12 mHa at 40,000, non-split).
+- Not the cause: CCSD convergence (a converged level-shifted CCSD gives the same errors), MP2 amplitudes, `reps` (10–20 %; best-reps
+  selection is therefore 10–20 % optimistic), one optimized layer (overlap 2e-3).
+- What works: broken-symmetry UHF + UCCSD into a spin-unbalanced UCJ (overlap 0.18–0.49; 2.0–2.8 mHa at 1e3–1e4 determinants), or an
+  energy-optimized reps = 2 spin-balanced UCJ (22 mHa at 3,200 determinants, not converged).
+- Which baseline the manuscript uses (options A–D, report §9) is the owner's decision, open. The two code defects found there are fixed
+  (bug ledger R-38, R-39).
+
 ### C5. Damped CCSD retries at N2 2.50 Å — FAILED
 
 "damped retries on a genuinely divergent case (stretched N2 at 2.50 Å) converged to a *worse* amplitude set"
@@ -314,6 +392,18 @@ why and stops ("# END Ignore everything below").
 "does not fix 2.50 Å by itself … It makes each round's ψ0 spin-pure, not a singlet"
 (`docs/n2_stretched_spin_and_mp2_handoff.md`† §6; `caf1c0ae`). Planned only as a small robustness check
 (`sqdlab/PLAN.md`†). Separately, final-stage spin completion on H2O: fold 1.00 (q=0.65), no difference detected.
+**Re-runs (EN-CSF, R = 9; completion on against off):** Fe2S2 n = 10 fold 0.84 (8 of 10, Wilcoxon p = 0.0098, clustered OLS 0.84
+[0.76, 0.93]); W = 3: 0.79 (9 of 10, p = 0.006). N2 (15 pairs) 1.07 (p = 0.67), W = 3 1.10 (p = 0.14); at N2 2.50 Å, 1e4–1e5 it worsens
+the spin trap (wrong-spin runs out of 30 at R = 3: 10 off, 21 on). Label: mixed (Fe2S2 benefit, no N2 effect, worse N2 spin trap)
+(`handoff_2026-10-03_rounds_check_and_next_sweeps.md`, `2026-10-04_main_text_default_configuration.md`).
+
+### D5. N2 (10e,14o) with a CSF window: a 35–40 mHa floor — open (limitation)
+
+The 14o pilot plateaus at 35–40 mHa from 1e6 shots for every CSF window, above chemical accuracy and above CCSD (23 mHa at 1.50 Å).
+The floor is the window's confinement of open shells: the sampler reaches the best state the window allows to within ~1 mHa;
+dimension and the rotation cap are rejected as causes; the window order depends on the geometry (2-11 beats 0-9 at 2.50 Å)
+(`docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md`, Part 1; one replicate, 1.50 Å for the sample-based rows).
+Larger windows raise the shots-per-state problem (Part 3, nothing implemented). Open: no 14o result is final.
 
 ### D4. Uniform sampling of all determinants (negative control) — control, not an approach
 
@@ -328,7 +418,9 @@ controls are not mistaken for abandoned methods.
 |---|---|---|
 | ThreadPoolExecutor for sweeps | SUPERSEDED | 1.73× vs 6.11× with joblib-loky (`a2e14989`) |
 | Nested multiprocessing inside pair selection | FAILED (deadlock) | `ba0f65c2`, `db4e0979`; docstring of `select_ia_pairs_parallel.py` |
-| SZ-mode DMRG for 2.50 Å references | FAILED (quintet/septet for every seed up to D=256) | `docs/pt_angles_reference_choice.md` §2.3; SU2 mode used |
+| PyCI explicit sparse Hamiltonian for the 14o FCI reference | FAILED (killed at 4,008,004 determinants, 109 GB) | `sqdlab/references.py` uses PySCF `direct_spin1` above 1e6 determinants (`3de808b8`) |
+| `--nparal 15` warm-up at 14o | FAILED (forkserver deadlock in the pair selection, twice) | 14o study uses `cores = 6`; bug ledger O-19 |
+| SZ-mode DMRG for 2.50 Å references | FAILED (quintet/septet for every seed up to D=256) | `docs/unsolved/pt_angles_reference_choice.md` §2.3; SU2 mode used |
 | `fix_spin_` penalties for S>0 spin ladder | FAILED ("unphysical results") | `docs/n2_stretched_spin_and_mp2_handoff.md`† §3 |
 | 800-page hash-named "atlas" report | SUPERSEDED | `sqdlab/PLAN.md`† Context; replaced by curated figures |
 | Round-score metrics (Gini, Spearman) and method×shots heatmap | NOT PURSUED (dropped by decision) | `sqdlab/PLAN.md`† "Dropped families" |
@@ -337,8 +429,12 @@ controls are not mistaken for abandoned methods.
 
 ## F. Open questions the repository itself names
 
-- Which reference and which PT to take angles from at stretched geometries (`docs/pt_angles_reference_choice.md` §8).
+- Which reference and which PT to take angles from at stretched geometries (`docs/unsolved/pt_angles_reference_choice.md` §8).
 - Whether a shot-free metric (FCI weight captured by top-K determinants) should be built (§5, `[AUTHOR]` note).
-- The re-runs (declared 2026-09-30 in `studies/{n2,fe2s2}_important_reruns.toml`: en-csf and MP2 angles × exact PT with
-  and without amplitude access, MLE and Good-Turing deflated PT; 3 replicates; per-state seeding) are not run yet.
-  Until they exist, every FAILED/INCONCLUSIVE label in sections A–D rests on pre-determinism-fix data.
+- The re-runs ran 2026-10-01 to 03 (`studies/{n2,fe2s2}_important_reruns.toml`; R = 3, 9, 12; N2 5 replicates, Fe2S2 10 EN-CSF / 5 MP2).
+  Entries A1, A5, A7, A8, A10 and D3 quote them; the other labels in sections A–D still rest on pre-determinism-fix data.
+- Open decisions (owner): the headline configuration (R = 3, or R = 9 with 1/3 of the budget in round 1, which needs a benchmark rerun;
+  A5); the Fe2S2 UCJ baseline (C6); a general rule for `psi_ref` (B4).
+- Open problems: spin (`docs/unsolved/spin_targeting_and_spin_traps.md`); the Fe2S2 MP2 S = 5 landing (bug ledger O-3); everything at
+  14 orbitals (D5, A15); whether an approximate scorer can beat uniform on Fe2S2 (A1, Good-UCB).
+- H2O: the re-runs (`studies/h2o_important_reruns.toml`) were declared and never launched.
