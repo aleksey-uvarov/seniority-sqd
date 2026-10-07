@@ -16,6 +16,12 @@ from notebooks import plot_style as style
 from .config import Study
 from .registry import KNOBS
 
+FONT_SCALE = 1.15       # axis labels, panel titles and legends, relative to the matplotlib defaults
+TITLE_SIZE = 10 * FONT_SCALE
+LEGEND_SIZE = 9 * FONT_SCALE
+matplotlib.rcParams.update({'axes.labelsize': 10 * FONT_SCALE, 'axes.titlesize': 12 * FONT_SCALE,
+                            'legend.fontsize': 10 * FONT_SCALE, 'legend.title_fontsize': 10 * FONT_SCALE})
+
 BARE = ('system', 'frame', 'condition', 'group', 'method')   # named by their value alone
 
 # colour, marker and label of each scorer (Wong palette); every figure draws a scorer the same way
@@ -258,7 +264,7 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, title: str 
                 labels.append(label)
     if handles:
         fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.0), ncol=min(columns, len(labels)),
-                   fontsize=9, frameon=False, title=title)
+                   fontsize=LEGEND_SIZE, frameon=False, title=title)
 
 
 def fixed_box(fig: Figure, lines: list[str]) -> None:
