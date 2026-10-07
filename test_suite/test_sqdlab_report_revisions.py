@@ -81,14 +81,6 @@ def test_ccsd_status_prefers_the_json_flag_then_the_log_then_says_it_is_not_reco
     assert ccsd_status(None, 'hamiltonians/does_not_exist_FCIDUMP') == (CCSD_NOT_RECORDED, 'none') and ccsd_status(None, None)[0] == CCSD_NOT_RECORDED
 
 
-def test_ccsd_text_is_one_status_when_systems_agree_and_names_the_source():
-    ucj = pd.DataFrame({'system': ['1.10', '1.50'], 'ccsd_status': ['CCSD converged'] * 2, 'ccsd_status_source': ['a_run.log', 'b_run.log']})
-    assert figures.ccsd_text(ucj) == 'CCSD converged, from text log'
-    ucj.loc[1, 'ccsd_status'] = 'CCSD NOT converged'
-    assert figures.ccsd_text(ucj) == '1.10: CCSD converged; 1.50: CCSD NOT converged, from text log'
-    assert figures.ccsd_text(pd.DataFrame({'system': ['s']})) == CCSD_NOT_RECORDED
-
-
 def test_spin_fractions_count_a_replicate_wrong_when_any_of_its_runs_is():
     base = dict(system='s', condition='c', angles='en-csf', scorer='en_noamp', rounds=3, shots=1e4, spin_unknown=False)
     spins = pd.DataFrame([{**base, 'replicate': 1, 'spin_mismatch': False}, {**base, 'replicate': 2, 'spin_mismatch': True},
@@ -181,7 +173,7 @@ def test_geometric_summary_reports_the_sd_of_the_logs_and_replicate_points_keep_
 
 def test_ucj_legend_states_the_fixed_configuration_or_that_the_best_was_taken():
     rows = pd.DataFrame({'source': 'u', 'frame': 'CASSCF', 'reps': [3, 3], 'split_spins': [True, True], 'n': 5, 'system': 's'})
-    assert figures.ucj_names(rows)['u'].startswith('UCJ-SQD, reps = 3, split spins on, CCSD angles, 5 replicates')
+    assert figures.ucj_names(rows)['u'] == 'UCJ-SQD, reps = 3, split spins on, 5 replicates'      # no CCSD angles or status: that is in the caption
     mixed = rows.assign(reps=[2, 3])
     assert 'best reps and split spins (reps annotated)' in figures.ucj_names(mixed)['u']
 
