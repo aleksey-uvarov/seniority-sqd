@@ -1,0 +1,454 @@
+# Sector growth on N2 (10e,14o), CSF window 2-13 (seniority <= 6: only 6 electrons in the window). Declared 2026-10-07; docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md, Part 5.
+# Two arms, paired under per-state seeding: (a) no growth, (c) growth from {0} (1.10, 1.50 A) or {0, 2, 4} (2.50 A), step 4. Exact PT without amplitude access, R = 3, even split,
+# 1e5 / 1e6 / 1e7 shots, one replicate. Window floors (mHa above FCI, unrotated): 35.5 / 46.6 / 38.9 at 1.10 / 1.50 / 2.50 A.
+# Pending, not run: the four-arm R = 9 design (round-1 share 1/9 vs 0.3333, with and without growth); arms (b), (d) and their ablations are commented out below.
+
+[study]
+name = "n2_14o_window2-13_growth"
+label = "N$_2$ (cc-pVDZ, 10e,14o), window 2-13, sector growth"
+chem_acc_ha = 0.0016
+min_shots = 10000
+fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 14o) active space: frozen core 2, frozen virtuals 12"]
+output_dir = "results/n2_14o/window2-13_growth"
+sweep_root = "experiments/N2_14o_sweep_window2-13_growth"
+name_knobs = ["senset", "angles", "window", "enrich_between_rounds", "enrich", "split_spins", "pp_rot"]
+held_fixed = { rounds = 3, window = 1 }     # every figure and table holds these unless it varies them (R = 3 is the only R run here)
+
+[systems."1.10"]
+geometry = "1.10"
+label = "N$_2$ 1.10 \\AA"
+nelec = [5, 5]
+[systems."1.10".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_FCIDUMP"
+
+[systems."1.50"]
+geometry = "1.50"
+label = "N$_2$ 1.50 \\AA"
+nelec = [5, 5]
+[systems."1.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_FCIDUMP"
+
+[systems."2.50"]
+geometry = "2.50"
+label = "N$_2$ 2.50 \\AA"
+nelec = [5, 5]
+[systems."2.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_FCIDUMP"
+
+# ── (a) no growth, even split (1/3 at R = 3) ─────────────────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+cache_dir = "experiments/N2_14o_sweep_window2-13_growth/ucsf_cache"     # new: every geometry built by the same (post-R-40) code
+suffix = "nogrowth_even"
+label = "No sector growth, even split (1/3 of the budget in round 1 at R = 3)"
+
+[experiment.knobs]
+per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+csf_space = "2-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]     # owner, 2026-10-07: R = 3 (was 9; the R = 9 design is pending, see the header)
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2
+cores = 6     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19)
+
+[experiment.resources.jobs.sampling]
+default = 4
+
+[experiment.resources.jobs.processing]
+default = 2
+
+# ── (b) no growth, 0.3333 of the budget in round 1 ───────────────────────────────────────────────────────────────────────
+
+# [[experiment]]
+# systems = ["1.10", "1.50", "2.50"]
+# frame = "HF"
+# methods = ["en"]
+# replicates = 1
+# cache_dir = "experiments/N2_14o_sweep_window2-13_growth/ucsf_cache"     # new: every geometry built by the same (post-R-40) code
+# suffix = "nogrowth_share0.3333"
+# label = "No sector growth, 0.3333 of the budget in round 1"
+
+# [experiment.knobs]
+# per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+# csf_space = "2-13"
+# ucsf_space = "0-13"
+# senset = "0-2-4-6"
+# angles = "en-csf"
+# supplement_mp2 = false
+# theta_ref = "0"
+# orbene = "sidecar"
+# shots = [100000, 1000000, 10000000]
+# rounds = [9]
+# window = 1
+# beta = 0.0
+# avo = false
+# skip_unfunded = false
+# exploration = 0.0
+# adaptation = 1.0
+# mp2_thrsh = 0.0
+# tol = 1e-8
+# enrich_between_rounds = false
+# first_round_uniform_frac = 0.3333
+
+# [experiment.method_knobs.en]
+# amp_access = [false]
+
+# [experiment.post]
+# enrich = true
+# split_spins = false
+# pp_rot = ["analytical_max20"]
+
+# [experiment.resources]
+# max_concurrent = 2
+# cores = 6     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19)
+
+# [experiment.resources.jobs.sampling]
+# default = 4
+
+# [experiment.resources.jobs.processing]
+# default = 2
+
+# ── (c) growth, even split (1/3 at R = 3): {0} at 1.10 and 1.50 A, {0, 2, 4} at 2.50 A ─────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+cache_dir = "experiments/N2_14o_sweep_window2-13_growth/ucsf_cache"     # new: every geometry built by the same (post-R-40) code
+suffix = "growth_sectors0_even"
+label = "Sector growth from {0}, even split (1/3 of the budget in round 1 at R = 3)"
+
+[experiment.knobs]
+per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+csf_space = "2-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]     # owner, 2026-10-07: R = 3 (was 9; the R = 9 design is pending, see the header)
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 4     # each round adds every sector within 4 of an active one, until all are active: {0} -> {0, 2, 4} -> {0, 2, 4, 6}
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2
+cores = 6     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19)
+
+[experiment.resources.jobs.sampling]
+default = 4
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[[experiment]]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+cache_dir = "experiments/N2_14o_sweep_window2-13_growth/ucsf_cache"     # new: every geometry built by the same (post-R-40) code
+suffix = "growth_sectors0-2-4_even"
+label = "Sector growth from {0, 2, 4}, even split (1/3 of the budget in round 1 at R = 3)"
+
+[experiment.knobs]
+per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+csf_space = "2-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]     # owner, 2026-10-07: R = 3 (was 9; the R = 9 design is pending, see the header)
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"
+sector_step = 4     # each round adds every sector within 4 of an active one, until all are active: {0} -> {0, 2, 4} -> {0, 2, 4, 6}
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2
+cores = 6     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19)
+
+[experiment.resources.jobs.sampling]
+default = 4
+
+[experiment.resources.jobs.processing]
+default = 2
+
+# ── (d) growth, 0.3333 of the budget in round 1: {0} at 1.10 and 1.50 A, {0, 2, 4} at 2.50 A ────────────────────────────
+
+# [[experiment]]
+# systems = ["1.10", "1.50"]
+# frame = "HF"
+# methods = ["en"]
+# replicates = 1
+# cache_dir = "experiments/N2_14o_sweep_window2-13_growth/ucsf_cache"     # new: every geometry built by the same (post-R-40) code
+# suffix = "growth_sectors0_share0.3333"
+# label = "Sector growth from {0}, 0.3333 of the budget in round 1"
+
+# [experiment.knobs]
+# per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+# csf_space = "2-13"
+# ucsf_space = "0-13"
+# senset = "0-2-4-6"
+# angles = "en-csf"
+# supplement_mp2 = false
+# theta_ref = "0"
+# orbene = "sidecar"
+# shots = [100000, 1000000, 10000000]
+# rounds = [9]
+# window = 1
+# beta = 0.0
+# avo = false
+# skip_unfunded = false
+# exploration = 0.0
+# adaptation = 1.0
+# mp2_thrsh = 0.0
+# tol = 1e-8
+# enrich_between_rounds = false
+# first_round_uniform_frac = 0.3333
+# gradual_sector_growth = true
+# initial_sectors = "0"
+# sector_step = 4     # each round adds every sector within 4 of an active one, until all are active: {0} -> {0, 2, 4} -> {0, 2, 4, 6}
+
+# [experiment.method_knobs.en]
+# amp_access = [false]
+
+# [experiment.post]
+# enrich = true
+# split_spins = false
+# pp_rot = ["analytical_max20"]
+
+# [experiment.resources]
+# max_concurrent = 2
+# cores = 6     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19)
+
+# [experiment.resources.jobs.sampling]
+# default = 4
+
+# [experiment.resources.jobs.processing]
+# default = 2
+
+# [[experiment]]
+# systems = ["2.50"]
+# frame = "HF"
+# methods = ["en"]
+# replicates = 1
+# cache_dir = "experiments/N2_14o_sweep_window2-13_growth/ucsf_cache"     # new: every geometry built by the same (post-R-40) code
+# suffix = "growth_sectors0-2-4_share0.3333"
+# label = "Sector growth from {0, 2, 4}, 0.3333 of the budget in round 1"
+
+# [experiment.knobs]
+# per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex)
+# csf_space = "2-13"
+# ucsf_space = "0-13"
+# senset = "0-2-4-6"
+# angles = "en-csf"
+# supplement_mp2 = false
+# theta_ref = "0"
+# orbene = "sidecar"
+# shots = [100000, 1000000, 10000000]
+# rounds = [9]
+# window = 1
+# beta = 0.0
+# avo = false
+# skip_unfunded = false
+# exploration = 0.0
+# adaptation = 1.0
+# mp2_thrsh = 0.0
+# tol = 1e-8
+# enrich_between_rounds = false
+# first_round_uniform_frac = 0.3333
+# gradual_sector_growth = true
+# initial_sectors = "0-2-4"
+# sector_step = 4     # each round adds every sector within 4 of an active one, until all are active: {0} -> {0, 2, 4} -> {0, 2, 4, 6}
+
+# [experiment.method_knobs.en]
+# amp_access = [false]
+
+# [experiment.post]
+# enrich = true
+# split_spins = false
+# pp_rot = ["analytical_max20"]
+
+# [experiment.resources]
+# max_concurrent = 2
+# cores = 6     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19)
+
+# [experiment.resources.jobs.sampling]
+# default = 4
+
+# [experiment.resources.jobs.processing]
+# default = 2
+
+# ── UCJ-SQD benchmark data (added 2026-10-07): the runs of studies/n2_14o_sector_growth.toml, read in place (UCJ-SQD does not depend on the CSF window;
+# same 14o FCIDUMPs, HF frame, 5 replicates, reps 1-3, 1e4-1e7, CCSD-initialized, unoptimized, never rotated). CCSD did not converge at 2.50 A and the RHF
+# reference is an unstable saddle at 1.50 and 2.50 A (used as they are, labelled; see that study).
+[[experiment]]
+dir = "experiments/N2_14o_sweep_sector_growth/n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none"
+generate = false
+driver = "ucj"
+frame = "HF"
+systems = ["1.10", "1.50", "2.50"]
+label = "UCJ-SQD, HF frame, split spins on"
+
+[[experiment]]
+dir = "experiments/N2_14o_sweep_sector_growth/n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_nosplitspins_pprot-none"
+generate = false
+driver = "ucj"
+frame = "HF"
+systems = ["1.10", "1.50", "2.50"]
+label = "UCJ-SQD, HF frame"
+
+# ── analysis declarations (before the data; descriptive: one replicate, so no test is read) ─────────────────────────────
+# A figure draws each level of a factor from ONE experiment: no growth from arm (a), growth from arm (c) (two experiments, one per initial-sector set).
+# The share contrasts of the four-arm R = 9 design stay below as comments (pending).
+
+[[ablation]]
+name = "growth_exact_pt"
+description = "Sector growth against all sectors from round 1, both with the even split (1/3 of the budget in round 1 at R = 3), exact PT without amplitude access. Growth: round 1 on the initial sectors ({0} at 1.10 and 1.50 A, {0, 2, 4} at 2.50 A), sector step 4, growing every round until every sector is active."
+factor = "gradual_sector_growth"
+reference = false
+levels = [false, true]
+filter = { senset = ["0-2-4-6"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false] }
+blocks = ["system"]
+defined_by = ["initial_sectors", "sector_step"]
+dimension = true
+
+# [[ablation]]
+# name = "growth_share0.3333_exact_pt"
+# description = "Sector growth against all sectors from round 1, both with 0.3333 of the budget in round 1, exact PT without amplitude access, R = 9. Growth: round 1 on the initial sectors ({0} at 1.10 and 1.50 A, {0, 2, 4} at 2.50 A), two expansions, sector step 4."
+# factor = "gradual_sector_growth"
+# reference = false
+# levels = [false, true]
+# filter = { senset = ["0-2-4-6"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], round1_budget_share = [0.3333] }
+# blocks = ["system"]
+# defined_by = ["initial_sectors", "sector_step"]
+# dimension = true
+
+# [[ablation]]
+# name = "round1_share_within_growth_exact_pt"
+# description = "Round-1 share inside sector growth: 0.3333 of the budget against the even split (1/9), exact PT without amplitude access, R = 9."
+# factor = "round1_budget_share"
+# reference = 0.1111
+# levels = [0.1111, 0.3333]
+# filter = { senset = ["0-2-4-6"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], gradual_sector_growth = [true] }
+# blocks = ["system"]
+# defined_by = ["first_round_uniform_frac", "round1_share"]
+# dimension = true
+
+# [[ablation]]
+# name = "round1_share_without_growth_exact_pt"
+# description = "Round-1 share with all sectors from round 1: 0.3333 of the budget against the even split (1/9), exact PT without amplitude access, R = 9."
+# factor = "round1_budget_share"
+# reference = 0.1111
+# levels = [0.1111, 0.3333]
+# filter = { senset = ["0-2-4-6"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], gradual_sector_growth = [false] }
+# blocks = ["system"]
+# defined_by = ["first_round_uniform_frac", "round1_share"]
+# dimension = true
+
+# ── benchmark (added 2026-10-07), as in studies/n2_14o_sector_growth.toml ───────────────────────────────────────────────────────────────────────────
+# QSENSE is confined to CSF window 2-13 (a 35-47 mHa unrotated floor); HCI and UCJ-SQD work in the full 14-orbital space, so the comparison says more about
+# the window than about the method. QSENSE is reported after its final analytical rotation, UCJ-SQD before any rotation.
+[benchmark]
+exact_pt_amplitude_access = false
+label = "Declared headline: sector growth with the even split (from {0} at 1.10 and 1.50 A, from {0, 2, 4} at 2.50 A), exact PT without amplitude access, EN-CSF angles, window 2-13, W = 1, R = 3, final analytical rotation (20)."
+
+[benchmark.qsense]
+experiment = ["n2_14o_window2-13_growth_HF_sen0-2-4-6_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_growth_sectors0_even", "n2_14o_window2-13_growth_HF_sen0-2-4-6_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_growth_sectors0-2-4_even"]
+method = ["en"]
+rounds = [3]
+pp_rot = "analytical_max20"
+
+[benchmark.ucj]
+reps = [1, 2, 3]
+include_legacy = true     # the UCJ rows are read in place (dir entries), which the loader marks legacy; they are the 2026-10-07 runs of the window 0-9 study
+frame = "HF"
+rotated = false
+
+# The curve: reps 3, split spins on (owner: UCJ-SQD uses split spins on, as in the original SQD paper). Split spins off stays a variant.
+[benchmark.ucj.curve]
+reps = [3]
+split_spins = [true]
+
+# Variants figures: the headline (growth) and the no-growth arm, exact PT without amplitude access, R = 3.
+[benchmark.variants]
+knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds", "scorer"]
+
+[benchmark.figures]
+by_angles = true
+by_scorer = false
+drop_replicate_points = false
+
+[benchmark.hci]
+tol = 1e-8
+frames = ["HF"]
+eps = [0.01, 0.003, 0.001, 0.0003, 0.0001]
+seeds = ["hf"]
+af_valid_frames = []
