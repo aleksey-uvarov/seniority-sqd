@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 from .columns import KNOB_COLUMNS
 from .analysis import select
+from .benchmark import experiments_as_conditions
 from .config import Study
 from .layout import REPO_ROOT, ROUND_FILE, display_path, parse_round_file
 from .registry import KNOBS
@@ -143,9 +144,7 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
     output = Path(output_dir or study.output_dir)
     csv = output / 'csv'
     csv.mkdir(parents=True, exist_ok=True)
-    headline = dict(study.sections.get('benchmark', {}).get('qsense', {}))
-    if 'experiment' in headline:
-        headline['condition'] = study.experiment(headline.pop('experiment')).name
+    headline = experiments_as_conditions(study, study.sections.get('benchmark', {}).get('qsense', {}))
     metrics, sectors, links, issues, states = load(study, runs, samples, state_selection=headline or None)
     for name, data in [('round_metrics', metrics), ('sector_shots', sectors), ('round_run_links', links), ('round_issues', issues)]:
         data.to_csv(csv / f'{name}.csv', index=False)

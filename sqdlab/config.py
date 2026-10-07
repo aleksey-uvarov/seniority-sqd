@@ -462,7 +462,7 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
     unchecked, so a typo would otherwise be ignored. ``tags`` are the experiments' tag columns, which an
     ablation may use as a factor."""
     if "benchmark" in top:
-        b = _check_keys(top["benchmark"], "benchmark", (), ("label", "qsense", "ucj", "hci", "figures", "exact_pt_amplitude_access"))
+        b = _check_keys(top["benchmark"], "benchmark", (), ("label", "qsense", "ucj", "hci", "figures", "variants", "exact_pt_amplitude_access"))
         variant = b.get("exact_pt_amplitude_access", False)
         if not (isinstance(variant, bool) or variant == "both"):
             raise ConfigError(f"benchmark.exact_pt_amplitude_access must be one of {list(EXACT_PT_VARIANTS)} (false: exact PT without amplitude access, "
@@ -474,6 +474,12 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
             if not all(isinstance(f.get(key, True), bool) for key in ("by_angles", "by_scorer", "drop_replicate_points")):
                 raise ConfigError("benchmark.figures.by_angles, by_scorer and drop_replicate_points must be true or false")
             _check_columns(f.get("filter", {}), _RUN_COLUMNS | tags, "benchmark.figures.filter")
+        if "variants" in b:
+            v = _check_keys(b["variants"], "benchmark.variants", (), ("knobs_held_at_headline", "excluded_values"))
+            if not isinstance(v.get("knobs_held_at_headline", []), list) or not isinstance(v.get("excluded_values", {}), dict):
+                raise ConfigError("benchmark.variants: knobs_held_at_headline is a list of run columns, excluded_values a table of run column -> values")
+            _check_columns(v.get("knobs_held_at_headline", []), _RUN_COLUMNS | tags, "benchmark.variants.knobs_held_at_headline")
+            _check_columns(v.get("excluded_values", {}), _RUN_COLUMNS | tags, "benchmark.variants.excluded_values")
         _check_columns(b.get("qsense", {}), _RUN_COLUMNS | {"experiment"}, "benchmark.qsense")
         _check_columns(b.get("ucj", {}), _UCJ_COLUMNS | {"include_legacy", "rotated", "curve"}, "benchmark.ucj")
         if not isinstance(b.get("ucj", {}).get("curve", {}), dict):
@@ -602,6 +608,6 @@ def load_study(path: str | Path) -> Study:
         held_fixed=_frozen(dict(s.get("held_fixed", {}))),
     )
     named = study.sections.get("benchmark", {}).get("qsense", {}).get("experiment")
-    if named is not None:
-        study.experiment(named)     # ConfigError unless it names exactly one experiment
+    for name in ([] if named is None else [named] if isinstance(named, str) else named):      # one experiment name, or a list of them
+        study.experiment(name)     # ConfigError unless it names exactly one experiment
     return study

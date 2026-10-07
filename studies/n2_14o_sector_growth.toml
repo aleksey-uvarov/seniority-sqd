@@ -91,6 +91,54 @@ frame = "HF"
 systems = ["2.50"]
 label = "Sector growth from {0, 2, 4}, round-1 share 0.25"
 
+# UCJ-SQD benchmark (added 2026-10-07), modelled on the UCJ blocks of studies/fe2s2_important_reruns.toml: CCSD-initialized, unoptimized, never rotated, no spin
+# completion. No ccsd_reference: the driver reads the CCSD amplitudes beside each FCIDUMP (<stem>_t1.txt, <stem>_t2.npy, from make_fcidump_and_ccsd.py on the same
+# RHF reference as the FCIDUMP). The report reads their status from <stem>_run.log: CCSD did NOT converge at 2.50 A, and the RHF reference is an unstable saddle
+# point at 1.50 and 2.50 A (owner, 2026-10-07: use them as they are, labelled). UCJ works in the full 14-orbital space; the QSENSE runs above are confined to CSF window 0-9.
+[[experiment]]
+driver = "ucj"
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+replicates = 5     # owner, 2026-10-07 (the QSENSE runs in this study have one)
+label = "UCJ-SQD, HF frame"
+
+[experiment.knobs]
+tol = 1e-8
+reps = [1, 2, 3]
+shots = [10000, 100000, 1000000, 10000000]
+split_spins = false
+pp_rot = "none"
+
+[experiment.resources]
+max_concurrent = 1     # memory is tight (the window 2-13 study runs alongside)
+cores = 1
+
+[experiment.resources.jobs.ucj]
+default = 1     # the UCJ driver's --n-jobs: one configuration at a time inside the one driver
+
+# The same UCJ-SQD recipe with split spins ON (owner, 2026-10-07: the benchmark curve uses split spins on, as in Fe2S2). A separate experiment, because
+# split_spins is part of an experiment name: a list in the one above would rename its directory and orphan its data (split spins off, which stays a variant).
+[[experiment]]
+driver = "ucj"
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+replicates = 5     # as the split-spins-off experiment above
+label = "UCJ-SQD, HF frame, split spins on"
+
+[experiment.knobs]
+tol = 1e-8
+reps = [1, 2, 3]
+shots = [10000, 100000, 1000000, 10000000]
+split_spins = true
+pp_rot = "none"
+
+[experiment.resources]
+max_concurrent = 1     # memory is tight (the window 2-13 study runs alongside)
+cores = 1
+
+[experiment.resources.jobs.ucj]
+default = 1     # the UCJ driver's --n-jobs: one configuration at a time inside the one driver
+
 # The recipes they were generated with (2026-10-06), kept for the record; they no longer run (first_round_share is a legacy knob).
 # [[experiment]]
 # systems = ["1.10", "1.50", "2.50"]
@@ -449,6 +497,55 @@ label = "Sector growth from {0, 2, 4}, round-1 share 0.25"
 #
 # [experiment.resources.jobs.processing]
 # default = 2
+
+# ── benchmark (added 2026-10-07), modelled on studies/n2_important_reruns.toml ──────────────────────────────────────────────────────────────
+# QSENSE is confined to CSF window 0-9 (a 24-41 mHa floor at 1e7 shots); HCI and UCJ-SQD work in the full 14-orbital space. The comparison says more about the
+# window than about the method. QSENSE is reported after its final analytical rotation, UCJ-SQD before any rotation (benchmark.ucj.rotated = false).
+[benchmark]
+exact_pt_amplitude_access = false     # default: exact PT WITHOUT amplitude access in the headline, the all-scorers figures and the tables. true: with it; "both": both variants.
+label = "Declared headline: sector growth with the even split (from {0} at 1.10 and 1.50 A, from {0, 2, 4} at 2.50 A), exact PT without amplitude access, EN-CSF angles, window 0-9, W = 1, R = 3, final analytical rotation (20)."
+
+# The headline is sector growth with the even split (owner, 2026-10-07; the no-growth baseline was the headline until then and stays in the
+# variants figures). Growth ran as one experiment per group of systems (its initial sectors differ), so the headline names both.
+[benchmark.qsense]
+experiment = ["n2_14o_sector_growth_HF_sen0-2-4-6_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_sectors0_even", "n2_14o_sector_growth_HF_sen0-2-4-6_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_sectors0-2-4_even"]
+method = ["en"]     # the headline: exact PT (amplitude access as benchmark.exact_pt_amplitude_access says) at the default R
+rounds = [3]
+pp_rot = "analytical_max20"
+
+[benchmark.ucj]
+reps = [1, 2, 3]
+include_legacy = false     # no earlier 14o UCJ data; only the UCJ experiment above
+frame = "HF"
+rotated = false            # UCJ-SQD energy before any rotation
+
+# The benchmark curve is ONE fixed configuration, not the best variant at each budget: reps 3, split spins on (owner, 2026-10-07). Every variant,
+# split spins off included, stays in csv/ucj_variants.csv and benchmark/ucj_reps.
+[benchmark.ucj.curve]
+reps = [3]
+split_spins = [true]
+
+# The variants figures (benchmark/error_vs_*_variants, beside the headline figures): every QSENSE configuration of the study against UCJ-SQD and HCI,
+# the headline among them, at the headline's rotation and exact-PT variant. What would clutter them is left out here (owner, 2026-10-07; a nicer
+# system may replace this later): knobs_held_at_headline keeps only the headline's value of each knob named (angle source, window and CSF
+# completion between rounds by default; rounds and scorer here as well), excluded_values drops the values listed. Here that leaves the two arms:
+# sector growth with the even split (the headline) and no sector growth, exact PT without amplitude access, R = 3. Non-adaptive uniform sampling
+# over every sector is drawn in every benchmark error figure without being declared.
+[benchmark.variants]
+knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds", "scorer"]
+excluded_values = { round1_share = ["0.1", "0.25"] }
+
+[benchmark.figures]
+by_angles = true
+by_scorer = false
+drop_replicate_points = false     # false: every curve figure also draws the individual replicates behind its curve (small translucent points); true: only the curve and its band
+
+[benchmark.hci]
+tol = 1e-8
+frames = ["HF"]
+eps = [0.01, 0.003, 0.001, 0.0003, 0.0001]
+seeds = ["hf"]
+af_valid_frames = []
 
 # ── analysis declarations (before the data; docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md) ──────────────────────────────
 # A figure draws each level of a factor from ONE experiment, so every contrast names one round-1 share through round1_share ("none" = a run without growth, "even" = growth with the even split).

@@ -15,12 +15,13 @@ from pathlib import Path
 from typing import Any
 import warnings
 import pandas as pd
-from .analysis import add_scorer, exact_pt_filter, prepare, replicate_points, select, summarize, unrotated_rows
+from .analysis import add_scorer, exact_pt_filter, prepare, replicate_points, select, summarize, unpooled_knobs, unrotated_rows
 from .baselines import hci
 from .columns import CELL
 from .config import Study, load_study
 from .load import load_runs, load_ucj
 from .plots import identity_name
+from .registry import KNOBS
 from .references import attach_errors, study_references
 from .store import MANIFEST
 
@@ -46,12 +47,20 @@ def regenerate_ucj(study: Study, *, dry_run: bool = False) -> None:
         execute(study, exp, plan(study, exp), dry_run=dry_run, force=True)
 
 
+def experiments_as_conditions(study: Study, settings: Mapping[str, Any]) -> dict[str, Any]:
+    """``settings`` with ``experiment`` (one experiment name, or a list of them: e.g. one per group of systems when each group ran its own
+    experiment) replaced by the ``condition`` column it selects."""
+    selection = dict(settings)
+    if 'experiment' in selection:
+        names = selection.pop('experiment')
+        selection['condition'] = study.experiment(names).name if isinstance(names, str) else [study.experiment(n).name for n in names]
+    return selection
+
+
 def headline_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
     """The declared headline's rows, checked to differ only in the scorer and the rounds. Exact PT is limited to the variant that
     ``[benchmark] exact_pt_amplitude_access`` names; the returned selection records it."""
-    selection = dict(settings)
-    if 'experiment' in selection:
-        selection['condition'] = study.experiment(selection.pop('experiment')).name
+    selection = experiments_as_conditions(study, settings)
     selection.update(exact_pt_filter(study))       # exact PT without (default) or with amplitude access, or both: [benchmark] exact_pt_amplitude_access
     q = select(data, selection)
     if q.empty:
@@ -69,6 +78,49 @@ def headline_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame)
     return q, selection
 
 
+def uniform_rows(data: pd.DataFrame, q: pd.DataFrame) -> pd.DataFrame:
+    """Non-adaptive uniform sampling (method ``uniform``: every state of the seniority set, no rounds, no sector growth) at each headline system's
+    settings: every knob the headline fixes takes the headline's value, or does not apply to uniform sampling (the registry says so: rounds, window,
+    sector growth; or the value is missing), so a sector-growth headline gets the uniform runs of its no-growth experiment. The headline's own experiment
+    is preferred when several experiments ran it; a system without such rows has no uniform curve."""
+    uniform = data[data['method'].eq('uniform') & data['system'].isin(q['system'])]
+    fixed = [c for c in CELL if c not in ('shots', 'system', 'condition', 'group', *HEADLINE_VARIES) and c in data
+             and (c not in KNOBS or KNOBS[c].applies({'method': 'uniform'}))]
+    kept = []
+    for system, headline in q.groupby('system'):
+        rows = uniform[uniform['system'] == system]
+        for c in fixed:
+            value = headline[c].dropna().unique()
+            if len(value):
+                rows = rows[rows[c].isna() | (rows[c] == value[0])]
+        if rows['condition'].nunique() > 1:
+            own = rows[rows['condition'].isin(headline['condition'])]
+            if own.empty:
+                raise ValueError(f'Uniform sampling at the headline settings of {system} comes from several experiments {sorted(rows.condition.unique())}')
+            rows = own
+        kept.append(rows)
+    return pd.concat(kept) if kept else uniform.iloc[0:0]
+
+
+def variant_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame, q: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Rows of the variants figure (``[benchmark.variants]``): every QSENSE configuration on the headline's systems and frame, at the headline's
+    rotation and exact-PT variant, the headline among them; uniform sampling is left to its own curve (:func:`uniform_rows`). ``knobs_held_at_headline`` keeps only the headline's value of each knob it names (a row
+    the knob does not apply to passes, as in :func:`analysis.select`); ``excluded_values`` drops the listed values of a knob. Further keys would
+    narrow the same selection. Every remaining knob must be single-valued within a curve (system, experiment, scorer, rounds, angles)."""
+    held = ['pp_rot', *settings.get('knobs_held_at_headline', [])]
+    excluded = dict(settings.get('excluded_values', {}))
+    rows = select(data[data['system'].isin(q['system']) & data['frame'].isin(q['frame']) & ~data['method'].eq('uniform')], exact_pt_filter(study))
+    for knob in held:
+        values = q[knob].dropna().unique().tolist()
+        rows = select(rows, {knob: values}) if values else rows
+    for knob, values in excluded.items():
+        rows = rows[~rows[knob].isin(values if isinstance(values, list) else [values])]
+    pooled = unpooled_knobs(rows, [*CURVE, 'shots'])
+    if pooled:
+        raise ValueError(f'benchmark.variants: {pooled} take several values within one curve; hold them at the headline or exclude values')
+    return rows, {'knobs_held_at_headline': held, 'excluded_values': excluded}
+
+
 def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, Any] | None = None, output_dir: str | Path | None = None,
         force: bool = False, dry_run: bool = False, energy: str = "after") -> None:
     if force:
@@ -81,7 +133,8 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     tables.mkdir(parents=True, exist_ok=True)
     # These outputs are optional. Never leave a previous headline looking current
     # after its declaration is removed or its new results are unavailable.
-    for name in ('headline_curves', 'headline_ucj_best', 'ucj_best_by_source', 'ucj_replicates', 'headline_comparison', 'ucj_variants'):
+    for name in ('headline_curves', 'headline_ucj_best', 'ucj_best_by_source', 'ucj_replicates', 'headline_comparison', 'ucj_variants',
+                 'variants_curves', 'variants_replicates', 'uniform_curves', 'uniform_replicates'):
         (csv / f'{name}.csv').unlink(missing_ok=True)
     refs = refs or study_references(study)
     if runs is None:
@@ -130,6 +183,14 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
         else:
             qs = summarize(q, [*CURVE, 'shots'])
             qs.to_csv(csv / 'headline_curves.csv', index=False)
+            uniform = uniform_rows(data, q)      # drawn in every benchmark error figure
+            summarize(uniform, [*CURVE, 'shots']).to_csv(csv / 'uniform_curves.csv', index=False)
+            replicate_points(uniform, [*CURVE, 'shots']).to_csv(csv / 'uniform_replicates.csv', index=False)
+            manifest['uniform_conditions'] = sorted(uniform['condition'].unique())
+            if 'variants' in settings:
+                rows, manifest['variants_selection'] = variant_rows(study, settings['variants'], data, q)
+                summarize(rows, [*CURVE, 'shots']).to_csv(csv / 'variants_curves.csv', index=False)
+                replicate_points(rows, [*CURVE, 'shots']).to_csv(csv / 'variants_replicates.csv', index=False)
             # UCJ is not given the headline's rotation: its best ``reps`` at each budget, reported before rotation unless
             # ``[benchmark.ucj] rotated = true`` (then the rotation ``pp_rot`` pins); recorded in the comparison as ``pp_rot_ucj``.
             variants = with_ccsd_status(summarize(candidates[candidates.system.isin(q.system)], UCJ_SUMMARY), candidates)
