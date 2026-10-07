@@ -197,13 +197,16 @@ uniform budget (`docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, impl
   10o two-expansion cap below can no longer happen (`--sector_expansions` is retired).
 - **Evidence.** N2 10o (3 replicates): exact PT with growth is worse at R = 3 (1.25–1.34) and neutral at R = 9; the {0} starts were
   capped at Ω = 4 by the two-expansion schedule. N2 14o (1 replicate, window 0-9): the same energy as no growth, in a 2.4–3.3× smaller
-  diagonalized space. Growth with uniform allocation beats non-adaptive uniform (0.30–0.36 on 10o).
+  diagonalized space. Growth with uniform allocation beats non-adaptive uniform (0.30–0.36 on 10o). N2 14o, window 2-13 (2026-10-07,
+  R = 3, 1 replicate, 1e5–1e7): again the same energy (growth / no growth 0.96–1.00 in 8 of 9 cells; the ninth, 1.27 at 1.10 Å 1e7, is a
+  rotation outlier: identical before the rotation) in a 2–7× smaller space, with both arms 0.7–3 mHa above the window floor at 1e7.
 - **Why inconclusive.** The exact-PT scorer floods a newly opened sector (32,796 of 33,333 shots in one round), so "worse at R = 3" is
-  confounded with the scorer; the 14o testbed sits on the window floor (D5); the approximate scorers cannot be used under growth
+  confounded with the scorer; the 14o testbed sits on the window floor in both windows tried, 0-9 and 2-13 (D5); the approximate scorers cannot be used under growth
   (bug ledger O-17). The owner deleted the 10o study (TOML, runs, `results/n2/sector_growth`, `sector_growth_analysis.py`,
   `sector_growth_tests.csv`) on 2026-10-06; the 10o numbers are quoted from the investigation page.
 - **Reopen with.** A deliberately chosen score for unsampled states (Good-UCB), growth that reaches Ω = 6 on 10o (today's rule always
-  does) or a {0, 2} start, window 2-13 on 14o (`studies/n2_14o_window2-13_growth.toml`, started 2026-10-07, not finished).
+  does) or a {0, 2} start, a 14o testbed whose floor is far below the differences sought (window 2-13 was not: done 2026-10-07, Part 5); the four-arm R = 9
+  window-2-13 design (round-1 share 1/9 against 0.3333) is declared and not run.
 
 ---
 
@@ -399,13 +402,18 @@ why and stops ("# END Ignore everything below").
 the spin trap (wrong-spin runs out of 30 at R = 3: 10 off, 21 on). Label: mixed (Fe2S2 benefit, no N2 effect, worse N2 spin trap)
 (`handoff_2026-10-03_rounds_check_and_next_sweeps.md`, `2026-10-04_main_text_default_configuration.md`).
 
-### D5. N2 (10e,14o) with a CSF window: a 35–40 mHa floor — open (limitation)
+### D5. N2 (10e,14o) with a CSF window: a 35–40 mHa floor, not lowered by a lower-floor window — open (limitation)
 
 The 14o pilot plateaus at 35–40 mHa from 1e6 shots for every CSF window, above chemical accuracy and above CCSD (23 mHa at 1.50 Å).
 The floor is the window's confinement of open shells: the sampler reaches the best state the window allows to within ~1 mHa;
 dimension and the rotation cap are rejected as causes; the window order depends on the geometry (2-11 beats 0-9 at 2.50 Å)
 (`docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md`, Part 1; one replicate, 1.50 Å for the sample-based rows).
-Larger windows raise the shots-per-state problem (Part 3, nothing implemented). Open: no 14o result is final.
+Larger windows raise the shots-per-state problem (Part 3, nothing implemented). **A lower floor did not help (2026-10-07, Part 5):**
+window 2-13 has a lower unrotated floor than 0-9 (35.5 / 46.6 / 38.9 against 58.9 / 64.8 / 58.7 mHa) and the sampler again reaches it
+(0.7–3 mHa above at 1e7), but after the final rotation the errors (34.5 / 34.6 / 33.7 mHa at 1e7, growth arm) are no better than
+window 0-9 (24.0 / 37.6 / 40.9; worse at 1.10 Å), because the rotation gains about 2 mHa in 2-13 against 18–36 in 0-9. So the
+unrotated window floor does not predict the reported (rotated) error, and the plateau stays at 34–35 mHa. One replicate, R = 3 against
+pooled R = 3 and 9; indicative. Open: no 14o result is final.
 
 ### D4. Uniform sampling of all determinants (negative control) — control, not an approach
 

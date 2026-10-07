@@ -11,6 +11,7 @@ Written for: the owner, as the single record of the 2026-10-05/06 validation of 
   - Exact PT with growth reaches the **same energy** as exact PT without it, at 14o with a 2.4 to 3.3 times smaller diagonalized space; at 10o growth was worse at R = 3 (the {0} starts were capped at Omega 4) and neutral at R = 9.
   - Uniform allocation over the active sectors beats non-adaptive uniform sampling at low budgets.
 - **Conditions that hold for every 14o figure of Part 2** (they are also drawn in a box on each figure): N2, cc-pVDZ, HF orbitals; (10e, 14o) active space, frozen core 2, frozen virtuals 12; CSF window 0-9, pair window 0-13; seniority set 0-2-4-6 (there is no sector 8); EN-CSF angles, psi_ref seniority 0, sidecar orbital energies; final analytical rotation (20 macro-iterations); exploration 0, adaptation 1; initial sectors {0} at 1.10 and 1.50 A and {0, 2, 4} at 2.50 A; sector step 4, two expansions; one replicate; per-state seeding. The round-1 share is the swept knob: an even split (1/R of the budget; 0.333 at R = 3, 0.111 at R = 9), 10 % or 25 %.
+- **Window 2-13 (Part 5, 2026-10-07; R = 3, one replicate):** growth again reaches the same energy as no growth, in a 2 to 7 times smaller space, and both arms sit 0.7 to 3 mHa above the 35-47 mHa window floor at 1e7, so the lower floor did not make the testbed able to show an energy gain. The four-arm R = 9 design is pending.
 - **What the 14o result cannot say:** whether growth improves the energy. Window 0-9 sets a floor of 24 to 41 mHa that hides any gain of a few mHa; window 2-13 has a lower floor and is the real test, but it raises the shots-per-state problem of Part 3.
 
 ## Part 1. What sets the 35 mHa floor of the 14o pilot? (declared 2026-10-05, before any result)
@@ -264,12 +265,38 @@ Reported (descriptive, one replicate, no test; script `experiments/window2-13_gr
 FCI after the final rotation and before it, the ratio growth / no growth, the diagonalized dimension of each arm and their ratio, and how far each run sits above the window floor
 (unrotated error minus the unrotated floor; at 1.50 A also the rotated error minus 34.2, indicative). The study declares one ablation, `growth_exact_pt`.
 
-**Caveat on the window choice (2026-10-07, offline, no sampling).** The notebook's last table ("Window size and seniority cap") ranks windows by a cap-aware criterion (DMRG
-weight outside the allowed determinants: seniority <= cap and every open shell inside the window). At size 12 and cap 6 it also picks 2-13, but neither the FCI pick nor the
-lowest-floor window is 2-13 (1-12 at 1.10 A, 0-11 at 1.50 and 2.50 A; 2.6 / 5.5 / 4.7 mHa lower). At cap 8 the cap-aware DMRG pick moves to 1-12 / 0-11 / 0-11 and then
-agrees with FCI and with the lowest floor (32.8 / 39.9 / 32.5 mHa, 1,981 states). The cap-free and cap-aware criteria therefore disagree whenever the cap admits seniorities
-that some windows cannot hold. Window 2-13 is kept for this study (owner).
+**Caveat on the window choice (2026-10-07, offline, no sampling; notebook `gs_seniority_14o.ipynb`, last table, now at caps 4, 6 and 8).** Both DMRG criteria, the cap-free one above and the cap-aware one of the notebook's last table (DMRG BD = 20 weight outside the allowed determinants: seniority at most the effective cap, every open shell inside the window), pick the same window in all 45 (geometry, size, cap) cells. A window keeps its place at every cap with its effective cap, min(cap, electrons in the window, 2 x size - electrons): 2-13 holds 6 electrons, so it stays at seniority <= 6 under cap 8 and is still the size-12 pick. What disagrees is DMRG against the exact state: in 17 of the 45 cells the DMRG pick is not the lowest-floor window and its floor is 2.6 to 8.3 mHa higher, because BD = 20 underestimates the missing weight (2 to 6 times at size 12). At size 12 the lowest floor is 1-12 at 1.10 A and 0-11 at 1.50 and 2.50 A: 32.9 / 41.1 / 34.2 mHa at cap 6 and 32.8 / 39.9 / 32.5 at cap 8, against 35.5 / 46.6 / 38.9 for 2-13. An earlier version of this caveat (same day) said the cap-aware pick moves to 1-12 / 0-11 at cap 8; that was wrong (2-13 had been left out of the cap-8 candidates). Window 2-13 is kept for this study (owner). **Not a relevant issue (owner, 2026-10-07).** Which of the two DMRG criteria picks the window does not matter here: they agree in every cell, and the window-2-13 runs (results below) showed that the unrotated window floor does not predict the reported error after the final rotation.
 
-### Results
+### Results (run 2026-10-07 10:08 to 13:14 EDT; report `results/n2_14o/window2-13_growth`, table `experiments/window2-13_growth_analysis_2026-10-07/window2-13_growth_table.csv`)
 
-(pending)
+Descriptive, as declared (one replicate, no test). Every sampling and post-processing call exited 0; the six records of the failed 03:07 launch are flagged
+`failed_sample` in `csv/load_issues.csv` and left out. Errors against FCI in mHa, (a) no growth / (c) growth, exact PT without amplitude access, R = 3, even split.
+
+| geometry | shots | after rotation (a / c) | c / a | before rotation (a / c) | above the unrotated floor (a / c) | dimension (a / c) | dim c / a |
+|---|---|---|---|---|---|---|---|
+| 1.10 A | 1e5 | 35.9 / 35.6 | 0.99 | 37.8 / 37.6 | 2.3 / 2.1 | 41,942 / 5,769 | 0.14 |
+| | 1e6 | 34.7 / 34.6 | 1.00 | 36.5 / 36.4 | 1.0 / 0.9 | 66,577 / 12,711 | 0.19 |
+| | 1e7 | **27.2** / 34.5 | **1.27** | 36.2 / 36.2 | 0.7 / 0.7 | 119,467 / 26,323 | 0.22 |
+| 1.50 A | 1e5 | 36.2 / 35.8 | 0.99 | 50.4 / 50.2 | 3.8 / 3.6 | 45,844 / 9,059 | 0.20 |
+| | 1e6 | 34.9 / 34.8 | 1.00 | 48.7 / 48.7 | 2.1 / 2.1 | 81,524 / 19,076 | 0.23 |
+| | 1e7 | 34.7 / 34.6 | 1.00 | 48.4 / 48.4 | 1.8 / 1.8 | 152,985 / 36,430 | 0.24 |
+| 2.50 A | 1e5 | 38.2 / 36.7 | 0.96 | 46.6 / 45.6 | 7.7 / 6.7 | 45,068 / 21,731 | 0.48 |
+| | 1e6 | 35.0 / 35.0 | 1.00 | 43.4 / 43.4 | 4.5 / 4.5 | 99,937 / 47,762 | 0.48 |
+| | 1e7 | 33.7 / 33.7 | 1.00 | 42.0 / 42.0 | 3.1 / 3.2 | 172,535 / 88,057 | 0.51 |
+
+- **Growth against no growth: the same energy, as at window 0-9.** Before the rotation the two arms agree within 0.2 mHa in every cell except 2.50 A at 1e5
+  (growth 1.0 mHa lower). After it, c / a is 0.96 to 1.00 in eight of nine cells (geometric mean over geometries 0.98 at 1e5, 1.00 at 1e6).
+- **The one exception is a rotation outlier, not a growth effect:** no growth at 1.10 A, 1e7, gains 9.0 mHa in the rotation (36.2 -> 27.2) where every other cell
+  gains 1.5 to 2.6 (the growth arm in the same cell: 36.2 -> 34.5). The state is a singlet and above FCI; like every rotation in this study it stopped at the
+  20-macro-iteration cap unconverged, so one optimizer run on the largest determinant set (119k) found a better frame. One replicate; not read as a difference between arms.
+- **The diagonalized space is 2 to 7 times smaller with growth** (c / a 0.14 to 0.24 at 1.10 and 1.50 A, from {0}; 0.48 to 0.51 at 2.50 A, from {0, 2, 4}), at the same error.
+  Round 1 explains it: without growth it spreads 1/3 of the budget uniformly over all 1,486 states (59,855 new determinants at 1.10 A, 1e7), with growth over the
+  single sector-0 state (205). Growth is also much faster: the 1.10 and 1.50 A growth sampling took 3 to 5 minutes against about an hour without growth.
+- **Still floor-dominated.** Unrotated, both arms sit 0.7 to 1.8 mHa above the window-2-13 floor at 1e7 at 1.10 and 1.50 A, 3.1 at 2.50 A (2.1 to 7.7 at 1e5). At 1.50 A
+  the rotated errors are 0.4 to 2.0 mHa above the rotated floor (34.2, pilot frame, indicative). So, as at window 0-9, this testbed shows that growth costs nothing and
+  shrinks the space, and cannot show an energy gain: the floor (35.5 / 46.6 / 38.9 mHa unrotated) is 10 to 100 times larger than any difference between the arms.
+- **Window 2-13 against window 0-9 (Part 2, 1e7, after rotation):** 34.5 / 34.6 / 33.7 mHa here (growth) against 24.0 / 37.6 / 40.9 there. The lower unrotated floor
+  (35.5 against 58.9 at 1.10 A) did not give a lower rotated error at 1.10 A; the rotation gains far more in window 0-9 (about 36 / 28 / 18 mHa at 1.10 / 1.50 / 2.50 A, from samples about 1 mHa above the unrotated floors of Part 1) than in 2-13 (1.6 to 1.8 mHa at 1e7, apart from the outlier).
+  Different R (Part 2 pooled R = 3 and 9) and one replicate, so this is indicative only.
+- Figures: `results/n2_14o/window2-13_growth/figures/ablations/ablation_growth_exact_pt_en_csf_vs_{shots,dimension}.png`.
+- Still pending (declared, not run): the four-arm R = 9 design (round-1 share 1/9 against 0.3333, with and without growth).
