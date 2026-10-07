@@ -15,9 +15,22 @@ Wording: "exact PT" is the scorer `method = "en"`. Older text below calls it the
 - Analysis: `experiments/exploration_share_analysis_2026-10-04/`.
   - `exploration_share_analysis.py` produces `exploration_first_round/` (1e4 only, 10 units) and `exploration_first_round_reps1-3/` (1e4-1e6, replicates 1-3).
   - `confirm_R9_e025.py` produces `confirm_R9_e025_tests.csv` and `confirm_R9_e025_by_budget.csv` (the confirmation).
-- Code: the opt-in `exploration_first_round` (uncommitted, branch `sector-growth`). It will be replaced by `first_round_uniform_frac`
-  (`plan_2026-10-06_unify_first_round_share.md`); in that vocabulary, "e = 0.25 in round 1 at R = 9" is `first_round_uniform_frac = "1/3"`
-  at R = 9, and its round 1 is exactly that of R = 3.
+- Code: these runs used the opt-in `exploration_first_round`, replaced on 2026-10-07 by `first_round_uniform_frac` (branch `sector-growth`;
+  `plan_2026-10-06_unify_first_round_share.md`, implemented); `--exploration` is retired (accepts only 0). The runs map exactly, round by
+  round and draw for draw (golden fixtures, `test_first_round_uniform_frac.py`): u = e + (1 - e)/R with exploration 0 and adaptation 1.
+
+  | old run (exploration e in round 1, adaptation 1 - e) | `first_round_uniform_frac` |
+  |---|---|
+  | e = 0.1, R = 3 | `0.4` |
+  | e = 0.25, R = 3 | `0.5` |
+  | e = 0.1, R = 9 | `0.2` |
+  | e = 0.25, R = 9 (the confirmed setting) | `"1/3"` (round 1 exactly that of R = 3 unset) |
+  | e = 0 | unset |
+
+  The two studies' experiments are `dir` entries since 2026-10-07 (read in place; the recipes are kept as comments).
+- The uncapped `exploration_share_analysis.py exploration_first_round` (no replicate limit) no longer runs: since the 1e5/1e6 budgets and
+  the confirmation runs were added, Fe2S2 e = 0.1 has replicates 1-3 there and the other cells 1-10, and its finiteness assertion stops it.
+  Its stored outputs (1e4, 2026-10-04) stand; the capped `... exploration_first_round 3` and `confirm_R9_e025.py` reproduce exactly.
 
 **Main conclusions and their strength**
 
@@ -56,7 +69,7 @@ not an exploration effect.
 **Pending**
 1. **Owner:** whether the headline becomes R = 9 with 1/3 of the budget uniform in round 1. If so, the benchmark needs a rerun at that setting (about 3 replicates); no benchmark runs exist there yet.
 2. **Not tested at that setting:** W = 3, completion between rounds, the MLE scorer and the 1e7 budget. If 1e7 is added, it is declared beforehand as its own per-budget check, not folded into the confirmed mean over 1e4-1e6.
-3. **The refactoring:** after the sector-growth session's runs and tests and the style-reviewer session.
+3. **The refactoring:** implemented 2026-10-07 (branch `sector-growth`); see the mapping above.
 4. **Nothing of this investigation is committed;** raw run folders stay off main.
 
 ## 1. The question and what was known (from the handoff, part 2)

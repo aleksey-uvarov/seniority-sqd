@@ -186,13 +186,15 @@ comparability and because intruder frequency was never measured. The measurement
 
 The exploration budget was split evenly over the rounds instead of spent in round 1, so the 2026-10-04 narrow exploration grid
 never tested more initial exploration (bug ledger R-43). Those data were deleted on 2026-10-06; `--exploration_first_round` replaced
-the schedule, and the approved plan retires `--exploration` in favour of `first_round_uniform_frac`
-(`docs/unsolved/plan_2026-10-06_unify_first_round_share.md`).
+the schedule, and on 2026-10-07 `--exploration` was retired (accepts only 0) in favour of `first_round_uniform_frac`, the only
+uniform budget (`docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, implemented on branch `sector-growth`).
 
 ### A15. Gradual sector growth (round 1 on a few seniority sectors, then growing) — INCONCLUSIVE
 
-- **Tried.** `--initial_sectors` with `--sector_expansions` and `--sector_step` (uncommitted, branch `sector-growth`), exact PT and
-  uniform over the active sectors (`docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md`, Part 2).
+- **Tried.** `--initial_sectors` with `--sector_expansions` and `--sector_step` (branch `sector-growth`), exact PT and
+  uniform over the active sectors (`docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md`, Part 2). Since 2026-10-07 the
+  mode is `--gradual_sector_growth` with `--initial_sectors` and `--sector_step`; it grows until every built sector is active, so the
+  10o two-expansion cap below can no longer happen (`--sector_expansions` is retired).
 - **Evidence.** N2 10o (3 replicates): exact PT with growth is worse at R = 3 (1.25–1.34) and neutral at R = 9; the {0} starts were
   capped at Ω = 4 by the two-expansion schedule. N2 14o (1 replicate, window 0-9): the same energy as no growth, in a 2.4–3.3× smaller
   diagonalized space. Growth with uniform allocation beats non-adaptive uniform (0.30–0.36 on 10o).
@@ -200,8 +202,8 @@ the schedule, and the approved plan retires `--exploration` in favour of `first_
   confounded with the scorer; the 14o testbed sits on the window floor (D5); the approximate scorers cannot be used under growth
   (bug ledger O-17). The owner deleted the 10o study (TOML, runs, `results/n2/sector_growth`, `sector_growth_analysis.py`,
   `sector_growth_tests.csv`) on 2026-10-06; the 10o numbers are quoted from the investigation page.
-- **Reopen with.** A deliberately chosen score for unsampled states (Good-UCB), three expansions or a {0, 2} start on 10o, window 2-13
-  on 14o.
+- **Reopen with.** A deliberately chosen score for unsampled states (Good-UCB), growth that reaches Ω = 6 on 10o (today's rule always
+  does) or a {0, 2} start, window 2-13 on 14o (`studies/n2_14o_window2-13_growth.toml`, started 2026-10-07, not finished).
 
 ---
 

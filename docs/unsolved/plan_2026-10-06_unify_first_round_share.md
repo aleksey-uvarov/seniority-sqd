@@ -1,7 +1,7 @@
-# Plan: one knob for the size of round 1, an explicit gradual-sector-growth mode (2026-10-06, revision 7)
+# Plan: one knob for the size of round 1, an explicit gradual-sector-growth mode (2026-10-06, revision 8)
 
-Status: approved by the owner. **A new session implements it** (the planning session closed 2026-10-06), after the sector-growth session's runs and tests and the style-reviewer
-session have finished; the owner says when. Nothing is implemented yet.
+Status: **implemented 2026-10-07** on branch `sector-growth` (S1-S6; not merged into `main`). Revision 8 and what the implementation
+decided are in section 9; sections 1-8 are the plan as approved (revision 7).
 
 Revision history:
 - Revisions 1-5 covered the round-1 knob, the critique by the sector-growth session (section 6), decimal input, and the explicit growth mode.
@@ -10,6 +10,9 @@ Revision history:
   - **`--exploration` is retired:** it accepts only 0, and there is no uniform slice in rounds 2..R. `first_round_uniform_frac` is the only uniform budget.
   - **The existing approximate scorers are refused under growth:** they would never fund a newly opened sector, and β > 0 no longer counts as a fix, because its scale is wrong.
   - **Staleness gets a scorer-level fix,** the Good-UCB scorer, as a separate investigation: `2026-10-06_en_bandit_goodturing_ucb.md`.
+- Revision 8 (owner, 2026-10-07, during the implementation; section 9): `--sector_expansions` is retired (growth runs every round until
+  every built sector is active, an error when R rounds cannot get there); what is built is `--seniorities` or `--max_seniority` as always;
+  `uniform_budget_share` is undefined for `uniform_sectors`; `curve_id` names spin completion only when off.
 
 ## 1. The problem
 
@@ -75,6 +78,8 @@ Old command lines no longer run. Every existing run is reproduced through this t
 ## 3. Gradual sector growth
 
 ### 3.1 The explicit mode, and the sectors it generates
+
+(Superseded in part by revision 8, section 9: no `--sector_expansions`, no generated reached set, no unreached-sector warning.)
 
 **Today:**
 - Growth is switched on implicitly by `--initial_sectors`.
@@ -238,6 +243,10 @@ Checks:
 
 ## 8. Prompt for the sector-growth session (paste when the owner says go, and again when S3 has landed)
 
+(Revision 8 overtakes parts of this prompt: `--sector_expansions` is retired (section 9); step 2 was done on 2026-10-07 by the
+implementing session at the owner's request; step 5 was decided by the owner: `uniform_budget_share` is undefined for `uniform_sectors`.
+Still open for that session: steps 3 and 6.)
+
 > The owner chose to merge `first_round_share` and `exploration_first_round` into one new knob, `first_round_uniform_frac`, to retire
 > `--exploration`, and to make sector growth an explicit mode, `--gradual_sector_growth`. The plan, revision 7, is in
 > `docs/unsolved/plan_2026-10-06_unify_first_round_share.md`; it takes your critique into account (section 6). Another session
@@ -291,3 +300,45 @@ Checks:
 >
 > Never delete anything; do not commit raw data; leave other sessions' uncommitted files alone. When done, list every file you changed and
 > the diffs you ran.
+
+## 9. Implementation (2026-10-07) and revision 8
+
+**Revision 8, owner's decisions during the implementation:**
+- **`--sector_expansions` retired.** It could only stop growth short of the declared sectors, leaving them built but never sampled. Growth
+  now adds, at the start of every round after the first, every sector within `--sector_step` of an active one, until all built sectors are
+  active. `_round_schedule` refuses a run that cannot get there in R rounds (the message gives the rounds needed) or that has a gap in the
+  sector set wider than the step. The mode needs `--initial_sectors` and `--sector_step`; the file token is `_sectors<s>_step<k>`.
+  `sector_expansions` stays a read-only legacy knob (old rows and `_expand` tokens load). Every completed 14o growth arm (step 4, two
+  expansions, senset 0-2-4-6) has the same active sectors in every round under the new rule (checked).
+- **What is built** is what `main.py` always built: `--seniorities`, else 0..`--max_seniority` (default 4), within the CSF window. The
+  3.1 rules "generate only the reached set when `--seniorities` is omitted" and "warn about unreached sectors" are gone with the
+  expansions: nothing built can stay unreached.
+- **`uniform_budget_share` is undefined (NaN) for `uniform_sectors` runs**: it is a property of adaptive allocation against a scorer.
+- **`curve_id`** (an id string concatenated from every knob of a curve): the new `gradual_sector_growth` knob adds `nogradualsectorgrowth`,
+  accepted as a renaming; spin completion is named only when off (`noenrich`), since every run has it on.
+
+**What else the implementation decided:**
+- `exploration` other than 0 is refused when sampling; `--read_only` post-processing still accepts the value an old sample carries.
+- The legacy knobs stay in the driver's resume key, so old flagged rows stay distinct from new ones.
+- The §3.3 fill for old rows sits in the registry's record reading and in `layout.parse_round_file` (which `rounds.match_file` uses):
+  a growth row without a `gradual_sector_growth` key reads the mode on and missing expansions / step as 2; an `_expand` file name without
+  `_step` reads step 2.
+- Completed generated blocks became `dir` entries with their recipes kept as comments: `studies/{n2,fe2s2}_exploration_first_round.toml`
+  and, at the owner's request (section 8, step 2), `studies/n2_14o_sector_growth.toml`, where `sector_growth` was renamed
+  `gradual_sector_growth` in the ablations (`first_round_share` stays in `defined_by`: it is the column that varies on those runs).
+
+**Checks (S1-S4):**
+- 44 golden-fixture runs of the old options (`test_suite/data/round_one_fixtures.json`, recorded before any code change) replay draw for
+  draw through the new options; the R = 9 at `1/3` against R = 3 unset pairing holds draw for draw on multi-determinant states.
+- The important re-runs: today's planned driver calls carry the same non-path flags as their `sweep_manifest.jsonl` (950 calls), and all
+  5,400 sample configurations rebuilt from today's argv are found among the completed records (nothing would rerun).
+- Reports (both exploration-first-round, both important re-runs with both energies, the 14o growth study) against reports generated from
+  the code before the change: every result value is identical; differences are the added columns `first_round_uniform_frac` and
+  `gradual_sector_growth`, the `curve_id` tokens (+ `nogradualsectorgrowth` / `gradualsectorgrowth`, − the spin-completion `enrich`;
+  7,571 ids checked), and the 14o curve labels and captions that now name gradual sector growth (`uniform_budget_share` is in no report
+  CSV). The reports in `results/` were regenerated with this code on 2026-10-07. (An N2 headline difference seen on the way came from a concurrent edit of the
+  headline declaration in `studies/n2_important_reruns.toml`, not from this change; the new rows are the old ones at exact PT, R = 3.)
+- The frozen scripts: `confirm_R9_e025.py`, `exploration_share_analysis.py ... 3` and `sector_growth_14o_table.py` give identical
+  outputs. `exploration_share_analysis.py` without a replicate cap stops at its finiteness assertion before and after the change: since
+  10-04, Fe2S2 e = 0.1 has replicates 1-3 at 1e5 and 1e6 while the other cells have 1-10.
+

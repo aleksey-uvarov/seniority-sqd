@@ -26,7 +26,7 @@ The rank is how much of the paper depends on the item, and whether it blocks oth
 |---|---|---|
 | [2026-10-04_main_text_default_configuration](2026-10-04_main_text_default_configuration.md) | investigation | awaiting decision (#1) |
 | [2026-10-04_exploration_share](2026-10-04_exploration_share.md) | investigation (handoff merged in) | awaiting decision (#1) |
-| [plan_2026-10-06_unify_first_round_share](plan_2026-10-06_unify_first_round_share.md) | plan | approved, not implemented (#1) |
+| [plan_2026-10-06_unify_first_round_share](plan_2026-10-06_unify_first_round_share.md) | plan | implemented 2026-10-07 (revision 8), branch `sector-growth` (#1) |
 | [2026-10-02_ucj_support_and_preparation_report](2026-10-02_ucj_support_and_preparation_report.md) | investigation | awaiting decision (#2); its code defects are fixed (R-38, R-39) |
 | [2026-10-01_ucj_ansatz_preparation_input_vs_hf](2026-10-01_ucj_ansatz_preparation_input_vs_hf.md) | investigation | awaiting decision (#2) |
 | [handoff_2026-10-01_sqdlab_report_revisions](handoff_2026-10-01_sqdlab_report_revisions.md) | handoff | open (#3) |

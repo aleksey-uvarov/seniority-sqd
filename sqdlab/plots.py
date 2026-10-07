@@ -39,13 +39,16 @@ CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.
 def identity_name(identity: Mapping[str, Any]) -> str:
     """A name concatenated from an identity's fields, in order: knob columns as their registry
     token (``sen0-2-4-6``, ``pprot-analytical_max20``, ``noenrich``), system/frame/condition/method
-    as their value, any other column as ``<column>-<value>``. Fields without a value are left out."""
+    as their value, any other column as ``<column>-<value>``. Fields without a value are left out, and so is spin
+    completion when on (every run has it: only ``noenrich`` is named)."""
     parts = []
     for key, value in identity.items():
         if value is None or pd.isna(value):
             continue
         if hasattr(value, 'item'):
             value = value.item()
+        if key == 'enrich' and value is True:
+            continue          # every run completes spin after sampling: only the exception (noenrich) is named
         if key in KNOBS:
             text = KNOBS[key].name_token(value)
         elif key in BARE:
@@ -92,6 +95,7 @@ DERIVED_FACTORS = {
     'gradual_sector_growth': ('gradual sector growth', {False: 'no sector growth (all sectors from round 1)',
                                                         True: 'gradual sector growth (initial sectors, then wider)'}),
     'round1_share': ('round-1 share', {'none': 'no sector growth', 'even': 'even split (1/R of the budget in round 1)', '0.1': '10 % of the budget in round 1',
+                                       '0.3333': '1/3 of the budget in round 1', '1/3': '1/3 of the budget in round 1',
                                        '0.25': '25 % of the budget in round 1'}),
     'uniform_budget_share': ('uniform share of the budget', {}),
     'round1_budget_share': ('share of the budget in round 1', {}),

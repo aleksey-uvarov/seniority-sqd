@@ -1,7 +1,7 @@
 # Good-UCB scorer (`en_bandit_goodturing_ucb`): approximate scoring that does not go stale (opened 2026-10-06)
 
 Status: **planned, not implemented, nothing run.** It starts after the round-1 refactoring (`plan_2026-10-06_unify_first_round_share.md`)
-has landed. The design and analysis below are declared before any implementation or data; changes after this point are recorded as revisions
+has landed (implemented 2026-10-07). Deferred by the owner (2026-10-07) to a separate session. The design and analysis below are declared before any implementation or data; changes after this point are recorded as revisions
 with their date and reason.
 
 ## 1. The question
@@ -100,7 +100,9 @@ lose to uniform sampling or tie with it (`docs/31_RESULTS__NEGATIVE_RESULTS.md` 
 - **If Good-UCB is not better than uniform in either study:** record it in `31_RESULTS__NEGATIVE_RESULTS.md` (A-series) with its scope.
 
 **Secondary arm under growth** (after the primary result, with the owner's go):
-- N2 10o, `--gradual_sector_growth` from {0}, step 2, two expansions, against exact PT under the same growth.
+- N2 10o, `--gradual_sector_growth` from {0}, step 2, against exact PT under the same growth.
+  (Revision 2026-10-07: "two expansions" dropped. The plan's revision 8 retired `--sector_expansions`; growth now runs until every built
+  sector is active, so from {0} with step 2 it reaches Ω = 6 in round 4 and needs R ≥ 4.)
 - It shows whether opened sectors get funded. Descriptive only.
 
 **Not decided here:**

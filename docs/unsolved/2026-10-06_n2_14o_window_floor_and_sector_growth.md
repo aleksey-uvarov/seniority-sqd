@@ -1,5 +1,7 @@
 # N2 (10e,14o): the window floor, and sector growth as a way to start the adaptive scheme (merged 2026-10-06; supersedes `2026-10-05_n2_14o_floor.md` and `2026-10-06_sector_growth.md`)
 
+**Options since 2026-10-07** (the round-1 refactor, `plan_2026-10-06_unify_first_round_share.md`, revision 8): growth is the explicit `--gradual_sector_growth` (sqdlab knob `gradual_sector_growth`) with `--initial_sectors` and `--sector_step`, both mandatory; it runs every round until every built sector is active (a run that cannot get there in R rounds is refused), so `--sector_expansions` is retired. The round-1 share is `--first_round_uniform_frac` (decimal or fraction; round 1 = ceil(u*N) uniform shots); `first_round_share` and `sector_expansions` are read-only legacy knobs that only load old rows. `--exploration` is retired (accepts only 0). New runs log round 1 as `shots_explore` (`shots_adapt` = 0). The derived column `sector_growth` is now `gradual_sector_growth`; `uniform_budget_share` is undefined for `uniform_sectors`. The runs below map exactly: every 14o growth arm (step 4, two expansions, senset 0-2-4-6) has the same active sectors per round under the new rule, and `first_round_share` f is `first_round_uniform_frac` f. The text below keeps the options as they were when it was written.
+
 Written for: the owner, as the single record of the 2026-10-05/06 validation of the sector pipeline (E1 the floor, E2 sector growth). The text of both earlier documents is kept below as Parts 1 and 2 (declarations and amendments are dated and were written before the runs they describe); Part 3 is new (the window against shots-per-state tension), Part 4 lists corrections and open caveats.
 
 ## Summary
@@ -79,6 +81,9 @@ and the sectors 2 above and below are opened at the start of the next rounds, wi
 The reference is not computed in this study (the DMRG proxy is a separate step); the initial sectors are read off the exact ground state by the owner: {0} at 1.10 and 1.50 A, {0, 2, 4} at 2.50 A.
 
 ### Implementation (opt-in, default unchanged; tests in `test_suite/test_sector_growth.py`)
+
+(Superseded 2026-10-07: the options below are those of 2026-10-06. Today: `--gradual_sector_growth --initial_sectors 0-2-4 --sector_step 2
+--first_round_uniform_frac 0.25`, round files `_sectors0-2-4_step2_firstrounduniformfrac0.25`; see the note at the top.)
 
 - `adaptive_sample(sector_of, initial_sectors, sector_expansions, sector_step, first_round_share)`. A state's sector is its `lead_sen` (all determinants of a UCSF share their open shells, so this is its seniority).
   Round 1 allocates over the states of the initial sectors only; at the start of rounds 2 to 1 + `sector_expansions` the active set gains the sectors +-2 of every active sector that has states.
@@ -183,7 +188,7 @@ Errors after the final rotation against FCI (mHa).
 ### Analysis and figures (added 2026-10-06 after the 14o run; the first reports had no contrast declarations)
 
 - **Declarations.** Both study TOMLs now declare seven `[[ablation]]` sections (growth against no growth at each of the three round-1 shares, round-1 share, rounds inside growth, scorer inside growth, growth-uniform against non-adaptive uniform), each reading its levels from one experiment, as the figures require.
-  Two derived columns were added to `sqdlab.analysis.prepare` (and to `config._RUN_COLUMNS`): `sector_growth` (the run used `initial_sectors`) and `round1_share` (`none`, `even`, `0.1`, `0.25`). Reports regenerated for both studies; figures in `results/{n2,n2_14o}/sector_growth/figures/ablations/`, tests in `csv/ablation_tests.csv`.
+  Two derived columns were added to `sqdlab.analysis.prepare` (and to `config._RUN_COLUMNS`): `sector_growth` (the run used `initial_sectors`; since 2026-10-07 the knob `gradual_sector_growth`, which the 14o TOML's filters now name) and `round1_share` (`none`, `even`, `0.1`, `0.25`; from `first_round_uniform_frac`, else the legacy `first_round_share`). Reports regenerated for both studies; figures in `results/{n2,n2_14o}/sector_growth/figures/ablations/`, tests in `csv/ablation_tests.csv`.
 - **Tests agree with the descriptive tables.** 10o (9 units): exact-PT growth is worse at R = 3 (OLS main effect 1.23, 1.32, 1.25 for the three shares; q = 0.028, 0.031, 0.052) and the growth x R = 9 interaction is 0.74 to 0.80 (q <= 0.028), i.e. neutral at R = 9;
   scorer inside growth 0.63 (Wilcoxon q = 0.015, OLS 0.70); growth-uniform against non-adaptive uniform 0.33 (q = 0.002); R = 9 against R = 3 inside growth 0.90 (q = 0.059); round-1 share ns. 14o (3 units, descriptive; the smallest attainable p is 0.25): every fold 0.96 to 1.00 for exact PT, 0.82 for growth-uniform, nothing testable.
 - **The report's own `diagnostics/seniority_shot_share` blends the arms** (it averages every experiment with the same scorer and R), so it is not used. `experiments/sector_growth_analysis_2026-10-06/sector_shares_by_arm.py` draws it per arm (`sector_shares_by_arm_{14o,10o}.png`).
@@ -224,4 +229,47 @@ Already at 2-13 and 1e4 shots with R = 9 the pilot had 1,111 shots in a round fo
 - **Floor-dominated testbed.** At 14o with window 0-9 every arm converges to the window floor (24.0, 37.6 and 40.9 mHa at 1e7), so the 14o result can show that growth costs nothing and shrinks the diagonalized space, but not that it improves the energy.
 - **The built-in `diagnostics/seniority_shot_share` figure blends arms** (it averages every experiment with the same scorer and R); use `experiments/sector_growth_analysis_2026-10-06/sector_shares_by_arm.py`.
 - **Line endings.** My edits had converted `main.py` and `experiments/parameter_sweep_naive_grid_search.py` from CRLF (as in HEAD) to LF, which made `git diff` show about 4,000 lines each; restored 2026-10-06, the diffs are +48/-0 and +53/-2.
+- **The round-1 refactor (2026-10-07).** `studies/n2_14o_sector_growth.toml` is now seven `dir` entries (the runs are complete; the recipes are kept as
+  comments) and its ablations name `gradual_sector_growth`. Its report and both analysis scripts (which now read `gradual_sector_growth` and the derived
+  round-1 share through `sqdlab.analysis.prepare`) give the same numbers as before; the differences are the added columns, `curve_id` tokens, and labels
+  and captions that name gradual sector growth. `studies/n2_14o_window2-13_growth.toml` (declared 2026-10-07, cites a Part 5 that this file does not
+  contain yet) was written with `sector_expansions = 2`; that line is gone (same active sectors per round). Its first launch (03:07) failed on every
+  adaptive call with a duplicated `adaptation` keyword in `main.py` (fixed 2026-10-07); only the no-growth arm has 3 finished configurations.
 - **Sweep note.** The sweep's warm-up call used `--nparal 15`, which deadlocked the forkserver pool in the pair selection at 14o twice; the 14o study sets `cores = 6`.
+
+## Part 5. Sector growth in window 2-13 (declared 2026-10-07, before any sampling call succeeded; results below when the runs finish)
+
+Why: window 0-9 sets a 59 to 65 mHa floor that hides any gain of a few mHa (Part 2, 14-orbital results). Window 2-13 was chosen by the cap-free window ranking of
+`hamiltonians/N2_at_different_stretch_distances/14o/gs_seniority_14o.ipynb` (cell "Ranking CSF windows of a fixed size": least expected number of open shells outside the
+window, from DMRG BD = 20); at size 12 it ranks 2-13 first at all three geometries. Window 2-13 holds 6 electrons (orbitals 0 and 1 doubly occupied), so seniority 8 cannot
+exist in it and the seniority set is 0-2-4-6.
+
+Study `studies/n2_14o_window2-13_growth.toml` (runs in `experiments/N2_14o_sweep_window2-13_growth/`, report in `results/n2_14o/window2-13_growth/`), as run:
+
+- N2 (10e,14o), HF frame, 1.10, 1.50 and 2.50 A; CSF window 2-13, pair window 0-13, seniority set 0-2-4-6; EN-CSF angles, psi_ref seniority 0, sidecar orbital energies,
+  no MP2 supplement; exact PT without amplitude access; **R = 3**; 1e5, 1e6, 1e7 shots; **one replicate**, per-state seeding; completion on, split spins off, final analytical
+  rotation (20 macro-iterations); a new UCSF cache built by today's code (R-40), 1,486 states per geometry (warm-ups 2026-10-07, 37 to 39 min each, `cores = 6`).
+- **Two arms**, paired under per-state seeding: (a) all sectors from round 1; (c) gradual sector growth from {0} at 1.10 and 1.50 A and {0, 2, 4} at 2.50 A, `sector_step = 4`,
+  growing every round until every sector is active ({0} -> {0, 2, 4} -> {0, 2, 4, 6}; from {0, 2, 4}: {0, 2, 4, 6} from round 2). Both use the even split: 1/3 of the budget in round 1.
+- Exact floors of window 2-13 (best state with open shells confined to the window, seniority <= 6; Part 1; mHa above FCI): unrotated 35.5 / 46.6 / 38.9 at 1.10 / 1.50 / 2.50 A;
+  34.2 rotated at 1.50 A (in the pilot's 1e6 rotated frame, so indicative for these runs).
+
+**Amendment (owner, 2026-10-07, before any sampling call succeeded):** the study was declared with R = 9 and four arms (no growth / growth, each with the even split 1/9 and with
+0.3333 of the budget in round 1, `first_round_uniform_frac = 0.3333`); the owner reduced it to R = 3 and the two even-split arms above. At R = 3 the even split already puts 1/3 in
+round 1, so the 0.3333 arms would repeat (a) and (c). **Pending, not run: the four-arm R = 9 design** (even split 1/9 against 0.3333, with and without growth). Its experiment
+blocks and share ablations are kept as comments in the TOML. The first launch (03:07) failed on a `main.py` bug (`adaptation` passed twice to `adaptive_sample`, fixed by the
+round-1 refactor session); no sample from it exists.
+
+Reported (descriptive, one replicate, no test; script `experiments/window2-13_growth_analysis_2026-10-07/window2-13_growth_table.py`): per geometry and budget, the error against
+FCI after the final rotation and before it, the ratio growth / no growth, the diagonalized dimension of each arm and their ratio, and how far each run sits above the window floor
+(unrotated error minus the unrotated floor; at 1.50 A also the rotated error minus 34.2, indicative). The study declares one ablation, `growth_exact_pt`.
+
+**Caveat on the window choice (2026-10-07, offline, no sampling).** The notebook's last table ("Window size and seniority cap") ranks windows by a cap-aware criterion (DMRG
+weight outside the allowed determinants: seniority <= cap and every open shell inside the window). At size 12 and cap 6 it also picks 2-13, but neither the FCI pick nor the
+lowest-floor window is 2-13 (1-12 at 1.10 A, 0-11 at 1.50 and 2.50 A; 2.6 / 5.5 / 4.7 mHa lower). At cap 8 the cap-aware DMRG pick moves to 1-12 / 0-11 / 0-11 and then
+agrees with FCI and with the lowest floor (32.8 / 39.9 / 32.5 mHa, 1,981 states). The cap-free and cap-aware criteria therefore disagree whenever the cap admits seniorities
+that some windows cannot hold. Window 2-13 is kept for this study (owner).
+
+### Results
+
+(pending)

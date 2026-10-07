@@ -48,10 +48,10 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
                  .fillna((e + (1 - e) / out["rounds"]).where(flag, 1 / out["rounds"])))
         out["round1_budget_share"] = first.round(4).where(out["rounds"].notna())
         # share of the budget drawn uniformly: round 1's, except on rows that spread a retired exploration slice over every round, e + (1 - e)/R;
-        # 1 for uniform sampling
+        # 1 for uniform sampling; undefined for uniform_sectors, which has no scorer to split the budget against
         spread = (e > 0) & ~flag
         out["uniform_budget_share"] = (out["round1_budget_share"].where(~spread, (e + (1 - e) / out["rounds"]).round(4))
-                                       .where(out["rounds"].notna(), 1.0))
+                                       .where(out["rounds"].notna(), 1.0).where(out["method"] != "uniform_sectors"))
     if "initial_sectors" in out:
         # gradual sector growth: the knob (rows written before it: initial_sectors set), False rather than missing for uniform sampling, so a
         # filter on it keeps or drops those rows like any other; and the run's round-1 share as a label ("even": 1/R of the budget in round 1;

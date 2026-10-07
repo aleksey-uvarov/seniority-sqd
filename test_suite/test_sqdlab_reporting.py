@@ -131,7 +131,8 @@ def test_figure_names_are_knob_tokens_not_hashes():
     from sqdlab import plots
     identity = {'system': 'fe2s2', 'frame': 'CASSCF', 'senset': '0-2-4-6', 'pp_rot': 'analytical_max20',
                 'enrich': True, 'theta_ref': np.nan}
-    assert plots.identity_name(identity) == 'fe2s2_CASSCF_sen0-2-4-6_pprot-analytical_max20_enrich'
+    assert plots.identity_name(identity) == 'fe2s2_CASSCF_sen0-2-4-6_pprot-analytical_max20'      # spin completion on: not named
+    assert plots.identity_name({**identity, 'enrich': np.bool_(True)}) == 'fe2s2_CASSCF_sen0-2-4-6_pprot-analytical_max20'
     assert plots.identity_name({'shots': np.int64(10000), 'enrich': np.bool_(False)}) == 'shots10000_noenrich'
 
 

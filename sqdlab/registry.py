@@ -410,8 +410,9 @@ def _canonical_uniform_frac(value: Any) -> str:
     return text
 
 
-# main.py's sector_expansions and sector_step when absent, before --gradual_sector_growth made them mandatory (2026-10-07):
-# growth rows and round files of that time that omit them mean 2 (old file names drop `_step2`).
+# main.py's sector_expansions and sector_step when absent, before --gradual_sector_growth (2026-10-07; it retired
+# sector_expansions and made sector_step mandatory): growth rows and round files of that time that omit them mean 2
+# (old file names drop `_step2`).
 LEGACY_GROWTH_DEFAULT = 2
 
 
@@ -421,10 +422,12 @@ def _read_gradual_sector_growth(cfg: Config) -> bool:
 
 
 def _read_growth_setting(key: str) -> Callable[[Config], int | None]:
+    """A growth setting; a growth row written before the explicit mode (no ``gradual_sector_growth`` key) that omits it means 2."""
     def read(cfg: Config) -> int | None:
         if cfg.get(key) is not None:
             return parse_int(cfg[key])
-        return LEGACY_GROWTH_DEFAULT if cfg.get("initial_sectors") is not None else None
+        old_growth_row = cfg.get("initial_sectors") is not None and "gradual_sector_growth" not in cfg
+        return LEGACY_GROWTH_DEFAULT if old_growth_row else None
     return read
 
 
@@ -511,17 +514,18 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     _legacy(_simple("first_round_share", "first_round_share", "--first-round-share", cast=parse_float, label="round-1 share",
                     applies=_ADAPTIVE, pp_forward=False, stem=Stem("firstshare"), token="firstshare")),
     # Gradual sector growth (utils_sample_reallocation_optimized._round_schedule): round 1 allocates only over the states of the initial
-    # seniority sectors; at the start of each of the next `sector_expansions` rounds every sector within `sector_step` of an active one joins.
-    # The mode makes all three mandatory. Records written before the mode (2026-10-07) switched it on through initial_sectors alone, and
+    # seniority sectors; at the start of every later round every sector within `sector_step` of an active one joins, until all are active.
+    # The mode makes both mandatory. Records written before the mode (2026-10-07) switched it on through initial_sectors alone, and
     # their missing sector_expansions / sector_step mean 2. The mode's file token is `_sectors`.
     replace(_simple("gradual_sector_growth", "gradual_sector_growth", "--gradual-sector-growth", cast=parse_bool,
                     label="gradual sector growth", applies=_ADAPTIVE, default=Default.OMIT, listable=False, pp_forward=False,
                     stem=Stem("sectors", flag=True), token="gradualsectorgrowth"), read=_read_gradual_sector_growth),
     _simple("initial_sectors", "initial_sectors", "--initial-sectors", cast=str, label="initial sectors", applies=_ADAPTIVE,
             default=Default.OMIT, listable=False, pp_forward=False, stem=Stem("sectors"), token="sectors"),
-    replace(_simple("sector_expansions", "sector_expansions", "--sector-expansions", cast=parse_int, label="sector expansions",
-                    applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False, stem=Stem("expansions"), token="expansions"),
-            read=_read_growth_setting("sector_expansions")),
+    # Legacy (retired 2026-10-07): how many rounds the old growth expanded the active sectors; growth now runs until every sector is active.
+    _legacy(replace(_simple("sector_expansions", "sector_expansions", "--sector-expansions", cast=parse_int, label="sector expansions",
+                            applies=_ADAPTIVE, pp_forward=False, stem=Stem("expansions"), token="expansions"),
+                    read=_read_growth_setting("sector_expansions"))),
     replace(_simple("sector_step", "sector_step", "--sector-step", cast=parse_int, label="sector step", applies=_ADAPTIVE,
                     default=Default.OMIT, pp_forward=False, stem=Stem("step"), token="step"),
             read=_read_growth_setting("sector_step")),

@@ -273,9 +273,9 @@ def validate_config(config, n_orbitals, n_electrons):
 
     # Gradual sector growth (main.py --gradual_sector_growth): its three settings are mandatory with it, invalid without it.
     if config.get('adaptive_sampling'):
-        growth_settings = [k for k in ('initial_sectors', 'sector_expansions', 'sector_step') if config.get(k) is not None]
-        if config.get('gradual_sector_growth') and len(growth_settings) != 3:
-            print(f"Invalid gradual_sector_growth=True: needs initial_sectors, sector_expansions and sector_step, got {growth_settings}")
+        growth_settings = [k for k in ('initial_sectors', 'sector_step') if config.get(k) is not None]
+        if config.get('gradual_sector_growth') and len(growth_settings) != 2:
+            print(f"Invalid gradual_sector_growth=True: needs initial_sectors and sector_step, got {growth_settings}")
             return False
         if not config.get('gradual_sector_growth') and growth_settings:
             print(f"Invalid {growth_settings} without gradual_sector_growth=True")
@@ -298,7 +298,6 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
     'first_round_uniform_frac',
     'gradual_sector_growth',
     'initial_sectors',
-    'sector_expansions',
     'sector_step',
 })
 
@@ -740,8 +739,6 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             cmd.append('--gradual_sector_growth')
         if config.get('initial_sectors') is not None:
             cmd.extend(['--initial_sectors', str(config['initial_sectors'])])
-        if config.get('sector_expansions') is not None:
-            cmd.extend(['--sector_expansions', str(config['sector_expansions'])])
         if config.get('sector_step') is not None:
             cmd.extend(['--sector_step', str(config['sector_step'])])
 
@@ -1017,8 +1014,9 @@ def config_to_key(config, include_seed=False):
               'read_from': Path(config['read_from']).name if config.get('read_from') else None}
     key_params.append('read_from')
     # Growth rows written before --gradual_sector_growth (2026-10-07) switched it on through initial_sectors alone, and
-    # main.py then defaulted sector_expansions and sector_step to 2: fill them, so such a row keys like the same run today.
-    if config.get('initial_sectors') is not None:
+    # main.py then defaulted sector_expansions (retired since) and sector_step to 2: fill them, so the two TOML forms of
+    # such a row (settings omitted or written out) key alike.
+    if config.get('initial_sectors') is not None and 'gradual_sector_growth' not in config:
         config = {**config, 'gradual_sector_growth': True,
                   **{k: 2 for k in ('sector_expansions', 'sector_step') if config.get(k) is None}}
     # Keys added after results already exist: False and absent (rows written
@@ -1631,16 +1629,14 @@ Examples:
                             'true (default: an even 1/R share in round 1)')
     parser.add_argument('--gradual-sector-growth', type=str, default='false',
                        help='Comma-separated true/false values: gradual sector growth (main.py --gradual_sector_growth); with true, '
-                            '--initial-sectors, --sector-expansions and --sector-step are mandatory, without it they are dropped as '
+                            '--initial-sectors and --sector-step are mandatory, without it they are dropped as '
                             'invalid. Only used with --adaptive-sampling true (default: "false")')
     parser.add_argument('--initial-sectors', type=str, default=None,
                        help='Comma-separated seniority-sector sets, each written 0-2-4 (dash separated): round 1 allocates only over the states '
                             'of these sectors (main.py --initial_sectors). Only with --gradual-sector-growth true')
-    parser.add_argument('--sector-expansions', type=str, default=None,
-                       help='Comma-separated integers: how many times the active sectors grow, at the start of rounds 2, 3, ... '
-                            '(main.py --sector_expansions). Only with --gradual-sector-growth true')
     parser.add_argument('--sector-step', type=str, default=None,
-                       help='Comma-separated integers: each sector expansion adds every sector within this many seniorities of an active one '
+                       help='Comma-separated integers: each round adds every sector within this many seniorities of an active one, until '
+                            'every generated sector is active '
                             '(main.py --sector_step). Only with --gradual-sector-growth true')
     parser.add_argument('--per-state-seeding', type=str, default='false',
                        help='Comma-separated true/false values: draw each state\'s shots (per round) '
@@ -1889,7 +1885,6 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             getattr(args, 'enrich_between_rounds', 'false'))
         gradual_sector_growth_list = parse_bool_list(getattr(args, 'gradual_sector_growth', 'false'))
         initial_sectors_list = _split_or_none(getattr(args, 'initial_sectors', None), str)
-        sector_expansions_list = _split_or_none(getattr(args, 'sector_expansions', None), int)
         sector_step_list = _split_or_none(getattr(args, 'sector_step', None), int)
         first_round_uniform_frac_list = _split_or_none(getattr(args, 'first_round_uniform_frac', None), str)
     else:
@@ -1903,7 +1898,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         explicit_access_to_qsense_amplitudes_list = None
         enrich_between_rounds_list = None
         gradual_sector_growth_list = None
-        initial_sectors_list = sector_expansions_list = sector_step_list = first_round_uniform_frac_list = None
+        initial_sectors_list = sector_step_list = first_round_uniform_frac_list = None
 
     # Build orbital-rotation dimension, same "true,false" sweep pattern as
     # adaptive_sampling above. Not offered for --sample-only: main.py exits
@@ -1964,7 +1959,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
                 param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
             param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
             param_ranges['gradual_sector_growth'] = gradual_sector_growth_list
-            for _name, _values in (('initial_sectors', initial_sectors_list), ('sector_expansions', sector_expansions_list), ('sector_step', sector_step_list),
+            for _name, _values in (('initial_sectors', initial_sectors_list), ('sector_step', sector_step_list),
                                    ('first_round_uniform_frac', first_round_uniform_frac_list)):
                 if _values is not None:
                     param_ranges[_name] = _values
@@ -2020,7 +2015,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
                 param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
             param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
             param_ranges['gradual_sector_growth'] = gradual_sector_growth_list
-            for _name, _values in (('initial_sectors', initial_sectors_list), ('sector_expansions', sector_expansions_list), ('sector_step', sector_step_list),
+            for _name, _values in (('initial_sectors', initial_sectors_list), ('sector_step', sector_step_list),
                                    ('first_round_uniform_frac', first_round_uniform_frac_list)):
                 if _values is not None:
                     param_ranges[_name] = _values

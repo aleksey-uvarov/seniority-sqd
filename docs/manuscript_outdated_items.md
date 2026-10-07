@@ -27,7 +27,10 @@ one says what replaces each of them.
   difference on N2: pooled fold 0.90, p = 0.02 (10 replicates, 1e4 to 1e6; Fe2S2 0.70-0.87 and significant, N2 1.04-1.05 and not
   significant). The confirmation reuses the replicates that selected the setting, so state it as "better on Fe2S2", not as a general gain. See `docs/unsolved/2026-10-04_exploration_share.md`. If R = 9, e = 0.25 in round 1
   becomes the default, the benchmark has to be rerun at that setting first: the files below have no such runs. Captions would then state R = 9,
-  W = 1, completion off, exploration 0.25 spent in round 1, and the shot budgets and replicates of the rerun.
+  W = 1, completion off, one third of the budget uniform in round 1, and the shot budgets and replicates of the rerun.
+- **Wording (2026-10-07):** `--exploration` is retired and the round-1 share is `first_round_uniform_frac`, so the manuscript should say
+  "R = 9, one third of the budget uniform in round 1" (`first_round_uniform_frac = 1/3`), not "exploration 0.25 spent in round 1"; the two
+  are the same schedule (`docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, section 2).
 
 ## Replace: item, what replaces it, what the caption must change
 

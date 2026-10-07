@@ -5,7 +5,7 @@ Snapshot: 2026-09-30, `main` after the repository cleanup (written 2026-09-29 ag
 3 skipped with the sweep data on disk. The skips are tests that read sweep data or notebook summary CSVs that are not in git
 (`test_suite/study_data.py`), plus three that need an `FE2S2_FCIDUMP` env var (`test_suite/test_orbene.py`).
 
-Update 2026-10-06, against the working tree of branch `sector-growth` (much of it uncommitted; marked "uncommitted" below): the
+Update 2026-10-06/07, against branch `sector-growth` (committed there, not on `main`; marked "branch `sector-growth`" below): the
 round-1 and sector-growth options of the adaptive sampler (§3.8), the split-spin and ffsim-bitstring fixes (§3.10, §3.12, bug ledger
 R-38, R-39), the reverse pair-move sign fix (§3.4, R-40), the 14-orbital N2 system and its studies (§1, §3.13), the matrix-free FCI
 reference (§3.14). Test suite with the sweep data on disk: 504 passed, 3 skipped, 1 failed (a test that depends on the cache state on
@@ -165,7 +165,7 @@ Known modelling limitation, stated in the `per_csf_thetas.py` docstring ("Known 
 pairs per CSF, each θ is derived as if alone, so the reference weight is ∏cos θ (over-rotation).
 
 `make_pair_ex_space_fast` applies a reverse move (pair in the particle orbital, hole orbital empty) with one sign flip per pair; until
-2026-10-06 the flip sat inside the per-determinant loop (bug ledger R-40, uncommitted fix; latent, no reverse rows in stored data).
+2026-10-06 the flip sat inside the per-determinant loop (bug ledger R-40, fixed on branch `sector-growth`; latent, no reverse rows in stored data).
 
 AVO (`--avo`): `main.ucsfs_from_avo` (`main.py`) → `select_ia_pairs_avo_parallel.select_ia_pairs_AVO_1by1_parallel`
 → `avo_utils.py` (`opt_E_UCSF_manual`, `E_UCSF_manual`, …; extracted from the deleted `util_CSF_and_UCSF_2.py` in
@@ -214,10 +214,10 @@ are deduplicated on the fly by their integer key `sd[1][0]` (`main.py`).
 | `pyci_to_interleaved_phase` | converts pyci (α-string then β-string) eigenvector signs to the interleaved convention of `utilcsf.Helm_between_SDs` |
 | `P_MIN`, `COEFF_CUTOFF`, `DIV_GUARD` | numerical guards (`docs/adaptive_scorer_gauge_and_floors.md` §3) |
 
-`make_uniform_scorer` (`--adaptive_sampling_scorer uniform_sectors`, uncommitted) scores every active state the same; it is the
+`make_uniform_scorer` (`--adaptive_sampling_scorer uniform_sectors`, branch `sector-growth`) scores every active state the same; it is the
 uniform-allocation arm under sector growth.
 
-Round 1 and gradual sector growth (2026-10-07, uncommitted, branch `sector-growth`;
+Round 1 and gradual sector growth (2026-10-07, branch `sector-growth`;
 `docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, revision 7; `adaptive_sample` arguments, `main.py` options, driver options
 with dashes, sqdlab knobs of the same names):
 
@@ -225,17 +225,16 @@ with dashes, sqdlab knobs of the same names):
 |---|---|
 | `--first_round_uniform_frac` u | round 1 is one uniform pool of `ceil(u*N)` shots over the round-1 active states (no score exists yet); rounds 2..R split the rest evenly (`_split_budget(N - ceil(u*N), R - 1)`), all scorer-driven. A decimal as typed (`0.25`) or a fraction (`1/3`), converted through its text, so 0.1 is exactly 1/10 (`Fraction(0.1)` from the float would give 1001 shots at 1e4). Needs `--adaptation 1` and R ≥ 2. Unset: round 1 is `_split_budget(N, R)[0]` = ceil(N/R), still one uniform pool, which is exactly the former e = 0 schedule. File token `_firstrounduniformfrac<value>` (`/` written `-`) |
 | `--exploration` | **retired**: accepts only 0 (`main.py`, the driver and the sqdlab knob refuse anything else; `--read_only` post-processing of old samples still accepts their value). It was a uniform slice of every round (bug ledger R-43). Kept as an option, a driver dimension and a knob so TOMLs and resume keys stay valid; `_expl0.0` stays in file names |
-| `--gradual_sector_growth` with `--initial_sectors`, `--sector_expansions`, `--sector_step` | round 1 allocates only over the initial sectors; at the start of each of the next `sector_expansions` rounds every sector within `sector_step` of an active one joins (only sectors with states). All three settings are mandatory with the mode and an error without it (no defaults); every initial sector must have states (no phantom sectors). File token `_sectors<s>_expand<n>_step<k>`, always all three |
+| `--gradual_sector_growth` with `--initial_sectors`, `--sector_step` | round 1 allocates only over the initial sectors; at the start of every later round every sector within `sector_step` of an active one joins (only sectors with states), until every built sector is active. Both settings are mandatory with the mode and an error without it (no defaults); every initial sector must have states (no phantom sectors); a run whose R rounds cannot reach every sector (too few rounds, or a gap in the set wider than the step) is refused with the number of rounds it needs. `--sector_expansions` was retired with the plan's revision 8 (owner, 2026-10-07): it could only stop growth short of the declared set, leaving sectors built but never sampled. File token `_sectors<s>_step<k>` |
 
 - **Schedule and checks** live in `_round_schedule(N, R, u, states per sector, growth settings, scorer name)`. It raises `ValueError` when
   round 1 has fewer shots than round-1 active states (the message gives the smallest N, and the smallest u when u is set), when the growth
-  settings are inconsistent or name a sector without states, and when an approximate scorer is used under growth. `adaptive_sample` calls
+  settings are inconsistent or name a sector without states, when growth cannot reach every sector in R rounds, and when an approximate
+  scorer is used under growth. `adaptive_sample` calls
   it before round 1; `main.round_schedule_options` calls it before any CSF is built (one stand-in state per sector), and `main.py` again
   once the CSFs are counted (one UCSF per CSF, and a pair excitation keeps the seniority), before the UCSFs are built.
-- **Sector universe in `main.py`:** `--seniorities`, else 0..`--max_seniority`, else (neither given) every even seniority the CSF window
-  allows, always capped by the window. With neither option, only the sectors growth reaches are generated. With either, sectors growth never
-  reaches get a loud warning, not an error (the 10o {0} blocks with senset 0-2-4-6 reach only {0, 2, 4}). The sweep driver always passes
-  `--max_seniority`, so a declared senset is never shrunk. `--max_seniority` defaults to None (read as 4) so that `main.py` can tell.
+- **Sectors under growth:** what `main.py` builds is what it always built, `--seniorities`, else 0..`--max_seniority` (default 4),
+  within the CSF window; growth must cover all of it.
 - **Who funds a newly opened sector:** rounds never reset; a sector opening after round 1 gets no extra batch and its states compete in
   the scorer like every other active state. Exact PT scores a never-sampled state from its full unseen distribution (a fresh sector may
   take most of a round: the scorer doing its job); `uniform_sectors` scores every active state the same. MLE, Good-Turing and block
@@ -244,20 +243,27 @@ with dashes, sqdlab knobs of the same names):
 - **Old settings** map exactly (golden fixtures `test_suite/data/round_one_fixtures.json`, recorded from the code before the change and
   replayed draw for draw by `test_first_round_uniform_frac.py`): `--exploration_first_round` with e = 0.1 / 0.25 is u = 0.4 / 0.5 at R = 3
   and 0.2 / `1/3` at R = 9 (u = e + (1 - e)/R); `--first_round_share` f is u = f; old growth with defaults is `--gradual_sector_growth`
-  with `--sector_expansions 2 --sector_step 2`.
-- **Legacy knobs:** `exploration_first_round` and `first_round_share` are gone from `main.py` and the driver and stay in the registry as
-  read-only knobs (`Knob.legacy`), so old rows fill their columns and old tokens (`_explfirstround`, `_firstshare`) parse; a generated
+  with `--sector_step 2` whenever its expansions covered the set (the fixtures, and every 14o growth arm: step 4, two expansions, senset
+  0-2-4-6, the same active sectors in every round).
+- **Legacy knobs:** `exploration_first_round`, `first_round_share` and `sector_expansions` are gone from `main.py` and the driver and stay
+  in the registry as read-only knobs (`Knob.legacy`), so old rows fill their columns and old tokens (`_explfirstround`, `_firstshare`,
+  `_expand`) parse; a generated
   block that sets them is refused ("legacy knob, read-only"); the driver's resume key keeps them, so old flagged rows stay distinct. The
   `exploration` column keeps its recorded meaning on old flag rows (the parameter of their enlarged round 1).
-- **Old growth records and round files:** a missing `sector_expansions` / `sector_step` on a row with `initial_sectors` reads as 2
-  (registry and `layout.parse_round_file`, which old `_step2`-less names need), and such a row reads `gradual_sector_growth = true`; the
-  driver's `config_to_key` fills the same, so old rows key like the same run today.
+- **Old growth records and round files:** a growth row written before the explicit mode (it has `initial_sectors` but no
+  `gradual_sector_growth` key) reads `gradual_sector_growth = true` and a missing `sector_expansions` / `sector_step` as 2 (main.py's
+  defaults then); an old round-file name (recognised by `_expand`) without `_step` reads step 2 (`layout.parse_round_file`). Old round files
+  therefore match their runs (`sqdlab.rounds.match_file`; both TOML forms checked). The driver's `config_to_key` fills the same, so the two
+  TOML forms of an old row key alike.
 - **Round-1 label:** round 1 is logged as `shots_explore` (`shots_adapt` = 0) for every new run; old `--first_round_share` round files
   have it in `shots_adapt`. No analysis reads the split (`sqdlab/rounds.py` only requires the column and uses `shots_round_total`).
 - **Derived columns** (`sqdlab.analysis.prepare`): `round1_budget_share` reads u first, then the legacy share, e + (1 - e)/R for flag rows,
-  else 1/R; `uniform_budget_share` equals it except on rows that spread a retired exploration slice (e + (1 - e)/R) and is 1 for uniform
-  sampling (on old `first_round_share` rows it went from 1/R to f, a fix); `round1_share` labels growth runs by u (or the legacy share, or
+  else 1/R; `uniform_budget_share` equals it except on rows that spread a retired exploration slice (e + (1 - e)/R), is 1 for uniform
+  sampling and undefined for `uniform_sectors` (no scorer to split the budget against; owner, 2026-10-07) (on old `first_round_share` rows
+  it went from 1/R to f, a fix); `round1_share` labels growth runs by u (or the legacy share, or
   "even"); `sector_growth` was renamed `gradual_sector_growth` (the knob, False for uniform sampling).
+- **Curve ids** (`plots.identity_name`, the `curve_id` column only, not experiment or directory names): the new knob adds
+  `nogradualsectorgrowth` to every adaptive curve, and spin completion is named only when off (`noenrich`; owner, 2026-10-07).
 
 `--en_bandit_skip_unfunded` (`remember_only_the_good_times`) stops a zero-shot round from writing a 0 score into the
 window. The scorers `product_space_en`, `string_novelty`, `diagonal` and the single `en_bandit` scorer are gone
@@ -279,7 +285,7 @@ shells, input first (rewritten in `caf1c0ae`). Applied once after sampling+dedup
 occupations assumed `(NELEC//2, NELEC−NELEC//2)` (comment: "this is lo-key a bug", `main.py`).
 `main.compute_spin_expectation` prints `[SPIN]`. `--split_spins`: PySCF `selected_ci.kernel_fixed_space` over the
 α×β product of sampled strings (`main.py`), with `SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000` Davidson iterations and a `RuntimeError` if it
-does not converge (PySCF's default of 100 stopped silently; bug ledger R-38, uncommitted fix); not used in reported results
+does not converge (PySCF's default of 100 stopped silently; bug ledger R-38, fixed on branch `sector-growth`); not used in reported results
 (`docs/current_rough_draft.tex:1125-1132`). There is **no spin targeting**: the lowest root of the subspace is
 returned whatever its spin (`docs/solved/2026-09-24_n2_stretched_wrong_spin_and_mp2.md`).
 
@@ -297,7 +303,7 @@ the unrotated one. Flags `--rotate_orbitals`, `--rotation_gradient_method {fd,an
 - UCJ-SQD: `standard_sqd.py` (ffsim `UCJOpSpinBalanced` from T1/T2, sampling, PyCI; `--reps`, `--ccsd_preparation`,
   `--allow_nonconverged_ccsd`, rotation flags). Sampled ffsim `STRING` bitstrings are the beta string followed by the alpha string;
   `ffsim_string_to_alpha_beta` splits them and `revert_and_interleave` writes the interleaved `--sample_only` files (until 2026-10-06 both
-  read them as alpha then beta, bug ledger R-39, uncommitted fix). `--split_spins` uses the same Davidson cap and convergence check as
+  read them as alpha then beta, bug ledger R-39, fixed on branch `sector-growth`). `--split_spins` uses the same Davidson cap and convergence check as
   `main.py` (R-38). Which recipe is the Fe2S2 UCJ baseline of the manuscript is open
   (`docs/unsolved/2026-10-02_ucj_support_and_preparation_report.md` §9: RHF-CCSD UCJ is orthogonal, ~1e-7, to the
   antiferromagnetic ground state; the current `input` + CASSCF curve should not be shown). `sqdlab/prepare_ucj.py` builds a CCSD bundle with the
@@ -317,7 +323,8 @@ the unrotated one. Flags `--rotate_orbitals`, `--rotation_gradient_method {fd,an
 
 Other studies (2026-10-02 to 06): `studies/n2_14o_pilot.toml` (N2 14o, three CSF windows `0-9`, `2-11`, `2-13`, pair window `0-13`,
 exact PT without amplitude access, `pp_rot = analytical_max20`; tracked), `studies/n2_14o_sector_growth.toml` (window 0-9, growth arms
-against the no-growth baseline, one replicate, `cores = 6` because `--nparal 15` deadlocked the pair selection, bug ledger O-19) and
+against the no-growth baseline, one replicate, `cores = 6` because `--nparal 15` deadlocked the pair selection, bug ledger O-19;
+completed, `dir` entries since 2026-10-07) and
 `studies/{n2,fe2s2}_exploration_first_round.toml` (round-1 share at R = 3, 9, 12; completed, so their generated blocks became `dir`
 entries on 2026-10-07, the recipes kept as comments) are untracked. The 10-orbital sector-growth study
 (`results/n2/sector_growth`) was deleted by the owner on 2026-10-06. Cache warm-up samples the experiment's smallest declared budget
@@ -466,10 +473,10 @@ determinant counts the sweep parses; stderr carries `[TIMING]`, `[SPIN]`, `[THET
 | `test_ucj_input_basis.py` (11) | UCJ state rotated to the input basis (H4 energy to 1e-11) |
 | `test_sweep_en_csf.py` (29) | sweep-driver parsing and config keys |
 | `test_sqdlab_*.py` (162 total on 2026-09-30) | registry, layout, loading, stats, power, tables, sweep planning, review regressions |
-| `test_sqdlab_pairing.py` (11, uncommitted) | pairing of runs across arms |
-| `test_first_round_uniform_frac.py` (68), `test_sector_growth.py` (21), `test_exploration_first_round.py` (4) (uncommitted) | round-1 schedules: golden fixtures of the old options replayed draw for draw through the new ones (`test_suite/data/round_one_fixtures.json`), the R = 9 at `1/3` against R = 3 pairing, the round-1 guard, the growth mode and its checks in `main.py`, the legacy knobs |
-| `test_pair_ex_reverse_sign.py` (3, uncommitted) | one sign flip per reverse pair move (R-40) |
-| `test_ucj_string_order_and_split_spin.py` (3, uncommitted) | ffsim STRING order against ffsim's own alpha/beta split; the split-spin Davidson cap reaches FCI on the full Fe2S2 RHF-basis space (R-38, R-39) |
+| `test_sqdlab_pairing.py` (11) | pairing of runs across arms |
+| `test_first_round_uniform_frac.py` (68), `test_sector_growth.py` (21), `test_exploration_first_round.py` (4) | round-1 schedules: golden fixtures of the old options replayed draw for draw through the new ones (`test_suite/data/round_one_fixtures.json`), the R = 9 at `1/3` against R = 3 pairing, the round-1 guard, the growth mode and its checks in `main.py`, the legacy knobs |
+| `test_pair_ex_reverse_sign.py` (3) | one sign flip per reverse pair move (R-40) |
+| `test_ucj_string_order_and_split_spin.py` (3) | ffsim STRING order against ffsim's own alpha/beta split; the split-spin Davidson cap reaches FCI on the full Fe2S2 RHF-basis space (R-38, R-39) |
 
 
 ---

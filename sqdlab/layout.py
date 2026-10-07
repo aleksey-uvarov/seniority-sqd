@@ -246,8 +246,7 @@ def parse_round_file(name: str) -> dict[str, Any] | None:
         else:
             value = knob.canonical(raw) if raw else None
         out[knob.name] = value if in_round_stem(knob, method) and knob.applies(out) else None
-    if out.get("initial_sectors") is not None:
-        # a growth file written before --gradual_sector_growth (2026-10-07) drops `_step2`, and its run record may lack both
-        for name in ("sector_expansions", "sector_step"):
-            out[name] = LEGACY_GROWTH_DEFAULT if out[name] is None else out[name]
+    if out.get("sector_expansions") is not None and out["sector_step"] is None:
+        # a growth file written before --gradual_sector_growth (2026-10-07; recognised by its `_expand`) drops `_step2`
+        out["sector_step"] = LEGACY_GROWTH_DEFAULT
     return out

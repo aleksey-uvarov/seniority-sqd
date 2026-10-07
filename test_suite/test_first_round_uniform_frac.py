@@ -121,13 +121,13 @@ def _cases():
                 new = dict(first_round_uniform_frac=f)
                 if growth:
                     old.update(initial_sectors=[0])
-                    new.update(gradual_sector_growth=True, initial_sectors=[0], sector_expansions=2, sector_step=2)
+                    new.update(gradual_sector_growth=True, initial_sectors=[0], sector_step=2)
                 cases.append(dict(name=f"share_f{f}_{'growth_' if growth else ''}{scorer}_R{rounds}_N{shots}", shots=shots,
                                   rounds=rounds, scorer=scorer, old=old, new=new))
         for scorer in ("en", "uniform_sectors"):
             cases.append(dict(name=f"growth_even_{scorer}_R{rounds}_N{shots}", shots=shots, rounds=rounds, scorer=scorer,
                               old=dict(exploration=0.0, adaptation=1.0, initial_sectors=[0]),
-                              new=dict(gradual_sector_growth=True, initial_sectors=[0], sector_expansions=2, sector_step=2)))
+                              new=dict(gradual_sector_growth=True, initial_sectors=[0], sector_step=2)))
         cases.append(dict(name=f"default_R{rounds}_N{shots}", shots=shots, rounds=rounds, scorer="en",
                           old=dict(exploration=0.0, adaptation=1.0), new=dict()))
     return cases
@@ -216,7 +216,7 @@ def test_round_one_must_fund_every_active_state(u, short, enough, hint):
 
 
 def test_under_growth_round_one_only_needs_the_initial_sectors():
-    growth = dict(adaptation=1.0, gradual_sector_growth=True, initial_sectors=[0], sector_expansions=2, sector_step=2)
+    growth = dict(adaptation=1.0, gradual_sector_growth=True, initial_sectors=[0], sector_step=2)
     plan = sampler._round_schedule(20, 9, None, {0: 2, 2: 8, 4: 2}, **growth)        # round 1: 3 shots for 2 states
     assert [sorted(r["active_sectors"]) for r in plan[:4]] == [[0], [0, 2], [0, 2, 4], [0, 2, 4]]
     with pytest.raises(ValueError, match="--shots >= 10"):
@@ -235,18 +235,33 @@ def test_the_approximate_scorers_are_refused_under_growth_whatever_beta(h4, name
         sampler.adaptive_sample(
             tagged_states=tagged, total_shots=1000, wisdom={}, scorer=factory(args, window=1, beta=beta), rng=np.random.default_rng(0),
             scorer_args=args, adaptation=1.0, n_rounds=3, sector_of=sector_of, gradual_sector_growth=True, initial_sectors=[0],
-            sector_expansions=2, sector_step=2, scorer_name=name)
+            sector_step=2, scorer_name=name)
 
 
 @pytest.mark.parametrize("settings, match", [
-    (dict(gradual_sector_growth=True, initial_sectors=[0], sector_expansions=2), "missing"),
+    (dict(gradual_sector_growth=True, initial_sectors=[0]), "missing"),
+    (dict(gradual_sector_growth=True, sector_step=2), "missing"),
     (dict(initial_sectors=[0]), "only apply to gradual sector growth"),
     (dict(sector_step=2), "only apply to gradual sector growth"),
-    (dict(gradual_sector_growth=True, initial_sectors=[6], sector_expansions=2, sector_step=2), "have no states"),
+    (dict(gradual_sector_growth=True, initial_sectors=[6], sector_step=2), "have no states"),
 ])
-def test_the_growth_mode_needs_all_three_settings_and_real_initial_sectors(settings, match):
+def test_the_growth_mode_needs_both_settings_and_real_initial_sectors(settings, match):
     with pytest.raises(ValueError, match=match):
         sampler._round_schedule(1000, 3, None, {0: 2, 2: 8, 4: 2}, adaptation=1.0, **settings)
+
+
+def test_growth_runs_until_every_sector_is_active_and_refuses_what_it_cannot_cover():
+    growth = dict(adaptation=1.0, gradual_sector_growth=True, initial_sectors=[0], sector_step=2)
+    sectors = {0: 2, 2: 8, 4: 2, 6: 3}
+    plan = sampler._round_schedule(1000, 9, None, sectors, **growth)
+    assert [sorted(r["active_sectors"]) for r in plan] == [[0], [0, 2], [0, 2, 4]] + [[0, 2, 4, 6]] * 6
+    sampler._round_schedule(1000, 4, None, sectors, **growth)
+    with pytest.raises(ValueError, match="needs at least 4 rounds, got 3"):
+        sampler._round_schedule(1000, 3, None, sectors, **growth)
+    with pytest.raises(ValueError, match=r"never reaches sectors \[8\].*gap wider than the step"):
+        sampler._round_schedule(1000, 9, None, {0: 2, 2: 8, 8: 1}, **growth)
+    wide = sampler._round_schedule(1000, 3, None, {0: 2, 2: 8, 8: 1}, **dict(growth, sector_step=6))    # 8 joins through 2
+    assert [sorted(r["active_sectors"]) for r in wide] == [[0], [0, 2], [0, 2, 8]]
 
 
 def _main_args(*extra):
@@ -262,29 +277,23 @@ def test_main_retires_exploration():
     validate_arguments(_main_args("--exploration", "0.25", "--read_only", "--read_from", "x"))   # old samples still post-process
 
 
-GROWTH = ("--gradual_sector_growth", "--initial_sectors", "0", "--sector_expansions", "2", "--sector_step", "2",
-          "--adaptive_n_rounds", "3")
+GROWTH = ("--gradual_sector_growth", "--initial_sectors", "0", "--sector_step", "2")
 
 
-def test_main_generates_only_the_reached_sectors_when_no_set_is_declared():
+@pytest.mark.parametrize("declared, target", [(("--seniorities", "0,2,4,6"), [0, 2, 4, 6]), (("--max_seniority", "6"), None), ((), None)])
+def test_main_needs_enough_rounds_to_grow_over_the_declared_sectors(declared, target):
+    """--seniorities, else --max_seniority (default 4: sectors 0, 2, 4) is what is built, and growth must cover it."""
     from main import round_schedule_options
-    target, options = round_schedule_options(_main_args(*GROWTH), None, 10)      # 10 electrons in 10 orbitals: sectors 0..10
-    assert target == [0, 2, 4] and options["gradual_sector_growth"] and options["initial_sectors"] == [0]
-
-
-@pytest.mark.parametrize("declared", [("--seniorities", "0,2,4,6"), ("--max_seniority", "6")])
-def test_main_warns_loudly_about_declared_sectors_growth_never_reaches(declared):
-    from main import round_schedule_options
-    args = _main_args(*GROWTH, *declared)
-    target = [0, 2, 4, 6] if declared[0] == "--seniorities" else None
-    with pytest.warns(UserWarning, match=r"NEVER REACHES SECTORS \[6\]"):
-        assert round_schedule_options(args, target, 10)[0] == target
+    needed = 4 if declared else 3
+    options = round_schedule_options(_main_args(*GROWTH, *declared, "--adaptive_n_rounds", str(needed)), target, 10)
+    assert options["gradual_sector_growth"] and options["initial_sectors"] == [0] and options["sector_step"] == 2
+    with pytest.raises(ValueError, match=f"needs at least {needed} rounds"):
+        round_schedule_options(_main_args(*GROWTH, *declared, "--adaptive_n_rounds", str(needed - 1)), target, 10)
 
 
 def test_main_refuses_a_phantom_initial_sector_before_any_csf_is_built():
     from main import round_schedule_options
-    args = _main_args("--gradual_sector_growth", "--initial_sectors", "8", "--sector_expansions", "2", "--sector_step", "2",
-                      "--seniorities", "0,2,4,6")
+    args = _main_args("--gradual_sector_growth", "--initial_sectors", "8", "--sector_step", "2", "--seniorities", "0,2,4,6")
     with pytest.raises(ValueError, match=r"initial sectors \[8\] have no states"):
         round_schedule_options(args, [0, 2, 4, 6], 10)
 
@@ -336,3 +345,36 @@ def _record():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--record"]:
         _record()
+
+
+BENCH_H4 = os.path.join(_ROOT, "benchmark_parallelizations", "bench_h4.fcidump")
+
+
+@pytest.mark.parametrize("extra", [(), ("--first_round_uniform_frac", "1/3", "--gradual_sector_growth", "--initial_sectors", "0",
+                                        "--sector_step", "2")])
+def test_main_runs_an_adaptive_sample_end_to_end(tmp_path, extra):
+    """main.py as a real subprocess: the schedule options reach adaptive_sample once (a duplicated keyword broke every
+    adaptive run on 2026-10-07 while the unit tests passed), and the round history shows the requested round 1."""
+    import glob
+    import subprocess
+    import pandas as pd
+    if not os.path.exists(BENCH_H4):
+        pytest.skip("H4 benchmark FCIDUMP not present")
+    result = subprocess.run(
+        [sys.executable, "main.py", BENCH_H4, "0", "3", "0", "3", "--max_seniority", "4", "--shots", "600", "--seed", "3",
+         "--per_state_seeding", "--pair_amplitude_source", "mp2", "--orbene_source", "diag_h1", "--nparal", "1",
+         "--adaptive_sampling", "--adaptive_sampling_scorer", "en", "--adaptive_n_rounds", "3", "--export_round_history",
+         "--output_dir", str(tmp_path), *extra],
+        cwd=_ROOT, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stderr[-3000:]
+    float(result.stdout.strip().splitlines()[-1])
+    history = pd.read_csv(glob.glob(str(tmp_path / "round_history_*.csv"))[0])
+    totals = history.groupby("round").shots_round_total.sum().tolist()
+    assert totals == [200, 200, 200]      # unset: ceil(600/3); "1/3": ceil(600/3) in round 1, the rest split evenly
+    funded = history[history.shots_round_total > 0]
+    sectors = funded.assign(sen=funded.uid.str.extract(r"lead_sen=(\d+)", expand=False).astype(int)).groupby("round").sen.unique()
+    if extra:
+        assert set(sectors[1]) == {0} and "_sectors0_step2_firstrounduniformfrac1-3" in os.path.basename(
+            glob.glob(str(tmp_path / "round_history_*.csv"))[0])
+    else:
+        assert len(set(sectors[1])) > 1

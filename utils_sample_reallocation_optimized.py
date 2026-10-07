@@ -191,15 +191,14 @@ def parse_first_round_uniform_frac(value: Any) -> Optional[Fraction]:
     return frac
 
 
-def active_sectors_by_round(sectors: List[int], initial_sectors: List[int], sector_expansions: int,
-                            sector_step: int, n_rounds: int) -> List[frozenset]:
+def active_sectors_by_round(sectors: List[int], initial_sectors: List[int], sector_step: int,
+                            n_rounds: int) -> List[frozenset]:
     """Active sectors of every round under gradual sector growth: the initial sectors in round 1, then at the start of
-    each of the next `sector_expansions` rounds every sector of `sectors` within `sector_step` of an active one."""
+    every later round every sector of `sectors` within `sector_step` of an active one (nothing changes once all are active)."""
     active = set(initial_sectors)
     out = [frozenset(active)]
-    for r in range(1, n_rounds):
-        if r <= sector_expansions:
-            active |= {t for t in sectors if any(abs(t - s) <= sector_step for s in active)}
+    for _ in range(1, n_rounds):
+        active |= {t for t in sectors if any(abs(t - s) <= sector_step for s in active)}
         out.append(frozenset(active))
     return out
 
@@ -213,7 +212,6 @@ def _round_schedule(
     adaptation: float = 1.0,
     gradual_sector_growth: bool = False,
     initial_sectors: Optional[List[int]] = None,
-    sector_expansions: Optional[int] = None,
     sector_step: Optional[int] = None,
     scorer_name: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
@@ -235,23 +233,31 @@ def _round_schedule(
     if u is not None and adaptation != 1.0:
         raise ValueError(f"first_round_uniform_frac needs adaptation 1 (no prior share), got {adaptation}")
 
-    growth_settings = dict(initial_sectors=initial_sectors, sector_expansions=sector_expansions, sector_step=sector_step)
+    growth_settings = dict(initial_sectors=initial_sectors, sector_step=sector_step)
     sectors = sorted(s for s, n in states_per_sector.items() if n > 0)
     if gradual_sector_growth:
         missing = [k for k, v in growth_settings.items() if v is None]
         if missing:
-            raise ValueError(f"gradual sector growth needs initial_sectors, sector_expansions and sector_step; missing {missing}")
+            raise ValueError(f"gradual sector growth needs initial_sectors and sector_step; missing {missing}")
         if not initial_sectors:
             raise ValueError("initial_sectors is empty")
-        if sector_expansions < 0 or sector_step < 1:
-            raise ValueError(f"sector_expansions must be >= 0 and sector_step >= 1, got {sector_expansions} and {sector_step}")
+        if sector_step < 1:
+            raise ValueError(f"sector_step must be >= 1, got {sector_step}")
         phantom = sorted(set(initial_sectors) - set(sectors))
         if phantom:
             raise ValueError(f"initial sectors {phantom} have no states (sectors with states: {sectors})")
         if scorer_name in SCORERS_BLIND_TO_NEVER_SAMPLED_STATES:
             raise ValueError(f"scorer {scorer_name} scores never-sampled states 0, so it would never fund a sector opened "
                              f"after round 1; it is refused under gradual sector growth, whatever beta is")
-        active = active_sectors_by_round(sectors, initial_sectors, sector_expansions, sector_step, n_rounds)
+        active = active_sectors_by_round(sectors, initial_sectors, sector_step, n_rounds)
+        if active[-1] != set(sectors):
+            saturated = active_sectors_by_round(sectors, initial_sectors, sector_step, len(sectors) + 1)
+            if saturated[-1] != set(sectors):
+                raise ValueError(f"gradual sector growth from {sorted(initial_sectors)} with step {sector_step} never reaches sectors "
+                                 f"{sorted(set(sectors) - saturated[-1])} of {sectors}: a gap wider than the step")
+            needed = next(r for r, a in enumerate(saturated, start=1) if a == set(sectors))
+            raise ValueError(f"gradual sector growth from {sorted(initial_sectors)} with step {sector_step} reaches every sector "
+                             f"of {sectors} only in round {needed}; it needs at least {needed} rounds, got {n_rounds}")
     else:
         given = [k for k, v in growth_settings.items() if v is not None]
         if given:
@@ -305,7 +311,6 @@ def adaptive_sample(
     sector_of: Optional[Dict[str, int]] = None,
     gradual_sector_growth: bool = False,
     initial_sectors: Optional[List[int]] = None,
-    sector_expansions: Optional[int] = None,
     sector_step: Optional[int] = None,
     scorer_name: Optional[str] = None,
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -321,13 +326,13 @@ def adaptive_sample(
         the adaptation pool, still one uniform pool. Either way round 1 is recorded as ``shots_explore``
         (``shots_adapt`` = 0), and the same round-1 total gives the same round 1 draw for draw under per-state
         seeding (R = 9 at "1/3" against R = 3 unset).
-    sector_of, gradual_sector_growth, initial_sectors, sector_expansions, sector_step : gradual sector growth
-        Off unless ``gradual_sector_growth``, which needs all three settings (given without it they are an
-        error). ``sector_of`` maps every uid to its global seniority sector. Round 1 allocates only over the
-        states of ``initial_sectors`` (each must have states); at the start of each of the next
-        ``sector_expansions`` rounds the active set grows by every sector within ``sector_step`` of an active one
-        (only sectors that have states; step 2 adds the neighbours +-2, step 4 the sectors up to 4 away), and
-        stays fixed afterwards. Every allocation component and the scorer itself see only the active states; an
+    sector_of, gradual_sector_growth, initial_sectors, sector_step : gradual sector growth
+        Off unless ``gradual_sector_growth``, which needs both settings (given without it they are an error).
+        ``sector_of`` maps every uid to its global seniority sector. Round 1 allocates only over the states of
+        ``initial_sectors`` (each must have states); at the start of every later round the active set grows by
+        every sector within ``sector_step`` of an active one (only sectors that have states; step 2 adds the
+        neighbours +-2, step 4 the sectors up to 4 away) until every sector is active. A run whose rounds cannot
+        reach every sector (too few rounds, or a gap wider than the step) is refused. Every allocation component and the scorer itself see only the active states; an
         inactive state gets no shots and is not scored. Rounds never reset: a newly opened sector gets no extra
         batch, its states compete in the scorer like every other active state.
     scorer_name : str, optional
@@ -395,7 +400,7 @@ def adaptive_sample(
         total_shots, n_rounds, first_round_uniform_frac,
         Counter(sector_of[u] for u in all_uids) if gradual_sector_growth else {None: S},
         adaptation=adaptation, gradual_sector_growth=gradual_sector_growth, initial_sectors=initial_sectors,
-        sector_expansions=sector_expansions, sector_step=sector_step, scorer_name=scorer_name)
+        sector_step=sector_step, scorer_name=scorer_name)
 
     # ── prior weights (normalised) ──
     raw_w = np.array([wisdom.get(u, 0.0) for u in all_uids], dtype=float)
