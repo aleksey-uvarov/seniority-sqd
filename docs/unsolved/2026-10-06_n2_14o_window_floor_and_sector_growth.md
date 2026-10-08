@@ -12,7 +12,8 @@ Written for: the owner, as the single record of the 2026-10-05/06 validation of 
   - Uniform allocation over the active sectors beats non-adaptive uniform sampling at low budgets.
 - **Conditions that hold for every 14o figure of Part 2** (they are also drawn in a box on each figure): N2, cc-pVDZ, HF orbitals; (10e, 14o) active space, frozen core 2, frozen virtuals 12; CSF window 0-9, pair window 0-13; seniority set 0-2-4-6 (there is no sector 8); EN-CSF angles, psi_ref seniority 0, sidecar orbital energies; final analytical rotation (20 macro-iterations); exploration 0, adaptation 1; initial sectors {0} at 1.10 and 1.50 A and {0, 2, 4} at 2.50 A; sector step 4, two expansions; one replicate; per-state seeding. The round-1 share is the swept knob: an even split (1/R of the budget; 0.333 at R = 3, 0.111 at R = 9), 10 % or 25 %.
 - **Window 2-13 (Part 5, 2026-10-07; R = 3, one replicate):** growth again reaches the same energy as no growth, in a 2 to 7 times smaller space, and both arms sit 0.7 to 3 mHa above the 35-47 mHa window floor at 1e7, so the lower floor did not make the testbed able to show an energy gain. The four-arm R = 9 design is pending.
-- **What the 14o result cannot say:** whether growth improves the energy. Window 0-9 sets a floor of 24 to 41 mHa that hides any gain of a few mHa; window 2-13 has a lower floor and is the real test, but it raises the shots-per-state problem of Part 3.
+- **Window 0-13 with the CSF-span screen (Part 6, 2026-10-08; R = 3, one replicate, 1e5 to 1e7):** the window floor is gone (screened floor 0.045 / 0.047 / 0.229 mHa). Exact PT reaches 0.54 / 1.09 / 3.58 mHa at 1.10 / 1.50 / 2.50 A at 1e7 (no growth), 9 to 60 times below windows 0-9 and 2-13, below chemical accuracy at 1.10 and 1.50 A; the error now falls with the budget. Growth gives the same energy at 1e5 and 1e6 (c / a 0.89 to 1.00) and is mixed at 1e7 (1.06 / 1.29 / 1.02), in a 0.36 to 0.79 times smaller space, and has the lower error at equal dimension. Exact PT beats non-adaptive uniform 5 to 10 times at 1.10 and 1.50 A up to 1e6, 1.4 to 2 times at 2.50 A. The no-growth arm funds every state (about 21 shots each in round 1 at 1e5).
+- **What the 14o result cannot say (before Part 6):** whether growth improves the energy. Window 0-9 sets a floor of 24 to 41 mHa that hides any gain of a few mHa; window 2-13 has a lower floor and is the real test, but it raises the shots-per-state problem of Part 3. Part 6 removes the floor; one replicate still cannot separate the arms at 1e7.
 
 ## Part 1. What sets the 35 mHa floor of the 14o pilot? (declared 2026-10-05, before any result)
 
@@ -300,3 +301,134 @@ Descriptive, as declared (one replicate, no test). Every sampling and post-proce
   Different R (Part 2 pooled R = 3 and 9) and one replicate, so this is indicative only.
 - Figures: `results/n2_14o/window2-13_growth/figures/ablations/ablation_growth_exact_pt_en_csf_vs_{shots,dimension}.png`.
 - Still pending (declared, not run): the four-arm R = 9 design (round-1 share 1/9 against 0.3333, with and without growth).
+
+## Part 6. Sector growth in window 0-13 with the CSF-span screen (declared 2026-10-08, before any run; results below when the runs finish)
+
+Why: windows 0-9 and 2-13 sit on floors (24 to 65 mHa) that are 10 to 100 times larger than any difference between the arms (Parts 2 and 5), so neither could show
+whether growth changes the energy. Window 0-13 allows open shells in every orbital (seniority set 0-2-4-6-8; all 10 electrons are in the window), and its
+unscreened floor is 0.002 / 0.011 / 0.033 mHa at 1.10 / 1.50 / 2.50 A. It has 7,099 UCSF states per geometry, which is the shots-per-state problem of Part 3
+(1e5 shots at R = 3 give 33,333 round-1 shots, 4.7 per state).
+
+**The screen and why.** About 75 % of the 7,099 states (5,281 to 5,328 per geometry) have exactly zero FCI weight on every determinant of their open-shell
+pattern, by point-group symmetry; the FCIDUMPs carry ORBSYM = 1, so the code cannot see the symmetry. `main.py --csf_span_weight_threshold eps`
+(`csf_span_screen.py`, off by default; sqdlab knob `csf_span_weight_threshold`, part of the UCSF cache key) takes the ground state of H in the span of all
+the CSFs `main.py` builds and keeps only the states with |c_mu|^2 > eps, before the round-1 schedule and the UCSFs (Q-SENSE's epsilon_1 screen over the full
+CSF span; Q-SENSE's own singles-and-doubles screen leaves 6 to 42 mHa floors here). It drops the wrong-symmetry states (their weight is solver noise,
+at most 1.4e-16) and the allowed ones below eps. **eps = 1e-12** (owner's choice: the smallest of the thresholds 1e-8 to 1e-12 tabulated in
+`hamiltonians/N2_at_different_stretch_distances/14o/gs_seniority_14o.ipynb`, section "Ranking states by the CSF-span ground state", table `csf_span_screen.csv`):
+
+| geometry | states kept of 7,099 | kept by seniority 0 / 2 / 4 / 6 / 8 | FCI weight outside the kept patterns | screened floor (mHa) | unscreened floor (mHa) |
+|---|---|---|---|---|---|
+| 1.10 A | 1,432 | 1 / 19 / 249 / 679 / 484 | 9.0e-6 | 0.045 | 0.002 |
+| 1.50 A | 1,544 | 1 / 18 / 259 / 691 / 575 | 9.5e-6 | 0.047 | 0.011 |
+| 2.50 A | 1,620 | 1 / 18 / 260 / 695 / 646 | 6.0e-5 | 0.229 | 0.033 |
+
+The screened floor is the lowest eigenvalue of H on every determinant whose open-shell pattern is that of a kept state, unrotated, in mHa above FCI. It is
+far below chemical accuracy (1.6 mHa) and below any arm difference seen so far, so in this window the floor no longer hides the arms.
+
+Study `studies/n2_14o_window0-13_growth.toml` (declared 2026-10-07, amended 2026-10-08 with the screen before any sampling; runs in
+`experiments/N2_14o_sweep_window0-13_growth/`, report in `results/n2_14o/window0-13_growth/`), as it will be run:
+
+- N2 (10e,14o), HF frame, 1.10, 1.50 and 2.50 A; CSF window 0-13, pair window 0-13, seniority set 0-2-4-6-8; CSF-span screen at 1e-12; EN-CSF angles,
+  psi_ref seniority 0, sidecar orbital energies, no MP2 supplement; exact PT without amplitude access; **R = 3**; 1e5, 1e6, 1e7 shots; **one replicate**,
+  per-state seeding; completion on, split spins off, final analytical rotation (20 macro-iterations); a new UCSF cache, `cores = 6`.
+- **Two arms**, paired under per-state seeding: (a) all sectors from round 1; (c) gradual sector growth from {0} at 1.10 and 1.50 A and {0, 2, 4} at 2.50 A,
+  `sector_step = 4`, growing every round until every sector is active ({0} -> {0, 2, 4} -> {0, 2, 4, 6, 8}; from {0, 2, 4}: every sector from round 2).
+  Both use the even split: 1/3 of the budget in round 1. At 1e5 the no-growth arm's round 1 gives 33,333 shots to 1,432 to 1,620 states (21 to 23 each).
+- Caveat: per-state seeding indexes the random streams by the state's position, so these runs share no streams with the unscreened runs of Parts 2 and 5.
+
+Reported (descriptive, one replicate, no test; script `experiments/window0-13_growth_analysis_2026-10-08/window0-13_growth_table.py`, the Part 5 script
+with this study's paths and floors): per arm, geometry and budget, the error against FCI before and after the final rotation; the ratio growth / no growth;
+the diagonalized dimension of each arm and their ratio; how far each run sits above the screened floor (unrotated error minus the screened floor); the
+warm-up cost (wall time and peak memory over the process tree) and the sampling and post-processing wall time per call; and whether the no-growth arm
+funds every state (every call exits 0, and per round the number of funded states from the report's `round_metrics`). The question: does growth change
+the energy once the window floor is gone? The study declares one ablation, `growth_exact_pt`.
+
+**Amendment (owner, 2026-10-08, during the first warm-up, before any sampling call):** a third condition, non-adaptive uniform sampling over every state
+(method `uniform`, the whole budget spread evenly over the 1,432 to 1,620 screened states, no rounds), added to the no-growth experiment as in the window 0-9
+baseline (`studies/n2_14o_sector_growth.toml`); same seeds, cache, completion and final rotation as the arms. Reported with the arms: its errors before and
+after the rotation, its dimension, and exact PT / uniform (no growth) per geometry and budget; the study declares a second ablation, `exact_pt_vs_uniform`.
+Also the same day, wall time only: `max_concurrent` 3 and `cores` 9 in the no-growth experiment (its remaining warm-ups are run from the growth experiments,
+`cores = 6`), 3 post-processing jobs per call in every experiment.
+
+### Results (run 2026-10-08 01:10 to 11:27 EDT; report `results/n2_14o/window0-13_growth`, tables `experiments/window0-13_growth_analysis_2026-10-08/window0-13_growth_{table,funded_states,call_times}.csv`)
+
+Descriptive, as declared (one replicate, no test). All 21 calls exited 0 (3 warm-ups, 9 sampling, 9 post-processing); the report's load issues are bookkeeping
+only. The warm-ups kept 1,432 / 1,544 / 1,620 states (UCSF cache entries), as declared. Errors against FCI in mHa; (a) no growth, (c) growth, (u) uniform; exact PT
+without amplitude access, R = 3, even split.
+
+| geometry | shots | after rotation (a / c / u) | c / a | a / u | before rotation (a / c / u) | above the screened floor, unrotated (a / c) | dimension (a / c / u) | dim c / a |
+|---|---|---|---|---|---|---|---|---|
+| 1.10 A | 1e5 | 2.37 / 2.36 / 22.4 | 0.99 | 0.11 | 3.26 / 3.25 / 24.5 | 3.21 / 3.21 | 75,273 / 26,824 / 87,965 | 0.36 |
+| | 1e6 | 1.13 / 1.07 / 10.9 | 0.94 | 0.10 | 1.56 / 1.53 / 14.1 | 1.52 / 1.48 | 113,993 / 59,554 / 139,310 | 0.52 |
+| | 1e7 | **0.54 / 0.57** / 2.63 | 1.06 | 0.20 | 0.92 / 0.96 / 3.52 | 0.87 / 0.91 | 194,224 / 121,932 / 243,725 | 0.63 |
+| 1.50 A | 1e5 | 4.81 / 4.27 / 39.9 | 0.89 | 0.12 | 7.85 / 7.37 / 41.3 | 7.81 / 7.32 | 96,228 / 35,585 / 112,965 | 0.37 |
+| | 1e6 | 2.13 / 2.14 / 11.6 | 1.00 | 0.18 | 3.53 / 3.63 / 17.5 | 3.48 / 3.58 | 156,543 / 79,809 / 190,221 | 0.51 |
+| | 1e7 | **1.09 / 1.41** / 3.51 | 1.29 | 0.31 | 1.77 / 2.38 / 4.98 | 1.73 / 2.33 | 255,798 / 152,405 / 291,742 | 0.60 |
+| 2.50 A | 1e5 | 10.1 / 9.87 / 15.7* | 0.97 | 0.65* | 16.0 / 14.8 / 21.5* | 15.7 / 14.5 | 120,599 / 60,912 / 139,709 | 0.51 |
+| | 1e6 | 6.53 / 6.53 / 8.87 | 1.00 | 0.74 | 9.65 / 9.65 / 14.1 | 9.42 / 9.42 | 187,879 / 134,558 / 222,005 | 0.72 |
+| | 1e7 | 3.58 / 3.67 / 7.37 | 1.02 | 0.49 | 5.67 / 5.73 / 10.7 | 5.44 / 5.50 | 285,802 / 225,980 / 329,927 | 0.79 |
+
+\* The uniform run at 2.50 A, 1e5, is a quintet (<S^2> = 6 before and after the rotation; no spin targeting, README item 4); every other run is a singlet
+(|<S^2>| < 1e-13). Bold: below chemical accuracy (1.6 mHa).
+
+- **The window floor is gone, and the error is now set by the budget.** At 1e7, after the rotation, exact PT reaches 0.54 / 1.09 / 3.58 mHa (no growth) and
+  0.57 / 1.41 / 3.67 mHa (growth) at 1.10 / 1.50 / 2.50 A, against 34.5 / 34.6 / 33.7 mHa for growth in window 2-13 and 24.0 / 37.6 / 40.9 in window 0-9
+  (Parts 2 and 5), 9 to 60 times lower. Both arms are below chemical accuracy at 1.10 A from 1e6 and at 1.50 A at 1e7; 2.50 A stays above it (3.6 mHa at 1e7).
+  Unrotated, the runs sit 0.9 / 1.7-2.3 / 5.4-5.5 mHa above the screened floor (0.045 / 0.047 / 0.229 mHa) at 1e7, and the error falls with the budget in every
+  cell, so the screen's own floor is not reached anywhere.
+- **Growth against no growth: the same energy at 1e5 and 1e6, mixed at 1e7.** After the rotation c / a is 0.89 to 1.00 at 1e5 and 1e6 (geometric mean over
+  geometries 0.95 at 1e5, 0.98 at 1e6) and 1.06 / 1.29 / 1.02 at 1e7 (geometric mean 1.12). The 1.50 A, 1e7 gap (1.41 against 1.09 mHa) is already there before
+  the rotation (2.38 against 1.77), so it is not a rotation outlier like the window 2-13 cell; one replicate, so it is not read as a difference either. Growth
+  diagonalizes 0.36 to 0.79 of the no-growth dimension (smallest ratio at 1e5 and from {0}); against the diagonalized dimension (figure `..._vs_dimension`),
+  growth has the lower error at every geometry. This is the first 14o window in which the arms could differ by more than the floor.
+- **Exact PT against uniform.** Exact PT is 5 to 10 times better at 1.10 and 1.50 A up to 1e6 (a / u 0.10 to 0.18) and 3 to 5 times better at 1e7 (0.20, 0.31); at
+  2.50 A only 1.4 to 2 times (0.49 to 0.74; the 1e5 cell compares with a quintet). Geometric mean of a / u over geometries: 0.20 / 0.24 / 0.31 at 1e5 / 1e6 / 1e7.
+  Uniform diagonalizes 1.15 to 1.25 times the no-growth dimension, so exact PT's gain is not a larger space.
+- **The no-growth arm funds every state.** Round 1 spreads ceil(N/3) shots evenly over all 1,432 / 1,544 / 1,620 states: 23.3 / 21.6 / 20.6 shots per state at 1e5,
+  about 2,000 at 1e7; no call hit "Fewer shots than UCSFs". The scorer then funds 574 to 1,488 states in round 2 and 878 to 1,547 in round 3 (fewer at the smaller
+  budgets). With growth, round 1 funds the single sector-0 state at 1.10 and 1.50 A (all 33,334 to 3.3e6 round-1 shots on it) and the 279 states of {0, 2, 4} at
+  2.50 A; rounds 2 and 3 fund 167 to 1,479 and 873 to 1,607 states. The scorer-flooding caveat of Part 4 applies to growth here as before.
+- **The rotation** stopped at the 20-macro-iteration cap, unconverged, in all 27 runs, and lowered the energy by 0.4 to 5.9 mHa.
+- **Cost.** Warm-ups (UCSF construction, `cores = 6`, one at a time): 110.5 / 128.6 / 157.9 min at 1.10 / 1.50 / 2.50 A (6,599 and 7,681 s in `ucsf_generation` at
+  1.10 and 1.50 A; the CSF-span screen itself 27 to 30 s), peak 2.45 / 2.46 / 2.87 GB over the process tree; window 2-13 took 37-39 min at 1,486 states, so the
+  seniority-8 states cost about 3 to 4 times as much. Most of a warm-up runs on one worker: the EN-CSF angle step (`per_csf_thetas._map_csfs`) cuts the CSF list
+  into contiguous chunks and the last chunk (the high-seniority CSFs) runs alone. Sampling (three budgets in parallel per call): no growth 69 / 89 / 95 min, growth
+  5.9 / 7.6 / 45.7 min, uniform 1.7 / 1.9 / 4.6 min; post-processing 6 to 27 min per call. Peak memory per sweep 3.8 to 6.7 GB. Wall clock 10 h 17 min, of which
+  1 h 37 min idle (07:48 to 09:25, between the last warm-up and the 2.50 A sampling, a monitoring gap).
+- **Reporting fixes made during the run (uncommitted).** `sqdlab.report` failed on the first attempt: `sqdlab/legacy/windows.py`, which rebuilds a run's UCSF key to date
+  its angles, did not pass `csf_span_weight_threshold`, so no screened entry was found and the all-NaT result then hit a pandas 3 dtype error. The threshold is now part
+  of that lookup (test `test_report_angle_window_lookup_finds_screened_cache_entries`). The study's second ablation needed `exploration_first_round` (and the other
+  round-1 knobs) in `defined_by`. Open, not fixed: the run records' `num CSFs` is parsed from main.py's output before the screen and reads 7,099 (nothing in sqdlab
+  reads it); the all-NaT assignment in `_angle_windows` would still fail for a study whose angle cache entries are all missing.
+- Figures: `results/n2_14o/window0-13_growth/figures/ablations/ablation_{growth_exact_pt,exact_pt_vs_uniform}_en_csf_vs_{shots,dimension}.png` (the uniform curve is
+  drawn twice in the `exact_pt_vs_uniform` figures: once as the reference level, once as the report's uniform reference).
+
+### Benchmark (added 2026-10-08 after the runs, owner; report `results/n2_14o/window0-13_growth`, figures `figures/benchmark/error_vs_{shots,dimension}_{headline,variants}_en_csf.png`)
+
+HCI (HF frame, HF seed, epsilon 1e-2 to 1e-4) is computed by the report. UCJ-SQD is not rerun: it works in the full 14-orbital space on the same FCIDUMPs, so the
+runs of the window 0-9 study (5 replicates, reps 1-3, 1e4-1e7 shots, split spins off and on) are read as `dir` entries; the curve is reps 3, split spins on, before
+any rotation (as in the window 0-9 study). CCSD converged at 1.10 A, converged on an unstable RHF reference at 1.50 A, not converged on an unstable reference at
+2.50 A. The headline is sector growth with the even split, as in the window 0-9 study. Errors in mHa (QSENSE after the rotation, UCJ-SQD geometric mean of 5 replicates):
+
+| geometry | shots | growth headline (dim) | UCJ-SQD (dim) | UCJ / headline |
+|---|---|---|---|---|
+| 1.10 A | 1e5 / 1e6 / 1e7 | 2.36 / 1.07 / 0.57 (27k / 60k / 122k) | 24.6 / 21.0 / 19.6 (6k / 19k / 61k) | 10 / 20 / 34 |
+| 1.50 A | 1e5 / 1e6 / 1e7 | 4.27 / 2.14 / 1.41 (36k / 80k / 152k) | 38.4 / 32.4 / 27.3 (11k / 28k / 66k) | 9.0 / 15 / 19 |
+| 2.50 A | 1e5 / 1e6 / 1e7 | 9.87 / 6.53 / 3.67 (61k / 135k / 226k) | 47.8 / 28.4 / 16.3 (11k / 42k / 121k) | 4.8 / 4.4 / 4.5 |
+
+- **Against UCJ-SQD:** at the same shot budget the headline is 4.4 to 34 times lower (in window 0-9 it was level with UCJ or worse: 24.0 / 37.6 / 40.9 against
+  UCJ split-on 19.6 / 27.3 / 16.3 mHa at 1e7). UCJ-SQD diagonalizes 1.9 to 5.5 times fewer determinants at the same budget, so this is not a dimension-matched comparison.
+- **Against HCI at the same dimension:** HCI at epsilon 1e-4 is 0.18 / 0.40 / 0.42 mHa with 32k / 51k / 95k determinants, where the growth headline (interpolated)
+  is 2.0 / 3.1 / 7.8 mHa: HCI is 8 to 19 times better at equal dimension (`csv/hci_matched_dimension.csv`). No QSENSE run reaches HCI's error-per-determinant.
+- The UCJ-SQD rows have no recorded spin (as in the window 0-9 report). In the worktree, the UCJ directories and the three `<stem>_run.log` CCSD logs (git-ignored)
+  are symlinks to the main folder; in the main folder the same relative paths hold the data.
+
+**Sector check of the screen (added 2026-10-08 after the runs, owner).** The span solve starts from the lowest-energy CSF and stays in its symmetry sector;
+at 2.50 A that CSF is open-shell (seniority 2), so nothing guaranteed the sector held the span's ground state. Checked after the fact: random-start solves
+(3 seeds, 3 lowest states) reach the same energy within 1e-14 Ha at all three geometries (next span state 0.36 / 0.15 / 0.05 Ha higher), and the kept states
+include the closed-shell CSF (totally symmetric sector). `csf_span_screen.span_ground_state_in_start_sector` now repeats that check on every screen (one more
+solve from a fixed random start; refuses the screen if it finds an energy more than 1e-6 Ha lower) and needs no reference energy; with it the screen keeps the
+same 1,432 / 1,544 / 1,620 states in 26-28 s per geometry. It checks the span's ground state, not the exact one; orbital symmetry labels in the FCIDUMPs
+(ORBSYM is 1 for every orbital) would make the symmetry filter exact. Tests: `test_a_start_outside_the_ground_sector_is_refused`,
+`test_a_start_in_the_ground_sector_passes_with_zero_weight_elsewhere`.

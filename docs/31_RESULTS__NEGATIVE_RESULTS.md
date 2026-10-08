@@ -200,8 +200,12 @@ uniform budget (`docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, impl
   diagonalized space. Growth with uniform allocation beats non-adaptive uniform (0.30–0.36 on 10o). N2 14o, window 2-13 (2026-10-07,
   R = 3, 1 replicate, 1e5–1e7): again the same energy (growth / no growth 0.96–1.00 in 8 of 9 cells; the ninth, 1.27 at 1.10 Å 1e7, is a
   rotation outlier: identical before the rotation) in a 2–7× smaller space, with both arms 0.7–3 mHa above the window floor at 1e7.
+  N2 14o, window 0-13 with the CSF-span screen (2026-10-08, ε₁ = 1e-12, R = 3, 1 replicate, 1e5–1e7; floor 0.05–0.23 mHa, so not
+  floor-dominated): the same energy at 1e5–1e6 (0.89–1.00), mixed at 1e7 (1.06 / 1.29 / 1.02 at 1.10 / 1.50 / 2.50 Å; the 1.50 Å gap
+  is there before the rotation too), in a 0.36–0.79× smaller space, and lower error at equal dimension.
 - **Why inconclusive.** The exact-PT scorer floods a newly opened sector (32,796 of 33,333 shots in one round), so "worse at R = 3" is
-  confounded with the scorer; the 14o testbed sits on the window floor in both windows tried, 0-9 and 2-13 (D5); the approximate scorers cannot be used under growth
+  confounded with the scorer; the 14o testbed sat on the window floor in windows 0-9 and 2-13 (D5), and in window 0-13 (no floor) one replicate
+  cannot separate the arms at 1e7, where they first differ; the approximate scorers cannot be used under growth
   (bug ledger O-17). The owner deleted the 10o study (TOML, runs, `results/n2/sector_growth`, `sector_growth_analysis.py`,
   `sector_growth_tests.csv`) on 2026-10-06; the 10o numbers are quoted from the investigation page.
 - **Reopen with.** A deliberately chosen score for unsampled states (Good-UCB), growth that reaches Ω = 6 on 10o (today's rule always
@@ -402,7 +406,7 @@ why and stops ("# END Ignore everything below").
 the spin trap (wrong-spin runs out of 30 at R = 3: 10 off, 21 on). Label: mixed (Fe2S2 benefit, no N2 effect, worse N2 spin trap)
 (`handoff_2026-10-03_rounds_check_and_next_sweeps.md`, `2026-10-04_main_text_default_configuration.md`).
 
-### D5. N2 (10e,14o) with a CSF window: a 35–40 mHa floor, not lowered by a lower-floor window — open (limitation)
+### D5. N2 (10e,14o) with a CSF window: a 35–40 mHa floor, not lowered by a lower-floor window — lifted by window 0-13 with the CSF-span screen (2026-10-08, one replicate)
 
 The 14o pilot plateaus at 35–40 mHa from 1e6 shots for every CSF window, above chemical accuracy and above CCSD (23 mHa at 1.50 Å).
 The floor is the window's confinement of open shells: the sampler reaches the best state the window allows to within ~1 mHa;
@@ -413,7 +417,13 @@ window 2-13 has a lower unrotated floor than 0-9 (35.5 / 46.6 / 38.9 against 58.
 (0.7–3 mHa above at 1e7), but after the final rotation the errors (34.5 / 34.6 / 33.7 mHa at 1e7, growth arm) are no better than
 window 0-9 (24.0 / 37.6 / 40.9; worse at 1.10 Å), because the rotation gains about 2 mHa in 2-13 against 18–36 in 0-9. So the
 unrotated window floor does not predict the reported (rotated) error, and the plateau stays at 34–35 mHa. One replicate, R = 3 against
-pooled R = 3 and 9; indicative. Open: no 14o result is final.
+pooled R = 3 and 9; indicative. **Window 0-13 removes it (2026-10-08, Part 6):** open shells in every orbital (seniority ≤ 8, 7,099 states)
+with the CSF-span ε₁ screen at 1e-12 (`main.py --csf_span_weight_threshold`; ~75 % of the states have zero weight by point-group symmetry), which
+keeps 1,432–1,620 states with a 0.05–0.23 mHa floor. Exact PT then reaches 0.54 / 1.09 / 3.58 mHa at 1e7 after the rotation (no growth;
+1.10 / 1.50 / 2.50 Å), 9–60× below windows 0-9 and 2-13 and below chemical accuracy at 1.10 and 1.50 Å; the error falls with the budget
+(0.9–5.5 mHa above the screened floor unrotated); 4.4–34× below UCJ-SQD at the same budget, but HCI is 8–19× better at the same
+dimension. Cost: 2–2.6 h warm-ups. One replicate, R = 3; the screen and the runs are uncommitted
+(branch `csf-span-weight-threshold`). Open: 2.50 Å (3.6 mHa at 1e7), replicates, and whether 14o is in the paper.
 
 ### D4. Uniform sampling of all determinants (negative control) — control, not an approach
 

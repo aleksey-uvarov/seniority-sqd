@@ -147,6 +147,13 @@ and the test fails (2026-10-06 full run: 504 passed, 3 skipped, this 1 failed). 
 The sweep's warm-up call with `--nparal 15` deadlocked the forkserver pool in the pair selection twice at N2 (10e,14o); the 14o study
 sets `cores = 6` (`docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md`, Part 4). Cause not investigated.
 
+### O-20 Tests that load real studies fail, not skip, without the sweep data — OPEN (tests)
+
+In a checkout without the sweep data (a fresh git worktree, 2026-10-08), 11 tests in `test_sqdlab_report_revisions.py` and
+`test_sqdlab_rotation_ablation.py` fail with `sqdlab.config.ConfigError: experiment[...].dir: path 'experiments/...' does not exist`
+(also `notebooks/*_summary.csv`) instead of skipping through `test_suite/study_data.load_study_or_skip`. A clean checkout of `8d1be252`
+fails the same 11, so it predates the CSF-span screen. With the data linked in, they pass. The code under test is fine.
+
 ### O-14 Uncommitted fixes — RESOLVED (2026-09-30)
 
 Everything the shared working tree held is committed: the fixes on `main` (`09266bee` .. `f270c921`), the
@@ -208,6 +215,9 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 | R-34 | Smaller historical fixes with little recorded detail: non-unique determinants with `--split_spins` (`162098bc`), line breaks when writing large determinants (`9e552d7f`), nuclear energy in the benchmarker (`a987fae2`), `select_ia_pairs` parallel bug (`53fcd366`, `ceacd85d`), UCSF/SD sampling mistakes (`05cee8fb`, `c543de2a`), `ModuleNotFoundError: utilcsf` (`92184144`) | commit subjects only | same commits | UNKNOWN |
 
 Test-suite state, working tree of `sector-growth` (2026-10-07, after the round-1 refactor, with the sweep data on disk): 575 passed, 3 skipped, 1 failed (O-18).
+
+Test-suite state, branch `csf-span-weight-threshold` (2026-10-08, worktree, sweep data linked in): 580 passed, 4 skipped, 1 failed (O-18);
+without the data: 512 passed, 62 skipped, 11 failed (O-20).
 
 Test-suite state on `main` (2026-09-30): 381 passed, 45 skipped in a fresh clone (sweep data and notebook summary
 CSVs are not in git; three tests need an `FE2S2_FCIDUMP` env var); 423 passed, 3 skipped with the data on disk. Each commit of the

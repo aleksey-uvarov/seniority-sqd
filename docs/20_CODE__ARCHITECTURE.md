@@ -54,7 +54,7 @@ state; they read the exact ground state and are diagnostics, not part of the met
    │  main.load_molecular_data → fcidump_orbene.fcidump_to_utilcsf   (integrals in spin-orbital form, orbene)
    ▼
  CSFs per seniority sector               main.CSFs → utilcsf.generate_CASCI_space          [cache: csf_ucsf_cache]
-   │
+   │                                     optional ε₁ screen (--csf_span_weight_threshold): csf_span_screen.screen_csfs
    ▼
  (i,a) pair pool + angles                utilcsf.prepare_grouped_ia_pair_amplitudes
    │                                     mp2 | en | uniform  → one angle per (i,a)
@@ -119,6 +119,7 @@ new MP2 runs; ROHF(S=5) energies are deprioritized; near-degeneracy clip 1e-5 Ha
 | `utilcsf.generate_CASCI_space` (`utilcsf.py`) | enumerates singlet CSFs per requested seniority; flags `l_pair_ex` (all doubly-occupied placements vs the first) and `l_single_spin_coupling` (first genealogical coupling only) |
 | `utilcsf.geneological_SD_CSF`, `SD_CSF_CoupCoef`, `check_spin_adapted_CSF` | genealogical spin coupling and its check |
 | `main.CSFs` (`main.py`) | wrapper; the sampled CSFs use `l_pair_ex=False, l_single_spin_coupling=True` (`main.py`) |
+| `csf_span_screen.csf_span_ground_state`, `screen_csfs` (`csf_span_screen.py`) | Q-SENSE's ε₁ screen, off unless `--csf_span_weight_threshold` (2026-10-08): ground state of H in the span of the generated CSFs (PyCI sparse H on the union of their determinants, Cᵀ H C, interleaved-to-PyCI phase, deterministic Lanczos start at the lowest-energy CSF, checked by a random-start solve that must not be more than 1e-6 Ha lower: `span_ground_state_in_start_sector`); keeps the CSFs with \|c_μ\|² above the threshold, after the CSF cache and before the round-1 schedule and the UCSFs. A threshold just above zero drops the states of the wrong point-group symmetry (FCIDUMPs carry `ORBSYM=1`, so nothing else sees it): about 75 % of the 7,099 states of N2 (10e,14o) window 0-13 (`gs_seniority_14o.ipynb`, "Ranking states by the CSF-span ground state"). Per-state seeding indexes streams by position, so runs with different thresholds do not share streams |
 
 Invariant documented in the `per_csf_thetas.py` module docstring ("generate_CASCI_space flag policy"): the sampled
 CSFs, `psi_ref` and the donor table must be generated with the same flags (except `psi_ref` at Ω_max). Violating it
@@ -179,7 +180,8 @@ manuscript draft says preliminary tests found no noticeable difference and it is
 `file_fingerprint`. Content-addressed (FCIDUMP and sidecar bytes hashed), `.npy` + JSON manifest, never pickle.
 `CACHE_VERSION = 2` (`970c2eaa`; v1 entries hold the old random pair order). The key does **not** include the
 implementation of the angle code, so a code change in `per_csf_thetas.py` does not invalidate entries; such changes
-add a key field instead (`en_csf_selfrow_clip`, bug ledger O-8).
+add a key field instead (`en_csf_selfrow_clip`, bug ledger O-8). `csf_span_weight_threshold` is a UCSF key field only when set
+(the CSF entry always holds every CSF), so unscreened entries keep their keys.
 
 ### 3.6 Shot allocation without adaptation — ACTIVE (uniform) / LEGACY (priors)
 
@@ -466,6 +468,7 @@ determinant counts the sweep parses; stderr carries `[TIMING]`, `[SPIN]`, `[THET
 | `test_orbital_rotation.py` (23), `test_rotation_spin.py` (5) | rotation energy invariants, gradients, FCIDUMP round trip, spin |
 | `test_orbene.py` (12) | sidecar resolution; pool independent of orbene for en-csf/uniform |
 | `test_csf_ucsf_cache.py` (9) | cache keys and round trip |
+| `test_csf_span_screen.py` (10) | ε₁ screen on H2O: PyCI span ground state against a dense `Helm_between_CSFs` diagonalization (1e-9), zero span weight = zero FCI pattern weight (23 of 31), screen order, `main.py` end to end, cache key, driver and sqdlab plumbing, the report's angle-window key lookup; the start-sector check on a synthetic two-sector matrix (refused / passes) |
 | `test_ucsf_pair_order.py` (3) | deterministic UCSF pair order |
 | `test_per_state_seeding.py` (7) | per-state RNG streams: independence from other states' shots, nesting across budgets, plumbing |
 | `test_adaptive_sampling_defaults.py` (1) | `main.py` and the sweep driver share the adaptive defaults |
