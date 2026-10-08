@@ -140,18 +140,18 @@ def _sidecar_fingerprint(angles: str, orbene: str, fcidump: str, orbene_file: st
 
 
 _KEY_INPUTS = ("fcidump", "orbene_file", "csf_space", "ucsf_space", "senset", "angles", "theta_ref",
-               "supplement_mp2", "orbene", "mp2_thrsh", "avo")
+               "supplement_mp2", "orbene", "mp2_thrsh", "avo", "csf_span_weight_threshold")
 
 
 def _expected_keys(row: Mapping[str, Any]) -> frozenset[str]:
     """Every key spelling the run's UCSF lookup may have matched (memoized per key inputs)."""
-    return _expected_keys_for(*(None if pd.isna(row[c]) else row[c] for c in _KEY_INPUTS))
+    return _expected_keys_for(*(None if pd.isna(row.get(c)) else row[c] for c in _KEY_INPUTS))     # no screen column: unscreened
 
 
 @lru_cache(maxsize=None)
 def _expected_keys_for(fcidump: str, orbene_file: str | None, csf_space: str, ucsf_space: str, senset: str,
                        angles: str, theta_ref: str | None, supplement_mp2: bool | None, orbene: str,
-                       mp2_thrsh: float, avo: bool) -> frozenset[str]:
+                       mp2_thrsh: float, avo: bool, csf_span_weight_threshold: float | None = None) -> frozenset[str]:
     """Key spellings built with the cache's own key functions (both seniority spellings, since
     the record keeps only the canonical set)."""
     import csf_ucsf_cache
@@ -175,7 +175,7 @@ def _expected_keys_for(fcidump: str, orbene_file: str | None, csf_space: str, uc
         _, fields = csf_ucsf_cache.ucsf_cache_key(
             csf_fields, orbene, _sidecar_fingerprint(angles, orbene, fcidump, orbene_file), ulo, uhi,
             float(mp2_thrsh), bool(avo), pair_amplitude_source=angles, theta_ref_seniority=theta,
-            supplement_en_by_mp2=bool(supplement_mp2))
+            supplement_en_by_mp2=bool(supplement_mp2), csf_span_weight_threshold=csf_span_weight_threshold)
         keys.update(_legacy_spellings(fields))
     return frozenset(keys)
 

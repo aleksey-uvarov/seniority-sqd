@@ -679,6 +679,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         cmd.extend(['--theta_ref_seniority', str(config['theta_ref_seniority'])])
     if config.get('eigensolver_tol') is not None:
         cmd.extend(['--eigensolver_tol', str(config['eigensolver_tol'])])
+    if config.get('csf_span_weight_threshold') is not None:
+        cmd.extend(['--csf_span_weight_threshold', str(config['csf_span_weight_threshold'])])
 
     # Forward the CSF/UCSF generation cache dir, if configured (see
     # csf_ucsf_cache.py) — lets identical (molecule, active-space, seniority,
@@ -1006,7 +1008,7 @@ def config_to_key(config, include_seed=False):
                   'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro',
                   'eigensolver_tol', 'enrich_between_rounds', 'per_state_seeding', 'exploration_first_round',
                   'initial_sectors', 'sector_expansions', 'sector_step', 'first_round_share',
-                  'first_round_uniform_frac', 'gradual_sector_growth']
+                  'first_round_uniform_frac', 'gradual_sector_growth', 'csf_span_weight_threshold']
     if include_seed:
         key_params.append('seed')
     # The sample UUID distinguishes independent post-processing inputs.
@@ -1489,6 +1491,9 @@ Examples:
                        help='Comma-separated values for shots (default: "1000,10000,100000,1000000")')
     parser.add_argument('--mp2-ampld-thrsh', type=str, default='0.0',
                        help='Comma-separated values for mp2_ampld_thrsh (default: "0.0")')
+    parser.add_argument('--csf-span-weight-threshold', type=str, default=None,
+                       help='Comma-separated values for main.py --csf_span_weight_threshold (Q-SENSE epsilon_1 screen of the CSFs '
+                            'by their weight in the CSF-span ground state). Default: omitted, every CSF kept')
     parser.add_argument('--seed', type=str, default=None,
                        help='Comma-separated values for RNG seed, or None for no seed (default: None)')
     
@@ -1827,6 +1832,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     max_seniority_list = [None] if seniorities_sets_list is not None else parse_int_list(args.max_seniority)
     shots_list = parse_int_list(args.shots)
     mp2_ampld_thrsh_list = parse_float_list(args.mp2_ampld_thrsh)
+    csf_span_weight_threshold_list = (parse_float_list(args.csf_span_weight_threshold)
+                                      if getattr(args, 'csf_span_weight_threshold', None) is not None else None)
     enrich_samples_list = parse_bool_list(args.enrich_samples)
     split_spins = parse_bool_list(args.split_spins)
     avo_list = parse_bool_list(args.avo)
@@ -1937,6 +1944,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         }
         if seniorities_sets_list is not None:
             param_ranges['seniorities'] = seniorities_sets_list
+        if csf_span_weight_threshold_list is not None:
+            param_ranges['csf_span_weight_threshold'] = csf_span_weight_threshold_list
         # Only a grid dimension when en-csf is actually being swept: otherwise
         # it would multiply every mp2/en config into byte-identical duplicates
         # (generate_parameter_grid normalises it away, but not adding it at all
@@ -1993,6 +2002,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         param_ranges['sample_only'] = [True]
         if seniorities_sets_list is not None:
             param_ranges['seniorities'] = seniorities_sets_list
+        if csf_span_weight_threshold_list is not None:
+            param_ranges['csf_span_weight_threshold'] = csf_span_weight_threshold_list
         # Only a grid dimension when en-csf is actually being swept: otherwise
         # it would multiply every mp2/en config into byte-identical duplicates
         # (generate_parameter_grid normalises it away, but not adding it at all

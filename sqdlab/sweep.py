@@ -71,7 +71,8 @@ def cache_key(fcidump: Path, values: dict) -> str:
         if orbene=='sidecar' and sidecar is None:raise FileNotFoundError(f'Orbital-energy sidecar for {fcidump}')
         if sidecar is not None:validate_sidecar_source(sidecar)
     return cache.ucsf_cache_key(fields,orbene,cache.file_fingerprint(sidecar) if sidecar else None,ulo,uhi,
-        values.get('mp2_thrsh',0.),values.get('avo',False),fcidump.stem,angle,theta,values.get('supplement_mp2',False))[0]
+        values.get('mp2_thrsh',0.),values.get('avo',False),fcidump.stem,angle,theta,values.get('supplement_mp2',False),
+        values.get('csf_span_weight_threshold'))[0]
 
 
 def plan(study: Study, exp: Experiment, *, replicates=None, only=None) -> list[Call]:

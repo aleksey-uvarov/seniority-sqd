@@ -32,6 +32,7 @@ from csf_ucsf_cache import (
     file_fingerprint as cache_file_fingerprint,
 )
 import per_csf_thetas
+from csf_span_screen import screen_csfs
 from utils_sample_reallocation_optimized import (
     adaptive_sample,
     _round_schedule,
@@ -576,6 +577,8 @@ def validate_arguments(args: Any) -> None:
         raise ValueError("--gradual_sector_growth needs the UCSF states (it is not defined with --no_pairs)")
     if args.rotate_orbitals and args.split_spins:
         raise NotImplementedError("--rotate_orbitals is not implemented for --split_spins")
+    if args.csf_span_weight_threshold is not None and args.csf_span_weight_threshold < 0:
+        raise ValueError(f"--csf_span_weight_threshold must be >= 0, got {args.csf_span_weight_threshold}")
     if args.pair_amplitude_source == "en-csf" and args.avo:
         raise ValueError(
             "--avo is incompatible with --pair_amplitude_source en-csf: AVO already "
@@ -1055,6 +1058,14 @@ def make_parser():
                              "0..max_seniority range. When given, overrides --max_seniority "
                              "and only the requested seniorities are ever generated.",
                         type=str, default=None)
+    parser.add_argument("--csf_span_weight_threshold",
+                        help="Q-SENSE's epsilon_1 screen (csf_span_screen.py): keep only the CSFs whose weight |c_mu|^2 in the "
+                             "ground state of H in the span of all generated CSFs exceeds this value, before the UCSFs are "
+                             "built. A value just above zero drops the states of the wrong point-group symmetry, which cannot "
+                             "contribute (weights below about 1e-14 are eigensolver noise). Per-state seeding indexes the "
+                             "streams by position, so runs with different thresholds do not share streams. Default (omitted): "
+                             "keep every CSF.",
+                        type=float, default=None)
     parser.add_argument("--seed", help="RNG seed",
                         type=int, default=None)
     parser.add_argument("--no_pairs", help="skip making UCSFs and sample from CSFs instead",
@@ -1553,6 +1564,16 @@ if __name__=="__main__":
                 cache_save_entries(cache_dir, csf_key, csf_fields, filtered_CSFs,
                                     somo_dmo=filtered_SOMO_DMO)
 
+        if args.csf_span_weight_threshold is not None:
+            # Q-SENSE's epsilon_1 screen. After the CSF cache, which keeps every CSF; before the round-1 schedule counts the
+            # states and before the UCSFs are built (their cache key carries the threshold).
+            n_generated = len(filtered_CSFs)
+            filtered_CSFs, filtered_SOMO_DMO, _ = screen_csfs(filtered_CSFs, filtered_SOMO_DMO, args.input, nelec,
+                                                              args.csf_span_weight_threshold)
+            print(f"CSF-span screen: kept {len(filtered_CSFs)} of {n_generated} CSFs "
+                  f"(weight > {args.csf_span_weight_threshold:g} in the CSF-span ground state)")
+            _checkpoint("csf_span_screen")
+
         if args.adaptive_sampling:
             # One UCSF per CSF, and a pair excitation keeps the seniority, so the CSF counts are the states' sector sizes:
             # a configuration whose round 1 cannot fund every active state fails here, before the UCSFs are built.
@@ -1635,6 +1656,7 @@ if __name__=="__main__":
                     theta_ref_seniority=theta_ref_seniority,
                     supplement_en_by_mp2=args.supplement_en_by_mp2,
                     mol_stem=_mol_stem,
+                    csf_span_weight_threshold=args.csf_span_weight_threshold,
                 )
                 loaded = cache_load_entries(cache_dir, ucsf_key)
                 if loaded is not None:

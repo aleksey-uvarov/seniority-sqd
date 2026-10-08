@@ -107,6 +107,7 @@ def ucsf_cache_key(
     pair_amplitude_source: str = "mp2",
     theta_ref_seniority: Optional[int] = None,
     supplement_en_by_mp2: bool = False,
+    csf_span_weight_threshold: Optional[float] = None,
 ) -> Tuple[str, Dict[str, Any]]:
     """Cache key for `UCSFs_from_pair_amplitudes()`/`ucsfs_from_avo()` output.
 
@@ -150,6 +151,10 @@ def ucsf_cache_key(
         # encodes inputs, not the angle code (ledger O-8), so it must be busted here. en-csf
         # only, so mp2/en/avo entries stay valid.
         fields["en_csf_selfrow_clip"] = "pi/4"
+    if csf_span_weight_threshold is not None:
+        # main.py --csf_span_weight_threshold drops CSFs before the UCSFs are built. Only present when set, so every
+        # unscreened entry keeps its key.
+        fields["csf_span_weight_threshold"] = float(csf_span_weight_threshold)
     # seniority_spec is inherited from csf_fields (either ["max", N] or a
     # sorted explicit list) -- mirror csf_cache_key's sen_tag so UCSF cache
     # dirs are as distinguishable at a glance as CSF ones, instead of only
@@ -163,6 +168,7 @@ def ucsf_cache_key(
         f"ucsf__{mol_stem}__csf{fields['lowest_mo_csf']}-{fields['highest_mo_csf']}"
         f"__ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}__sen{sen_tag}"
         f"__mp2{mp2_ampld_thrsh}__avo{avo}__amp{pair_amplitude_source}"
+        + (f"__csfspan{float(csf_span_weight_threshold):g}" if csf_span_weight_threshold is not None else "")
     )
     return _key_digest(prefix, fields), fields
 

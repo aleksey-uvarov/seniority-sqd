@@ -476,6 +476,11 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     _simple("mp2_thrsh", "mp2_ampld_thrsh", "--mp2-ampld-thrsh", cast=parse_float, label="MP2 threshold",
             missing=0.0, default=(0.0,), ucsf_key=True),
     _simple("avo", "avo", "--avo", cast=parse_bool, label="AVO", missing=False, default=(False,), ucsf_key=True),
+    # Q-SENSE's epsilon_1 screen (main.py --csf_span_weight_threshold, csf_span_screen.py): only the CSFs whose weight in the ground
+    # state of H in the span of all CSFs exceeds it become states. It changes which UCSFs exist, so it keys the UCSF cache.
+    # Records written before it: every CSF kept (None).
+    _simple("csf_span_weight_threshold", "csf_span_weight_threshold", "--csf-span-weight-threshold", cast=parse_float,
+            label=r"CSF-span $\epsilon_1$", default=Default.OMIT, listable=False, pp_forward=False, ucsf_key=True),
     Knob(name="prior", label="prior", read=_read_prior, encode=None, stem=Stem("prior")),
     # sampling budget and adaptive allocation
     _simple("shots", "shots", "--shots", cast=parse_int, label="$N$", stem=Stem("shots")),
