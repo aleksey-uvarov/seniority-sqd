@@ -56,6 +56,9 @@ def test_repo_relative_handles_cluster_worktree_and_local_paths():
     assert repo_relative(worktree) == "hamiltonians/Fe2S2/x_FCIDUMP"
     assert repo_relative("../hamiltonians/Fe2S2/x_FCIDUMP") == "hamiltonians/Fe2S2/x_FCIDUMP"
     assert repo_relative("/tmp/elsewhere/x") == "/tmp/elsewhere/x"
+    sibling = "/Users/someone/repos/seniority-sqd-feature/experiments/N2_sweep/ucsf_cache"     # a sibling worktree whose data was moved here
+    assert repo_relative(sibling) == "experiments/N2_sweep/ucsf_cache"
+    assert repo_relative("experiments/N2_sweep/ucsf_cache") == "experiments/N2_sweep/ucsf_cache"
     assert replicate_of(Path("a/replicate_2/b/replicate_4/c.csv")) == 4 and replicate_of(Path("a/b.csv")) is None
 
 

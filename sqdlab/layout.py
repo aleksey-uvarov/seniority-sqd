@@ -140,8 +140,9 @@ def repo_relative(path: str | Path) -> str:
 
     Paths inside this repo (or a ``.claude/worktrees/<name>/`` checkout of it) become
     repo-relative; any other path through a ``hamiltonians/`` directory is cut there (e.g.
-    ``/workspace/...`` on a cluster, ``../hamiltonians/...`` from a subdirectory); any other
-    foreign path is returned unchanged.
+    ``/workspace/...`` on a cluster, ``../hamiltonians/...`` from a subdirectory), and so is any
+    other absolute path through an ``experiments/`` directory (a sibling git worktree whose sweep
+    data was moved into this checkout, a cluster run); any other foreign path is returned unchanged.
     """
     path = Path(path)
     text = path.as_posix()
@@ -152,7 +153,10 @@ def repo_relative(path: str | Path) -> str:
             pass
     text = _WORKTREE.sub("", text)
     anchor = text.find("/hamiltonians/")
-    return text[anchor + 1:] if anchor >= 0 and not text.startswith("hamiltonians/") else text
+    if anchor >= 0 and not text.startswith("hamiltonians/"):
+        return text[anchor + 1:]
+    anchor = text.find("/experiments/")
+    return text[anchor + 1:] if text.startswith("/") and anchor >= 0 else text
 
 
 def display_path(path: Path) -> str:

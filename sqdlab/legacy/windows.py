@@ -316,8 +316,9 @@ def _angle_windows(runs: pd.DataFrame, study: Study, report: LoadReport) -> pd.D
             report.add(row["condition"], "angles_cache_entry_not_found", f"{row['jsonl']}:{row['line']}")
         windows.append(window)
     lows, highs = zip(*windows)
-    runs.loc[lookup, "angles_lo"] = pd.to_datetime(pd.Series(lows, dtype=object), utc=True).to_numpy()
-    runs.loc[lookup, "angles_hi"] = pd.to_datetime(pd.Series(highs, dtype=object), utc=True).to_numpy()
+    # assigned as aligned tz-aware Series: an all-NaT .to_numpy() is tz-naive and pandas refuses it in the UTC column
+    runs.loc[lookup, "angles_lo"] = pd.to_datetime(pd.Series(lows, index=runs.index[lookup], dtype=object), utc=True)
+    runs.loc[lookup, "angles_hi"] = pd.to_datetime(pd.Series(highs, index=runs.index[lookup], dtype=object), utc=True)
     return runs
 
 
