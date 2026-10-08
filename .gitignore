@@ -243,6 +243,9 @@ test_fcidump
 .ucsf_cache/
 ucsf_cache/
 
+# Exact-state caches of the seniority notebooks (153 MB CI vectors at Fe2S2 (22e,16o)) — regenerable.
+seniority_cache/
+
 # Editor/OS/tool scratch files — never intentional.
 .DS_Store
 nohup.out

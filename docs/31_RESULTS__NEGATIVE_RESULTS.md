@@ -343,6 +343,9 @@ every recorded grid.
 Report: DMRG frame vs HF, N2 fold 1.03 (q=0.83); DMRG vs CASSCF, Fe2S2 1.23 (q=0.03, n=11)
 (`ablation_tests.csv`, `orbital_frame`). `notebooks/n2_three_bases_comparison.ipynb` was written to test whether the
 DMRG-rotated basis is behind the FCI-rotated one at 1.50 Å; its OLS conclusion is not in the markdown.
+2026-10-08: the rotation's objective itself does not concentrate seniority: at N2 1.50 Å both the DMRG- and FCI-referenced
+rotations lower the commutator cost by 24 % while ⟨Ω⟩ grows ×4.9, and the N2 rotations start from `HF_other_pi_mixing`, not the
+`HF` frame they are compared with (`docs/unsolved/2026-10-08_orbital_rotation_objective.md`).
 
 ### C3. Post-sampling orbital rotation — modest gain, not a negative result
 

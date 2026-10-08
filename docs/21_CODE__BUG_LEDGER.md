@@ -2,7 +2,7 @@
 
 Snapshot: written 2026-09-29 against the working tree, updated 2026-09-30 for `main` after the repository cleanup
 (fix commits below are `main` commits), and updated 2026-10-06 against the working tree of branch `sector-growth` (R-38 to R-43,
-O-15 to O-19) and 2026-10-07 (R-44 to R-47); fixes marked "branch `sector-growth`" are committed there (`78587940` and the commit after it), not on `main`). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
+O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21); fixes marked "branch `sector-growth`" are committed there (`78587940` and the commit after it), not on `main`). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
 `sqdlab/legacy/history.py` (`CODE_CHANGES`). Paths marked † live on the tag `investigations-2026-09-30`
 (`docs/solved/README.md`).
 
@@ -154,6 +154,16 @@ In a checkout without the sweep data (a fresh git worktree, 2026-10-08), 11 test
 (also `notebooks/*_summary.csv`) instead of skipping through `test_suite/study_data.load_study_or_skip`. A clean checkout of `8d1be252`
 fails the same 11, so it predates the CSF-span screen. With the data linked in, they pass. The code under test is fine.
 
+### O-21 The notebook CSF-span screen keeps weights far below its Davidson accuracy — OPEN (2026-10-08)
+
+`hamiltonians/N2_at_different_stretch_distances/14o/gs_seniority_14o.ipynb`, section "Ranking states by the CSF-span ground state":
+the span ground state is solved with `lib.davidson(tol=1e-10)`, whose residual tolerance is sqrt(1e-10) = 1e-5, but CSFs are kept
+down to |c_mu|^2 > 1e-12, i.e. amplitudes of 1e-6, below the eigenvector error. The 1e-10 and 1e-12 rows of `csf_span_screen.csv`
+differ sharply (1.50 Å: 1,135 → 1,544 kept, missing weight 4.3e-4 → 9.5e-6, floor 1.50 → 0.047 mHa), so the 1e-12 row is decided by
+components at the residual level (hostile review, 2026-10-08). Not checked: whether the production screen
+(`--csf_span_weight_threshold`, branch `csf-span-weight-threshold`) uses the same tolerance; if it does, the window 0-13 study at
+epsilon_1 = 1e-12 has the same issue. Fix: pass `tol_residual` well below sqrt(epsilon_1) (or solve to 1e-14 and check), then recompute.
+
 ### O-14 Uncommitted fixes — RESOLVED (2026-09-30)
 
 Everything the shared working tree held is committed: the fixes on `main` (`09266bee` .. `f270c921`), the
@@ -212,6 +222,9 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 | R-44 | Phantom sectors: an `--initial_sectors` entry not among the built sectors stayed in the active set and opened its neighbours a round early (O-17 a) | `docs/unsolved/plan_2026-10-06_unify_first_round_share.md` §3.1 | `_round_schedule` refuses an initial sector without states, in `main.py` before any CSF is built; growth is the explicit `--gradual_sector_growth`; tests in `test_first_round_uniform_frac.py` — **FIXED** (2026-10-07, branch `sector-growth`) | none found: every 14o growth block's initial sectors are in its senset (checked 2026-10-07) |
 | R-45 | Under growth the approximate scorers (MLE, Good-Turing, block deflated PT) score a never-sampled state exactly 0 at β = 0, so a sector opened after round 1 was never sampled (O-17 b) | plan §3.2 | refused under `--gradual_sector_growth` whatever β is (`SCORERS_BLIND_TO_NEVER_SAMPLED_STATES`); tested for β = 0 and 0.5 — **FIXED** (2026-10-07, branch `sector-growth`) | none: the growth runs used exact PT and `uniform_sectors` only |
 | R-46 | Old growth runs wrote `_step<k>` only when k ≠ 2, so a TOML that omitted `sector_expansions` or wrote `sector_step = 2` gave runs whose round files `sqdlab.rounds.match_file` dropped silently; the resume key had the same gap (O-17 c) | plan §3.3 | old growth rows read a missing expansions / step as 2 (registry), an old `_expand` file name without `_step` reads step 2 (`layout.parse_round_file`), and `config_to_key` fills the same; both TOML forms tested; new runs always write `_step` (and `--sector_expansions` is retired) — **FIXED** (2026-10-07, branch `sector-growth`) | round diagnostics of such runs were missing from earlier reports; they now match |
+| R-48 | `seniority_truncated_ground_state` (`hamiltonians/N2_at_different_stretch_distances/14o/utils_gs_sector_seclection_cheating.py`) seeded Davidson at determinant 0; an `open_shell_patterns` mask that excluded it gave P H P x0 = 0, so it returned ECORE and an all-NaN vector, and the S² guard did not fire (`NaN > 1e-6` is False) | reproduced on a 6-orbital N2 FCIDUMP (hostile review, 2026-10-08) | seed at the allowed determinant with the lowest diagonal; `ValueError` on an empty mask (`75f73bfe`) | none found: N2 screens always keep the closed-shell pattern |
+| R-49 | Same function: the preconditioner was diag(H) without the diagonal of the `spin_penalty * S^2` shift (M_S² + Ω/2 per determinant), as in `fci.addons.fix_spin_`; Davidson stalled on high-seniority states | Fe2S2 (10e,10o), Ω ≤ 10: not converged after 500 or 3000 iterations, ending 2.3 / 1.3 Ha above FCI; with the diagonal, exact FCI in 106 matvecs. Plausibly the "fix_spin_ stalls" of `hamiltonians/Fe2S2/FFP/fe2s2_22e16o_analysis.py` | diagonal added (`75f73bfe`); it still stalls when the lowest state is not a singlet (Fe2S2 (14e,12o), S = 3) | none: N2 truncated energies re-checked unchanged (2.50 Å Ω ≤ 4 and ≤ 6) |
+| R-50 | Same module: neither `ground_state` nor `seniority_truncated_ground_state` checked Davidson convergence, and `ground_state` (direct_spin1) returned the lowest M_S = 0 state of any spin | hostile review, 2026-10-08 | `lib.davidson1` with a `RuntimeError` on non-convergence; `ground_state` uses direct_spin0 when n_α = n_β and raises unless ⟨S²⟩ < 1e-6; `max_space` / `max_cycle` / `max_memory` knobs (`75f73bfe`) | none found: N2 14o ground states are singlets (2.50 Å triplet 1.9 mHa above) |
 | R-34 | Smaller historical fixes with little recorded detail: non-unique determinants with `--split_spins` (`162098bc`), line breaks when writing large determinants (`9e552d7f`), nuclear energy in the benchmarker (`a987fae2`), `select_ia_pairs` parallel bug (`53fcd366`, `ceacd85d`), UCSF/SD sampling mistakes (`05cee8fb`, `c543de2a`), `ModuleNotFoundError: utilcsf` (`92184144`) | commit subjects only | same commits | UNKNOWN |
 
 Test-suite state, working tree of `sector-growth` (2026-10-07, after the round-1 refactor, with the sweep data on disk): 575 passed, 3 skipped, 1 failed (O-18).
