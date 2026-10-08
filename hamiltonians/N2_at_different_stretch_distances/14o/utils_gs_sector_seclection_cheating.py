@@ -24,10 +24,20 @@ def read_hamiltonian(path: str) -> tuple[np.ndarray, np.ndarray, float, int, tup
     return np.asarray(data["H1"]), ao2mo.restore(1, data["H2"], norb), float(data["ECORE"]), norb, nelec
 
 
-def ground_state(path: str) -> tuple[float, np.ndarray, int, tuple[int, int]]:
-    """Exact ground state of a FCIDUMP: ``(energy in Ha, CI vector, number of orbitals, (n_alpha, n_beta))``."""
+def ground_state(path: str, max_space: int = 12, max_cycle: int = 1000, max_memory: int = 4000) -> tuple[float, np.ndarray, int, tuple[int, int]]:
+    """Exact ground state of a FCIDUMP: ``(energy in Ha, CI vector, number of orbitals, (n_alpha, n_beta))``. With n_alpha = n_beta it is the lowest
+    singlet (direct_spin0: even S only, then <S^2> is checked), as in the Fe2S2 scripts; otherwise the lowest state of any S in that M_S sector.
+    Raises if Davidson did not converge. Davidson holds about 2 * ``max_space`` CI vectors, in core up to ``max_memory`` MB, on disk beyond."""
     h1, eri, ecore, norb, nelec = read_hamiltonian(path)
-    energy, civec = fci.direct_spin1.FCI().kernel(h1, eri, norb, nelec, tol=1e-12, max_cycle=500)
+    solver = fci.direct_spin0.FCI() if nelec[0] == nelec[1] else fci.direct_spin1.FCI()
+    solver.conv_tol, solver.max_cycle, solver.max_space, solver.max_memory = 1e-12, max_cycle, max_space, max_memory
+    energy, civec = solver.kernel(h1, eri, norb, nelec)
+    if not solver.converged:
+        raise RuntimeError(f"{path}: FCI did not converge in {solver.max_cycle} Davidson cycles")
+    if nelec[0] == nelec[1]:
+        s_squared, _ = spin_op.spin_square0(civec, norb, nelec)
+        if s_squared > 1e-6:
+            raise RuntimeError(f"{path}: lowest even-spin FCI state is not a singlet: <S^2> = {s_squared:.2e}")
     return float(energy) + ecore, civec, norb, nelec
 
 
@@ -48,40 +58,53 @@ def seniority_weights(civec: np.ndarray, norb: int, nelec: tuple[int, int]) -> d
 
 
 def seniority_truncated_ground_state(path: str, max_seniority: int, open_shell_orbitals: range | None = None,
-                                     spin_penalty: float = 0.2) -> tuple[float, np.ndarray]:
+                                     spin_penalty: float = 0.2, open_shell_patterns: np.ndarray | None = None,
+                                     max_space: int = 20, max_cycle: int = 1000, max_memory: int = 4000) -> tuple[float, np.ndarray]:
     """Lowest singlet of P H P, with P the projector onto the determinants of seniority <= max_seniority: ``(energy in Ha, CI vector)``.
     With ``open_shell_orbitals``, P also drops every determinant with a singly occupied orbital outside them (outside, orbitals are empty or
-    doubly occupied: open shells confined to a CSF window).
+    doubly occupied: open shells confined to a CSF window). With ``open_shell_patterns`` (a boolean array indexed by the bitmask of singly
+    occupied orbitals), P keeps only the determinants whose pattern is True.
 
     Determinant seniority is a property of the spatial occupations, so P commutes with S^2 (S+ only flips the spin of a singly occupied
-    orbital) and the truncated space is spin complete. A ``spin_penalty * S^2`` shift keeps Davidson on the singlet, as fci.addons.fix_spin_
-    does. The energy is a variational upper bound on the FCI energy in this orbital basis.
+    orbital) and the truncated space is spin complete. A ``spin_penalty * S^2`` shift keeps Davidson on the singlet; unlike fci.addons.fix_spin_,
+    the preconditioner includes its diagonal, <D|S^2|D> = M_S^2 + seniority / 2, without which Davidson stalls on states dominated by high
+    seniority (Fe2S2). Davidson starts from the allowed determinant with the lowest diagonal and raises if it does not converge. The energy is a
+    variational upper bound on the FCI energy in this orbital basis.
     """
     h1, eri, ecore, norb, nelec = read_hamiltonian(path)
-    mask = determinant_seniorities(norb, nelec) <= max_seniority
+    seniorities = determinant_seniorities(norb, nelec)
+    mask = seniorities <= max_seniority
+    if open_shell_orbitals is not None or open_shell_patterns is not None:
+        open_shells = cistring.make_strings(range(norb), nelec[0])[:, None] ^ cistring.make_strings(range(norb), nelec[1])[None, :]
     if open_shell_orbitals is not None:
-        alpha = cistring.make_strings(range(norb), nelec[0])
-        beta = cistring.make_strings(range(norb), nelec[1])
         outside = sum(1 << p for p in range(norb) if p not in open_shell_orbitals)
-        mask &= ((alpha[:, None] ^ beta[None, :]) & outside) == 0
-    shape = mask.shape
+        mask &= (open_shells & outside) == 0
+    if open_shell_patterns is not None:
+        mask &= open_shell_patterns[open_shells]
+    if not mask.any():
+        raise ValueError(f"{path}: no determinant has seniority <= {max_seniority} and an allowed open-shell pattern")
     h2e = fci.direct_spin1.absorb_h1e(h1, eri, norb, nelec, 0.5)
 
     def projected_hamiltonian(x):
-        x = x.reshape(shape) * mask
+        x = x.reshape(mask.shape) * mask
         hx = fci.direct_spin1.contract_2e(h2e, x, norb, nelec) + spin_penalty * spin_op.contract_ss(x, norb, nelec)
         return (hx * mask).ravel()
 
-    hdiag = np.where(mask, fci.direct_spin1.make_hdiag(h1, eri, norb, nelec).reshape(shape), 1e6).ravel()
+    spin_diagonal = ((nelec[0] - nelec[1]) / 2) ** 2 + seniorities / 2
+    hdiag = fci.direct_spin1.make_hdiag(h1, eri, norb, nelec).reshape(mask.shape) + spin_penalty * spin_diagonal
+    hdiag = np.where(mask, hdiag, 1e6).ravel()
     x0 = np.zeros(mask.size)
-    x0[0] = 1.0  # the lowest alpha and beta strings: the aufbau determinant, seniority 0
-    energy, civec = lib.davidson(projected_hamiltonian, x0, lib.make_diag_precond(hdiag), tol=1e-12, max_cycle=500, max_space=20)
-    civec = civec.reshape(shape) * mask
+    x0[np.argmin(hdiag)] = 1.0
+    converged, energies, vectors = lib.davidson1(lambda xs: [projected_hamiltonian(x) for x in xs], x0, lib.make_diag_precond(hdiag),
+                                                 tol=1e-12, max_cycle=max_cycle, max_space=max_space, max_memory=max_memory)
+    if not converged[0]:
+        raise RuntimeError(f"{path}: seniority <= {max_seniority} Davidson did not converge in {max_cycle} cycles")
+    civec = vectors[0].reshape(mask.shape) * mask
     civec /= np.linalg.norm(civec)
     s_squared, _ = spin_op.spin_square0(civec, norb, nelec)
     if s_squared > 1e-6:
-        raise RuntimeError(f"seniority <= {max_seniority} ground state is not a singlet: <S^2> = {s_squared:.2e}")
-    return float(energy) + ecore, civec
+        raise RuntimeError(f"{path}: seniority <= {max_seniority} ground state is not a singlet: <S^2> = {s_squared:.2e}")
+    return float(energies[0]) + ecore, civec
 
 
 def local_seniority(civec: np.ndarray, norb: int, nelec: tuple[int, int]) -> np.ndarray:
