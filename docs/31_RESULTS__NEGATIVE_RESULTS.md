@@ -425,8 +425,8 @@ with the CSF-span ε₁ screen at 1e-12 (`main.py --csf_span_weight_threshold`; 
 keeps 1,432–1,620 states with a 0.05–0.23 mHa floor. Exact PT then reaches 0.54 / 1.09 / 3.58 mHa at 1e7 after the rotation (no growth;
 1.10 / 1.50 / 2.50 Å), 9–60× below windows 0-9 and 2-13 and below chemical accuracy at 1.10 and 1.50 Å; the error falls with the budget
 (0.9–5.5 mHa above the screened floor unrotated); 4.4–34× below UCJ-SQD at the same budget, but HCI is 8–19× better at the same
-dimension. Cost: 2–2.6 h warm-ups. One replicate, R = 3; the screen and the runs are uncommitted
-(branch `csf-span-weight-threshold`). Open: 2.50 Å (3.6 mHa at 1e7), replicates, and whether 14o is in the paper.
+dimension. Cost: 2–2.6 h warm-ups. One replicate, R = 3; the screen is committed (`cfc93f0a`), the run data are local. Whether the 1e-12 cut is resolved by the
+eigensolver is bug ledger O-21. Open: 2.50 Å (3.6 mHa at 1e7), replicates, and whether 14o is in the paper.
 
 ### D4. Uniform sampling of all determinants (negative control) — control, not an approach
 

@@ -2,7 +2,7 @@
 
 Snapshot: written 2026-09-29 against the working tree, updated 2026-09-30 for `main` after the repository cleanup
 (fix commits below are `main` commits), and updated 2026-10-06 against the working tree of branch `sector-growth` (R-38 to R-43,
-O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21); fixes marked "branch `sector-growth`" are committed there (`78587940` and the commit after it), not on `main`). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
+O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
 `sqdlab/legacy/history.py` (`CODE_CHANGES`). Paths marked † live on the tag `investigations-2026-09-30`
 (`docs/solved/README.md`).
 
@@ -136,11 +136,12 @@ growth runs write `_step<k>` only when k ≠ 2, so a TOML that omitted `sector_e
 round files `sqdlab.rounds.match_file` silently fails to match (the resume key has the same gap). The plan fixes all three (step S3).
 Implemented 2026-10-07 (plan section 9); see R-44 to R-46.
 
-### O-18 A test that depends on the cache state on disk — OPEN (tests)
+### O-18 A test that depends on the cache state on disk — RESOLVED (2026-10-08)
 
 `test_suite/test_sqdlab_report_revisions.py::test_cache_warm_up_samples_the_smallest_declared_budget` assumes "1.10 A has no cache
 yet" for the 14o pilot. The 14o sector-growth study built that cache on 2026-10-06, so the planner now emits 2 warm-up calls, not 3,
-and the test fails (2026-10-06 full run: 504 passed, 3 skipped, this 1 failed). The code under test is fine.
+and the test fails (2026-10-06 full run: 504 passed, 3 skipped, this 1 failed). The code under test is fine. Resolved by `7a8db146`
+(the test warms up into an empty cache directory); 2026-10-08 full run: 585 passed, 3 skipped, none failed.
 
 ### O-19 `--nparal 15` deadlocks the pair selection at 14 orbitals — OPEN (gotcha)
 
@@ -160,9 +161,9 @@ fails the same 11, so it predates the CSF-span screen. With the data linked in, 
 the span ground state is solved with `lib.davidson(tol=1e-10)`, whose residual tolerance is sqrt(1e-10) = 1e-5, but CSFs are kept
 down to |c_mu|^2 > 1e-12, i.e. amplitudes of 1e-6, below the eigenvector error. The 1e-10 and 1e-12 rows of `csf_span_screen.csv`
 differ sharply (1.50 Å: 1,135 → 1,544 kept, missing weight 4.3e-4 → 9.5e-6, floor 1.50 → 0.047 mHa), so the 1e-12 row is decided by
-components at the residual level (hostile review, 2026-10-08). Not checked: whether the production screen
-(`--csf_span_weight_threshold`, branch `csf-span-weight-threshold`) uses the same tolerance; if it does, the window 0-13 study at
-epsilon_1 = 1e-12 has the same issue. Fix: pass `tol_residual` well below sqrt(epsilon_1) (or solve to 1e-14 and check), then recompute.
+components at the residual level (hostile review, 2026-10-08). The production screen (`csf_span_screen.py`, `main.py --csf_span_weight_threshold`) solves with ARPACK `eigsh(tol=1e-10)`, a
+relative eigenvalue tolerance: tighter than the notebook's Davidson, but not measured against the 1e-12 cut, so the window 0-13
+study at epsilon_1 = 1e-12 may depend on it. The owner is testing epsilon_1 and the eigensolver tolerance on the cluster (2026-10-08). Fix: pass `tol_residual` well below sqrt(epsilon_1) (or solve to 1e-14 and check), then recompute.
 
 ### O-14 Uncommitted fixes — RESOLVED (2026-09-30)
 
@@ -226,6 +227,8 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 | R-49 | Same function: the preconditioner was diag(H) without the diagonal of the `spin_penalty * S^2` shift (M_S² + Ω/2 per determinant), as in `fci.addons.fix_spin_`; Davidson stalled on high-seniority states | Fe2S2 (10e,10o), Ω ≤ 10: not converged after 500 or 3000 iterations, ending 2.3 / 1.3 Ha above FCI; with the diagonal, exact FCI in 106 matvecs. Plausibly the "fix_spin_ stalls" of `hamiltonians/Fe2S2/FFP/fe2s2_22e16o_analysis.py` | diagonal added (`75f73bfe`); it still stalls when the lowest state is not a singlet (Fe2S2 (14e,12o), S = 3) | none: N2 truncated energies re-checked unchanged (2.50 Å Ω ≤ 4 and ≤ 6) |
 | R-50 | Same module: neither `ground_state` nor `seniority_truncated_ground_state` checked Davidson convergence, and `ground_state` (direct_spin1) returned the lowest M_S = 0 state of any spin | hostile review, 2026-10-08 | `lib.davidson1` with a `RuntimeError` on non-convergence; `ground_state` uses direct_spin0 when n_α = n_β and raises unless ⟨S²⟩ < 1e-6; `max_space` / `max_cycle` / `max_memory` knobs (`75f73bfe`) | none found: N2 14o ground states are singlets (2.50 Å triplet 1.9 mHa above) |
 | R-34 | Smaller historical fixes with little recorded detail: non-unique determinants with `--split_spins` (`162098bc`), line breaks when writing large determinants (`9e552d7f`), nuclear energy in the benchmarker (`a987fae2`), `select_ia_pairs` parallel bug (`53fcd366`, `ceacd85d`), UCSF/SD sampling mistakes (`05cee8fb`, `c543de2a`), `ModuleNotFoundError: utilcsf` (`92184144`) | commit subjects only | same commits | UNKNOWN |
+
+Test-suite state, `sector-growth` at `7e03684a` (2026-10-08, before the merge into `main`, sweep data on disk): 585 passed, 3 skipped, none failed.
 
 Test-suite state, working tree of `sector-growth` (2026-10-07, after the round-1 refactor, with the sweep data on disk): 575 passed, 3 skipped, 1 failed (O-18).
 

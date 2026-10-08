@@ -396,11 +396,12 @@ without amplitude access, R = 3, even split.
   into contiguous chunks and the last chunk (the high-seniority CSFs) runs alone. Sampling (three budgets in parallel per call): no growth 69 / 89 / 95 min, growth
   5.9 / 7.6 / 45.7 min, uniform 1.7 / 1.9 / 4.6 min; post-processing 6 to 27 min per call. Peak memory per sweep 3.8 to 6.7 GB. Wall clock 10 h 17 min, of which
   1 h 37 min idle (07:48 to 09:25, between the last warm-up and the 2.50 A sampling, a monitoring gap).
-- **Reporting fixes made during the run (uncommitted).** `sqdlab.report` failed on the first attempt: `sqdlab/legacy/windows.py`, which rebuilds a run's UCSF key to date
+- **Reporting fixes made during the run (committed: `cfc93f0a`, `abfb8502`).** `sqdlab.report` failed on the first attempt: `sqdlab/legacy/windows.py`, which rebuilds a run's UCSF key to date
   its angles, did not pass `csf_span_weight_threshold`, so no screened entry was found and the all-NaT result then hit a pandas 3 dtype error. The threshold is now part
   of that lookup (test `test_report_angle_window_lookup_finds_screened_cache_entries`). The study's second ablation needed `exploration_first_round` (and the other
   round-1 knobs) in `defined_by`. Open, not fixed: the run records' `num CSFs` is parsed from main.py's output before the screen and reads 7,099 (nothing in sqdlab
-  reads it); the all-NaT assignment in `_angle_windows` would still fail for a study whose angle cache entries are all missing.
+  reads it); the all-NaT assignment in `_angle_windows`, which failed for a study whose angle cache entries are all missing, is fixed in `abfb8502`
+  (those rows are flagged `angles_cache_entry_not_found`).
 - Figures: `results/n2_14o/window0-13_growth/figures/ablations/ablation_{growth_exact_pt,exact_pt_vs_uniform}_en_csf_vs_{shots,dimension}.png` (the uniform curve is
   drawn twice in the `exact_pt_vs_uniform` figures: once as the reference level, once as the report's uniform reference).
 

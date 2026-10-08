@@ -1,6 +1,6 @@
 # Plan: one knob for the size of round 1, an explicit gradual-sector-growth mode (2026-10-06, revision 8)
 
-Status: **implemented 2026-10-07** on branch `sector-growth` (S1-S6; not merged into `main`). Revision 8 and what the implementation
+Status: **implemented 2026-10-07** on branch `sector-growth` (S1-S6; merged into `main` 2026-10-08). Revision 8 and what the implementation
 decided are in section 9; sections 1-8 are the plan as approved (revision 7).
 
 Revision history:

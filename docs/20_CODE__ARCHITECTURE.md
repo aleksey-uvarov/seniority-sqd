@@ -5,11 +5,10 @@ Snapshot: 2026-09-30, `main` after the repository cleanup (written 2026-09-29 ag
 3 skipped with the sweep data on disk. The skips are tests that read sweep data or notebook summary CSVs that are not in git
 (`test_suite/study_data.py`), plus three that need an `FE2S2_FCIDUMP` env var (`test_suite/test_orbene.py`).
 
-Update 2026-10-06/07, against branch `sector-growth` (committed there, not on `main`; marked "branch `sector-growth`" below): the
+Update 2026-10-06/08, from branch `sector-growth` (merged into `main` on 2026-10-08; marked "branch `sector-growth`" below): the
 round-1 and sector-growth options of the adaptive sampler (§3.8), the split-spin and ffsim-bitstring fixes (§3.10, §3.12, bug ledger
 R-38, R-39), the reverse pair-move sign fix (§3.4, R-40), the 14-orbital N2 system and its studies (§1, §3.13), the matrix-free FCI
-reference (§3.14). Test suite with the sweep data on disk: 504 passed, 3 skipped, 1 failed (a test that depends on the cache state on
-disk, bug ledger O-18). Open problems that are not investigations have pages in `docs/unsolved/`.
+reference (§3.14). Test suite with the sweep data on disk (2026-10-08): 585 passed, 3 skipped, none failed (bug ledger O-18 resolved). Open problems that are not investigations have pages in `docs/unsolved/`.
 
 Paths marked † are not on `main`: they live on the tag `investigations-2026-09-30` (branch
 `archive/investigations-2026-09-30`; see `docs/solved/README.md`).
