@@ -1,0 +1,29 @@
+Resolving mean-field reference (stability check)...
+Running Mole 
+converged SCF energy = -108.119753387591
+<class 'pyscf.scf.hf.RHF'> wavefunction has an internal instability
+<class 'pyscf.scf.hf.RHF'> wavefunction has an real -> complex instability
+<class 'pyscf.scf.hf.RHF'> wavefunction has an RHF/RKS -> UHF/UKS instability
+converged SCF energy = -108.372849070455
+<class 'pyscf.scf.hf.RHF'> wavefunction is stable in the internal stability analysis
+<class 'pyscf.scf.hf.RHF'> wavefunction has an real -> complex instability
+<class 'pyscf.scf.hf.RHF'> wavefunction has an RHF/RKS -> UHF/UKS instability
+WARNING: RHF has an internal instability -- a lower-energy solution exists within its own orbital space (SCF converged to a saddle point, not the true minimum). A repaired solution lies -0.253096 Ha lower (1 round(s)). Proceeding with the unrepaired reference (pass --stabilize to use the lower one).
+WARNING: RHF is externally unstable -- a lower-energy UHF (broken-symmetry) solution exists. Proceeding with RHF anyway (pass --allow_uhf to use UHF instead).
+Reference: RHF
+RHF energy: -108.11975339 Ha
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_scf_provenance.json
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_dm0.npy
+Frozen orbitals: [0, 1, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+Running CCSD calculation...
+CCSD not converged
+E(CCSD) = -108.5209421875317  E_corr = -0.4011887999411176
+WARNING: CCSD did not converge in 300 cycles (likely strong static correlation at this geometry/basis, not a fixable iteration-budget issue -- see run_ccsd docstring). The returned t1/t2 are the best available but are NOT a converged CCSD solution; treat downstream results built from them with extra caution.
+CCSD energy: -108.52094219 Ha
+CCSD correlation energy: -0.40118880 Ha
+
+Results saved:
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_FCIDUMP
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_t1.txt
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_t2.npy
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_FCIDUMP_mo_energy.npy

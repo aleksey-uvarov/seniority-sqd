@@ -1,0 +1,15 @@
+Parsing /Users/rodrigo/Desktop/my_repos/seniority-sqd/hamiltonians/Fe2S2/FFP/fe2s2_22e16o_casci_FCIDUMP_20261008
+converged SCF energy = -116.051213120193
+<class 'pyscf.soscf.newton_ah.SecondOrderSymAdaptedRHF'> wavefunction is stable in the internal stability analysis
+<class 'pyscf.soscf.newton_ah.SecondOrderSymAdaptedRHF'> wavefunction has an real -> complex instability
+<class 'pyscf.soscf.newton_ah.SecondOrderSymAdaptedRHF'> wavefunction has an RHF/RKS -> UHF/UKS instability
+RHF: E = -116.05121312 Ha, internally stable, externally stable = False
+CCSD not converged
+E(CCSD) = -116.2176528906156  E_corr = -0.1664397704228184
+WARNING: CCSD did not converge in 300 cycles (likely strong static correlation at this geometry/basis, not a fixable iteration-budget issue -- see run_ccsd docstring). The returned t1/t2 are the best available but are NOT a converged CCSD solution; treat downstream results built from them with extra caution.
+CCSD: E = -116.21765289 Ha, converged = False
+wrote /Users/rodrigo/Desktop/my_repos/seniority-sqd/hamiltonians/Fe2S2/FFP/fe2s2_22e16o_casci_20261008_reopt_FCIDUMP
+wrote /Users/rodrigo/Desktop/my_repos/seniority-sqd/hamiltonians/Fe2S2/FFP/fe2s2_22e16o_casci_20261008_reopt_t1.txt
+wrote /Users/rodrigo/Desktop/my_repos/seniority-sqd/hamiltonians/Fe2S2/FFP/fe2s2_22e16o_casci_20261008_reopt_t2.npy
+wrote /Users/rodrigo/Desktop/my_repos/seniority-sqd/hamiltonians/Fe2S2/FFP/fe2s2_22e16o_casci_20261008_reopt_FCIDUMP_mo_energy.npy
+wrote /Users/rodrigo/Desktop/my_repos/seniority-sqd/hamiltonians/Fe2S2/FFP/fe2s2_22e16o_casci_20261008_reopt_scf_provenance.json

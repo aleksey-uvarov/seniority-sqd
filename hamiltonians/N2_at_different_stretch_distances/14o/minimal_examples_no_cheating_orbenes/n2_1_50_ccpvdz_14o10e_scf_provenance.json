@@ -1,0 +1,12 @@
+{
+  "converged": true,
+  "dm0_from": null,
+  "e_tot": -108.6775138414665,
+  "e_tot_unrepaired": -108.6775138414665,
+  "externally_stable": false,
+  "internally_stable": false,
+  "reference": "RHF",
+  "repair_rounds": 1,
+  "stabilize_applied": false,
+  "stabilize_requested": false
+}

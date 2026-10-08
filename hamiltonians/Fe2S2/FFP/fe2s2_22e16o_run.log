@@ -1,0 +1,186 @@
+Parsing fe2s2_fresh_download
+input FCIDUMP: fe2s2_fresh_download  (30e, 20o), ECORE = 0.00000000
+
+=== 0) self-test: Fe-3d (10e,10o) CASCI on the unrelaxed orbitals ===
+  S=0  ( 5, 5)  ndet=    63504  E=-27.8876432399  <S^2>=  0.00000  <Omega>= 9.9924        0s
+      E[act] = -27.887643   Li & Chan -27.887643   diff = -2.4e-07 Ha
+  S=5  (10, 0)  ndet=        1  E=-27.8903572370  <S^2>= 30.00000  <Omega>=10.0000        0s
+      E[act] = -27.890357   Li & Chan -27.890357   diff = -2.4e-07 Ha
+self-test passed
+
+=== 1) orbital classification from the integrals ===
+orb      h_pp    J_pp  <J|Fe_A>  <J|Fe_B>  assigned     from integrals
+  0   -5.4742  0.4768    0.2811    0.1286  terminal S (A) terminal S (A)
+  1   -5.5015  0.4770    0.2831    0.1294  terminal S (A) terminal S (A)
+  2   -9.4003  0.8455    0.7777    0.1909  Fe_A 3d      Fe_A 3d
+  3   -9.4015  0.8452    0.7775    0.1910  Fe_A 3d      Fe_A 3d
+  4   -8.9735  0.7327    0.7230    0.1853  Fe_A 3d      Fe_A 3d
+  5   -9.0116  0.7419    0.7277    0.1859  Fe_A 3d      Fe_A 3d
+  6   -9.4802  0.8567    0.7838    0.1932  Fe_A 3d      Fe_A 3d
+  7   -7.0610  0.4494    0.2861    0.2240  bridging S   bridging S
+  8   -7.0463  0.4492    0.2847    0.2235  bridging S   bridging S
+  9   -6.4760  0.4419    0.2237    0.2235  bridging S   bridging S
+ 10   -6.4647  0.4418    0.2229    0.2229  bridging S   bridging S
+ 11   -7.0578  0.4492    0.2242    0.2855  bridging S   bridging S
+ 12   -7.0466  0.4489    0.2235    0.2850  bridging S   bridging S
+ 13   -9.4781  0.8570    0.1932    0.7839  Fe_B 3d      Fe_B 3d
+ 14   -9.1046  0.7620    0.1876    0.7381  Fe_B 3d      Fe_B 3d
+ 15   -8.8709  0.7111    0.1835    0.7121  Fe_B 3d      Fe_B 3d
+ 16   -9.3985  0.8452    0.1910    0.7775  Fe_B 3d      Fe_B 3d
+ 17   -9.3990  0.8462    0.1910    0.7780  Fe_B 3d      Fe_B 3d
+ 18   -5.4828  0.4760    0.1290    0.2818  terminal S (B) terminal S (B)
+ 19   -5.4775  0.4771    0.1285    0.2816  terminal S (B) terminal S (B)
+
+=== 2) (22e,16o) CASCI freeze ===
+frozen (doubly occupied) : [0, 1, 18, 19]
+active, in this order    : [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+ECORE (frozen folded in) : -38.9615489358 Ha   (+ -4976.26532397 for totals)
+wrote: fe2s2_22e16o_casci_FCIDUMP_20261008
+
+=== exact spin ladder, CASCI freeze (lowest state of each Ms = S sector) ===
+  S=5  (16, 6)  ndet=     8008  E=-116.4416238336  <S^2>= 30.00000  <Omega>=10.0000        0s
+  S=4  (15, 7)  ndet=   183040  E=-116.4494096330  <S^2>= 20.00000  <Omega>= 9.8995        4s
+  S=3  (14, 8)  ndet=  1544400  E=-116.4555973894  <S^2>= 12.00000  <Omega>= 9.8229       40s
+  S=2  (13, 9)  ndet=  6406400  E=-116.4600014483  <S^2>=  6.00000  <Omega>= 9.7729      224s
+  S=1  (12,10)  ndet= 14574560  E=-116.4627725277  <S^2>=  2.00000  <Omega>= 9.7442      668s
+  S=0  (11,11)  ndet= 19079424  E=-116.4641035747  <S^2>=  0.00000  <Omega>= 9.7312      388s
+
+  S            E (Ha)   dE (mHa)  dE (cm^-1)     <S^2>  W(Omega=max)  <Omega>   relative to S=0
+  0   -116.4641035747     0.0000         0.0   0.00000      0.871263   9.7312
+  1   -116.4627725277     1.3310       292.1   2.00000      0.877082   9.7442
+  2   -116.4600014483     4.1021       900.3   6.00000      0.890087   9.7729
+  3   -116.4555973894     8.5062      1866.9  12.00000      0.913184   9.8229
+  4   -116.4494096330    14.6939      3224.9  20.00000      0.949755   9.8995
+  5   -116.4416238336    22.4797      4933.7  30.00000      1.000000  10.0000
+lowest spin: S = 0
+check S=5: -3.65e-09 Ha vs reference -116.44162383
+check S=4: -3.04e-09 Ha vs reference -116.44940963
+check S=3: +6.34e-10 Ha vs reference -116.45559739
+check S=0: -4.70e-09 Ha vs reference -116.46410357
+E(S=0) - E(30e,20o DMRG) = 141.506 mHa (cost of freezing the terminal S orbitals)
+
+% --- Heisenberg residual table (dE = J S(S+1) convention) ---
+\begin{tabular}{rrrrr}\hline
+$S$ & $\Delta E$ & $J_{\rm low}\,S(S+1)$ & residual & $J_{\rm eff}(S)$ \\
+    & (cm$^{-1}$) & (cm$^{-1}$) & (cm$^{-1}$) & (cm$^{-1}$) \\\hline
+0 & 0.0 & 0.0 & +0.0 & -- \\
+1 & 292.1 & 299.3 & -7.2 & 146.1 \\
+2 & 900.3 & 897.9 & +2.4 & 152.0 \\
+3 & 1866.9 & 1795.8 & +71.1 & 161.1 \\
+4 & 3224.9 & 2993.1 & +231.9 & 169.8 \\
+5 & 4933.7 & 4489.6 & +444.1 & 170.9 \\
+\hline\end{tabular}
+% J_gap=146.1  J_low=149.7  J_all=162.3  biquadratic K=0.477 cm^-1   (J_gap = 0.6655 mHa; x2 for H = J S_A.S_B)
+spin-ladder figure -> Figures/fe2s2_22e16o_casci_ladder_20261008.png
+
+=== ground-state character, S = 0, CASCI freeze ===
+active  ref orb     type  occupation  P(singly occ)
+     0        2     Fe_A      1.2102         0.7824
+     1        3     Fe_A      1.2169         0.7750
+     2        4     Fe_A      1.1719         0.8172
+     3        5     Fe_A      1.1693         0.8198
+     4        6     Fe_A      1.1813         0.7908
+     5        7     S_br      1.7198         0.2555
+     6        8     S_br      1.7222         0.2538
+     7        9     S_br      1.6097         0.3688
+     8       10     S_br      1.6103         0.3686
+     9       11     S_br      1.7214         0.2542
+    10       12     S_br      1.7193         0.2561
+    11       13     Fe_B      1.1806         0.7916
+    12       14     Fe_B      1.2447         0.7422
+    13       15     Fe_B      1.0982         0.8946
+    14       16     Fe_B      1.2188         0.7729
+    15       17     Fe_B      1.2055         0.7874
+  electrons on Fe_A : 5.9496
+  electrons on S_br : 10.1027
+  electrons on Fe_B : 5.9477
+NOONs: [1.9785 1.9588 1.9420 1.9300 1.9000 1.8857 1.4340 1.3827 1.3620 1.1486 1.0364 0.9773 0.9369 0.7662 0.6989 0.6622]
+orbitals partially occupied (0.1 < n < 1.9): 12 / 16
+
+seniority distribution (Omega = number of singly occupied orbitals)
+  Omega  0 :  0.00000  
+  Omega  2 :  0.00000  
+  Omega  4 :  0.00013  
+  Omega  6 :  0.00540  
+  Omega  8 :  0.12320  #######
+  Omega 10 :  0.87126  ####################################################
+  <Omega> = 9.7312; 579802 spatial configurations with weight > 1e-12
+
+dominant spatial configurations (2/1/0, order Fe_A|S_br|Fe_B)
+  weight  Omega  occupation
+  0.0350     10  11111 222222 11111
+  0.0307     10  21111 221122 11112
+  0.0256     10  12111 221122 11121
+  0.0192     10  21111 221222 11111
+  0.0192     10  11111 222122 11112
+  0.0177     10  12111 222122 11111
+  0.0174     10  11111 221222 11121
+  0.0144     10  11111 222212 12111
+
+leading Slater determinants (|coeff| > 0.03): 52 found
+    0.0058   -0.0763   a=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] b=[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    0.0058   -0.0763   a=[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] b=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    0.0051   +0.0712   a=[0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 15] b=[0, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15]
+    0.0051   +0.0712   a=[0, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15] b=[0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 15]
+    0.0042   +0.0651   a=[0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 14] b=[1, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15]
+    0.0042   +0.0651   a=[1, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15] b=[0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 14]
+  largest single-determinant weight: 0.0058
+
+wrote: fe2s2_22e16o_results_20261008.json
+
+======================================================================
+=== LaTeX summary ===
+======================================================================
+
+% --- spin ladder, CASCI freeze (E[act]; add -4976.26532397 Ha for totals) ---
+\begin{tabular}{rrrrrr}
+  \hline
+  $S$ & $N_{\rm det}$ & $E$ (Ha) & $\Delta E$ (mHa) & $\langle S^2\rangle$ & $W_{\Omega=10}$ \\
+  \hline
+  0 & 19079424 & $-116.46410357$ & $0.000$ & $0.0000$ & $0.8713$ \\
+  1 & 14574560 & $-116.46277253$ & $1.331$ & $2.0000$ & $0.8771$ \\
+  2 & 6406400 & $-116.46000145$ & $4.102$ & $6.0000$ & $0.8901$ \\
+  3 & 1544400 & $-116.45559739$ & $8.506$ & $12.0000$ & $0.9132$ \\
+  4 & 183040 & $-116.44940963$ & $14.694$ & $20.0000$ & $0.9498$ \\
+  5 & 8008 & $-116.44162383$ & $22.480$ & $30.0000$ & $1.0000$ \\
+  \hline
+\end{tabular}
+
+% --- seniority distribution, S = 0, CASCI freeze ---
+\begin{tabular}{rr}
+  \hline
+  $\Omega$ & Weight \\
+  \hline
+  0 & $0.00000$ \\
+  2 & $0.00000$ \\
+  4 & $0.00013$ \\
+  6 & $0.00540$ \\
+  8 & $0.12320$ \\
+  10 & $0.87126$ \\
+  \hline
+\end{tabular}
+
+% --- orbital occupations, S = 0, CASCI freeze ---
+\begin{tabular}{rrlrr}
+  \hline
+  Active idx & Li--Chan orbital & Type & Occupation & $P$(singly occ.) \\
+  \hline
+  0 & 2 & Fe$_A$ $3d$ & $1.2102$ & $0.7824$ \\
+  1 & 3 & Fe$_A$ $3d$ & $1.2169$ & $0.7750$ \\
+  2 & 4 & Fe$_A$ $3d$ & $1.1719$ & $0.8172$ \\
+  3 & 5 & Fe$_A$ $3d$ & $1.1693$ & $0.8198$ \\
+  4 & 6 & Fe$_A$ $3d$ & $1.1813$ & $0.7908$ \\
+  5 & 7 & bridging S $3p$ & $1.7198$ & $0.2555$ \\
+  6 & 8 & bridging S $3p$ & $1.7222$ & $0.2538$ \\
+  7 & 9 & bridging S $3p$ & $1.6097$ & $0.3688$ \\
+  8 & 10 & bridging S $3p$ & $1.6103$ & $0.3686$ \\
+  9 & 11 & bridging S $3p$ & $1.7214$ & $0.2542$ \\
+  10 & 12 & bridging S $3p$ & $1.7193$ & $0.2561$ \\
+  11 & 13 & Fe$_B$ $3d$ & $1.1806$ & $0.7916$ \\
+  12 & 14 & Fe$_B$ $3d$ & $1.2447$ & $0.7422$ \\
+  13 & 15 & Fe$_B$ $3d$ & $1.0982$ & $0.8946$ \\
+  14 & 16 & Fe$_B$ $3d$ & $1.2188$ & $0.7729$ \\
+  15 & 17 & Fe$_B$ $3d$ & $1.2055$ & $0.7874$ \\
+  \hline
+\end{tabular}
+% natural occupations: 1.9785, 1.9588, 1.9420, 1.9300, 1.9000, 1.8857, 1.4340, 1.3827, 1.3620, 1.1486, 1.0364, 0.9773, 0.9369, 0.7662, 0.6989, 0.6622

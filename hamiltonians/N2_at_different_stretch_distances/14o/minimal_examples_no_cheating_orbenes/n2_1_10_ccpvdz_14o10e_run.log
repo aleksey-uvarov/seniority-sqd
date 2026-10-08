@@ -1,0 +1,21 @@
+Resolving mean-field reference (stability check)...
+Running Mole 
+converged SCF energy = -108.953796240891
+<class 'pyscf.scf.hf.RHF'> wavefunction is stable in the internal stability analysis
+<class 'pyscf.scf.hf.RHF'> wavefunction is stable in the real -> complex stability analysis
+<class 'pyscf.scf.hf.RHF'> wavefunction is stable in the RHF/RKS -> UHF/UKS stability analysis
+Reference: RHF
+RHF energy: -108.95379624 Ha
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_scf_provenance.json
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_dm0.npy
+Frozen orbitals: [0, 1, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+Running CCSD calculation...
+E(CCSD) = -109.1090073044331  E_corr = -0.155211063542532
+CCSD energy: -109.10900730 Ha
+CCSD correlation energy: -0.15521106 Ha
+
+Results saved:
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_FCIDUMP
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_t1.txt
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_t2.npy
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_FCIDUMP_mo_energy.npy

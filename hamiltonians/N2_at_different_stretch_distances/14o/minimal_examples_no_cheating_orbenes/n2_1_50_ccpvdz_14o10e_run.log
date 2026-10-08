@@ -1,0 +1,27 @@
+Resolving mean-field reference (stability check)...
+Running Mole 
+converged SCF energy = -108.677513841467
+<class 'pyscf.scf.hf.RHF'> wavefunction has an internal instability
+<class 'pyscf.scf.hf.RHF'> wavefunction has an real -> complex instability
+<class 'pyscf.scf.hf.RHF'> wavefunction has an RHF/RKS -> UHF/UKS instability
+converged SCF energy = -108.679012549609
+<class 'pyscf.scf.hf.RHF'> wavefunction is stable in the internal stability analysis
+<class 'pyscf.scf.hf.RHF'> wavefunction has an real -> complex instability
+<class 'pyscf.scf.hf.RHF'> wavefunction has an RHF/RKS -> UHF/UKS instability
+WARNING: RHF has an internal instability -- a lower-energy solution exists within its own orbital space (SCF converged to a saddle point, not the true minimum). A repaired solution lies -0.001499 Ha lower (1 round(s)). Proceeding with the unrepaired reference (pass --stabilize to use the lower one).
+WARNING: RHF is externally unstable -- a lower-energy UHF (broken-symmetry) solution exists. Proceeding with RHF anyway (pass --allow_uhf to use UHF instead).
+Reference: RHF
+RHF energy: -108.67751384 Ha
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_scf_provenance.json
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_dm0.npy
+Frozen orbitals: [0, 1, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+Running CCSD calculation...
+E(CCSD) = -108.9692479718825  E_corr = -0.2917341304159947
+CCSD energy: -108.96924797 Ha
+CCSD correlation energy: -0.29173413 Ha
+
+Results saved:
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_FCIDUMP
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_t1.txt
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_t2.npy
+  - hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_FCIDUMP_mo_energy.npy

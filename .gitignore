@@ -302,3 +302,6 @@ rotated_FCIDUMP_*
 
 # Session handoff notes stay local, off main (owner, 2026-10-05)
 docs/handoff_*.md
+
+# Paper SI (ct1c00589) and its extracted archive: local reference material, never committed.
+hamiltonians/Fe2S2/fes_si_ct1c00589/

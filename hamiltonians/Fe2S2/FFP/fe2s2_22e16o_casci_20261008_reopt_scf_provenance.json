@@ -1,0 +1,10 @@
+{
+ "source_fcidump": "fe2s2_22e16o_casci_FCIDUMP_20261008",
+ "scf": "RHF, second-order (newton), hcore guess",
+ "e_rhf": -116.0512131201928,
+ "rhf_converged": true,
+ "rhf_internally_stable": true,
+ "rhf_externally_stable": false,
+ "e_ccsd": -116.21765289061561,
+ "ccsd_converged": false
+}
