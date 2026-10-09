@@ -1568,8 +1568,10 @@ if __name__=="__main__":
             # Q-SENSE's epsilon_1 screen. After the CSF cache, which keeps every CSF; before the round-1 schedule counts the
             # states and before the UCSFs are built (their cache key carries the threshold).
             n_generated = len(filtered_CSFs)
+            # The span weights are kept in the CSF cache entry (written just above on a miss), so every threshold reuses one solve
             filtered_CSFs, filtered_SOMO_DMO, _ = screen_csfs(filtered_CSFs, filtered_SOMO_DMO, args.input, nelec,
-                                                              args.csf_span_weight_threshold)
+                                                              args.csf_span_weight_threshold,
+                                                              os.path.join(cache_dir, csf_key) if cache_dir else None)
             print(f"CSF-span screen: kept {len(filtered_CSFs)} of {n_generated} CSFs "
                   f"(weight > {args.csf_span_weight_threshold:g} in the CSF-span ground state)")
             _checkpoint("csf_span_screen")

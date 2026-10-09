@@ -19,7 +19,7 @@ def test_pairing_independent_of_directory():
     assert seed_for('n2','1.10',1)!=seed_for('n2','1.10',2)
 
 
-@pytest.mark.parametrize('name',['n2_important_reruns','fe2s2_important_reruns','h2o_important_reruns'])
+@pytest.mark.parametrize('name',['n2_important_reruns','fe2s2_important_reruns','old_adhoc_and_neg/h2o_important_reruns','n2_14o_window0-13_growth','fe2s2_22e16o_growth'])
 def test_all_declared_argv_parse_in_existing_driver(name,monkeypatch):
     study=load_study_or_skip(f'studies/{name}.toml')
     for exp in study.experiments.values():
@@ -48,7 +48,7 @@ def test_manifest_failure_stops_processing(tmp_path):
 
 
 def test_ucj_force_archives_and_reruns(tmp_path):
-    study=load_study_or_skip('studies/h2o_important_reruns.toml')
+    study=load_study_or_skip('studies/old_adhoc_and_neg/h2o_important_reruns.toml')
     exp=replace(next(e for e in study.experiments.values() if e.generate and e.driver=='ucj'),path=str(tmp_path))
     out=tmp_path/'replicate_1';artifact=out/'value'
     call=Call('ucj','g',1,'ucj',(sys.executable,'-c',f'open({str(artifact)!r},"w").write("new")'),out,9)
@@ -77,7 +77,7 @@ def test_ucj_tolerance_forwarded_to_solver(monkeypatch):
 
 
 def test_ucj_resume_uses_current_output_not_old_success(tmp_path):
-    study=load_study_or_skip('studies/h2o_important_reruns.toml')
+    study=load_study_or_skip('studies/old_adhoc_and_neg/h2o_important_reruns.toml')
     exp=replace(next(e for e in study.experiments.values() if e.generate and e.driver=='ucj'),path=str(tmp_path))
     out=tmp_path/'replicate_1';artifact=out/'value'
     def call(value):
@@ -91,7 +91,7 @@ def test_ucj_resume_uses_current_output_not_old_success(tmp_path):
 
 def test_ucj_interrupted_force_cannot_reuse_previous_success(tmp_path,monkeypatch):
     from sqdlab import sweep
-    study=load_study_or_skip('studies/h2o_important_reruns.toml')
+    study=load_study_or_skip('studies/old_adhoc_and_neg/h2o_important_reruns.toml')
     exp=replace(next(e for e in study.experiments.values() if e.generate and e.driver=='ucj'),path=str(tmp_path))
     out=tmp_path/'replicate_1';artifact=out/'value'
     call=Call('ucj','g',1,'ucj',(sys.executable,'-c',f'open({str(artifact)!r},"w").write("complete")'),out,9)
@@ -112,7 +112,7 @@ def test_an_interrupt_stops_the_running_drivers_before_the_sweep_lock_is_release
     """A killed or interrupted orchestrator must not leave its drivers, or their children, writing after it releases .sweep.lock."""
     import time
     from sqdlab import sweep
-    study=load_study_or_skip('studies/h2o_important_reruns.toml')
+    study=load_study_or_skip('studies/old_adhoc_and_neg/h2o_important_reruns.toml')
     exp=replace(next(e for e in study.experiments.values() if e.generate and e.driver=='ucj'),path=str(tmp_path))
     artifact=tmp_path/'late'
     late_write=f'import time; time.sleep(5); open({str(artifact)!r},"w").write("x")'
@@ -134,7 +134,7 @@ def test_a_sigterm_while_the_sweep_waits_after_an_error_still_stops_the_drivers(
     """An ordinary error lets the running drivers finish under the lock; a real SIGTERM during that wait must stop them (and their children)."""
     import os, signal, threading, time
     from sqdlab import sweep
-    study=load_study_or_skip('studies/h2o_important_reruns.toml')
+    study=load_study_or_skip('studies/old_adhoc_and_neg/h2o_important_reruns.toml')
     exp=next(e for e in study.experiments.values() if e.generate and e.driver=='ucj')
     exp=replace(exp,path=str(tmp_path),resources=replace(exp.resources,max_concurrent=2,cores=2))
     artifact=tmp_path/'late'

@@ -73,6 +73,25 @@ def test_screen_keeps_the_csfs_above_the_threshold_in_order(h2o):
     assert kept_somo_dmo == [h2o["somo_dmo"][i] for i in expected]
 
 
+def test_the_weights_are_solved_once_per_csf_cache_entry_whatever_the_threshold(h2o, tmp_path, monkeypatch):
+    import csf_span_screen
+    entry = tmp_path / "csf__entry"
+    entry.mkdir()
+    first = screen_csfs(h2o["csfs"], h2o["somo_dmo"], H2O, 8, 1e-4, str(entry))
+    assert [p.name for p in entry.iterdir()] == [f"csf_span_weights_tol{csf_span_screen.SPAN_TOL:g}.npy"]
+    np.testing.assert_array_equal(first[2], h2o["weights"])
+
+    def no_solve(*args, **kwargs):
+        raise AssertionError("solved again although the weights are cached")
+    monkeypatch.setattr(csf_span_screen, "csf_span_ground_state", no_solve)
+    for threshold in (1e-4, 1e-12):
+        kept, _, weights = screen_csfs(h2o["csfs"], h2o["somo_dmo"], H2O, 8, threshold, str(entry))
+        np.testing.assert_array_equal(weights, h2o["weights"])
+        assert [id(c) for c in kept] == [id(h2o["csfs"][i]) for i in np.flatnonzero(h2o["weights"] > threshold)]
+    with pytest.raises(ValueError, match="not the weights of this CSF entry"):
+        screen_csfs(h2o["csfs"][:-1], h2o["somo_dmo"][:-1], H2O, 8, 1e-4, str(entry))
+
+
 def test_main_screens_before_the_ucsfs_are_built(tmp_path):
     out = subprocess.run(
         [sys.executable, os.path.join(_ROOT, "main.py"), H2O, "0", "5", "0", "5", "--max_seniority", "4", "--shots", "1000",
@@ -82,6 +101,19 @@ def test_main_screens_before_the_ucsfs_are_built(tmp_path):
     assert out.returncode == 0, out.stderr[-2000:]
     assert "CSF-span screen: kept 8 of 31 CSFs" in out.stdout
     assert "Qty of UCSFs 8" in out.stdout
+
+
+def test_main_keeps_the_weights_in_the_csf_cache_entry(tmp_path):
+    cache = tmp_path / "cache"
+    for threshold, kept in (("1e-12", 8), ("1e-4", None)):
+        out = subprocess.run(
+            [sys.executable, os.path.join(_ROOT, "main.py"), H2O, "0", "5", "0", "5", "--max_seniority", "4", "--shots", "1000",
+             "--pair_amplitude_source", "en-csf", "--theta_ref_seniority", "0", "--orbene_source", "diag_h1", "--seed", "3",
+             "--csf_span_weight_threshold", threshold, "--cache_dir", str(cache), "--output_dir", str(tmp_path / threshold)],
+            cwd=_ROOT, capture_output=True, text=True, timeout=600)
+        assert out.returncode == 0, out.stderr[-2000:]
+        assert kept is None or f"CSF-span screen: kept {kept} of 31 CSFs" in out.stdout
+    assert [p.parent.name.startswith("csf__") for p in cache.glob("*/csf_span_weights_tol*.npy")] == [True]
 
 
 def test_ucsf_cache_key_carries_the_threshold_only_when_set():

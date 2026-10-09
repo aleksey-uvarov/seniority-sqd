@@ -115,8 +115,8 @@ def test_energy_before_reports_into_the_unrotated_folder_of_the_study(tmp_path):
 
 
 def test_legacy_studies_report_into_previous_data():
-    for name in ('n2', 'fe2s2', 'h2o'):
-        assert load_study(REPO_ROOT / 'studies' / f'{name}.toml').output_dir == REPO_ROOT / 'results' / name / 'previous_data'
+    for name in ('n2', 'fe2s2', 'old_adhoc_and_neg/h2o'):
+        assert load_study(REPO_ROOT / 'studies' / f'{name}.toml').output_dir == REPO_ROOT / 'results' / Path(name).name / 'previous_data'
         assert Path(load_study(REPO_ROOT / 'studies' / f'{name}_important_reruns.toml').output_dir).name == 'important_reruns'
 
 
@@ -128,7 +128,7 @@ def test_ucj_rows_carry_a_ccsd_status_on_frames_with_several_fcidumps(name):
 
 
 def test_legacy_studies_keep_both_exact_pt_variants():
-    for name in ('n2', 'fe2s2', 'h2o'):
+    for name in ('n2', 'fe2s2', 'old_adhoc_and_neg/h2o'):
         assert exact_pt_filter(load_study(REPO_ROOT / 'studies' / f'{name}.toml')) == {}
 
 
@@ -181,7 +181,7 @@ def test_ucj_legend_states_the_fixed_configuration_or_that_the_best_was_taken():
 def test_cache_warm_up_samples_the_smallest_declared_budget(tmp_path):
     """A fixed 1000-shot warm-up failed ("fewer shots than UCSFs") for a window with 1,486 states although its real budgets (>= 1e4) are fine."""
     from sqdlab.sweep import plan
-    sty = load_study(REPO_ROOT / 'studies' / 'n2_14o_pilot.toml')
+    sty = load_study(REPO_ROOT / 'studies' / 'old_adhoc_and_neg' / 'n2_14o_pilot.toml')
     exp = replace(next(iter(sty.experiments.values())), cache_dir=str(tmp_path))        # an empty cache: every 1.10 A group needs its warm-up
     warm = [c for c in plan(sty, exp, replicates=[1], only=['1.10']) if c.stage == 'warmup']
     assert len(warm) == 3 and all(c.argv[c.argv.index('--shots') + 1] == str(min(exp.knobs['shots'])) for c in warm)

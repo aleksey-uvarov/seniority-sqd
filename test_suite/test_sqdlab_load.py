@@ -438,7 +438,7 @@ def test_attach_errors_keeps_the_sign() -> None:
 
 def test_h2o_legacy_layout_loads_and_every_experiment_gets_one_raw_table(tmp_path: Path) -> None:
     from sqdlab import raw
-    study = load_study_or_skip('studies/h2o.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/h2o.toml')
     runs, samples, _ = load_runs(study)
     ucj = load_ucj(study)
     assert len(runs) == 7488 and set(runs.system) == {'0.96', '1.44', '1.92'} and set(runs.group) == {'0.96A', '1.44A', '1.92A'}

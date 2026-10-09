@@ -15,10 +15,15 @@ that union (sum of 2^Omega-ish CSF sizes), not the FCI space.
 The solve starts from the lowest-energy CSF, so it stays in that CSF's symmetry sector. Nothing guarantees that sector holds the span's
 ground state (N2 2.50 A: the start CSF is open-shell), so a second solve from a random start, which reaches every sector, must not find a
 lower energy (span_ground_state_in_start_sector). It needs no reference energy; it checks the span's ground state, not the exact one.
+
+The weights do not depend on the threshold, so main.py keeps them in the CSF cache entry of the CSFs they belong to (screen_csfs'
+cache_entry_dir): the span is solved once per CSF set (27-268 s per run on N2 (10e,14o), window 0-13), whatever the threshold.
 """
 from __future__ import annotations
 
-from typing import Any, Sequence, Tuple
+import os
+import tempfile
+from typing import Any, Optional, Sequence, Tuple
 
 import numpy as np
 import scipy.sparse as sparse
@@ -30,9 +35,12 @@ from utils_sample_reallocation_optimized import _spinorb_to_ab, pyci_to_interlea
 # state. Far above the solvers' disagreement (1e-14 Ha on N2 14o at tol 1e-10), far below a symmetry gap that matters.
 SECTOR_CHECK_TOL_HA = 1e-6
 
+# The span solve's eigsh tolerance. It names the cached weights file, so weights solved at another tolerance are never read.
+SPAN_TOL = 1e-10
+
 
 def csf_span_ground_state(list_CSF: Sequence[Any], fcidump_path: str, nelec: int,
-                          tol: float = 1e-10) -> Tuple[float, np.ndarray]:
+                          tol: float = SPAN_TOL) -> Tuple[float, np.ndarray]:
     """Ground state of H in the span of ``list_CSF`` (utilcsf format: [occupation vectors, keys, coefficients], interleaved spin
     orbitals): ``(energy in Ha, weights |c_mu|^2 in list order)``."""
     import pyci
@@ -86,9 +94,25 @@ def span_ground_state_in_start_sector(span: sparse.spmatrix, tol: float = 1e-10)
 
 
 def screen_csfs(list_CSF: Sequence[Any], list_SOMO_DMO: Sequence[Any], fcidump_path: str, nelec: int,
-                threshold: float) -> Tuple[list, list, np.ndarray]:
+                threshold: float, cache_entry_dir: Optional[str] = None) -> Tuple[list, list, np.ndarray]:
     """The CSFs (and their SOMO/DMO lists) with weight > ``threshold`` in the span ground state, in their original order, and the
-    weights of all of them."""
-    _, weights = csf_span_ground_state(list_CSF, fcidump_path, nelec)
+    weights of all of them. With ``cache_entry_dir`` (the CSF cache entry holding ``list_CSF``) the weights are read from it, or solved
+    and saved there."""
+    path = os.path.join(cache_entry_dir, f"csf_span_weights_tol{SPAN_TOL:g}.npy") if cache_entry_dir else None
+    weights = np.load(path) if path and os.path.isfile(path) else None
+    if weights is not None and len(weights) != len(list_CSF):
+        raise ValueError(f"{path} holds {len(weights)} weights for {len(list_CSF)} CSFs: not the weights of this CSF entry")
+    if weights is None:
+        _, weights = csf_span_ground_state(list_CSF, fcidump_path, nelec, tol=SPAN_TOL)
+        if path:
+            # written to a temporary file and renamed, so a concurrent run never reads a partial file
+            fd, tmp = tempfile.mkstemp(prefix=".tmp_csf_span_weights_", suffix=".npy", dir=cache_entry_dir)
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    np.save(handle, weights)
+                os.replace(tmp, path)
+            except BaseException:
+                os.unlink(tmp)
+                raise
     kept = np.flatnonzero(weights > threshold)
     return [list_CSF[i] for i in kept], [list_SOMO_DMO[i] for i in kept], weights

@@ -47,7 +47,7 @@ def test_bundle_checks_hamiltonian_and_convergence(tmp_path):
         load_preparation(bundle, dump, allow_nonconverged=True)
 
 
-@pytest.mark.parametrize('study_name,reference', [('n2', None), ('fe2s2', 'input'), ('h2o', 'input')])
+@pytest.mark.parametrize('study_name,reference', [('n2', None), ('fe2s2', 'input'), ('old_adhoc_and_neg/h2o', 'input')])
 def test_production_recipes_share_one_input_per_system(study_name, reference):
     from sqdlab.sweep import plan
     study = load_study_or_skip(f'studies/{study_name}_important_reruns.toml')

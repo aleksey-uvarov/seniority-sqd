@@ -5,8 +5,14 @@
 # Amended 2026-10-08, before any sampling: csf_span_weight_threshold = 1e-12 in every arm (Q-SENSE epsilon_1 screen, csf_span_screen.py; owner: smallest
 # dimension): 1,432 / 1,544 / 1,620 of the 7,099 states at 1.10 / 1.50 / 2.50 A; floor 0.045 / 0.047 / 0.229 mHa (gs_seniority_14o.ipynb).
 # Amended 2026-10-08 (owner), before any sampling: non-adaptive uniform sampling over every state (method "uniform") added to arm (a), as in the window 0-9
-# baseline (studies/n2_14o_sector_growth.toml); ablation exact_pt_vs_uniform. Resources raised the same day (wall time only).
+# baseline (studies/old_adhoc_and_neg/n2_14o_sector_growth.toml); ablation exact_pt_vs_uniform. Resources raised the same day (wall time only).
 # Added 2026-10-08 after the runs (owner): the HCI and UCJ-SQD benchmark, the UCJ runs reused from the window 0-9 study (window-independent).
+# Extended 2026-10-08 (owner), after the first runs and before any new sampling: (1) Good-Turing deflated PT (en_bandit_loo_goodturing, W = 1) in arm (a);
+# it is refused under sector growth (it scores never-sampled states 0), so it has no growth arm. (2) R = 9 next to R = 3 in arms (a) and (c), same
+# directories (the driver skips the R = 3 runs already done). (3) Arm (d): the CSF-span cutoff epsilon_1 at 1e-10 on the headline (growth) and on uniform,
+# R = 3 (floors 0.15 / 1.50 / 2.21 mHa at 1.10 / 1.50 / 2.50 A, csf_span_screen.csv), against 1e-12 in arms (a) and (c). Owner: no cutoff above 1e-10.
+# CSF window: no new arm. Every window narrower than 0-13 has a floor of 16 mHa or more at every geometry (window_scan_floors.csv, cap 6), above what the
+# 0-13 runs already reach, so the CSF-span cutoff replaces the window as the way to shrink the state space here.
 
 [study]
 name = "n2_14o_window0-13_growth"
@@ -45,7 +51,7 @@ HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_che
 [[experiment]]
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
-methods = ["en", "uniform"]     # uniform added 2026-10-08 (owner), before any sampling: non-adaptive uniform over every state, as in the window 0-9 baseline
+methods = ["en", "uniform", "en_bandit_loo_goodturing"]     # uniform added 2026-10-08 (owner), before any sampling: non-adaptive uniform over every state, as in the window 0-9 baseline; Good-Turing added 2026-10-08 (extension (1))
 replicates = 1
 cache_dir = "experiments/N2_14o_sweep_window0-13_growth/ucsf_cache"     # new cache; 1,432-1,620 states per geometry after the CSF-span screen
 suffix = "nogrowth_even"
@@ -61,7 +67,7 @@ supplement_mp2 = false
 theta_ref = "0"
 orbene = "sidecar"
 shots = [100000, 1000000, 10000000]
-rounds = [3]
+rounds = [3, 9]     # R = 9 added 2026-10-08 (extension (2))
 window = 1
 beta = 0.0
 avo = false
@@ -112,7 +118,7 @@ supplement_mp2 = false
 theta_ref = "0"
 orbene = "sidecar"
 shots = [100000, 1000000, 10000000]
-rounds = [3]
+rounds = [3, 9]     # R = 9 added 2026-10-08 (extension (2))
 window = 1
 beta = 0.0
 avo = false
@@ -164,7 +170,7 @@ supplement_mp2 = false
 theta_ref = "0"
 orbene = "sidecar"
 shots = [100000, 1000000, 10000000]
-rounds = [3]
+rounds = [3, 9]     # R = 9 added 2026-10-08 (extension (2))
 window = 1
 beta = 0.0
 avo = false
@@ -197,8 +203,115 @@ default = 4
 [experiment.resources.jobs.processing]
 default = 3
 
-# ── UCJ-SQD and HCI benchmark (added 2026-10-08, after the runs; owner: "run benchmarks too") ──────────────────────────────────────────
-# The UCJ-SQD runs of studies/n2_14o_sector_growth.toml, reused read only: UCJ works in the full 14-orbital space on the same three FCIDUMPs, so it does not
+# ── (d) CSF-span cutoff epsilon_1 = 1e-10 (extension (3), 2026-10-08), the headline growth arms and uniform, R = 3 ─────────────────────────
+# The 1e-12 level is arms (a) and (c). States kept at 1e-10: 1,015 (1.10), 1,135 (1.50), 1,249 (2.50 A).
+
+[[experiment]]
+systems = ["1.10", "1.50"]
+frame = "HF"
+methods = ["en", "uniform"]     # uniform: the cutoff's effect without a scorer
+replicates = 1
+cache_dir = "experiments/N2_14o_sweep_window0-13_growth/ucsf_cache"     # its own UCSF cache key: one new warm-up per geometry
+suffix = "growth_sectors0_even_csfspancutoff"
+label = "Sector growth from {0}, even split, CSF-span cutoff 1e-10"
+
+[experiment.knobs]
+per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex); different cutoffs share no streams
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-10
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2
+cores = 6     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19)
+
+[experiment.resources.jobs.sampling]
+default = 4
+
+[experiment.resources.jobs.processing]
+default = 3
+
+[[experiment]]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en", "uniform"]     # uniform: the cutoff's effect without a scorer
+replicates = 1
+cache_dir = "experiments/N2_14o_sweep_window0-13_growth/ucsf_cache"     # its own UCSF cache key: one new warm-up
+suffix = "growth_sectors0-2-4_even_csfspancutoff"
+label = "Sector growth from {0, 2, 4}, even split, CSF-span cutoff 1e-10"
+
+[experiment.knobs]
+per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex); different cutoffs share no streams
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-10
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"
+sector_step = 4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2
+cores = 6     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19)
+
+[experiment.resources.jobs.sampling]
+default = 4
+
+[experiment.resources.jobs.processing]
+default = 3
+
+# ── UCJ-SQD and HCI benchmark (added 2026-10-08, after the runs; owner: "run benchmarks too")──────────────────────────────────────────
+# The UCJ-SQD runs of studies/old_adhoc_and_neg/n2_14o_sector_growth.toml, reused read only: UCJ works in the full 14-orbital space on the same three FCIDUMPs, so it does not
 # depend on the CSF window (CCSD-initialized, unoptimized, never rotated, no spin completion; 5 replicates, reps 1-3, 1e4-1e7 shots; CCSD unconverged at 2.50 A,
 # unstable RHF saddle at 1.50 and 2.50 A, labelled from <stem>_run.log). In the csf-span-weight-threshold worktree the two directories are symlinks to the main folder.
 [[experiment]]
@@ -263,8 +376,8 @@ description = "Sector growth against all sectors from round 1, both with the eve
 factor = "gradual_sector_growth"
 reference = false
 levels = [false, true]
-filter = { senset = ["0-2-4-6-8"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false] }
-blocks = ["system"]
+filter = { senset = ["0-2-4-6-8"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], csf_span_weight_threshold = [1e-12] }
+blocks = ["system", "rounds"]     # rounds and the cutoff filter added 2026-10-08 (extensions (2), (3)): R = 3 and R = 9 in their own panel rows
 defined_by = ["initial_sectors", "sector_step"]
 dimension = true
 
@@ -274,7 +387,42 @@ description = "Exact PT without amplitude access (all sectors from round 1, even
 factor = "scorer"         # not "method": method "en" is labelled as exact PT WITH amplitude access, and these runs have none
 reference = "uniform"
 levels = ["uniform", "en_noamp"]
-filter = { senset = ["0-2-4-6-8"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], gradual_sector_growth = [false] }
+filter = { senset = ["0-2-4-6-8"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], gradual_sector_growth = [false], rounds = [3], csf_span_weight_threshold = [1e-12] }     # rounds (uniform has none, so it passes) and the cutoff added 2026-10-08: exact PT at R = 3 only, as declared
 blocks = ["system"]
 defined_by = ["method", "amp_access", "rounds", "adaptation", "exploration", "exploration_first_round", "enrich_between_rounds", "window", "beta", "skip_unfunded", "first_round_uniform_frac", "first_round_share", "round1_share"]
+dimension = true
+
+# Declared 2026-10-08 with extensions (1)-(3), before any of their sampling.
+
+[[ablation]]
+name = "goodturing_vs_exact_pt"
+description = "Good-Turing deflated PT (W = 1) against exact PT without amplitude access, both with all sectors from round 1 and the even split, at R = 3 and R = 9 (CSF-span cutoff 1e-12). Good-Turing has no growth arm: it is refused under sector growth."
+factor = "scorer"
+reference = "en_noamp"
+levels = ["en_noamp", "en_bandit_loo_goodturing"]
+filter = { senset = ["0-2-4-6-8"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], gradual_sector_growth = [false], csf_span_weight_threshold = [1e-12] }
+blocks = ["system", "rounds"]
+defined_by = ["method", "amp_access", "window", "beta", "skip_unfunded"]
+dimension = true
+
+[[ablation]]
+name = "rounds"
+description = "R = 3 (reference) against R = 9, even split, per scorer (exact PT without amplitude access, Good-Turing deflated PT) and with and without sector growth (growth for exact PT only), CSF-span cutoff 1e-12."
+factor = "rounds"
+reference = 3
+levels = [3, 9]
+filter = { senset = ["0-2-4-6-8"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en", "en_bandit_loo_goodturing"], amp_access = [false], csf_span_weight_threshold = [1e-12] }
+blocks = ["system", "gradual_sector_growth", "scorer"]
+curves_by = "scorer"
+dimension = true
+
+[[ablation]]
+name = "csf_span_cutoff"
+description = "CSF-span cutoff epsilon_1 = 1e-12 (reference) against 1e-10, on the headline (sector growth, even split, exact PT without amplitude access, R = 3) and on non-adaptive uniform sampling. Fewer states at a larger cutoff, but a higher floor."
+factor = "csf_span_weight_threshold"
+reference = 1e-12
+levels = [1e-12, 1e-10]
+filter = { senset = ["0-2-4-6-8"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en", "uniform"], amp_access = [false], rounds = [3], gradual_sector_growth = [true] }     # uniform has no rounds or growth, so it passes both
+blocks = ["system", "scorer"]
+curves_by = "scorer"
 dimension = true
