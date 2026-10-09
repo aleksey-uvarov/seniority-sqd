@@ -9,10 +9,12 @@
 # Added 2026-10-08 after the runs (owner): the HCI and UCJ-SQD benchmark, the UCJ runs reused from the window 0-9 study (window-independent).
 # Extended 2026-10-08 (owner), after the first runs and before any new sampling: (1) Good-Turing deflated PT (en_bandit_loo_goodturing, W = 1) in arm (a);
 # it is refused under sector growth (it scores never-sampled states 0), so it has no growth arm. (2) R = 9 next to R = 3 in arms (a) and (c), same
-# directories (the driver skips the R = 3 runs already done). (3) Arm (d): the CSF-span cutoff epsilon_1 at 1e-10 on the headline (growth) and on uniform,
-# R = 3 (floors 0.15 / 1.50 / 2.21 mHa at 1.10 / 1.50 / 2.50 A, csf_span_screen.csv), against 1e-12 in arms (a) and (c). Owner: no cutoff above 1e-10.
+# directories (the driver skips the R = 3 runs already done). (3) The CSF-span cutoff stays at 1e-12 in every arm: a cutoff arm (1e-10)
+# was declared and dropped the same day before any of its runs (owner), as were 1e-11 (new caches for every arm, replicate 1 run at 1e-12).
 # CSF window: no new arm. Every window narrower than 0-13 has a floor of 16 mHa or more at every geometry (window_scan_floors.csv, cap 6), above what the
-# 0-13 runs already reach, so the CSF-span cutoff replaces the window as the way to shrink the state space here.
+# 0-13 runs already reach, so the CSF-span cutoff replaces the window as the way to shrink the state space here. (4) Three replicates in every arm (owner, 2026-10-08, before replicates 2 and 3 were sampled), run on Trillium
+# (experiments/ref_scripts/run_n2_14o_window0-13_growth_trillium.sh): two jobs of one node each, no growth (162 cores) and the growth
+# arms (54 cores).
 
 [study]
 name = "n2_14o_window0-13_growth"
@@ -52,7 +54,7 @@ HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_che
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 methods = ["en", "uniform", "en_bandit_loo_goodturing"]     # uniform added 2026-10-08 (owner), before any sampling: non-adaptive uniform over every state, as in the window 0-9 baseline; Good-Turing added 2026-10-08 (extension (1))
-replicates = 1
+replicates = 3     # 2026-10-08 (owner), before replicates 2 and 3 were sampled; replicate 1 is the first run
 cache_dir = "experiments/N2_14o_sweep_window0-13_growth/ucsf_cache"     # new cache; 1,432-1,620 states per geometry after the CSF-span screen
 suffix = "nogrowth_even"
 label = "No sector growth, even split (1/3 of the budget in round 1 at R = 3)"
@@ -88,11 +90,12 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [experiment.resources]
-max_concurrent = 3     # 2026-10-08 (wall time only): three geometries at once; its 1.50 warm-up ran with cores = 6, the 1.10 and 2.50 caches are warmed from the growth arms (cores = 6)
-cores = 9     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19); 9 = 3 calls x 3 budgets once the caches exist
+max_concurrent = 27     # 2026-10-08 (wall time only, Trillium): all 27 calls (3 geometries x 3 methods x 3 replicates) at once; before, 3
+cores = 162     # 27 calls x 6 cells, alone on its node (the growth arms run on a second node). Also the warm-up's worker count, and 15 deadlocked the pair selection (O-19): the caches
+               # must exist before this arm runs (they do since 2026-10-08; the Trillium script refuses to start otherwise). Before: 9.
 
 [experiment.resources.jobs.sampling]
-default = 4
+default = 6     # every cell of a call at once (Good-Turing: 2 rounds x 3 budgets); before: 4
 
 [experiment.resources.jobs.processing]
 default = 3
@@ -103,7 +106,7 @@ default = 3
 systems = ["1.10", "1.50"]
 frame = "HF"
 methods = ["en"]
-replicates = 1
+replicates = 3     # 2026-10-08 (owner), before replicates 2 and 3 were sampled; replicate 1 is the first run
 cache_dir = "experiments/N2_14o_sweep_window0-13_growth/ucsf_cache"     # new cache; 1,432-1,620 states per geometry after the CSF-span screen
 suffix = "growth_sectors0_even"
 label = "Sector growth from {0}, even split (1/3 of the budget in round 1 at R = 3)"
@@ -142,11 +145,11 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [experiment.resources]
-max_concurrent = 2
-cores = 6     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19)
+max_concurrent = 6     # 2026-10-08 (wall time only, Trillium): 2 geometries x 3 replicates at once; before, 2. Its caches exist (no warm-up)
+cores = 36     # 6 calls x 6 cells (2 rounds x 3 budgets); before, 6 (also the warm-up's worker count: 15 deadlocked the pair selection, O-19)
 
 [experiment.resources.jobs.sampling]
-default = 4
+default = 6
 
 [experiment.resources.jobs.processing]
 default = 3
@@ -155,7 +158,7 @@ default = 3
 systems = ["2.50"]
 frame = "HF"
 methods = ["en"]
-replicates = 1
+replicates = 3     # 2026-10-08 (owner), before replicates 2 and 3 were sampled; replicate 1 is the first run
 cache_dir = "experiments/N2_14o_sweep_window0-13_growth/ucsf_cache"     # new cache; 1,432-1,620 states per geometry after the CSF-span screen
 suffix = "growth_sectors0-2-4_even"
 label = "Sector growth from {0, 2, 4}, even split (1/3 of the budget in round 1 at R = 3)"
@@ -194,118 +197,11 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [experiment.resources]
-max_concurrent = 2
-cores = 6     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19)
+max_concurrent = 3     # 2026-10-08 (wall time only, Trillium): 3 replicates at once; before, 2. Its cache exists (no warm-up)
+cores = 18     # 3 calls x 6 cells; before, 6 (also the warm-up's worker count: 15 deadlocked the pair selection, O-19)
 
 [experiment.resources.jobs.sampling]
-default = 4
-
-[experiment.resources.jobs.processing]
-default = 3
-
-# ── (d) CSF-span cutoff epsilon_1 = 1e-10 (extension (3), 2026-10-08), the headline growth arms and uniform, R = 3 ─────────────────────────
-# The 1e-12 level is arms (a) and (c). States kept at 1e-10: 1,015 (1.10), 1,135 (1.50), 1,249 (2.50 A).
-
-[[experiment]]
-systems = ["1.10", "1.50"]
-frame = "HF"
-methods = ["en", "uniform"]     # uniform: the cutoff's effect without a scorer
-replicates = 1
-cache_dir = "experiments/N2_14o_sweep_window0-13_growth/ucsf_cache"     # its own UCSF cache key: one new warm-up per geometry
-suffix = "growth_sectors0_even_csfspancutoff"
-label = "Sector growth from {0}, even split, CSF-span cutoff 1e-10"
-
-[experiment.knobs]
-per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex); different cutoffs share no streams
-csf_space = "0-13"
-ucsf_space = "0-13"
-senset = "0-2-4-6-8"
-angles = "en-csf"
-supplement_mp2 = false
-theta_ref = "0"
-orbene = "sidecar"
-shots = [100000, 1000000, 10000000]
-rounds = [3]
-window = 1
-beta = 0.0
-avo = false
-csf_span_weight_threshold = 1e-10
-skip_unfunded = false
-exploration = 0.0
-adaptation = 1.0
-mp2_thrsh = 0.0
-tol = 1e-8
-enrich_between_rounds = false
-gradual_sector_growth = true
-initial_sectors = "0"
-sector_step = 4
-
-[experiment.method_knobs.en]
-amp_access = [false]
-
-[experiment.post]
-enrich = true
-split_spins = false
-pp_rot = ["analytical_max20"]
-
-[experiment.resources]
-max_concurrent = 2
-cores = 6     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19)
-
-[experiment.resources.jobs.sampling]
-default = 4
-
-[experiment.resources.jobs.processing]
-default = 3
-
-[[experiment]]
-systems = ["2.50"]
-frame = "HF"
-methods = ["en", "uniform"]     # uniform: the cutoff's effect without a scorer
-replicates = 1
-cache_dir = "experiments/N2_14o_sweep_window0-13_growth/ucsf_cache"     # its own UCSF cache key: one new warm-up
-suffix = "growth_sectors0-2-4_even_csfspancutoff"
-label = "Sector growth from {0, 2, 4}, even split, CSF-span cutoff 1e-10"
-
-[experiment.knobs]
-per_state_seeding = true   # common random numbers across a replicate's runs (docs/per_state_seeding.tex); different cutoffs share no streams
-csf_space = "0-13"
-ucsf_space = "0-13"
-senset = "0-2-4-6-8"
-angles = "en-csf"
-supplement_mp2 = false
-theta_ref = "0"
-orbene = "sidecar"
-shots = [100000, 1000000, 10000000]
-rounds = [3]
-window = 1
-beta = 0.0
-avo = false
-csf_span_weight_threshold = 1e-10
-skip_unfunded = false
-exploration = 0.0
-adaptation = 1.0
-mp2_thrsh = 0.0
-tol = 1e-8
-enrich_between_rounds = false
-gradual_sector_growth = true
-initial_sectors = "0-2-4"
-sector_step = 4
-
-[experiment.method_knobs.en]
-amp_access = [false]
-
-[experiment.post]
-enrich = true
-split_spins = false
-pp_rot = ["analytical_max20"]
-
-[experiment.resources]
-max_concurrent = 2
-cores = 6     # also the warm-up's worker count; 15 workers deadlocked in the pair selection on 2026-10-06 (O-19)
-
-[experiment.resources.jobs.sampling]
-default = 4
+default = 6
 
 [experiment.resources.jobs.processing]
 default = 3
@@ -367,7 +263,7 @@ eps = [0.01, 0.003, 0.001, 0.0003, 0.0001]
 seeds = ["hf"]
 af_valid_frames = []
 
-# ── analysis declarations (before the data; descriptive: one replicate, so no test is read) ─────────────────────────────
+# ── analysis declarations (before the data; descriptive: the first runs had one replicate, three since 2026-10-08, still too few to read a test) ──
 # A figure draws each level of a factor from ONE experiment: no growth from arm (a), growth from arm (c) (two experiments, one per initial-sector set).
 
 [[ablation]]
@@ -377,7 +273,7 @@ factor = "gradual_sector_growth"
 reference = false
 levels = [false, true]
 filter = { senset = ["0-2-4-6-8"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], csf_span_weight_threshold = [1e-12] }
-blocks = ["system", "rounds"]     # rounds and the cutoff filter added 2026-10-08 (extensions (2), (3)): R = 3 and R = 9 in their own panel rows
+blocks = ["system", "rounds"]     # rounds and the cutoff filter added 2026-10-08 (extension (2)): R = 3 and R = 9 in their own panel rows
 defined_by = ["initial_sectors", "sector_step"]
 dimension = true
 
@@ -392,7 +288,7 @@ blocks = ["system"]
 defined_by = ["method", "amp_access", "rounds", "adaptation", "exploration", "exploration_first_round", "enrich_between_rounds", "window", "beta", "skip_unfunded", "first_round_uniform_frac", "first_round_share", "round1_share"]
 dimension = true
 
-# Declared 2026-10-08 with extensions (1)-(3), before any of their sampling.
+# Declared 2026-10-08 with extensions (1) and (2), before any of their sampling.
 
 [[ablation]]
 name = "goodturing_vs_exact_pt"
@@ -413,16 +309,5 @@ reference = 3
 levels = [3, 9]
 filter = { senset = ["0-2-4-6-8"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en", "en_bandit_loo_goodturing"], amp_access = [false], csf_span_weight_threshold = [1e-12] }
 blocks = ["system", "gradual_sector_growth", "scorer"]
-curves_by = "scorer"
-dimension = true
-
-[[ablation]]
-name = "csf_span_cutoff"
-description = "CSF-span cutoff epsilon_1 = 1e-12 (reference) against 1e-10, on the headline (sector growth, even split, exact PT without amplitude access, R = 3) and on non-adaptive uniform sampling. Fewer states at a larger cutoff, but a higher floor."
-factor = "csf_span_weight_threshold"
-reference = 1e-12
-levels = [1e-12, 1e-10]
-filter = { senset = ["0-2-4-6-8"], angles = ["en-csf"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en", "uniform"], amp_access = [false], rounds = [3], gradual_sector_growth = [true] }     # uniform has no rounds or growth, so it passes both
-blocks = ["system", "scorer"]
 curves_by = "scorer"
 dimension = true
