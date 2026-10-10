@@ -392,6 +392,11 @@ From `docs/unsolved/2026-10-02_ucj_support_and_preparation_report.md`:
 (`docs/current_rough_draft.tex`, Table `fe2s2-round-scaling` and §"Seniority Sectors Restriction from Chemical
 Intuition": "did not quite reach chemical accuracy"). Report folds vs all sectors: {6,8,10} 1.63, {8,10} 13.2
 (`ablation_tests.csv`, `seniority_set`). The trade-off is accuracy against dimension; the dimension side is favourable.
+Exact floors (2026-10-08, `hamiltonians/Fe2S2/FFP/gs_seniority_fe2s2.ipynb`, lowest singlet of H projected onto the sectors): {8,10}
+3.34 mHa (CASSCF frame) / 3.29 mHa (DMRG-rotated frame), so the 3.29 mHa saturation is the space's own floor, not a sampling failure;
+{6,8,10} 0.16 / 0.19 mHa, below chemical accuracy, so that set can reach it with enough sampling. Same pattern at (22e,16o): {10} 46.9,
+{8,10} 3.25, {6,8,10} 0.10 mHa. Bottom-up caps fail there (Omega <= 8: 157 mHa, since w(Omega=10) = 0.91), and no CSF window smaller than the
+full space keeps more than 1 % of the weight (every Fe 3d orbital is singly occupied with probability 0.8-0.99).
 
 ### D2. Spin splitting (α×β product space) — NOT PURSUED for reporting
 

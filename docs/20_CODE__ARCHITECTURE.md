@@ -39,7 +39,9 @@ Systems with Hamiltonians in the repo: N2 cc-pVDZ 10o/10e at several bond length
 orbitals 2 to 15), [2Fe-2S] 10e/10o CASSCF active space, H2O cc-pVDZ 6o/8e at three geometries, H2/STO-3G at 0.7414 Å
 (`hamiltonians/h2_sto3g_0.7414_*`). For the 14o system, `hamiltonians/N2_at_different_stretch_distances/14o/utils_gs_sector_seclection_cheating.py`
 (`seniority_truncated_ground_state`, sector weights, low-bond-dimension DMRG comparison) and `gs_seniority_14o.ipynb` analyse the exact
-state; they read the exact ground state and are diagnostics, not part of the method.
+state; `hamiltonians/Fe2S2/FFP/gs_seniority_fe2s2.ipynb` does the same for Fe2S2 ((22e,16o) Li & Chan carve and two (10e,10o) frames), with
+its caching, carve and CSF-window helpers in `14o/exact_state_seniority_analysis.py` (kept out of the first module because cached results
+are keyed by that module's source). They read the exact ground state and are diagnostics, not part of the method.
 
 ---
 
