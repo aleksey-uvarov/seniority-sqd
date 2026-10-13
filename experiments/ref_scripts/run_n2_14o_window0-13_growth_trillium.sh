@@ -34,6 +34,16 @@
 #      WARMUP=$(sbatch --parsable --job-name=warmup --time=0-04:00:00 $SCRIPT warmup)
 #      sbatch --dependency=afterok:$WARMUP --job-name=nogrowth $SCRIPT nogrowth
 #      sbatch --dependency=afterok:$WARMUP --job-name=growth $SCRIPT growth
+#   A second argument runs one stage only, e.g. post-processing of finished samples:  sbatch --job-name=nogrowth_pp $SCRIPT nogrowth pp
+#
+# 2026-10-12 extension (1e8 shots, uniform_sectors under growth, arm (d) R = 9 with 1/3 uniform in round 1): two more parts.
+#   round1uniform  arm (d), its three experiments (36 + 24 + 12 cores).
+#   all            every generated experiment on ONE node, 180 of 192 cores (each experiment's [resources] was resized to the work left).
+#                  Needs 24 h: R = 9 at 1e8 without growth projects to ~9 / 12 / 15 h of sampling per cell at 1.10 / 1.50 / 2.50 A
+#                  (Trillium 2026-10-09: R = 9 at 1e7 took 289 / 380 / 480 min, x1.9 per decade), then its post-processing.
+#   The no-growth samples of 2026-10-09 were never post-processed (TIMEOUT in the slow <S^2>), so post-process them first, then run the rest:
+#      PP=$(sbatch --parsable --job-name=nogrowth_pp $SCRIPT nogrowth pp)
+#      sbatch --dependency=afterok:$PP --job-name=all --time=1-00:00:00 $SCRIPT all
 # Afterwards copy experiments/N2_14o_sweep_window0-13_growth back to a NEW folder on the laptop, not over the laptop's copy: replicate 1
 # is rerun here with the same seeds, so its R = 3 energies should match the laptop's (a free reproducibility check) before the copy
 # replaces them. Then python -m sqdlab.report on the laptop.
@@ -48,12 +58,16 @@ set -uo pipefail
 STUDY=studies/n2_14o_window0-13_growth.toml
 WARMUP_WORKERS=9     # per cache; 15 deadlocked the pair selection (O-19), 6 and 9 ran
 PART=${1:-}
+STAGE=${2:-}     # optional: one sqdlab.sweep stage (sample, pp, ...), e.g. "pp" to post-process finished samples without starting new sampling
 # each part's experiments, by the suffix that ends their names
+ROUND1UNIFORM="nogrowth_round1uniform1-3 growth_sectors0_round1uniform1-3 growth_sectors0-2-4_round1uniform1-3"
 case "$PART" in
-    warmup)   SUFFIXES="nogrowth_even growth_sectors0_even growth_sectors0-2-4_even" ;;
+    warmup)   SUFFIXES="nogrowth_even growth_sectors0_even growth_sectors0-2-4_even $ROUND1UNIFORM" ;;
     nogrowth) SUFFIXES="nogrowth_even" ;;
     growth)   SUFFIXES="growth_sectors0_even growth_sectors0-2-4_even" ;;
-    *) echo "ERROR: give the part to run: warmup, nogrowth or growth (got '$PART')"; exit 1 ;;
+    round1uniform) SUFFIXES="$ROUND1UNIFORM" ;;
+    all)      SUFFIXES="nogrowth_even growth_sectors0_even growth_sectors0-2-4_even $ROUND1UNIFORM" ;;
+    *) echo "ERROR: give the part to run: warmup, nogrowth, growth, round1uniform or all (got '$PART')"; exit 1 ;;
 esac
 
 echo "Job ${SLURM_JOB_ID:-local} ($PART) on $(hostname), ${SLURM_CPUS_PER_TASK:-?} cores, started $(date)"
@@ -66,6 +80,10 @@ mkdir -p logs
 
 # sqdlab.sweep pins the BLAS/OpenMP/PyCI threads of every driver to 1 (sqdlab/sweep.py THREAD_VARS); the warm-ups below get the same
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PYCI_NUM_THREADS=1
+# NumPy madvises every array >= 4 MB for huge pages, and Trillium's THP defrag = madvise makes each first touch compact memory. On a node
+# fragmented by hours of drivers, <S^2> (spin_square: dozens of 32 MB temporaries) took 3,000-5,000 s instead of 4 s (2026-10-09 runs).
+export NUMPY_MADVISE_HUGEPAGE=0
+grep -E '^compact_(stall|fail|success)' /proc/vmstat | tr '\n' ' '; echo "(kernel compaction counters at start)"
 
 if [[ "$PART" == warmup ]]; then
     # The warm-up calls the sweep would make (one per missing UCSF cache key), run at once with WARMUP_WORKERS workers each.
@@ -137,7 +155,7 @@ EOF
 PIDS=()
 for EXP in "${EXPERIMENTS[@]}"; do
     LOG="logs/n2_14o_window0-13_growth_${PART}_${SLURM_JOB_ID:-local}_${EXP##*max20_}.out"
-    python -m sqdlab.sweep "$STUDY" "$EXP" > "$LOG" 2>&1 &
+    python -m sqdlab.sweep "$STUDY" "$EXP" ${STAGE:+--stage "$STAGE"} > "$LOG" 2>&1 &
     PIDS+=($!)
     echo "[${EXP##*max20_}] PID ${PIDS[-1]} -> $LOG"
 done
@@ -148,5 +166,6 @@ for i in "${!EXPERIMENTS[@]}"; do
     echo "[${EXPERIMENTS[$i]##*max20_}] exit $CODE"
     (( CODE != 0 )) && ALL_OK=$CODE
 done
+grep -E '^compact_(stall|fail|success)' /proc/vmstat | tr '\n' ' '; echo "(kernel compaction counters at end)"
 echo "Finished $(date), overall exit $ALL_OK"
 exit $ALL_OK
