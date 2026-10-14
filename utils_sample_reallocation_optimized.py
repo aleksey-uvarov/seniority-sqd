@@ -881,6 +881,9 @@ SECTOR_ADMISSION_SCORERS: Dict[str, Callable[[np.ndarray, np.ndarray, float, flo
     "support_residual_norm": support_residual_norm,
     "two_state_energy_lowering": two_state_energy_lowering,
 }
+# Each scorer's token in main.py's export file names: the note's symbol, since the long name would push the names past the
+# 255-character file-name limit (sqdlab/registry.py maps the tokens back).
+SECTOR_ADMISSION_FILE_TOKENS = {"support_residual_norm": "Dres", "two_state_energy_lowering": "D2state"}
 
 
 def open_shell_masks(occ_matrix: np.ndarray) -> np.ndarray:

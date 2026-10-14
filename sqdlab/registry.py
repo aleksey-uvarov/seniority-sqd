@@ -398,6 +398,15 @@ def _read_orbene_file(cfg: Config) -> str | None:
     return _repo_path(cfg["orbene_input"]) if cfg.get("orbene_input") else None
 
 
+# main.py writes the admission scorer into its file names as the note's symbol (utils_sample_reallocation_optimized.
+# SECTOR_ADMISSION_FILE_TOKENS; test_sector_admission checks the two maps agree).
+SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN = {"Dres": "support_residual_norm", "D2state": "two_state_energy_lowering"}
+
+
+def _sector_admission_scorer_name(value: Any) -> str:
+    return SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN.get(str(value), str(value))
+
+
 def _canonical_uniform_frac(value: Any) -> str:
     """first_round_uniform_frac as typed (``0.25``, ``1/3``); the round-file token writes ``/`` as ``-``."""
     text = str(value).strip().replace("-", "/")
@@ -537,7 +546,8 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     # Sector admission (utils_sample_reallocation_optimized.adaptive_sample): under growth, from round 2 on an envelope state gets shots
     # only once H connects it to psi_0 and its admission score exceeds the threshold (Ha^2 for support_residual_norm, Ha for
     # two_state_energy_lowering). Records written before it (2026-10-14): no admission (None).
-    _simple("sector_admission_scorer", "sector_admission_scorer", "--sector-admission-scorer", cast=str, label="sector admission",
+    _simple("sector_admission_scorer", "sector_admission_scorer", "--sector-admission-scorer", cast=_sector_admission_scorer_name,
+            label="sector admission",
             applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
             choices=frozenset({"support_residual_norm", "two_state_energy_lowering"}), stem=Stem("sectoradmissionscorer")),
     _simple("sector_admission_threshold", "sector_admission_threshold", "--sector-admission-threshold", cast=parse_float,

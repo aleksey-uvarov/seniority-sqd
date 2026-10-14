@@ -238,7 +238,7 @@ def test_main_runs_sector_admission_end_to_end(tmp_path):
         cwd=_ROOT, capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stderr[-3000:]
     [history_file] = glob.glob(str(tmp_path / "round_history_*.csv"))
-    assert "_sectors0_step4_sectoradmissionscorertwo_state_energy_lowering_sectoradmissionthreshold1e-06" in history_file
+    assert "_sectors0_step4_admitD2state1e-06" in history_file
     history = pd.read_csv(history_file)
     summary = pd.read_csv(history_file.replace("round_history_", "round_summary_"))
     states = pd.read_csv(history_file.replace("round_history_", "ucsf_states_"))
@@ -283,12 +283,15 @@ def test_sweep_validates_keys_and_forwards_the_admission_knobs(h4, monkeypatch):
 def test_round_file_names_carry_the_admission_knobs():
     from sqdlab.layout import parse_round_file
     stem = ("_mol_csf0-9_ucsf0-9_sen6_shots10000_uniform_adaptive_scoreren_expl0.0_adapt1.0_rounds3_tol1e-08_sectors0_step10"
-            "_sectoradmissionscorertwo_state_energy_lowering_sectoradmissionthreshold1e-05_noqsenseamp.csv")
+            "_admitD2state1e-05_noqsenseamp.csv")
     for kind in ("round_history", "round_summary", "ucsf_states"):
         parsed = parse_round_file(kind + stem)
         assert parsed["sector_admission_scorer"] == "two_state_energy_lowering"
         assert parsed["sector_admission_threshold"] == 1e-5 and parsed["sector_step"] == 10
-    plain = parse_round_file("round_history" + stem.split("_sectoradmission")[0] + "_noqsenseamp.csv")
+    plain = parse_round_file("round_history" + stem.split("_admit")[0] + "_noqsenseamp.csv")
+    assert parse_round_file("round_history" + stem.replace("D2state1e-05", "Dres1e-08"))["sector_admission_scorer"] == "support_residual_norm"
+    from sqdlab.registry import SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN
+    assert {v: k for k, v in SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN.items()} == sampler.SECTOR_ADMISSION_FILE_TOKENS
     assert plain["sector_admission_scorer"] is None and plain["sector_admission_threshold"] is None
 
 

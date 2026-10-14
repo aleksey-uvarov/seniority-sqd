@@ -42,6 +42,7 @@ from utils_sample_reallocation_optimized import (
     make_en_bandit_loo_goodturing_scorer,
     make_pyci_diagonalizer,
     SECTOR_ADMISSION_SCORERS,
+    SECTOR_ADMISSION_FILE_TOKENS,
     _spinorb_to_ab,
 )
 from orbital_rotation_utils import run_rotation_and_report
@@ -1921,8 +1922,8 @@ if __name__=="__main__":
                 if args.first_round_uniform_frac is not None:
                     _adaptive_sampling_infix += f"_firstrounduniformfrac{args.first_round_uniform_frac.replace('/', '-')}"
                 if args.sector_admission_scorer is not None:
-                    _adaptive_sampling_infix += (f"_sectoradmissionscorer{args.sector_admission_scorer}"
-                                                 f"_sectoradmissionthreshold{args.sector_admission_threshold}")
+                    _adaptive_sampling_infix += (f"_admit{SECTOR_ADMISSION_FILE_TOKENS[args.sector_admission_scorer]}"
+                                                 f"{args.sector_admission_threshold}")
                 # en_bandit_loo/en_bandit_block/en_bandit_loo_goodturing are parameterized
                 # by window and beta; without these in the filename, different window/beta
                 # runs of the same scorer collide and silently overwrite each other's
