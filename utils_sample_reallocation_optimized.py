@@ -92,6 +92,8 @@ ScorerFn = Callable[[StateSnapshot, GlobalContext], float]
 
 def _spinorb_to_ab(sd: np.ndarray) -> Tuple[int, int]:
     norb = len(sd) // 2
+    if norb > 64:
+        raise ValueError(f"alpha/beta bitstrings hold at most 64 spatial orbitals, got {norb}")
     mask = np.uint64(1) << np.arange(norb, dtype=np.uint64)
     occ = np.asarray(sd).astype(np.uint64)      # integer arithmetic: a float dot product rounds above 53 orbitals
     return int(mask @ occ[0::2]), int(mask @ occ[1::2])

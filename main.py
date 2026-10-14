@@ -42,6 +42,7 @@ from utils_sample_reallocation_optimized import (
     make_en_bandit_loo_goodturing_scorer,
     make_pyci_diagonalizer,
     SECTOR_ADMISSION_SCORERS,
+    _spinorb_to_ab,
 )
 from orbital_rotation_utils import run_rotation_and_report
 
@@ -471,13 +472,8 @@ def seniority(sd: np.array) -> int:
 
 def spinorb_to_ab_bitstrings(sd: np.ndarray) -> Tuple[int, int]:
     """Convert full spin–orbital occupation vector (len=2*norb)
-    to (α_int, β_int) bitstrings for PySCF FCI."""
-    norb = len(sd) // 2
-    occ_a = sd[0::2]  # even indices → alpha orbitals
-    occ_b = sd[1::2]  # odd indices  → beta orbitals
-    # Convert to bitstrings (LSB = orbital 0)
-    mask = (1 << np.arange(norb, dtype=np.uint64)) # np arrange creates [0, 1, 2, ..., norb-1], and 1<< does bitshift, so we get [1, 2, 4, 8, ..., 2**(norb-1)]
-    return int(mask @ occ_a), int(mask @ occ_b)
+    to (α_int, β_int) bitstrings for PySCF FCI (LSB = orbital 0); the sampler's converter, so both agree."""
+    return _spinorb_to_ab(np.asarray(sd))
 
 def ab_bitstrings_to_spinorb(a_str: int, b_str: int, norb: int) -> np.ndarray:
     """Convert (α_int, β_int) bitstrings back to full spin–orbital occupation vector."""

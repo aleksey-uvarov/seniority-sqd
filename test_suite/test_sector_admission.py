@@ -5,9 +5,13 @@ Checked:
 - the two-state score equals the lowest eigenvalue of the 2x2 problem [[E0, v], [v, eps]] built from Helm matrix elements, for a
   multi-determinant candidate with mixed signs (so a phase slip between PyCI's psi_0 and the interleaved coefficients shows), and
   adding the candidate's whole support to the bag lowers E0 at least that much;
+- the residuals <d|H|psi_0> from the PyCI operator equal Helm sums (one state on H4, three on H6), and a candidate determinant
+  already in the bag is refused;
 - on H6 (single-determinant states, seniority 0..6), the open-shell connectivity filter drops candidates and admits exactly what
-  scoring every envelope state would; threshold 0 admits every connected candidate, a huge one keeps round 1's states only;
-- the CSV fields, and main.py end to end (flags, validation, file name, ucsf_states file).
+  scoring every envelope state would; a tiny threshold admits every coupled candidate, a huge one keeps round 1's states only,
+  and a round with no connected candidate admits nothing;
+- validation (a zero or NaN threshold, missing settings), the CSV fields, the sweep driver and file names, and main.py end to end;
+- alpha/beta bitstrings are exact beyond 53 orbitals.
 """
 import glob
 import itertools
@@ -320,7 +324,10 @@ def test_the_residuals_split_over_several_states_on_a_wider_system(h6):
     assert sampler.ucsf_support_residuals([], [_sd(o) for o in bag], psi0, h6["path"], h6["nelec"]) == []
 
 
-def test_bitstrings_are_exact_beyond_53_orbitals():
+def test_bitstrings_are_exact_beyond_53_orbitals_and_main_agrees():
+    from main import spinorb_to_ab_bitstrings
     occ = np.zeros(120)
     occ[[0, 118]] = 1.0          # alpha in orbitals 0 and 59
-    assert sampler._spinorb_to_ab(occ) == (1 + 2 ** 59, 0)
+    assert sampler._spinorb_to_ab(occ) == spinorb_to_ab_bitstrings(occ) == (1 + 2 ** 59, 0)
+    with pytest.raises(ValueError, match="at most 64"):
+        sampler._spinorb_to_ab(np.zeros(130))
