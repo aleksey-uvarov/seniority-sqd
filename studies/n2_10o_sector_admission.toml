@@ -3,7 +3,8 @@
 # expansion note, 2026-10-10). Arms, all exact PT without amplitude access (en), EN-CSF angles, R = 3 and 9, one replicate:
 #   all states from round 1 | sector growth from the seed, step 4 | admission by two-state energy lowering (Ha) | admission by the
 #   support residual norm (Ha^2), one experiment per threshold, both with every sector open from round 2 (the step spans the seniority set), so admission alone decides.
-# Seeds as in the earlier growth runs (owner): N2 from the seniority-0 CSF ({0}). seed_salt pairs replicate 1 with the important reruns' replicate 1.
+# Seeds as in the earlier growth runs (owner): N2 from the seniority-0 CSF ({0}) at 1.10 and 1.50 A, from the whole sectors {0, 2, 4}
+# at 2.50 A (as in the 14o growth studies; added 2026-10-14 after a first run seeded 2.50 A with {0}). seed_salt pairs replicate 1 with the important reruns' replicate 1.
 # Pilot scale and local; thresholds are a first calibration.
 [study]
 name = "n2_10o_sector_admission"
@@ -76,7 +77,7 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [[experiment]]
-systems = ["1.10", "1.50", "2.50"]
+systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first pilot run: those rows stay on disk and still load
 frame = "HF"
 methods = ["en"]
 replicates = 1
@@ -118,7 +119,49 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [[experiment]]
-systems = ["1.10", "1.50", "2.50"]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
+suffix = "growth_sectors0-2-4_step4"
+label = "Sector growth from {0, 2, 4}, step 4"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"     # 2.50 A seed as in the 14o growth studies (owner)
+sector_step = 4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[[experiment]]
+systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first pilot run: those rows stay on disk and still load
 frame = "HF"
 methods = ["en"]
 replicates = 1
@@ -162,7 +205,51 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [[experiment]]
-systems = ["1.10", "1.50", "2.50"]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_two_state_energy_lowering_1e-4_sectors0-2-4"
+label = "Sector admission, two state energy lowering above 1e-4 Ha, from {0, 2, 4}"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"     # 2.50 A seed as in the 14o growth studies (owner)
+sector_step = 6     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[[experiment]]
+systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first pilot run: those rows stay on disk and still load
 frame = "HF"
 methods = ["en"]
 replicates = 1
@@ -206,7 +293,51 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [[experiment]]
-systems = ["1.10", "1.50", "2.50"]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_two_state_energy_lowering_1e-5_sectors0-2-4"
+label = "Sector admission, two state energy lowering above 1e-5 Ha, from {0, 2, 4}"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"     # 2.50 A seed as in the 14o growth studies (owner)
+sector_step = 6     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-5
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[[experiment]]
+systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first pilot run: those rows stay on disk and still load
 frame = "HF"
 methods = ["en"]
 replicates = 1
@@ -250,7 +381,51 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [[experiment]]
-systems = ["1.10", "1.50", "2.50"]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_two_state_energy_lowering_1e-6_sectors0-2-4"
+label = "Sector admission, two state energy lowering above 1e-6 Ha, from {0, 2, 4}"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"     # 2.50 A seed as in the 14o growth studies (owner)
+sector_step = 6     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-6
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[[experiment]]
+systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first pilot run: those rows stay on disk and still load
 frame = "HF"
 methods = ["en"]
 replicates = 1
@@ -294,7 +469,51 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [[experiment]]
-systems = ["1.10", "1.50", "2.50"]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_support_residual_norm_1e-4_sectors0-2-4"
+label = "Sector admission, support residual norm above 1e-4 Ha$^2$, from {0, 2, 4}"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"     # 2.50 A seed as in the 14o growth studies (owner)
+sector_step = 6     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[[experiment]]
+systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first pilot run: those rows stay on disk and still load
 frame = "HF"
 methods = ["en"]
 replicates = 1
@@ -338,7 +557,51 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [[experiment]]
-systems = ["1.10", "1.50", "2.50"]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_support_residual_norm_1e-6_sectors0-2-4"
+label = "Sector admission, support residual norm above 1e-6 Ha$^2$, from {0, 2, 4}"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"     # 2.50 A seed as in the 14o growth studies (owner)
+sector_step = 6     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[[experiment]]
+systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first pilot run: those rows stay on disk and still load
 frame = "HF"
 methods = ["en"]
 replicates = 1
@@ -380,13 +643,56 @@ amp_access = [false]
 enrich = true
 split_spins = false
 pp_rot = ["analytical_max20"]
+[[experiment]]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_support_residual_norm_1e-8_sectors0-2-4"
+label = "Sector admission, support residual norm above 1e-8 Ha$^2$, from {0, 2, 4}"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"     # 2.50 A seed as in the 14o growth studies (owner)
+sector_step = 6     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-8
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
 
 [benchmark]
 exact_pt_amplitude_access = false
 label = "Provisional pilot headline: sector admission by two-state energy lowering above 1e-5 Ha, exact PT without amplitude access, EN-CSF angles, R = 3."
 
 [benchmark.qsense]
-experiment = ["admission_two_state_energy_lowering_1e-5"]
+experiment = ["n2_10o_sector_admission_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_admission_two_state_energy_lowering_1e-5", "n2_10o_sector_admission_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_admission_two_state_energy_lowering_1e-5_sectors0-2-4"]
 method = ["en"]
 rounds = [3]
 pp_rot = "analytical_max20"
@@ -400,3 +706,72 @@ frames = ["HF"]
 eps = [1e-3, 1e-4, 1e-5]
 seeds = ["hf"]
 af_valid_frames = []
+
+# ── analysis declarations (added 2026-10-14 after the first runs; one replicate, so the tests are descriptive) ──
+# Every filter lists rounds: otherwise held_fixed (R = 3) would drop the R = 9 rows.
+# sector_selection (sqdlab.analysis.prepare): all_states, growth, or <admission scorer>_<threshold>. Pairs share the seed and every knob
+# outside defined_by, so the two 2.50 A seeds ({0} from the first run, {0, 2, 4}) pair only with their own kind.
+
+[[ablation]]
+name = "growth_vs_all_states"
+description = "Sector growth from {0} (step 4) against all states from round 1, exact PT without amplitude access, at 1.10 and 1.50 A."
+factor = "sector_selection"
+reference = "all_states"
+levels = ["all_states", "growth"]
+filter = { system = ["1.10", "1.50"], initial_sectors = ["0"], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 9] }
+blocks = ["system", "rounds"]
+defined_by = ["gradual_sector_growth", "initial_sectors", "sector_step"]
+dimension = true
+
+[[ablation]]
+name = "growth_vs_all_states_2p50"
+description = "Sector growth from {0, 2, 4} (step 4) against all states from round 1, exact PT without amplitude access, at 2.50 A."
+factor = "sector_selection"
+reference = "all_states"
+levels = ["all_states", "growth"]
+filter = { system = ["2.50"], initial_sectors = ["0-2-4"], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 9] }
+blocks = ["rounds"]
+defined_by = ["gradual_sector_growth", "initial_sectors", "sector_step"]
+dimension = true
+
+[[ablation]]
+name = "admission_residual_norm_vs_growth"
+description = "Sector admission by the support residual norm (1e-4, 1e-6, 1e-8 Ha^2; every sector open from round 2) against sector growth (step 4), same seed, exact PT without amplitude access."
+factor = "sector_selection"
+reference = "growth"
+levels = ["growth", "support_residual_norm_0.0001", "support_residual_norm_1e-06", "support_residual_norm_1e-08"]
+filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 9] }
+blocks = ["system", "rounds"]
+defined_by = ["sector_step", "sector_admission_scorer", "sector_admission_threshold"]
+dimension = true
+
+[[ablation]]
+name = "admission_two_state_vs_growth"
+description = "Sector admission by the two-state energy lowering (1e-4, 1e-5, 1e-6 Ha; every sector open from round 2) against sector growth (step 4), same seed, exact PT without amplitude access."
+factor = "sector_selection"
+reference = "growth"
+levels = ["growth", "two_state_energy_lowering_0.0001", "two_state_energy_lowering_1e-05", "two_state_energy_lowering_1e-06"]
+filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 9] }
+blocks = ["system", "rounds"]
+defined_by = ["sector_step", "sector_admission_scorer", "sector_admission_threshold"]
+dimension = true
+
+[[ablation]]
+name = "seed_2p50"
+description = "At 2.50 A: seed {0} (reference, the first run) against the whole sectors {0, 2, 4}, for sector growth and every admission arm."
+factor = "initial_sectors"
+reference = "0"
+levels = ["0", "0-2-4"]
+filter = { system = ["2.50"], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], gradual_sector_growth = [true], rounds = [3, 9] }
+blocks = ["rounds", "sector_selection"]
+dimension = true
+
+[[ablation]]
+name = "rounds"
+description = "R = 3 (reference) against R = 9 for every arm, exact PT without amplitude access."
+factor = "rounds"
+reference = 3
+levels = [3, 9]
+filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false] }
+blocks = ["system", "sector_selection"]
+dimension = true

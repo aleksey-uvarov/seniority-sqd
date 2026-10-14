@@ -443,7 +443,7 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
 
 
 # columns an analysis section can filter or model on: the run table (with its errors), the UCJ table
-_RUN_COLUMNS = frozenset((*RUN_COLUMNS, *REFERENCE, *LEGACY_COLUMNS, "S2_headline", "scorer", "uniform_budget_share", "round1_share", "round1_budget_share"))     # scorer: method, with _noamp for exact PT without amplitude access; uniform_budget_share: analysis.prepare
+_RUN_COLUMNS = frozenset((*RUN_COLUMNS, *REFERENCE, *LEGACY_COLUMNS, "S2_headline", "scorer", "uniform_budget_share", "round1_share", "round1_budget_share", "sector_selection"))     # scorer: method, with _noamp for exact PT without amplitude access; uniform_budget_share: analysis.prepare
 _UCJ_COLUMNS = frozenset((*UCJ_COLUMNS, *REFERENCE, "S2_headline"))
 
 

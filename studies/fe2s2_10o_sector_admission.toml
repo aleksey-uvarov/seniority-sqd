@@ -387,3 +387,50 @@ frames = ["CASSCF"]
 eps = [1e-3, 1e-4, 1e-5]
 seeds = ["hf", "af"]
 af_valid_frames = ["CASSCF"]
+
+# ── analysis declarations (added 2026-10-14 after the first runs; one replicate, so the tests are descriptive) ──
+# Every filter lists rounds: otherwise held_fixed (R = 3) would drop the R = 9 rows.
+# Growth runs at R = 4 and 9, admission and all states at R = 3 and 9: only R = 9 pairs across them.
+
+[[ablation]]
+name = "growth_vs_all_states"
+description = "Sector growth from {10} (step 4) against all states from round 1, exact PT without amplitude access (pairs at R = 9 only)."
+factor = "sector_selection"
+reference = "all_states"
+levels = ["all_states", "growth"]
+filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 4, 9] }
+blocks = ["rounds"]
+defined_by = ["gradual_sector_growth", "initial_sectors", "sector_step"]
+dimension = true
+
+[[ablation]]
+name = "admission_residual_norm_vs_growth"
+description = "Sector admission by the support residual norm (1e-4, 1e-6, 1e-8 Ha^2) against sector growth, both from {10} (pairs at R = 9 only). psi_0 from {10} is the S = 5 state, so admission never leaves the seed."
+factor = "sector_selection"
+reference = "growth"
+levels = ["growth", "support_residual_norm_0.0001", "support_residual_norm_1e-06", "support_residual_norm_1e-08"]
+filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 4, 9] }
+blocks = ["rounds"]
+defined_by = ["sector_step", "sector_admission_scorer", "sector_admission_threshold"]
+dimension = true
+
+[[ablation]]
+name = "admission_two_state_vs_growth"
+description = "Sector admission by the two-state energy lowering (1e-4, 1e-5, 1e-6 Ha) against sector growth, both from {10} (pairs at R = 9 only)."
+factor = "sector_selection"
+reference = "growth"
+levels = ["growth", "two_state_energy_lowering_0.0001", "two_state_energy_lowering_1e-05", "two_state_energy_lowering_1e-06"]
+filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 4, 9] }
+blocks = ["rounds"]
+defined_by = ["sector_step", "sector_admission_scorer", "sector_admission_threshold"]
+dimension = true
+
+[[ablation]]
+name = "rounds"
+description = "R = 3 (reference) against R = 9 for all states and every admission arm, exact PT without amplitude access (growth has no R = 3)."
+factor = "rounds"
+reference = 3
+levels = [3, 9]
+filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false] }
+blocks = ["sector_selection"]
+dimension = true

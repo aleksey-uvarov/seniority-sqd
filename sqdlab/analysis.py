@@ -58,6 +58,12 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
         # "none": no growth)
         growth = _column(out, "gradual_sector_growth").fillna(out["initial_sectors"].notna()).astype(bool)
         out["gradual_sector_growth"] = growth
+        # which states a run could fund: "all_states" (no growth), "growth" (the growth timetable alone), or "<admission scorer>_<threshold>"
+        # (sector admission on top of growth); missing for non-adaptive sampling
+        scorer, threshold = _column(out, "sector_admission_scorer"), pd.to_numeric(_column(out, "sector_admission_threshold"))
+        admission = scorer.astype(str) + "_" + threshold.map(lambda v: f"{v:g}", na_action="ignore").astype(str)
+        out["sector_selection"] = (admission.where(scorer.notna(), "growth").where(growth, "all_states")
+                                   .where(out["rounds"].notna() if "rounds" in out else True))
         legacy = pd.to_numeric(_column(out, "first_round_share"))
         declared = _column(out, "first_round_uniform_frac").where(lambda v: v.notna(), legacy.map(lambda v: f"{v:g}", na_action="ignore"))
         out["round1_share"] = declared.where(declared.notna(), "even").where(growth, "none")

@@ -347,3 +347,18 @@ def test_bitstrings_are_exact_beyond_53_orbitals_and_main_agrees():
     assert sampler._spinorb_to_ab(occ) == spinorb_to_ab_bitstrings(occ) == (1 + 2 ** 59, 0)
     with pytest.raises(ValueError, match="at most 64"):
         sampler._spinorb_to_ab(np.zeros(130))
+
+
+def test_the_sector_selection_column_tells_the_arms_apart():
+    import pandas as pd
+    from types import SimpleNamespace
+    from sqdlab.analysis import prepare
+    rows = pd.DataFrame(dict(shots=[1e5] * 4, method=["en"] * 3 + ["uniform"], amp_access=[False] * 3 + [None],
+                             pp_rot=["none"] * 4, S2_before=[0.0] * 4, S2_after=[0.0] * 4, rounds=[3, 3, 3, None],
+                             exploration=[0.0] * 3 + [None], initial_sectors=[None, "0", "0", None],
+                             gradual_sector_growth=[False, True, True, None],
+                             sector_admission_scorer=[None, None, "support_residual_norm", None],
+                             sector_admission_threshold=[None, None, 1e-6, None]))
+    out = prepare(rows, SimpleNamespace(min_shots=1))
+    assert out.sector_selection.tolist()[:3] == ["all_states", "growth", "support_residual_norm_1e-06"]
+    assert pd.isna(out.sector_selection.iloc[3])

@@ -105,6 +105,11 @@ DERIVED_FACTORS = {
                                        '0.25': '25 % of the budget in round 1'}),
     'uniform_budget_share': ('uniform share of the budget', {}),
     'round1_budget_share': ('share of the budget in round 1', {}),
+    'sector_selection': ('sector selection', {'all_states': 'all states from round 1', 'growth': 'sector growth',
+                                              **{f'{scorer}_{threshold}': f'admission, {text} above {threshold} {unit}'
+                                                 for scorer, text, unit in (('support_residual_norm', 'residual norm', 'Ha^2'),
+                                                                            ('two_state_energy_lowering', 'two-state lowering', 'Ha'))
+                                                 for threshold in ('0.0001', '1e-05', '1e-06', '1e-08')}}),
 }
 
 
