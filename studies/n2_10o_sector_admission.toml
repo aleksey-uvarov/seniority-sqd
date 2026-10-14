@@ -40,7 +40,7 @@ HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_che
 [[experiment]]
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform"]     # uniform added 2026-10-14 (owner): non-adaptive uniform over every state, a negative control
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -79,7 +79,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first run: archived in <sweep_root>/_superseded_2p50_seed0_first_run_2026-10-14
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -121,7 +121,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["2.50"]
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -163,7 +163,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first run: archived in <sweep_root>/_superseded_2p50_seed0_first_run_2026-10-14
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -207,7 +207,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["2.50"]
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -251,7 +251,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first run: archived in <sweep_root>/_superseded_2p50_seed0_first_run_2026-10-14
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -295,7 +295,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["2.50"]
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -339,7 +339,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first run: archived in <sweep_root>/_superseded_2p50_seed0_first_run_2026-10-14
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -383,7 +383,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["2.50"]
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -427,7 +427,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first run: archived in <sweep_root>/_superseded_2p50_seed0_first_run_2026-10-14
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -471,7 +471,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["2.50"]
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -515,7 +515,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first run: archived in <sweep_root>/_superseded_2p50_seed0_first_run_2026-10-14
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -559,7 +559,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["2.50"]
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -603,7 +603,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["1.10", "1.50"]     # 2.50 A seeded {0} in the first run: archived in <sweep_root>/_superseded_2p50_seed0_first_run_2026-10-14
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -646,7 +646,7 @@ pp_rot = ["analytical_max20"]
 [[experiment]]
 systems = ["2.50"]
 frame = "HF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
@@ -782,4 +782,27 @@ reference = 3
 levels = [3, 9]
 filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false] }
 blocks = ["system", "sector_selection"]
+dimension = true
+
+# Negative controls (added 2026-10-14, owner): the allocation inside a fixed selection, and adaptivity against none.
+[[ablation]]
+name = "allocation_within_selection"
+description = "Inside each sector selection (growth and every admission threshold), shots uniform over the active states (uniform_sectors, reference) against exact PT without amplitude access."
+factor = "scorer"
+reference = "uniform_sectors"
+levels = ["uniform_sectors", "en_noamp"]
+filter = { pp_rot = ["analytical_max20"], gradual_sector_growth = [true], rounds = [3, 9] }
+blocks = ["system", "rounds", "sector_selection"]
+defined_by = ["method", "amp_access"]
+dimension = true
+
+[[ablation]]
+name = "exact_pt_vs_uniform"
+description = "Exact PT without amplitude access (all states from round 1, R = 3) against non-adaptive uniform sampling over every state (reference)."
+factor = "scorer"
+reference = "uniform"
+levels = ["uniform", "en_noamp"]
+filter = { pp_rot = ["analytical_max20"], gradual_sector_growth = [false], rounds = [3] }
+blocks = ["system"]
+defined_by = ["method", "amp_access", "rounds", "adaptation", "exploration", "exploration_first_round", "enrich_between_rounds", "window", "beta", "skip_unfunded", "first_round_uniform_frac", "first_round_share", "round1_share"]
 dimension = true

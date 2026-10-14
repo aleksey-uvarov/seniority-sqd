@@ -26,7 +26,7 @@ CASSCF = "hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805"
 [[experiment]]
 systems = ["fe2s2"]
 frame = "CASSCF"
-methods = ["en"]
+methods = ["en", "uniform"]     # uniform added 2026-10-14 (owner): non-adaptive uniform over every state, a negative control
 replicates = 1
 seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
@@ -65,7 +65,7 @@ pp_rot = ["none", "analytical_max20"]
 [[experiment]]
 systems = ["fe2s2"]
 frame = "CASSCF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
@@ -107,7 +107,7 @@ pp_rot = ["none", "analytical_max20"]
 [[experiment]]
 systems = ["fe2s2"]
 frame = "CASSCF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
@@ -151,7 +151,7 @@ pp_rot = ["none", "analytical_max20"]
 [[experiment]]
 systems = ["fe2s2"]
 frame = "CASSCF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
@@ -195,7 +195,7 @@ pp_rot = ["none", "analytical_max20"]
 [[experiment]]
 systems = ["fe2s2"]
 frame = "CASSCF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
@@ -239,7 +239,7 @@ pp_rot = ["none", "analytical_max20"]
 [[experiment]]
 systems = ["fe2s2"]
 frame = "CASSCF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
@@ -283,7 +283,7 @@ pp_rot = ["none", "analytical_max20"]
 [[experiment]]
 systems = ["fe2s2"]
 frame = "CASSCF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
@@ -327,7 +327,7 @@ pp_rot = ["none", "analytical_max20"]
 [[experiment]]
 systems = ["fe2s2"]
 frame = "CASSCF"
-methods = ["en"]
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
 replicates = 1
 seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
@@ -452,4 +452,27 @@ reference = 3
 levels = [3, 9]
 filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false] }
 blocks = ["sector_selection"]
+dimension = true
+
+# Negative controls (added 2026-10-14, owner): the allocation inside a fixed selection, and adaptivity against none.
+[[ablation]]
+name = "allocation_within_selection"
+description = "Inside each sector selection (growth and every admission threshold), shots uniform over the active states (uniform_sectors, reference) against exact PT without amplitude access."
+factor = "scorer"
+reference = "uniform_sectors"
+levels = ["uniform_sectors", "en_noamp"]
+filter = { pp_rot = ["analytical_max20"], gradual_sector_growth = [true], rounds = [3, 4, 9] }
+blocks = ["system", "rounds", "sector_selection"]
+defined_by = ["method", "amp_access"]
+dimension = true
+
+[[ablation]]
+name = "exact_pt_vs_uniform"
+description = "Exact PT without amplitude access (all states from round 1, R = 3) against non-adaptive uniform sampling over every state (reference)."
+factor = "scorer"
+reference = "uniform"
+levels = ["uniform", "en_noamp"]
+filter = { pp_rot = ["analytical_max20"], gradual_sector_growth = [false], rounds = [3] }
+blocks = ["system"]
+defined_by = ["method", "amp_access", "rounds", "adaptation", "exploration", "exploration_first_round", "enrich_between_rounds", "window", "beta", "skip_unfunded", "first_round_uniform_frac", "first_round_share", "round1_share"]
 dimension = true
