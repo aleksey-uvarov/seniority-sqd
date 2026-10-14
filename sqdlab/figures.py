@@ -41,6 +41,7 @@ from .dmrg import describe as describe_dmrg
 from .config import CONTRAST_FAMILY, Study, contrast_name, contrast_specs
 from .provenance import Provenance, all_figures_tex, contrast_text, write_figure_tex
 from .seniority import dimension_lines as sector_dimension_lines
+from .stats import geometric_summary
 from .store import headline_selection, manifest, read
 
 SHOTS = 'Shots'
@@ -735,7 +736,7 @@ def error_vs_funded_ucsf_states(study: Study, output: Path, selection: Mapping[s
             first = rows.iloc[0]
             color = plots.CYCLE[arms.index(tuple(first[['condition', 'scorer', *extra]].astype(str))) % len(plots.CYCLE)]
             mean = rows.groupby('round').agg(funded=('n_funded_cumulative', 'mean'),
-                                             error=('round_error', lambda e: np.exp(np.log(e).mean())))
+                                             error=('round_error', lambda e: geometric_summary(e)['geom_mean']))
             ax.plot(mean.funded, mean.error, color=color, ls=plots.LINESTYLES[rounds.index(first.rounds) % len(plots.LINESTYLES)],
                     marker='o', markersize=3, label=plots.curve_label(labels.get(first.condition, first.condition)
                                                                       + plots.knobs_text(first, extra), rows, counts=[rows.replicate.nunique()]))

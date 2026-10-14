@@ -8,7 +8,6 @@ import pyscf.fci
 import pyscf.tools
 import pyscf.ao2mo
 import sys
-import pickle
 import pyci
 import warnings
 from typing import Dict, List, Tuple, Optional, Union, Any
@@ -89,9 +88,8 @@ def _resolve_sidecar_path(input_file: str, mo_energy_file: Optional[str]) -> Opt
     return next((c for c in candidates if os.path.exists(c)), None)
 
 def fcidump_to_utilcsf(dump_data: dict):
-    """DEPRECATED HF reconstruction. Unused: load_molecular_data now resolves orbital
-    energies via fcidump_orbene (mean-field sidecar or legacy diag H1).
-    Kept only for reference; its orbital energies are wrong for open-shell/active-space
+    """DEPRECATED HF reconstruction, used only by --orbene_source broken (an A/B comparison); load_molecular_data
+    otherwise resolves orbital energies via fcidump_orbene. Its orbital energies are wrong for open-shell/active-space
     FCIDUMPs (see fcidump_orbene.py)."""
     g = pyscf.ao2mo.restore(1, dump_data["H2"], dump_data["NORB"])
     g_transformed = 0.5 * g.transpose(0, 2, 3, 1)
@@ -99,7 +97,6 @@ def fcidump_to_utilcsf(dump_data: dict):
     g_piiq_pop = g[:, :dump_data["NELEC"] // 2, :dump_data["NELEC"] // 2, :]
     V = 2 * np.einsum("prqq -> pr", g_pqii_pop) - np.einsum("pqqr -> pr", g_piiq_pop)
     fock_mo = dump_data["H1"] + V
-    np.diag(fock_mo)
 
     return dump_data["ECORE"], dump_data["H1"], g_transformed, np.diag(fock_mo), dump_data["NELEC"]
 
@@ -1930,7 +1927,7 @@ if __name__=="__main__":
                     _adaptive_sampling_infix += f"_firstrounduniformfrac{args.first_round_uniform_frac.replace('/', '-')}"
                 if args.sector_admission_scorer is not None:
                     _adaptive_sampling_infix += (f"_sectoradmissionscorer{args.sector_admission_scorer}"
-                                                 f"_sectoradmissionthreshold{args.sector_admission_threshold!r}")
+                                                 f"_sectoradmissionthreshold{args.sector_admission_threshold}")
                 # en_bandit_loo/en_bandit_block/en_bandit_loo_goodturing are parameterized
                 # by window and beta; without these in the filename, different window/beta
                 # runs of the same scorer collide and silently overwrite each other's

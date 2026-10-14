@@ -92,8 +92,9 @@ ScorerFn = Callable[[StateSnapshot, GlobalContext], float]
 
 def _spinorb_to_ab(sd: np.ndarray) -> Tuple[int, int]:
     norb = len(sd) // 2
-    mask = 1 << np.arange(norb, dtype=np.uint64)
-    return int(mask @ sd[0::2]), int(mask @ sd[1::2])
+    mask = np.uint64(1) << np.arange(norb, dtype=np.uint64)
+    occ = np.asarray(sd).astype(np.uint64)      # integer arithmetic: a float dot product rounds above 53 orbitals
+    return int(mask @ occ[0::2]), int(mask @ occ[1::2])
 
 
 def pyci_to_interleaved_phase(occ_matrix: np.ndarray) -> np.ndarray:
@@ -430,8 +431,8 @@ def adaptive_sample(
         if not gradual_sector_growth:
             raise ValueError("sector admission needs gradual sector growth: its schedule is the envelope admission draws from")
         if not sector_admission_threshold > 0:
-            raise ValueError(f"the sector admission threshold must be > 0 (at 0, eigensolver noise in psi_0 admits states H "
-                             f"cannot connect), got {sector_admission_threshold}")
+            raise ValueError(f"the sector admission threshold must be > 0 (at 0, eigensolver noise in psi_0 admits states its "
+                             f"symmetry forbids; keep it well above that noise), got {sector_admission_threshold}")
         if scorer_args.diagonalize_fn is None:
             raise ValueError("sector admission scores against psi_0, so it needs a diagonalize_fn")
         if enrich_fn is not None:
@@ -821,23 +822,29 @@ def _h_coupling_to_bag(
 def ucsf_support_residuals(states: List[Any], bag: List[Any], psi0: np.ndarray, fcidump_path: str,
                            nelec: int) -> List[np.ndarray]:
     """r(d) = <d|H|psi_0> for every determinant d of every state's support (interleaved phase convention, the UCSF
-    coefficients' own), one array per state in support order. One PyCI sparse operator does it all: its rows are the bag
-    and then the supports, its columns the bag. ``psi0`` as the PyCI diagonalizer returns it. A support determinant
-    already in the bag is an error: r would then not be the support's part of (H - E_0)|psi_0>."""
+    coefficients' own), one array per state in support order. One PyCI sparse operator does it all: the wave function
+    holds the supports and then the bag, the operator's rows are the supports and its columns everything, and the bag
+    columns are kept. ``psi0`` as the PyCI diagonalizer returns it. A support determinant already in the bag is an
+    error: r would then not be the support's part of (H - E_0)|psi_0>."""
     import pyci
 
+    if not states:
+        return []
     ham = _pyci_hamiltonian(fcidump_path)
     wfn = pyci.fullci_wfn(ham.nbasis, nelec // 2, nelec - nelec // 2)
-    for sd in bag:
-        wfn.add_det(list(_spinorb_to_ab(sd[0][0])))
     supports = [np.asarray(state[0]) for state in states]
     for support in supports:
         for occ in support:
             wfn.add_det(list(_spinorb_to_ab(occ)))
-    if len(wfn) != len(bag) + sum(len(support) for support in supports):
+    n_support = len(wfn)
+    for sd in bag:
+        wfn.add_det(list(_spinorb_to_ab(sd[0][0])))
+    if n_support != sum(len(support) for support in supports) or len(wfn) != n_support + len(bag):
         raise ValueError("a candidate state shares a determinant with the bag (or with another candidate)")
-    op = pyci.sparse_op(ham, wfn, nrow=len(wfn), ncol=len(bag))
-    rows = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape)[len(bag):]
+    # symmetric=False is required: PyCI 0.6 defaults to storing only the lower triangle, which would drop every
+    # support-row x bag-column element here (the bag columns come after the support rows)
+    op = pyci.sparse_op(ham, wfn, nrow=n_support, ncol=len(wfn), symmetric=False)
+    rows = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape)[:, n_support:]
     residual = rows @ np.asarray(psi0, dtype=float)
     # H_interleaved = D H_pyci D and psi0_interleaved = D psi0, so r_interleaved = D (H_pyci psi0)
     residual *= pyci_to_interleaved_phase(np.concatenate(supports))
@@ -853,14 +860,15 @@ def _pyci_hamiltonian(fcidump_path: str) -> Any:
 def support_residual_norm(residual: np.ndarray, coefficients: np.ndarray, diagonal_energy: float, E0: float) -> float:
     """D_res = ||r||^2 over the UCSF's support (Ha^2): note Eq. 11 restricted to the determinants the UCSF holds (its
     sector also holds the other spin couplings and pair placements), every one weighted alike whatever its amplitude.
-    The steepest first-order energy decrease any unit-norm state on the support could give; not an energy."""
+    ||r|| is half the steepest energy slope dE/dtheta any unit-norm state on the support could give; not an energy."""
     return float(residual @ residual)
 
 
 def two_state_energy_lowering(residual: np.ndarray, coefficients: np.ndarray, diagonal_energy: float, E0: float) -> float:
     """D_2state = (sqrt(gap^2 + 4 v^2) - gap) / 2 (Ha; note Eq. 19): the exact energy decrease from adding the UCSF to
-    psi_0 alone, with v = <U|H|psi_0> and gap = <U|H|U> - E_0; adding it to the whole bag lowers E_0 at least this
-    much. Written as 2 v^2 / (sqrt(gap^2 + 4 v^2) + gap) for gap > 0, where the difference form cancels."""
+    psi_0 alone, with v = <U|H|psi_0> and gap = <U|H|U> - E_0. Adding its whole support to the bag lowers E_0 at least
+    this much; sampling adds only part of the support, which carries no such bound. Written as
+    2 v^2 / (sqrt(gap^2 + 4 v^2) + gap) for gap > 0, where the difference form cancels."""
     v = float(coefficients @ residual)
     gap = diagonal_energy - E0
     root = np.sqrt(gap * gap + 4.0 * v * v)

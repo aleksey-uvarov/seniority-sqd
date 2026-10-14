@@ -295,3 +295,32 @@ def test_a_zero_or_nan_threshold_is_refused():
     for bad in ("0", "nan"):
         with pytest.raises(ValueError, match="must be > 0"):
             validate_arguments(_main_args(*growth, "--sector_admission_threshold", bad))
+
+
+def test_a_round_with_no_connected_candidate_admits_nothing(h6, h6_states):
+    tagged, sector_of = h6_states
+    far = ([(state, uid) for state, uid in tagged if sector_of[uid] in (0, 6)], sector_of)       # 6 open shells: > 4 from every seniority-0 source
+    history, summary = _admission_run(h6, far, 1e-12)
+    assert [row["n_candidates"] for row in summary] == [0, 0, 0] and [row["n_newly_admitted"] for row in summary] == [0, 0, 0]
+    assert all(_active(history, r) == {u for u, s in sector_of.items() if s == 0} for r in (1, 2, 3))
+
+
+def test_the_residuals_split_over_several_states_on_a_wider_system(h6):
+    norb, n = h6["norb"], h6["nelec"] // 2
+    dets = [_det(norb, a, b) for a, b in itertools.product(itertools.combinations(range(norb), n), repeat=2)]
+    bag, rest = dets[::3], [d for i, d in enumerate(dets) if i % 3]
+    states = [[rest[:7], None, None], [rest[7:20], None, None], [rest[20:21], None, None]]
+    args = _args(h6)
+    _, psi0 = args.diagonalize_fn([_sd(o) for o in bag], tol=1e-12)
+    helm_psi0 = sampler.pyci_to_interleaved_phase(np.array(bag)) * psi0
+    residuals = sampler.ucsf_support_residuals(states, [_sd(o) for o in bag], psi0, h6["path"], h6["nelec"])
+    for state, residual in zip(states, residuals):
+        expected = [sum(c * _helm(h6, d, b) for c, b in zip(helm_psi0, bag)) for d in state[0]]
+        assert residual.shape == (len(state[0]),) and np.allclose(residual, expected, atol=1e-12)
+    assert sampler.ucsf_support_residuals([], [_sd(o) for o in bag], psi0, h6["path"], h6["nelec"]) == []
+
+
+def test_bitstrings_are_exact_beyond_53_orbitals():
+    occ = np.zeros(120)
+    occ[[0, 118]] = 1.0          # alpha in orbitals 0 and 59
+    assert sampler._spinorb_to_ab(occ) == (1 + 2 ** 59, 0)
