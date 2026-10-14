@@ -581,8 +581,8 @@ def validate_arguments(args: Any) -> None:
     if args.sector_admission_scorer is not None:
         if not args.gradual_sector_growth:
             raise ValueError("--sector_admission_scorer needs --gradual_sector_growth (its schedule is the envelope admission draws from)")
-        if args.sector_admission_threshold < 0:
-            raise ValueError(f"--sector_admission_threshold must be >= 0, got {args.sector_admission_threshold}")
+        if not args.sector_admission_threshold > 0:
+            raise ValueError(f"--sector_admission_threshold must be > 0, got {args.sector_admission_threshold}")
         if args.enrich_between_rounds:
             raise ValueError("--sector_admission_scorer is incompatible with --enrich_between_rounds (enrichment puts open-shell "
                              "partners of candidate states in the bag)")
@@ -1643,7 +1643,7 @@ if __name__=="__main__":
             _checkpoint("clairvoyant_fci_solve")
 
         cached_ucsfs = None
-        ucsf_diagonal_energy = None
+        ucsf_diagonal_energy_by_uid = None
         if args.no_pairs:
             if args.shots / len(filtered_CSFs) < 1:
                 raise ValueError("Fewer shots than CSFs to sample from")
@@ -1821,7 +1821,7 @@ if __name__=="__main__":
             if args.sector_admission_scorer == "two_state_energy_lowering":
                 # <U|H|U> does not depend on psi_0, so it lives in the UCSF cache entry and every sweep reuses it
                 energies = ucsf_diagonal_energies(ucsfs, args.input, nelec, os.path.join(cache_dir, ucsf_key) if cache_dir else None)
-                ucsf_diagonal_energy = {uid: float(e) for (_, uid), e in zip(tagged_states, energies)}
+                ucsf_diagonal_energy_by_uid = {uid: float(e) for (_, uid), e in zip(tagged_states, energies)}
                 _checkpoint("ucsf_diagonal_energies")
 
         if args.no_pairs:
@@ -1961,7 +1961,7 @@ if __name__=="__main__":
                            if args.gradual_sector_growth else None),
                 sector_admission_scorer=args.sector_admission_scorer,
                 sector_admission_threshold=args.sector_admission_threshold,
-                ucsf_diagonal_energy=ucsf_diagonal_energy,
+                ucsf_diagonal_energy_by_uid=ucsf_diagonal_energy_by_uid,
                 **schedule_options,
             )
 
@@ -2006,7 +2006,7 @@ if __name__=="__main__":
                     _adaptive_sampling_infix += f"_firstrounduniformfrac{args.first_round_uniform_frac.replace('/', '-')}"
                 if args.sector_admission_scorer is not None:
                     _adaptive_sampling_infix += (f"_sectoradmissionscorer{args.sector_admission_scorer}"
-                                                 f"_sectoradmissionthreshold{args.sector_admission_threshold:g}")
+                                                 f"_sectoradmissionthreshold{args.sector_admission_threshold!r}")
                 # en_bandit_loo/en_bandit_block/en_bandit_loo_goodturing are parameterized
                 # by window and beta; without these in the filename, different window/beta
                 # runs of the same scorer collide and silently overwrite each other's

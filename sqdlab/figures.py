@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib import colormaps
 from matplotlib.ticker import MaxNLocator
 from scipy.stats import probplot
 from . import plots
@@ -669,7 +670,7 @@ def diagnostics(study: Study, output: Path) -> list[Made]:
     selection = headline_selection(output)
     extra = (round_shares, seniority_shares, runtime, lognormality) if statistical_and_sampling_figures(study) else ()
     made = []
-    for draw in (*extra, spin, seniority_weights, error_vs_funded_states, sector_rounds):
+    for draw in (*extra, spin, seniority_weights, error_vs_funded_ucsf_states, sector_rounds):
         made += draw(study, output, selection)
     return made
 
@@ -712,13 +713,13 @@ def round_shares(study: Study, output: Path, selection: Mapping[str, Any]) -> li
                  metrics, headline_text(selection))]
 
 
-ROUND_CURVE = ['condition', 'scorer', 'rounds']      # one adaptive-round curve per experiment, scorer and round count (plus the knobs that split it)
+ROUND_CURVE = ['condition', 'scorer', 'rounds']      # one curve per experiment, scorer and round count
 
 
-def error_vs_funded_states(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
+def error_vs_funded_ucsf_states(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
     """Error of every round's intermediate diagonalization against the states funded so far, at each system's largest budget."""
     metrics = largest_budget(read(output, 'round_metrics'))
-    if metrics.empty or 'E_ref' not in metrics or (metrics.E0 - metrics.E_ref).isna().all():
+    if metrics.empty or not {'E0', 'E_ref'} <= set(metrics) or (metrics.E0 - metrics.E_ref).isna().all():
         return []
     metrics = add_scorer(metrics).assign(round_error=lambda f: (f.E0 - f.E_ref).abs())
     links, labels = read(output, 'round_run_links'), experiment_labels(study)
@@ -758,7 +759,7 @@ def sector_rounds(study: Study, output: Path, selection: Mapping[str, Any]) -> l
     labels = experiment_labels(study)
     extra = separating_knobs(sectors, ['system', *ROUND_CURVE, 'lead_sen'])
     seniorities = sorted(sectors.lead_sen.dropna().unique())
-    colors = dict(zip(seniorities, plots.plt.cm.viridis(np.linspace(0, .9, len(seniorities)))))
+    colors = dict(zip(seniorities, colormaps['viridis'](np.linspace(0, .9, len(seniorities)))))
     systems = systems_of(study, sectors)
     made = []
     for count in sorted(sectors.rounds.dropna().unique()):

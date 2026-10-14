@@ -88,8 +88,8 @@ def test_the_two_state_score_is_the_exact_two_state_lowering_and_a_lower_bound(h
     E0, psi0 = args.diagonalize_fn([_sd(o) for o in bag], tol=1e-12)
     eps = float(ucsf_diagonal_energies([candidate], h4["path"], h4["nelec"])[0])
     scores = sampler._score_admission_candidates(
-        ["a"], {"a": dict(state=candidate)}, {"a": int(sampler.open_shell_masks(np.array(support[:1]))[0])},
-        [_sd(o) for o in bag], {"_E0": E0, "_vec": psi0}, args, sampler.two_state_energy_lowering, {"a": eps})
+        ["a"], {"a": candidate}, {"a": int(sampler.open_shell_masks(np.array(support[:1]))[0])},
+        [_sd(o) for o in bag], E0, psi0, args, sampler.two_state_energy_lowering, {"a": eps})
 
     helm_bag = np.array([[_helm(h4, x, y) for y in bag] for x in bag])
     energies, vectors = np.linalg.eigh(helm_bag)
@@ -124,7 +124,7 @@ def _admission_run(system, states, threshold, *, scorer_name="support_residual_n
         tagged_states=tagged, total_shots=SHOTS, wisdom={uid: 1.0 for _, uid in tagged}, scorer=sampler.make_uniform_scorer(),
         rng=np.random.default_rng(0), scorer_args=_args(system), adaptation=1.0, n_rounds=rounds, per_state_seed=5,
         sector_of=sector_of, gradual_sector_growth=True, initial_sectors=[0], sector_step=6,
-        sector_admission_scorer=scorer_name, sector_admission_threshold=threshold, ucsf_diagonal_energy=energies)
+        sector_admission_scorer=scorer_name, sector_admission_threshold=threshold, ucsf_diagonal_energy_by_uid=energies)
     assert sum(used.values()) == SHOTS
     return history, summary
 
@@ -134,10 +134,10 @@ def _active(history, r):
 
 
 def test_the_connectivity_filter_drops_candidates_but_admits_what_scoring_all_of_them_would(h6, h6_states, monkeypatch):
-    history, summary = _admission_run(h6, h6_states, 0.0)
+    history, summary = _admission_run(h6, h6_states, 1e-12)
     with monkeypatch.context() as patch:
         patch.setattr(sampler, "connected_to_psi0", lambda masks, *_: np.ones(len(masks), dtype=bool))
-        everything, summary_everything = _admission_run(h6, h6_states, 0.0)
+        everything, summary_everything = _admission_run(h6, h6_states, 1e-12)
     assert [_active(history, r) for r in (1, 2, 3)] == [_active(everything, r) for r in (1, 2, 3)]
     assert summary[1]["n_candidates"] < summary_everything[1]["n_candidates"]
     scored = [row for row in everything if row["round"] == 2 and row["admission_score"] is not None]
@@ -145,12 +145,12 @@ def test_the_connectivity_filter_drops_candidates_but_admits_what_scoring_all_of
     assert dropped and all(row["admission_score"] == 0.0 for row in scored if row["uid"] in dropped)
 
 
-def test_threshold_zero_admits_every_connected_candidate_and_a_huge_one_none(h6, h6_states):
+def test_a_tiny_threshold_admits_every_coupled_candidate_and_a_huge_one_none(h6, h6_states):
     tagged, sector_of = h6_states
-    history, summary = _admission_run(h6, h6_states, 0.0)
+    history, summary = _admission_run(h6, h6_states, 1e-12)
     seed = {u for u, s in sector_of.items() if s == 0}
     assert _active(history, 1) == seed
-    positive = {row["uid"] for row in history if row["round"] == 2 and (row["admission_score"] or 0) > 0}
+    positive = {row["uid"] for row in history if row["round"] == 2 and (row["admission_score"] or 0) > 1e-12}
     assert _active(history, 2) == seed | positive and positive
     assert summary[1]["n_newly_admitted"] == len(positive) and summary[1]["n_admitted"] == len(seed | positive)
     assert all(row["shots_round_total"] == 0 for row in history if not row["active"])
@@ -180,11 +180,11 @@ def test_admission_is_refused_without_its_requirements(h6, h6_states):
     with pytest.raises(ValueError, match="both its scorer and its threshold"):
         sampler.adaptive_sample(**base, **growth, sector_admission_scorer="support_residual_norm")
     with pytest.raises(ValueError, match="needs gradual sector growth"):
-        sampler.adaptive_sample(**base, sector_admission_scorer="support_residual_norm", sector_admission_threshold=0.0)
-    with pytest.raises(ValueError, match="needs ucsf_diagonal_energy"):
-        sampler.adaptive_sample(**base, **growth, sector_admission_scorer="two_state_energy_lowering", sector_admission_threshold=0.0)
+        sampler.adaptive_sample(**base, sector_admission_scorer="support_residual_norm", sector_admission_threshold=1e-6)
+    with pytest.raises(ValueError, match="needs ucsf_diagonal_energy_by_uid"):
+        sampler.adaptive_sample(**base, **growth, sector_admission_scorer="two_state_energy_lowering", sector_admission_threshold=1e-6)
     with pytest.raises(ValueError, match="enrichment"):
-        sampler.adaptive_sample(**base, **growth, sector_admission_scorer="support_residual_norm", sector_admission_threshold=0.0,
+        sampler.adaptive_sample(**base, **growth, sector_admission_scorer="support_residual_norm", sector_admission_threshold=1e-6,
                                 enrich_fn=lambda sd: [sd])
 
 
@@ -199,9 +199,9 @@ def test_main_validates_the_admission_flags():
     with pytest.raises(ValueError, match="go together"):
         validate_arguments(_main_args(*growth, "--sector_admission_scorer", "support_residual_norm"))
     with pytest.raises(ValueError, match="needs --gradual_sector_growth"):
-        validate_arguments(_main_args("--sector_admission_scorer", "support_residual_norm", "--sector_admission_threshold", "0"))
+        validate_arguments(_main_args("--sector_admission_scorer", "support_residual_norm", "--sector_admission_threshold", "1e-6"))
     with pytest.raises(ValueError, match="enrich_between_rounds"):
-        validate_arguments(_main_args(*growth, "--sector_admission_scorer", "support_residual_norm", "--sector_admission_threshold", "0",
+        validate_arguments(_main_args(*growth, "--sector_admission_scorer", "support_residual_norm", "--sector_admission_threshold", "1e-6",
                                       "--enrich_between_rounds"))
 
 
@@ -273,3 +273,25 @@ def test_round_file_names_carry_the_admission_knobs():
         assert parsed["sector_admission_threshold"] == 1e-5 and parsed["sector_step"] == 10
     plain = parse_round_file("round_history" + stem.split("_sectoradmission")[0] + "_noqsenseamp.csv")
     assert plain["sector_admission_scorer"] is None and plain["sector_admission_threshold"] is None
+
+
+def test_the_residuals_match_helm_and_a_candidate_in_the_bag_is_refused(h4):
+    norb, n = h4["norb"], h4["nelec"] // 2
+    dets = [_det(norb, a, b) for a, b in itertools.product(itertools.combinations(range(norb), n), repeat=2)]
+    bag, support = dets[::2], dets[1::2][:6]
+    args = _args(h4)
+    E0, psi0 = args.diagonalize_fn([_sd(o) for o in bag], tol=1e-12)
+    helm_psi0 = sampler.pyci_to_interleaved_phase(np.array(bag)) * psi0
+    [residual] = sampler.ucsf_support_residuals([[support, None, None]], [_sd(o) for o in bag], psi0, h4["path"], h4["nelec"])
+    expected = [sum(c * _helm(h4, d, b) for c, b in zip(helm_psi0, bag)) for d in support]
+    assert np.allclose(residual, expected, atol=1e-12) and np.abs(expected).max() > 1e-3
+    with pytest.raises(ValueError, match="shares a determinant with the bag"):
+        sampler.ucsf_support_residuals([[support + bag[:1], None, None]], [_sd(o) for o in bag], psi0, h4["path"], h4["nelec"])
+
+
+def test_a_zero_or_nan_threshold_is_refused():
+    from main import validate_arguments
+    growth = ("--gradual_sector_growth", "--initial_sectors", "0", "--sector_step", "4", "--sector_admission_scorer", "support_residual_norm")
+    for bad in ("0", "nan"):
+        with pytest.raises(ValueError, match="must be > 0"):
+            validate_arguments(_main_args(*growth, "--sector_admission_threshold", bad))
