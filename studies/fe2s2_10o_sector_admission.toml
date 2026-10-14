@@ -1,0 +1,389 @@
+# Sector admission pilot (2026-10-14, owner): from round 2 on, a state gets shots only once H connects its open-shell pattern to the
+# previous round's psi_0 and its admission score passes a threshold (main.py --sector_admission_scorer; Izmaylov's adaptive subspace
+# expansion note, 2026-10-10). Arms, all exact PT without amplitude access (en), EN-CSF angles, R = 3 and 9, one replicate:
+#   all states from round 1 | sector growth from the seed, step 4 | admission by two-state energy lowering (Ha) | admission by the
+#   support residual norm (Ha^2), one experiment per threshold, both with every sector open from round 2 (the step spans the seniority set), so admission alone decides.
+# Seeds as in the earlier growth runs (owner): Fe2S2 from the seniority-10 CSFs ({10}). seed_salt pairs replicate 1 with the important reruns' replicate 1.
+# Pilot scale and local; thresholds are a first calibration.
+[study]
+name = "fe2s2_10o_sector_admission"
+label = "[2Fe--2S] (10e,10o), sector admission"
+chem_acc_ha = 0.0016
+min_shots = 10000
+output_dir = "results/fe2s2/sector_admission"
+sweep_root = "experiments/Fe2S2_sweep_sector_admission"
+name_knobs = ["senset", "angles", "pp_rot"]
+held_fixed = { rounds = 3, window = 1 }
+
+[systems."fe2s2"]
+geometry = "fe2s2"
+label = "[2Fe--2S]"
+nelec = [5, 5]
+af_blocks = [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]
+[systems."fe2s2".frames]
+CASSCF = "hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805"
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en"]
+replicates = 1
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "all_states"
+label = "All states from round 1"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en"]
+replicates = 1
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "growth_sectors10_step4"
+label = "Sector growth from {10}, step 4"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [4, 9]     # from {10}, step 4 reaches seniority 0 only in round 4 (no step above 4: owner, 22e16o sketch)
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en"]
+replicates = 1
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_two_state_energy_lowering_1e-4"
+label = "Sector admission, two state energy lowering above 1e-4 Ha"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en"]
+replicates = 1
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_two_state_energy_lowering_1e-5"
+label = "Sector admission, two state energy lowering above 1e-5 Ha"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-5
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en"]
+replicates = 1
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_two_state_energy_lowering_1e-6"
+label = "Sector admission, two state energy lowering above 1e-6 Ha"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-6
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en"]
+replicates = 1
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_support_residual_norm_1e-4"
+label = "Sector admission, support residual norm above 1e-4 Ha$^2$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en"]
+replicates = 1
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_support_residual_norm_1e-6"
+label = "Sector admission, support residual norm above 1e-6 Ha$^2$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en"]
+replicates = 1
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_support_residual_norm_1e-8"
+label = "Sector admission, support residual norm above 1e-8 Ha$^2$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-8
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[benchmark]
+exact_pt_amplitude_access = false
+label = "Provisional pilot headline: sector admission by two-state energy lowering above 1e-5 Ha, exact PT without amplitude access, EN-CSF angles, R = 3."
+
+[benchmark.qsense]
+experiment = ["admission_two_state_energy_lowering_1e-5"]
+method = ["en"]
+rounds = [3]
+pp_rot = "analytical_max20"
+
+[benchmark.variants]
+knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds", "scorer"]
+
+[benchmark.hci]
+tol = 1e-8
+frames = ["CASSCF"]
+eps = [1e-3, 1e-4, 1e-5]
+seeds = ["hf", "af"]
+af_valid_frames = ["CASSCF"]
