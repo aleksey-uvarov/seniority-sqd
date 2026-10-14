@@ -552,9 +552,6 @@ def validate_arguments(args: Any) -> None:
             raise ValueError("--sector_admission_scorer needs --gradual_sector_growth (its schedule is the envelope admission draws from)")
         if not args.sector_admission_threshold > 0:
             raise ValueError(f"--sector_admission_threshold must be > 0, got {args.sector_admission_threshold}")
-        if args.enrich_between_rounds:
-            raise ValueError("--sector_admission_scorer is incompatible with --enrich_between_rounds (enrichment puts open-shell "
-                             "partners of candidate states in the bag)")
     if args.rotate_orbitals and args.split_spins:
         raise NotImplementedError("--rotate_orbitals is not implemented for --split_spins")
     if args.csf_span_weight_threshold is not None and args.csf_span_weight_threshold < 0:
@@ -1252,7 +1249,8 @@ def write_round_history(round_history: List[Dict[str, Any]], output_dir: str, fi
     filepath = os.path.join(output_dir, filename)
     fieldnames = ["round", "uid", "score", "shots_explore", "shots_wisdom",
                   "shots_adapt", "shots_round_total", "shots_cumulative",
-                  "new_dets_this_round", "seen_count", "active", "admission_score"]
+                  "new_dets_this_round", "seen_count", "active", "admission_score",
+                  "admission_two_state_energy_lowering", "admission_support_residual_norm", "admission_capture_fraction"]
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(fieldnames)
@@ -1264,14 +1262,15 @@ def write_round_history(round_history: List[Dict[str, Any]], output_dir: str, fi
             # "0.30000000000000004") get dropped; nothing the scorer computed
             # is lost. That's still bounded per row, unlike raw repr, which
             # matters since this file has rounds * states rows.
-            score, admission_score = row["score"], row["admission_score"]
+            score = row["score"]
+            admission = [row.get(name) for name in fieldnames[-4:]]
             writer.writerow((
                 row["round"], row["uid"],
                 f"{score:.15g}" if score is not None else "",
                 row["shots_explore"], row["shots_wisdom"], row["shots_adapt"],
                 row["shots_round_total"], row["shots_cumulative"],
                 row["new_dets_this_round"], row["seen_count"], row["active"],
-                f"{admission_score:.15g}" if admission_score is not None else "",
+                *(f"{value:.15g}" if value is not None else "" for value in admission),
             ))
     print(f"Round history written to {filepath}")
 
@@ -1735,7 +1734,7 @@ if __name__=="__main__":
                 for i, ucsf in enumerate(ucsfs)
             ]
             _ucsf_infix = f"_ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}"
-            if args.sector_admission_scorer == "two_state_energy_lowering":
+            if args.sector_admission_scorer is not None:
                 # <U|H|U> does not depend on psi_0, so it lives in the UCSF cache entry and every sweep reuses it
                 energies = ucsf_diagonal_energies(ucsfs, args.input, nelec, os.path.join(cache_dir, ucsf_key) if cache_dir else None)
                 ucsf_diagonal_energy_by_uid = {uid: float(e) for (_, uid), e in zip(tagged_states, energies)}

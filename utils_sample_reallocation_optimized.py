@@ -350,13 +350,15 @@ def adaptive_sample(
         are refused under gradual sector growth.
     sector_admission_scorer, sector_admission_threshold, ucsf_diagonal_energy_by_uid : sector admission
         Off unless ``sector_admission_scorer`` (a SECTOR_ADMISSION_SCORERS name), which needs gradual sector growth
-        (its schedule is the envelope), the threshold, a diagonalize_fn and no enrich_fn. Round 1 admits the
+        (its schedule is the envelope), the threshold and a diagonalize_fn. Round 1 admits the
         envelope's states. At the start of every later round each envelope state not yet admitted whose open-shell
         pattern H connects to psi_0 (connected_to_psi0) is scored against the previous round's psi_0, and admitted
         if its score exceeds the threshold; admitted states stay. The active set is the admitted states: everything
         below (round-1 pool, prior, allocation scorer) sees only them. ``ucsf_diagonal_energy_by_uid`` maps every uid to
-        <U|H|U> (Ha, with the core energy), needed by two_state_energy_lowering. A round without psi_0 (the
-        diagonalization failed) admits nothing.
+        <U|H|U> (Ha, with the core energy). Every scored candidate also gets the other score and the capture fraction
+        (round_history), whichever score gates. A round without psi_0 (the diagonalization failed) admits nothing.
+        Spin enrichment between rounds is allowed: its partners keep the open-shell pattern, so with one UCSF per
+        pattern they never fall in a candidate's support (ucsf_support_residuals raises if one does).
     per_state_seed : int, optional
         If given, state i's draws in round r come from default_rng([per_state_seed, r, i]) instead of the
         shared `rng`, so a state's random numbers do not depend on how many shots OTHER states got.
@@ -396,9 +398,11 @@ def adaptive_sample(
         this state contributed to the shared bag this round),
         ``seen_count`` (cumulative count of distinct SDs drawn from this
         state's own distribution so far, through this round), ``active``
-        (1 if the state was in this round's active set) and
-        ``admission_score`` (its sector admission score this round, or
-        ``None`` if it was not a connected candidate).
+        (1 if the state was in this round's active set),
+        ``admission_score`` (its gating sector admission score this round, or
+        ``None`` if it was not a connected candidate) and one
+        ``admission_<name>`` per ADMISSION_DIAGNOSTICS entry (both scores and
+        the capture fraction, likewise ``None``).
     round_summary : list of dict
         One record per round, with keys: ``round`` (1-indexed), ``n_active``
         (number of states with nonzero budget this round), ``active_sectors``
@@ -437,12 +441,8 @@ def adaptive_sample(
                              f"symmetry forbids; keep it well above that noise), got {sector_admission_threshold}")
         if scorer_args.diagonalize_fn is None:
             raise ValueError("sector admission scores against psi_0, so it needs a diagonalize_fn")
-        if enrich_fn is not None:
-            raise ValueError("sector admission assumes no candidate determinant is in the bag; spin enrichment between "
-                             "rounds puts open-shell partners of other states there")
-        if (sector_admission_scorer == "two_state_energy_lowering"
-                and (ucsf_diagonal_energy_by_uid is None or any(u not in ucsf_diagonal_energy_by_uid for u in all_uids))):
-            raise ValueError("two_state_energy_lowering needs ucsf_diagonal_energy_by_uid for every state")
+        if ucsf_diagonal_energy_by_uid is None or any(u not in ucsf_diagonal_energy_by_uid for u in all_uids):
+            raise ValueError("sector admission needs ucsf_diagonal_energy_by_uid for every state")
         masks = open_shell_masks(np.array([state[0][0] for state, _ in tagged_states]))
         open_shell_mask_by_uid = {u: int(m) for u, m in zip(all_uids, masks)}
     schedule = _round_schedule(
@@ -503,7 +503,7 @@ def adaptive_sample(
             print(f"| sectors {sorted(active_sectors)} ", end="")
         else:
             act_idx = list(range(S))
-        admission_scores: Dict[str, float] = {}
+        admission_scores: Dict[str, Dict[str, float]] = {}
         n_newly_admitted = 0
         if sector_admission_scorer is not None:
             if r == 0:
@@ -511,9 +511,8 @@ def adaptive_sample(
             elif '_vec' in diag_cache:
                 admission_scores = _score_admission_candidates(
                     [all_uids[i] for i in act_idx if all_uids[i] not in admitted], state_by_uid, open_shell_mask_by_uid,
-                    unique_sds, diag_cache['_E0'], diag_cache['_vec'], scorer_args,
-                    SECTOR_ADMISSION_SCORERS[sector_admission_scorer], ucsf_diagonal_energy_by_uid)
-                newly = [u for u, s in admission_scores.items() if s > sector_admission_threshold]
+                    unique_sds, diag_cache['_E0'], diag_cache['_vec'], scorer_args, ucsf_diagonal_energy_by_uid)
+                newly = [u for u, s in admission_scores.items() if s[sector_admission_scorer] > sector_admission_threshold]
                 admitted.update(newly)
                 n_newly_admitted = len(newly)
             else:
@@ -702,7 +701,8 @@ def adaptive_sample(
                 "new_dets_this_round": new_dets_by_uid[u],
                 "seen_count": len(info[u]["seen"]),
                 "active": int(u in act_set),
-                "admission_score": admission_scores.get(u),
+                "admission_score": admission_scores[u][sector_admission_scorer] if u in admission_scores else None,
+                **{f"admission_{name}": admission_scores.get(u, {}).get(name) for name in ADMISSION_DIAGNOSTICS},
             })
 
         # ── intermediate diag (if scorer needs it) ──
@@ -903,19 +903,31 @@ def connected_to_psi0(candidate_masks: np.ndarray, bag_occ_matrix: np.ndarray, p
     return connected
 
 
+def capture_fraction(residual: np.ndarray, coefficients: np.ndarray, diagonal_energy: float, E0: float) -> float:
+    """f = v^2 / ||r||^2 (note Eq. 15): how much of the support's residual the UCSF captures (NaN without a residual).
+    A sector with a large ||r||^2 but a small f matters, but the UCSF is a poor state for it."""
+    norm = float(residual @ residual)
+    return float(coefficients @ residual) ** 2 / norm if norm > 0 else float("nan")
+
+
+# Recorded for every scored candidate, whichever score gates admission.
+ADMISSION_DIAGNOSTICS: Dict[str, Callable[[np.ndarray, np.ndarray, float, float], float]] = {
+    **SECTOR_ADMISSION_SCORERS, "capture_fraction": capture_fraction}
+
+
 def _score_admission_candidates(candidates: List[str], state_by_uid: Dict[str, Any], open_shell_mask_by_uid: Dict[str, int],
                                 bag: List[Any], E0: float, psi0: np.ndarray, args: ReoptScorerArgs,
-                                admission_score: Callable[[np.ndarray, np.ndarray, float, float], float],
-                                ucsf_diagonal_energy_by_uid: Optional[Dict[str, float]]) -> Dict[str, float]:
-    """The admission score of every candidate H connects to psi_0 (the previous round's ground state), keyed by uid."""
+                                ucsf_diagonal_energy_by_uid: Dict[str, float]) -> Dict[str, Dict[str, float]]:
+    """Both admission scores and the capture fraction (ADMISSION_DIAGNOSTICS) of every candidate H connects to psi_0 (the
+    previous round's ground state), keyed by uid."""
     if not candidates:
         return {}
     connected = connected_to_psi0(np.array([open_shell_mask_by_uid[u] for u in candidates], dtype=np.int64),
                                   np.array([sd[0][0] for sd in bag]), psi0)
     scored = list(itertools.compress(candidates, connected))
     residuals = ucsf_support_residuals([state_by_uid[u] for u in scored], bag, psi0, args.fcidump_path, args.nelec)
-    diagonal_energy = ucsf_diagonal_energy_by_uid or {}
-    return {uid: admission_score(residual, np.asarray(state_by_uid[uid][2], dtype=float), diagonal_energy.get(uid, np.nan), E0)
+    return {uid: {name: score(residual, np.asarray(state_by_uid[uid][2], dtype=float), ucsf_diagonal_energy_by_uid[uid], E0)
+                  for name, score in ADMISSION_DIAGNOSTICS.items()}
             for uid, residual in zip(scored, residuals)}
 
 

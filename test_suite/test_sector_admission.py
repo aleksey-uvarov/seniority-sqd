@@ -10,6 +10,8 @@ Checked:
 - on H6 (single-determinant states, seniority 0..6), the open-shell connectivity filter drops candidates and admits exactly what
   scoring every envelope state would; a tiny threshold admits every coupled candidate, a huge one keeps round 1's states only,
   and a round with no connected candidate admits nothing;
+- every scored candidate carries both scores and the capture fraction; spin enrichment between rounds runs with real UCSFs
+  and is refused where a partner falls in a candidate (single-determinant states);
 - validation (a zero or NaN threshold, missing settings), the CSV fields, the sweep driver and file names, and main.py end to end;
 - alpha/beta bitstrings are exact beyond 53 orbitals.
 """
@@ -93,7 +95,7 @@ def test_the_two_state_score_is_the_exact_two_state_lowering_and_a_lower_bound(h
     eps = float(ucsf_diagonal_energies([candidate], h4["path"], h4["nelec"])[0])
     scores = sampler._score_admission_candidates(
         ["a"], {"a": candidate}, {"a": int(sampler.open_shell_masks(np.array(support[:1]))[0])},
-        [_sd(o) for o in bag], E0, psi0, args, sampler.two_state_energy_lowering, {"a": eps})
+        [_sd(o) for o in bag], E0, psi0, args, {"a": eps})
 
     helm_bag = np.array([[_helm(h4, x, y) for y in bag] for x in bag])
     energies, vectors = np.linalg.eigh(helm_bag)
@@ -101,9 +103,11 @@ def test_the_two_state_score_is_the_exact_two_state_lowering_and_a_lower_bound(h
     eps_helm = coefficients @ np.array([[_helm(h4, x, y) for y in support] for x in support]) @ coefficients
     two_state = energies[0] - np.linalg.eigvalsh(np.array([[energies[0], v], [v, eps_helm]]))[0]
     assert abs(v) > 1e-3 and eps == pytest.approx(eps_helm, abs=1e-10) and E0 == pytest.approx(energies[0], abs=1e-10)
-    assert scores["a"] == pytest.approx(two_state, rel=1e-8, abs=1e-12)
+    assert scores["a"]["two_state_energy_lowering"] == pytest.approx(two_state, rel=1e-8, abs=1e-12)
+    residual_norm = scores["a"]["support_residual_norm"]
+    assert scores["a"]["capture_fraction"] == pytest.approx(v ** 2 / residual_norm) and 0 < v ** 2 <= residual_norm + 1e-15
     enlarged = args.diagonalize_fn([_sd(o) for o in bag + support], tol=1e-12)[0]
-    assert enlarged <= E0 - scores["a"] + 1e-10
+    assert enlarged <= E0 - scores["a"]["two_state_energy_lowering"] + 1e-10
 
 
 def test_the_two_state_formula_has_no_cancellation_for_a_weak_coupling():
@@ -122,13 +126,15 @@ def h6_states(h6):
     return tagged, sector_of
 
 
-def _admission_run(system, states, threshold, *, scorer_name="support_residual_norm", rounds=3, energies=None):
+def _admission_run(system, states, threshold, *, scorer_name="support_residual_norm", rounds=3, enrich_fn=None):
     tagged, sector_of = states
+    energies = ucsf_diagonal_energies([state for state, _ in tagged], system["path"], system["nelec"])
     _, used, history, summary = sampler.adaptive_sample(
         tagged_states=tagged, total_shots=SHOTS, wisdom={uid: 1.0 for _, uid in tagged}, scorer=sampler.make_uniform_scorer(),
         rng=np.random.default_rng(0), scorer_args=_args(system), adaptation=1.0, n_rounds=rounds, per_state_seed=5,
         sector_of=sector_of, gradual_sector_growth=True, initial_sectors=[0], sector_step=6,
-        sector_admission_scorer=scorer_name, sector_admission_threshold=threshold, ucsf_diagonal_energy_by_uid=energies)
+        sector_admission_scorer=scorer_name, sector_admission_threshold=threshold, enrich_fn=enrich_fn,
+        ucsf_diagonal_energy_by_uid={uid: float(e) for (_, uid), e in zip(tagged, energies)})
     assert sum(used.values()) == SHOTS
     return history, summary
 
@@ -171,9 +177,11 @@ def test_the_two_state_score_runs_with_cached_diagonal_energies(h6, h6_states, t
     assert np.array_equal(energies, again)
     first = tagged[0][0][0][0]
     assert energies[0] == pytest.approx(_helm(h6, first, first), abs=1e-10)
-    history, summary = _admission_run(h6, h6_states, 1e-6, scorer_name="two_state_energy_lowering",
-                                      energies={uid: float(e) for (_, uid), e in zip(tagged, energies)})
+    history, summary = _admission_run(h6, h6_states, 1e-6, scorer_name="two_state_energy_lowering")
     assert 0 < summary[1]["n_newly_admitted"] < summary[1]["n_candidates"]
+    scored = [row for row in history if row["admission_score"] is not None]
+    assert all(row["admission_score"] == row["admission_two_state_energy_lowering"] for row in scored)
+    assert all(row["admission_support_residual_norm"] is not None and row["admission_capture_fraction"] is not None for row in scored)
 
 
 def test_admission_is_refused_without_its_requirements(h6, h6_states):
@@ -186,10 +194,15 @@ def test_admission_is_refused_without_its_requirements(h6, h6_states):
     with pytest.raises(ValueError, match="needs gradual sector growth"):
         sampler.adaptive_sample(**base, sector_admission_scorer="support_residual_norm", sector_admission_threshold=1e-6)
     with pytest.raises(ValueError, match="needs ucsf_diagonal_energy_by_uid"):
-        sampler.adaptive_sample(**base, **growth, sector_admission_scorer="two_state_energy_lowering", sector_admission_threshold=1e-6)
-    with pytest.raises(ValueError, match="enrichment"):
-        sampler.adaptive_sample(**base, **growth, sector_admission_scorer="support_residual_norm", sector_admission_threshold=1e-6,
-                                enrich_fn=lambda sd: [sd])
+        sampler.adaptive_sample(**base, **growth, sector_admission_scorer="support_residual_norm", sector_admission_threshold=1e-6)
+
+
+def test_enrichment_partners_inside_a_candidate_are_refused_not_scored(h6, h6_states):
+    """Single-determinant states put several states on one open-shell pattern, so a spin partner of a sampled one is another
+    state's support: the overlap check refuses it. Real UCSFs (one per pattern) never trigger it."""
+    from utilcsf import check_and_enrich_ucsf
+    with pytest.raises(ValueError, match="shares a determinant with the bag"):
+        _admission_run(h6, h6_states, 1e-4, enrich_fn=check_and_enrich_ucsf)
 
 
 def _main_args(*extra):
@@ -204,9 +217,8 @@ def test_main_validates_the_admission_flags():
         validate_arguments(_main_args(*growth, "--sector_admission_scorer", "support_residual_norm"))
     with pytest.raises(ValueError, match="needs --gradual_sector_growth"):
         validate_arguments(_main_args("--sector_admission_scorer", "support_residual_norm", "--sector_admission_threshold", "1e-6"))
-    with pytest.raises(ValueError, match="enrich_between_rounds"):
-        validate_arguments(_main_args(*growth, "--sector_admission_scorer", "support_residual_norm", "--sector_admission_threshold", "1e-6",
-                                      "--enrich_between_rounds"))
+    validate_arguments(_main_args(*growth, "--sector_admission_scorer", "support_residual_norm", "--sector_admission_threshold", "1e-6",
+                                  "--enrich_between_rounds"))
 
 
 BENCH_H4 = os.path.join(_ROOT, "benchmark_parallelizations", "bench_h4.fcidump")
@@ -221,7 +233,7 @@ def test_main_runs_sector_admission_end_to_end(tmp_path):
          "--per_state_seeding", "--pair_amplitude_source", "mp2", "--orbene_source", "diag_h1", "--nparal", "1",
          "--adaptive_sampling", "--adaptive_sampling_scorer", "en", "--adaptive_n_rounds", "3", "--export_round_history",
          "--gradual_sector_growth", "--initial_sectors", "0", "--sector_step", "4",
-         "--sector_admission_scorer", "two_state_energy_lowering", "--sector_admission_threshold", "1e-6",
+         "--sector_admission_scorer", "two_state_energy_lowering", "--sector_admission_threshold", "1e-6", "--enrich_between_rounds",
          "--cache_dir", str(tmp_path / "cache"), "--output_dir", str(tmp_path)],
         cwd=_ROOT, capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stderr[-3000:]
@@ -230,7 +242,8 @@ def test_main_runs_sector_admission_end_to_end(tmp_path):
     history = pd.read_csv(history_file)
     summary = pd.read_csv(history_file.replace("round_history_", "round_summary_"))
     states = pd.read_csv(history_file.replace("round_history_", "ucsf_states_"))
-    assert {"active", "admission_score"} <= set(history) and {"n_admitted", "n_candidates", "n_newly_admitted"} <= set(summary)
+    assert {"active", "admission_score", "admission_two_state_energy_lowering", "admission_support_residual_norm",
+            "admission_capture_fraction"} <= set(history) and {"n_admitted", "n_candidates", "n_newly_admitted"} <= set(summary)
     assert len(states) == history.uid.nunique()
     assert (states.first_active_round == 1).sum() == (history[history["round"] == 1].active == 1).sum()
     assert (states.shots_total.sum() == 600) and (history[history.active == 0].shots_round_total == 0).all()
