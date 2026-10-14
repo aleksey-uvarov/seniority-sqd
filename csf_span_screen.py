@@ -46,10 +46,52 @@ def csf_span_ground_state(list_CSF: Sequence[Any], fcidump_path: str, nelec: int
     import pyci
 
     ham = pyci.hamiltonian(fcidump_path)
+    span = span_hamiltonian(list_CSF, ham, nelec)
+    if span.shape[0] == 1:
+        return float(span[0, 0]) + ham.ecore, np.ones(1)
+    energy, vector = span_ground_state_in_start_sector(span, tol)
+    return energy + ham.ecore, vector ** 2
+
+
+def ucsf_diagonal_energies(list_UCSF: Sequence[Any], fcidump_path: str, nelec: int,
+                           cache_entry_dir: Optional[str] = None) -> np.ndarray:
+    """<U|H|U> of every state of ``list_UCSF`` (Ha, with the core energy), in list order. With ``cache_entry_dir`` (the UCSF
+    cache entry holding ``list_UCSF``) they are read from it, or computed and saved there."""
+    import pyci
+
+    path = os.path.join(cache_entry_dir, "ucsf_diagonal_energies.npy") if cache_entry_dir else None
+    energies = np.load(path) if path and os.path.isfile(path) else None
+    if energies is not None and len(energies) != len(list_UCSF):
+        raise ValueError(f"{path} holds {len(energies)} energies for {len(list_UCSF)} UCSFs: not the energies of this UCSF entry")
+    if energies is None:
+        ham = pyci.hamiltonian(fcidump_path)
+        energies = np.array([float(span_hamiltonian([state], ham, nelec)[0, 0]) for state in list_UCSF]) + ham.ecore
+        if path:
+            _save_atomically(path, energies)
+    return energies
+
+
+def _save_atomically(path: str, array: np.ndarray) -> None:
+    """np.save through a temporary file and a rename, so a concurrent run never reads a partial file."""
+    fd, tmp = tempfile.mkstemp(prefix=".tmp_" + os.path.basename(path), suffix=".npy", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            np.save(handle, array)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def span_hamiltonian(list_states: Sequence[Any], ham: Any, nelec: int) -> sparse.csr_matrix:
+    """C^T H C over the states of ``list_states`` (utilcsf format, on disjoint determinant sets), without the core energy: H is
+    the PyCI sparse operator over the union of their determinants and C their coefficients in PyCI's phase convention."""
+    import pyci
+
     wfn = pyci.fullci_wfn(ham.nbasis, nelec // 2, nelec - nelec // 2)
     index, occupations = {}, []
     rows, columns, values = [], [], []
-    for mu, (onvecs, _, coefficients) in enumerate(list_CSF):
+    for mu, (onvecs, _, coefficients) in enumerate(list_states):
         for onvec, coefficient in zip(onvecs, coefficients):
             key = _spinorb_to_ab(np.asarray(onvec))
             if key not in index:
@@ -59,7 +101,7 @@ def csf_span_ground_state(list_CSF: Sequence[Any], fcidump_path: str, nelec: int
             rows.append(index[key]); columns.append(mu); values.append(coefficient)
     # CSF coefficients are in the interleaved phase (a0 b0 a1 b1 ...); PyCI's determinants are alpha string then beta string
     phase = pyci_to_interleaved_phase(np.array(occupations))
-    basis = sparse.csc_matrix((np.array(values) * phase[rows], (rows, columns)), shape=(len(index), len(list_CSF)))
+    basis = sparse.csc_matrix((np.array(values) * phase[rows], (rows, columns)), shape=(len(index), len(list_states)))
     op = pyci.sparse_op(ham, wfn)
     dets = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape)
     if op.symmetric:      # PyCI 0.6 stores the lower triangle of a symmetric operator; complete whichever one is missing
@@ -68,11 +110,7 @@ def csf_span_ground_state(list_CSF: Sequence[Any], fcidump_path: str, nelec: int
             dets = dets + lower.T
         elif lower.nnz == 0:
             dets = dets + upper.T
-    span = (basis.T @ dets @ basis).tocsr()
-    if span.shape[0] == 1:
-        return float(span[0, 0]) + ham.ecore, np.ones(1)
-    energy, vector = span_ground_state_in_start_sector(span, tol)
-    return energy + ham.ecore, vector ** 2
+    return (basis.T @ dets @ basis).tocsr()
 
 
 def span_ground_state_in_start_sector(span: sparse.spmatrix, tol: float = 1e-10) -> Tuple[float, np.ndarray]:
@@ -105,14 +143,6 @@ def screen_csfs(list_CSF: Sequence[Any], list_SOMO_DMO: Sequence[Any], fcidump_p
     if weights is None:
         _, weights = csf_span_ground_state(list_CSF, fcidump_path, nelec, tol=SPAN_TOL)
         if path:
-            # written to a temporary file and renamed, so a concurrent run never reads a partial file
-            fd, tmp = tempfile.mkstemp(prefix=".tmp_csf_span_weights_", suffix=".npy", dir=cache_entry_dir)
-            try:
-                with os.fdopen(fd, "wb") as handle:
-                    np.save(handle, weights)
-                os.replace(tmp, path)
-            except BaseException:
-                os.unlink(tmp)
-                raise
+            _save_atomically(path, weights)
     kept = np.flatnonzero(weights > threshold)
     return [list_CSF[i] for i in kept], [list_SOMO_DMO[i] for i in kept], weights

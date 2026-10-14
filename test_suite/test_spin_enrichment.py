@@ -320,7 +320,8 @@ def test_round_summary_csv_has_the_enriched_column(tmp_path):
     import csv
     from main import write_round_summary
     rows = [dict(round=1, n_active=2, new_this_round=5, enriched_this_round=3,
-                 cumulative_unique_dets=8, E0=-1.5, diag_tol=1e-8)]
+                 cumulative_unique_dets=8, E0=-1.5, diag_tol=1e-8, active_sectors="",
+                 n_admitted=2, n_candidates=0, n_newly_admitted=0)]
     write_round_summary(rows, str(tmp_path), "rs.csv")
     with open(tmp_path / "rs.csv") as f:
         got = list(csv.DictReader(f))

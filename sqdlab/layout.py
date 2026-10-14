@@ -201,7 +201,7 @@ def fci_cache_dir(output_dir: Path) -> Path:
 # main.py's export stem: _<mol>_csf<a>-<b>[_ucsf<c>-<d>]_sen<sen>_shots<N>_<prior>[<adaptive infix>]
 # (main.py, `_fname_stem`). This regex is the one place to update when that stem changes;
 # test_sqdlab_layout.py parses every such file on disk to catch drift.
-ROUND_FILE_KINDS = ("round_history", "round_summary", "shot_allocation")
+ROUND_FILE_KINDS = ("round_history", "round_summary", "shot_allocation", "ucsf_states")
 ROUND_FILE = re.compile(
     rf"^(?P<kind>{'|'.join(ROUND_FILE_KINDS)})_(?P<mol>.+?)"
     r"_csf(?P<csf>\d+-\d+)(?:_ucsf(?P<ucsf>\d+-\d+))?"
@@ -211,6 +211,7 @@ ROUND_FILE = re.compile(
     r"_rounds(?P<rounds>\d+)(?:_tol(?P<tol>[^_]+))?(?P<enrichrounds>_enrichrounds)?(?P<explfirstround>_explfirstround)?"
     r"(?:_sectors(?P<sectors>\d+(?:-\d+)*))?(?:_expand(?P<expansions>\d+))?(?:_step(?P<step>\d+))?(?:_firstshare(?P<firstshare>[^_]+?))?"
     r"(?:_firstrounduniformfrac(?P<firstrounduniformfrac>[^_]+?))?"
+    r"(?:_sectoradmissionscorer(?P<sectoradmissionscorer>[a-z_]+?)_sectoradmissionthreshold(?P<sectoradmissionthreshold>[^_]+?))?"
     r"(?:_window(?P<window>\d+)_beta(?P<beta>[^_]+?)(?P<skipunfunded>_skipunfunded)?)?"
     r"(?P<noqsenseamp>_noqsenseamp)?)?"
     r"\.(?:csv|txt)$"

@@ -280,6 +280,14 @@ def validate_config(config, n_orbitals, n_electrons):
         if not config.get('gradual_sector_growth') and growth_settings:
             print(f"Invalid {growth_settings} without gradual_sector_growth=True")
             return False
+        # Sector admission (main.py --sector_admission_scorer): scorer and threshold together, only under growth.
+        admission_settings = [k for k in ('sector_admission_scorer', 'sector_admission_threshold') if config.get(k) is not None]
+        if len(admission_settings) == 1:
+            print(f"Invalid {admission_settings}: sector admission needs both its scorer and its threshold")
+            return False
+        if admission_settings and not config.get('gradual_sector_growth'):
+            print("Invalid sector admission without gradual_sector_growth=True")
+            return False
 
     return True
 
@@ -299,6 +307,8 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
     'gradual_sector_growth',
     'initial_sectors',
     'sector_step',
+    'sector_admission_scorer',
+    'sector_admission_threshold',
 })
 
 _ROTATION_ONLY_PARAMS = frozenset({
@@ -743,6 +753,10 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             cmd.extend(['--initial_sectors', str(config['initial_sectors'])])
         if config.get('sector_step') is not None:
             cmd.extend(['--sector_step', str(config['sector_step'])])
+        if config.get('sector_admission_scorer') is not None:
+            cmd.extend(['--sector_admission_scorer', str(config['sector_admission_scorer'])])
+        if config.get('sector_admission_threshold') is not None:
+            cmd.extend(['--sector_admission_threshold', str(config['sector_admission_threshold'])])
 
     if config.get('rotate_orbitals'):
         if config.get('rotation_gradient_method') is not None:
@@ -1008,7 +1022,8 @@ def config_to_key(config, include_seed=False):
                   'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro',
                   'eigensolver_tol', 'enrich_between_rounds', 'per_state_seeding', 'exploration_first_round',
                   'initial_sectors', 'sector_expansions', 'sector_step', 'first_round_share',
-                  'first_round_uniform_frac', 'gradual_sector_growth', 'csf_span_weight_threshold']
+                  'first_round_uniform_frac', 'gradual_sector_growth', 'csf_span_weight_threshold',
+                  'sector_admission_scorer', 'sector_admission_threshold']
     if include_seed:
         key_params.append('seed')
     # The sample UUID distinguishes independent post-processing inputs.
@@ -1643,6 +1658,12 @@ Examples:
                        help='Comma-separated integers: each round adds every sector within this many seniorities of an active one, until '
                             'every generated sector is active '
                             '(main.py --sector_step). Only with --gradual-sector-growth true')
+    parser.add_argument('--sector-admission-scorer', type=str, default=None,
+                       help='Comma-separated sector admission scorers (main.py --sector_admission_scorer: support_residual_norm, '
+                            'two_state_energy_lowering). Only with --gradual-sector-growth true and --sector-admission-threshold')
+    parser.add_argument('--sector-admission-threshold', type=str, default=None,
+                       help='Comma-separated thresholds, in the admission scorer\'s units (main.py --sector_admission_threshold). '
+                            'Only with --sector-admission-scorer')
     parser.add_argument('--per-state-seeding', type=str, default='false',
                        help='Comma-separated true/false values: draw each state\'s shots (per round) '
                             'from its own RNG stream default_rng([seed, round, state]) instead of one '
@@ -1894,6 +1915,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         initial_sectors_list = _split_or_none(getattr(args, 'initial_sectors', None), str)
         sector_step_list = _split_or_none(getattr(args, 'sector_step', None), int)
         first_round_uniform_frac_list = _split_or_none(getattr(args, 'first_round_uniform_frac', None), str)
+        sector_admission_scorer_list = _split_or_none(getattr(args, 'sector_admission_scorer', None), str)
+        sector_admission_threshold_list = _split_or_none(getattr(args, 'sector_admission_threshold', None), float)
     else:
         adaptive_scorer_list = None
         exploration_list = None
@@ -1906,6 +1929,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         enrich_between_rounds_list = None
         gradual_sector_growth_list = None
         initial_sectors_list = sector_step_list = first_round_uniform_frac_list = None
+        sector_admission_scorer_list = sector_admission_threshold_list = None
 
     # Build orbital-rotation dimension, same "true,false" sweep pattern as
     # adaptive_sampling above. Not offered for --sample-only: main.py exits
@@ -1969,7 +1993,9 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
             param_ranges['gradual_sector_growth'] = gradual_sector_growth_list
             for _name, _values in (('initial_sectors', initial_sectors_list), ('sector_step', sector_step_list),
-                                   ('first_round_uniform_frac', first_round_uniform_frac_list)):
+                                   ('first_round_uniform_frac', first_round_uniform_frac_list),
+                                   ('sector_admission_scorer', sector_admission_scorer_list),
+                                   ('sector_admission_threshold', sector_admission_threshold_list)):
                 if _values is not None:
                     param_ranges[_name] = _values
         param_ranges['rotate_orbitals'] = rotate_orbitals_list
@@ -2027,7 +2053,9 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
             param_ranges['gradual_sector_growth'] = gradual_sector_growth_list
             for _name, _values in (('initial_sectors', initial_sectors_list), ('sector_step', sector_step_list),
-                                   ('first_round_uniform_frac', first_round_uniform_frac_list)):
+                                   ('first_round_uniform_frac', first_round_uniform_frac_list),
+                                   ('sector_admission_scorer', sector_admission_scorer_list),
+                                   ('sector_admission_threshold', sector_admission_threshold_list)):
                 if _values is not None:
                     param_ranges[_name] = _values
 

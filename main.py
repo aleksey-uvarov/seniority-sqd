@@ -32,7 +32,7 @@ from csf_ucsf_cache import (
     file_fingerprint as cache_file_fingerprint,
 )
 import per_csf_thetas
-from csf_span_screen import screen_csfs
+from csf_span_screen import screen_csfs, ucsf_diagonal_energies
 from utils_sample_reallocation_optimized import (
     adaptive_sample,
     _round_schedule,
@@ -42,7 +42,8 @@ from utils_sample_reallocation_optimized import (
     make_en_bandit_loo_scorer,
     make_en_bandit_block_scorer,
     make_en_bandit_loo_goodturing_scorer,
-    make_pyci_diagonalizer
+    make_pyci_diagonalizer,
+    SECTOR_ADMISSION_SCORERS,
 )
 from orbital_rotation_utils import run_rotation_and_report
 
@@ -575,6 +576,16 @@ def validate_arguments(args: Any) -> None:
                          "(non-adaptive sampling has no rounds)")
     if args.gradual_sector_growth and args.no_pairs:
         raise ValueError("--gradual_sector_growth needs the UCSF states (it is not defined with --no_pairs)")
+    if (args.sector_admission_scorer is None) != (args.sector_admission_threshold is None):
+        raise ValueError("--sector_admission_scorer and --sector_admission_threshold go together")
+    if args.sector_admission_scorer is not None:
+        if not args.gradual_sector_growth:
+            raise ValueError("--sector_admission_scorer needs --gradual_sector_growth (its schedule is the envelope admission draws from)")
+        if args.sector_admission_threshold < 0:
+            raise ValueError(f"--sector_admission_threshold must be >= 0, got {args.sector_admission_threshold}")
+        if args.enrich_between_rounds:
+            raise ValueError("--sector_admission_scorer is incompatible with --enrich_between_rounds (enrichment puts open-shell "
+                             "partners of candidate states in the bag)")
     if args.rotate_orbitals and args.split_spins:
         raise NotImplementedError("--rotate_orbitals is not implemented for --split_spins")
     if args.csf_span_weight_threshold is not None and args.csf_span_weight_threshold < 0:
@@ -1203,6 +1214,16 @@ def make_parser():
                         help="With --gradual_sector_growth (mandatory there): each round adds every sector within this many "
                              "seniorities of an active one (2: the neighbours +-2; 4: {0} -> {0, 2, 4} -> {0, 2, 4, 6, 8}).",
                         type=int, default=None)
+    parser.add_argument("--sector_admission_scorer", choices=sorted(SECTOR_ADMISSION_SCORERS), default=None,
+                        help="With --gradual_sector_growth (whose schedule becomes the envelope): from round 2 on, admit an envelope "
+                             "state only once H connects its open-shell pattern to the previous round's ground state psi_0 and this "
+                             "score exceeds --sector_admission_threshold; only admitted states get shots, admitted states stay. "
+                             "support_residual_norm: ||<d|H|psi_0>||^2 over the state's determinants (Ha^2). "
+                             "two_state_energy_lowering: the exact energy decrease of adding the state to psi_0 alone (Ha). "
+                             "Independent of --adaptive_sampling_scorer, which still allocates the shots of the admitted states.")
+    parser.add_argument("--sector_admission_threshold", type=float, default=None,
+                        help="With --sector_admission_scorer (mandatory there): the score a candidate must exceed to be admitted, "
+                             "in the scorer's units.")
     parser.add_argument("--per_state_seeding", action="store_true",
                         help="Draw state i's shots (round r) from default_rng([seed, r, i]) instead of one RNG "
                              "stream shared by all states, so a state's random numbers no longer depend on the "
@@ -1314,7 +1335,7 @@ def write_round_history(round_history: List[Dict[str, Any]], output_dir: str, fi
     filepath = os.path.join(output_dir, filename)
     fieldnames = ["round", "uid", "score", "shots_explore", "shots_wisdom",
                   "shots_adapt", "shots_round_total", "shots_cumulative",
-                  "new_dets_this_round", "seen_count"]
+                  "new_dets_this_round", "seen_count", "active", "admission_score"]
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(fieldnames)
@@ -1326,13 +1347,14 @@ def write_round_history(round_history: List[Dict[str, Any]], output_dir: str, fi
             # "0.30000000000000004") get dropped; nothing the scorer computed
             # is lost. That's still bounded per row, unlike raw repr, which
             # matters since this file has rounds * states rows.
-            score = row["score"]
+            score, admission_score = row["score"], row["admission_score"]
             writer.writerow((
                 row["round"], row["uid"],
                 f"{score:.15g}" if score is not None else "",
                 row["shots_explore"], row["shots_wisdom"], row["shots_adapt"],
                 row["shots_round_total"], row["shots_cumulative"],
-                row["new_dets_this_round"], row["seen_count"],
+                row["new_dets_this_round"], row["seen_count"], row["active"],
+                f"{admission_score:.15g}" if admission_score is not None else "",
             ))
     print(f"Round history written to {filepath}")
 
@@ -1350,7 +1372,8 @@ def write_round_summary(round_summary: List[Dict[str, Any]], output_dir: str, fi
     os.makedirs(output_dir, exist_ok=True)
     filepath = os.path.join(output_dir, filename)
     fieldnames = ["round", "n_active", "new_this_round", "enriched_this_round",
-                  "cumulative_unique_dets", "E0", "diag_tol"]
+                  "cumulative_unique_dets", "E0", "diag_tol", "active_sectors",
+                  "n_admitted", "n_candidates", "n_newly_admitted"]
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(fieldnames)
@@ -1363,8 +1386,31 @@ def write_round_summary(round_summary: List[Dict[str, Any]], output_dir: str, fi
                 row["cumulative_unique_dets"],
                 f"{e0:.15g}" if e0 is not None else "",
                 f"{tol:.15g}" if tol is not None else "",
+                row["active_sectors"], row["n_admitted"], row["n_candidates"], row["n_newly_admitted"],
             ))
     print(f"Round summary written to {filepath}")
+
+
+def write_ucsf_states(tagged_states: List[Tuple[Any, str]], round_history: List[Dict[str, Any]], output_dir: str,
+                      filename: str = "ucsf_states.csv") -> None:
+    """One row per state: its uid, open-shell orbitals (dash separated), determinant count, the first round it was in the
+    active set (blank if never), its total shots and the distinct determinants drawn from it."""
+    os.makedirs(output_dir, exist_ok=True)
+    filepath = os.path.join(output_dir, filename)
+    first_active, last = {}, {}
+    for row in round_history:
+        if row["active"] and row["uid"] not in first_active:
+            first_active[row["uid"]] = row["round"]
+        last[row["uid"]] = row
+    with open(filepath, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["uid", "lead_sen", "open_shell_orbitals", "ndets", "first_active_round", "shots_total", "dets_seen"])
+        for state, uid in tagged_states:
+            occupation = np.asarray(state[0][0]).astype(int)
+            open_shells = np.flatnonzero(occupation[0::2] != occupation[1::2])
+            writer.writerow((uid, len(open_shells), "-".join(str(p) for p in open_shells), len(state[0]),
+                             first_active.get(uid, ""), last[uid]["shots_cumulative"], last[uid]["seen_count"]))
+    print(f"UCSF states written to {filepath}")
 
 
 def write_pair_amplitude_pool(pool_rows: List[Tuple[List[int], float, float]], output_dir: str,
@@ -1597,6 +1643,7 @@ if __name__=="__main__":
             _checkpoint("clairvoyant_fci_solve")
 
         cached_ucsfs = None
+        ucsf_diagonal_energy = None
         if args.no_pairs:
             if args.shots / len(filtered_CSFs) < 1:
                 raise ValueError("Fewer shots than CSFs to sample from")
@@ -1771,6 +1818,11 @@ if __name__=="__main__":
                 for i, ucsf in enumerate(ucsfs)
             ]
             _ucsf_infix = f"_ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}"
+            if args.sector_admission_scorer == "two_state_energy_lowering":
+                # <U|H|U> does not depend on psi_0, so it lives in the UCSF cache entry and every sweep reuses it
+                energies = ucsf_diagonal_energies(ucsfs, args.input, nelec, os.path.join(cache_dir, ucsf_key) if cache_dir else None)
+                ucsf_diagonal_energy = {uid: float(e) for (_, uid), e in zip(tagged_states, energies)}
+                _checkpoint("ucsf_diagonal_energies")
 
         if args.no_pairs:
             _ucsf_ckpt_label = "no_pairs_skip"
@@ -1848,6 +1900,8 @@ if __name__=="__main__":
 
             elif args.adaptive_sampling_scorer == "uniform_sectors":
                 scorer = make_uniform_scorer()
+                if args.sector_admission_scorer is not None:     # admission needs psi_0 every round; the allocation stays uniform
+                    scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
 
             elif args.adaptive_sampling_scorer == "en_bandit_loo":
                 if args.adaptive_n_rounds < 2:
@@ -1905,6 +1959,9 @@ if __name__=="__main__":
                 first_round_uniform_frac=args.first_round_uniform_frac,
                 sector_of=({uid: int(uid.rsplit("lead_sen=", 1)[1]) for _, uid in tagged_states}
                            if args.gradual_sector_growth else None),
+                sector_admission_scorer=args.sector_admission_scorer,
+                sector_admission_threshold=args.sector_admission_threshold,
+                ucsf_diagonal_energy=ucsf_diagonal_energy,
                 **schedule_options,
             )
 
@@ -1947,6 +2004,9 @@ if __name__=="__main__":
                         f"_sectors{args.initial_sectors}_step{args.sector_step}")
                 if args.first_round_uniform_frac is not None:
                     _adaptive_sampling_infix += f"_firstrounduniformfrac{args.first_round_uniform_frac.replace('/', '-')}"
+                if args.sector_admission_scorer is not None:
+                    _adaptive_sampling_infix += (f"_sectoradmissionscorer{args.sector_admission_scorer}"
+                                                 f"_sectoradmissionthreshold{args.sector_admission_threshold:g}")
                 # en_bandit_loo/en_bandit_block/en_bandit_loo_goodturing are parameterized
                 # by window and beta; without these in the filename, different window/beta
                 # runs of the same scorer collide and silently overwrite each other's
@@ -1996,6 +2056,8 @@ if __name__=="__main__":
                                      f"round_history{_fname_stem}.csv")
                 write_round_summary(round_summary, args.output_dir,
                                      f"round_summary{_fname_stem}.csv")
+                write_ucsf_states(tagged_states, round_history, args.output_dir,
+                                  f"ucsf_states{_fname_stem}.csv")
 
         unique_sds = list(unique_sd_map.values())
 

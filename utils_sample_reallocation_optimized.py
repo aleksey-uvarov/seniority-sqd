@@ -313,6 +313,9 @@ def adaptive_sample(
     initial_sectors: Optional[List[int]] = None,
     sector_step: Optional[int] = None,
     scorer_name: Optional[str] = None,
+    sector_admission_scorer: Optional[str] = None,
+    sector_admission_threshold: Optional[float] = None,
+    ucsf_diagonal_energy: Optional[Dict[str, float]] = None,
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
@@ -338,6 +341,15 @@ def adaptive_sample(
     scorer_name : str, optional
         The scorer's ``--adaptive_sampling_scorer`` name; the scorers in SCORERS_BLIND_TO_NEVER_SAMPLED_STATES
         are refused under gradual sector growth.
+    sector_admission_scorer, sector_admission_threshold, ucsf_diagonal_energy : sector admission
+        Off unless ``sector_admission_scorer`` (a SECTOR_ADMISSION_SCORERS name), which needs gradual sector growth
+        (its schedule is the envelope), the threshold, a diagonalize_fn and no enrich_fn. Round 1 admits the
+        envelope's states. At the start of every later round each envelope state not yet admitted whose open-shell
+        pattern H connects to psi_0 (connected_to_psi0) is scored against the previous round's psi_0, and admitted
+        if its score exceeds the threshold; admitted states stay. The active set is the admitted states: everything
+        below (round-1 pool, prior, allocation scorer) sees only them. ``ucsf_diagonal_energy`` maps every uid to
+        <U|H|U> (Ha, with the core energy), needed by two_state_energy_lowering. A round without psi_0 (the
+        diagonalization failed) admits nothing.
     per_state_seed : int, optional
         If given, state i's draws in round r come from default_rng([per_state_seed, r, i]) instead of the
         shared `rng`, so a state's random numbers do not depend on how many shots OTHER states got.
@@ -374,19 +386,26 @@ def adaptive_sample(
         the state this round), ``shots_round_total`` (their sum),
         ``shots_cumulative`` (total shots allocated to the state so far,
         through this round), ``new_dets_this_round`` (globally-novel SDs
-        this state contributed to the shared bag this round), and
+        this state contributed to the shared bag this round),
         ``seen_count`` (cumulative count of distinct SDs drawn from this
-        state's own distribution so far, through this round).
+        state's own distribution so far, through this round), ``active``
+        (1 if the state was in this round's active set) and
+        ``admission_score`` (its sector admission score this round, or
+        ``None`` if it was not a connected candidate).
     round_summary : list of dict
         One record per round, with keys: ``round`` (1-indexed), ``n_active``
-        (number of states with nonzero budget this round), ``new_this_round``
+        (number of states with nonzero budget this round), ``active_sectors``
+        (the growth envelope's sectors, dash separated; "" without growth), ``new_this_round``
         (globally-novel SAMPLED SDs added to the bag this round),
         ``enriched_this_round`` (spin partners added by enrich_fn this round;
         0 without it), ``cumulative_unique_dets``
         (bag size after this round), ``E0`` (ground-state energy from the
         round's intermediate diagonalization, or ``None`` if the scorer does
-        not diagonalize or the diagonalization failed), and ``diag_tol``
-        (the tolerance used for that diagonalization, or ``None``).
+        not diagonalize or the diagonalization failed), ``diag_tol``
+        (the tolerance used for that diagonalization, or ``None``),
+        ``n_admitted`` (states in the active set), ``n_candidates`` (connected
+        candidates scored for admission) and ``n_newly_admitted``; without
+        sector admission the active set is the envelope and the last two are 0.
     """
     S = len(tagged_states)
     if S == 0:
@@ -396,6 +415,27 @@ def adaptive_sample(
 
     if gradual_sector_growth and (sector_of is None or any(u not in sector_of for u in all_uids)):
         raise ValueError("gradual sector growth needs sector_of to map every state to its seniority sector")
+    if (sector_admission_scorer is None) != (sector_admission_threshold is None):
+        raise ValueError("sector admission needs both its scorer and its threshold")
+    somo_mask: Dict[str, int] = {}
+    if sector_admission_scorer is not None:
+        if sector_admission_scorer not in SECTOR_ADMISSION_SCORERS:
+            raise ValueError(f"unknown sector admission scorer {sector_admission_scorer!r}; "
+                             f"one of {sorted(SECTOR_ADMISSION_SCORERS)}")
+        if not gradual_sector_growth:
+            raise ValueError("sector admission needs gradual sector growth: its schedule is the envelope admission draws from")
+        if sector_admission_threshold < 0:
+            raise ValueError(f"the sector admission threshold must be >= 0, got {sector_admission_threshold}")
+        if scorer_args.diagonalize_fn is None:
+            raise ValueError("sector admission scores against psi_0, so it needs a diagonalize_fn")
+        if enrich_fn is not None:
+            raise ValueError("sector admission assumes no candidate determinant is in the bag; spin enrichment between "
+                             "rounds puts open-shell partners of other states there")
+        if (sector_admission_scorer == "two_state_energy_lowering"
+                and (ucsf_diagonal_energy is None or any(u not in ucsf_diagonal_energy for u in all_uids))):
+            raise ValueError("two_state_energy_lowering needs ucsf_diagonal_energy for every state")
+        masks = open_shell_masks(np.array([state[0][0] for state, _ in tagged_states]))
+        somo_mask = {u: int(m) for u, m in zip(all_uids, masks)}
     schedule = _round_schedule(
         total_shots, n_rounds, first_round_uniform_frac,
         Counter(sector_of[u] for u in all_uids) if gradual_sector_growth else {None: S},
@@ -444,6 +484,7 @@ def adaptive_sample(
     round_history: List[Dict[str, Any]] = []
     round_summary: List[Dict[str, Any]] = []
 
+    admitted: Set[str] = set()
     for r, budgets in enumerate(schedule):
         print(f"\n  -- round {r+1}/{n_rounds} ", end="")
 
@@ -453,6 +494,22 @@ def adaptive_sample(
             print(f"| sectors {sorted(active_sectors)} ", end="")
         else:
             act_idx = list(range(S))
+        admission_scores: Dict[str, float] = {}
+        n_newly_admitted = 0
+        if sector_admission_scorer is not None:
+            if r == 0:
+                admitted.update(all_uids[i] for i in act_idx)
+            elif '_vec' in diag_cache:
+                admission_scores = _score_admission_candidates(
+                    [all_uids[i] for i in act_idx if all_uids[i] not in admitted], info, somo_mask, unique_sds,
+                    diag_cache, scorer_args, SECTOR_ADMISSION_SCORERS[sector_admission_scorer], ucsf_diagonal_energy)
+                newly = [u for u, s in admission_scores.items() if s > sector_admission_threshold]
+                admitted.update(newly)
+                n_newly_admitted = len(newly)
+            else:
+                print("| no ground state, nothing admitted ", end="")
+            act_idx = [i for i in act_idx if all_uids[i] in admitted]
+            print(f"| admitted {len(act_idx)} (+{n_newly_admitted} of {len(admission_scores)} connected) ", end="")
         act_uids = [all_uids[i] for i in act_idx]
         w_act = raw_w[act_idx]
         w_act = w_act / w_act.sum() if w_act.sum() > 0 else np.ones(len(act_idx)) / len(act_idx)
@@ -621,6 +678,7 @@ def adaptive_sample(
               + (f" +{enriched_this_round} spin partners" if enrich_fn is not None else "")
               + f" ({len(unique_sds)} total)")
 
+        act_set = set(act_uids)
         for u in all_uids:
             round_history.append({
                 "round": r + 1,
@@ -633,6 +691,8 @@ def adaptive_sample(
                 "shots_cumulative": total_shots_used[u],
                 "new_dets_this_round": new_dets_by_uid[u],
                 "seen_count": len(info[u]["seen"]),
+                "active": int(u in act_set),
+                "admission_score": admission_scores.get(u),
             })
 
         # ── intermediate diag (if scorer needs it) ──
@@ -666,6 +726,9 @@ def adaptive_sample(
             "cumulative_unique_dets": len(unique_sds),
             "E0": _round_E0,
             "diag_tol": _round_tol,
+            "n_admitted": len(act_uids),
+            "n_candidates": len(admission_scores),
+            "n_newly_admitted": n_newly_admitted,
         })
 
     print(f"\n{'='*60}")
@@ -739,6 +802,82 @@ def _h_coupling_to_bag(
             candidate_occ, bag_occ_matrix[bag_idx], lrdm=False)
         s += gs_coeffs[bag_idx] * h_off
     return s
+
+
+# ── sector admission: which never-funded states join the active set ─────────
+#
+# The admission scores of Izmaylov's adaptive subspace expansion (2026-10-10 note). A state's open-shell pattern
+# is a sector (the joint eigenspace of the local parities Z_{p,alpha} Z_{p,beta}); the UCSF is the fixed candidate
+# state in it. Neither score sees a sampling probability: they rank sectors against psi_0, while the allocation
+# scorer decides where the shots of the admitted ones go.
+
+def ucsf_support_residual(state: Any, bag_occ_matrix: np.ndarray, gs_coeffs: np.ndarray,
+                          args: ReoptScorerArgs) -> np.ndarray:
+    """r(d) = <d|H|psi_0> for every determinant d of the state's support, in its order. The support shares no
+    determinant with the bag (admission refuses enrichment between rounds), so r is the support's part of
+    (H - E_0)|psi_0>. ``gs_coeffs`` in the interleaved phase convention, as for _h_coupling_to_bag."""
+    return np.array([_h_coupling_to_bag(args, np.asarray(occ), bag_occ_matrix, gs_coeffs, coeff_floor=COEFF_CUTOFF)
+                     for occ in state[0]])
+
+
+def support_residual_norm(residual: np.ndarray, coefficients: np.ndarray, diagonal_energy: float, E0: float) -> float:
+    """D_res = ||r||^2 over the support (Ha^2; note Eq. 11 restricted to the determinants sampling can reach): the
+    steepest first-order energy decrease any unit-norm state on the support could give. Not an energy."""
+    return float(residual @ residual)
+
+
+def two_state_energy_lowering(residual: np.ndarray, coefficients: np.ndarray, diagonal_energy: float, E0: float) -> float:
+    """D_2state = (sqrt(gap^2 + 4 v^2) - gap) / 2 (Ha; note Eq. 19): the exact energy decrease from adding the UCSF to
+    psi_0 alone, with v = <U|H|psi_0> and gap = <U|H|U> - E_0; adding it to the whole bag lowers E_0 at least this
+    much. Written as 2 v^2 / (sqrt(gap^2 + 4 v^2) + gap) for gap > 0, where the difference form cancels."""
+    v = float(coefficients @ residual)
+    gap = diagonal_energy - E0
+    root = np.sqrt(gap * gap + 4.0 * v * v)
+    return float(2.0 * v * v / (root + gap)) if gap > 0 else float((root - gap) / 2.0)
+
+
+SECTOR_ADMISSION_SCORERS: Dict[str, Callable[[np.ndarray, np.ndarray, float, float], float]] = {
+    "support_residual_norm": support_residual_norm,
+    "two_state_energy_lowering": two_state_energy_lowering,
+}
+
+
+def open_shell_masks(occ_matrix: np.ndarray) -> np.ndarray:
+    """Bit p set where spatial orbital p is singly occupied, one int64 per row of interleaved occupation vectors."""
+    occ = np.asarray(occ_matrix).astype(np.int8)
+    open_shells = occ[:, 0::2] != occ[:, 1::2]
+    return open_shells.astype(np.int64) @ (np.int64(1) << np.arange(open_shells.shape[1], dtype=np.int64))
+
+
+def connected_to_psi0(candidate_masks: np.ndarray, bag_occ_matrix: np.ndarray, gs_coeffs: np.ndarray) -> np.ndarray:
+    """Which candidates H can connect to psi_0: their open-shell pattern differs in at most 4 orbitals from that of a
+    bag determinant with |c| >= COEFF_CUTOFF (a double excitation moves two electrons, changing at most 4 orbitals
+    between open and closed). Exact as a filter: every candidate it drops has r = 0 under the same cutoff."""
+    sources = np.unique(open_shell_masks(bag_occ_matrix[np.abs(gs_coeffs) >= COEFF_CUTOFF]))
+    connected = np.zeros(len(candidate_masks), dtype=bool)
+    for source in sources:
+        connected |= np.bitwise_count(candidate_masks ^ source) <= 4
+    return connected
+
+
+def _score_admission_candidates(candidates: List[str], info: Dict[str, dict], somo_mask: Dict[str, int],
+                                bag: List[Any], diag_cache: Dict[str, Any], args: ReoptScorerArgs,
+                                admission_score: Callable[[np.ndarray, np.ndarray, float, float], float],
+                                ucsf_diagonal_energy: Optional[Dict[str, float]]) -> Dict[str, float]:
+    """The admission score of every candidate H connects to the previous round's psi_0, keyed by uid."""
+    if not candidates:
+        return {}
+    bag_occ_matrix = np.array([sd[0][0] for sd in bag])
+    gs_coeffs = pyci_to_interleaved_phase(bag_occ_matrix) * np.asarray(diag_cache['_vec'], dtype=float)
+    connected = connected_to_psi0(np.array([somo_mask[u] for u in candidates], dtype=np.int64), bag_occ_matrix, gs_coeffs)
+    scores = {}
+    for uid in (u for u, keep in zip(candidates, connected) if keep):
+        state = info[uid]["state"]
+        residual = ucsf_support_residual(state, bag_occ_matrix, gs_coeffs, args)
+        scores[uid] = admission_score(residual, np.asarray(state[2], dtype=float),
+                                      ucsf_diagonal_energy[uid] if ucsf_diagonal_energy is not None else np.nan,
+                                      diag_cache['_E0'])
+    return scores
 
 
 # ── EN scorer (oracle): Epstein-Nesbet perturbative energy lowering ─────────

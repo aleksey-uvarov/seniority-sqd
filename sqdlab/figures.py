@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator
 from scipy.stats import probplot
 from . import plots
 from .analysis import (ablation_grid, add_scorer, contrast_rows, has_contrast, main_subset, no_data_note, panel_rows, prepare, replicate_points, restrict, select,
@@ -668,7 +669,7 @@ def diagnostics(study: Study, output: Path) -> list[Made]:
     selection = headline_selection(output)
     extra = (round_shares, seniority_shares, runtime, lognormality) if statistical_and_sampling_figures(study) else ()
     made = []
-    for draw in (*extra, spin, seniority_weights):
+    for draw in (*extra, spin, seniority_weights, error_vs_funded_states, sector_rounds):
         made += draw(study, output, selection)
     return made
 
@@ -709,6 +710,79 @@ def round_shares(study: Study, output: Path, selection: Mapping[str, Any]) -> li
     plots.legend_below(fig, axes, columns=2)
     return [emit(fig, output, 'diagnostics/round_shares', 'Per adaptive round: zero-score states and funded states that add no determinants (headline scorers).',
                  metrics, headline_text(selection))]
+
+
+ROUND_CURVE = ['condition', 'scorer', 'rounds']      # one adaptive-round curve per experiment, scorer and round count (plus the knobs that split it)
+
+
+def error_vs_funded_states(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
+    """Error of every round's intermediate diagonalization against the states funded so far, at each system's largest budget."""
+    metrics = largest_budget(read(output, 'round_metrics'))
+    if metrics.empty or 'E_ref' not in metrics or (metrics.E0 - metrics.E_ref).isna().all():
+        return []
+    metrics = add_scorer(metrics).assign(round_error=lambda f: (f.E0 - f.E_ref).abs())
+    links, labels = read(output, 'round_run_links'), experiment_labels(study)
+    extra = separating_knobs(metrics, ['system', *ROUND_CURVE])
+    arms = list(dict.fromkeys(metrics[['condition', 'scorer', *extra]].astype(str).itertuples(index=False, name=None)))
+    rounds = sorted(metrics.rounds.dropna().unique())
+    systems = systems_of(study, metrics)
+    fig, axes = panels(study, systems, panel=(5.0, 4.0))
+    for j, system in enumerate(systems):
+        ax, here = axes[0, j], metrics[metrics.system == system]
+        ax.set_title(f'{plots.system_title(study, system)}, {shots_label(here.shots.iloc[0])} shots', fontsize=plots.TITLE_SIZE)
+        for _, rows in here.groupby([*ROUND_CURVE, *extra], sort=False, dropna=False):
+            first = rows.iloc[0]
+            color = plots.CYCLE[arms.index(tuple(first[['condition', 'scorer', *extra]].astype(str))) % len(plots.CYCLE)]
+            mean = rows.groupby('round').agg(funded=('n_funded_cumulative', 'mean'),
+                                             error=('round_error', lambda e: np.exp(np.log(e).mean())))
+            ax.plot(mean.funded, mean.error, color=color, ls=plots.LINESTYLES[rounds.index(first.rounds) % len(plots.LINESTYLES)],
+                    marker='o', markersize=3, label=plots.curve_label(labels.get(first.condition, first.condition)
+                                                                      + plots.knobs_text(first, extra), rows, counts=[rows.replicate.nunique()]))
+            final = links[links.history_file.isin(rows.history_file)].final_error.dropna() if len(links) else []
+            ax.plot([mean.funded.iloc[-1]] * len(final), final, ls='', marker='*', mfc='none', color=color, markersize=8)
+        plots.loglog(ax, 'UCSF states funded so far', ERROR, chem=study.chem_acc_ha)
+    axes[0, 0].plot([], [], ls='', marker='*', mfc='none', color='gray', label='Final reported error (one star per post-sampling processing)')
+    plots.legend_below(fig, axes, columns=2)
+    return [emit(fig, output, 'diagnostics/error_vs_funded_ucsf_states',
+                 'Per adaptive round: error of the intermediate diagonalization (geometric mean over replicates) against the number of UCSF '
+                 'states that have received shots so far, at each system\'s largest budget; open stars: the final reported error.',
+                 metrics, 'every experiment')]
+
+
+def sector_rounds(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
+    """Per round and seniority sector: the new determinants and the shots, one grid per round count (rows: experiments), at the largest budget."""
+    sectors = largest_budget(read(output, 'sector_shots'))
+    if sectors.empty or 'new_dets_round' not in sectors:
+        return []
+    sectors = add_scorer(sectors)
+    labels = experiment_labels(study)
+    extra = separating_knobs(sectors, ['system', *ROUND_CURVE, 'lead_sen'])
+    seniorities = sorted(sectors.lead_sen.dropna().unique())
+    colors = dict(zip(seniorities, plots.plt.cm.viridis(np.linspace(0, .9, len(seniorities)))))
+    systems = systems_of(study, sectors)
+    made = []
+    for count in sorted(sectors.rounds.dropna().unique()):
+        at = sectors[sectors.rounds == count]
+        arms = list(at.groupby(['condition', 'scorer', *extra], sort=False, dropna=False))
+        for column, ylabel, what in (('new_dets_round', 'New determinants', 'new determinants added to the bag'), ('shots_round', 'Shots', 'shots')):
+            fig, axes = plots.grid(len(arms), len(systems), panel=(3.4, 2.4))
+            for i, (_, arm) in enumerate(arms):
+                first = arm.iloc[0]
+                for j, system in enumerate(systems):
+                    ax, here = axes[i, j], arm[arm.system == system]
+                    for sen, rows in here.groupby('lead_sen'):
+                        mean = rows.groupby('round')[column].mean()
+                        ax.plot(mean.index, mean.values, color=colors[sen], marker='o', markersize=3, label=f'Seniority {int(sen)}')
+                    ax.set_yscale('symlog', linthresh=1)
+                    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+                    ax.set(xlabel='Adaptive round', ylabel=ylabel)
+                    ax.set_title(f'{plots.system_title(study, system)}: {labels.get(first.condition, first.condition)}'
+                                 + plots.knobs_text(first, extra), fontsize=plots.TITLE_SIZE * .8)
+            plots.legend_below(fig, axes, columns=len(seniorities))
+            made.append(emit(fig, output, f'diagnostics/sector_{column}_rounds{int(count)}',
+                             f'Per adaptive round and seniority sector, at {int(count)} rounds: the {what} (mean over replicates), one row per experiment, '
+                             f'at each system\'s largest budget.', at, 'every experiment'))
+    return made
 
 
 def seniority_shares(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:

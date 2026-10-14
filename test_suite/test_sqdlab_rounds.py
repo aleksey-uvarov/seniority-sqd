@@ -34,6 +34,18 @@ def test_round_metrics_missing_scores_and_funded_zero_new():
     assert old.funded_zero_new_share.isna().all()
 
 
+def test_round_metrics_count_funded_states_and_each_sectors_round():
+    frame = pd.DataFrame({'round':[1,1,1,2,2,2],
+        'uid':['a|lead_sen=0','b|lead_sen=2','c|lead_sen=2']*2,
+        'score':[np.nan]*3+[0.,1.,3.], 'shots_adapt':[0,0,0,0,1,3], 'shots_round_total':[4,0,0,0,1,3],
+        'shots_cumulative':[4,0,0,4,1,3], 'new_dets_this_round':[2,0,0,0,1,2]})
+    rounds, sectors = history_metrics(frame)
+    assert rounds.n_funded_cumulative.to_list() == [1, 3]
+    by = sectors.set_index(['round', 'lead_sen'])
+    assert by.loc[(2, 2), ['n_funded_states', 'shots_round', 'new_dets_round']].to_list() == [2, 4.0, 3.0]
+    assert by.loc[(1, 2), ['n_funded_states', 'shots_round', 'new_dets_round']].to_list() == [0, 0.0, 0.0]
+
+
 def test_round_matching_does_not_pool_round_counts():
     name = 'round_history_x_csf0-9_ucsf0-9_sen6_shots10000_uniform_adaptive_scoreren_expl0.0_adapt1.0_rounds3.csv'
     candidates = pd.DataFrame(dict(fcidump=['x','x'], senset=['0-2-4-6']*2, method=['en']*2,

@@ -534,6 +534,15 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     replace(_simple("sector_step", "sector_step", "--sector-step", cast=parse_int, label="sector step", applies=_ADAPTIVE,
                     default=Default.OMIT, pp_forward=False, stem=Stem("step"), token="step"),
             read=_read_growth_setting("sector_step")),
+    # Sector admission (utils_sample_reallocation_optimized.adaptive_sample): under growth, from round 2 on an envelope state gets shots
+    # only once H connects it to psi_0 and its admission score exceeds the threshold (Ha^2 for support_residual_norm, Ha for
+    # two_state_energy_lowering). Records written before it (2026-10-14): no admission (None).
+    _simple("sector_admission_scorer", "sector_admission_scorer", "--sector-admission-scorer", cast=str, label="sector admission",
+            applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
+            choices=frozenset({"support_residual_norm", "two_state_energy_lowering"}), stem=Stem("sectoradmissionscorer")),
+    _simple("sector_admission_threshold", "sector_admission_threshold", "--sector-admission-threshold", cast=parse_float,
+            label="admission threshold", applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
+            stem=Stem("sectoradmissionthreshold")),
     # Per-state RNG streams (main.py --per_state_seeding, docs/per_state_seeding.tex): same law per run, common
     # random numbers across runs that share a seed. Records written before the flag existed used the shared stream.
     _simple("per_state_seeding", "per_state_seeding", "--per-state-seeding", cast=parse_bool,
