@@ -687,9 +687,27 @@ enrich = true
 split_spins = false
 pp_rot = ["analytical_max20"]
 
+# UCJ-SQD baseline: the existing data (owner, 2026-10-14), read only, as in studies/n2_important_reruns.toml.
+[[experiment]]
+dir = "experiments/standard_sqd_results/10O_minimal_examples_no_cheating_orbenes"
+generate = false
+driver = "ucj"
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+label = "UCJ-SQD, post-sampling rotation"
+
 [benchmark]
 exact_pt_amplitude_access = false
 label = "Provisional pilot headline: sector admission by two-state energy lowering above 1e-5 Ha, exact PT without amplitude access, EN-CSF angles, R = 3."
+
+[benchmark.ucj]
+reps = [1, 2, 3]
+include_legacy = true
+frame = "HF"
+rotated = false       # UCJ-SQD energy before its rotation, as in the important reruns
+
+[benchmark.ucj.curve]
+reps = [3]
 
 [benchmark.qsense]
 experiment = ["n2_10o_sector_admission_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_admission_two_state_energy_lowering_1e-5", "n2_10o_sector_admission_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_admission_two_state_energy_lowering_1e-5_sectors0-2-4"]
