@@ -793,6 +793,7 @@ reference = "uniform_sectors"
 levels = ["uniform_sectors", "en_noamp"]
 filter = { pp_rot = ["analytical_max20"], gradual_sector_growth = [true], rounds = [3, 9] }
 blocks = ["system", "rounds", "sector_selection"]
+curves_by = "sector_selection"     # one curve (and one test) per selection; panel rows are the round counts
 defined_by = ["method", "amp_access"]
 dimension = true
 

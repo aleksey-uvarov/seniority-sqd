@@ -31,11 +31,11 @@ If H does not couple a sector to psi_0, r = 0 and both scores are exactly 0.
 - round 1 is one uniform pool over the seed states, because no scores exist yet;
 - from round 2 on, exact PT without amplitude access allocates among the active (growth) or admitted (admission) states.
 
-Not tested here:
-- uniform allocation within the active set (`uniform_sectors`);
-- non-adaptive uniform sampling.
+Newly opened or admitted states get no extra uniform batch: they compete for the round's shots through the score.
 
-So these results do not separate choosing the sectors from allocating the shots inside them (§6).
+Two negative controls (added the same day, §4):
+- `uniform_sectors`: the same selection, with each round's shots uniform over the active states;
+- `uniform`: non-adaptive uniform over all 466 (N2) or 512 (Fe2S2) states. It reproduces the important reruns' replicate 1 exactly.
 
 **Arms.** EN-CSF angles, R = 3 and 9, 1e5 / 1e6 / 1e7 shots, one replicate:
 - all states from round 1;
@@ -116,7 +116,35 @@ From {0}, a strict D_2state threshold admits only about 15 states and stalls at 
 the sectors that matter. The wider seed puts them in round 1. Growth is slightly worse from the wider seed (0.487 against 0.397, with the
 dimension 8,421 → 21,118). Round 1 spreads its uniform pool over 256 states instead of 1.
 
-## 4. Fe2S2: the spin trap, so admission never leaves the seed
+## 4. Negative controls: what the selection does and what the allocation does
+
+Error in mHa / dimension, R = 3, after the analytical rotation; exact PT → `uniform_sectors`. For "all states", the second column is
+non-adaptive uniform.
+
+| N2, 1e7 shots | 1.10 Å | 1.50 Å | 2.50 Å |
+|---|---|---|---|
+| all states | 0.124 → 1.05 | 0.536 → 1.22 | 0.456 → 0.834 |
+| growth | 0.126 / 7,212 → 0.155 / 27,126 | 0.607 / 8,023 → 0.639 / 31,729 | 0.487 / 21,118 → 0.806 / 35,592 |
+| D_res > 1e-6 | 0.127 / 6,914 → 0.121 / 7,723 | 0.607 / 7,963 → 0.590 / 9,045 | 0.487 / 21,058 → 0.776 / 22,939 |
+| D_res > 1e-4 | 0.412 / 2,198 → 0.408 / 2,485 | 0.955 / 4,043 → 0.942 / 4,534 | 0.698 / 17,758 → 0.982 / 19,731 |
+| D_2state > 1e-6 | 0.265 / 3,838 → 0.262 / 4,181 | 0.857 / 4,557 → 0.862 / 5,195 | 0.839 / 17,955 → 1.11 / 20,007 |
+
+At 1e6 the same pattern holds. Exact PT against non-adaptive uniform over all states gives ×12 / ×5 / ×1.8 at 1.10 / 1.50 / 2.50 Å.
+
+- **Adaptivity over all states is worth ×2–12 on N2 and ×1.75 on Fe2S2** at 1e7 (0.0147 against 0.0258 mHa), more at lower budgets.
+- **Under admission at 1.10 and 1.50 Å, uniform allocation matches exact PT.** Once the residual norm has picked the states, the
+  allocation scorer adds nothing within replicate noise.
+  - D_res > 1e-6 with uniform shots (0.121 mHa / 7,723 at 1.10 Å) does as well as growth with exact PT (0.126 / 7,212), with no
+    per-state scorer.
+  - Under growth, uniform allocation spreads shots over every opened state (dimension ×3.8–4.0) and is slightly worse.
+- **At 2.50 Å exact PT still helps inside every selection (×1.3–1.6).** The {0, 2, 4} seed puts 256 states in round 1, so the
+  selection is broad and the allocation has work to do.
+- **Fe2S2 growth:** exact PT beats `uniform_sectors` ×1.6–3.3 at 1e5–1e6 and ×1.2–1.3 at 1e7 (R = 4 and 9). Under admission the two are
+  identical: the trap leaves a single state.
+
+Caveats: one replicate; the 1.10 and 1.50 Å "equal" calls are differences of a few percent, inside the measured replicate noise.
+
+## 5. Fe2S2: the spin trap, so admission never leaves the seed
 
 **Result.**
 - Every admission arm, at every threshold and budget, stays on the seed UCSF: 252 determinants, 15.78 mHa.
@@ -162,7 +190,7 @@ is the singlet.
 
 Spin enrichment does not help, because the 252 determinants are already spin-complete.
 
-## 5. How far one replicate can be trusted
+## 6. How far one replicate can be trusted
 
 The replicate scatter measured on the important reruns (exact PT, same settings; N2 5 replicates, Fe2S2 10):
 
@@ -185,17 +213,16 @@ The replicate scatter measured on the important reruns (exact PT, same settings;
 The paired tests in the report are descriptive only (one pair per cell). Three replicates give confidence intervals. A significance test
 needs about 6, since the smallest two-sided Wilcoxon p is 2/2ⁿ (0.25 at n = 3, 0.03 at n = 6).
 
-## 6. Open decisions (owner)
+## 7. Open decisions (owner)
 
-1. **The allocation contrast.** Add `uniform_sectors` (uniform within the active set) for growth and for the admission thresholds that
-   reach chemical accuracy, plus non-adaptive uniform sampling (reproduced with the same seeds). This separates choosing sectors from
-   allocating shots.
-2. **Replicates 2–3**, or 6 for tests.
+1. **Replicates 2–3**, or 6 for tests. The §4 finding (admission plus uniform shots ≈ growth plus exact PT at 1.10 and 1.50 Å) is the
+   one to confirm: if it holds, residual-norm admission could replace the per-state allocation scorer.
+2. Done 2026-10-14: the allocation contrast (§4).
 3. **Fe2S2:** seed {8, 10}, or spin targeting first.
 4. **Whether admission is worth pursuing.** On N2 its only lever is a smaller space at a higher error, and growth plus exact PT is
    already near that trade-off. If kept, D_res is the gate to keep (robust to a poor UCSF; f flags poor ones).
 
-## 7. Data and regeneration
+## 8. Data and regeneration
 
 Data is on disk in the worktree, not committed:
 - `experiments/N2_sweep_sector_admission/` (with the archived 2.50 Å {0} runs)
@@ -213,7 +240,7 @@ python -m sqdlab.report studies/<study>.toml --compile-tex              # tecton
 
 Figures:
 - `benchmark/error_vs_{shots,dimension}_{headline,variants}`
-- `ablations/` (growth vs all states, each scorer vs growth, rounds)
+- `ablations/` (growth vs all states, each scorer vs growth, rounds, allocation_within_selection, exact_pt_vs_uniform)
 - `diagnostics/error_vs_funded_ucsf_states`
 - `diagnostics/sector_{new_dets,shots}_round_rounds{3,4,9}`
 
