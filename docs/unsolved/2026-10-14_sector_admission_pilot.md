@@ -1,113 +1,223 @@
 # Sector admission: pilot on N2 (10e,10o) and Fe2S2 (10e,10o), 2026-10-14
 
-Status: pilot done, one replicate; awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`), not merged.
+Status: pilot done, **one replicate**; awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`), not merged.
+Reports: `results/n2/sector_admission/`, `results/fe2s2/sector_admission/` (README index, `figures/all_figures.pdf`,
+`tables/all_tables.pdf`, `csv/`).
 
-## What was tested
+## 1. What was tested
 
-Sector admission (`main.py --sector_admission_scorer`, `--sector_admission_threshold`) chooses each round's active UCSFs from the
-previous round's SQD ground state psi_0, with a scorer separate from the shot allocation, following Izmaylov's note "Adaptive subspace
-expansion" (2026-10-10). Round 1 samples the seed sectors. From round 2 on, a UCSF not yet admitted is scored only if H connects its
-open-shell pattern to psi_0, and it is admitted if its score passes the threshold. Admitted UCSFs stay. Exact PT without amplitude
-access then allocates the shots among the admitted UCSFs.
+**The idea.** Sector growth opens seniority sectors on a fixed timetable. Sector admission instead chooses each round's active UCSFs
+from the previous round's SQD ground state psi_0, using a scorer separate from the shot allocation. It follows Izmaylov's note
+"Adaptive subspace expansion" (2026-10-10).
 
-The two scores:
-- `support_residual_norm`: D_res = ||<d|H|psi_0>||^2 over the UCSF's determinants, in Ha^2 (note Eq. 11, restricted to the UCSF support).
-- `two_state_energy_lowering`: D_2state from the 2x2 problem [[E0, v], [v, <U|H|U>]], with v = <U|H|psi_0>, in Ha (note Eq. 19).
+Each round:
+- Round 1 samples only the seed sectors.
+- From round 2 on, a UCSF not yet admitted is scored only if H connects its open-shell pattern to psi_0. It is admitted if its score
+  passes the threshold.
+- Admitted UCSFs stay admitted.
 
-Every scored candidate also records both scores and the capture fraction f = v^2/||r||^2 (Eq. 15) in `round_history`.
+**The scores.** Both are built from the residual psi_0 leaves in the candidate's determinants, r(d) = <d|H|psi_0>.
 
-Studies: `studies/n2_10o_sector_admission.toml` and `studies/fe2s2_10o_sector_admission.toml`.
-- Settings: EN-CSF angles, R = 3 and 9 (Fe2S2 growth: 4 and 9), 1e5 / 1e6 / 1e7 shots, one replicate.
-- Seeds: N2 from {0}, Fe2S2 from {10}.
-- `seed_salt` pairs replicate 1 with the important reruns. The "all states" arm reproduces their replicate 1 exactly (ΔE = 0 and the same
-  dimension in all 18 N2 cells), so the branch with admission off changes nothing.
+- `support_residual_norm`, D_res = Σ_d r(d)², in Ha² (note Eq. 11). ||r|| is half the steepest first-order energy slope that any
+  state on the UCSF's determinants could give. It does not depend on the UCSF's own coefficients.
+- `two_state_energy_lowering`, D_2state, in Ha (note Eq. 19). It is the exact energy drop from diagonalizing H in span{psi_0, U}:
+  [[E0, v], [v, ε]] with v = <U|H|psi_0> and ε = <U|H|U>, giving (√(gap² + 4v²) − gap)/2 with gap = ε − E0.
+  - For weak coupling this is v²/gap: Epstein–Nesbet PT2 with the whole UCSF as one configuration.
+  - v² ≤ ||r||². The capture fraction f = v²/||r||² (Eq. 15) says how much of the best possible gain the fixed UCSF gets.
 
-Arms:
+If H does not couple a sector to psi_0, r = 0 and both scores are exactly 0.
+
+**Shot allocation.** It is the same in every arm:
+- round 1 is one uniform pool over the seed states, because no scores exist yet;
+- from round 2 on, exact PT without amplitude access allocates among the active (growth) or admitted (admission) states.
+
+Not tested here:
+- uniform allocation within the active set (`uniform_sectors`);
+- non-adaptive uniform sampling.
+
+So these results do not separate choosing the sectors from allocating the shots inside them (§6).
+
+**Arms.** EN-CSF angles, R = 3 and 9, 1e5 / 1e6 / 1e7 shots, one replicate:
 - all states from round 1;
-- sector growth from the seed, step 4;
+- sector growth, step 4;
 - admission by D_2state above 1e-4, 1e-5 and 1e-6 Ha;
-- admission by D_res above 1e-4, 1e-6 and 1e-8 Ha^2.
+- admission by D_res above 1e-4, 1e-6 and 1e-8 Ha².
 
 Every sector is open from round 2 in the admission arms, so admission alone decides.
 
-## N2: admission trades accuracy for dimension along the existing curve
+**Seeds.**
 
-Error (mHa), diagonalized dimension and UCSF states funded, at 1e7 shots, R = 3, after the analytical rotation (466 states in all):
+| system | seed | what it is |
+|---|---|---|
+| N2 1.10 and 1.50 Å | {0} | one CSF, the closed shell. Its UCSF holds all 252 seniority-0 determinants. |
+| N2 2.50 Å | the whole sectors {0, 2, 4} | 256 UCSFs, as in the 14o growth studies. A first run seeded {0} is kept for comparison (§3). |
+| Fe2S2 | {10} | one CSF. Fe_A's orbitals (0–4) are coupled to S = 5/2, Fe_B's (5–9) to S = 5/2, and the two to a singlet: the first genealogical coupling. |
 
-| arm | 1.10 Å | 1.50 Å | 2.50 Å |
+**Pairing.** `seed_salt` pairs replicate 1 with the important reruns. The "all states" arm reproduces their replicate 1 exactly
+(ΔE = 0 and the same dimension in all 18 N2 cells), so the branch with admission off changes nothing.
+
+**Baselines.** Your existing UCJ-SQD baselines (read only) and HCI.
+
+## 2. N2: which scores worked
+
+Error in mHa / diagonalized dimension / UCSFs funded, at 1e7 shots, R = 3, after the analytical rotation (466 UCSFs in all):
+
+| arm | 1.10 Å | 1.50 Å | 2.50 Å (seed {0, 2, 4}) |
 |---|---|---|---|
 | all states | 0.124 / 25,353 / 466 | 0.536 / 30,620 / 466 | 0.456 / 32,360 / 466 |
-| growth {0}, step 4 | 0.126 / 7,212 / 115 | 0.607 / 8,023 / 115 | 0.397 / 8,421 / 118 |
-| D_res > 1e-8 | identical to growth | identical to growth | identical to growth |
-| D_res > 1e-6 | 0.127 / 6,914 / 108 | 0.607 / 7,963 / 113 | 0.398 / 8,167 / 114 |
-| D_res > 1e-4 | 0.412 / 2,198 / 34 | 0.955 / 4,043 / 57 | 0.743 / 4,543 / 59 |
-| D_2state > 1e-6 | 0.265 / 3,838 / 57 | 0.857 / 4,557 / 62 | 1.426 / 4,275 / 57 |
-| D_2state > 1e-5 | 1.338 / 2,284 / 35 | 3.188 / 2,603 / 37 | 1.844 / 2,963 / 35 |
-| D_2state > 1e-4 | 2.098 / 1,482 / 20 | 6.069 / 1,789 / 24 | 58.32 / 1,223 / 13 |
+| growth, step 4 | 0.126 / 7,212 / 115 | 0.607 / 8,023 / 115 | 0.487 / 21,118 / 310 |
+| D_res > 1e-8 | = growth | = growth | = growth |
+| D_res > 1e-6 | 0.127 / 6,914 / 108 | 0.607 / 7,963 / 113 | 0.487 / 21,058 / 309 |
+| D_res > 1e-4 | 0.412 / 2,198 / 34 | 0.955 / 4,043 / 57 | 0.698 / 17,758 / 268 |
+| D_2state > 1e-6 | 0.265 / 3,838 / 57 | 0.857 / 4,557 / 62 | 0.839 / 17,955 / 271 |
+| D_2state > 1e-5 | 1.338 / 2,284 / 35 | 3.188 / 2,603 / 37 | 1.083 / 17,303 / 263 |
+| D_2state > 1e-4 | 2.098 / 1,482 / 20 | 6.069 / 1,789 / 24 | 1.527 / 16,674 / 256 |
+| UCJ-SQD (reps 3) | 14.1 / 355 | 17.7 / 771 | 7.15 / 495 |
 
-R = 9 gives the same picture (within 0.05 mHa, except all states at 1.50 Å).
+**Chemical accuracy (1.6 mHa).**
+- Every D_res threshold reaches it at every geometry: from 1e5 shots at 1.10 and 2.50 Å, from 1e6 at 1.50 Å. That is the same budget as growth and all states.
+- D_2state > 1e-6 reaches it everywhere, at the same budgets.
+- D_2state > 1e-5 misses at 1.50 Å.
+- D_2state > 1e-4 misses at 1.10 and 1.50 Å; at 2.50 Å it reaches it only at 1e7 (1.53 mHa).
 
-What this shows:
-- **At low thresholds (D_res ≤ 1e-6 Ha^2) admission changes nothing.** Exact PT already funds only about 115 of the 466 states under growth, and admission at 1e-8 admits exactly the states it funds, giving identical runs.
-- **Higher thresholds cut the dimension 2–5× and raise the error 2–20×.**
-  - In the error-vs-dimension figures, the admission points lie on the growth / all-states trend, not below it.
-  - HCI stays 1–2 orders of magnitude lower at equal dimension.
-- **The two scores rank candidates almost identically.** Spearman 0.91–0.99 between D_2state and D_res over the same candidates in every round, so they differ in threshold units, not in order.
+**What the numbers say.**
+- **At low thresholds, admission does nothing beyond growth.** At D_res ≤ 1e-6 Ha², admission picks the same ~115 states that exact PT already funds under growth, and at 1e-8 the runs are identical. Exact PT already gives zero shots to the other ~350 states.
+- **At higher thresholds it shrinks the space at a cost in error.**
+  - At 1.10 and 1.50 Å, D_res > 1e-4 cuts the dimension 2–3× (7,212 → 2,198 at 1.10 Å) and raises the error 1.6–3.3× (0.126 → 0.412 mHa), still within chemical accuracy.
+  - At 2.50 Å the seed already holds 256 of the 466 UCSFs, so the dimension falls by only about 15 % (21,118 → 17,758).
+  - In the error-vs-dimension figures the admission points lie on the growth / all-states trend, not below it.
+  - HCI is 1–2 orders of magnitude lower at equal dimension.
+- **Against UCJ-SQD**, every admission arm is 5–100× lower in error at 1e7, at a 5–40× larger dimension.
+- **The two scores rank candidates almost identically.** Spearman 0.91–0.99 over the same candidates in every round, so in practice they differ in threshold units.
 - **D_2state undercounts when stretched.**
-  - The median capture fraction f is 0.29 / 0.22 / 0.01 at 1.10 / 1.50 / 2.50 Å in round 2, and smaller in round 3.
-  - So one spin coupling with EN-CSF angles captures little of a sector's residual at 2.50 Å.
-  - That is why D_2state > 1e-4 Ha admits only 7 states there in round 2 and ends at 58 mHa.
-- **Most connected candidates have no residual.** Of the 255 candidates connected to the seniority-0 psi_0 in round 2, only about 57 have D_res above 1e-8; the rest are symmetry-forbidden.
+  - The median capture fraction f is 0.29 / 0.22 / 0.01 at 1.10 / 1.50 / 2.50 Å in round 2.
+  - So one spin coupling with EN-CSF angles captures little of a sector's residual, and D_2state scores important sectors low.
+  - This is why D_2state needs a lower threshold than D_res to reach the same accuracy.
+  - D_res does not depend on how well the UCSF fits, which makes it the more robust gate.
+- **Most connected candidates carry no residual.** Of the 255 candidates connected to the seniority-0 psi_0 in round 2, only about 57 have D_res > 1e-8; the rest are symmetry-forbidden.
+- **Rounds hardly matter.** Admission happens almost entirely in rounds 2 and 3. For example, admitted counts per round at 2.50 Å, D_res > 1e-6, R = 9 are 1, 58, 113, 114, 114, … (first run).
 
-## Fe2S2: psi_0 from the seniority-10 seed is an exact eigenstate, so admission never leaves it
+## 3. N2 2.50 Å: the seed matters for admission
 
-Every admission arm, at every threshold and budget, stays on the single seniority-10 UCSF:
-- 252 determinants, error 15.78 mHa, against 0.02 mHa for all states and growth at 1e7.
-- In rounds 2 and 3, all 255 connected candidates score D_res ≤ 2e-23 Ha^2 and D_2state ≤ 6e-25 Ha.
+The first run seeded 2.50 Å with {0} only. Those runs are archived in
+`experiments/N2_sweep_sector_admission/_superseded_2p50_seed0_first_run_2026-10-14/`.
 
-This is physics, not a bug. Checked independently on the full FCI space (PyCI, 63,504 determinants):
-- The lowest state of the seniority-10 block (E = −116.501403 Ha) has ||(H − E)psi||^2 ≤ 3e-27 in every seniority sector.
-- Its energy equals that of the all-alpha determinant: it is the ferromagnetic S = 5 state.
-- H cannot connect an S = 5 state to a determinant with a doubly occupied orbital (at most S = 4), so it is an exact eigenstate of the full H, 15.8 mHa above FCI (−116.517180 Ha).
-- The antiferromagnetic ground state needs the seniority-8 excursions (superexchange). A seed of {10} alone leaves psi_0 in this spin trap, where every residual-based score is zero.
+Error in mHa at 1e7, R = 3, seed {0} → seed {0, 2, 4}:
 
-The all-states and growth arms escape only because they sample seniority 8 regardless of psi_0.
+| arm | seed {0} | seed {0, 2, 4} |
+|---|---|---|
+| growth | 0.397 | 0.487 |
+| D_res > 1e-4 | 0.743 | 0.698 |
+| D_2state > 1e-6 | 1.43 | 0.84 |
+| D_2state > 1e-5 | 1.84 | 1.08 |
+| D_2state > 1e-4 | 58.3 | 1.53 |
 
-This is the structural spin trap of `spin_targeting_and_spin_traps.md`. Any psi_0-driven admission needs a seed whose psi_0 is not an
-eigenstate in the wrong spin sector. Options:
+From {0}, a strict D_2state threshold admits only about 15 states and stalls at 58 mHa: the low capture fraction (median f 0.01) hides
+the sectors that matter. The wider seed puts them in round 1. Growth is slightly worse from the wider seed (0.487 against 0.397, with the
+dimension 8,421 → 21,118). Round 1 spreads its uniform pool over 256 states instead of 1.
+
+## 4. Fe2S2: the spin trap, so admission never leaves the seed
+
+**Result.**
+- Every admission arm, at every threshold and budget, stays on the seed UCSF: 252 determinants, 15.78 mHa.
+- All states and growth reach 0.02 mHa at 1e7; UCJ-SQD is at 683 mHa.
+- In rounds 2 and 3, all 255 connected candidates score D_res ≤ 2e-23 Ha² and D_2state ≤ 6e-25 Ha.
+
+**Why: the sampler's spin and the diagonalization's spin differ.**
+- The seed CSF is a singlet. Sampling it draws all 252 Ms = 0 seniority-10 determinants.
+- SQD keeps only the determinants and diagonalizes H in their span, with no spin constraint.
+- 252 Ms = 0 determinants span the Ms = 0 member of every spin multiplet, S = 0 to 5. The solver returns the lowest state of the whole
+  span, whatever its S.
+
+Spectrum of H in those 252 determinants:
+
+| E (Ha) | <S²> | S |
+|---|---|---|
+| −116.501403 | 30 | 5 |
+| −116.493355 | 20 | 4 |
+| −116.486900 | 12 | 3 |
+| −116.482048 | 6 | 2 |
+| −116.478808 | 2 | 1 |
+| −116.477187 | 0 | 0 |
+
+This is a ferromagnetic ladder: with every orbital singly occupied, only Hund-type exchange acts. The seed CSF's own energy is
+−116.477139 Ha, essentially that lowest singlet. psi_0 is the S = 5 state, 24 mHa below it.
+
+**Why S = 5 is a trap.**
+- A determinant with a doubly occupied orbital has that pair in a singlet, so its total spin is at most S = 4.
+- H conserves S, so H cannot connect the S = 5 state to any configuration with a pair.
+- Each single excitation <D_pair|H|d> is nonzero, but summed over the S = 5 amplitudes they cancel exactly.
+- Check on the full FCI space (PyCI, 63,504 determinants): ||(H − E) psi||² ≤ 3e-27 in every seniority sector, and E equals the
+  all-alpha determinant's energy. The S = 5 state is an exact eigenstate of the full H, 15.8 mHa above the singlet ground state
+  (−116.517180 Ha).
+- So every residual is zero, and no psi_0-driven score can admit anything.
+- The true ground state is the antiferromagnetic singlet, which needs superexchange through seniority 8.
+
+**Why growth and all states escape.** They sample seniority 8 on a timetable. Once paired determinants are in the bag, the lowest state
+is the singlet.
+
+**Ways out:**
 - seed {8, 10};
-- enrichment does not help here (the trap is already spin-complete);
-- target the singlet (spin projection of psi_0, or S^2 penalty), which is the postponed spin item.
+- make psi_0 the lowest singlet, by a spin penalty or by selecting on <S²> (the postponed spin targeting, `spin_targeting_and_spin_traps.md`).
 
-## Open decisions (owner)
+Spin enrichment does not help, because the 252 determinants are already spin-complete.
 
-1. Whether admission is worth pursuing on N2. It does not beat growth at equal dimension at these settings. Its only lever is a smaller
-   space at a higher error, which the threshold of growth plus exact PT already reaches.
-2. The Fe2S2 seed. Rerun the admission arms from {8, 10}, or combine with spin targeting.
-3. Which score. They rank alike; D_res has the more interpretable failure mode (it does not depend on the fixed UCSF state; f shows how
-   poorly the UCSF fits).
-4. Not done: replicates, 14o, and the offline note §8.1 comparison against the exact sector energy gains.
+## 5. How far one replicate can be trusted
 
-## Data and regeneration
+The replicate scatter measured on the important reruns (exact PT, same settings; N2 5 replicates, Fe2S2 10):
 
-Data is on disk, not committed:
-- `experiments/N2_sweep_sector_admission/`
+| quantity | 1e6–1e7 shots | worst case |
+|---|---|---|
+| one arm's error, 1 SD | ×1.01–1.13 | ×1.4 (N2 2.50 Å at 1e5) |
+| a paired ratio between two arms, 1 SD | ×1.02–1.15 | ×1.5 (N2 2.50 Å at 1e5) |
+
+**Robust:**
+- the 2–20× effects of strict thresholds;
+- admission at D_res ≤ 1e-6 equal to growth (identical runs);
+- the seed effect on D_2state > 1e-4 at 2.50 Å (×38);
+- the Fe2S2 trap, which is deterministic.
+
+**Not robust:**
+- differences under about ×1.2, e.g. growth 0.397 vs 0.487 mHa at 2.50 Å;
+- anything at 1e5;
+- borderline chemical-accuracy calls (D_2state > 1e-4 at 2.50 Å: 1.53 against 1.6 mHa).
+
+The paired tests in the report are descriptive only (one pair per cell). Three replicates give confidence intervals. A significance test
+needs about 6, since the smallest two-sided Wilcoxon p is 2/2ⁿ (0.25 at n = 3, 0.03 at n = 6).
+
+## 6. Open decisions (owner)
+
+1. **The allocation contrast.** Add `uniform_sectors` (uniform within the active set) for growth and for the admission thresholds that
+   reach chemical accuracy, plus non-adaptive uniform sampling (reproduced with the same seeds). This separates choosing sectors from
+   allocating shots.
+2. **Replicates 2–3**, or 6 for tests.
+3. **Fe2S2:** seed {8, 10}, or spin targeting first.
+4. **Whether admission is worth pursuing.** On N2 its only lever is a smaller space at a higher error, and growth plus exact PT is
+   already near that trade-off. If kept, D_res is the gate to keep (robust to a poor UCSF; f flags poor ones).
+
+## 7. Data and regeneration
+
+Data is on disk in the worktree, not committed:
+- `experiments/N2_sweep_sector_admission/` (with the archived 2.50 Å {0} runs)
 - `experiments/Fe2S2_sweep_sector_admission/`
-- reports in `results/n2/sector_admission/` and `results/fe2s2/sector_admission/`
+
+The UCJ data is linked read-only from the main folder (`experiments/standard_sqd_results/10O_minimal_examples_no_cheating_orbenes`, and
+the important reruns' Fe2S2 CASSCF UCJ).
 
 Regenerate:
 ```
-python -m sqdlab.sweep studies/n2_10o_sector_admission.toml --all       # about 68 min on 15 cores
+python -m sqdlab.sweep studies/n2_10o_sector_admission.toml --all       # about 70 min + 45 min (2.50 Å seed) on 15 cores
 python -m sqdlab.sweep studies/fe2s2_10o_sector_admission.toml --all    # about 1 h (all states and growth; admission arms are fast)
-python -m sqdlab.report studies/<study>.toml
+python -m sqdlab.report studies/<study>.toml --compile-tex              # tectonic
 ```
 
 Figures:
-- `figures/benchmark/error_vs_{shots,dimension}_{headline,variants}_en_csf`
-- `figures/diagnostics/error_vs_funded_ucsf_states_en_csf`
-- `figures/diagnostics/sector_{new_dets,shots}_round_rounds{3,4,9}_en_csf`
+- `benchmark/error_vs_{shots,dimension}_{headline,variants}`
+- `ablations/` (growth vs all states, each scorer vs growth, rounds)
+- `diagnostics/error_vs_funded_ucsf_states`
+- `diagnostics/sector_{new_dets,shots}_round_rounds{3,4,9}`
 
-Known display issue: the benchmark variants figure cycles a short palette, so some of the 8 experiments share a colour.
-
-The N2 round files were renamed in place from the first file-name scheme (`_sectoradmissionscorer…_sectoradmissionthreshold…`) to
-`_admit<D2state|Dres><threshold>` after that scheme overflowed the 255-character limit on Fe2S2. Nothing else references those names.
+Notes:
+- **Known display issue:** the benchmark variants figure cycles a short palette, so some experiments share a colour.
+- **Renamed files:** the N2 round files were renamed in place from the first file-name scheme to `_admit<D2state|Dres><threshold>`
+  after that scheme overflowed the 255-character limit on Fe2S2.
