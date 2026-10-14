@@ -88,11 +88,6 @@ def _resolve_sidecar_path(input_file: str, mo_energy_file: Optional[str]) -> Opt
     ]
     return next((c for c in candidates if os.path.exists(c)), None)
 
-def make_hashable(obj: Any) -> Any:
-    if isinstance(obj, list) or isinstance(obj, np.ndarray):
-        return tuple(make_hashable(e) for e in obj)
-    return obj
-
 def fcidump_to_utilcsf(dump_data: dict):
     """DEPRECATED HF reconstruction. Unused: load_molecular_data now resolves orbital
     energies via fcidump_orbene (mean-field sidecar or legacy diag H1).
@@ -463,22 +458,6 @@ def sample_from_csf(csf: List[Any], n_shots: int = 1, method: str = "honest", rn
         return sampled_sds
     else:
         return sampled_sds
-
-
-def pretty_print_SD(sd: np.array) -> None:
-    if sd.shape[0] % 2 != 0:
-        raise ValueError("a Slater determinant must have an even number of spin-orbitals")
-    s = []
-    for i in range(sd.shape[0] // 2):
-        if sd[2 * i] == 1 and sd[2 * i + 1] == 1:
-            s.append("*")
-        elif (sd[2 * i] == 1 and sd[2 * i + 1] == 0):
-            s.append("^")
-        elif (sd[2 * i] == 0 and sd[2 * i + 1] == 1):
-            s.append("v")
-        else:
-            s.append("_")
-    print("".join(s))
 
 
 def seniority(sd: np.array) -> int:
