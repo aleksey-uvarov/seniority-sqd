@@ -555,8 +555,9 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
             stage="processing", default=(True,)),
     _simple("split_spins", "split_spins", "--split-spins", cast=parse_bool, label="split spins",
             stage="processing", default=(False,)),
-    _simple("sen_gt", "sen_greater_than", "--sen-greater-than", cast=parse_int, label=r"$\Omega >$ filter",
-            stage="processing", default=Default.OMIT, listable=False),
+    # Legacy (retired 2026-10-14): post-sampling seniority filter on the --read_only path; records written with it still load.
+    _legacy(_simple("sen_gt", "sen_greater_than", "--sen-greater-than", cast=parse_int, label=r"$\Omega >$ filter",
+                    stage="processing", listable=False)),
     Knob(name="pp_rot", label="post-sampling rotation", stage="processing",
          read=lambda cfg: read_pp_rot(cfg.get("rotate_orbitals"), cfg.get("rotation_gradient_method"),
                                       cfg.get("rotation_max_macro")),

@@ -13,7 +13,6 @@ import pyci
 import warnings
 from typing import Dict, List, Tuple, Optional, Union, Any
 from collections import Counter
-from collections.abc import Callable
 from scipy.sparse import SparseEfficiencyWarning
 
 warnings.filterwarnings("ignore", category=SparseEfficiencyWarning)
@@ -558,8 +557,6 @@ def validate_arguments(args: Any) -> None:
         raise ValueError("--read_only requires --read_from")
     if args.read_only and args.sample_only:
         raise ValueError("Cannot use both --read_only and --sample_only")
-    if args.sen_greater_than is not None and not args.read_only:
-        raise ValueError("--sen_greater_than only applies on the --read_only path")
     if args.export_round_history and not args.adaptive_sampling:
         raise ValueError("--export_round_history requires --adaptive_sampling "
                           "(non-adaptive allocation has no rounds to record)")
@@ -653,60 +650,19 @@ def write_sampled_sds(unique_sds: List[Any], output_file: str) -> None:
         for sd in unique_sds:
             np.savetxt(f, sd[0][0].reshape(1, -1), fmt='%.1f')
 
-def seniority_greater_than(sd: np.ndarray, sen: int) -> bool:
-    assert sd.ndim == 1, (
-        f"seniority_greater_than expects a 1-D spin-orbital array, got shape {sd.shape}. "
-        "Did you accidentally pass the whole SD matrix?"
-    )
-    return seniority(sd) > sen
-
-
-def read_sds_from_file(
-    input_file: str,
-    sd_filter: Optional[Callable[..., bool]] = None,
-    *filter_args: Any,
-) -> List[Any]:
-    """Read Slater determinants from file, optionally filtering by a predicate.
-
-    Expected format: one SD per line as a flat array:
+def read_sds_from_file(input_file: str) -> List[Any]:
+    """Read Slater determinants from file, one SD per line as a flat array:
         1. 1. 1. 1. 1. 1. 0. 0. 0. 0.
-
-    Args:
-        input_file:   Path to the file.
-        sd_filter:    Optional predicate ``f(sd_array, *filter_args) -> bool``.
-                      SDs for which it returns *False* are skipped.
-        *filter_args: Extra positional arguments forwarded verbatim to sd_filter.
     """
     unique_sds: List[Any] = []
-    n_total: int = 0
-    n_kept: int = 0
- 
     with open(input_file, "r") as f:
         for line in f:
             line = line.strip()
             if not line:
                 continue
             sd_array: np.ndarray = np.fromstring(line.strip("[]"), sep=" ")
-            n_total += 1
- 
-            if sd_filter is not None and not sd_filter(sd_array, *filter_args):
-                continue
- 
-            n_kept += 1
-            decimal: int = _sd_to_decimal(sd_array)   # BUG 1 FIX: was int(np.sum(sd_array))
-            unique_sds.append([[sd_array], [decimal], np.array([1.0])])
- 
-    # BUG 2 FIX: always print how many SDs were read / kept
-    if sd_filter is not None:
-        n_dropped: int = n_total - n_kept
-        pct_dropped: float = 100.0 * n_dropped / n_total if n_total > 0 else 0.0
-        print(
-            f"  [filter] {n_total} SDs read → {n_kept} kept, "
-            f"{n_dropped} dropped ({pct_dropped:.1f}% reduction)"
-        )
-    else:
-        print(f"  [read] {n_total} SDs read (no filter applied)")
- 
+            unique_sds.append([[sd_array], [_sd_to_decimal(sd_array)], np.array([1.0])])
+    print(f"  [read] {len(unique_sds)} SDs read")
     return unique_sds
 
 def load_molecular_data(input_file: str,
@@ -1250,17 +1206,6 @@ def make_parser():
             "time. Disabled (current behavior) when omitted."
         ),
         type=str,
-        default=None,
-    )
-
-    parser.add_argument(
-        "--sen_greater_than",
-        help=(
-            "When reading SDs from file (--read_only / --read_from), keep only SDs "
-            "whose seniority is strictly greater than this value. "
-            "E.g. --sen_greater_than 0 drops all seniority-0 (fully paired) determinants."
-        ),
-        type=int,
         default=None,
     )
 
@@ -2107,14 +2052,8 @@ if __name__=="__main__":
             print(f"[TIMING] total: {time.perf_counter() - _t_start:.3f}s", file=sys.stderr)
             exit(0)
     else:
-        unique_sds = read_sds_from_file(
-            args.read_from,
-            seniority_greater_than if args.sen_greater_than is not None else None,
-            *([args.sen_greater_than] if args.sen_greater_than is not None else []),
-        )
+        unique_sds = read_sds_from_file(args.read_from)
         _checkpoint("read_sds_from_file")
-        if args.sen_greater_than is not None:
-            print(f"Filtered to SDs with seniority > {args.sen_greater_than}")
 
         # Apply enrichment to the read SDs (post-read, before energy computation)
         if args.enrich_samples:
@@ -2137,12 +2076,10 @@ if __name__=="__main__":
     # Now we have unique_sds either from sampling or from reading a file
     if len(unique_sds) < 2:
         # Both solvers below need at least 2 determinants (pyci's op.solve(n=1, ...)
-        # requires nev <= n-1, i.e. n >= 2). This happens when --shots is too small
-        # to reliably sample any determinant above --sen_greater_than, not from a bug
-        # in filtering/enrichment: it's a legitimate empty/singleton subspace.
-        print(f"ERROR: only {len(unique_sds)} determinant(s) survived sampling/filtering "
+        # requires nev <= n-1, i.e. n >= 2): a legitimate empty/singleton subspace, not a bug.
+        print(f"ERROR: only {len(unique_sds)} determinant(s) survived sampling "
               f"(need at least 2 to solve for an eigenvalue). This usually means --shots "
-              f"is too small for the --sen_greater_than cutoff used. Exiting.", file=sys.stderr)
+              f"is too small. Exiting.", file=sys.stderr)
         sys.exit(1)
 
     if not args.split_spins:

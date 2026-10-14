@@ -54,7 +54,6 @@ class _Args:
             no_pairs=False, nparal=1, sample_only=False,
             clairvoyant_cutoff="1e-4", exp_gamma="-11.1", boltzmann_beta="4.6",
             adaptive_sampling="false", rotate_orbitals="false",
-            sen_greater_than=None,
         )
         defaults.update(kw)
         for k, v in defaults.items():

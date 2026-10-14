@@ -157,7 +157,7 @@ def test_config_validation(tmp_path: Path) -> None:
         load_study(write_study(tmp_path, "[study_extra]\nx = 1"))
     for knobs, post, message in (("windw = 1", "", "unknown knob"), ('orbene = "diag_hl"', "", "not among"),
                                  ("shots = [1000], enrich = true", "post = { pp_rot = 'none' }", "belong in"),
-                                 ("shots = [1000]", "post = { sen_gt = [0, 2] }", "cannot take several")):
+                                 ("shots = [1000]", "post = { sen_gt = [0, 2] }", "legacy knob")):
         with pytest.raises(ConfigError, match=message):
             load_study(write_study(tmp_path, GENERATED.format(knobs=knobs, post=post)))
     knobs = 'csf_space = "0-9", senset = ["10-6-8", "8-10"], angles = "en-csf", shots = [1000, 10], rounds = 3'

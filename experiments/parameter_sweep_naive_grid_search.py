@@ -792,10 +792,6 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         cmd.append('--read_only')
     if config.get('read_from'):
         cmd.extend(['--read_from', str(config['read_from'])])
-    
-    if config.get('sen_greater_than') is not None: # extend this to mean that we only build CSFs greater than some seniority; right now this option only controls post sample fltering
-            cmd.extend(['--sen_greater_than', str(config['sen_greater_than'])])
-    
 
     start_time = time.time()
     print(f"Running command: {' '.join(cmd)}\n")
@@ -1473,10 +1469,6 @@ Examples:
                        help='Only process sample-only entries whose adaptive_sampling_scorer matches '
                             'this value (e.g. "product_space_en"). Useful with --from-samples to '
                             'target a specific scorer and skip older runs. (default: None = all scorers)')
-    parser.add_argument('--sen-greater-than', type=int, default=None,
-                       help='In --from-samples mode, keep only SDs whose seniority is strictly '
-                            'greater than this value. Forwarded as --sen_greater_than to main.py. '
-                            '(default: None = keep all SDs)')
     
     # Parameter ranges (comma-separated lists)
     parser.add_argument('--lowest-mo-csf', type=str, default='2,4',
@@ -1963,7 +1955,6 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'export_allocation': [export_allocation],
             'export_round_history': [export_round_history],
             'export_pair_amplitudes': [export_pair_amplitudes],
-            'sen_greater_than': [getattr(args, 'sen_greater_than', None)],
             'eigensolver_tol': eigensolver_tol_list,
         }
         if seniorities_sets_list is not None:
@@ -2022,7 +2013,6 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'export_allocation': [export_allocation],
             'export_round_history': [export_round_history],
             'export_pair_amplitudes': [export_pair_amplitudes],
-            'sen_greater_than': [getattr(args, 'sen_greater_than', None)],
             'eigensolver_tol': eigensolver_tol_list,
         }
         param_ranges['sample_only'] = [True]
@@ -2222,10 +2212,6 @@ if __name__ == "__main__":
             'adaptive_n_rounds': [4, 12],
             'en_bandit_window': [3, 1],   # sliding-window length W; only used when scorer='en_bandit_loo' or 'en_bandit_block'
             'en_bandit_beta': [0.0],   # UCB exploration coefficient β; only used when scorer='en_bandit_loo' or 'en_bandit_block'
-            # sen_greater_than only applies on the --read_only path (main.py:417-418)
-            # and this is a fresh grid (not --from-samples), so it must be None here
-            # — forwarding a non-None value would make every run fail validation.
-            'sen_greater_than': [None],
         }
 
     # ============================================
@@ -2281,7 +2267,7 @@ if __name__ == "__main__":
         # adding them here, config.get('rotate_orbitals') is always falsy and
         # --rotate-orbitals/--rotation-gradient-method silently have no effect
         # in --from-samples mode.
-        keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them = ['split_spins', 'enrich_samples', "sen_greater_than", 'rotate_orbitals']
+        keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them = ['split_spins', 'enrich_samples', 'rotate_orbitals']
         if 'rotation_gradient_method' in param_ranges:
             keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them.append('rotation_gradient_method')
         if 'rotation_max_macro' in param_ranges:
