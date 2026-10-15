@@ -1,6 +1,6 @@
 # Sector admission: pilot on N2 (10e,10o) and Fe2S2 (10e,10o), 2026-10-14
 
-Status: pilot done, **one replicate**; awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`), not merged.
+Status: pilot done, **three replicates** (§6; §2–§5 quote replicate 1 unless stated); awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`), not merged.
 Reports: `results/n2/sector_admission/`, `results/fe2s2/sector_admission/` (README index, `figures/all_figures.pdf`,
 `tables/all_tables.pdf`, `csv/`).
 
@@ -142,7 +142,8 @@ At 1e6 the same pattern holds. Exact PT against non-adaptive uniform over all st
 - **Fe2S2 growth:** exact PT beats `uniform_sectors` ×1.6–3.3 at 1e5–1e6 and ×1.2–1.3 at 1e7 (R = 4 and 9). Under admission the two are
   identical: the trap leaves a single state.
 
-Caveats: one replicate; the 1.10 and 1.50 Å "equal" calls are differences of a few percent, inside the measured replicate noise.
+Three replicates confirm this (§6). Exact PT / `uniform_sectors` under admission at 1.10 and 1.50 Å is 0.98–1.06, with every 95 %
+interval within 0.97–1.12. At 2.50 Å it is 0.63–0.84 for every selection.
 
 ## 5. Fe2S2: the spin trap, so admission never leaves the seed
 
@@ -190,34 +191,57 @@ is the singlet.
 
 Spin enrichment does not help, because the 252 determinants are already spin-complete.
 
-## 6. How far one replicate can be trusted
+## 6. Three replicates: what held
 
-The replicate scatter measured on the important reruns (exact PT, same settings; N2 5 replicates, Fe2S2 10):
+Replicates 2 and 3 ran the same day, with seeds paired across every arm and with the important reruns' replicates 2 and 3.
 
-| quantity | 1e6–1e7 shots | worst case |
-|---|---|---|
-| one arm's error, 1 SD | ×1.01–1.13 | ×1.4 (N2 2.50 Å at 1e5) |
-| a paired ratio between two arms, 1 SD | ×1.02–1.15 | ×1.5 (N2 2.50 Å at 1e5) |
+**Paired folds, level / reference, at 1e7 shots, R = 3:** geometric mean over the 3 replicates [95 % interval]. Below 1, the level has
+the lower error.
 
-**Robust:**
-- the 2–20× effects of strict thresholds;
-- admission at D_res ≤ 1e-6 equal to growth (identical runs);
-- the seed effect on D_2state > 1e-4 at 2.50 Å (×38);
-- the Fe2S2 trap, which is deterministic.
+| contrast | 1.10 Å | 1.50 Å | 2.50 Å |
+|---|---|---|---|
+| exact PT / non-adaptive uniform (all states) | 0.18 [0.07, 0.49] | 0.53 [0.35, 0.78] | 0.54 [0.52, 0.56] |
+| growth / all states | 1.02 [1.00, 1.05] | 1.05 [0.88, 1.25] | 1.08 [1.05, 1.10] |
+| D_res > 1e-8 / growth | 1.00 (identical) | 1.00 | 1.00 |
+| D_res > 1e-6 / growth | 1.00 (identical) | 1.00 | 1.00 |
+| D_res > 1e-4 / growth | 3.22 [3.12, 3.32] | 1.56 [1.49, 1.63] | 1.44 [1.36, 1.52] |
+| D_2state > 1e-6 / growth | 2.07 [2.02, 2.13] | 1.41 [1.35, 1.48] | 1.71 [1.64, 1.79] |
+| D_2state > 1e-5 / growth | 10.4 [10.0, 10.8] | 5.2 [4.9, 5.5] | 2.2 [2.1, 2.3] |
+| D_2state > 1e-4 / growth | 16.3 [15.5, 17.1] | 10.0 [9.5, 10.5] | 3.1 [3.0, 3.3] |
+| exact PT / uniform_sectors, under growth | 0.88 [0.74, 1.05] | 0.82 [0.59, 1.13] | 0.60 [0.56, 0.65] |
+| exact PT / uniform_sectors, under D_res > 1e-6 | 1.04 [1.01, 1.07] | 1.06 [0.99, 1.12] | 0.63 [0.59, 0.67] |
+| exact PT / uniform_sectors, under D_res > 1e-4 | 1.01 [1.01, 1.01] | 1.03 [0.98, 1.08] | 0.72 [0.70, 0.74] |
+| R = 9 / R = 3 (all arms) | 0.99 [0.98, 1.01] | 1.02 [1.00, 1.05] | 0.97 [0.92, 1.02] |
 
-**Not robust:**
-- differences under about ×1.2, e.g. growth 0.397 vs 0.487 mHa at 2.50 Å;
-- anything at 1e5;
-- borderline chemical-accuracy calls (D_2state > 1e-4 at 2.50 Å: 1.53 against 1.6 mHa).
+Fe2S2 at 1e7:
+- exact PT / non-adaptive uniform: 0.53 [0.43, 0.66];
+- growth / all states (R = 9): 1.18 [0.79, 1.77];
+- R = 9 / R = 3: 1.00 [0.95, 1.05];
+- exact PT / uniform_sectors under growth (R = 9): 0.63 [0.30, 1.30];
+- every admission arm / growth: ×76 at 1e5 to ×870 at 1e7 (the trap, identical in all three replicates).
 
-The paired tests in the report are descriptive only (one pair per cell). Three replicates give confidence intervals. A significance test
-needs about 6, since the smallest two-sided Wilcoxon p is 2/2ⁿ (0.25 at n = 3, 0.03 at n = 6).
+**What held:**
+- **Every replicate-1 conclusion.**
+  - Residual-norm admission at ≤ 1e-6 Ha² gives exactly the growth runs.
+  - Strict thresholds cost ×1.4–16.
+  - Rounds do not matter.
+  - Adaptivity over all states is worth ×1.8–5.6 on N2 and ×1.9 on Fe2S2.
+- **The §4 finding.** Once residual-norm admission has picked the states at 1.10 and 1.50 Å, uniform shots do as well as exact PT;
+  uniform is even slightly better at 1.10 Å, by 4 % [1, 7]. At 2.50 Å exact PT still wins inside every selection (×1.4–1.6).
+- **The chemical-accuracy calls, in the worst replicate too** (N2, R = 3, 1e7, worst of three):
+  - D_2state > 1e-4 at 2.50 Å: 1.534 mHa;
+  - D_2state > 1e-5: 1.344 mHa at 1.10 Å, 3.188 mHa at 1.50 Å;
+  - every D_res arm: at most 0.958 mHa.
+
+**Interval caveat.** With n = 3 the intervals are t-based and wide when one replicate deviates (exact PT / uniform at 1.10 Å). The
+paired Wilcoxon tests in the report cannot reach p < 0.25 at n = 3 (the smallest two-sided p is 2/2ⁿ); a significance test needs about 6.
 
 ## 7. Open decisions (owner)
 
-1. **Replicates 2–3**, or 6 for tests. The §4 finding (admission plus uniform shots ≈ growth plus exact PT at 1.10 and 1.50 Å) is the
-   one to confirm: if it holds, residual-norm admission could replace the per-state allocation scorer.
-2. Done 2026-10-14: the allocation contrast (§4).
+1. **Done 2026-10-14:** the allocation contrast (§4) and replicates 2–3 (§6). Six replicates would allow significance tests.
+2. **What §4 and §6 suggest:** at 1.10 and 1.50 Å, residual-norm admission plus uniform shots is as good as growth plus exact PT. So the
+   selection, not the per-state allocation, carries the gain there. At 2.50 Å (broad seed) the allocation still matters. Whether that
+   is worth a design change is open.
 3. **Fe2S2:** seed {8, 10}, or spin targeting first.
 4. **Whether admission is worth pursuing.** On N2 its only lever is a smaller space at a higher error, and growth plus exact PT is
    already near that trade-off. If kept, D_res is the gate to keep (robust to a poor UCSF; f flags poor ones).
