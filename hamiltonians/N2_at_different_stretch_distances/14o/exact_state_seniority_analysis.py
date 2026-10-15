@@ -429,37 +429,44 @@ def _series_name(title: str, system: str) -> str:
     return system[len(title):].strip() if system.startswith(title) else system
 
 
-def plot_missing_weight(patterns: pd.DataFrame, layout: list[list]) -> None:
+def plot_missing_weight(patterns: pd.DataFrame, layout: list[list], legend_names: dict[str, str] | None = None) -> None:
     """Per panel and system, along the FCI order: the FCI weight missing from the first k patterns (solid) and from their representative
-    configurations (dash-dot); one colour per system of an overlay panel; a vertical line marks all patterns."""
+    configurations (dash-dot); one colour per system of an overlay panel, named in the legend by ``legend_names`` (system -> legend text;
+    default: the label without the panel title), the line styles listed once; a vertical line marks all patterns."""
     import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
     fig, panels = _panels(layout)
     for title, (ax, systems) in panels.items():
+        handles = []
         for color, system in zip(FRAME_COLORS, systems):
             g = patterns[patterns.system == system].sort_values('FCI order: rank')
             k = np.arange(1, len(g) + 1)
-            name = _series_name(title, system)
-            for curve, kept, style in [('UCSF sectors', 'FCI weight', '-'),
-                                       ('representative configurations', 'representative configuration weight', '-.')]:
+            for kept, style in [('FCI weight', '-'), ('representative configuration weight', '-.')]:
                 cumulative = g[f'FCI order: {kept} up to this rank'].to_numpy()
-                ax.loglog(k, (1 - cumulative).clip(min=1e-16), style, color=color, lw=2, label=f'{name}: {curve}' if name else curve)
+                ax.loglog(k, (1 - cumulative).clip(min=1e-16), style, color=color, lw=2)
+            handles.append(Line2D([], [], color=color, lw=2, label=(legend_names or {}).get(system, _series_name(title, system)) or 'FCI order'))
+        handles += [Line2D([], [], color=NEUTRAL_COLOR, lw=2, ls='-', label='UCSF sectors'),
+                    Line2D([], [], color=NEUTRAL_COLOR, lw=2, ls='-.', label='their representative configurations')]
         total = int((patterns.system == systems[0]).sum())
-        ax.axvline(total, color=NEUTRAL_COLOR, lw=1, ls='--', label=f'all UCSF sectors ({total:,})')
+        ax.axvline(total, color=NEUTRAL_COLOR, lw=1, ls='--')
+        handles.append(Line2D([], [], color=NEUTRAL_COLOR, lw=1, ls='--', label=f'all UCSF sectors ({total:,})'))
         ax.set(xlabel='k leading UCSF sectors (FCI order)', ylabel='missing FCI weight', ylim=(1e-16, 2))
-        ax.legend(fontsize=8)
+        ax.legend(handles=handles, fontsize=8)
     fig.tight_layout()
     plt.show()
 
 
-def plot_errors(errors: pd.DataFrame, patterns: pd.DataFrame, layout: list[list], target_mha: float) -> None:
+def plot_errors(errors: pd.DataFrame, patterns: pd.DataFrame, layout: list[list], target_mha: float,
+                legend_names: dict[str, str] | None = None) -> None:
     """Per panel: E_k - E_FCI against k for one order (``errors`` holds one order: every solved k, bisection and curve alike), one colour per
-    system of an overlay panel, chemical accuracy, and a vertical line at all patterns (``patterns``: one row per system and pattern)."""
+    system of an overlay panel (named by ``legend_names`` as in `plot_missing_weight`), chemical accuracy, and a vertical line at all
+    patterns (``patterns``: one row per system and pattern)."""
     import matplotlib.pyplot as plt
     fig, panels = _panels(layout)
     for title, (ax, systems) in panels.items():
         for color, system in zip(FRAME_COLORS, systems):
             h = errors[(errors.system == system) & (errors['error (mHa)'] > 1e-6)].sort_values('k')   # the whole space (error 0) is not drawn
-            ax.loglog(h.k, h['error (mHa)'], 'o-', color=color, lw=2, ms=6, label=_series_name(title, system) or 'FCI order')
+            ax.loglog(h.k, h['error (mHa)'], 'o-', color=color, lw=2, ms=6, label=(legend_names or {}).get(system, _series_name(title, system)) or 'FCI order')
         total = int((patterns.system == systems[0]).sum())
         ax.axvline(total, color=NEUTRAL_COLOR, lw=1, ls='--', label=f'all UCSF sectors ({total:,})')
         ax.axhline(target_mha, color=NEUTRAL_COLOR, lw=0.8, ls=':', label='chemical accuracy')
