@@ -77,6 +77,29 @@ Fe2S2 (CASSCF → DMRG-rotated): DMRG BD 5 6.94 → 6.93 mHa, BD 10 2.78 → 2.7
 6. **Ω-truncation hardly cares at 1.50 Å.** Ω≤4 already holds 99.7 % of the state in both frames, so the Ω≤4 / Ω≤6 errors
    move by 0.2 / 0.04 mHa. What the 1.50 Å frame does hurt is anything that favours low seniority within that space: low-BD
    DMRG doubles its error, and the rotation moves weight out of Ω = 0 (0.91 → 0.39) into Ω = 2 and 4.
+7. **Why F can fall while the weight spreads: F = 4 Σ_i p_i σ_i²** (2026-10-15, derived and checked numerically). With
+   ω_i the projector on "orbital i singly occupied" (s_i = 1 − 2ω_i) and Ψ_i⁻ = ω_i Ψ₀, an exact eigenstate gives
+   [H, s_i] Ψ₀ = (H − E₀)(Ψ₀ − 2Ψ_i⁻) = −2 (H − E₀) Ψ_i⁻, so F = 4 Σ_i ‖(H − E₀) Ψ_i⁻‖² = 4 Σ_i p_i σ_i², with p_i = ⟨ω_i⟩ and
+   σ_i² the mean squared energy deviation of the normalized open-shell part (the same formula as item 2, grouped by orbital). F
+   falls either by emptying the open-shell parts (small p_i) or by making them low-energy (small σ_i²). At 1.50 Å, from the cached
+   (10e,10o) FCI vectors (F computed directly and as 4 Σ p_i σ_i² agree to every digit):
+
+   | frame | F (Ha²) | Σ_i p_i = ⟨Ω⟩ | mean σ² = (F/4) / Σ p_i |
+   |---|---|---|---|
+   | study `HF` | 2.3377 | 0.348 | 1.68 Ha² |
+   | DMRG-rotated | 1.7810 | 1.708 | 0.26 Ha² |
+
+   The open-shell weight grows ×4.9, its energy spread falls ×6.5, and F still drops 24 %. F is equally happy with p_i ≈ 1
+   ((H − E₀)Ψ_i⁻ = −(H − E₀)Ψ_i⁺), so it asks for energy-aligned open-shell parts, not low seniority.
+8. **What the 1.50 Å rotation does to the orbitals and the state.** The state is unchanged (same energy and natural occupations
+   1.99, 1.99, 1.94, 1.82, 1.81, 0.19, 0.18, 0.07); the rotation mixes the π (orbitals 3, 4) with the π* (5, 6) by about 32°
+   (occupations 1.82 / 0.19 → 1.36 / 0.65, sin²θ ≈ 0.28), toward atom-localized π orbitals; the other orbitals barely move. The
+   weight in Ω = 2 and 4 is the closed-shell determinant re-expressed in the mixed orbitals: its weight falls 0.80 → 0.20, and each
+   doubly occupied π pair becomes cos⁴θ + sin⁴θ ≈ 0.60 closed shell plus 2 cos²θ sin²θ ≈ 0.40 open-shell singlet (Ω = 2), so two
+   pairs give about 0.36 / 0.48 / 0.16 in Ω = 0 / 2 / 4 against the observed 0.39 / 0.37 / 0.24. For the UCSF sampler this doubles
+   the UCSF sectors needed for chemical accuracy (42 → 88, 5,352 → 11,072 determinants; exact-state study in
+   `hamiltonians/N2_at_different_stretch_distances/14o/gs_seniority_14o.ipynb`, "Local seniority sectors"). The orbital
+   coefficients are not stored in the FCIDUMPs, so "toward localized π" is inferred from the occupations, not checked.
 
 ## Consequences for the manuscript
 
@@ -95,10 +118,63 @@ Fe2S2 (CASSCF → DMRG-rotated): DMRG BD 5 6.94 → 6.93 mHa, BD 10 2.78 → 2.7
    and FCI references already agree). Candidates that ask for what Q-SENSE needs, both cheap to test with exact FCI at 10o:
    Σ_i p_i = ⟨Ω⟩ (one-body and on-site two-body RDM diagonals, the same RDMs the analytic gradient already uses), or the weight
    outside the sampled cap, Σ_{Ω>Ω_max} w_Ω. Test first whether minimizing ⟨Ω⟩ at 1.50 Å lowers the low-BD DMRG and Ω≤4
-   errors; that decides whether the idea is worth a DMRG implementation.
+   errors; that decides whether the idea is worth a DMRG implementation. Item 7 adds the unweighted Σ_i Var(s_i) = 4 Σ_i
+   p_i (1 − p_i): it is F without the energy weighting, and small Σ Var forces Ψ into few UCSF sectors (the weight outside the
+   sector obtained by rounding every p_i is at most Σ_i min(p_i, 1 − p_i)). `quasisymmetry`'s `--cost_function variance` may be
+   it; what that option computes was not checked. The fewest UCSF sectors to chemical accuracy (item 8) is a ready evaluation
+   metric for every candidate frame.
 3. **Start any re-run from the frame it will be compared with** (`HF` = `minimal_examples_no_cheating_orbenes` for N2), or
    change the comparison to `HF_other_pi_mixing`, so the comparison isolates the rotation.
 4. **Do not re-run Fe2S2** (item 4).
+
+## Plan for the objective comparison (2026-10-10, owner; not started)
+
+**Data point first: FCI natural orbitals are not a seniority objective** (2026-10-09; scripts and CSVs listed under Files). They
+reorganize Fe2S2 (22e,16o) completely: seniority 10 holds 87 % in the localized orbitals and 1 % in the natural ones, where 53 % sits at
+seniority 4 and 22 % at 0 (CASCI and CASSCF carves alike). N2 (10e,14o) barely moves: the seniority-cap floors drop at cap 4
+(2.43 → 1.64, 8.37 → 4.74, 20.6 → 16.1 mHa at 1.10 / 1.50 / 2.50 Å), but cap 6 gets worse at 2.50 Å (4.25 → 5.78 mHa), because
+the weight emptied from seniority 2 lands in 0 and 4 and some in 6. So natural orbitals are a fifth frame to report, not a candidate
+objective.
+
+**The four objectives to compare** (the README, item 6): (i) the current commutator cost F(U); (ii) orbital-optimized pCCD;
+(iii) retained-space leakage J_leak(U) = ||Q(U) H P(U) |φ_U⟩||², with |φ_U⟩ the lowest Ritz state of P H P; (iv) the projected
+variational energy E_P(U) = λ_min[P(U) H P(U)], the gold standard if affordable. P is the space SQD samples from: a seniority cap,
+a CSF window, or the CSF-span screen.
+
+**What `../quasisymmetry` already has** (read 2026-10-10, branch `dmrg-analytic-gradient-default`). `optimize_symmetries.py
+--cost_function` offers `NC` (= (i), FCI / HF / DMRG references) and `variance`. It also offers `decoupled`, `fixed_sector` and
+`switching_sector`, which minimize the energy of the best symmetry sector: close to (iv), but over parity sectors of the chosen
+symmetries, not the seniority-cap / window / screened space our floors use. It has nothing for (ii) or (iii). `rotate_fcidump.py`
+writes the rotated FCIDUMP of a saved rotation, and `src/orbital_rotation.py` holds the parameterization.
+
+**Decision: do not copy the commutator code here; write (ii)-(iv) here.**
+- *Why not copy.* `quasisymmetry` is shared (Alexey's repository, with Praveen's and Linjun's code), so a copy would drift from fixes
+  made there. Its stack is ffsim and block2; this repository runs on PySCF and PyCI.
+- *Why (ii)-(iv) belong here.* (iii) and (iv) are built from this repository's projected space and
+  `seniority_truncated_ground_state` (λ_min of P H P), and the P that matters is the one SQD samples. (ii) needs PySCF integrals
+  and RDM-based orbital gradients, and nothing in `quasisymmetry` helps with it. The evaluation (seniority weights, floors,
+  fixed-budget SQD) is here too.
+- *Exception.* Changing the commutator objective itself (e.g. a seniority-specific variant) is done in `quasisymmetry`.
+
+**Interface and fairness rules.**
+- Every objective outputs an orthogonal U and the rotated FCIDUMP. Frame (i) comes from `quasisymmetry` (its own `.venv`,
+  `rotate_fcidump.py`); (ii)-(iv) come from a new module here. No cross-repository imports.
+- Same starting orbitals for every objective. For the 10e,10o testbed these are the HF orbitals of the existing FCIDUMPs
+  (`minimal_examples_no_cheating_orbenes` for N2; item 3).
+- One evaluation script for every frame: seniority weights, seniority-cap / window floors, and optionally a fixed-budget SQD run. The
+  2026-10-09 scripts already take any FCIDUMP.
+- Check the rotation convention once per imported frame: the FCI energy must be unchanged, as for the natural-orbital FCIDUMPs.
+
+**Work estimate.**
+- (iv) is an orbital optimizer around λ_min[P(U) H P(U)]. Moderate work: finite-difference gradients are affordable at 10 orbitals,
+  analytic ones later.
+- (iii) is small once (iv) exists (it reuses the same Ritz vector).
+- (ii) is the largest piece: a pCCD solver plus orbital optimization from its 1- and 2-RDMs, a few hundred lines. The alternative is
+  PyBEST, which has orbital-optimized pCCD but is a heavy install.
+
+**Session setup.** One investigation, one worktree (the owner's convention): a fresh worktree of this repository, started with
+`claude --add-dir /Users/rodrigo/Desktop/my_repos/quasisymmetry` (or `/add-dir` inside the session). The two repositories keep separate
+`.venv`s and separate git histories; commits go to each separately.
 
 ## Files
 
@@ -112,3 +188,7 @@ Fe2S2 (CASSCF → DMRG-rotated): DMRG BD 5 6.94 → 6.93 mHa, BD 10 2.78 → 2.7
   `run_seniority_oo_n2_minimal.py`, `run_seniority_oo_fe2s2.py`).
 - Older notebooks on the frames: `notebooks/n2_three_bases_comparison.ipynb`, `notebooks/n2_four_way_rotation_comparison.ipynb`,
   `notebooks/fe2s2_three_bases_comparison.ipynb`, `notebooks/fe2s2_CASSCF_four_way_rotation_comparison.ipynb`.
+- Natural-orbital frames (2026-10-09, local, not committed): N2 (10e,14o) `experiments/n2_14o_natural_orbital_sectors_2026-10-09/`
+  (`sectors.csv`, natural-orbital FCIDUMPs); Fe2S2 (22e,16o) `experiments/fe2s2_22e16o_windows_2026-10-09/` (natural-orbital FCIDUMPs of
+  both carves) and `experiments/seniority_weights_by_frame_2026-10-09/` (`fe2s2_22e16o_weights.csv`, figure
+  `seniority_weights_by_frame.png`, from `plot_seniority_weights_by_frame.py`).

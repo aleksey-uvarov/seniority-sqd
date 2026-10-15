@@ -164,6 +164,20 @@ differ sharply (1.50 Å: 1,135 → 1,544 kept, missing weight 4.3e-4 → 9.5e-6,
 components at the residual level (hostile review, 2026-10-08). The production screen (`csf_span_screen.py`, `main.py --csf_span_weight_threshold`) solves with ARPACK `eigsh(tol=1e-10)`, a
 relative eigenvalue tolerance: tighter than the notebook's Davidson, but not measured against the 1e-12 cut, so the window 0-13
 study at epsilon_1 = 1e-12 may depend on it. The owner is testing epsilon_1 and the eigensolver tolerance on the cluster (2026-10-08). Fix: pass `tol_residual` well below sqrt(epsilon_1) (or solve to 1e-14 and check), then recompute.
+Since 2026-10-08 the production screen keeps its weights in the CSF cache entry (`csf_span_weights_tol1e-10.npy`, `screen_csfs(..., cache_entry_dir)`), so a tolerance change gets a new file instead of reading old weights; the 1e-11 floors of 2026-10-09 (`experiments/seniority_weights_by_frame_2026-10-09/n2_14o_cutoff_floors.csv`) carry the same caveat.
+
+### O-22 The UCSF warm-up spends hours on Python CSF matrix elements — OPEN (performance, 2026-10-09)
+
+The UCSF generation of the window 0-13 study took 6,600-9,440 s per geometry (6 workers; everything else in the warm-up under 35 s). The
+pair selection (`select_ia_pairs_parallel._process_one_csf`) builds, for every CSF and every candidate pair, the pair-excited CSF's
+matrix elements with all nCSF CSFs through `utilcsf.Helm_between_CSFs` (a Python loop over both CSFs' determinants: 8.6 ms between two
+seniority-8 CSFs, 0.09 ms against a seniority-0 one), then diagonalizes the enlarged matrix (0.03 s at 1,545), only to order the pairs
+(`Ethrsh = 0` keeps every pair): about nCSF^2 x pairs calls, ~5e7 at N2 1.50 A. Fe2S2 (22e,16o) (30,827 states, up to 252 determinants
+per CSF) would be far worse. Measured 2026-10-09 (single-call timings; a cProfile of the seniority <= 4 case was stopped after 35 min).
+Proposed fix, same numbers: all CSF-CSF elements as C^T H C with the PyCI sparse determinant Hamiltonian (as `csf_span_screen.py`), and
+the enlarged matrix's lowest eigenvalue from one base diagonalization plus a secular equation per added CSF; verify bit-for-bit pair
+order against the three window 0-13 UCSF caches. It probably also removes O-19 (same worker pool). Until then the Trillium script
+(`experiments/ref_scripts/run_n2_14o_window0-13_growth_trillium.sh`) warms the caches in a separate job, three at once at 9 workers.
 
 ### O-14 Uncommitted fixes — RESOLVED (2026-09-30)
 
