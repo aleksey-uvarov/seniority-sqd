@@ -1,6 +1,10 @@
 # Sector admission: pilot on N2 (10e,10o) and Fe2S2 (10e,10o), 2026-10-14
 
 Status: pilot done, **three replicates** (§6; §2–§5 quote replicate 1 unless stated); awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`), not merged.
+Headline (owner, 2026-10-15): N2 uses residual-norm admission above 1e-4 Ha², the most selective threshold tested that reached
+chemical accuracy at every geometry. Its variants figures show every residual-norm threshold tested next to growth and all states;
+1e-6 and 1e-8 overlap growth exactly. Two-state lowering is kept out of the headline: it scores the fixed UCSF state and undercounts
+poorly fitting sectors (§2). Fe2S2 carries no information on scorers or thresholds (§5).
 Reports: `results/n2/sector_admission/`, `results/fe2s2/sector_admission/` (README index, `figures/all_figures.pdf`,
 `tables/all_tables.pdf`, `csv/`).
 
