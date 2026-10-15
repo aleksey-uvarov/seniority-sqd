@@ -37,6 +37,10 @@ from utilcsf import Helm_between_SDs
 P_MIN = 1e-16         # sampling probability below which an unseen det is ignored
 COEFF_CUTOFF = 1e-13  # |c_d'| (normalised bag amplitude) below which d' is dropped from <d|H|psi_0> (make_en_scorer) or from the admission sources
 DIV_GUARD = 1e-13     # smallest denominator trusted in a division (h_dd - E_0, 1 - c_d^2)
+SPIN_PENALTY_HA = 1.0 # lambda of the singlet-targeted solve H + lambda S^2: a spin-S root is pushed up by lambda S(S+1)
+SPIN_TOL = 1e-6       # largest |<S^2>| a singlet-targeted solve may return
+DENSE_SPIN_SOLVE_MAX_DETS = 200  # below this many determinants the singlet-targeted solve is a dense eigh, else ARPACK
+SINGLET_SOLVE_START_PERTURBATION = 1.0  # weight of the fixed random vector added to the singlet-targeted ARPACK start
 
 
 # ── data containers ──────────────────────────────────────────────────────────
@@ -122,6 +126,48 @@ def pyci_to_interleaved_phase(occ_matrix: np.ndarray) -> np.ndarray:
     alpha_above = alpha.sum(axis=1, keepdims=True) - np.cumsum(alpha, axis=1)
     n_swaps = np.sum(beta * alpha_above, axis=1)
     return 1.0 - 2.0 * (n_swaps % 2)
+
+
+class SpinTargetingError(RuntimeError):
+    """A singlet-targeted solve could not return a singlet: the set is not closed under S^2, is not M_s = 0, its ARPACK
+    solve failed, or a non-singlet beat the penalty."""
+
+
+def spin_squared_matrix(alpha: np.ndarray, beta: np.ndarray, norb: int) -> sparse.csr_matrix:
+    """S^2 over the distinct determinants (alpha[i], beta[i]) (bitstrings, PyCI's alpha-string x beta-string phase
+    convention), which must be closed under S^2: every determinant's open-shell spin flips must be among them. S^2 = S_-S_+ + S_z + S_z^2: diagonal n_beta_only + M_s + M_s^2; off the diagonal, for p alpha-only
+    and q beta-only, a_pb^+ a_pa a_qa^+ a_qb = -(a_qa^+ a_pa)(a_pb^+ a_qb) moves the alpha of p to q and the beta of q to p,
+    with sign -(-1)^(alpha and beta electrons strictly between p and q)."""
+    if 2 * norb > 64:
+        raise ValueError(f"S^2 keys hold at most 32 spatial orbitals, got {norb}")
+    alpha = np.asarray(alpha, dtype=np.uint64)
+    beta = np.asarray(beta, dtype=np.uint64)
+    n = len(alpha)
+    shift = np.uint64(norb)
+    keys = (alpha << shift) | beta
+    order = np.argsort(keys)
+    sorted_keys = keys[order]
+    if n > 1 and np.any(sorted_keys[1:] == sorted_keys[:-1]):
+        raise ValueError("a determinant appears twice")
+    alpha_only, beta_only = alpha & ~beta, beta & ~alpha
+    m_s = (np.bitwise_count(alpha).astype(float) - np.bitwise_count(beta)) / 2
+    rows, cols, values = [np.arange(n)], [np.arange(n)], [np.bitwise_count(beta_only) + m_s + m_s ** 2]
+    for p, q in itertools.permutations(range(norb), 2):
+        bit_p, bit_q = np.uint64(1 << p), np.uint64(1 << q)
+        hit = np.flatnonzero((alpha_only & bit_p).astype(bool) & (beta_only & bit_q).astype(bool))
+        if not hit.size:
+            continue
+        flip = bit_p | bit_q
+        target = ((alpha[hit] ^ flip) << shift) | (beta[hit] ^ flip)
+        position = np.minimum(np.searchsorted(sorted_keys, target), n - 1)
+        if not np.array_equal(sorted_keys[position], target):
+            raise ValueError("the determinants are not closed under S^2 (a spin flip of an open-shell determinant is missing)")
+        between = np.uint64(((1 << max(p, q)) - 1) ^ ((1 << (min(p, q) + 1)) - 1))
+        parity = np.bitwise_count(alpha[hit] & between).astype(np.int64) + np.bitwise_count(beta[hit] & between)
+        rows.append(order[position])
+        cols.append(hit)
+        values.append(np.where(parity % 2, 1.0, -1.0))
+    return sparse.csr_matrix((np.concatenate(values), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
 
 
 def _accepts_tol(fn: Callable) -> bool:
@@ -720,6 +766,8 @@ def adaptive_sample(
                 diag_cache['_vec'] = vec_or_info
                 _round_E0 = E0
                 print(f"     E0 = {E0:.8f} Ha")
+            except SpinTargetingError:
+                raise
             except Exception as e:
                 # The previous round's ground state no longer matches the (grown) bag,
                 # and the scorers index its coefficients by bag position: drop it, so
@@ -824,30 +872,34 @@ def _h_coupling_to_bag(
 def ucsf_support_residuals(states: List[Any], bag: List[Any], psi0: np.ndarray, fcidump_path: str,
                            nelec: int) -> List[np.ndarray]:
     """r(d) = <d|H|psi_0> for every determinant d of every state's support (interleaved phase convention, the UCSF
-    coefficients' own), one array per state in support order. One PyCI sparse operator does it all: the wave function
-    holds the supports and then the bag, the operator's rows are the supports and its columns everything, and the bag
-    columns are kept. ``psi0`` as the PyCI diagonalizer returns it. A support determinant already in the bag is an
-    error: r would then not be the support's part of (H - E_0)|psi_0>."""
+    coefficients' own), one array per state in support order. One PyCI sparse operator does it all: its rows are the
+    smaller of the bag and the supports, its columns everything, and r is H[supports, bag] psi_0 read from the
+    bag-or-support block (transposed when the rows are the bag; H is real symmetric). ``psi0`` as the PyCI
+    diagonalizer returns it.
+    A support determinant already in the bag is an error: r would then not be the support's part of (H - E_0)|psi_0>."""
     import pyci
 
     if not states:
         return []
     ham = _pyci_hamiltonian(fcidump_path)
-    wfn = pyci.fullci_wfn(ham.nbasis, nelec // 2, nelec - nelec // 2)
     supports = [np.asarray(state[0]) for state in states]
-    for support in supports:
-        for occ in support:
-            wfn.add_det(list(_spinorb_to_ab(occ)))
-    n_support = len(wfn)
-    for sd in bag:
-        wfn.add_det(list(_spinorb_to_ab(sd[0][0])))
-    if n_support != sum(len(support) for support in supports) or len(wfn) != n_support + len(bag):
+    n_support = sum(len(support) for support in supports)
+    bag_occupations = [sd[0][0] for sd in bag]
+    support_occupations = [occ for support in supports for occ in support]
+    # the smaller side are the rows: PyCI builds every row's couplings to every column, the rows' own block included
+    rows_are_bag = len(bag) <= n_support
+    wfn = pyci.fullci_wfn(ham.nbasis, nelec // 2, nelec - nelec // 2)
+    for occ in (bag_occupations + support_occupations if rows_are_bag else support_occupations + bag_occupations):
+        wfn.add_det(list(_spinorb_to_ab(occ)))
+    if len(wfn) != len(bag) + n_support:
         raise ValueError("a candidate state shares a determinant with the bag (or with another candidate)")
+    n_rows = len(bag) if rows_are_bag else n_support
     # symmetric=False is required: PyCI 0.6 defaults to storing only the lower triangle, which would drop every
-    # support-row x bag-column element here (the bag columns come after the support rows)
-    op = pyci.sparse_op(ham, wfn, nrow=n_support, ncol=len(wfn), symmetric=False)
-    rows = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape)[:, n_support:]
-    residual = rows @ np.asarray(psi0, dtype=float)
+    # row x later-column element here
+    op = pyci.sparse_op(ham, wfn, nrow=n_rows, ncol=len(wfn), symmetric=False)
+    rows = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape)[:, n_rows:]
+    psi0 = np.asarray(psi0, dtype=float)
+    residual = rows.T @ psi0 if rows_are_bag else rows @ psi0
     # H_interleaved = D H_pyci D and psi0_interleaved = D psi0, so r_interleaved = D (H_pyci psi0)
     residual *= pyci_to_interleaved_phase(np.concatenate(supports))
     return np.split(residual, np.cumsum([len(support) for support in supports])[:-1])
@@ -860,9 +912,10 @@ def _pyci_hamiltonian(fcidump_path: str) -> Any:
 
 
 def support_residual_norm(residual: np.ndarray, coefficients: np.ndarray, diagonal_energy: float, E0: float) -> float:
-    """D_res = ||r||^2 over the UCSF's support (Ha^2): note Eq. 11 restricted to the determinants the UCSF holds (its
-    sector also holds the other spin couplings and pair placements), every one weighted alike whatever its amplitude.
-    ||r|| is half the steepest energy slope dE/dtheta any unit-norm state on the support could give; not an energy."""
+    """D_res = ||r||^2 over the UCSF's support (Ha^2), every determinant weighted alike whatever its amplitude. When the
+    support is its open-shell pattern's whole M_s = 0 determinant set, this is note Eq. 11 for the whole local-seniority
+    sector, every total S included. ||r|| is half the steepest energy slope dE/dtheta any unit-norm state on the
+    support could give; not an energy."""
     return float(residual @ residual)
 
 
@@ -1638,8 +1691,80 @@ def make_en_bandit_loo_goodturing_scorer(
 
 # ── pyci diagonalizer ────────────────────────────────────────────────────────
 
-def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
+def singlet_ground_state(op: Any, wfn: Any, ecore: float, *, tol: float = 1e-8,
+                         c0: Optional[np.ndarray] = None) -> Tuple[float, np.ndarray]:
+    """Lowest singlet of H on the PyCI wave function ``wfn`` (operator ``op``, closed under S^2): the lowest root of
+    H + SPIN_PENALTY_HA S^2, dense below DENSE_SPIN_SOLVE_MAX_DETS determinants, else ARPACK from ``c0``. On a set closed
+    under S^2, H and S^2 commute, so the root is an exact eigenvector of H. Returns (<H> with ``ecore``, vector in PyCI's
+    phase convention). Raises SpinTargetingError when it cannot return a singlet (any failure of the solve is one).
+    Not caught: ARPACK can stop on an excited singlet when the start has too little weight on the lowest one; the
+    random part of the start (SINGLET_SOLVE_START_PERTURBATION) makes that unlikely, not impossible."""
+    try:
+        return _singlet_ground_state(op, wfn, ecore, tol, c0)
+    except SpinTargetingError:
+        raise
+    except Exception as error:
+        raise SpinTargetingError(f"the singlet-targeted solve failed: {error!r}") from error
+
+
+def _singlet_ground_state(op: Any, wfn: Any, ecore: float, tol: float,
+                          c0: Optional[np.ndarray]) -> Tuple[float, np.ndarray]:
+    from scipy.sparse.linalg import ArpackError, LinearOperator, eigsh
+
+    if wfn.nocc_up != wfn.nocc_dn:
+        raise SpinTargetingError(f"no singlet has M_s = {(wfn.nocc_up - wfn.nocc_dn) / 2}")
+    dets = wfn.to_det_array()
+    try:
+        s2 = spin_squared_matrix(dets[:, 0, 0], dets[:, 1, 0], wfn.nbasis)
+    except ValueError as error:
+        raise SpinTargetingError(str(error)) from error
+    n = s2.shape[0]
+    if n < DENSE_SPIN_SOLVE_MAX_DETS:
+        penalized = np.column_stack([op.matvec(column) for column in np.eye(n)]) + SPIN_PENALTY_HA * s2.toarray()
+        vec = np.linalg.eigh(penalized)[1][:, 0]
+    else:
+        penalized = LinearOperator((n, n), dtype=float,
+                                   matvec=lambda x: op.matvec(np.ascontiguousarray(x, dtype=float)) + SPIN_PENALTY_HA * (s2 @ x))
+        # a fixed random vector, as heavy as the warm start, is added to it: a previous ground state of another spatial
+        # symmetry has no overlap with this one, and ARPACK would converge to an excited singlet the S^2 check cannot
+        # catch (at weight 1e-2 it still did, by 0.69 mHa, for near-degenerate singlets of N2 at 1.10 A)
+        start = np.random.default_rng(0).standard_normal(n)
+        start /= np.linalg.norm(start)
+        if c0 is not None:
+            start = np.asarray(c0, dtype=float) / np.linalg.norm(c0) + SINGLET_SOLVE_START_PERTURBATION * start
+        try:
+            vec = eigsh(penalized, k=1, which="SA", v0=start, tol=tol)[1][:, 0]
+        except ArpackError as error:
+            raise SpinTargetingError(f"the singlet-targeted ARPACK solve failed: {error}") from error
+    vec = np.ascontiguousarray(vec, dtype=float)
+    spin = float(vec @ (s2 @ vec))
+    if abs(spin) > SPIN_TOL:
+        raise SpinTargetingError(f"the singlet-targeted solve returned <S^2> = {spin:.3g}: a spin-S root lies more than "
+                                 f"{SPIN_PENALTY_HA} S(S+1) Ha below the set's lowest singlet (raise SPIN_PENALTY_HA), or "
+                                 f"the solve tolerance is too loose")
+    return float(vec @ op.matvec(vec)) + ecore, vec
+
+
+def ground_state(op: Any, wfn: Any, ecore: float, *, tol: float = 1e-8, total_spin: Optional[int] = None,
+                 c0: Optional[np.ndarray] = None) -> Tuple[float, np.ndarray]:
+    """(E, vector in PyCI's phase convention) of the PyCI operator ``op`` on ``wfn``: its lowest root, or with
+    ``total_spin`` (only 0) its lowest singlet (singlet_ground_state). ``c0`` warm-starts the solve; a single
+    determinant needs no solve."""
+    if total_spin is not None:
+        if total_spin != 0:
+            raise NotImplementedError(f"spin-targeted solves target singlets only (H + lambda S^2), got total_spin={total_spin}")
+        return singlet_ground_state(op, wfn, ecore, tol=tol, c0=c0)
+    if len(wfn) == 1:
+        # op.get_element is the bare matrix element; op.solve's energies include the core energy
+        return float(op.get_element(0, 0)) + ecore, np.array([1.0])
+    e_vals, e_vecs = op.solve(n=1, c0=c0, tol=tol) if c0 is not None else op.solve(n=1, tol=tol)
+    # copied out of PyCI's buffer, so a stored warm start cannot be clobbered by a later in-place solve
+    return float(e_vals[0]), np.asarray(e_vecs[0, :], dtype=float).copy()
+
+
+def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[int] = None):
     """Returns ``(all_sds[, tol]) -> (E0, eigenvector)`` for ScorerArgs.diagonalize_fn.
+
 
     Incremental, warm-started PyCI ground-state diagonalizer.
 
@@ -1692,9 +1817,14 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
     tol : float, optional (default 1e-8)
         ARPACK convergence tolerance for this call.  The adaptive loop and the
         block scorer pass ``ReoptScorerArgs.eigensolver_tol``.
+
+    With ``total_spin`` (only 0) every solve returns the lowest singlet
+    (ground_state), so every set it is called on must be closed under S^2.
     """
     import pyci
 
+    if total_spin not in (None, 0):
+        raise NotImplementedError(f"spin-targeted solves target singlets only (H + lambda S^2), got total_spin={total_spin}")
     occs = (nelec // 2, nelec - nelec // 2)
 
     state: Dict[str, Any] = {
@@ -1715,21 +1845,9 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
         """Forget the incremental chain (the Hamiltonian is kept); the next call rebuilds it."""
         state.update(wfn=None, op=None, chain_keys=[], prev_vec=None, prev_energy=None)
 
-    def _solve(op, ndet: int, c0: Optional[np.ndarray], tol: float) -> Tuple[float, np.ndarray]:
-        """Ground-state solve.  The 1x1 CI matrix is handled without ARPACK."""
-        if ndet == 1:
-            # 1-SD case: the single determinant IS the ground state, with
-            # energy <d|H|d>.  op.get_element returns the bare matrix element;
-            # add ham.ecore so the result is consistent with op.solve(), which
-            # includes the core energy.
-            return float(op.get_element(0, 0)) + _get_ham().ecore, np.array([1.0])
-        if c0 is not None:
-            e_vals, e_vecs = op.solve(n=1, c0=c0, tol=tol)
-        else:
-            e_vals, e_vecs = op.solve(n=1, tol=tol)
-        # Copy out of PyCI's buffer so the stored warm-start seed cannot be
-        # clobbered by a later in-place solve.
-        return float(e_vals[0]), np.asarray(e_vecs[0, :], dtype=float).copy()
+    def _solve(op: Any, wfn: Any, c0: Optional[np.ndarray], tol: float) -> Tuple[float, np.ndarray]:
+        """ground_state on the chain's (or a cold) wave function, with this diagonalizer's total_spin."""
+        return ground_state(op, wfn, _get_ham().ecore, tol=tol, total_spin=total_spin, c0=c0)
 
     def _rebuild_chain(all_sds: List[Any], tol: float) -> Tuple[float, np.ndarray]:
         """Build the persistent chain from scratch (ham reused).  Bit-for-bit
@@ -1744,7 +1862,7 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
             wfn.add_det([a, b])
             keys.append(int(sd[1][0]))
         op = pyci.sparse_op(ham, wfn)
-        e0, vec = _solve(op, len(all_sds), None, tol)
+        e0, vec = _solve(op, wfn, None, tol)
         state["wfn"], state["op"], state["chain_keys"] = wfn, op, keys
         state["prev_energy"], state["prev_vec"] = e0, vec
         return e0, vec
@@ -1758,7 +1876,7 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
             a, b = _spinorb_to_ab(sd[0][0])
             wfn.add_det([a, b])
         op = pyci.sparse_op(ham, wfn)
-        return _solve(op, len(all_sds), None, tol)
+        return _solve(op, wfn, None, tol)
 
     def diagonalize(all_sds: List[Any], tol: float = 1e-8) -> Tuple[float, np.ndarray]:
         n_in = len(all_sds)
@@ -1818,7 +1936,7 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
                     c0 = np.zeros(n_now, dtype=float)
                     c0[: prev.shape[0]] = prev
 
-            e0, vec = _solve(op, n_now, c0, tol)
+            e0, vec = _solve(op, wfn, c0, tol)
         except Exception:
             _reset_chain()
             raise

@@ -27,9 +27,14 @@ Each round:
 - `two_state_energy_lowering`, D_2state, in Ha (note Eq. 19). It is the exact energy drop from diagonalizing H in span{psi_0, U}:
   [[E0, v], [v, ε]] with v = <U|H|psi_0> and ε = <U|H|U>, giving (√(gap² + 4v²) − gap)/2 with gap = ε − E0.
   - For weak coupling this is v²/gap: Epstein–Nesbet PT2 with the whole UCSF as one configuration.
-  - v² ≤ ||r||². The capture fraction f = v²/||r||² (Eq. 15) says how much of the best possible gain the fixed UCSF gets.
+  - v² ≤ ||r||². The capture fraction f = v²/||r||² (Eq. 15) is the share of the squared steepest first-order slope that the fixed
+    UCSF gets. It is not a share of an energy gain: the second-order gain also depends on the sector's spectrum relative to E0.
 
-If H does not couple a sector to psi_0, r = 0 and both scores are exactly 0.
+If H does not couple a sector to psi_0, r = 0 and v = 0, so D_res = 0 and D_2state = max(E0 − ε, 0). D_2state is zero only when
+the UCSF lies above psi_0 (ε ≥ E0). That held in every pilot round (the closest dropped candidate was 0.85 Ha above E0), but not in
+general: with Fe2S2 seeded at seniority 0, E0 of all 252 closed-shell determinants is −115.843 Ha, and 13 of the 210 seniority-6,
+41 of the 45 seniority-8 and the seniority-10 UCSF (ε = −116.477 Ha) lie below it, more than 4 flips from every source. The code
+scores only candidates `connected_to_psi0` keeps, so it drops these before D_2state sees them (review 2026-10-15; not changed).
 
 **Shot allocation.** It is the same in every arm:
 - round 1 is one uniform pool over the seed states, because no scores exist yet;
@@ -183,7 +188,9 @@ This is a ferromagnetic ladder: with every orbital singly occupied, only Hund-ty
 - Check on the full FCI space (PyCI, 63,504 determinants): ||(H − E) psi||² ≤ 3e-27 in every seniority sector, and E equals the
   all-alpha determinant's energy. The S = 5 state is an exact eigenstate of the full H, 15.8 mHa above the singlet ground state
   (−116.517180 Ha).
-- So every residual is zero, and no psi_0-driven score can admit anything.
+- So every residual is zero, and D_res cannot admit anything. D_2state reduces to max(E0 − ε, 0), which could still admit a UCSF
+  below the S = 5 energy; none exists here (the lowest ε is the seed's own, −116.477139 Ha, above E0 = −116.501403 Ha; the next is
+  −116.264 Ha), so D_2state cannot admit anything either.
 - The true ground state is the antiferromagnetic singlet, which needs superexchange through seniority 8.
 
 **Why growth and all states escape.** They sample seniority 8 on a timetable. Once paired determinants are in the bag, the lowest state

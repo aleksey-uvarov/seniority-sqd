@@ -514,6 +514,9 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     _simple("enrich_between_rounds", "enrich_between_rounds", "--enrich-between-rounds", cast=parse_bool,
             label="between-round spin completion", missing=False, applies=_ADAPTIVE, default=(False,),
             pp_forward=False, stem=Stem("enrichrounds", flag=True), token="enrichrounds"),
+    _simple("enforce_spin_symmetry", "enforce_spin_symmetry", "--enforce-spin-symmetry",
+            cast=parse_bool, label="spin-targeted solves", missing=False, default=(False,),
+            pp_forward=False, stem=Stem("spin", flag=True, adaptive_only=True), token="spin"),
     # Round 1 is one uniform pool of ceil(u*N) shots, the other rounds split the rest evenly
     # (utils_sample_reallocation_optimized._round_schedule); absent = an even 1/R share. A decimal as typed, or a fraction such as "1/3".
     _simple("first_round_uniform_frac", "first_round_uniform_frac", "--first-round-uniform-frac", cast=_canonical_uniform_frac,

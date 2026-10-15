@@ -41,6 +41,7 @@ from utils_sample_reallocation_optimized import (
     make_en_bandit_block_scorer,
     make_en_bandit_loo_goodturing_scorer,
     make_pyci_diagonalizer,
+    ground_state,
     SECTOR_ADMISSION_SCORERS,
     SECTOR_ADMISSION_FILE_TOKENS,
     _spinorb_to_ab,
@@ -49,6 +50,11 @@ from orbital_rotation_utils import run_rotation_and_report
 
 # --split_spins: Davidson iteration cap of the pyscf SelectedCI solve (pyscf default 100; bug ledger R-38)
 SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000
+
+# Total spin S of the target state: the CSFs are built with it and --enforce_spin_symmetry makes every diagonalization (the
+# adaptive rounds' and the final one) return its lowest state. Only 0 is implemented: every determinant space is M_s = 0
+# (NELEC // 2 alpha electrons) and the spin-targeted solve is H + lambda S^2.
+TOTAL_SPIN = 0
 
 def _sd_to_decimal(sd_array: np.ndarray) -> int:
     """Convert a binary spin-orbital occupation vector to a unique integer.
@@ -142,7 +148,7 @@ def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=Fa
     """
     nactorb = actmo_end - actmo_start + 1
     nelact = nelec - (actmo_start * 2)
-    S_by2 = 0  # Only singlets here
+    S_by2 = int(2 * TOTAL_SPIN)
     target_seniorities = list(seniorities) if seniorities is not None else list(range(0, max_seniority + 1, 2))
 
     if nelact < 0 or nelact > 2 * nactorb: # RRF
@@ -536,6 +542,20 @@ def validate_arguments(args: Any) -> None:
     if args.enrich_between_rounds and not args.adaptive_sampling:
         raise ValueError("--enrich_between_rounds requires --adaptive_sampling "
                           "(non-adaptive sampling has no rounds; use --enrich_samples)")
+    if TOTAL_SPIN != 0:
+        raise NotImplementedError(f"TOTAL_SPIN = {TOTAL_SPIN}: only singlets are implemented (M_s = 0 determinant spaces, H + lambda S^2)")
+    if args.enforce_spin_symmetry:
+        # every spin-targeted solve needs a determinant set closed under S^2
+        if args.split_spins:
+            raise NotImplementedError("--enforce_spin_symmetry is not implemented for --split_spins")
+        if not args.enrich_samples and not args.sample_only:
+            raise ValueError("--enforce_spin_symmetry needs --enrich_samples: the final spin-targeted solve needs a spin-complete set")
+        if args.adaptive_sampling and not args.read_only and not args.enrich_between_rounds:
+            raise ValueError("--enforce_spin_symmetry needs --enrich_between_rounds with --adaptive_sampling: the spin-targeted "
+                             "round solves need a spin-complete bag")
+        if args.adaptive_sampling and not args.read_only and args.adaptive_sampling_scorer == "en_bandit_block":
+            raise ValueError("--enforce_spin_symmetry is refused with en_bandit_block: its leave-out sets drop sampled "
+                             "determinants but keep their spin partners, so the reduced bag is not closed under S^2")
     if args.exploration != 0.0 and not args.read_only:
         # read_only post-processing of a sample written before the retirement may still carry its exploration
         raise ValueError("--exploration is retired; use --first_round_uniform_frac")
@@ -1120,6 +1140,12 @@ def make_parser():
                              "Changes which shots get allocated, so it is a sampling-time setting, "
                              "unlike --enrich_samples.",
                         action="store_true")
+    parser.add_argument("--enforce_spin_symmetry",
+                        help="Every diagonalization returns the lowest state of total spin TOTAL_SPIN (main.py; singlets only), as "
+                             "the lowest root of H + lambda S^2 on a spin-complete set: the final one (needs --enrich_samples) and, "
+                             "with --adaptive_sampling, every round's (needs --enrich_between_rounds), so the allocation scorer "
+                             "and sector admission steer by a target-spin psi_0. Refused with --split_spins and en_bandit_block.",
+                        action="store_true")
     parser.add_argument("--first_round_uniform_frac",
                         help="Adaptive sampling only: round 1 is one uniform pool of ceil(u*N) shots over the round-1 active states "
                              "(no score exists yet), the other rounds split the rest evenly, all scorer-driven. A decimal as typed "
@@ -1399,7 +1425,10 @@ def write_csf_pair_selection(selection_rows: List[Tuple[Any, ...]], output_dir: 
     psi_ref, "denominator vanishes": exact energy degeneracy with psi_ref,
     "not applicable": the pair excitation isn't even defined for this CSF's
     occupation) rather than making a reader re-derive it from H_ref_csf/
-    E_csf/E_csf_ia by hand. Per-CSF prod(cos theta) is not a column because
+    E_csf/E_csf_ia by hand. `intruder` names the row's own coefficients whose
+    denominator is an intruder ("c1", "c2", "c1 c2" or ""): E_csf or E_csf_ia
+    below E_ref (per_csf_thetas.intruder_coefficients); angles borrowed from
+    intruder donors are counted in the [THETA] line, not here. Per-CSF prod(cos theta) is not a column because
     it is one groupby away:
     df.groupby("occ_csf").theta.apply(lambda t: np.cos(t).prod()).
     """
@@ -1417,7 +1446,7 @@ def write_csf_pair_selection(selection_rows: List[Tuple[Any, ...]], output_dir: 
         writer.writerow(["seniority", "i", "a", "theta",
                           "c1", "c1_reason", "c2", "c2_reason", "tier",
                           "E_csf", "E_csf_ia", "H_ref_csf", "H_ref_csf_ia",
-                          "occ_csf", "occ_csf_ia",
+                          "occ_csf", "occ_csf_ia", "intruder",
                           "pair_amplitude_source", "theta_ref_seniority"])
         for row in selection_rows:
             (sen, i, a, theta, c1, c1_reason, c2, c2_reason, tier,
@@ -1427,6 +1456,7 @@ def write_csf_pair_selection(selection_rows: List[Tuple[Any, ...]], output_dir: 
                               _g(c1), _s(c1_reason), _g(c2), _s(c2_reason), tier,
                               _g(E_csf), _g(E_csf_ia), _g(H_ref_csf), _g(H_ref_csf_ia),
                               _s(occ_csf), _s(occ_csf_ia),
+                              per_csf_thetas.intruder_coefficients(c1, H_ref_csf, c2, H_ref_csf_ia),
                               pair_amplitude_source,
                               "" if theta_ref_seniority is None else theta_ref_seniority])
     print(f"CSF pair selection written to {filepath}")
@@ -1437,6 +1467,8 @@ if __name__=="__main__":
 
     args = parser.parse_args()
     validate_arguments(args)
+    # every spin-targeted solve's target (round, final and rotation): None leaves them unconstrained
+    target_total_spin = TOTAL_SPIN if args.enforce_spin_symmetry else None
 
     # Lightweight stage timing, printed to stderr (never stdout) so it can't
     # disturb the "last stdout line is the bare energy float" convention that
@@ -1810,22 +1842,25 @@ if __name__=="__main__":
                 explicit_access_to_qsense_amplitudes=not args.no_explicit_access_to_qsense_amplitudes
             )
 
+            # built once; each scorer below that needs psi_0 takes it (it loads the Hamiltonian on its first call)
+            round_diagonalizer = make_pyci_diagonalizer(args.input, nelec, total_spin=target_total_spin)
+
             # Choose scorer
             if args.adaptive_sampling_scorer == "en":
-                scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
+                scorer_args.diagonalize_fn = round_diagonalizer
                 scorer = make_en_scorer(scorer_args)
 
             elif args.adaptive_sampling_scorer == "uniform_sectors":
                 scorer = make_uniform_scorer()
                 if args.sector_admission_scorer is not None:     # admission needs psi_0 every round; the allocation stays uniform
-                    scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
+                    scorer_args.diagonalize_fn = round_diagonalizer
 
             elif args.adaptive_sampling_scorer == "en_bandit_loo":
                 if args.adaptive_n_rounds < 2:
                     print("WARNING: en_bandit_loo scorer with adaptive_n_rounds=1 — "
                           "UCB never fires (round 0 always falls back to uniform). "
                           "Consider adaptive_n_rounds >= 2.")
-                scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
+                scorer_args.diagonalize_fn = round_diagonalizer
                 scorer = make_en_bandit_loo_scorer(
                     scorer_args,
                     window=args.en_bandit_window,
@@ -1838,7 +1873,7 @@ if __name__=="__main__":
                     print("WARNING: en_bandit_block scorer with adaptive_n_rounds=1 — "
                           "UCB never fires (round 0 always falls back to uniform). "
                           "Consider adaptive_n_rounds >= 2.")
-                scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
+                scorer_args.diagonalize_fn = round_diagonalizer
                 scorer = make_en_bandit_block_scorer(
                     scorer_args,
                     window=args.en_bandit_window,
@@ -1851,7 +1886,7 @@ if __name__=="__main__":
                     print("WARNING: en_bandit_loo_goodturing scorer with adaptive_n_rounds=1 — "
                           "UCB never fires (round 0 always falls back to uniform). "
                           "Consider adaptive_n_rounds >= 2.")
-                scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
+                scorer_args.diagonalize_fn = round_diagonalizer
                 scorer = make_en_bandit_loo_goodturing_scorer(
                     scorer_args,
                     window=args.en_bandit_window,
@@ -1916,6 +1951,8 @@ if __name__=="__main__":
                 # Only appended when set, so existing filenames are unchanged.
                 if args.enrich_between_rounds:
                     _adaptive_sampling_infix += "_enrichrounds"
+                if args.enforce_spin_symmetry:
+                    _adaptive_sampling_infix += f"_spinS{TOTAL_SPIN}"
                 if args.gradual_sector_growth:
                     _adaptive_sampling_infix += (
                         f"_sectors{args.initial_sectors}_step{args.sector_step}")
@@ -2063,7 +2100,9 @@ if __name__=="__main__":
             wfn.add_det([a_str, b_str])
 
         op = pyci.sparse_op(ham, wfn)
-        e_vals, e_vecs5 = op.solve(n=1, tol=(args.eigensolver_tol if args.eigensolver_tol is not None else 1.0e-9))
+        final_tol = args.eigensolver_tol if args.eigensolver_tol is not None else 1.0e-9
+        e0, vec = ground_state(op, wfn, ham.ecore, tol=final_tol, total_spin=target_total_spin)
+        e_vals, e_vecs5 = np.array([e0]), vec[np.newaxis, :]
         print(f"Number of determinants: {len(wfn)}")
         _checkpoint("diagonalization")
 
@@ -2072,7 +2111,8 @@ if __name__=="__main__":
         if spin_result is not None:
             ss, multiplicity = spin_result
             sz = 0.5 * (occs[0] - occs[1])
-            print(f"[SPIN] <S^2>={ss:.6f}  2S+1={multiplicity:.6f}  <Sz>={sz:.6f}", file=sys.stderr)
+            print(f"[SPIN] <S^2>={ss:.6f}  2S+1={multiplicity:.6f}  <Sz>={sz:.6f}"
+                  + (f"  (enforced S={TOTAL_SPIN})" if args.enforce_spin_symmetry else ""), file=sys.stderr)
         else:
             print("[SPIN] skipped: active space too large for the dense FCI-vector "
                   "embedding spin_square needs", file=sys.stderr)
@@ -2103,7 +2143,8 @@ if __name__=="__main__":
                 gradient_method=args.rotation_gradient_method, max_macro=args.rotation_max_macro,
                 output_dir=args.rotation_output_dir,
                 filename_tag=f"shots{args.shots}_seed{args.seed}_{args.rotation_gradient_method}",
-                eigensolver_tol=(args.eigensolver_tol if args.eigensolver_tol is not None else 1.0e-9),
+                eigensolver_tol=final_tol,
+                total_spin=target_total_spin,
             )
     else:
         myci = pyscf.fci.selected_ci.SelectedCI()

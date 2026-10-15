@@ -647,6 +647,15 @@ def _zero_reason(H_ref, E_ref, E_x, not_connected_label):
     return "ok"
 
 
+def intruder_coefficients(c1, H_ref_csf, c2, H_ref_csf_ia):
+    """Which of c1 = H_ref_csf/(E_ref - E_csf) and c2 = H_ref_csf_ia/(E_ref - E_csf_ia) have an intruder denominator:
+    E_x below E_ref, so E_ref - E_x > 0 (a normal excitation has E_ref - E_x < 0). A nonzero coefficient with the sign of
+    its coupling has a positive denominator, so the exported row alone decides it; a coefficient _safe_ratio zeroed (or
+    None, on the padded rows of other sources) has none. Returns "c1", "c2", "c1 c2" or ""."""
+    return " ".join(name for name, c, h in (("c1", c1, H_ref_csf), ("c2", c2, H_ref_csf_ia))
+                    if c is not None and h is not None and c != 0.0 and np.sign(c) == np.sign(h))
+
+
 def _map_csfs(items, nparal):
     """Run _eval_one_csf over `items`, in coarse chunks across `nparal` workers."""
     if not items:
@@ -677,8 +686,11 @@ def _chunk_eval(chunk):
 
 def build_donor_theta_table(n_spatialmo, nelec, actmo_start, actmo_end,
                             donor_seniorities, pool_pairs, nparal=1,
-                            verbose=True):
+                            verbose=True, intruder_entries=None):
     """(i,a) -> [(theta, |c1|), ...] harvested from the connected seniorities.
+
+    ``intruder_entries`` (a Counter), when given, counts per (i,a) the entries whose c1 or c2 has an intruder
+    denominator (intruder_coefficients).
 
     Generated independently of --seniorities/--max_seniority, so `en-csf`
     still works for a run that only samples Omega <= 4 and therefore contains
@@ -757,6 +769,8 @@ def build_donor_theta_table(n_spatialmo, nelec, actmo_start, actmo_end,
                 table[(rec["i"], rec["a"])].append(
                     (theta_from_coefs(rec["c1"], rec["c2"]), abs(rec["c1"])))
                 n_direct += 1
+                if intruder_entries is not None and intruder_coefficients(rec["c1"], rec["H_ref_csf"], rec["c2"], rec["H_ref_csf_ia"]):
+                    intruder_entries[(rec["i"], rec["a"])] += 1
 
         if verbose:
             print(f"  donor seniority {sen}: {len(list_CSF)} CSFs -> "
@@ -765,7 +779,7 @@ def build_donor_theta_table(n_spatialmo, nelec, actmo_start, actmo_end,
     return dict(table)
 
 
-def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs):
+def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_entries=None):
     """Add psi_ref's own directly-resolved (i,a) thetas as donors, in place.
 
     psi_ref's own c1 is always the self-reference singularity (E_ref - E_csf
@@ -814,7 +828,8 @@ def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs):
     self-reference bug this whole mechanism works around provably cannot
     occur there either (see build_seniority_reference_state).
 
-    Mutates donor_table in place; returns the number of (i,a) entries added.
+    Mutates donor_table in place (and ``intruder_entries``, as build_donor_theta_table does); returns the number of
+    (i,a) entries added.
     """
     _, _, _, _, recs = _eval_one_csf((None, psi_ref, pool_pairs))
     n_seeded = 0
@@ -827,6 +842,8 @@ def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs):
         theta = clip_to_quarter_pi(c2)
         donor_table.setdefault((rec["i"], rec["a"]), []).append((theta, abs(c2)))
         n_seeded += 1
+        if intruder_entries is not None and intruder_coefficients(None, None, c2, rec["H_ref_csf_ia"]):
+            intruder_entries[(rec["i"], rec["a"])] += 1
     return n_seeded
 
 
@@ -910,10 +927,12 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
     donor_sens = connected_donor_seniorities(int(ref_info["ref_sen"]))
     if verbose:
         print(f"Building donor theta table from seniorities {donor_sens} ...")
+    intruder_donor_entries = Counter()
     donor_table = build_donor_theta_table(
                                     n_spatialmo, nelec, actmo_start, actmo_end, donor_sens,
-                                    pool_pairs, nparal=nparal, verbose=verbose)
-    n_seeded = _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs)
+                                    pool_pairs, nparal=nparal, verbose=verbose,
+                                    intruder_entries=intruder_donor_entries)
+    n_seeded = _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_donor_entries)
     if verbose:
         print(f"  psi_ref itself seeded {n_seeded} additional (i,a) donors "
               f"(bypasses the c1 self-reference guard; see "
@@ -970,11 +989,15 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
             if direct_theta is not None:
                 theta = direct_theta
                 tier = TIER_DIRECT
+                if intruder_coefficients(None if is_ref_csf else c1, H_ref_csf, c2, rec["H_ref_csf_ia"]):
+                    counts["intruders_direct"] += 1
             else:
                 borrowed = donor_theta(donor_table, i, a)
                 if borrowed is not None:
                     theta = borrowed
                     tier = TIER_DONOR
+                    if intruder_donor_entries[(i, a)]:
+                        counts["intruders_donor"] += 1
                 elif supplement_en_by_mp2:
                     # arctan of the pool amplitude, not the raw amplitude:
                     # the pool value is a first-order coefficient, and using
@@ -1016,6 +1039,10 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
         "ref_sen": int(ref_info["ref_sen"]),
         "ref_ndets": int(ref_info["ref_ndets"]),
         "E_ref": E_ref,
+        # angles an intruder denominator (E_x below E_ref; intruder_coefficients) fed: direct ones computed from such a
+        # c1/c2, donor ones averaged over at least one such donor entry
+        "intruders_direct": counts["intruders_direct"],
+        "intruders_donor": counts["intruders_donor"],
     }
     return list_list_theta, theta_summary, theta_rows
 
@@ -1037,7 +1064,10 @@ def format_theta_summary(summary, source="computed"):
             f"pool={summary[TIER_POOL]} discarded={summary.get(TIER_DISCARDED, 0)} "
             f"ref_sen={summary['ref_sen']} "
             f"ref_ndets={summary['ref_ndets']} E_ref={summary['E_ref']:.10f} "
-            f"source={source}")
+            f"source={source} "
+            # a cache manifest written before the intruder counts has neither key
+            f"intruders_direct={summary.get('intruders_direct', 'unrecorded')} "
+            f"intruders_donor={summary.get('intruders_donor', 'unrecorded')}")
 
 
 def print_theta_summary(summary, source="computed", stream=None):

@@ -165,8 +165,29 @@ def format_max_seniority(config: Dict[str, Any]) -> str:
     return str(config.get('max_seniority'))
 
 
+def enforce_spin_symmetry_conflict(config) -> Optional[str]:
+    """Why main.py would refuse this config's --enforce_spin_symmetry (its validate_arguments rules), or None.
+    enrich_samples is absent from sample-only configs, which run no final solve; from-samples configs run no rounds."""
+    if not config.get('enforce_spin_symmetry'):
+        return None
+    if config.get('split_spins'):
+        return "enforce_spin_symmetry is not implemented with split_spins"
+    if config.get('enrich_samples') is False:
+        return "enforce_spin_symmetry needs enrich_samples (the final solve needs a spin-complete set)"
+    rounds_run = config.get('adaptive_sampling') and not config.get('read_from')
+    if rounds_run and not config.get('enrich_between_rounds'):
+        return "enforce_spin_symmetry needs enrich_between_rounds with adaptive sampling"
+    if rounds_run and config.get('adaptive_sampling_scorer') == 'en_bandit_block':
+        return "enforce_spin_symmetry is refused with en_bandit_block"
+    return None
+
+
 def validate_config(config, n_orbitals, n_electrons):
     """Check if configuration respects molecular constraints."""
+    conflict = enforce_spin_symmetry_conflict(config)
+    if conflict:
+        print(f"Invalid: {conflict}")
+        return False
     # Basic range checks
     if not (0 <= config['lowest_mo_csf'] < config['highest_mo_csf'] < n_orbitals):
         print(f"Invalid CSF range: [{config['lowest_mo_csf']}, {config['highest_mo_csf']}] for n_orbitals={n_orbitals}")
@@ -536,6 +557,7 @@ _NEAR_DEGENERATE_MP2_RE = re.compile(
 _THETA_RE = re.compile(
     r"\[THETA\]\s+direct=(\d+)\s+donor=(\d+)\s+pool=(\d+)\s+discarded=(\d+)\s+"
     r"ref_sen=(-?\d+)\s+ref_ndets=(\d+)\s+E_ref=(-?[\d.eE+-]+)\s+source=(\w+)"
+    r"(?:\s+intruders_direct=(\d+|unrecorded)\s+intruders_donor=(\d+|unrecorded))?"
 )
 
 
@@ -555,7 +577,7 @@ def parse_theta_tiers_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
     if not matches:
         return None
     (direct, donor, pool, discarded,
-     ref_sen, ref_ndets, e_ref, source) = matches[-1].groups()
+     ref_sen, ref_ndets, e_ref, source, intruders_direct, intruders_donor) = matches[-1].groups()
     total = int(direct) + int(donor) + int(pool) + int(discarded)
     return {
         'direct': int(direct), 'donor': int(donor), 'pool': int(pool),
@@ -564,6 +586,9 @@ def parse_theta_tiers_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
         'donor_fraction': (int(donor) / total) if total else None,
         'ref_sen': int(ref_sen), 'ref_ndets': int(ref_ndets),
         'E_ref': float(e_ref), 'source': source,
+        # angles fed by an intruder denominator (per_csf_thetas.intruder_coefficients); None when unrecorded
+        'intruders_direct': int(intruders_direct) if intruders_direct not in (None, 'unrecorded') else None,
+        'intruders_donor': int(intruders_donor) if intruders_donor not in (None, 'unrecorded') else None,
     }
 
 
@@ -721,6 +746,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         ('theta_ref_hf', '--theta_ref_hf'),
         ('supplement_en_by_mp2', '--supplement_en_by_mp2'),
         ('per_state_seeding', '--per_state_seeding'),
+        ('enforce_spin_symmetry', '--enforce_spin_symmetry'),
     ]
     cmd.extend([flag for key, flag in flag_map if config.get(key)])
 
@@ -1016,7 +1042,7 @@ def config_to_key(config, include_seed=False):
                   'en_bandit_window', 'en_bandit_beta', 'en_bandit_skip_unfunded',
                   'explicit_access_to_qsense_amplitudes', "sen_greater_than",
                   'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro',
-                  'eigensolver_tol', 'enrich_between_rounds', 'per_state_seeding', 'exploration_first_round',
+                  'eigensolver_tol', 'enrich_between_rounds', 'enforce_spin_symmetry', 'per_state_seeding', 'exploration_first_round',
                   'initial_sectors', 'sector_expansions', 'sector_step', 'first_round_share',
                   'first_round_uniform_frac', 'gradual_sector_growth', 'csf_span_weight_threshold',
                   'sector_admission_scorer', 'sector_admission_threshold']
@@ -1035,7 +1061,7 @@ def config_to_key(config, include_seed=False):
     # Keys added after results already exist: False and absent (rows written
     # before the key existed) mean the same run, so both map to None --
     # otherwise every pre-existing row would look pending.
-    falsy_as_none = {'enrich_between_rounds', 'per_state_seeding', 'exploration_first_round', 'gradual_sector_growth'}
+    falsy_as_none = {'enrich_between_rounds', 'enforce_spin_symmetry', 'per_state_seeding', 'exploration_first_round', 'gradual_sector_growth'}
     def _hashable(v):
         # 'seniorities' is a tuple in freshly-generated configs but comes back
         # as an unhashable JSON list when a config is round-tripped through a
@@ -1635,6 +1661,10 @@ Examples:
                             'true). A SAMPLING-time setting -- it changes the scorer\'s psi_0 and so '
                             'the shot allocation -- unlike --enrich-samples, which is applied '
                             'post-hoc. Only used with --adaptive-sampling true (default: "false")')
+    parser.add_argument('--enforce-spin-symmetry', type=str, default='false',
+                       help='Comma-separated true/false values: every diagonalization returns the lowest singlet (main.py '
+                            '--enforce_spin_symmetry): the final one, which needs --enrich-samples true, and with --adaptive-sampling '
+                            'true every round\'s, which needs --enrich-between-rounds true (default: "false")')
     parser.add_argument('--first-round-uniform-frac', type=str, default=None,
                        help='Comma-separated decimals or fractions in (0, 1), e.g. "0.25,1/3": round 1 is one uniform pool of ceil(u*N) shots, '
                             'the other rounds split the rest evenly (main.py --first_round_uniform_frac). Only used with --adaptive-sampling '
@@ -1848,6 +1878,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     csf_span_weight_threshold_list = (parse_float_list(args.csf_span_weight_threshold)
                                       if getattr(args, 'csf_span_weight_threshold', None) is not None else None)
     enrich_samples_list = parse_bool_list(args.enrich_samples)
+    enforce_spin_symmetry_list = parse_bool_list(getattr(args, 'enforce_spin_symmetry', 'false'))
     split_spins = parse_bool_list(args.split_spins)
     avo_list = parse_bool_list(args.avo)
     pair_amplitude_source_list = parse_str_list(args.pair_amplitude_source, choices=('mp2', 'en', 'en-csf', 'uniform'))
@@ -1945,6 +1976,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'mp2_ampld_thrsh': mp2_ampld_thrsh_list,
             'no_pairs': [args.no_pairs],
             'enrich_samples': enrich_samples_list,
+            'enforce_spin_symmetry': enforce_spin_symmetry_list,
             'avo': avo_list,
             'pair_amplitude_source': pair_amplitude_source_list,
             'split_spins': split_spins,
@@ -2004,6 +2036,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'shots': shots_list,
             'mp2_ampld_thrsh': mp2_ampld_thrsh_list,
             'no_pairs': [args.no_pairs],
+            'enforce_spin_symmetry': enforce_spin_symmetry_list,
             'avo': avo_list,
             'pair_amplitude_source': pair_amplitude_source_list,
             'seed': seed_list,
@@ -2275,6 +2308,13 @@ if __name__ == "__main__":
         configs = augment_param_grid(configs,
                                      {k: param_ranges[k] for k in keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them}, 
                                      keys_that_dont_affect_how_we_sample_SD_but_affect_how_we_process_them)
+        # the processing knobs just crossed in can conflict with a sample's --enforce_spin_symmetry: drop those cells
+        # here rather than launch runs main.py refuses (which would stay 'failed' and relaunch on every resume)
+        for config in configs:
+            conflict = enforce_spin_symmetry_conflict(config)
+            if conflict:
+                print(f"Skipping a from-samples config: {conflict}")
+        configs = [config for config in configs if not enforce_spin_symmetry_conflict(config)]
         # Override nparal from CLI — JSONL configs carry the cluster value (e.g. 42)
         # which OOMs locally. Must happen after augment_param_grid since that
         # rebuilds configs from scratch and would restore the cluster value.

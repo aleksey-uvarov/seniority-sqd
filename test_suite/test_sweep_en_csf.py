@@ -318,3 +318,11 @@ def test_resume_key_distinguishes_orbital_inputs_and_sample_files():
     assert sw.config_to_key({**base,'read_from':'a.txt'})!=sw.config_to_key({**base,'read_from':'b.txt'})
     assert sw.config_to_key(base)==sw.config_to_key({**base,'seed':2})  # legacy launchers
     assert sw.config_to_key(base,include_seed=True)!=sw.config_to_key({**base,'seed':2},include_seed=True)
+
+
+@pytest.mark.parametrize("tail, expected", [("", (None, None)),
+                                            (" intruders_direct=3 intruders_donor=7", (3, 7)),
+                                            (" intruders_direct=unrecorded intruders_donor=unrecorded", (None, None))])
+def test_parse_theta_tiers_reads_the_intruder_counts(tail, expected):
+    got = sw.parse_theta_tiers_from_stderr(_THETA_LINE + tail)
+    assert (got["intruders_direct"], got["intruders_donor"]) == expected and got["direct"] == 885

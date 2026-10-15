@@ -325,18 +325,33 @@ def test_a_round_with_no_connected_candidate_admits_nothing(h6, h6_states):
     assert all(_active(history, r) == {u for u, s in sector_of.items() if s == 0} for r in (1, 2, 3))
 
 
-def test_the_residuals_split_over_several_states_on_a_wider_system(h6):
+def test_the_residuals_split_over_several_states_on_a_wider_system(h6, monkeypatch):
+    import pyci
+
     norb, n = h6["norb"], h6["nelec"] // 2
     dets = [_det(norb, a, b) for a, b in itertools.product(itertools.combinations(range(norb), n), repeat=2)]
-    bag, rest = dets[::3], [d for i, d in enumerate(dets) if i % 3]
-    states = [[rest[:7], None, None], [rest[7:20], None, None], [rest[20:21], None, None]]
     args = _args(h6)
-    _, psi0 = args.diagonalize_fn([_sd(o) for o in bag], tol=1e-12)
-    helm_psi0 = sampler.pyci_to_interleaved_phase(np.array(bag)) * psi0
-    residuals = sampler.ucsf_support_residuals(states, [_sd(o) for o in bag], psi0, h6["path"], h6["nelec"])
-    for state, residual in zip(states, residuals):
-        expected = [sum(c * _helm(h6, d, b) for c, b in zip(helm_psi0, bag)) for d in state[0]]
-        assert residual.shape == (len(state[0]),) and np.allclose(residual, expected, atol=1e-12)
+    operator_rows = []
+    sparse_op = pyci.sparse_op
+
+    def recording_sparse_op(*positional, **keywords):
+        operator_rows.append(keywords.get("nrow"))
+        return sparse_op(*positional, **keywords)
+
+    monkeypatch.setattr(pyci, "sparse_op", recording_sparse_op)
+    # a large bag with small supports, then a small bag with large supports: the rows are the smaller side either way
+    for bag, rest in ((dets[::3], [d for i, d in enumerate(dets) if i % 3]), (dets[:6], dets[6:])):
+        states = [[rest[:7], None, None], [rest[7:20], None, None], [rest[20:21], None, None]] if len(bag) > 21 else \
+                 [[rest[:150], None, None], [rest[150:], None, None]]
+        _, psi0 = args.diagonalize_fn([_sd(o) for o in bag], tol=1e-12)
+        helm_psi0 = sampler.pyci_to_interleaved_phase(np.array(bag)) * psi0
+        operator_rows.clear()
+        residuals = sampler.ucsf_support_residuals(states, [_sd(o) for o in bag], psi0, h6["path"], h6["nelec"])
+        assert operator_rows == [min(len(bag), sum(len(state[0]) for state in states))]
+        for state, residual in zip(states, residuals):
+            expected = [sum(c * _helm(h6, d, b) for c, b in zip(helm_psi0, bag)) for d in state[0]]
+            assert residual.shape == (len(state[0]),) and np.allclose(residual, expected, atol=1e-12)
+        assert np.abs(np.concatenate(residuals)).max() > 1e-3
     assert sampler.ucsf_support_residuals([], [_sd(o) for o in bag], psi0, h6["path"], h6["nelec"]) == []
 
 

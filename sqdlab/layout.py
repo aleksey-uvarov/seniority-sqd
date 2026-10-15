@@ -208,7 +208,7 @@ ROUND_FILE = re.compile(
     r"_sen(?P<sen>\d+(?:-\d+)*)_shots(?P<shots>\d+)"
     r"_(?P<prior>uniform|clairvoyant_cut[^_]+|exp_g[^_]+|boltz_b[^_]+)"
     r"(?:_adaptive_scorer(?P<scorer>[a-z_]+?)_expl(?P<exploration>[^_]+)_adapt(?P<adaptation>[^_]+)"
-    r"_rounds(?P<rounds>\d+)(?:_tol(?P<tol>[^_]+))?(?P<enrichrounds>_enrichrounds)?(?P<explfirstround>_explfirstround)?"
+    r"_rounds(?P<rounds>\d+)(?:_tol(?P<tol>[^_]+))?(?P<enrichrounds>_enrichrounds)?(?P<spin>_spinS\d+)?(?P<explfirstround>_explfirstround)?"
     r"(?:_sectors(?P<sectors>\d+(?:-\d+)*))?(?:_expand(?P<expansions>\d+))?(?:_step(?P<step>\d+))?(?:_firstshare(?P<firstshare>[^_]+?))?"
     r"(?:_firstrounduniformfrac(?P<firstrounduniformfrac>[^_]+?))?"
     r"(?:_admit(?P<sectoradmissionscorer>D2state|Dres)(?P<sectoradmissionthreshold>[^_]+?))?"
