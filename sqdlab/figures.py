@@ -443,7 +443,9 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
         order = {name: i for i, name in enumerate(study.experiments)}
         conditions = sorted(variants.condition.unique(), key=lambda c: order.get(c, len(order)))
         palette = [c for c in plots.CYCLE if c not in ('black', plots.style.CB_PURPLE, plots.scorer_style('uniform')[1])]      # UCJ-SQD, HCI, uniform sampling
-        colors = {c: palette[i % len(palette)] for i, c in enumerate(conditions)}
+        # one colour per legend label: an arm split into experiments by system group (one seed per group) under one label is one curve family
+        names = list(dict.fromkeys(labels.get(c, c) for c in conditions))
+        colors = {c: palette[names.index(labels.get(c, c)) % len(palette)] for c in conditions}
         styles, chosen_text = line_styles(variants), f"benchmark.variants: {filter_text(manifest(output).get('variants_selection', {}))}"
 
         def variant_vs(x):

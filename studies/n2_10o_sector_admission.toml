@@ -84,7 +84,7 @@ replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
 suffix = "growth_sectors0_step4"
-label = "Sector growth from {0}, step 4"
+label = "Sector growth, step 4"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -126,7 +126,7 @@ replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
 suffix = "growth_sectors0-2-4_step4"
-label = "Sector growth from {0, 2, 4}, step 4"
+label = "Sector growth, step 4"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -212,7 +212,7 @@ replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
 suffix = "admission_two_state_energy_lowering_1e-4_sectors0-2-4"
-label = "Sector admission, two state energy lowering above 1e-4 Ha, from {0, 2, 4}"
+label = "Sector admission, two state energy lowering above 1e-4 Ha"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -300,7 +300,7 @@ replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
 suffix = "admission_two_state_energy_lowering_1e-5_sectors0-2-4"
-label = "Sector admission, two state energy lowering above 1e-5 Ha, from {0, 2, 4}"
+label = "Sector admission, two state energy lowering above 1e-5 Ha"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -388,7 +388,7 @@ replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
 suffix = "admission_two_state_energy_lowering_1e-6_sectors0-2-4"
-label = "Sector admission, two state energy lowering above 1e-6 Ha, from {0, 2, 4}"
+label = "Sector admission, two state energy lowering above 1e-6 Ha"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -476,7 +476,7 @@ replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
 suffix = "admission_support_residual_norm_1e-4_sectors0-2-4"
-label = "Sector admission, support residual norm above 1e-4 Ha$^2$, from {0, 2, 4}"
+label = "Sector admission, support residual norm above 1e-4 Ha$^2$"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -564,7 +564,7 @@ replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
 suffix = "admission_support_residual_norm_1e-6_sectors0-2-4"
-label = "Sector admission, support residual norm above 1e-6 Ha$^2$, from {0, 2, 4}"
+label = "Sector admission, support residual norm above 1e-6 Ha$^2$"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -651,7 +651,7 @@ replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
 seed_salt = "n2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
 cache_dir = "experiments/N2_sweep_sector_admission/ucsf_cache"
 suffix = "admission_support_residual_norm_1e-8_sectors0-2-4"
-label = "Sector admission, support residual norm above 1e-8 Ha$^2$, from {0, 2, 4}"
+label = "Sector admission, support residual norm above 1e-8 Ha$^2$"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -698,7 +698,7 @@ label = "UCJ-SQD, post-sampling rotation"
 
 [benchmark]
 exact_pt_amplitude_access = false
-label = "Provisional pilot headline: sector admission by two-state energy lowering above 1e-5 Ha, exact PT without amplitude access, EN-CSF angles, R = 3."
+label = "Headline (owner, 2026-10-15): sector admission by the support residual norm above 1e-4 Ha^2 (the most selective threshold tested that reached chemical accuracy at every geometry; 1e-6 and 1e-8 give exactly the growth runs), exact PT without amplitude access, EN-CSF angles, R = 3, seed {0} at 1.10 and 1.50 A and {0, 2, 4} at 2.50 A. The variants figures show every residual-norm threshold tested."
 
 [benchmark.ucj]
 reps = [1, 2, 3]
@@ -710,13 +710,16 @@ rotated = false       # UCJ-SQD energy before its rotation, as in the important 
 reps = [3]
 
 [benchmark.qsense]
-experiment = ["n2_10o_sector_admission_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_admission_two_state_energy_lowering_1e-5", "n2_10o_sector_admission_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_admission_two_state_energy_lowering_1e-5_sectors0-2-4"]
+experiment = ["n2_10o_sector_admission_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_admission_support_residual_norm_1e-4", "n2_10o_sector_admission_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_admission_support_residual_norm_1e-4_sectors0-2-4"]
 method = ["en"]
 rounds = [3]
 pp_rot = "analytical_max20"
 
 [benchmark.variants]
 knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds", "scorer"]
+# every residual-norm threshold tested, with growth and all states; two-state lowering stays in the ablations (it scores the fixed UCSF state, so it
+# undercounts sectors the UCSF fits poorly: capture fraction 0.01 at 2.50 A)
+excluded_values = { sector_selection = ["two_state_energy_lowering_0.0001", "two_state_energy_lowering_1e-05", "two_state_energy_lowering_1e-06"] }
 
 [benchmark.hci]
 tol = 1e-8
