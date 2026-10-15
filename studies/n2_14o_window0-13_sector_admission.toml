@@ -1,0 +1,709 @@
+# Sector admission on N2 (10e,14o), CSF window 0-13, seniority set 0-2-4-6-8 (declared 2026-10-15, before any run; handoff
+# docs/handoff_2026-10-15_n2_14o_sector_admission.md Part B, pilot docs/unsolved/2026-10-14_sector_admission_pilot.md).
+# From round 2 on, a state gets shots only once H connects its open-shell pattern to the previous round's psi_0 and its admission score
+# passes a threshold (main.py --sector_admission_scorer; Izmaylov's adaptive subspace expansion note, 2026-10-10). Every sector is open
+# from round 2 (sector_step = 8 spans the seniority set), so admission alone decides. Arms, exact PT without amplitude access (en) and
+# uniform over the admitted states (uniform_sectors, negative control), EN-CSF angles, R = 3 and 9, 1e5 / 1e6 / 1e7 shots, replicate 1:
+#   admission by the support residual norm (1e-4, 1e-6, 1e-8 Ha^2) | admission by the two-state energy lowering (1e-5, 1e-6 Ha);
+#   one experiment per threshold and per seed group: {0} at 1.10 and 1.50 A, the whole sectors {0, 2, 4} at 2.50 A (suffix _sectors0-2-4).
+# Every other knob is the 14o growth study's (studies/n2_14o_window0-13_growth.toml), CSF-span screen 1e-12 included, and seed_salt is that
+# study's name, so replicate k pairs with its replicate k. Its no-growth and growth arms and the window 0-9 study's UCJ-SQD runs are read
+# only (`dir` entries, symlinks to the main folder). Those directories also hold Good-Turing, 1e8 and round-1-uniform rows: every filter
+# below pins method, shots and rounds. Replicates 2-3, R = 9 and 1e8 after the owner has seen replicate 1 at R = 3.
+# Thresholds confirmed by the owner 2026-10-15 after a timing call (2.50 A, D_res > 1e-8, exact PT: 3 h 51 min, of which R = 9 at 1e6-1e7 ~3.5 h);
+# D_res > 1e-8 then dropped at 2.50 A (it admits ~1,600 of 1,620 states there and equals growth).
+# UCSF cache: an APFS clone of the growth study's cache (admission adds ucsf_diagonal_energies.npy to each entry; the main folder's is untouched).
+
+[study]
+name = "n2_14o_window0-13_sector_admission"
+label = "N$_2$ (cc-pVDZ, 10e,14o), window 0-13, sector admission"
+chem_acc_ha = 0.0016
+min_shots = 10000
+fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 14o) active space: frozen core 2, frozen virtuals 12"]
+output_dir = "results/n2_14o/window0-13_sector_admission"
+sweep_root = "experiments/N2_14o_sweep_sector_admission"
+name_knobs = ["senset", "angles", "window", "enrich_between_rounds", "enrich", "split_spins", "pp_rot"]
+held_fixed = { rounds = 3, window = 1 }
+
+[systems."1.10"]
+geometry = "1.10"
+label = "N$_2$ 1.10 \\AA"
+nelec = [5, 5]
+[systems."1.10".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_FCIDUMP"
+
+[systems."1.50"]
+geometry = "1.50"
+label = "N$_2$ 1.50 \\AA"
+nelec = [5, 5]
+[systems."1.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_FCIDUMP"
+
+[systems."2.50"]
+geometry = "2.50"
+label = "N$_2$ 2.50 \\AA"
+nelec = [5, 5]
+[systems."2.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_FCIDUMP"
+
+# ── sector admission, replicate 1 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors: the same selection, shots uniform over the admitted states (negative control)
+replicates = 1     # replicate 1 first (2026-10-15); 2 and 3 after the owner has seen it
+seed_salt = "n2_14o_window0-13_growth"     # the growth study's seeds: replicate k pairs with its replicate k
+cache_dir = "experiments/N2_14o_sweep_sector_admission/ucsf_cache"     # APFS clone of experiments/N2_14o_sweep_window0-13_growth/ucsf_cache
+suffix = "admission_support_residual_norm_1e-4"
+label = "Sector admission, support residual norm above 1e-4 Ha$^2$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]     # R = 3 first (owner, 2026-10-15, after the timing call: an R = 9 cell at 1e6-1e7 takes ~3.5 h at 2.50 A); R = 9 later
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # at most 4 main.py at once (2 calls x 2 workers): each holds ~2.6 GB at start-up, and 24 at once ran a 24 GB laptop
+                       # out of memory and rebooted it (2026-10-15 10:57, JetsamEvent 10:54); owner chose 4 processes locally
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[[experiment]]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors: the same selection, shots uniform over the admitted states (negative control)
+replicates = 1     # replicate 1 first (2026-10-15); 2 and 3 after the owner has seen it
+seed_salt = "n2_14o_window0-13_growth"     # the growth study's seeds: replicate k pairs with its replicate k
+cache_dir = "experiments/N2_14o_sweep_sector_admission/ucsf_cache"     # APFS clone of experiments/N2_14o_sweep_window0-13_growth/ucsf_cache
+suffix = "admission_support_residual_norm_1e-4_sectors0-2-4"
+label = "Sector admission, support residual norm above 1e-4 Ha$^2$, from {0, 2, 4}"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]     # R = 3 first (owner, 2026-10-15, after the timing call: an R = 9 cell at 1e6-1e7 takes ~3.5 h at 2.50 A); R = 9 later
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"
+sector_step = 8     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # at most 4 main.py at once (2 calls x 2 workers): each holds ~2.6 GB at start-up, and 24 at once ran a 24 GB laptop
+                       # out of memory and rebooted it (2026-10-15 10:57, JetsamEvent 10:54); owner chose 4 processes locally
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[[experiment]]
+systems = ["1.10", "1.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors: the same selection, shots uniform over the admitted states (negative control)
+replicates = 1     # replicate 1 first (2026-10-15); 2 and 3 after the owner has seen it
+seed_salt = "n2_14o_window0-13_growth"     # the growth study's seeds: replicate k pairs with its replicate k
+cache_dir = "experiments/N2_14o_sweep_sector_admission/ucsf_cache"     # APFS clone of experiments/N2_14o_sweep_window0-13_growth/ucsf_cache
+suffix = "admission_support_residual_norm_1e-6"
+label = "Sector admission, support residual norm above 1e-6 Ha$^2$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]     # R = 3 first (owner, 2026-10-15, after the timing call: an R = 9 cell at 1e6-1e7 takes ~3.5 h at 2.50 A); R = 9 later
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # at most 4 main.py at once (2 calls x 2 workers): each holds ~2.6 GB at start-up, and 24 at once ran a 24 GB laptop
+                       # out of memory and rebooted it (2026-10-15 10:57, JetsamEvent 10:54); owner chose 4 processes locally
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[[experiment]]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors: the same selection, shots uniform over the admitted states (negative control)
+replicates = 1     # replicate 1 first (2026-10-15); 2 and 3 after the owner has seen it
+seed_salt = "n2_14o_window0-13_growth"     # the growth study's seeds: replicate k pairs with its replicate k
+cache_dir = "experiments/N2_14o_sweep_sector_admission/ucsf_cache"     # APFS clone of experiments/N2_14o_sweep_window0-13_growth/ucsf_cache
+suffix = "admission_support_residual_norm_1e-6_sectors0-2-4"
+label = "Sector admission, support residual norm above 1e-6 Ha$^2$, from {0, 2, 4}"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]     # R = 3 first (owner, 2026-10-15, after the timing call: an R = 9 cell at 1e6-1e7 takes ~3.5 h at 2.50 A); R = 9 later
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"
+sector_step = 8     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # at most 4 main.py at once (2 calls x 2 workers): each holds ~2.6 GB at start-up, and 24 at once ran a 24 GB laptop
+                       # out of memory and rebooted it (2026-10-15 10:57, JetsamEvent 10:54); owner chose 4 processes locally
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[[experiment]]
+systems = ["1.10", "1.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors: the same selection, shots uniform over the admitted states (negative control)
+replicates = 1     # replicate 1 first (2026-10-15); 2 and 3 after the owner has seen it
+seed_salt = "n2_14o_window0-13_growth"     # the growth study's seeds: replicate k pairs with its replicate k
+cache_dir = "experiments/N2_14o_sweep_sector_admission/ucsf_cache"     # APFS clone of experiments/N2_14o_sweep_window0-13_growth/ucsf_cache
+suffix = "admission_support_residual_norm_1e-8"
+label = "Sector admission, support residual norm above 1e-8 Ha$^2$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]     # R = 3 first (owner, 2026-10-15, after the timing call: an R = 9 cell at 1e6-1e7 takes ~3.5 h at 2.50 A); R = 9 later
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-8
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # at most 4 main.py at once (2 calls x 2 workers): each holds ~2.6 GB at start-up, and 24 at once ran a 24 GB laptop
+                       # out of memory and rebooted it (2026-10-15 10:57, JetsamEvent 10:54); owner chose 4 processes locally
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[[experiment]]
+systems = ["1.10", "1.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors: the same selection, shots uniform over the admitted states (negative control)
+replicates = 1     # replicate 1 first (2026-10-15); 2 and 3 after the owner has seen it
+seed_salt = "n2_14o_window0-13_growth"     # the growth study's seeds: replicate k pairs with its replicate k
+cache_dir = "experiments/N2_14o_sweep_sector_admission/ucsf_cache"     # APFS clone of experiments/N2_14o_sweep_window0-13_growth/ucsf_cache
+suffix = "admission_two_state_energy_lowering_1e-5"
+label = "Sector admission, two state energy lowering above 1e-5 Ha"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]     # R = 3 first (owner, 2026-10-15, after the timing call: an R = 9 cell at 1e6-1e7 takes ~3.5 h at 2.50 A); R = 9 later
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-5
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # at most 4 main.py at once (2 calls x 2 workers): each holds ~2.6 GB at start-up, and 24 at once ran a 24 GB laptop
+                       # out of memory and rebooted it (2026-10-15 10:57, JetsamEvent 10:54); owner chose 4 processes locally
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[[experiment]]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors: the same selection, shots uniform over the admitted states (negative control)
+replicates = 1     # replicate 1 first (2026-10-15); 2 and 3 after the owner has seen it
+seed_salt = "n2_14o_window0-13_growth"     # the growth study's seeds: replicate k pairs with its replicate k
+cache_dir = "experiments/N2_14o_sweep_sector_admission/ucsf_cache"     # APFS clone of experiments/N2_14o_sweep_window0-13_growth/ucsf_cache
+suffix = "admission_two_state_energy_lowering_1e-5_sectors0-2-4"
+label = "Sector admission, two state energy lowering above 1e-5 Ha, from {0, 2, 4}"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]     # R = 3 first (owner, 2026-10-15, after the timing call: an R = 9 cell at 1e6-1e7 takes ~3.5 h at 2.50 A); R = 9 later
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"
+sector_step = 8     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-5
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # at most 4 main.py at once (2 calls x 2 workers): each holds ~2.6 GB at start-up, and 24 at once ran a 24 GB laptop
+                       # out of memory and rebooted it (2026-10-15 10:57, JetsamEvent 10:54); owner chose 4 processes locally
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[[experiment]]
+systems = ["1.10", "1.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors: the same selection, shots uniform over the admitted states (negative control)
+replicates = 1     # replicate 1 first (2026-10-15); 2 and 3 after the owner has seen it
+seed_salt = "n2_14o_window0-13_growth"     # the growth study's seeds: replicate k pairs with its replicate k
+cache_dir = "experiments/N2_14o_sweep_sector_admission/ucsf_cache"     # APFS clone of experiments/N2_14o_sweep_window0-13_growth/ucsf_cache
+suffix = "admission_two_state_energy_lowering_1e-6"
+label = "Sector admission, two state energy lowering above 1e-6 Ha"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]     # R = 3 first (owner, 2026-10-15, after the timing call: an R = 9 cell at 1e6-1e7 takes ~3.5 h at 2.50 A); R = 9 later
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-6
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # at most 4 main.py at once (2 calls x 2 workers): each holds ~2.6 GB at start-up, and 24 at once ran a 24 GB laptop
+                       # out of memory and rebooted it (2026-10-15 10:57, JetsamEvent 10:54); owner chose 4 processes locally
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[[experiment]]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors: the same selection, shots uniform over the admitted states (negative control)
+replicates = 1     # replicate 1 first (2026-10-15); 2 and 3 after the owner has seen it
+seed_salt = "n2_14o_window0-13_growth"     # the growth study's seeds: replicate k pairs with its replicate k
+cache_dir = "experiments/N2_14o_sweep_sector_admission/ucsf_cache"     # APFS clone of experiments/N2_14o_sweep_window0-13_growth/ucsf_cache
+suffix = "admission_two_state_energy_lowering_1e-6_sectors0-2-4"
+label = "Sector admission, two state energy lowering above 1e-6 Ha, from {0, 2, 4}"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]     # R = 3 first (owner, 2026-10-15, after the timing call: an R = 9 cell at 1e6-1e7 takes ~3.5 h at 2.50 A); R = 9 later
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0-2-4"
+sector_step = 8     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-6
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # at most 4 main.py at once (2 calls x 2 workers): each holds ~2.6 GB at start-up, and 24 at once ran a 24 GB laptop
+                       # out of memory and rebooted it (2026-10-15 10:57, JetsamEvent 10:54); owner chose 4 processes locally
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+# ── existing data, read only (symlinks to the main folder) ────────────────────────────────────────────────────────────────────────────
+# The 2.50 A, D_res > 1e-8 exact-PT call that timed the study (2026-10-15, R = 3 and 9). The arm was then dropped at 2.50 A (owner): it
+# admits ~1,600 of the 1,620 states and equals growth there (R = 3: identical energies, same seed). No uniform_sectors control.
+[[experiment]]
+dir = "experiments/N2_14o_sweep_sector_admission/n2_14o_window0-13_sector_admission_HF_sen0-2-4-6-8_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_admission_support_residual_norm_1e-8_sectors0-2-4"
+generate = false
+frame = "HF"
+systems = ["2.50"]
+label = "Sector admission, support residual norm above 1e-8 Ha$^2$, from {0, 2, 4} (timing call, exact PT only)"
+
+# The 14o growth study's arms (a) and (c): 3 replicates, R = 3 and 9, 1e5-1e8, exact PT, non-adaptive uniform, Good-Turing, uniform_sectors.
+[[experiment]]
+dir = "experiments/N2_14o_sweep_window0-13_growth/n2_14o_window0-13_growth_HF_sen0-2-4-6-8_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_nogrowth_even"
+generate = false
+frame = "HF"
+label = "No sector growth (all states from round 1), even split (14o growth study)"
+
+[[experiment]]
+dir = "experiments/N2_14o_sweep_window0-13_growth/n2_14o_window0-13_growth_HF_sen0-2-4-6-8_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_growth_sectors0_even"
+generate = false
+frame = "HF"
+systems = ["1.10", "1.50"]
+label = "Sector growth from {0}, step 4, even split (14o growth study)"
+
+[[experiment]]
+dir = "experiments/N2_14o_sweep_window0-13_growth/n2_14o_window0-13_growth_HF_sen0-2-4-6-8_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_growth_sectors0-2-4_even"
+generate = false
+frame = "HF"
+systems = ["2.50"]
+label = "Sector growth from {0, 2, 4}, step 4, even split (14o growth study)"
+
+# UCJ-SQD: the window 0-9 study's runs, as in the 14o growth study (UCJ works in all 14 orbitals, so it does not depend on the CSF window).
+[[experiment]]
+dir = "experiments/N2_14o_sweep_sector_growth/n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_nosplitspins_pprot-none"
+generate = false
+driver = "ucj"
+frame = "HF"
+label = "UCJ-SQD, HF frame (runs of the window 0-9 study)"
+
+[[experiment]]
+dir = "experiments/N2_14o_sweep_sector_growth/n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none"
+generate = false
+driver = "ucj"
+frame = "HF"
+label = "UCJ-SQD, HF frame, split spins on (runs of the window 0-9 study)"
+
+# QSENSE is reported after its final analytical rotation, UCJ-SQD before any rotation (benchmark.ucj.rotated = false).
+[benchmark]
+exact_pt_amplitude_access = false
+label = "Provisional headline: sector admission by the support residual norm above 1e-6 Ha$^2$ (from {0} at 1.10 and 1.50 A, from {0, 2, 4} at 2.50 A), exact PT without amplitude access, EN-CSF angles, window 0-13 with the CSF-span screen at 1e-12, W = 1, R = 3, final analytical rotation (20)."
+
+[benchmark.qsense]
+experiment = ["n2_14o_window0-13_sector_admission_HF_sen0-2-4-6-8_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_admission_support_residual_norm_1e-6", "n2_14o_window0-13_sector_admission_HF_sen0-2-4-6-8_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_admission_support_residual_norm_1e-6_sectors0-2-4"]
+method = ["en"]
+rounds = [3]
+pp_rot = "analytical_max20"
+
+[benchmark.ucj]
+reps = [1, 2, 3]
+include_legacy = true
+frame = "HF"
+rotated = false
+
+[benchmark.ucj.curve]
+reps = [3]
+split_spins = [true]
+
+[benchmark.variants]
+knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds", "scorer"]
+
+[benchmark.figures]
+by_angles = true
+by_scorer = false
+drop_replicate_points = false
+
+[benchmark.hci]
+tol = 1e-8
+frames = ["HF"]
+eps = [0.01, 0.003, 0.001, 0.0003, 0.0001]
+seeds = ["hf"]
+af_valid_frames = []
+
+# ── analysis declarations (before the data; replicate 1 only for the admission arms, so the tests are descriptive) ─────────────────────
+# Every filter pins method, shots (1e5-1e7) and rounds, and first_round_uniform_frac = "unset" (the existing directories hold other rows; B5).
+# sector_selection (sqdlab.analysis.prepare): all_states, growth, or <admission scorer>_<threshold>. Pairs share the seed and every knob
+# outside defined_by; the growth/all-states contrasts use the growth study's three replicates, the admission contrasts replicate 1.
+
+[[ablation]]
+name = "growth_vs_all_states"
+description = "Sector growth from {0} (step 4) against all states from round 1, exact PT without amplitude access, at 1.10 and 1.50 A."
+factor = "sector_selection"
+reference = "all_states"
+levels = ["all_states", "growth"]
+filter = { system = ["1.10", "1.50"], initial_sectors = ["0"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 9], first_round_uniform_frac = "unset" }
+blocks = ["system", "rounds"]
+defined_by = ["gradual_sector_growth", "initial_sectors", "sector_step"]
+dimension = true
+
+[[ablation]]
+name = "growth_vs_all_states_2p50"
+description = "Sector growth from {0, 2, 4} (step 4) against all states from round 1, exact PT without amplitude access, at 2.50 A."
+factor = "sector_selection"
+reference = "all_states"
+levels = ["all_states", "growth"]
+filter = { system = ["2.50"], initial_sectors = ["0-2-4"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 9], first_round_uniform_frac = "unset" }
+blocks = ["rounds"]
+defined_by = ["gradual_sector_growth", "initial_sectors", "sector_step"]
+dimension = true
+
+[[ablation]]
+name = "admission_residual_norm_vs_growth"
+description = "Sector admission by the support residual norm (1e-4, 1e-6, 1e-8 Ha^2; every sector open from round 2) against sector growth (step 4), same seed, exact PT without amplitude access."
+factor = "sector_selection"
+reference = "growth"
+levels = ["growth", "support_residual_norm_0.0001", "support_residual_norm_1e-06", "support_residual_norm_1e-08"]
+filter = { shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 9], first_round_uniform_frac = "unset" }
+blocks = ["system", "rounds"]
+defined_by = ["sector_step", "sector_admission_scorer", "sector_admission_threshold"]
+dimension = true
+
+[[ablation]]
+name = "admission_two_state_vs_growth"
+description = "Sector admission by the two-state energy lowering (1e-5, 1e-6 Ha; every sector open from round 2) against sector growth (step 4), same seed, exact PT without amplitude access."
+factor = "sector_selection"
+reference = "growth"
+levels = ["growth", "two_state_energy_lowering_1e-05", "two_state_energy_lowering_1e-06"]
+filter = { shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 9], first_round_uniform_frac = "unset" }
+blocks = ["system", "rounds"]
+defined_by = ["sector_step", "sector_admission_scorer", "sector_admission_threshold"]
+dimension = true
+
+[[ablation]]
+name = "rounds"
+description = "R = 3 (reference) against R = 9 for every sector selection, exact PT without amplitude access, even split."
+factor = "rounds"
+reference = 3
+levels = [3, 9]
+filter = { shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], first_round_uniform_frac = "unset" }
+blocks = ["system", "sector_selection"]
+dimension = true
+
+# Negative controls: the allocation inside a fixed selection, and adaptivity against none.
+[[ablation]]
+name = "allocation_within_selection"
+description = "Inside each sector selection (growth and every admission threshold), shots uniform over the active states (uniform_sectors, reference) against exact PT without amplitude access."
+factor = "scorer"
+reference = "uniform_sectors"
+levels = ["uniform_sectors", "en_noamp"]
+filter = { shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], gradual_sector_growth = [true], method = ["en", "uniform_sectors"], rounds = [3, 9], first_round_uniform_frac = "unset" }
+blocks = ["system", "rounds", "sector_selection"]
+curves_by = "sector_selection"     # one curve (and one test) per selection; panel rows are the round counts
+defined_by = ["method", "amp_access"]
+dimension = true
+
+[[ablation]]
+name = "exact_pt_vs_uniform"
+description = "Exact PT without amplitude access (all states from round 1, R = 3) against non-adaptive uniform sampling over every state (reference), from the 14o growth study."
+factor = "scorer"
+reference = "uniform"
+levels = ["uniform", "en_noamp"]
+filter = { shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], gradual_sector_growth = [false], method = ["en", "uniform"], rounds = [3], first_round_uniform_frac = "unset" }
+blocks = ["system"]
+defined_by = ["method", "amp_access", "rounds", "adaptation", "exploration", "exploration_first_round", "enrich_between_rounds", "window", "beta", "skip_unfunded", "first_round_uniform_frac", "first_round_share", "round1_share"]
+dimension = true
