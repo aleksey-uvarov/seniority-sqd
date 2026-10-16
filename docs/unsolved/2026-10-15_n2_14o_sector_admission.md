@@ -134,7 +134,74 @@ For scale: exact PT over all states against non-adaptive uniform is ×9.5 / 9.6 
 - At 1.10 Å, chemical accuracy is reached from 1e6 (D_res ≤ 1e-6: 1.09 mHa) and at 1.50 Å at 1e7 (1.44 mHa), as with growth.
 - D_res > 1e-4 and both D_2state thresholds never reach it at ≤ 1e7.
 
-## 4. Baselines
+## 4. Against the two earlier 14o policies, at equal shots and at equal dimension
+
+The earlier policies are the 14o growth study's arms, on the same space and seeds (replicate 1, R = 3, exact PT):
+- **fixed set:** all sectors from round 1, exact PT allocating the shots;
+- **timetable growth:** seniority sectors opened on a schedule (step 4) from the same seed.
+
+**At equal shots, admission beats neither.** At 1e7: fixed set 0.54 / 1.09 / 3.58 mHa, growth 0.57 / 1.41 / 3.67, D_res > 1e-6
+0.60 / 1.44 / 3.69. Every admission arm equals growth or is worse, and neither restriction beats the fixed set per shot.
+
+**At equal dimension, D_res > 1e-6 is the most compact.** Each competitor's error-vs-dimension curve (its three budgets) is
+interpolated log-log at the admission point's dimension. Ratio admission / competitor (below 1, admission is better):
+
+| D_res > 1e-6 against | 1e6: 1.10 / 1.50 / 2.50 Å | 1e7: 1.10 / 1.50 / 2.50 Å |
+|---|---|---|
+| timetable growth | 0.75 / 0.89 / 0.94 | 0.79 / 0.90 / 0.86 |
+| fixed set | outside its range | 0.34 / 0.46 / 0.60 |
+
+- Other arms against growth, where the dimensions overlap:
+  - D_res > 1e-8: 0.98–1.00;
+  - D_res > 1e-4 at 2.50 Å, 1e7: 0.77;
+  - D_2state > 1e-6 at 1e7: 0.94 / 1.25 / 1.29.
+- **Caveat:** at the same dimension the competitor runs at fewer shots (between 1e6 and 1e7). So admission buys a smaller matrix for a
+  given error, not fewer shots.
+- The 10–20 % margin over growth is within the 10o replicate spread. The ×1.7–3 over the fixed set is not.
+
+The window 0-9 study (`N2_14o_sweep_sector_growth`: CSF window 0-9, seniority ≤ 6) cannot rank policies. Every arm sits on the window
+floor (24.0 / 37.6 / 40.9 mHa at 1e7, fixed set, growth and `uniform_sectors` alike).
+
+## 5. The two admission scores at 14o
+
+The two scores are computed from the same residual r(d) = <d|H|psi_0>, but measure different things.
+
+- **D_res = ||r||²** on the UCSF's determinants. It is the squared size of what psi_0 leaves unexplained there: half the steepest
+  first-order energy slope any state on those determinants could give. It does not depend on the UCSF's own coefficients.
+- **D_2state** is the energy drop from adding the fixed UCSF as one configuration (≈ v² / (<U|H|U> − E_0), v = <U|H|psi_0>). It
+  depends on how well that single spin coupling, with its EN-CSF angles, matches the residual. The capture fraction f = v² / ||r||²
+  measures that match.
+
+Round-2 and round-3 candidates of the D_res > 1e-6 runs at 1e7 (both scores are recorded for every candidate):
+
+| geometry, round | candidates | Spearman(D_res, D_2state) | median f | of those with D_res > 1e-6: D_2state > 1e-6 / > 1e-5 |
+|---|---|---|---|---|
+| 1.10 Å, round 2 | 268 | 0.94 | 0.19 | 126 / 92 of 198 |
+| 1.10 Å, round 3 | 1,233 | 0.80 | 0.05 | 101 / 8 of 635 |
+| 1.50 Å, round 2 | 277 | 0.92 | 0.11 | 144 / 106 of 224 |
+| 1.50 Å, round 3 | 1,319 | 0.75 | 0.02 | 126 / 24 of 822 |
+| 2.50 Å, round 2 | 1,341 | 0.70 | 0.013 | 187 / 48 of 864 |
+| 2.50 Å, round 3 | 477 | 0.49 | 0.010 | 0 / 0 of 170 |
+
+**What the table shows:**
+- At 10o the scores ranked candidates alike (Spearman 0.91–0.99). At 14o they diverge for the higher-seniority candidates that enter
+  in round 3 and at 2.50 Å.
+- One fixed spin coupling captures 1–5 % of those sectors' residual. So D_2state scores them low, and it rejects most sectors that
+  D_res admits: at 1.10 Å in round 3, 8 of 635.
+- That is why D_2state gives ×3–8 growth's error, and is worse than D_res > 1e-4 at equal dimension.
+
+**What the thresholds do (1e7, against growth):**
+- **D_res > 1e-8** admits nearly everything growth funds: 1,264 / 1,420 / 1,601 states. It is growth.
+- **D_res > 1e-6** drops the ~300–500 states with almost no residual on psi_0, which exact PT still funds a little: ×1.01–1.05 the
+  error at ×0.73–0.87 the dimension. This is the best trade.
+- **D_res > 1e-4** keeps 136 / 222 / 480 states. Its dimension is ×0.14–0.38 of growth's, its error ×1.7–3.7, and it reaches chemical
+  accuracy nowhere.
+- **D_2state > 1e-6 and 1e-5** keep 113–483 states. Their error is ×3–8, and worse than D_res at the same dimension.
+
+**If admission is kept:** D_res between 1e-6 and 1e-5 is the range to test. D_2state would need a UCSF whose spin coupling fits
+psi_0's residual, or a sum over a sector's couplings, before it can rank higher-seniority sectors.
+
+## 6. Baselines
 
 - **UCJ-SQD** (reps 3, split spins on, unrotated). The headline (D_res > 1e-6) is ×10 / 19 / 33 lower in error at 1.10 Å
   (1e5 / 1e6 / 1e7), ×9 / 15 / 19 at 1.50 Å and ×4.8 / 4.3 / 4.4 at 2.50 Å. It uses ×1.5–5 the dimension.
@@ -142,7 +209,7 @@ For scale: exact PT over all states against non-adaptive uniform is ×9.5 / 9.6 
   1e6) and ~125,000 (1.50 Å, 1e7) determinants, and does not reach it at 2.50 Å. At matched dimension HCI is about an order of
   magnitude lower in error, as at 10o.
 
-## 5. What did not run, and caveats
+## 7. What did not run, and caveats
 
 - **One replicate.** Every ratio above is one paired draw. At 10o the replicate-1 conclusions held with three replicates, but the
   ×1.0–1.1 differences here (D_res ≤ 1e-6 vs growth, `uniform_sectors` vs exact PT at 1e7) are within the 10o replicate spread.
@@ -157,7 +224,7 @@ For scale: exact PT over all states against non-adaptive uniform is ×9.5 / 9.6 
   candidates at 1.10 / 1.50 Å, seniority ≤ 4). Seniority 6 and 8 can enter only in round 3.
 - **D_res is restricted to the UCSF's determinants**, not the whole sector (a deferred review Medium).
 
-## 6. Run record: memory, the reboot and the residual fix
+## 8. Run record: memory, the reboot and the residual fix
 
 - **Timing call** (2.50 Å, D_res > 1e-8, exact PT, R = 3 and 9): 3 h 51 min.
   - Sampling took 211 min. R = 3 cells took ≤ 49 min; R = 9 at 1e6 and 1e7 took ~3.5 h each on one core.
@@ -179,7 +246,7 @@ For scale: exact PT over all states against non-adaptive uniform is ×9.5 / 9.6 
   - Logs are in `experiments/N2_14o_sweep_sector_admission/logs/` (`chain.log`, `memory_footprint.log`).
 - 36785f52 also adds `--enforce_spin_symmetry` (off here) and intruder counts for EN-CSF angles (diagnostics only).
 
-## 7. Open decisions (owner)
+## 9. Open decisions (owner)
 
 1. **Replicates 2–3** (R = 3, 1e5–1e7). After the fix the whole replicate takes ~4.5 h locally at 4 processes. They would test whether
    D_res > 1e-6 ≈ growth and `uniform_sectors` ≈ exact PT at 1e7 hold beyond one draw.
@@ -191,7 +258,7 @@ For scale: exact PT over all states against non-adaptive uniform is ×9.5 / 9.6 
 5. **Headline threshold.** D_res > 1e-6 keeps growth's error at 73–87 % of its dimension. The 10o pilot moved its headline to
    D_res > 1e-4 (be407bb7), which at 14o costs ×1.7–3.7 in error.
 
-## 8. Data and regeneration
+## 10. Data and regeneration
 
 Data is on disk in the worktree, not committed:
 - `experiments/N2_14o_sweep_sector_admission/` (9 experiments + the timing call; `ucsf_cache` is an APFS clone of the growth study's,
