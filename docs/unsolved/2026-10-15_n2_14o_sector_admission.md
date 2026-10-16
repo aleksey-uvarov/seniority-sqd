@@ -62,8 +62,9 @@ seniority from round 2, so admission alone decides. With R = 3 rounds there are 
 | D_res > 1e-4 Ha², D_2state > 1e-5 Ha | 1 (dropped after replicate 1, owner) | 1e5–1e7 |
 | D_res > 1e-8 Ha², 1.10 and 1.50 Å only | 1 (dropped: it equals growth) | 1e5–1e7 |
 
-Each arm runs with exact PT and with `uniform_sectors`. At 2.50 Å, D_res > 1e-8 was run once, as the timing call (exact PT, R = 3
-and 9).
+Each arm runs with exact PT and with `uniform_sectors`. At 2.50 Å, D_res > 1e-8 was run once, before replicate 1, to measure what one
+sweep call costs: the **timing call** (exact PT only, R = 3 and 9, replicate 1). It is the study's only R = 9 data. D_res > 1e-8 is
+not in the report folder (owner, 2026-10-16); its numbers are in this note.
 
 **Comparisons**, read only from the 14o growth study (`studies/n2_14o_window0-13_growth.toml`):
 - the **fixed set:** all sectors from round 1, exact PT, plus non-adaptive uniform over every state;
@@ -253,6 +254,19 @@ Dimension in thousands of determinants.
     and the allocation has work to do.
 - **D_2state's gap to D_res grows with shots.** Its selection is small (7k–79k determinants) and saturates.
 
+**Rounds (R = 9 against R = 3)**, from the timing call only: 2.50 Å, D_res > 1e-8, exact PT, one replicate, paired seed.
+
+| shots | error R = 3 → R = 9 (mHa) | ratio | dimension R = 3 → R = 9 |
+|---|---|---|---|
+| 1e5 | 9.87 → 9.70 | ×0.98 | 61k → 54k |
+| 1e6 | 6.53 → 6.27 | ×0.96 | 135k → 134k |
+| 1e7 | 3.67 → 3.51 | ×0.96 | 226k → 217k |
+
+- **The gain is 2–4 %, with a slightly smaller matrix.** Rounds 4–9 admit only a few dozen more states (1,543 → 1,579 at 1e5).
+- At 10o, R = 9 equalled R = 3 over three replicates (×0.97–1.02).
+- **Sampling time was ×2.8–4.5,** but that run predates the residual fix: the wasted candidate × candidate block was built in each
+  of its 8 admission rounds against 2 for R = 3. The cost of R = 9 on the fixed code is not measured.
+
 ## 6. Why the curves flatten
 
 The error per decade of shots at 2.50 Å falls ×0.68 (1e5 → 1e6), ×0.57 (1e6 → 1e7), then only ×0.72 (1e7 → 1e8). At 1.10 Å it
@@ -339,7 +353,8 @@ Launchers used are in `logs/`:
 
 On a 24 GB laptop, after the residual fix, 5 processes at 1e5–1e7 or 2 at 1e8 are safe.
 
-**Figures.** In every figure with admission runs, the line style tells the admission score: dashed for residual norm, dotted for
+**Figures.** D_res > 1e-8 (both of its experiments) is not in the report folder (owner, 2026-10-16); its data stays on disk.
+The `rounds` ablation is therefore empty. In every figure with admission runs, the line style tells the admission score: dashed for residual norm, dotted for
 two-state lowering, solid for none (growth, fixed set, uniform, UCJ). HCI is also dotted, in purple. Colour tells the experiment,
 and the short palette repeats colours.
 - `benchmark/error_vs_{shots,dimension}_{headline,variants}`;
