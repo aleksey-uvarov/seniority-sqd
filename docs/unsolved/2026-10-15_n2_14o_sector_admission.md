@@ -242,6 +242,18 @@ psi_0's residual, or a sum over a sector's couplings, before it can rank higher-
     - exact PT funds determinants that couple to the contaminant.
   - Checking would take a rerun with `--export_per_round_reference_states` (branch `candidate-proposals`), which saves each round's
     psi_0 with its <S²>.
+  - **Measured effect (2026-10-16): small.** The comparison is against the candidate-proposals branch's reference runs, which use
+    singlet targeting with enrichment between rounds. They use the same seeds and arm: D_res > 1e-4, 1e6 shots, R = 3, exact PT,
+    no rotation. The figures are an upper bound on the spin effect, since those runs also diagonalize larger, spin-closed bags.
+    - **Round 2 at 1.10 and 1.50 Å is bit-identical.** The round-1 bag is seniority 0 (closed shells), so psi_0 is an exact singlet.
+    - **Later rounds, and 2.50 Å:**
+      - D_res moves ×1.04–1.06 at the median and ×1.3–2.1 at the 90th percentile;
+      - D_2state moves ×1.06–1.16 at the median and ×2.3–3.7 at the 90th percentile;
+      - 0–7 admit decisions flip per round, out of 268–1,408 candidates.
+    - **Admitted sets:** 136 = 136, 225 vs 221 (221 shared), 480 vs 483 (478 shared), at most ~1.5 % apart.
+    - **Final energies:** within 0.25 mHa, against errors of 2.5 / 4.3 / 8.8 mHa.
+    - So spin contamination of the intermediate psi_0 does not change the trends. The four quintet finals (uniform allocation, 2.50 Å,
+      1e5) are the real spin failures: flag or drop them.
 
 ## 8. Run record: memory, the reboot and the residual fix
 
@@ -271,7 +283,10 @@ psi_0's residual, or a sum over a sector's couplings, before it can rank higher-
    D_res > 1e-6 ≈ growth and `uniform_sectors` ≈ exact PT at 1e7 hold beyond one draw.
 2. **R = 9.** R = 9 cells at 1e6–1e7 are the costly ones (~3.5 h each at 2.50 Å before the fix; untimed after). At 10o R = 9 equalled
    R = 3. Run it locally or on Trillium?
-3. **1e8 at 2.50 Å.** No arm reaches chemical accuracy at 1e7. The growth study's 1e8 runs are on Trillium.
+3. **1e8 at 2.50 Å.** No arm reaches chemical accuracy at 1e7. The error falls ×0.64–0.66 from 1e5 to 1e6 and ×0.55–0.56 from 1e6
+   to 1e7, for the fixed set and for D_res > 1e-6 alike. Extrapolated, 1e8 gives about 2.0–2.1 mHa, still above 1.6. 1e8 would
+   likely bring 1.50 Å well inside chemical accuracy and leave 2.50 Å just outside it. The cost per 2.50 Å cell is several hours
+   at a larger memory footprint, so it suits Trillium. The growth study's 1e8 runs are on Trillium.
 4. **Fetch the growth study's Trillium data** (R = 9, replicates 2–3, `uniform_sectors` under growth) into the main folder, so this
    report gets its missing controls.
 5. **Headline threshold.** D_res > 1e-6 keeps growth's error at 73–87 % of its dimension. The 10o pilot moved its headline to
