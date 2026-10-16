@@ -205,14 +205,13 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [experiment.resources]
-max_concurrent = 2     # at most 4 main.py at once (2 calls x 2 workers): each holds ~2.6 GB at start-up, and 24 at once ran a 24 GB laptop
-                       # out of memory and rebooted it (2026-10-15 10:57, JetsamEvent 10:54); owner chose 4 processes locally
+max_concurrent = 2     # 2026-10-16 (owner): 2 main.py at once once 1e8 is in (a 1e8 cell holds a larger H)
 
 [experiment.resources.jobs.sampling]
-default = 2
+default = 1
 
 [experiment.resources.jobs.processing]
-default = 2
+default = 1
 
 [[experiment]]
 systems = ["2.50"]
@@ -260,14 +259,13 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [experiment.resources]
-max_concurrent = 2     # at most 4 main.py at once (2 calls x 2 workers): each holds ~2.6 GB at start-up, and 24 at once ran a 24 GB laptop
-                       # out of memory and rebooted it (2026-10-15 10:57, JetsamEvent 10:54); owner chose 4 processes locally
+max_concurrent = 2     # 2026-10-16 (owner): 2 main.py at once once 1e8 is in (a 1e8 cell holds a larger H)
 
 [experiment.resources.jobs.sampling]
-default = 2
+default = 1
 
 [experiment.resources.jobs.processing]
-default = 2
+default = 1
 
 [[experiment]]
 systems = ["1.10", "1.50"]
