@@ -1,6 +1,12 @@
-# Sector admission on N2 (10e,14o), window 0-13: replicate 1 at R = 3, 2026-10-15
+# Sector admission on N2 (10e,14o), window 0-13: three replicates at R = 3, 1e8 for the headline, 2026-10-15/16
 
-Status: replicate 1 done at R = 3 (1e5 / 1e6 / 1e7 shots); awaiting the owner. Replicates 2–3, R = 9 and 1e8 not run. Branch
+Status (2026-10-16): replicate 1 for every arm, R = 3, 1e5–1e7.
+- Replicates 2–3 for D_res > 1e-6 and D_2state > 1e-6 (§6).
+- 1e8 shots for D_res > 1e-6, with exact PT and with `uniform_sectors`.
+- D_res > 1e-4, D_res > 1e-8 and D_2state > 1e-5 stopped at replicate 1 (owner).
+- R = 9 not run.
+
+Awaiting the owner. Branch
 `sector-admission` (worktree `../seniority-sqd-sector-admission`), not merged. Study `studies/n2_14o_window0-13_sector_admission.toml`.
 Report: `results/n2_14o/window0-13_sector_admission/` (README index, `figures/all_figures.pdf`, `tables/all_tables.pdf`, `csv/`).
 Pilot at 10o: `docs/unsolved/2026-10-14_sector_admission_pilot.md`.
@@ -97,7 +103,7 @@ All four are at 2.50 Å, 1e5, with uniform allocation:
 - the growth study's non-adaptive uniform.
 
 Every exact-PT run ends a singlet. So the 2.50 Å 1e5 column above (×1.53–2.02) partly compares a quintet with the singlet FCI.
-The per-round psi_0 spin is not recorded in these runs (see §7).
+The per-round psi_0 spin is not recorded in these runs (see §8).
 
 For scale: exact PT over all states against non-adaptive uniform is ×9.5 / 9.6 / 4.9 (1.10 Å), ×8.3 / 5.5 / 3.2 (1.50 Å) and
 ×1.6 / 1.4 / 2.1 (2.50 Å) at 1e5 / 1e6 / 1e7.
@@ -136,7 +142,7 @@ For scale: exact PT over all states against non-adaptive uniform is ×9.5 / 9.6 
   no better than non-adaptive uniform over all states (×1.0–1.2). The {0, 2, 4} seed puts 279 states in round 1, so the selection is
   broad. This is the same as the 10o finding (×1.4–1.6).
 
-**3. Does any arm bring 2.50 Å to chemical accuracy? No.**
+**3. Does any arm bring 2.50 Å to chemical accuracy? No, not even at 1e8 (2.69 mHa, §6).**
 - The best at 1e7 is 3.51 mHa: D_res > 1e-8, R = 9 (timing call). Growth is 3.67 and no growth 3.58 at R = 3. No admission arm
   beats no growth there.
 - At 1.10 Å, chemical accuracy is reached from 1e6 (D_res ≤ 1e-6: 1.09 mHa) and at 1.50 Å at 1e7 (1.44 mHa), as with growth.
@@ -209,7 +215,66 @@ Round-2 and round-3 candidates of the D_res > 1e-6 runs at 1e7 (both scores are 
 **If admission is kept:** D_res between 1e-6 and 1e-5 is the range to test. D_2state would need a UCSF whose spin coupling fits
 psi_0's residual, or a sum over a sector's couplings, before it can rank higher-seniority sectors.
 
-## 6. Baselines
+## 6. Three replicates and 1e8 (2026-10-16)
+
+The remaining arms:
+- **D_res > 1e-6** (headline): 1e5–1e8 shots;
+- **D_2state > 1e-6**: 1e5–1e7.
+
+Both use 3 replicates, exact PT and `uniform_sectors`, R = 3, and the same seeds as the growth study's replicates 1–3. The growth and
+fixed-set runs on this machine are replicate 1 only, so §2–§4 stay one paired draw. This section adds the replicate spread.
+
+**Error (mHa), geometric mean over 3 replicates [lowest, highest], exact PT; dimension in thousands of determinants:**
+
+| arm | shots | 1.10 Å | 1.50 Å | 2.50 Å |
+|---|---|---|---|---|
+| D_res > 1e-6 | 1e5 | 2.42 [2.36, 2.50] / 24k | 4.50 [4.27, 4.88] / 35k | 9.56 [9.20, 9.88] / 61k |
+| | 1e6 | 1.08 [1.05, 1.11] / 44k | 2.16 [2.12, 2.19] / 68k | 6.55 [6.55, 6.55] / 119k |
+| | 1e7 | 0.590 [0.583, 0.595] / 89k | 1.35 [1.23, 1.44] / 125k | 3.73 [3.65, 3.85] / 197k |
+| | **1e8** | **0.441 [0.439, 0.444] / 162k** | **1.02 [0.89, 1.17] / 207k** | **2.69 [2.61, 2.80] / 311k** |
+| D_2state > 1e-6 | 1e5 | 3.48 [3.42, 3.54] / 7k | 6.97 [6.73, 7.15] / 11k | 15.7 [15.3, 16.1] / 24k |
+| | 1e6 | 2.28 [2.26, 2.32] / 15k | 5.13 [5.13, 5.14] / 22k | 13.2 [13.2, 13.3] / 43k |
+| | 1e7 | 1.90 [1.87, 1.92] / 31k | 4.77 [4.67, 4.85] / 40k | 11.2 [11.1, 11.3] / 79k |
+
+**Chemical accuracy (1.6 mHa), in all three replicates:**
+- 1.10 Å from 1e6 (D_res > 1e-6);
+- 1.50 Å from 1e7 (D_res > 1e-6);
+- **not at 2.50 Å even at 1e8: 2.61–2.80 mHa.** The earlier extrapolation (2.0–2.1) was optimistic. The error falls ×0.68 and ×0.57
+  per decade up to 1e7, then only ×0.72 from 1e7 to 1e8.
+- 1.10 Å flattens too (×0.75 from 1e7 to 1e8, at 0.44 mHa). The CSF-span screen's floor is 0.045 mHa there.
+- D_2state > 1e-6 never reaches it.
+
+**Paired folds over 3 replicates**: geometric mean [95 % t-interval]. Above 1, the reference (exact PT, or D_res) is better.
+
+| contrast | shots | 1.10 Å | 1.50 Å | 2.50 Å |
+|---|---|---|---|---|
+| `uniform_sectors` / exact PT under D_res > 1e-6 | 1e5 | 1.12 [0.99, 1.27] | 1.25 [1.06, 1.48] | 1.25 [0.82, 1.93]* |
+| | 1e6 | 1.20 [1.05, 1.38] | 1.23 [1.10, 1.36] | 1.32 [1.22, 1.43] |
+| | 1e7 | 1.03 [0.98, 1.08] | 1.03 [0.84, 1.26] | 1.57 [1.38, 1.78] |
+| | 1e8 | 0.97 [0.97, 0.98] | 1.08 [0.76, 1.55] | 1.34 [1.19, 1.51] |
+| `uniform_sectors` / exact PT under D_2state > 1e-6 | 1e5 | 1.06 [1.02, 1.09] | 1.12 [0.99, 1.27] | 1.25 [0.63, 2.49]* |
+| | 1e6 | 1.07 [1.01, 1.13] | 1.03 [1.00, 1.06] | 1.10 [1.06, 1.14] |
+| | 1e7 | 1.00 [0.99, 1.01] | 1.01 [0.95, 1.08] | 1.14 [1.07, 1.21] |
+| D_2state > 1e-6 / D_res > 1e-6 (exact PT) | 1e5 | 1.43 [1.33, 1.55] | 1.55 [1.34, 1.79] | 1.64 [1.58, 1.70] |
+| | 1e6 | 2.10 [2.01, 2.21] | 2.38 [2.28, 2.49] | 2.02 [1.98, 2.06] |
+| | 1e7 | 3.22 [3.18, 3.27] | 3.53 [3.01, 4.14] | 3.00 [2.87, 3.14] |
+
+\* At 2.50 Å, 1e5 these include quintet finals (<S²> = 6) in the `uniform_sectors` runs.
+
+**What three replicates add:**
+- **The replicate spread is small:** 1–15 % between lowest and highest at every cell. So the replicate-1 contrasts against growth
+  and the fixed set (§2–§4: ×1.01–1.05 per shot, ×0.79–0.90 at equal dimension) are probably real, though they are not
+  replicated here.
+- **Allocation, under the headline selection:**
+  - At 1.10 and 1.50 Å, exact PT beats uniform shots ×1.1–1.25 at 1e5–1e6. From 1e7 on the two are equal: 0.97–1.08, and the
+    intervals include 1. This is the 10o finding moved to higher budgets.
+  - At 2.50 Å exact PT wins ×1.3–1.6 at every budget from 1e6 to 1e8.
+- **D_2state is ×1.4–3.5 worse than D_res** at the same threshold and budget, with tight intervals. The gap grows with shots, because
+  D_2state's selection is small (7k–79k determinants) and saturates.
+- **1e8 cost:** sampling plus post-processing took ~72 min for an exact-PT cell at 2.50 Å. The largest process footprint was 9.6 GB
+  (13.9 GB in total at 2–5 processes), and free memory stayed ≥ 42 %.
+
+## 7. Baselines
 
 - **UCJ-SQD** (reps 3, split spins on, unrotated). The headline (D_res > 1e-6) is ×10 / 19 / 33 lower in error at 1.10 Å
   (1e5 / 1e6 / 1e7), ×9 / 15 / 19 at 1.50 Å and ×4.8 / 4.3 / 4.4 at 2.50 Å. It uses ×1.5–5 the dimension.
@@ -217,10 +282,10 @@ psi_0's residual, or a sum over a sector's couplings, before it can rank higher-
   1e6) and ~125,000 (1.50 Å, 1e7) determinants, and does not reach it at 2.50 Å. At matched dimension HCI is about an order of
   magnitude lower in error, as at 10o.
 
-## 7. What did not run, and caveats
+## 8. What did not run, and caveats
 
-- **One replicate.** Every ratio above is one paired draw. At 10o the replicate-1 conclusions held with three replicates, but the
-  ×1.0–1.1 differences here (D_res ≤ 1e-6 vs growth, `uniform_sectors` vs exact PT at 1e7) are within the 10o replicate spread.
+- **One replicate against growth and the fixed set.** Those runs are replicate 1 only on this machine, so §2–§4 are one paired draw.
+  The admission arms' own replicate spread is 1–15 % (§6).
 - **R = 9 only for the timing call** (2.50 Å, D_res > 1e-8, exact PT): 9.70 / 6.27 / 3.51 mHa against 9.87 / 6.53 / 3.67 at R = 3
   (×0.96–0.98). The `rounds` ablation has no other pairs.
 - **The growth study's Trillium data is not on this machine.**
@@ -255,7 +320,7 @@ psi_0's residual, or a sum over a sector's couplings, before it can rank higher-
     - So spin contamination of the intermediate psi_0 does not change the trends. The four quintet finals (uniform allocation, 2.50 Å,
       1e5) are the real spin failures: flag or drop them.
 
-## 8. Run record: memory, the reboot and the residual fix
+## 9. Run record: memory, the reboot and the residual fix
 
 - **Timing call** (2.50 Å, D_res > 1e-8, exact PT, R = 3 and 9): 3 h 51 min.
   - Sampling took 211 min. R = 3 cells took ≤ 49 min; R = 9 at 1e6 and 1e7 took ~3.5 h each on one core.
@@ -270,6 +335,13 @@ psi_0's residual, or a sum over a sector's couplings, before it can rank higher-
   - The fix (36785f52, other agent) puts the smaller of bag and supports on the rows.
 - **Verification.** The 1.10 Å D_res > 1e-6 1e5 cell rerun on 36785f52 is byte-identical in all five output files (scores, admitted
   states, samples, allocation, UCSF states). It took 36 s with a 1.5 GB peak, so the data finished before the stop was kept.
+- **Replicates 2–3 and 1e8** (2026-10-16, 02:40–09:00):
+  - phase 1 ran 1e5–1e7 at 5 processes from a copy of the study (`logs/study_phase1_replicates2-3_1e5-1e7.toml`);
+  - phase 2 ran 1e8 and the 2.50 Å D_res > 1e-6 cells at 2 processes, from the study;
+  - a memory guard would pause the youngest `main.py` below 15 % free; it never had to;
+  - all 76 calls exited 0;
+  - the 2.50 Å D_res > 1e-6 experiment was skipped in phase 1, because the 1e8 probe held its sweep lock, and phase 2 ran it;
+  - the chain logs' own `exit` lines always print 0 (a `$?` bug in the launcher); sqdlab's per-call lines are the record.
 - **After the fix** (19:14–23:50, 4 processes) every call exited 0. Memory stayed comfortable:
   - free memory never below 38 %;
   - the largest single footprint was 6.1 GB, and all processes together at most 10.7 GB;
@@ -277,22 +349,23 @@ psi_0's residual, or a sum over a sector's couplings, before it can rank higher-
   - Logs are in `experiments/N2_14o_sweep_sector_admission/logs/` (`chain.log`, `memory_footprint.log`).
 - 36785f52 also adds `--enforce_spin_symmetry` (off here) and intruder counts for EN-CSF angles (diagnostics only).
 
-## 9. Open decisions (owner)
+## 10. Open decisions (owner)
 
-1. **Replicates 2–3** (R = 3, 1e5–1e7). After the fix the whole replicate takes ~4.5 h locally at 4 processes. They would test whether
-   D_res > 1e-6 ≈ growth and `uniform_sectors` ≈ exact PT at 1e7 hold beyond one draw.
-2. **R = 9.** R = 9 cells at 1e6–1e7 are the costly ones (~3.5 h each at 2.50 Å before the fix; untimed after). At 10o R = 9 equalled
-   R = 3. Run it locally or on Trillium?
-3. **1e8 at 2.50 Å.** No arm reaches chemical accuracy at 1e7. The error falls ×0.64–0.66 from 1e5 to 1e6 and ×0.55–0.56 from 1e6
-   to 1e7, for the fixed set and for D_res > 1e-6 alike. Extrapolated, 1e8 gives about 2.0–2.1 mHa, still above 1.6. 1e8 would
-   likely bring 1.50 Å well inside chemical accuracy and leave 2.50 Å just outside it. The cost per 2.50 Å cell is several hours
-   at a larger memory footprint, so it suits Trillium. The growth study's 1e8 runs are on Trillium.
-4. **Fetch the growth study's Trillium data** (R = 9, replicates 2–3, `uniform_sectors` under growth) into the main folder, so this
-   report gets its missing controls.
-5. **Headline threshold.** D_res > 1e-6 keeps growth's error at 73–87 % of its dimension. The 10o pilot moved its headline to
-   D_res > 1e-4 (be407bb7), which at 14o costs ×1.7–3.7 in error.
+1. **Fetch the growth study's Trillium data** into the main folder: R = 9, replicates 2–3, `uniform_sectors` under growth and 1e8.
+   Then §2–§4 become three-replicate contrasts, and 1e8 admission gets its growth and fixed-set pairs.
+2. **2.50 Å.** Not at chemical accuracy at 1e8, and the error curve flattens. Remaining levers:
+   - R = 9 (×0.96 at 1e7 in the timing call);
+   - 1e9 (several hours per cell);
+   - a better orbital frame (open issue #6, orbital rotation objective).
+3. **Merge** `sector-admission` into `main`.
+   - `main` has 2 commits the branch lacks (a6760542, a6198f6e). They don't conflict.
+   - `candidate-proposals` branched at 36785f52, so it merges after this one.
+   - 034c981e is a wrong-scope study commit, superseded a minute later by 4c772ef1. It can be squashed at merge time.
+4. **Then reorganize `experiments/`**, updating the study `dir` paths in the same commit.
+5. **Singlet targeting** (`--enforce_spin_symmetry`): off here. Its measured effect on admission is small (§8). If adopted, it is a
+   new arm, not a change to these runs.
 
-## 10. Data and regeneration
+## 11. Data and regeneration
 
 Data is on disk in the worktree, not committed:
 - `experiments/N2_14o_sweep_sector_admission/` (9 experiments + the timing call; `ucsf_cache` is an APFS clone of the growth study's,
@@ -300,12 +373,13 @@ Data is on disk in the worktree, not committed:
 - the growth study's directories and UCJ, symlinked from the main folder.
 
 ```
-python -m sqdlab.sweep studies/n2_14o_window0-13_sector_admission.toml <experiment>   # one at a time; ~4.5 h for all at 4 processes
+python -m sqdlab.sweep studies/n2_14o_window0-13_sector_admission.toml <experiment>   # one experiment at a time
 python -m sqdlab.report studies/n2_14o_window0-13_sector_admission.toml --compile-tex
 ```
 
-The launcher actually used is `experiments/N2_14o_sweep_sector_admission/logs/run_replicate1_rounds3_after_residual_fix.sh` (one
-chain, at most 4 `main.py`). Do not run several chains at 14o on a 24 GB machine.
+The launchers actually used are in `experiments/N2_14o_sweep_sector_admission/logs/`:
+- `run_replicate1_rounds3_after_residual_fix.sh` (replicate 1, at most 4 `main.py`);
+- `run_replicates2-3_and_1e8.sh` (two phases), with `memory_guard.sh`.
 
 Figures:
 - `benchmark/error_vs_{shots,dimension}_{headline,variants}`;
