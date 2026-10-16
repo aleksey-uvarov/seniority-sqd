@@ -309,12 +309,27 @@ exact PT, before enrichment):
    - R = 9 (×0.96 at 1e7 in the timing call);
    - a better orbital frame (open issue #6).
 3. **Spin:** fix the EN denominators under singlet targeting (O-22) before enforcing it; then run targeting as its own arm.
-4. **Merge** `sector-admission` into `main`.
+4. **Next step of this investigation: why HCI wins, by comparing ground-state vectors** (owner, 2026-10-16; not started).
+   - HCI is ~10× lower in error at equal dimension (§7), so its determinant set is much better chosen. Its selection is
+     deterministic and follows the current wavefunction (heat-bath: add d when |H_dj c_j| > ε). Ours is sampled from fixed UCSF
+     distributions with fixed-reference angles (Limitation 3), and reaches 14–22 % of the admitted determinants at 1e8 (§6).
+   - **Compare in one orbital frame, HF, before rotation:** the final SQD vector (D_res > 1e-6, 1e6–1e8), the HCI vector
+     (ε = 1e-3 … 1e-4), the UCJ-SQD vector (reps 3), and the FCI vector (4.0 M determinants; the report's FCI cache).
+   - **Quantities:**
+     - overlap |<psi|FCI>|²;
+     - FCI weight captured by each determinant set, Σ_{d ∈ set} |c_FCI(d)|²;
+     - missing FCI weight by seniority sector and by UCSF;
+     - overlap of the HCI and SQD determinant sets, and the FCI weight in each one's exclusive part;
+     - for the important FCI determinants we never sampled, their sampling probability under the EN-CSF angles. Does the sampler
+       miss them, or is the admission threshold excluding their states?
+   - **Needs:** the final SQD and UCJ-SQD vectors saved, behind an off-by-default flag (today only energies and determinant files
+     are kept), and the HCI vector from the benchmark.
+5. **Merge** `sector-admission` into `main`.
    - `main` has 2 commits the branch lacks (a6760542, a6198f6e). They don't conflict.
    - `candidate-proposals` branched at 36785f52, so it merges after this one.
    - 034c981e is a wrong-scope study commit, superseded a minute later by 4c772ef1. It can be squashed.
    - Another session's uncommitted doc edits sit in this worktree; commit or discard them first.
-5. **Then reorganize `experiments/`**, updating the study `dir` paths in the same commit.
+6. **Then reorganize `experiments/`**, updating the study `dir` paths in the same commit.
 
 ## 9. Run record
 
