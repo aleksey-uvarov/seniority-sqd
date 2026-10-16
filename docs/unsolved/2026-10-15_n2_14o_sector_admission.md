@@ -381,6 +381,10 @@ The launchers actually used are in `experiments/N2_14o_sweep_sector_admission/lo
 - `run_replicate1_rounds3_after_residual_fix.sh` (replicate 1, at most 4 `main.py`);
 - `run_replicates2-3_and_1e8.sh` (two phases), with `memory_guard.sh`.
 
+Memory on a 24 GB laptop at 14o, as measured:
+- since the residual fix, 5 processes at 1e5–1e7 or 2 at 1e8 are safe (≤ 9.6 GB each);
+- before it, 24 processes ran the machine out of memory.
+
 Figures:
 - `benchmark/error_vs_{shots,dimension}_{headline,variants}`;
 - `ablations/` (admission vs growth for each score, allocation within selection, exact PT vs uniform, growth vs all states, rounds);
