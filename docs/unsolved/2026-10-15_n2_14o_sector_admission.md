@@ -91,6 +91,14 @@ Error in mHa / diagonalized dimension (determinants), exact PT unless stated. Ch
 | D_2state > 1e-6 | 1.04 1.05 1.00 | 1.09 1.02 1.00 | 1.73 1.08 1.17 |
 | D_2state > 1e-5 | 1.03 1.02 1.00 | 1.04 1.01 1.01 | 1.77 1.08 1.10 |
 
+**Spin caveat (added 2026-10-16).** Four final energies are quintets, not singlets (<S²> = 6 before and after the rotation).
+All four are at 2.50 Å, 1e5, with uniform allocation:
+- `uniform_sectors` under D_res > 1e-6, D_res > 1e-4 and D_2state > 1e-6;
+- the growth study's non-adaptive uniform.
+
+Every exact-PT run ends a singlet. So the 2.50 Å 1e5 column above (×1.53–2.02) partly compares a quintet with the singlet FCI.
+The per-round psi_0 spin is not recorded in these runs (see §7).
+
 For scale: exact PT over all states against non-adaptive uniform is ×9.5 / 9.6 / 4.9 (1.10 Å), ×8.3 / 5.5 / 3.2 (1.50 Å) and
 ×1.6 / 1.4 / 2.1 (2.50 Å) at 1e5 / 1e6 / 1e7.
 
@@ -223,6 +231,17 @@ psi_0's residual, or a sum over a sector's couplings, before it can rank higher-
 - **With R = 3, admission from {0} has two scoring rounds.** Round 2 sees only patterns connected to the seniority-0 psi_0 (268 / 277
   candidates at 1.10 / 1.50 Å, seniority ≤ 4). Seniority 6 and 8 can enter only in round 3.
 - **D_res is restricted to the UCSF's determinants**, not the whole sector (a deferred review Medium).
+- **Spin of the intermediate psi_0 is not recorded.** `enforce_spin_symmetry` is off and there is no enrichment between rounds, so
+  each round's bag is not closed under S² and its lowest state need not be a singlet.
+  - Only the final <S²> (after enrichment) is recorded. It is 0 for every exact-PT run and 6 for four uniform-allocation runs at
+    2.50 Å, 1e5 (§2).
+  - A non-singlet psi_0 does not stop admission. It stalls only if psi_0 is an exact eigenstate of the full H, as in the Fe2S2 S = 5
+    trap. Otherwise residuals stay nonzero and candidates are scored against the wrong spin state:
+    - D_res is blind to spin;
+    - D_2state sees only psi_0's singlet part, since the UCSFs are singlets and H conserves S;
+    - exact PT funds determinants that couple to the contaminant.
+  - Checking would take a rerun with `--export_per_round_reference_states` (branch `candidate-proposals`), which saves each round's
+    psi_0 with its <S²>.
 
 ## 8. Run record: memory, the reboot and the residual fix
 
