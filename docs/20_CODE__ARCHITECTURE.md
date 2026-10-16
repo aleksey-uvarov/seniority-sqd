@@ -10,6 +10,10 @@ round-1 and sector-growth options of the adaptive sampler (§3.8), the split-spi
 R-38, R-39), the reverse pair-move sign fix (§3.4, R-40), the 14-orbital N2 system and its studies (§1, §3.13), the matrix-free FCI
 reference (§3.14). Test suite with the sweep data on disk (2026-10-08): 585 passed, 3 skipped, none failed (bug ledger O-18 resolved). Open problems that are not investigations have pages in `docs/unsolved/`.
 
+Update 2026-10-15, from branch `sector-admission` (`36785f52`, not merged; marked "branch `sector-admission`" below): sector
+admission in the adaptive sampler (§3.8), singlet targeting `--enforce_spin_symmetry` (§3.10, §3.11), intruder counts in the en-csf
+angle summary (§3.3). Bug ledger R-51, O-22 to O-27.
+
 Paths marked † are not on `main`: they live on the tag `investigations-2026-09-30` (branch
 `archive/investigations-2026-09-30`; see `docs/solved/README.md`).
 
@@ -146,7 +150,8 @@ was a real bug (see `21_CODE__BUG_LEDGER.md`).
 | `build_donor_theta_table`, `_seed_donor_table_with_psi_ref`, `donor_theta`, `connected_donor_seniorities` | "donor" tier: borrow the |c1|-weighted mean angle from CSFs connected to `psi_ref`; `psi_ref`'s own angles seeded and clipped to ±π/4 |
 | `_eval_one_csf`, `_zero_reason`, `theta_from_coefs` | per-row c1/c2, reason strings for exported CSVs |
 | `clip_to_quarter_pi` | psi_ref's own row (and the donor entries seeded from it): θ = sign(c2)·min(\|c2\|, π/4) (`d599f783`) |
-| `format_theta_summary`, `print_theta_summary` | the `[THETA] direct=… donor=… pool=… discarded=…` stderr line, cached in the UCSF manifest |
+| `format_theta_summary`, `print_theta_summary` | the `[THETA] direct=… donor=… pool=… discarded=…` stderr line, cached in the UCSF manifest; since 2026-10-15 (branch `sector-admission`) it ends with `intruders_direct=… intruders_donor=…` (`unrecorded` for older cache entries) |
+| `intruder_coefficients` | which of a row's c1/c2 has a state below E_ref (positive denominator; sign-only, bug ledger O-26); the `intruder` column of `csf_pair_selection.csv` |
 
 Tiers: `direct`, `donor`, `pool` (only with `--supplement_en_by_mp2`, kept "only for reproducing pre-existing runs",
 `main.py`), `discarded` (θ=0).
@@ -268,6 +273,18 @@ with dashes, sqdlab knobs of the same names):
 - **Curve ids** (`plots.identity_name`, the `curve_id` column only, not experiment or directory names): the new knob adds
   `nogradualsectorgrowth` to every adaptive curve, and spin completion is named only when off (`noenrich`; owner, 2026-10-07).
 
+Sector admission (2026-10-13 to 15, branch `sector-admission`; `docs/unsolved/2026-10-14_sector_admission_pilot.md`):
+
+| piece | responsibility |
+|---|---|
+| `--sector_admission_scorer {support_residual_norm, two_state_energy_lowering}`, `--sector_admission_threshold` | with `--gradual_sector_growth` (its schedule is the envelope): from round 2 on, an envelope UCSF not yet admitted joins the active set if its score against the previous round's ψ0 exceeds the threshold; admitted states stay; only admitted states get shots, which the allocation scorer still splits. File token `_admit<Dres\|D2state><threshold>` |
+| `connected_to_psi0` | prefilter: a candidate's open-shell pattern within 4 flips of a ψ0 determinant with \|c\| ≥ `COEFF_CUTOFF` (drops the v = 0 candidates D_2state could still admit; bug ledger O-25) |
+| `ucsf_support_residuals` | r(d) = ⟨d\|H\|ψ0⟩ on every connected candidate's support, from one PyCI operator whose rows are the smaller of bag and supports (bug ledger R-51) |
+| `support_residual_norm`, `two_state_energy_lowering`, `capture_fraction` | D_res = ‖r‖² (Ha²), D_2state (Ha), f = v²/‖r‖²; all recorded per scored candidate in `round_history` |
+| `csf_span_screen.ucsf_diagonal_energies` | ⟨U\|H\|U⟩ per UCSF, cached in the UCSF entry (`ucsf_diagonal_energies.npy`; length-checked only, bug ledger O-27) |
+
+The candidates are the UCSFs `main.py` built in advance (fixed pool); nothing generates new sectors.
+
 `--en_bandit_skip_unfunded` (`remember_only_the_good_times`) stops a zero-shot round from writing a 0 score into the
 window. The scorers `product_space_en`, `string_novelty`, `diagonal` and the single `en_bandit` scorer are gone
 (`8aa8a0a7`, `ce8462eb`, `0e80a8aa`) but still appear in `--adaptive_sampling_scorer`'s help text (`main.py`)
@@ -289,8 +306,17 @@ occupations assumed `(NELEC//2, NELEC−NELEC//2)` (comment: "this is lo-key a b
 `main.compute_spin_expectation` prints `[SPIN]`. `--split_spins`: PySCF `selected_ci.kernel_fixed_space` over the
 α×β product of sampled strings (`main.py`), with `SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000` Davidson iterations and a `RuntimeError` if it
 does not converge (PySCF's default of 100 stopped silently; bug ledger R-38, fixed on branch `sector-growth`); not used in reported results
-(`docs/current_rough_draft.tex:1125-1132`). There is **no spin targeting**: the lowest root of the subspace is
+(`docs/current_rough_draft.tex:1125-1132`). By default there is **no spin targeting**: the lowest root of the subspace is
 returned whatever its spin (`docs/solved/2026-09-24_n2_stretched_wrong_spin_and_mp2.md`).
+
+Singlet targeting (2026-10-15, branch `sector-admission`): `--enforce_spin_symmetry` with `main.TOTAL_SPIN = 0` makes every solve
+(the adaptive rounds' through `make_pyci_diagonalizer(total_spin=0)`, the final one, the rotation re-solves) go through
+`utils_sample_reallocation_optimized.ground_state(..., total_spin=0)` → `singlet_ground_state`: the lowest root of H + λŜ²
+(`SPIN_PENALTY_HA` = 1 Ha; dense below `DENSE_SPIN_SOLVE_MAX_DETS` = 200 determinants, else scipy ARPACK from the warm start plus a
+fixed-seed random vector), reporting ⟨H⟩. `spin_squared_matrix` builds Ŝ² from the α/β bitstrings and refuses a set not closed
+under Ŝ². Any failure raises `SpinTargetingError`, which stops the run. Needs `--enrich_samples` (final solve) and, for adaptive
+runs, `--enrich_between_rounds`; refused with `--split_spins` and `en_bandit_block`. File token `_spinS0` (adaptive file names);
+sweep knob `--enforce-spin-symmetry`, sqdlab knob `enforce_spin_symmetry`. Open: bug ledger O-22, O-24.
 
 ### 3.11 Post-sampling orbital rotation — ACTIVE
 
@@ -298,6 +324,7 @@ returned whatever its spin (`docs/solved/2026-09-24_n2_stretched_wrong_spin_and_
 `optimize_orbitals_for_sqd`, `get_generalized_fock`, `fixed_rdm_orbital_objective`, `extract_rdms_from_pyci`,
 `rediag_in_rotated_frame`, `write_rotated_fcidump`, `pyci_spin_square`. Asserts the rotated energy does not exceed
 the unrotated one. Flags `--rotate_orbitals`, `--rotation_gradient_method {fd,analytical}`, `--rotation_max_macro`.
+With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_spin`, branch `sector-admission`).
 `rotation_stderr_format.py`: stdlib-only formatter/parser of the `[ROTATION]` stderr line. Not implemented for
 `--split_spins` or MS2≠0 (`main.py`, `main.py`).
 

@@ -698,7 +698,7 @@ label = "UCJ-SQD, post-sampling rotation"
 
 [benchmark]
 exact_pt_amplitude_access = false
-label = "Headline (owner, 2026-10-15): sector admission by the support residual norm above 1e-4 Ha^2 (the most selective threshold tested that reached chemical accuracy at every geometry; 1e-6 and 1e-8 give exactly the growth runs), exact PT without amplitude access, EN-CSF angles, R = 3, seed {0} at 1.10 and 1.50 A and {0, 2, 4} at 2.50 A. The variants figures show every residual-norm threshold tested."
+label = "Headline (owner, 2026-10-16): sector admission by the support residual norm above 1e-6 Ha^2, the threshold of the 14o study (at 10o it gives exactly the growth runs, as 1e-8 does), exact PT without amplitude access, EN-CSF angles, R = 3, seed {0} at 1.10 and 1.50 A and {0, 2, 4} at 2.50 A. The variants figures show every residual-norm threshold tested."
 
 [benchmark.ucj]
 reps = [1, 2, 3]
@@ -710,7 +710,7 @@ rotated = false       # UCJ-SQD energy before its rotation, as in the important 
 reps = [3]
 
 [benchmark.qsense]
-experiment = ["n2_10o_sector_admission_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_admission_support_residual_norm_1e-4", "n2_10o_sector_admission_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_admission_support_residual_norm_1e-4_sectors0-2-4"]
+experiment = ["n2_10o_sector_admission_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_admission_support_residual_norm_1e-6", "n2_10o_sector_admission_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_admission_support_residual_norm_1e-6_sectors0-2-4"]
 method = ["en"]
 rounds = [3]
 pp_rot = "analytical_max20"

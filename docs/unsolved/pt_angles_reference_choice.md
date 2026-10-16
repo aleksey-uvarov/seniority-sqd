@@ -301,3 +301,15 @@ The existing `visualize_pair_amplitudes_n2.py` and its outputs are unchanged.
 - [AUTHOR: which reference option (section 4) to test first on the shot-free metric?]
 - [AUTHOR: how will sector weights and CSF overlaps be obtained when the full
   determinant expansion of an MPS is not affordable?]
+- [AUTHOR: should a direct angle need couplings above the SCF-noise level? θ uses only
+  c2/c1, so couplings of 1e-8 Ha set O(1) angles: N2 2.50 Å HF reference, 24 of 58
+  direct angles with |c| < 1e-6 (Brillouin-zero single excitations); Fe2S2, 294 of 885,
+  201 of them with |θ| > 0.3 (hostile review 2026-10-15; bug ledger O-23).]
+- [AUTHOR: the `[THETA]` line counts intruders since 2026-10-15 (`intruders_direct`,
+  `intruders_donor`; per row in `csf_pair_selection.csv`), defined by sign only: a state
+  below E_ref. With the default Ω_max reference nearly every angle is flagged, and
+  near-degenerate states just above E_ref are not. Keep, rename, or add a
+  small-denominator count? (bug ledger O-26)]
+- Decided for future ψ0-referenced angles (owner, 2026-10-15, not implemented): compute a
+  newly admitted UCSF's angles from the round's ψ0 and freeze them at admission; keep the
+  π/4 cap; report intruders.

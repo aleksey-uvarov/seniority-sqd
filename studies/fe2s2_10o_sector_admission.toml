@@ -379,7 +379,7 @@ label = "UCJ-SQD, CASSCF-basis Hamiltonian"
 
 [benchmark]
 exact_pt_amplitude_access = false
-label = "Provisional pilot headline: sector admission by two-state energy lowering above 1e-5 Ha, exact PT without amplitude access, EN-CSF angles, R = 3."
+label = "Headline (owner, 2026-10-16): sector admission by the support residual norm above 1e-6 Ha^2, as for N2, exact PT without amplitude access, EN-CSF angles, R = 3."
 
 [benchmark.ucj]
 reps = [1, 2, 3]
@@ -392,7 +392,7 @@ reps = [3]
 split_spins = [true]
 
 [benchmark.qsense]
-experiment = ["admission_two_state_energy_lowering_1e-5"]
+experiment = ["admission_support_residual_norm_1e-6"]
 method = ["en"]
 rounds = [3]
 pp_rot = "analytical_max20"

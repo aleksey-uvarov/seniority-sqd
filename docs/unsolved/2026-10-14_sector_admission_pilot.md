@@ -1,10 +1,11 @@
 # Sector admission: pilot on N2 (10e,10o) and Fe2S2 (10e,10o), 2026-10-14
 
 Status: pilot done, **three replicates** (§6; §2–§5 quote replicate 1 unless stated); awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`), not merged.
-Headline (owner, 2026-10-15): N2 uses residual-norm admission above 1e-4 Ha², the most selective threshold tested that reached
-chemical accuracy at every geometry. Its variants figures show every residual-norm threshold tested next to growth and all states;
-1e-6 and 1e-8 overlap growth exactly. Two-state lowering is kept out of the headline: it scores the fixed UCSF state and undercounts
-poorly fitting sectors (§2). Fe2S2 carries no information on scorers or thresholds (§5).
+Headline (owner, 2026-10-16; replaces 1e-4 Ha² of 2026-10-15): N2 and Fe2S2 use residual-norm admission above 1e-6 Ha², the
+threshold of the 14o study (`2026-10-15_n2_14o_sector_admission.md`). At 10o it gives exactly the growth runs, as 1e-8 does; 1e-4,
+the most selective threshold tested that reached chemical accuracy at every geometry, stays in the variants figures, which show
+every residual-norm threshold tested next to growth and all states. Two-state lowering is kept out of the headline: it scores the
+fixed UCSF state and undercounts poorly fitting sectors (§2). Fe2S2 carries no information on scorers or thresholds (§5).
 Reports: `results/n2/sector_admission/`, `results/fe2s2/sector_admission/` (README index, `figures/all_figures.pdf`,
 `tables/all_tables.pdf`, `csv/`).
 
@@ -256,6 +257,18 @@ paired Wilcoxon tests in the report cannot reach p < 0.25 at n = 3 (the smallest
 3. **Fe2S2:** seed {8, 10}, or spin targeting first.
 4. **Whether admission is worth pursuing.** On N2 its only lever is a smaller space at a higher error, and growth plus exact PT is
    already near that trade-off. If kept, D_res is the gate to keep (robust to a poor UCSF; f flags poor ones).
+5. **Review of 2026-10-15 (`36785f52`; bug ledger R-51, O-25, O-27).**
+   - The residual operator built the support × support block (about 10 GB for 700 candidates at 14o); fixed, residuals unchanged.
+     The pilot's numbers do not change. The 14o study was relaunched on the fix and finished 2026-10-16
+     (`2026-10-15_n2_14o_sector_admission.md`).
+   - The candidates are the UCSFs built in advance (a fixed pool). Generating candidates instead is open (owner: a new session).
+   - D_2state never sees candidates H does not connect to ψ0 (O-25; no pilot round had one below E0).
+   - ψ0 was not spin-targeted in any pilot run. D_res uses each UCSF's whole M_s = 0 support, which holds every total S, so with a
+     wrong-spin ψ0 it ranks that spin's opportunity. `--enforce_spin_symmetry` now exists; with an EN allocation scorer it has an
+     open denominator problem (O-22).
+   - Wording to fix with the next revision of §7.2: "the selection, not the allocation, carries the gain" is stronger than §6
+     shows: the exact PT / uniform contrasts under growth there have intervals containing 1 (0.88 [0.74, 1.05], 0.82 [0.59, 1.13]),
+     and D_res and exact PT both use ⟨d\|H\|ψ0⟩, so the runs do not separate the two as independent causes.
 
 ## 8. Data and regeneration
 

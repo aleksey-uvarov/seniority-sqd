@@ -1,7 +1,8 @@
 # Spin: spin targeting, and the states the runs fall into (unsolved; singlet targeting added 2026-10-15)
 
 Status: **open, partly addressed.** The owner postponed spin recovery on 2026-10-06. On 2026-10-15 singlet targeting was added
-behind an off-by-default flag, `--enforce_spin_symmetry` (fixes 1 and 2 below); no study has run with it yet. This page collects
+behind an off-by-default flag, `--enforce_spin_symmetry` (fixes 1 and 2 below). No reported study has run with it; the only runs
+with it are the singlet-targeted reference runs of branch `candidate-proposals` (`experiments/run_candidate_proposals_reference_states.sh`: exact PT without amplitude access, D_res > 1e-4, 1e6 shots), which carry the EN denominator problem below (O-22). This page collects
 everything the repository knows about spin, so that nothing has to be rediscovered. Nothing here was re-run; every number is quoted
 from the file named next to it.
 
@@ -74,7 +75,8 @@ The report draws the wrong-spin fraction per scorer, R and budget: `figures/diag
      `test_suite/test_spin_targeting.py`).
    - The plain warm-started round chain (flag off) has the same symmetry trap and no perturbation (pre-existing; review
      2026-10-15: up to 936 mHa on synthetic N2 10o bag sequences). No existing round summary shows its signature (E0 rising
-     between rounds, 11,409 files scanned), plausibly because every seed holds the closed-shell reference; not changed.
+     between rounds, 11,409 files scanned), plausibly because every seed holds the closed-shell reference; not changed (bug
+     ledger O-24).
    - Refused with `--split_spins` and with `en_bandit_block`, whose leave-out sets drop sampled determinants but keep their spin
      partners. The UCJ-SQD baselines (`parameter_sweep_standard_sqd.py`) do not use it.
    - Several roots and keeping the one with the target S was the alternative; it also needs a spin-complete set for spin-pure roots.
@@ -87,7 +89,7 @@ The report draws the wrong-spin fraction per scorer, R and budget: `figures/diag
      h_dd < E0, and the deflated-LOO and Good-Turing scorers clamp max(h_dd − E0, 0) on bag determinants, so those terms drop
      out. An M_s = 0 open-shell determinant sits about an exchange integral below its singlet, so this is common in exactly
      the spin-trap regime the flag is for (H8 at 1.9 Å: 54–154 of about 2,200 coupled candidates per bag). The denominator
-     policy under targeting is undecided.
+     policy under targeting is undecided (bug ledger O-22).
 3. **Decide how reports treat wrong-spin rows** (keep, drop, or report separately); today they are kept.
 4. **Fe2S2 MP2:** a root-cause test of the S = 5 landing (does the sampled set contain the singlet's support?).
 
