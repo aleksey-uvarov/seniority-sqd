@@ -32,6 +32,7 @@ The rank is how much of the paper depends on the item, and whether it blocks oth
 | [2026-10-01_ucj_ansatz_preparation_input_vs_hf](2026-10-01_ucj_ansatz_preparation_input_vs_hf.md) | investigation | awaiting decision (#2) |
 | [handoff_2026-10-01_sqdlab_report_revisions](handoff_2026-10-01_sqdlab_report_revisions.md) | handoff | open (#3) |
 | [spin_targeting_and_spin_traps](spin_targeting_and_spin_traps.md) | problem note | postponed (#4) |
+| [2026-10-15_n2_14o_sector_admission](2026-10-15_n2_14o_sector_admission.md) | investigation (report) | done 2026-10-16 (three replicates, 1e8 for the headline), awaiting the owner; next step: compare ground-state vectors with HCI, FCI and UCJ-SQD; branch `sector-admission`, not merged; not ranked |
 | [pt_angles_reference_choice](pt_angles_reference_choice.md) | investigation / note | open (#5) |
 | [2026-10-06_en_bandit_goodturing_ucb](2026-10-06_en_bandit_goodturing_ucb.md) | investigation | pre-registered, not started (#8) |
 | [2026-10-06_n2_14o_window_floor_and_sector_growth](2026-10-06_n2_14o_window_floor_and_sector_growth.md) | investigation | open (#9) |
