@@ -39,6 +39,9 @@ SCORER_FAMILIES = {'en': 'Exact PT', 'en_noamp': 'Exact PT', 'en_bandit_loo': 'M
 UCJ_STYLES = (('black', 'X'), ('dimgray', 'P'), ('saddlebrown', '*'))      # colour and marker of the first, second, third UCJ-SQD experiment drawn in a figure
 ANGLES = {'en-csf': 'EN-CSF', 'mp2': 'MP2', 'en': 'EN', 'uniform': 'uniform'}      # pair-amplitude (angle) sources
 LINESTYLES = ('-', '--', '-.')      # round counts ascending: solid, dashed, dash-dot; dotted lines are HCI and the dimension lines, and UCJ-SQD is solid black
+# In a figure that holds sector-admission runs the line style tells the admission score instead of the round count (owner, 2026-10-16):
+# dashed for the support residual norm, dotted for the two-state energy lowering, solid for every other selection (growth, all states)
+ADMISSION_LINESTYLES = {'support_residual_norm': '--', 'two_state_energy_lowering': ':'}
 CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.CB_PURPLE, style.CB_SKY, '#7f7f7f', 'black')
 
 
@@ -94,6 +97,16 @@ def tagged(name: str, frame: pd.DataFrame | None) -> str:
 
 def scorer_style(scorer: str) -> tuple[str, str, str]:
     return SCORERS.get(scorer, (str(scorer), 'black', 'o'))
+
+
+def admission_linestyle(admission_scorer: Any) -> str:
+    """The line style of a curve whose runs used ``admission_scorer`` (``--sector_admission_scorer``; missing: no admission, solid)."""
+    return ADMISSION_LINESTYLES.get(admission_scorer, '-') if isinstance(admission_scorer, str) else '-'
+
+
+def selection_admission_scorer(selection: Any) -> str | None:
+    """The admission scorer of a ``sector_selection`` level (``<scorer>_<threshold>``), or None for growth and all states."""
+    return next((name for name in ADMISSION_LINESTYLES if str(selection).startswith(f'{name}_')), None)
 
 
 # Derived analysis columns (sqdlab.analysis.prepare) and how their levels read in a legend: knob name -> (title, {level: text})

@@ -182,10 +182,34 @@ def line_styles(frame: pd.DataFrame) -> dict[Any, int]:
     return {rounds: i for i, rounds in enumerate(sorted(frame['rounds'].dropna().unique()) if 'rounds' in frame else [])}
 
 
+def admission_scorers(frame: pd.DataFrame) -> dict[str, str]:
+    """Experiment (``condition``) -> its ``--sector_admission_scorer``, for the experiments of ``frame`` that admit sectors; empty when none
+    does. A figure with any of them draws the admission score as the line style (``plots.ADMISSION_LINESTYLES``), not the round count."""
+    if not {'condition', 'sector_admission_scorer'} <= set(frame):
+        return {}
+    rows = frame[['condition', 'sector_admission_scorer']].dropna()
+    return dict(zip(rows.condition, rows.sector_admission_scorer))
+
+
+def curve_linestyle(rounds: Any, styles: Mapping[Any, int], admission: Mapping[str, str] | None, condition: Any) -> str:
+    """The admission score's line style when the figure holds admission runs (``admission``), else the round count's (``styles``)."""
+    if admission:
+        return plots.admission_linestyle(admission.get(condition))
+    return plots.LINESTYLES[styles.get(None if pd.isna(rounds) else rounds, 0) % len(plots.LINESTYLES)]
+
+
+def style_note(admission: Mapping[str, str] | None) -> str:
+    """What the line style means in a figure's description."""
+    return ('line style: admission score (dashed: residual norm, dotted: two-state energy lowering, solid: no admission)' if admission
+            else 'line style: round count')
+
+
 def scorer_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, experiments: Mapping[str, str] | None = None,
-                  styles: Mapping[Any, int] | None = None, points: pd.DataFrame | None = None, name_experiment: bool = False) -> None:
+                  styles: Mapping[Any, int] | None = None, points: pd.DataFrame | None = None, name_experiment: bool = False,
+                  admission: Mapping[str, str] | None = None) -> None:
     """One curve per (experiment, scorer, rounds, angle source): the scorer sets colour and marker, the round count the line style
-    (:func:`line_styles`). The legend entry states the replicates, angle source and rounds; the experiment is named when the frame holds
+    (:func:`line_styles`; the admission score instead when ``admission`` is given, :func:`curve_linestyle`). The legend entry states the
+    replicates, angle source and rounds; the experiment is named when the frame holds
     several (``experiments`` maps a condition to its label), and curves that differ only there share colour and line style.
     ``styles`` (from :func:`line_styles` of the whole figure) keeps a line style the same in every panel. Shaded bands: one standard deviation over the
     replicates (:func:`plots.uncertainty`); ``points`` (``analysis.replicate_points``) adds each curve's replicates."""
@@ -195,8 +219,7 @@ def scorer_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, experiments:
     for key, g in frame.groupby(keys, dropna=False, sort=False):
         row = dict(zip(keys, key))
         label, color, marker = plots.scorer_style(row['scorer'])
-        rounds = None if pd.isna(row.get('rounds')) else row['rounds']
-        ls = plots.LINESTYLES[styles.get(rounds, 0) % len(plots.LINESTYLES)]
+        ls = curve_linestyle(row.get('rounds'), styles, admission, row.get('condition'))
         text = plots.curve_label(label, g)
         if several and experiments:
             text += f', {experiments.get(row["condition"], row["condition"])}'
@@ -205,16 +228,15 @@ def scorer_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, experiments:
 
 
 def variant_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, colors: Mapping[str, str], experiments: Mapping[str, str], headline: set[str],
-                   styles: Mapping[Any, int], points: pd.DataFrame | None = None) -> None:
+                   styles: Mapping[Any, int], points: pd.DataFrame | None = None, admission: Mapping[str, str] | None = None) -> None:
     """One curve per (experiment, scorer, rounds, angle source) of the variants figure: the experiment sets the colour (``colors``, the same in
-    every panel), the scorer the marker, the round count the line style (:func:`line_styles`). The legend names the experiment, and the headline's
-    experiment as such."""
+    every panel), the scorer the marker, the round count the line style (:func:`line_styles`; the admission score instead when ``admission``
+    is given, :func:`curve_linestyle`). The legend names the experiment, and the headline's experiment as such."""
     keys = [c for c in ('condition', 'scorer', 'rounds', 'angles') if c in frame]
     for key, g in frame.groupby(keys, dropna=False, sort=False):
         row = dict(zip(keys, key))
         label, _, marker = plots.scorer_style(row['scorer'])
-        rounds = None if pd.isna(row.get('rounds')) else row['rounds']
-        ls = plots.LINESTYLES[styles.get(rounds, 0) % len(plots.LINESTYLES)]
+        ls = curve_linestyle(row.get('rounds'), styles, admission, row.get('condition'))
         name = experiments.get(row['condition'], row['condition']) + (' (headline)' if row['condition'] in headline else '')
         color = colors[row['condition']]
         plots.curve(ax, g[x], g[y], **plots.uncertainty(g, x, y), label=plots.curve_label(f'{name}: {label}', g), color=color, ls=ls, marker=marker)
@@ -383,6 +405,7 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     chosen = select(data, options['filter']) if options.get('filter') else data
     cells = subset_cells(study, chosen, free=('rounds',))          # the diagnostic figures: every scorer at every round count
     cells = cells[cells.system.isin(systems)] if len(cells) else cells
+    admission = admission_scorers(data)          # experiment -> admission score: its line style in every curve figure below
     show = keep_points(study)
     points = subset_points(study, chosen, ('rounds',)) if show else None
     headline_points = replicate_points(restrict(data, headline_selection(output)), [*CURVE, 'shots']) if show else None
@@ -413,7 +436,8 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
         styles = line_styles(frame)
 
         def draw(ax, system):
-            scorer_curves(ax, sub(frame, system), x, 'geom_mean', experiments=labels, styles=styles, points=pts, name_experiment=with_uniform)
+            scorer_curves(ax, sub(frame, system), x, 'geom_mean', experiments=labels, styles=styles, points=pts, name_experiment=with_uniform,
+                          admission=admission)
             if with_uniform:
                 uniform_curve(ax, sub(uniform, system), x, 'geom_mean', points=uniform_points)
             ucj_draw(ax, sub(best, system), x, 'geom_mean', ucj_label, ucj_points)
@@ -433,7 +457,7 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
         of = f' ({title})' if title else ''
         for x, axis, what in (('shots', SHOTS, 'shots'), ('mean_dim', DIMENSION, 'the diagonalized dimension')):
             one(f'diagnostics/error_vs_{"shots" if x == "shots" else "dimension"}_all_scorers{suffix}',
-                f'Error of every scorer at every round count of the main-analysis subset{of} (colour: scorer; line style: round count), with the UCJ-SQD '
+                f'Error of every scorer at every round count of the main-analysis subset{of} (colour: scorer; {style_note(admission)}), with the UCJ-SQD '
                 f'baseline' + (' and HCI (dashed vertical line: the dimension of the full seniority sectors; dotted: the Hilbert space)' if x == 'mean_dim' else '')
                 + f', against {what}. {band_note(study)}', error_vs(x, group, points), xlabel=axis, ylabel=ERROR,
                 source=stacked(group, best, *([hci] if x == 'mean_dim' else [])), selection=subset, wide=True, title=title)
@@ -451,7 +475,7 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
         def variant_vs(x):
             def draw(ax, system):
                 variant_curves(ax, sub(variants, system), x, 'geom_mean', colors=colors, experiments=labels, headline=set(q.condition),
-                               styles=styles, points=variant_points)
+                               styles=styles, points=variant_points, admission=admission)
                 uniform_curve(ax, sub(uniform, system), x, 'geom_mean', points=uniform_points)
                 ucj_draw(ax, sub(best, system), x, 'geom_mean', ucj_label, ucj_points)
                 if x == 'mean_dim':
@@ -462,7 +486,7 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
         for x, axis, what in (('shots', SHOTS, 'shots'), ('mean_dim', DIMENSION, 'the diagonalized dimension')):
             one(f'benchmark/error_vs_{"shots" if x == "shots" else "dimension"}_variants',
                 f'Error of every QSENSE configuration that [benchmark.variants] keeps, the headline among them (colour: experiment; marker: scorer; '
-                f'line style: round count), with the UCJ-SQD baseline' + (' and HCI' if x == 'mean_dim' else '') + f', and non-adaptive uniform sampling over every '
+                f'{style_note(admission)}), with the UCJ-SQD baseline' + (' and HCI' if x == 'mean_dim' else '') + f', and non-adaptive uniform sampling over every '
                 f'sector, against {what}. {band_note(study)}', variant_vs(x), xlabel=axis, ylabel=ERROR,
                 source=stacked(variants, uniform, best, *([hci] if x == 'mean_dim' else [])),
                 selection=chosen_text, wide=True)
@@ -538,13 +562,19 @@ def contrast_panel(ax: Axes, frame: pd.DataFrame, spec: Mapping[str, Any], study
         rows = part[part[factor] == level]
         summary = summarize(rows, ['shots']).set_index('shots').reindex(budgets)
         label = level_text(level, factor, rows.drop(columns=[by]) if by else rows, summary.n)       # the curve group names its own value
-        if by:
+        selections = rows['sector_selection'].dropna().unique() if 'sector_selection' in rows else []
+        admission_ls = plots.admission_linestyle(plots.selection_admission_scorer(selections[0])) if len(selections) == 1 else '-'
+        if by == 'sector_selection':      # one curve group per selection: its admission score sets the line style, the level (a scorer) the marker
+            label = f'{plots.level_label(value, by)}, {label}'
+            color = plots.CYCLE[g % len(plots.CYCLE)]
+            ls, marker = admission_ls, plots.SCORERS[level][2] if level in plots.SCORERS else 'osD^v'[k % 5]
+        elif by:
             label = f'{plots.level_label(value, by)}, {label}'
             color = plots.scorer_style(value)[1] if by in ('scorer', 'method') and value in plots.SCORERS else plots.CYCLE[g % len(plots.CYCLE)]
             ls, marker = plots.LINESTYLES[k % len(plots.LINESTYLES)], plots.SCORERS[value][2] if value in plots.SCORERS else 'o'
         else:
             color = plots.scorer_style(level)[1] if scorer_factor and level in plots.SCORERS else plots.CYCLE[k % len(plots.CYCLE)]
-            ls, marker = '-', plots.SCORERS[level][2] if scorer_factor and level in plots.SCORERS else 'o'
+            ls, marker = admission_ls, plots.SCORERS[level][2] if scorer_factor and level in plots.SCORERS else 'o'
         level_colors[str(level)] = color
         if as_bars:
             width = .8 / len(curves)
@@ -704,11 +734,14 @@ def round_shares(study: Study, output: Path, selection: Mapping[str, Any]) -> li
             ax = axes[i, j]
             here = metrics[metrics.system == system]
             rounds = sorted(here.rounds.dropna().unique())
+            admission = admission_scorers(here)
             for _, rows in here.groupby(['scorer', 'rounds', *extra], sort=False, dropna=False):
                 first = rows.iloc[0]
                 label, color, marker = plots.scorer_style(first.scorer)
                 mean = rows.groupby(['replicate', 'round'])[column].mean().groupby('round').mean()
-                ax.plot(mean.index, mean.values, color=color, marker=marker, markersize=3, ls=plots.LINESTYLES[rounds.index(first.rounds) % len(plots.LINESTYLES)] if pd.notna(first.rounds) else '-',
+                ls = (curve_linestyle(first.rounds, {}, admission, first.get('condition')) if admission else
+                      plots.LINESTYLES[rounds.index(first.rounds) % len(plots.LINESTYLES)] if pd.notna(first.rounds) else '-')
+                ax.plot(mean.index, mean.values, color=color, marker=marker, markersize=3, ls=ls,
                         label=plots.curve_label(label + plots.knobs_text(first, extra), rows, counts=[rows.replicate.nunique()]))
             ax.set(xlabel='Adaptive round', ylabel=ylabel, ylim=(0, 1))
     plots.legend_below(fig, axes, columns=2)
@@ -729,6 +762,7 @@ def error_vs_funded_ucsf_states(study: Study, output: Path, selection: Mapping[s
     extra = separating_knobs(metrics, ['system', *ROUND_CURVE])
     arms = list(dict.fromkeys(metrics[['condition', 'scorer', *extra]].astype(str).itertuples(index=False, name=None)))
     rounds = sorted(metrics.rounds.dropna().unique())
+    admission = admission_scorers(metrics)
     systems = systems_of(study, metrics)
     fig, axes = panels(study, systems, panel=(5.0, 4.0))
     for j, system in enumerate(systems):
@@ -739,7 +773,9 @@ def error_vs_funded_ucsf_states(study: Study, output: Path, selection: Mapping[s
             color = plots.CYCLE[arms.index(tuple(first[['condition', 'scorer', *extra]].astype(str))) % len(plots.CYCLE)]
             mean = rows.groupby('round').agg(funded=('n_funded_cumulative', 'mean'),
                                              error=('round_error', lambda e: geometric_summary(e)['geom_mean']))
-            ax.plot(mean.funded, mean.error, color=color, ls=plots.LINESTYLES[rounds.index(first.rounds) % len(plots.LINESTYLES)],
+            ls = (curve_linestyle(first.rounds, {}, admission, first.condition) if admission
+                  else plots.LINESTYLES[rounds.index(first.rounds) % len(plots.LINESTYLES)])
+            ax.plot(mean.funded, mean.error, color=color, ls=ls,
                     marker='o', markersize=3, label=plots.curve_label(labels.get(first.condition, first.condition)
                                                                       + plots.knobs_text(first, extra), rows, counts=[rows.replicate.nunique()]))
             final = links[links.history_file.isin(rows.history_file)].final_error.dropna() if len(links) else []
