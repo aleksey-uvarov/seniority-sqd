@@ -15,14 +15,17 @@ Status: done; awaiting the owner. Branch `sector-admission` (worktree `../senior
   - At equal dimension it is 10–20 % below growth and 1.7–3× below the fixed set of all sectors.
   - It never beats the fixed set per shot.
 - **Chemical accuracy (1.6 mHa) holds in all three replicates** at 1.10 Å from 1e6 shots and at 1.50 Å from 1e7.
-- **2.50 Å never reaches chemical accuracy:** 2.69 mHa at 1e8. The error curves flatten because sampling reaches only 14–22 % of
-  the admitted states' determinants at 1e8 (§6).
+- **2.50 Å never reaches chemical accuracy:** 2.69 mHa at 1e8. There the curve flattens mainly because the fixed-reference EN-CSF
+  angles give important determinants zero sampling probability. About 77 % of the missing FCI weight at 1e8 is unreachable by
+  sampling (§6). Solving the angles comes first (owner, 2026-10-18).
 - **The two-state energy lowering is a poor gate at 14o.** It is ×1.4–3.5 worse than the residual norm at the same threshold: one
   fixed spin coupling per sector captures only 1–5 % of a high-seniority sector's residual.
 - **Shot allocation matters less than selection.** Inside the selected states, exact PT beats uniform shots ×1.1–1.25 at 1e5–1e6
   at 1.10 and 1.50 Å, and equals them from 1e7. At 2.50 Å exact PT wins ×1.3–1.6 at every budget.
-- **Three limitations bound these results (§2):** no spin symmetry is enforced, the negative-PT-score problem under enforced
-  symmetry is not fixed, and the EN-CSF angles come from a fixed closed-shell reference.
+- **Three limitations bound these results (§2):**
+  - the EN-CSF angles come from a fixed closed-shell reference; this is the main one;
+  - no spin symmetry is enforced;
+  - the negative-PT-score problem under enforced symmetry is not fixed, though it was measured nearly empty offline.
 
 ## 1. What was run
 
@@ -112,20 +115,33 @@ the seeds match, and at 2.50 Å D_res > 1e-8 reproduces growth's energies exactl
    - The denominator policy under targeting is undecided (bug ledger O-22; `docs/unsolved/spin_targeting_and_spin_traps.md`).
    - In these unconstrained runs E_0 is the set's lowest root. Out-of-set intruders with h_dd < E_0 are still possible, and they are
      skipped the same way.
+   - **Measured nearly empty (blockers audit, 2026-10-16, offline, another session):**
+     - N2 10o 2.50 Å: 15 final bags, 12 of them with a non-singlet lowest root. No determinant, in or out of the bag, has h_dd below
+       the singlet E_0. Spin-projected denominators give the same state ranking (Spearman 1.000).
+     - Fe2S2: only 2 in-bag determinants, which matter to the deflated scorers only.
+     - So for exact PT and D_res it is probably not a blocker. It is not measured at 14o.
+   - A proper fix is in progress in this worktree: `en_config`, a two-state EN per configuration (uncommitted, another session).
 3. **The EN-CSF angles are not recomputed as the reference improves.**
    - Each UCSF's pair angles are first-order (Epstein–Nesbet) coefficients relative to one fixed reference, `theta_ref_seniority = 0`:
      the lowest-diagonal-energy seniority-0 CSF, a single closed-shell determinant.
    - They are computed once per geometry, cached with the UCSFs, and used in every round. They are never recomputed from the round's
      psi_0.
-   - At 2.50 Å the closed-shell reference is a poor zeroth-order state, so these angles are probably poor there. That affects three
-     things:
-     - which determinants each UCSF samples;
+   - At 2.50 Å the closed-shell reference is a poor zeroth-order state, and the angles are poor there. They affect three things:
+     - which determinants each UCSF can sample at all: a row whose angle is discarded (θ = 0) gives its determinants zero sampling
+       probability;
      - D_2state, through the fixed UCSF coefficients. The median capture fraction there is 0.01;
-     - possibly the flattening in §6.
+     - **the flattening at 2.50 Å (§6).** This is the main limitation of the study.
+   - Many direct angles at 2.50 Å come from noise-level couplings: 24 of 58 have |c| < 1e-6 from the HF reference. These are
+     seniority-2 single excitations that Brillouin's theorem sets to zero (bug ledger O-23, branch numbering).
    - D_res itself does not use the UCSF coefficients, but the sampling it steers does.
 4. **The comparisons with growth and the fixed set are one paired draw** (replicate 1), up to 1e7. The admission arms' own replicate
    spread is 1–15 % (§5), so those contrasts are probably real, but they are not replicated.
 5. **D_res is restricted to the UCSF's determinants**, not the whole sector (a deferred review Medium).
+6. **Open engineering items that could touch these runs** (bug ledger, branch numbering; none seen in the data):
+   - **O-24:** a warm-started round solve can stay in the previous ground state's spatial symmetry. No round summary here shows its
+     signature.
+   - **O-27:** the cached <U|H|U> file is checked by length only, so a stale cache could feed D_2state wrong diagonal energies. Our
+     cache was cloned from the growth study and its energies computed once by this code, so this is unlikely here.
 
 ## 3. Results at 1e7 shots (replicate 1)
 
@@ -276,8 +292,20 @@ falls ×0.75 from 1e7 to 1e8.
 1e-12. Its floor is the lowest energy the kept states' determinants allow, without rotation: 0.045 / 0.047 / 0.229 mHa. That is
 about 10× below the 1e8 errors.
 
-**It is sampling coverage.** Fraction of the admitted states' determinants that the samples have seen (D_res > 1e-6, replicate 1,
-exact PT, before enrichment):
+**At 2.50 Å it is mainly unreachable determinants: the fixed EN-CSF angles (Limitation 3).** From the blockers audit
+(2026-10-16, offline, another session; scripts not in the repo). It used the D_res > 1e-6 runs, replicate 1, exact PT, and the FCI
+vector, in the HF frame before rotation.
+
+- **Unreachable FCI weight:** determinants of admitted states whose sampling probability is exactly 0, because the row that would
+  produce them has a discarded angle (θ = 0). Mostly seniority-4 single pair moves. This weight is 1.8e-3 at 2.50 Å, 77 % of the
+  missing weight at 1e8. It is 2.3e-4 at 1.50 Å and 5.2e-5 at 1.10 Å.
+- **Adding those determinants at 2.50 Å, 1e7** lowers the unrotated error from 5.75 to 2.47 mHa. Adding 2.4× as many of the heaviest
+  *reachable* determinants only reaches 3.56 mHa. More shots cannot fix this, because those determinants are never drawn.
+- **At 1.10 and 1.50 Å, coverage matters more.** Reachable but unsampled determinants carry more of the missing weight there.
+
+**Coverage, as measured here.** These are the fraction of the admitted states' determinants that the samples have seen (D_res > 1e-6,
+replicate 1, exact PT, before enrichment). The denominators include the unreachable determinants, so these fractions understate the
+coverage of what is reachable:
 
 | geometry | admitted states | their determinants | seen at 1e6 / 1e7 / 1e8 |
 |---|---|---|---|
@@ -285,13 +313,14 @@ exact PT, before enrichment):
 | 1.50 Å | 1,050 | 608k | 4 % / 9 % / 17 % |
 | 2.50 Å | 1,320 | 733k | 6 % / 13 % / 22 % |
 
-- **No admitted state is ever fully sampled.** Each UCSF's sampling distribution, set by its EN-CSF angles, is heavily skewed.
-- **More shots mostly resample the same high-probability determinants.** At 2.50 Å the distinct determinants grow ×2.1, then ×1.7,
-  per decade.
-- **So the lever is the sampling distribution, not the selection.** Options:
-  - better angles: recomputed from the current psi_0 (Limitation 3) or tempered;
-  - exploration shots;
-  - extending the determinant set deterministically.
+At 2.50 Å the distinct determinants grow ×2.1, then ×1.7, per decade: more shots mostly resample the same high-probability
+determinants.
+
+**So the main lever at 2.50 Å is the angles, not the shots or the selection.** Options:
+- EN-CSF angles referenced to the current psi_0, recomputed as it improves (owner's direction, 2026-10-15);
+- or keep the discarded rows with a nonzero angle.
+
+Then, for 1.10 and 1.50 Å: tempered sampling or deterministic extension of the determinant set.
 
 ## 7. Baselines
 
@@ -304,15 +333,18 @@ exact PT, before enrichment):
 
 1. **Fetch the growth study's Trillium data** into the main folder: R = 9, replicates 2–3, `uniform_sectors` under growth, 1e8.
    Then §3 becomes three-replicate contrasts, and 1e8 admission gets its growth and fixed-set pairs.
-2. **2.50 Å:** improve the sampling distribution (§6). Candidates:
-   - EN-CSF angles from the current psi_0 instead of the closed-shell reference;
-   - R = 9 (×0.96 at 1e7 in the timing call);
-   - a better orbital frame (open issue #6).
-3. **Spin:** fix the EN denominators under singlet targeting (O-22) before enforcing it; then run targeting as its own arm.
+2. **The angles first (owner, 2026-10-18).** At 2.50 Å, most of the missing weight is in determinants the fixed EN-CSF angles make
+   unreachable (§6).
+   - Reference the angles to the current psi_0, or stop discarding rows.
+   - Then rerun the headline arm.
+   - R = 9 (×0.96 at 1e7) and a better orbital frame (open issue #6) are secondary.
+3. **Spin:** O-22 measured nearly empty for exact PT and D_res (Limitation 2), so singlet targeting can be run as its own arm.
+   Check O-22 at 14o in that run.
 4. **Next step of this investigation: why HCI wins, by comparing ground-state vectors** (owner, 2026-10-16; not started).
    - HCI is ~10× lower in error at equal dimension (§7), so its determinant set is much better chosen. Its selection is
      deterministic and follows the current wavefunction (heat-bath: add d when |H_dj c_j| > ε). Ours is sampled from fixed UCSF
-     distributions with fixed-reference angles (Limitation 3), and reaches 14–22 % of the admitted determinants at 1e8 (§6).
+     distributions with fixed-reference angles (Limitation 3), which make important determinants unreachable at 2.50 Å (§6). The
+     blockers audit has already done part of this comparison (FCI weight by reachability); fold it in.
    - **Compare in one orbital frame, HF, before rotation:** the final SQD vector (D_res > 1e-6, 1e6–1e8), the HCI vector
      (ε = 1e-3 … 1e-4), the UCJ-SQD vector (reps 3), and the FCI vector (4.0 M determinants; the report's FCI cache).
    - **Quantities:**
@@ -325,10 +357,14 @@ exact PT, before enrichment):
    - **Needs:** the final SQD and UCJ-SQD vectors saved, behind an off-by-default flag (today only energies and determinant files
      are kept), and the HCI vector from the benchmark.
 5. **Merge** `sector-admission` into `main`.
-   - `main` has 2 commits the branch lacks (a6760542, a6198f6e). They don't conflict.
+   - `main` has 2 commits the branch lacks (a6760542, a6198f6e).
+   - **They conflict** in `docs/unsolved/README.md` (checked with `git merge-tree`, 2026-10-18).
+   - `main` already has its own O-22 (UCSF warm-up cost), so the branch's bug-ledger items O-22 to O-27 need renumbering on merge.
+     This report cites them by branch number.
    - `candidate-proposals` branched at 36785f52, so it merges after this one.
    - 034c981e is a wrong-scope study commit, superseded a minute later by 4c772ef1. It can be squashed.
-   - Another session's uncommitted doc edits sit in this worktree; commit or discard them first.
+   - Another session's uncommitted code (new `en_config` and `residual_norm` allocation scorers, scorer diagnostics) sits in this
+     worktree; commit or discard it first, and don't run sweeps here until then.
 6. **Then reorganize `experiments/`**, updating the study `dir` paths in the same commit.
 
 ## 9. Run record
