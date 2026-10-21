@@ -2,7 +2,7 @@
 
 Status: **implemented and tested; spin-targeted rerun done 2026-10-20 (one replicate, 1e5-1e7); refactored 2026-10-20 (§ 4.1):
 every EN-CSF angle is now capped at π/4 by default, no cap option.** Branch `psi0-referenced-angles` (worktree
-`../seniority-sqd-psi0-angles`) from `sector-admission` at `8e2c3446`; not committed, not merged. Open questions are extensions
+`../seniority-sqd-psi0-angles`) from `sector-admission` at `8e2c3446`; committed `5a9e7f66`, merged into `main` 2026-10-21 (`6492103e`). Open questions are extensions
 (§ 8), not blockers. The runs reported here were made before the refactor, under the option names of § 4 (legacy names, read by
 sqdlab and the driver as § 4.1 says).
 

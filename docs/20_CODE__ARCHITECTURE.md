@@ -10,7 +10,7 @@ round-1 and sector-growth options of the adaptive sampler (§3.8), the split-spi
 R-38, R-39), the reverse pair-move sign fix (§3.4, R-40), the 14-orbital N2 system and its studies (§1, §3.13), the matrix-free FCI
 reference (§3.14). Test suite with the sweep data on disk (2026-10-08): 585 passed, 3 skipped, none failed (bug ledger O-18 resolved). Open problems that are not investigations have pages in `docs/unsolved/`.
 
-Update 2026-10-15, from branch `sector-admission` (`36785f52`, not merged; marked "branch `sector-admission`" below): sector
+Update 2026-10-15, from branch `sector-admission` (`36785f52`, merged into `main` 2026-10-21 (`6492103e`); marked "branch `sector-admission`" below): sector
 admission in the adaptive sampler (§3.8), singlet targeting `--enforce_spin_symmetry` (§3.10, §3.11), intruder counts in the en-csf
 angle summary (§3.3). Bug ledger R-51, O-22 to O-27.
 

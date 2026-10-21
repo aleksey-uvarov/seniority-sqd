@@ -1,6 +1,6 @@
 # Sector admission on N2 (10e,14o), window 0-13: results report, 2026-10-15/16
 
-Status: done; awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`), not merged.
+Status: done; awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`), merged into `main` 2026-10-21 (`6492103e`).
 - Study: `studies/n2_14o_window0-13_sector_admission.toml`.
 - Report: `results/n2_14o/window0-13_sector_admission/` (README index, `figures/all_figures.pdf`, `tables/all_tables.pdf`, `csv/`).
 - Pilot at 10o: `docs/unsolved/2026-10-14_sector_admission_pilot.md`.

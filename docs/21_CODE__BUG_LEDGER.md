@@ -3,7 +3,7 @@
 Snapshot: written 2026-09-29 against the working tree, updated 2026-09-30 for `main` after the repository cleanup
 (fix commits below are `main` commits), and updated 2026-10-06 against the working tree of branch `sector-growth` (R-38 to R-43,
 O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21), and on 2026-10-15 against branch `sector-admission` at `36785f52`
-(R-51, O-22 to O-27; not merged), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31, uncommitted); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
+(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
 `sqdlab/legacy/history.py` (`CODE_CHANGES`). Paths marked † live on the tag `investigations-2026-09-30`
 (`docs/solved/README.md`).
 
@@ -294,7 +294,7 @@ small-|denominator| count.
 - Spin targeting: Ŝ² is rebuilt from the whole set at every singlet solve (2.9 s and about 3.7 GB peak for the 4.0M-determinant N2
   14o space); the ARPACK path runs in Python, about 2× slower than PyCI's `op.solve` on 63.5k determinants.
 
-### O-28 psi_0-referenced angles do not check psi_0's spin — FIXED (2026-10-20, uncommitted; owner decision 2026-10-19)
+### O-28 psi_0-referenced angles do not check psi_0's spin — FIXED (2026-10-20, `5a9e7f66`; owner decision 2026-10-19)
 
 - **Evidence.** Hostile review 2026-10-19, reproduced on stretched H6: a bag closed under S² whose lowest root is a triplet (26.8 mHa
   below its lowest singlet) gives psi_0 with no coupling to any singlet CSF, so every rebuilt angle falls to the discarded tier
@@ -307,7 +307,7 @@ small-|denominator| count.
   tested; the values `previous_round_psi0*` of 2026-10-19 are legacy since the refactor of O-31). Every earlier psi_0-angle run was unconstrained; the spin-targeted rerun is
   `studies/n2_14o_window0-13_psi0_angles_spin_targeted.toml`.
 
-### O-29 The donor tier of psi_0-referenced angles leaves out psi_0's own seniorities — FIXED behind a flag (2026-10-20, uncommitted)
+### O-29 The donor tier of psi_0-referenced angles leaves out psi_0's own seniorities — FIXED behind a flag (2026-10-20, `5a9e7f66`)
 
 `donor_seniorities_for` is the union of `connected_donor_seniorities(s)` over the seniorities psi_0 holds, and that function leaves
 out s itself (a rule for a single-CSF reference, the self-reference singularity). For a multi-determinant psi_0 a seniority-s CSF
@@ -334,7 +334,7 @@ wholly in or out of it; a donor row touching the bag has c1 or c2 exactly 0 and 
   candidate's Φ or Φ^(ia) lies in the bag. Tests in `test_suite/test_psi0_referenced_angles.py` (two passes, order independence,
   no donor-sector requests, the bag check, end to end on H4).
 
-### O-31 en-csf direct angles are not capped at π/4 — FIXED (2026-10-20, uncommitted; owner decision 2026-10-20)
+### O-31 en-csf direct angles are not capped at π/4 — FIXED (2026-10-20, `5a9e7f66`; owner decision 2026-10-20)
 
 - **Evidence.** On every branch (main, sector-admission, sector-growth, candidate-proposals, the 2026-09-30 archive tag)
   `per_csf_thetas` caps only psi_ref's own pair rows and the donor entries seeded from them (`d599f783`, from
@@ -359,7 +359,7 @@ wholly in or out of it; a donor row touching the bag has c1 or c2 exactly 0 and 
   `en_csf_angle_cap` (`psi_ref_own_rows` for records without it). Old studies are readable, not reproducible from the default.
   `docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 4.1.
 
-### O-30 psi_0-referenced angles: review items left open (2026-10-19) — mostly FIXED (2026-10-20, uncommitted); two items OPEN
+### O-30 psi_0-referenced angles: review items left open (2026-10-19) — mostly FIXED (2026-10-20, `5a9e7f66`); two items OPEN
 
 - The rebuild cache (`<cache_dir>/psi0_referenced_ucsfs/`) hits only on round-2 rebuilds of runs that share round 1 (the en and
   uniform_sectors runs of one seed: 68 hits); round 3 never hits (0 of 120), since psi_0 is not bitwise reproducible. It holds
