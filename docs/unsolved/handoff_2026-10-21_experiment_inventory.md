@@ -35,8 +35,27 @@ a read-and-write-up job: **run nothing, delete nothing, commit nothing without a
    - Be direct; the owner asked for it.
 3. **Three to five concrete rules** for future experiments, drawn from the patterns (e.g. "write the decision the result will
    change before launching"). Check them against the owner's existing rules in the memory folder; do not duplicate them.
-4. **A keep or delete call for each experiment's data and caches** (see "Data and caches"). This is a proposal only; the owner
-   decides.
+4. **A data inventory across all four folders, not only these two branches.** Cover every folder under `experiments/` in the
+   main folder and in the three worktrees (`../seniority-sqd-sector-admission`, `../seniority-sqd-psi0-angles`,
+   `../seniority-sqd-candidate-proposals`), plus the cache folders inside them. For each, give:
+   - folder, size, and which branch or study it came from;
+   - **KEEP** or **DELETE**, and one line on why.
+
+   Labels:
+   - **KEEP:** the data behind a big decision (a default, a headline, a code change, a "solved" verdict), or behind a number
+     a committed report, README or figure still quotes. Also anything another kept item reads: sqdlab legacy provenance
+     (`sqdlab/legacy/windows.py` scans every `ucsf*` cache folder beside a study's cache) or an analysis script on `main`.
+   - **DELETE (100% safe):** all of the following must hold:
+     - no committed document, study TOML or script refers to it (`git grep` its folder name);
+     - nothing kept reads it;
+     - it is not the only copy of a result someone acted on.
+     Typical cases: smoke tests, one-off diagnosis runs, runs superseded by a rerun of the same question, rerun-only caches (the
+     13.9 GB `psi0_referenced_ucsfs`), and the empty or link-only duplicate folders (`N2_14o_sweep_sector_growth`,
+     `N2_14o_sweep_window0-13_growth` in the sector-admission worktree are 0 B).
+   - **ASK:** anything in between. Say what the owner would lose.
+
+   The owner expects a lot of ad hoc data can go. Do not soften that, but do not mark anything DELETE that fails the test. This
+   is a proposal: the owner approves the list, and a later step deletes and moves the rest into the main folder.
 
 Put the write-up in `docs/unsolved/2026-10-21_experiment_inventory.md`, add it to the index in `docs/unsolved/README.md`, and
 show the owner the table before committing.
