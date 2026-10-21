@@ -3,7 +3,7 @@
 Status: **open, partly addressed.** The owner postponed spin recovery on 2026-10-06. On 2026-10-15 singlet targeting was added
 behind an off-by-default flag, `--enforce_spin_symmetry` (fixes 1 and 2 below). No reported study has run with it; the only runs
 with it are the singlet-targeted reference runs of branch `candidate-proposals` (`experiments/run_candidate_proposals_reference_states.sh`: exact PT without amplitude access, D_res > 1e-4, 1e6 shots), which carry the EN denominator problem below (O-22). An exploratory study ran with the flag on 2026-10-16 to 18
-(`experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`, uncommitted). It frees Fe2S2 admission from the S = 5 trap, and the EN denominator problem turned out to be empty in the
+(`experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`). It frees Fe2S2 admission from the S = 5 trap, and the EN denominator problem turned out to be empty in the
 setups in use (Proposed fixes 2). This page collects
 everything the repository knows about spin, so that nothing has to be rediscovered. Nothing here was re-run; every number is quoted
 from the file named next to it.
@@ -93,7 +93,7 @@ The report draws the wrong-spin fraction per scorer, R and budget: `figures/diag
      out. An M_s = 0 open-shell determinant sits about an exchange integral below its singlet, so this is common in exactly
      the spin-trap regime the flag is for (H8 at 1.9 Å: 54–154 of about 2,200 coupled candidates per bag). The denominator
      policy under targeting is undecided (bug ledger O-22).
-   - **Measured 2026-10-16 to 18 (exploratory, uncommitted; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`):**
+   - **Measured 2026-10-16 to 18 (exploratory; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`):**
      - With the seeds in use, nothing goes negative. Exact PT's guard dropped 0 candidates in every Fe2S2 {10}, N2 10o and
        N2 14o (1.10, 1.50 Å) run with targeting.
      - In Fe2S2 {10} no out-of-bag determinant lies below the seed singlet (the closest is 180 mHa above).

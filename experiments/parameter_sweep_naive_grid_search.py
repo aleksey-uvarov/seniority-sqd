@@ -25,6 +25,9 @@ from joblib.externals.loky import get_reusable_executor
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from rotation_stderr_format import parse_rotation_info_from_stderr  # noqa: E402
 
+# The adaptive scorers main.py's --no_explicit_access_to_qsense_amplitudes applies to (main.py's help lists the same three)
+SCORERS_READING_QSENSE_AMPLITUDE_ACCESS = ('en', 'en_config', 'residual_norm')
+
 # Suppress benign joblib resource_tracker warnings about already-cleaned-up
 # memmapping folders (race condition in loky cleanup, data is not affected).
 warnings.filterwarnings(
@@ -766,7 +769,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
                 cmd.extend(['--en_bandit_beta', str(config['en_bandit_beta'])])
             if config.get('en_bandit_skip_unfunded'):
                 cmd.append('--en_bandit_skip_unfunded')
-        if (config.get('adaptive_sampling_scorer') in ('en', 'en_config', 'residual_norm')
+        if (config.get('adaptive_sampling_scorer') in SCORERS_READING_QSENSE_AMPLITUDE_ACCESS
                 and config.get('explicit_access_to_qsense_amplitudes') is False):
             cmd.append('--no_explicit_access_to_qsense_amplitudes')
         if config.get('enrich_between_rounds'):
@@ -1695,12 +1698,12 @@ Examples:
                             'run is unchanged (docs/per_state_seeding.tex). Needs --seed or --replicates '
                             '(default: "false")')
     parser.add_argument('--explicit-access-to-qsense-amplitudes', type=str, default='true',
-                       help='Comma-separated true/false values controlling whether the "en" scorer '
+                       help='Comma-separated true/false values controlling whether the "en", "en_config" and "residual_norm" scorers '
                             'weights each unseen determinant\'s EN correction by its true sampling '
                             'probability (true, the default) or treats every unseen determinant '
                             'equally (false, an ablation). Forwarded to main.py as '
                             '--no_explicit_access_to_qsense_amplitudes when false. Only used when '
-                            '--adaptive-sampling-scorer=en (default: "true")')
+                            '--adaptive-sampling-scorer is en, en_config or residual_norm (default: "true")')
     parser.add_argument('--eigensolver-tol', type=str, default=None,
                        help='Comma-separated ARPACK tol value(s), forwarded as main.py '
                             '--eigensolver_tol. Applies to every method (uniform included, via '
@@ -2011,7 +2014,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
                 param_ranges['en_bandit_window'] = en_bandit_window_list
                 param_ranges['en_bandit_beta'] = en_bandit_beta_list
                 param_ranges['en_bandit_skip_unfunded'] = en_bandit_skip_unfunded_list
-            if 'en' in adaptive_scorer_list:
+            if any(s in SCORERS_READING_QSENSE_AMPLITUDE_ACCESS for s in adaptive_scorer_list):
                 param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
             param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
             param_ranges['gradual_sector_growth'] = gradual_sector_growth_list
@@ -2071,7 +2074,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
                 param_ranges['en_bandit_window'] = en_bandit_window_list
                 param_ranges['en_bandit_beta'] = en_bandit_beta_list
                 param_ranges['en_bandit_skip_unfunded'] = en_bandit_skip_unfunded_list
-            if 'en' in adaptive_scorer_list:
+            if any(s in SCORERS_READING_QSENSE_AMPLITUDE_ACCESS for s in adaptive_scorer_list):
                 param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
             param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
             param_ranges['gradual_sector_growth'] = gradual_sector_growth_list
@@ -2361,20 +2364,20 @@ if __name__ == "__main__":
         print(f"  - adaptive + non-uniform prior + wisdom == 0  (prior is unused; kept uniform variant instead)")
 
     # Normalise en_bandit_window / en_bandit_beta / en_bandit_skip_unfunded to
-    # None for the plain 'en' scorer: main.py ignores those three parameters
-    # when scorer='en', so every (en, window=w, beta=β, skip_unfunded=s)
+    # None for the scorers in SCORERS_READING_QSENSE_AMPLITUDE_ACCESS: main.py ignores those three
+    # parameters for them, so every (en, window=w, beta=β, skip_unfunded=s)
     # variant is functionally identical.  Setting them to None and then
     # deduplicating by config key collapses all such variants to a single
     # canonical entry.  Same idea in reverse for
     # explicit_access_to_qsense_amplitudes: main.py only consults it for
-    # scorer='en' (see ReoptScorerArgs), so every (en_bandit_*,
+    # those scorers (see ReoptScorerArgs), so every (en_bandit_*,
     # explicit_access_to_qsense_amplitudes=X) variant is functionally
-    # identical -- normalise it to None for any scorer other than 'en'.
+    # identical -- normalise it to None for any other scorer.
     # None is safe downstream:
     #   - run_single_experiment guards --en_bandit_window/--en_bandit_beta/
     #     --en_bandit_skip_unfunded behind
     #     `scorer in ('en_bandit_loo', 'en_bandit_block', 'en_bandit_loo_goodturing')`,
-    #     and --no_explicit_access_to_qsense_amplitudes behind `scorer == 'en'`,
+    #     and --no_explicit_access_to_qsense_amplitudes behind SCORERS_READING_QSENSE_AMPLITUDE_ACCESS,
     #     so None is never forwarded to the CLI.
     #   - config_to_key already uses config.get(k, None) as its default.
     #   - JSONL serialises None as null; pd.to_numeric(..., errors='coerce')
@@ -2387,7 +2390,7 @@ if __name__ == "__main__":
     _seen_keys: set = set()
     _deduped = []
     for _c in configs:
-        if _c.get('adaptive_sampling') and _c.get('adaptive_sampling_scorer') == 'en':
+        if _c.get('adaptive_sampling') and _c.get('adaptive_sampling_scorer') in SCORERS_READING_QSENSE_AMPLITUDE_ACCESS:
             _c = {**_c, 'en_bandit_window': None, 'en_bandit_beta': None, 'en_bandit_skip_unfunded': None}
         elif _c.get('adaptive_sampling'):
             _c = {**_c, 'explicit_access_to_qsense_amplitudes': None}
@@ -2401,9 +2404,9 @@ if __name__ == "__main__":
     _en_dedup_dropped = _pre_en_dedup - len(configs)
     if _en_dedup_dropped:
         print(f"Dropped {_en_dedup_dropped} duplicate config(s) "
-              f"(en_bandit_window/beta normalised to None for the 'en' scorer, "
+              f"(en_bandit_window/beta normalised to None for {SCORERS_READING_QSENSE_AMPLITUDE_ACCESS}, "
               f"explicit_access_to_qsense_amplitudes normalised to None for "
-              f"non-'en' scorers, rotation_gradient_method/rotation_max_macro "
+              f"the other scorers, rotation_gradient_method/rotation_max_macro "
               f"normalised to None when rotate_orbitals=False).")
 
     print(f"Generated {len(configs)} valid configurations.")

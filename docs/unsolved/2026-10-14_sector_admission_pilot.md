@@ -254,7 +254,7 @@ paired Wilcoxon tests in the report cannot reach p < 0.25 at n = 3 (the smallest
 2. **What §4 and §6 suggest:** at 1.10 and 1.50 Å, residual-norm admission plus uniform shots is as good as growth plus exact PT. So the
    selection, not the per-state allocation, carries the gain there. At 2.50 Å (broad seed) the allocation still matters. Whether that
    is worth a design change is open.
-3. **Fe2S2:** seed {8, 10}, or spin targeting first. **Spin targeting tried 2026-10-16 (exploratory, uncommitted; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`):**
+3. **Fe2S2:** seed {8, 10}, or spin targeting first. **Spin targeting tried 2026-10-16 (exploratory; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`):**
    with `--enforce_spin_symmetry`, admission from {10} leaves the seed and reaches 0.22 mHa at 1e7 (R = 3, all four
    allocation arms; 0.11 mHa at R = 9).
 4. **Whether admission is worth pursuing.** On N2 its only lever is a smaller space at a higher error, and growth plus exact PT is

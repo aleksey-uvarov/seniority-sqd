@@ -920,15 +920,19 @@ def support_residual_norm(residual: np.ndarray, coefficients: np.ndarray, diagon
     return float(residual @ residual)
 
 
+def two_state_lowering(v2: float, gap: float) -> float:
+    """(sqrt(gap^2 + 4 v2) - gap) / 2 (note Eq. 19) for a squared coupling ``v2`` and gap = eps - E_0, written as
+    2 v2 / (sqrt(gap^2 + 4 v2) + gap) for gap > 0, where the difference form cancels."""
+    root = float(np.sqrt(gap * gap + 4.0 * v2))
+    return 2.0 * v2 / (root + gap) if gap > 0 else (root - gap) / 2.0
+
+
 def two_state_energy_lowering(residual: np.ndarray, coefficients: np.ndarray, diagonal_energy: float, E0: float) -> float:
     """D_2state = (sqrt(gap^2 + 4 v^2) - gap) / 2 (Ha; note Eq. 19): the exact energy decrease from adding the UCSF to
     psi_0 alone, with v = <U|H|psi_0> and gap = <U|H|U> - E_0. Adding its whole support to the bag lowers E_0 at least
-    this much; sampling adds only part of the support, which carries no such bound. Written as
-    2 v^2 / (sqrt(gap^2 + 4 v^2) + gap) for gap > 0, where the difference form cancels."""
+    this much; sampling adds only part of the support, which carries no such bound."""
     v = float(coefficients @ residual)
-    gap = diagonal_energy - E0
-    root = np.sqrt(gap * gap + 4.0 * v * v)
-    return float(2.0 * v * v / (root + gap)) if gap > 0 else float((root - gap) / 2.0)
+    return two_state_lowering(v * v, diagonal_energy - E0)
 
 
 SECTOR_ADMISSION_SCORERS: Dict[str, Callable[[np.ndarray, np.ndarray, float, float], float]] = {
@@ -1127,6 +1131,12 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
 #                  Needs whole configurations (spin completion between rounds): one partly in the bag is an error.
 #                  Configurations whose |r_P|^2 is below COUPLING2_FLOOR (eigensolver noise) score 0: the Rayleigh
 #                  quotient of a noise vector is meaningless.
+#                  Below E_0 (gap < 0) D_P -> |gap| as |r_P|^2 -> 0: a weakly coupled configuration whose residual
+#                  direction lies below E_0 scores about its depth, not its coupling, and the score jumps from 0 to about
+#                  |gap| at the floor. The floor is fixed, not tied to --eigensolver_tol: on an N2 10o singlet spin-trap bag
+#                  such configurations held 41% of the total score at tol 1e-8 and 81% at 1e-6, where the residual
+#                  direction is spin-contaminated and D_P exceeded the exact drop once (by 1 mHa). Seen only in the
+#                  Fe2S2 {0} stress test (bug ledger O-22).
 #   residual_norm  sum over the state's unseen determinants of r_d^2 (Ha^2): make_en_scorer's numerator without its
 #                  denominator (the note's D_res on the unseen support). Sign- and spin-safe, blind to the gap.
 # With explicit amplitude access both weight by sampling probability (en_config: a configuration's summed probability, since
@@ -1134,13 +1144,6 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
 # (ucsf_support_residuals, as admission does). One diagnostics row per scored state: scorer.diagnostics.
 
 COUPLING2_FLOOR = 1e-16   # Ha^2: |r_P|^2 below this is treated as no coupling by make_en_config_scorer
-
-
-def two_state_lowering(v2: float, gap: float) -> float:
-    """(sqrt(gap^2 + 4 v2) - gap) / 2 for a squared coupling ``v2`` and gap = eps - E_0, in the cancellation-free form
-    for gap > 0 (two_state_energy_lowering's formula with v^2 and the gap given directly)."""
-    root = float(np.sqrt(gap * gap + 4.0 * v2))
-    return 2.0 * v2 / (root + gap) if gap > 0 else (root - gap) / 2.0
 
 
 def spatial_configuration_groups(occ_matrix: np.ndarray) -> List[np.ndarray]:
@@ -1224,6 +1227,8 @@ def make_en_config_scorer(args: ReoptScorerArgs) -> ScorerFn:
     if args.diagonalize_fn is None:
         raise ValueError("en_config needs args.diagonalize_fn (E_0 and psi_0 every round)")
     unseen_residuals = _make_unseen_residuals(args)
+    # Dense H_PP of every configuration of every state ever scored, kept for the whole run (bag configurations included).
+    # About 9 MB at N2 10o; estimated ~7.5 GB at full N2 14o and ~9.4 GB at Fe2S2 22e16o (bug ledger O-22, memory note).
     blocks_by_uid: Dict[str, List[Tuple[np.ndarray, np.ndarray]]] = {}
     diagnostics: List[Dict[str, Any]] = []
 

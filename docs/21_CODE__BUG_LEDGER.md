@@ -97,8 +97,8 @@ at 1e-4 in the re-run (`docs/old_investigations/adaptive_scorer_investigation_ha
 
 ### O-10 Stale help text and docstrings — OPEN (documentation)
 
-- `--adaptive_sampling_scorer` help still lists `product_space_en` and `string_novelty` (`main.py`),
-  removed in `8aa8a0a7`; passing them raises `ValueError`.
+- ~~`--adaptive_sampling_scorer` help still lists `product_space_en` and `string_novelty` (`main.py`),
+  removed in `8aa8a0a7`; passing them raises `ValueError`.~~ Fixed in `8b0a618b` (the help now lists the scorers that exist).
 - `main.fcidump_to_utilcsf` docstring: "Unused" (`main.py`), but it is called for `--orbene_source broken`.
 - `--en_bandit_window` and `--en_bandit_beta` help say they apply to `en_bandit_loo` and `en_bandit_block` only; `main.py` passes both
   to `en_bandit_loo_goodturing` too, and that scorer uses the window (checked 2026-10-06; the question was open in the 2026-10-03 handoff).
@@ -188,7 +188,7 @@ study at epsilon_1 = 1e-12 may depend on it. The owner is testing epsilon_1 and 
   steers on a biased signal in exactly the regime it targets. Without the flag E0 is the set's lowest root, so bag determinants
   are safe, but out-of-set determinants with h_dd < E0 are skipped the same way (not counted in any stored run). The denominator policy under targeting is undecided
   (`docs/unsolved/spin_targeting_and_spin_traps.md`, Proposed fixes 2).
-- **Status 2026-10-18 (uncommitted, worktree `seniority-sqd-sector-admission`; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`).**
+- **Status 2026-10-18 (committed `8b0a618b` on `sector-admission`; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`).**
   - New allocation scorers that cannot go negative:
     - `en_config`: two-state EN per unseen spatial configuration P, D_P = (sqrt(gap² + 4\|r_P\|²) − gap)/2, where gap uses the
       energy of the singlet direction ψ0 couples to. It is ≥ 0 by construction and needs `--enrich_between_rounds`.
@@ -199,7 +199,17 @@ study at epsilon_1 = 1e-12 may depend on it. The owner is testing epsilon_1 and 
   - Only the Fe2S2 {0} stress test had them: 2,524–3,742 candidates dropped per run.
   - Where nothing is dropped, en_config matches en within 1%.
   - The deflated-LOO and Good-Turing clamps are not changed (both scorers are refused under growth and admission).
-  - The item stays OPEN until the code is committed and the owner picks the policy.
+  - Memory note (review 2026-10-21, deferred): `make_en_config_scorer` keeps the dense H_PP block of every configuration of
+    every state it has scored (`blocks_by_uid`), bag configurations included, and never frees them. Measured on N2 10o:
+    ~130 µs per block, 8,953 configurations in 1.16 s and 9.4 MB. Estimated if every state ends up active: ~6×10⁵
+    configurations, ~80 s and ~7.5 GB at full N2 14o; ~9.4 GB at Fe2S2 22e16o up to seniority 10. Fix before such runs:
+    store the blocks as CSR (~10–43 % of entries are nonzero) or build them only for configurations with unseen determinants.
+  - Caveat found in review (2026-10-21): below E0 en_config's D_P tends to |gap| as the coupling vanishes, so a weakly coupled
+    configuration whose residual direction lies below E0 scores about its depth, not its coupling, and the score jumps from 0
+    to about |gap| at the fixed coupling floor (1e-16 Ha², not tied to `--eigensolver_tol`). On an N2 10o singlet spin-trap
+    bag such configurations held 41% of the score at tol 1e-8 and 81% at 1e-6, where D_P exceeded the exact drop once (1 mHa).
+    Only the Fe2S2 {0} stress test reaches gap < 0 in the runs above. Comment at `COUPLING2_FLOOR`.
+  - The item stays OPEN until the owner picks the policy.
 
 ### O-23 en-csf direct angles from noise-level couplings — OPEN (pre-existing)
 

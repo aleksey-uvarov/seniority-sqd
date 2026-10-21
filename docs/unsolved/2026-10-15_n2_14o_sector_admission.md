@@ -120,7 +120,7 @@ the seeds match, and at 2.50 Å D_res > 1e-8 reproduces growth's energies exactl
        the singlet E_0. Spin-projected denominators give the same state ranking (Spearman 1.000).
      - Fe2S2: only 2 in-bag determinants, which matter to the deflated scorers only.
      - So for exact PT and D_res it is probably not a blocker. It is not measured at 14o.
-   - A fix exists in this worktree (uncommitted, another session, 2026-10-16 to 18): `en_config`, a two-state EN per
+   - A fix exists (2026-10-16 to 18, committed `8b0a618b`): `en_config`, a two-state EN per
      configuration (≥ 0 by construction), and `residual_norm` (the gradient). With targeting on at 14o (window 0-13,
      D_res > 1e-6, 1.10 and 1.50 Å, R = 3 and 9, one replicate), exact PT's guard dropped 0 candidates and en_config found 0
      configurations below E0. The three scorers agree within 3% (`experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`).
@@ -372,8 +372,7 @@ Then, for 1.10 and 1.50 Å: tempered sampling or deterministic extension of the 
      This report cites them by branch number.
    - `candidate-proposals` branched at 36785f52, so it merges after this one.
    - 034c981e is a wrong-scope study commit, superseded a minute later by 4c772ef1. It can be squashed.
-   - Another session's uncommitted code (new `en_config` and `residual_norm` allocation scorers, scorer diagnostics) sits in this
-     worktree; commit or discard it first, and don't run sweeps here until then.
+   - The `en_config` and `residual_norm` allocation scorers and the scorer diagnostics were committed in `8b0a618b` (2026-10-21).
 6. **Then reorganize `experiments/`**, updating the study `dir` paths in the same commit.
 
 ## 9. Run record

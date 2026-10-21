@@ -254,3 +254,29 @@ def test_main_runs_the_new_scorers_spin_targeted_end_to_end(tmp_path, scorer):
         untargeted = [arg for arg in common if arg != "--enforce_spin_symmetry"]     # else the spin check refuses first
         refused = subprocess.run(untargeted, cwd=_ROOT, capture_output=True, text=True, timeout=300)
         assert refused.returncode != 0 and "en_config needs --enrich_between_rounds" in refused.stderr
+
+
+@pytest.mark.parametrize("scorer", ["en_config", "residual_norm"])
+def test_the_sweep_driver_sweeps_and_forwards_amplitude_access_for_the_new_scorers(scorer, monkeypatch):
+    sys.path.insert(0, os.path.join(_ROOT, "experiments"))
+    import parameter_sweep_naive_grid_search as sw
+
+    monkeypatch.setattr(sys, "argv", ["sweep", "--adaptive-sampling", "true", "--adaptive-sampling-scorer", scorer,
+                                      "--explicit-access-to-qsense-amplitudes", "true,false"])
+    assert sw.build_param_ranges_from_args(sw.parse_args(), 4)["explicit_access_to_qsense_amplitudes"] == [True, False]
+    box = {}
+
+    class _Result:
+        returncode = 0
+        stdout = "Generated 1 CSFs\n1\n-1.0\n"
+        stderr = ""
+
+    monkeypatch.setattr(sw.subprocess, "run", lambda cmd, **kwargs: box.update(cmd=cmd) or _Result())
+    config = dict(input_molecule=os.path.join(_ROOT, "benchmark_parallelizations", "bench_h4.fcidump"), lowest_mo_csf=0,
+                  highest_mo_csf=3, lowest_mo_ucsf=0, highest_mo_ucsf=3, max_seniority=2, shots=1000, mp2_ampld_thrsh=0.0,
+                  nparal=1, pair_amplitude_source="mp2", avo=False, seed=5, adaptive_sampling=True,
+                  adaptive_sampling_scorer=scorer, exploration=0.0, adaptation=1.0, adaptive_n_rounds=3)
+    sw.run_single_experiment(dict(config, explicit_access_to_qsense_amplitudes=False))
+    assert "--no_explicit_access_to_qsense_amplitudes" in box["cmd"]
+    sw.run_single_experiment(dict(config, explicit_access_to_qsense_amplitudes=True))
+    assert "--no_explicit_access_to_qsense_amplitudes" not in box["cmd"]

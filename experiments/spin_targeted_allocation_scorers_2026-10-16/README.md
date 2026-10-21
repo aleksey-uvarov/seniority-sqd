@@ -1,8 +1,9 @@
 # Allocation scorers under singlet targeting (2026-10-16 to 18)
 
 Status: exploratory. 3 replicates per cell (N2 14o: 1). R = 3 unless stated; an R = 9 rerun is under "More rounds", and a
-round-1 share test at R = 9 under "Round-1 uniform share". Code changes are uncommitted in this worktree (branch
-`sector-admission`, base `15987ebc`; `8e2c3446` on top changes docs only). Bug ledger O-22.
+round-1 share test at R = 9 under "Round-1 uniform share". The code was committed in `8b0a618b` (branch
+`sector-admission`, 2026-10-21). Only this README is in the repository: the CSVs, scripts and run archives it names
+are kept locally with the runs (in this folder of the `seniority-sqd-sector-admission` worktree). Bug ledger O-22.
 
 Every number here is conditional on the fixed-reference EN-CSF angles. Each UCSF's angles are computed once from the closed-shell
 reference and never updated from the round's ψ0 (`docs/unsolved/2026-10-15_n2_14o_sector_admission.md`, Limitation 3; the
@@ -96,7 +97,7 @@ access, en, en_config and the gradient read only ψ0 and each state's support, n
     within the CSF span exceeds 1e-12), seniorities 0–8.
   - 10o uses seniorities 0–6 (N2) or 0–10 (Fe2S2).
 
-## Code added (uncommitted)
+## Code added (`8b0a618b`)
 
 - `utils_sample_reallocation_optimized.py`
   - `make_en_config_scorer` (`--adaptive_sampling_scorer en_config`): groups each state's unseen determinants by spatial

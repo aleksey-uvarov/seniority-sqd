@@ -1346,8 +1346,10 @@ def write_round_summary(round_summary: List[Dict[str, Any]], output_dir: str, fi
 
 def write_scorer_diagnostics(rows: List[Dict[str, Any]], output_dir: str, filename: str) -> None:
     """One row per (round, scored state) from the allocation scorer's own bookkeeping (``scorer.diagnostics``): for 'en'
-    the candidates and how many the h_dd - E_0 guard dropped; for 'en_config' the configurations scored and how many lie
-    below E_0; for 'residual_norm' the unseen determinants. Columns are the union of the rows' keys."""
+    the candidates and how many the h_dd - E_0 guard dropped; for 'en_config' the unseen determinants, the configurations
+    scored, how many of those lie below E_0 and how many of their determinants have h_dd - E_0 below the guard (scored
+    configurations only, after the coupling floor and p_min, so not comparable with en's skipped_by_guard); for
+    'residual_norm' the unseen determinants. Columns are the union of the rows' keys."""
     os.makedirs(output_dir, exist_ok=True)
     filepath = os.path.join(output_dir, filename)
     fieldnames = list(dict.fromkeys(key for row in rows for key in row))
