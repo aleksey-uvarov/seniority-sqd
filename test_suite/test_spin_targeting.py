@@ -289,3 +289,87 @@ def test_the_warm_started_chain_finds_the_lowest_of_near_degenerate_singlets():
         warm, _ = chain(list(bag), tol=1e-8)
         cold, _ = sampler.make_pyci_diagonalizer(path, 10, total_spin=0)(list(bag), tol=1e-12)
         assert warm == pytest.approx(cold, abs=1e-6), len(bag)
+
+
+
+def _symmetry_blocks(op, s2, floor=1e-12):
+    """Connected components of H's couplings above ``floor`` (and of S^2's): the symmetry blocks of symmetry-adapted orbitals."""
+    from scipy import sparse
+    from scipy.sparse.csgraph import connected_components
+    pattern = sparse.csr_matrix(((np.abs(np.asarray(op.data())) > floor).astype(np.int8), np.array(op.indices(), copy=True),
+                                 np.array(op.indptr(), copy=True)), shape=op.shape)
+    pattern.eliminate_zeros()
+    return connected_components(pattern + (sparse.csr_matrix(s2) != 0).astype(np.int8), directed=False)
+
+
+@pytest.fixture(scope="module")
+def n2_10o_full_ci():
+    import pyci
+    path = os.path.join(_ROOT, "hamiltonians", "N2_at_different_stretch_distances", "10o",
+                        "minimal_examples_no_cheating_orbenes", "n2_1_10_ccpvdz_10o10e_FCIDUMP")
+    if not os.path.exists(path):
+        pytest.skip("N2 10o FCIDUMP not present")
+    ham = pyci.hamiltonian(path)
+    wfn = pyci.fullci_wfn(ham.nbasis, 5, 5)
+    wfn.add_all_dets()
+    op = pyci.sparse_op(ham, wfn)
+    dets = wfn.to_det_array()
+    s2 = sampler.spin_squared_matrix(dets[:, 0, 0], dets[:, 1, 0], wfn.nbasis)
+    return dict(ham=ham, wfn=wfn, op=op, s2=s2, labels=_symmetry_blocks(op, s2)[1])
+
+
+def test_a_warm_start_in_another_symmetry_block_still_gives_the_lowest_singlet(n2_10o_full_ci):
+    """N2 (10e,10o) at 1.10 A keeps 4 exact symmetry blocks. A warm start with no weight in the ground state's block must
+    still give the lowest singlet (a Krylov solve never leaves the blocks its start touches)."""
+    d = n2_10o_full_ci
+    assert _symmetry_blocks(d["op"], d["s2"])[0] == 4
+    cold_energy, cold = sampler.singlet_ground_state(d["op"], d["wfn"], d["ham"].ecore, tol=1e-10)
+    other = np.flatnonzero(d["labels"] != d["labels"][np.argmax(np.abs(cold))])
+    trap = np.zeros(len(d["wfn"]))
+    trap[other] = np.random.default_rng(3).standard_normal(len(other))
+    warm_energy, _ = sampler.singlet_ground_state(d["op"], d["wfn"], d["ham"].ecore, tol=1e-10, c0=trap)
+    assert warm_energy == pytest.approx(cold_energy, abs=1e-8)
+
+
+@pytest.mark.parametrize("coupling", [1e-9, 3e-8, 1e-7])
+def test_weak_couplings_between_symmetry_blocks_do_not_trap_a_warm_start(n2_10o_full_ci, coupling):
+    """The same Hamiltonian with spin-symmetric couplings of ``coupling`` Ha added between its symmetry blocks, below and above
+    the 1e-8 solve tolerance (ARPACK's tolerance is relative, ~tol x 30 Ha here). Started from the lowest singlet of a block
+    that is not the ground state's, the solve must return the lowest singlet."""
+    from scipy import sparse
+    from scipy.sparse.linalg import eigsh
+    d = n2_10o_full_ci
+    wfn, s2, labels = d["wfn"], d["s2"], d["labels"]
+    lower = sparse.csr_matrix((d["op"].data(), d["op"].indices(), d["op"].indptr()), shape=d["op"].shape)
+    full = (lower + sparse.tril(lower, k=-1).T).tocsr()
+
+    def singlet_projection(k):
+        v = np.zeros(len(wfn))
+        v[k] = 1.0
+        for spin in range(1, 6):
+            v = (s2 @ v - spin * (spin + 1) * v) / (-spin * (spin + 1))
+        return v / np.linalg.norm(v)
+
+    rng = np.random.default_rng(5)
+    pairs = [(i, j) for i, j in zip(rng.integers(0, len(wfn), 400), rng.integers(0, len(wfn), 400)) if labels[i] != labels[j]][:100]
+    noise = sparse.csr_matrix(full.shape)
+    for i, j in pairs:      # eps (|a><b| + |b><a|) between singlet projections commutes with S^2
+        a, b = sparse.csr_matrix(singlet_projection(i)), sparse.csr_matrix(singlet_projection(j))
+        noise = noise + coupling * (a.T @ b + b.T @ a)
+    noisy = (full + noise).tocsr()
+
+    class Operator:      # PyCI's operator interface over a fully stored matrix
+        symmetric, shape = False, noisy.shape
+        def data(self): return noisy.data.copy()
+        def indices(self): return noisy.indices.copy()
+        def indptr(self): return noisy.indptr.copy()
+        def matvec(self, x): return noisy @ x
+
+    penalized = (noisy + sampler.SPIN_PENALTY_HA * s2).tocsr()
+    exact = float(eigsh(penalized, k=1, which="SA", tol=1e-12)[0][0]) + d["ham"].ecore
+    ground_block = labels[np.argmax(np.abs(sampler.singlet_ground_state(d["op"], wfn, d["ham"].ecore, tol=1e-10)[1]))]
+    other = np.flatnonzero(labels == (ground_block + 1) % 4)
+    trap = np.zeros(len(wfn))
+    trap[other] = eigsh(penalized[other][:, other], k=1, which="SA", tol=1e-10)[1][:, 0]
+    energy, _ = sampler.singlet_ground_state(Operator(), wfn, d["ham"].ecore, tol=1e-8, c0=trap)
+    assert energy == pytest.approx(exact, abs=1e-7)

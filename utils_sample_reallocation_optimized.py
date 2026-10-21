@@ -24,7 +24,8 @@ from functools import lru_cache
 
 import scipy.sparse as sparse
 
-from utilcsf import Helm_between_SDs
+from utilcsf import Helm_between_SDs, occupation_decimals
+from en_csf_angle_options import ADMISSION_SCORER_INDEPENDENT_OF_ANGLES
 
 
 # ── numerical knobs ──────────────────────────────────────────────────────────
@@ -133,6 +134,66 @@ class SpinTargetingError(RuntimeError):
     solve failed, or a non-singlet beat the penalty."""
 
 
+
+def _interleaved_vector_from_interleaved(occupations: np.ndarray, coefficients: np.ndarray) -> "InterleavedDeterminantVector":
+    """Unpickling only: the coefficients are already interleaved (they were made by from_pyci)."""
+    return InterleavedDeterminantVector(occupations, coefficients, _token=InterleavedDeterminantVector._TOKEN)
+
+
+class InterleavedDeterminantVector:
+    """A determinant expansion in the interleaved phase convention (a0 b0 a1 b1 ...): the one Helm_between_SDs and the
+    CSF/UCSF coefficients use. PyCI's eigenvectors and operator products are in its alpha-string-then-beta-string
+    convention; the two differ by a sign per determinant (pyci_to_interleaved_phase), so contracting one with the other
+    adds terms with wrong relative signs, at any tolerance and without an error.
+
+    Representation invariant: every vector contracted with interleaved matrix elements or coefficients is one of these,
+    and the only constructor, ``from_pyci``, applies the phase. Functions that contract (_h_coupling_to_bag,
+    per_csf_thetas' reference_residual) refuse anything else. ucsf_support_residuals returns plain residual arrays and
+    applies pyci_to_interleaved_phase itself, the one other site. Read-only (copies of the given arrays).
+    """
+    __slots__ = ("occupations", "coefficients", "_coefficient_by_decimal")
+    _TOKEN = object()
+
+    def __init__(self, occupations: np.ndarray, coefficients: np.ndarray, _token: Any = None):
+        if _token is not InterleavedDeterminantVector._TOKEN:
+            raise TypeError("build an InterleavedDeterminantVector with InterleavedDeterminantVector.from_pyci")
+        if len(occupations) != len(coefficients):
+            raise ValueError(f"{len(occupations)} determinants for {len(coefficients)} coefficients")
+        # copies, so no caller can change the vector afterwards (a 4M-determinant bag's occupations: ~0.9 GB, bug ledger O-30)
+        occupations, coefficients = np.array(occupations, copy=True), np.array(coefficients, copy=True)
+        occupations.flags.writeable = False
+        coefficients.flags.writeable = False
+        object.__setattr__(self, "occupations", occupations)
+        object.__setattr__(self, "coefficients", coefficients)
+        object.__setattr__(self, "_coefficient_by_decimal", None)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise AttributeError("an InterleavedDeterminantVector is read-only")
+
+    def __reduce__(self):
+        return (_interleaved_vector_from_interleaved, (np.asarray(self.occupations), np.asarray(self.coefficients)))
+
+    @classmethod
+    def from_pyci(cls, occupations: np.ndarray, pyci_coefficients: np.ndarray) -> "InterleavedDeterminantVector":
+        """``occupations``: (n, 2*norb) interleaved occupation vectors; ``pyci_coefficients``: the vector in PyCI's
+        convention, in the same determinant order."""
+        occupations = np.asarray(occupations)
+        if occupations.ndim != 2:
+            raise ValueError(f"occupations must be (n_determinants, 2*norb), got shape {occupations.shape}")
+        coefficients = pyci_to_interleaved_phase(occupations) * np.asarray(pyci_coefficients, dtype=float)
+        return cls(occupations, coefficients, _token=cls._TOKEN)
+
+    def __len__(self) -> int:
+        return len(self.coefficients)
+
+    def contract_with_csf(self, CSF: Any) -> float:
+        """sum_d c^CSF_d v(d) over the CSF's determinants (CSF[1] decimals, CSF[2] coefficients); for v(d) = <d|H|psi_0>
+        it is <psi_0|H|CSF>. Raises KeyError on a determinant this vector does not hold."""
+        if self._coefficient_by_decimal is None:
+            object.__setattr__(self, "_coefficient_by_decimal",
+                               dict(zip(occupation_decimals(self.occupations).tolist(), self.coefficients.tolist())))
+        return float(sum(c * self._coefficient_by_decimal[int(d)] for d, c in zip(CSF[1], CSF[2])))
+
 def spin_squared_matrix(alpha: np.ndarray, beta: np.ndarray, norb: int) -> sparse.csr_matrix:
     """S^2 over the distinct determinants (alpha[i], beta[i]) (bitstrings, PyCI's alpha-string x beta-string phase
     convention), which must be closed under S^2: every determinant's open-shell spin flips must be among them. S^2 = S_-S_+ + S_z + S_z^2: diagonal n_beta_only + M_s + M_s^2; off the diagonal, for p alpha-only
@@ -191,6 +252,23 @@ def _split_budget(total: int, n: int) -> List[int]:
      """
     base, rem = divmod(total, n)
     return [base + (1 if i < rem else 0) for i in range(n)]
+
+
+def _replace_state(state_info: Dict[str, Any], new_state: Any, uid: str) -> None:
+    """Swap a state's coefficients for a rebuilt state's (rebuild_candidates_fn): same support in the same order, new
+    sampling probabilities. Only for a state that has not been sampled yet (a candidate)."""
+    old_decimals = state_info["det_decimals"]
+    new_decimals = np.fromiter((int(d) for d in new_state[1]), dtype=np.int64, count=len(new_state[1]))
+    if not np.array_equal(old_decimals, new_decimals):
+        raise ValueError(f"the rebuilt state {uid} does not have the support of the state it replaces")
+    if state_info["seen"]:
+        raise ValueError(f"state {uid} was already sampled; only candidates are rebuilt")
+    probs = np.abs(np.asarray(new_state[2], dtype=float)) ** 2
+    if not np.isclose(probs.sum(), 1.0, atol=1e-8):
+        raise ValueError(f"the rebuilt state {uid} is not normalized (sum of probabilities {probs.sum():.10f})")
+    state_info["state"] = new_state
+    state_info["probs"] = probs / probs.sum()
+    state_info["det_arrays"] = new_state[0]
 
 
 def _distribute_uniform(uids: List[str], budget: int) -> Dict[str, int]:
@@ -358,7 +436,7 @@ def adaptive_sample(
     *,
     adaptation: float = 0.30,
     n_rounds: int = 4,
-    enrich_fn: Optional[Callable[[Any], List[Any]]] = None,
+    enrich_list_fn: Optional[Callable[[List[Any]], List[Any]]] = None,
     per_state_seed: Optional[int] = None,
     first_round_uniform_frac: Any = None,
     sector_of: Optional[Dict[str, int]] = None,
@@ -369,6 +447,9 @@ def adaptive_sample(
     sector_admission_scorer: Optional[str] = None,
     sector_admission_threshold: Optional[float] = None,
     ucsf_diagonal_energy_by_uid: Optional[Dict[str, float]] = None,
+    rebuild_candidates_fn: Optional[Callable[[List[str], List[Any], float, np.ndarray],
+                                             Tuple[Dict[str, Any], Dict[str, float], Dict[str, Any]]]] = None,
+    rebuild_admitted_only: bool = False,
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
@@ -405,16 +486,27 @@ def adaptive_sample(
         (round_history), whichever score gates. A round without psi_0 (the diagonalization failed) admits nothing.
         Spin enrichment between rounds is allowed: its partners keep the open-shell pattern, so with one UCSF per
         pattern they never fall in a candidate's support (ucsf_support_residuals raises if one does).
+    rebuild_candidates_fn : callable(uids, bag, E0, psi0) -> (states, diagonal energies, summary), optional
+        Only with sector admission (main.py --en_csf_angle_reference previous_round_psi0,
+        psi0_referenced_angles.Psi0ReferencedUcsfBuilder). At every admission round, before scoring, the candidates H
+        connects to psi_0 are rebuilt by it (same supports, new coefficients) and scored as rebuilt; an admitted state
+        keeps the rebuilt state, a candidate that is not admitted is rebuilt again at the next admission round. Its summary
+        goes into the round summary (``rebuild_*`` columns).
+    rebuild_admitted_only : bool, default False
+        With rebuild_candidates_fn and the support_residual_norm admission scorer (D_res depends only on the support, which a
+        rebuild keeps): the candidates are scored as they are, only the admitted ones are rebuilt, and those are scored again
+        so the recorded diagnostics (D_2state, capture fraction) describe the sampled states (main.py
+        --en_csf_angle_donor_source round_admitted_candidates).
     per_state_seed : int, optional
         If given, state i's draws in round r come from default_rng([per_state_seed, r, i]) instead of the
         shared `rng`, so a state's random numbers do not depend on how many shots OTHER states got.
     wisdom : dict {uid: weight}
         Normalised prior allocation weights (e.g. from Boltzmann model).
         States with weight 0 are still reachable via round 1 and the scorer.
-    enrich_fn : callable(sd) -> list of sd, optional
-        Spin-completion applied to each round's newly-sampled determinants
-        BEFORE that round's intermediate diagonalization (e.g.
-        utilcsf.check_and_enrich_ucsf), so the scorer's E0 / psi_0 come from a
+    enrich_list_fn : callable(list of sd) -> list of sd, optional
+        Spin-completion applied to each round's newly-sampled determinants (the list of them in, the list with their
+        partners out, first occurrence of each key kept: utilcsf.spin_complete_determinant_list, the vectorized
+        check_and_enrich_ucsf over a list) BEFORE that round's intermediate diagonalization, so the scorer's E0 / psi_0 come from a
         spin-complete bag. Without it the bag holds only sampled determinants,
         and the round-by-round ground state can differ in spin from the one
         the final (post-sampling-enriched) diagonalization finds. The added
@@ -454,7 +546,7 @@ def adaptive_sample(
         (number of states with nonzero budget this round), ``active_sectors``
         (the growth envelope's sectors, dash separated; "" without growth), ``new_this_round``
         (globally-novel SAMPLED SDs added to the bag this round),
-        ``enriched_this_round`` (spin partners added by enrich_fn this round;
+        ``enriched_this_round`` (spin partners added by enrich_list_fn this round;
         0 without it), ``cumulative_unique_dets``
         (bag size after this round), ``E0`` (ground-state energy from the
         round's intermediate diagonalization, or ``None`` if the scorer does
@@ -491,6 +583,15 @@ def adaptive_sample(
             raise ValueError("sector admission needs ucsf_diagonal_energy_by_uid for every state")
         masks = open_shell_masks(np.array([state[0][0] for state, _ in tagged_states]))
         open_shell_mask_by_uid = {u: int(m) for u, m in zip(all_uids, masks)}
+    if rebuild_candidates_fn is not None:
+        if sector_admission_scorer is None:
+            raise ValueError("rebuilding candidates needs sector admission: it rebuilds the candidates admission scores")
+        # rebuilt states replace the caller's entries in a copy, never in the caller's dict
+        ucsf_diagonal_energy_by_uid = dict(ucsf_diagonal_energy_by_uid)
+    if rebuild_admitted_only and (rebuild_candidates_fn is None
+                                  or sector_admission_scorer != ADMISSION_SCORER_INDEPENDENT_OF_ANGLES):
+        raise ValueError(f"rebuild_admitted_only needs rebuild_candidates_fn and the {ADMISSION_SCORER_INDEPENDENT_OF_ANGLES} "
+                         "admission scorer (the only score that does not depend on the coefficients)")
     schedule = _round_schedule(
         total_shots, n_rounds, first_round_uniform_frac,
         Counter(sector_of[u] for u in all_uids) if gradual_sector_growth else {None: S},
@@ -532,7 +633,7 @@ def adaptive_sample(
     # ── collection ──
     unique_decimal_repr_of_sampled_states: Set[int] = set()
     unique_sds: List[Any] = []
-    # In the bag only because enrich_fn added them (never drawn by any state).
+    # In the bag only because enrich_list_fn added them (never drawn by any state).
     enrichment_only_decimals: Set[int] = set()
     diag_cache: Dict[str, Any] = {} # for storing expensive diag results across rounds, like E0 and ground state vector for EN scorer
     total_shots_used: Dict[str, int] = {u: 0 for u in all_uids}
@@ -551,14 +652,15 @@ def adaptive_sample(
             act_idx = list(range(S))
         admission_scores: Dict[str, Dict[str, float]] = {}
         n_newly_admitted = 0
+        rebuild_summary: Dict[str, Any] = {}
         if sector_admission_scorer is not None:
             if r == 0:
                 admitted.update(all_uids[i] for i in act_idx)
             elif '_vec' in diag_cache:
-                admission_scores = _score_admission_candidates(
-                    [all_uids[i] for i in act_idx if all_uids[i] not in admitted], state_by_uid, open_shell_mask_by_uid,
-                    unique_sds, diag_cache['_E0'], diag_cache['_vec'], scorer_args, ucsf_diagonal_energy_by_uid)
-                newly = [u for u, s in admission_scores.items() if s[sector_admission_scorer] > sector_admission_threshold]
+                newly, admission_scores, rebuild_summary = _admit_candidates(
+                    [all_uids[i] for i in act_idx if all_uids[i] not in admitted], open_shell_mask_by_uid, unique_sds,
+                    diag_cache['_E0'], diag_cache['_vec'], scorer_args, sector_admission_scorer, sector_admission_threshold,
+                    info, state_by_uid, ucsf_diagonal_energy_by_uid, rebuild_candidates_fn, rebuild_admitted_only)
                 admitted.update(newly)
                 n_newly_admitted = len(newly)
             else:
@@ -719,18 +821,17 @@ def adaptive_sample(
 
         # ── spin completion of this round's sampled dets (before the diag) ──
         enriched_this_round = 0
-        if enrich_fn is not None and new_this_round > 0:
-            for sd in unique_sds[len(unique_sds) - new_this_round:]:
-                for partner in enrich_fn(sd):
-                    dec = int(partner[1][0])
-                    if dec not in unique_decimal_repr_of_sampled_states:
-                        unique_decimal_repr_of_sampled_states.add(dec)
-                        enrichment_only_decimals.add(dec)
-                        unique_sds.append(partner)
-                        enriched_this_round += 1
+        if enrich_list_fn is not None and new_this_round > 0:
+            for partner in enrich_list_fn(unique_sds[len(unique_sds) - new_this_round:]):
+                dec = int(partner[1][0])
+                if dec not in unique_decimal_repr_of_sampled_states:
+                    unique_decimal_repr_of_sampled_states.add(dec)
+                    enrichment_only_decimals.add(dec)
+                    unique_sds.append(partner)
+                    enriched_this_round += 1
 
         print(f"     +{new_this_round} new determinants"
-              + (f" +{enriched_this_round} spin partners" if enrich_fn is not None else "")
+              + (f" +{enriched_this_round} spin partners" if enrich_list_fn is not None else "")
               + f" ({len(unique_sds)} total)")
 
         act_set = set(act_uids)
@@ -787,6 +888,9 @@ def adaptive_sample(
             "n_admitted": len(act_uids),
             "n_candidates": len(admission_scores),
             "n_newly_admitted": n_newly_admitted,
+            # the rebuild's own summary fields (Psi0ReferencedUcsfBuilder.SUMMARY_FIELDS); main.write_round_summary leaves
+            # a round without a rebuild empty in those columns
+            **{f"rebuild_{k}": v for k, v in rebuild_summary.items()},
         })
 
     print(f"\n{'='*60}")
@@ -826,8 +930,7 @@ def _make_hdiag_cache(args: ReoptScorerArgs) -> Callable[[np.ndarray, int], floa
 def _h_coupling_to_bag(
     args: ReoptScorerArgs,
     candidate_occ: np.ndarray,
-    bag_occ_matrix: np.ndarray,
-    gs_coeffs: np.ndarray,
+    psi0: InterleavedDeterminantVector,
     coeff_floor: float,
 ) -> float:
     """<d|H|psi_0> = sum_{d' in bag} c_{d'} <d|H|d'>, vectorized-pruned.
@@ -841,10 +944,13 @@ def _h_coupling_to_bag(
     per-element Python loop, so Helm_between_SDs (the expensive, branchy
     scalar routine) is only called for the — typically tiny — surviving
     subset. The connectivity filter is exact; the coefficient cutoff
-    (coeff_floor, normally COEFF_CUTOFF) is a truncation.  gs_coeffs must be in
-    the Helm_between_SDs (interleaved) phase convention -- multiply a pyci
-    eigenvector by pyci_to_interleaved_phase first.
+    (coeff_floor, normally COEFF_CUTOFF) is a truncation.  psi0 is an
+    InterleavedDeterminantVector (the Helm_between_SDs phase convention), the
+    only form accepted.
     """
+    if not isinstance(psi0, InterleavedDeterminantVector):
+        raise TypeError(f"psi0 must be an InterleavedDeterminantVector, got {type(psi0).__name__}")
+    bag_occ_matrix, gs_coeffs = psi0.occupations, psi0.coefficients
     coeff_mask = np.abs(gs_coeffs) >= coeff_floor
     if not np.any(coeff_mask):
         return 0.0
@@ -869,39 +975,53 @@ def _h_coupling_to_bag(
 # state in it. Neither score sees a sampling probability: they rank sectors against psi_0, while the allocation
 # scorer decides where the shots of the admitted ones go.
 
-def ucsf_support_residuals(states: List[Any], bag: List[Any], psi0: np.ndarray, fcidump_path: str,
-                           nelec: int) -> List[np.ndarray]:
-    """r(d) = <d|H|psi_0> for every determinant d of every state's support (interleaved phase convention, the UCSF
-    coefficients' own), one array per state in support order. One PyCI sparse operator does it all: its rows are the
-    smaller of the bag and the supports, its columns everything, and r is H[supports, bag] psi_0 read from the
-    bag-or-support block (transposed when the rows are the bag; H is real symmetric). ``psi0`` as the PyCI
-    diagonalizer returns it.
-    A support determinant already in the bag is an error: r would then not be the support's part of (H - E_0)|psi_0>."""
+class DeterminantInBagError(ValueError):
+    """pyci_coupling_to_bag: a requested determinant is in the bag, or repeated."""
+
+
+def pyci_coupling_to_bag(occupations: np.ndarray, bag_occupations: np.ndarray, psi0: np.ndarray, fcidump_path: str,
+                         nelec: int) -> np.ndarray:
+    """<d|H|psi_0> in PyCI's phase convention for every row d of ``occupations`` (interleaved occupation vectors, none in
+    the bag, distinct), ``psi0`` as the PyCI diagonalizer returns it, in bag order. One PyCI sparse operator: its rows are
+    the smaller of the bag and the requested determinants, its columns both, and the result is read from the off-diagonal
+    block (transposed when the rows are the bag; H is real symmetric). Raises ValueError on a requested determinant in the
+    bag or a repeated one."""
     import pyci
 
-    if not states:
-        return []
+    occupations, bag_occupations = list(occupations), list(bag_occupations)
     ham = _pyci_hamiltonian(fcidump_path)
-    supports = [np.asarray(state[0]) for state in states]
-    n_support = sum(len(support) for support in supports)
-    bag_occupations = [sd[0][0] for sd in bag]
-    support_occupations = [occ for support in supports for occ in support]
     # the smaller side are the rows: PyCI builds every row's couplings to every column, the rows' own block included
-    rows_are_bag = len(bag) <= n_support
+    rows_are_bag = len(bag_occupations) <= len(occupations)
     wfn = pyci.fullci_wfn(ham.nbasis, nelec // 2, nelec - nelec // 2)
-    for occ in (bag_occupations + support_occupations if rows_are_bag else support_occupations + bag_occupations):
+    for occ in (bag_occupations + occupations if rows_are_bag else occupations + bag_occupations):
         wfn.add_det(list(_spinorb_to_ab(occ)))
-    if len(wfn) != len(bag) + n_support:
-        raise ValueError("a candidate state shares a determinant with the bag (or with another candidate)")
-    n_rows = len(bag) if rows_are_bag else n_support
+    if len(wfn) != len(bag_occupations) + len(occupations):
+        raise DeterminantInBagError("a requested determinant is in the bag, or repeated")
+    n_rows = len(bag_occupations) if rows_are_bag else len(occupations)
     # symmetric=False is required: PyCI 0.6 defaults to storing only the lower triangle, which would drop every
     # row x later-column element here
     op = pyci.sparse_op(ham, wfn, nrow=n_rows, ncol=len(wfn), symmetric=False)
-    rows = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape)[:, n_rows:]
+    block = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape)[:, n_rows:]
     psi0 = np.asarray(psi0, dtype=float)
-    residual = rows.T @ psi0 if rows_are_bag else rows @ psi0
+    return block.T @ psi0 if rows_are_bag else block @ psi0
+
+
+def ucsf_support_residuals(states: List[Any], bag: List[Any], psi0: np.ndarray, fcidump_path: str,
+                           nelec: int) -> List[np.ndarray]:
+    """r(d) = <d|H|psi_0> for every determinant d of every state's support (interleaved phase convention, the UCSF
+    coefficients' own), one array per state in support order (pyci_coupling_to_bag). ``psi0`` as the PyCI diagonalizer
+    returns it.
+    A support determinant already in the bag is an error: r would then not be the support's part of (H - E_0)|psi_0>."""
+    if not states:
+        return []
+    supports = [np.asarray(state[0]) for state in states]
+    support_occupations = np.concatenate(supports)
+    try:
+        residual = pyci_coupling_to_bag(support_occupations, [sd[0][0] for sd in bag], psi0, fcidump_path, nelec)
+    except DeterminantInBagError as error:
+        raise ValueError("a candidate state shares a determinant with the bag (or with another candidate)") from error
     # H_interleaved = D H_pyci D and psi0_interleaved = D psi0, so r_interleaved = D (H_pyci psi0)
-    residual *= pyci_to_interleaved_phase(np.concatenate(supports))
+    residual = pyci_to_interleaved_phase(support_occupations) * residual
     return np.split(residual, np.cumsum([len(support) for support in supports])[:-1])
 
 
@@ -971,20 +1091,59 @@ ADMISSION_DIAGNOSTICS: Dict[str, Callable[[np.ndarray, np.ndarray, float, float]
     **SECTOR_ADMISSION_SCORERS, "capture_fraction": capture_fraction}
 
 
-def _score_admission_candidates(candidates: List[str], state_by_uid: Dict[str, Any], open_shell_mask_by_uid: Dict[str, int],
-                                bag: List[Any], E0: float, psi0: np.ndarray, args: ReoptScorerArgs,
-                                ucsf_diagonal_energy_by_uid: Dict[str, float]) -> Dict[str, Dict[str, float]]:
-    """Both admission scores and the capture fraction (ADMISSION_DIAGNOSTICS) of every candidate H connects to psi_0 (the
-    previous round's ground state), keyed by uid."""
+def _connected_candidates(candidates: List[str], open_shell_mask_by_uid: Dict[str, int], bag: List[Any],
+                          psi0: np.ndarray) -> List[str]:
+    """The candidates H connects to psi_0 (connected_to_psi0), in order."""
     if not candidates:
-        return {}
+        return []
     connected = connected_to_psi0(np.array([open_shell_mask_by_uid[u] for u in candidates], dtype=np.int64),
                                   np.array([sd[0][0] for sd in bag]), psi0)
-    scored = list(itertools.compress(candidates, connected))
+    return list(itertools.compress(candidates, connected))
+
+
+def _score_admission_candidates(scored: List[str], state_by_uid: Dict[str, Any], bag: List[Any], E0: float, psi0: np.ndarray,
+                                args: ReoptScorerArgs, ucsf_diagonal_energy_by_uid: Dict[str, float]) -> Dict[str, Dict[str, float]]:
+    """Both admission scores and the capture fraction (ADMISSION_DIAGNOSTICS) of the candidates ``scored`` (those H connects
+    to psi_0, the previous round's ground state; _connected_candidates), keyed by uid."""
+    if not scored:
+        return {}
     residuals = ucsf_support_residuals([state_by_uid[u] for u in scored], bag, psi0, args.fcidump_path, args.nelec)
     return {uid: {name: score(residual, np.asarray(state_by_uid[uid][2], dtype=float), ucsf_diagonal_energy_by_uid[uid], E0)
                   for name, score in ADMISSION_DIAGNOSTICS.items()}
             for uid, residual in zip(scored, residuals)}
+
+
+def _admit_candidates(candidates: List[str], open_shell_mask_by_uid: Dict[str, int], bag: List[Any], E0: float,
+                      psi0: np.ndarray, args: ReoptScorerArgs, sector_admission_scorer: str, sector_admission_threshold: float,
+                      info: Dict[str, dict], state_by_uid: Dict[str, Any], ucsf_diagonal_energy_by_uid: Dict[str, float],
+                      rebuild_candidates_fn: Optional[Callable[..., Any]], rebuild_admitted_only: bool
+                      ) -> Tuple[List[str], Dict[str, Dict[str, float]], Dict[str, Any]]:
+    """One admission round of adaptive_sample: (newly admitted uids, the scores of the connected candidates, the rebuild's
+    summary or {}). The candidates H connects to psi_0 are rebuilt by rebuild_candidates_fn (all of them before scoring,
+    or with rebuild_admitted_only the admitted ones after it, scored again), in place in info, state_by_uid and
+    ucsf_diagonal_energy_by_uid."""
+    connected = _connected_candidates(candidates, open_shell_mask_by_uid, bag, psi0)
+
+    def rebuild(uids: List[str]) -> Dict[str, Any]:
+        if rebuild_candidates_fn is None or not uids:
+            return {}
+        rebuilt_states, rebuilt_energies, summary = rebuild_candidates_fn(uids, bag, E0, psi0)
+        for u, new_state in rebuilt_states.items():
+            _replace_state(info[u], new_state, u)
+            state_by_uid[u] = new_state
+            ucsf_diagonal_energy_by_uid[u] = rebuilt_energies[u]
+        return summary
+
+    def score(uids: List[str]) -> Dict[str, Dict[str, float]]:
+        return _score_admission_candidates(uids, state_by_uid, bag, E0, psi0, args, ucsf_diagonal_energy_by_uid)
+
+    rebuild_summary = {} if rebuild_admitted_only else rebuild(connected)
+    admission_scores = score(connected)
+    newly = [u for u, s in admission_scores.items() if s[sector_admission_scorer] > sector_admission_threshold]
+    if rebuild_admitted_only:
+        rebuild_summary = rebuild(newly)
+        admission_scores.update(score(newly))
+    return newly, admission_scores, rebuild_summary
 
 
 # ── EN scorer (oracle): Epstein-Nesbet perturbative energy lowering ─────────
@@ -1056,11 +1215,11 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
         # single vectorized comparison against a plain (n_bag, n_spinorb) array.
         bag_occ_matrix: np.ndarray = np.array([sd[0][0] for sd in bag_sds])
 
-        # pyci phase convention -> Helm_between_SDs (interleaved) convention.
-        gs_coeffs: np.ndarray = pyci_to_interleaved_phase(bag_occ_matrix) * raw_gs_coeffs
+        # pyci phase convention -> Helm_between_SDs (interleaved) convention, the only form _h_coupling_to_bag takes
+        psi0 = InterleavedDeterminantVector.from_pyci(bag_occ_matrix, raw_gs_coeffs)
 
         total_en_gain = 0.0
-        # Spin partners adaptive_sample's enrich_fn put in the bag: already in
+        # Spin partners adaptive_sample's enrich_list_fn put in the bag: already in
         # the subspace, so not candidates (empty without enrichment).
         enrichment_only = ctx.extra.get('enrichment_only_decimals', ()) if ctx.extra else ()
 
@@ -1087,8 +1246,7 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
                 continue
 
             # h_coupling = <d_i|H|psi_0> = sum_{d in bag} gs_coeff_d * <d_i|H|d>
-            h_coupling = _h_coupling_to_bag(args, candidate_occ_vec, bag_occ_matrix,
-                                             gs_coeffs, coeff_floor=COEFF_CUTOFF)
+            h_coupling = _h_coupling_to_bag(args, candidate_occ_vec, psi0, coeff_floor=COEFF_CUTOFF)
 
             en_correction = (h_coupling ** 2) / en_denominator
             total_en_gain += en_correction * sampling_prob
@@ -1805,8 +1963,8 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[i
     same contract the original code exposed, which the EN / EN-bandit scorers
     rely on when mapping bag positions to coefficients ``c_d = <d|psi_0>``.
     The vector is in pyci's own (alpha-string x beta-string) phase convention;
-    anything contracting it with Helm_between_SDs elements must first multiply
-    by ``pyci_to_interleaved_phase`` (make_en_scorer does).  It is left in
+    anything contracting it with Helm_between_SDs elements converts it with
+    ``InterleavedDeterminantVector.from_pyci`` (make_en_scorer does).  It is left in
     pyci's convention here because it is also the warm-start seed and is
     validated against ``sparse_op.matvec`` in bench_reallocation.py.
 

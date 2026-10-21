@@ -28,8 +28,27 @@ first-order coefficients relative to a high-seniority reference state
 principal branch while preserving the correct *relative* sign of Phi and
 Phi^(ia).  Plain ``arctan(c2/c1)`` conflates quadrants; bare
 ``atan2(c2, c1)`` can return cos(theta) < 0, flipping the reference CSF's
-global sign.  Because arctan is bounded, no near-degeneracy clipping is
-needed here.
+global sign.  Because arctan is bounded, a vanishing denominator cannot
+blow the angle up (no near-degeneracy clipping in that sense).
+
+Every angle compute_per_csf_thetas returns, whatever its tier, is capped at
+pi/4 (clip_to_quarter_pi; owner, 2026-10-20, bug ledger O-31).  The cap is
+an empirical regularizer, not a validity condition of the theory: projected
+onto span{Phi, Phi^(ia)}, the first-order wavefunction psi_ref + c1 Phi +
+c2 Phi^(ia) gives exactly tan(theta) = c2/c1, so theta > pi/4 is the
+first-order prediction whenever |c2| > |c1|, even with both far below 1
+(H6 with psi_0 angles: c1 = 5e-4, c2 = 1.2e-2).  It was chosen on the
+energies, one replicate: capping every angle lowered the spin-targeted
+N2 14o error at 1.10 / 1.50 A and left 2.50 A unchanged after the rotation
+(docs/unsolved/2026-10-18_psi0_referenced_angles.md § 7.3, § 7.5); the
+uncapped closed-shell angles had 122 above pi/4 at 2.50 A, up to 1.56 rad.  It caps
+each pair's angle, not the weight left on Phi, which with several pairs is
+prod cos(theta_I) (see "Known limitation").  The cap is applied to the angle
+that is used, after the donor mean: the table holds the uncapped direct
+angles of the connected CSFs (the entries seeded from psi_ref's own rows are
+formed capped, see _seed_donor_table_with_psi_ref).  Before 2026-10-20 only
+psi_ref's own row and those seeded entries were capped
+(en_csf_angle_options.LEGACY_EN_CSF_ANGLE_CAP).
 
 Four routes ("tiers")
 ---------------------
@@ -42,12 +61,11 @@ therefore takes exactly one of four routes, recorded per row as ``tier``:
 ``direct``     both |c1| and |c2| above THETA_COEF_THRSH -- the formula
                above.  The only tier where the new method actually applies.
                For the sampled CSF that IS psi_ref, c1 is the self-reference
-               singularity, so theta = clip_to_quarter_pi(c2) instead: the raw
-               ratio |c2| can exceed pi/4 (and, unlike arctan2, is unbounded),
-               so it is capped at the value the donor seeding and the MP2
-               near-degeneracy clip already use.
-``donor``      c1 = c2 = 0; reuse the |c1|-weighted mean theta of the
-               connected (ref_sen +/-2 / +/-4) CSFs admitting the same (i,a),
+               singularity, so theta = c2 instead (unbounded, unlike arctan2),
+               then the pi/4 cap every angle gets.
+``donor``      c1 or c2 = 0; reuse the |c1|-weighted mean theta of the
+               connected (ref_sen +/-2 / +/-4; with psi_0, around every
+               seniority it holds, or the round's candidates) CSFs admitting the same (i,a),
                PLUS psi_ref's own directly-resolved theta for that pair when
                it has one (see _seed_donor_table_with_psi_ref -- psi_ref's
                own c1 is always the self-reference singularity, so it needs
@@ -149,14 +167,13 @@ import utilcsf as _u
 # and otherwise leaves it uncapped.  Here every angle that is a ratio of two
 # coefficients goes through arctan2 and is therefore bounded without any such
 # guard; the only angles that are NOT (psi_ref's own row, and the donor
-# entries seeded from it) are capped explicitly by clip_to_quarter_pi, an
-# unconditional cap, because their failure mode is a breakdown of first-order
-# perturbation theory (|<psi_ref|H|Phi^(ia)>| comparable to the gap), not only
-# a vanishing denominator.  See clip_to_quarter_pi.
+# entries seeded from it) are raw ratios, unbounded, and capped by
+# clip_to_quarter_pi (the own row with every returned angle, the seeded entries
+# as they are formed).  See the module docstring for the cap on every angle.
 THETA_COEF_THRSH = 1e-12
 
-# Magnitude cap for an angle that is a raw first-order ratio (same value as the
-# MP2 near-degeneracy clip and the `uniform` pair source's constant angle).
+# Magnitude cap of every en-csf angle (same value as the MP2 near-degeneracy
+# clip and the `uniform` pair source's constant angle).
 THETA_CAP = 0.25 * np.pi
 
 TIER_DIRECT = "direct"
@@ -311,8 +328,9 @@ def theta_from_coefs(c1, c2):
 def clip_to_quarter_pi(c2):
     """sign(c2) * min(|c2|, pi/4): a raw first-order ratio used as an angle, hard-capped.
 
-    For angles that are NOT passed through arctan2 -- psi_ref's own row in
-    compute_per_csf_thetas and the donor entries seeded from it.  Same form and
+    Forms the angles that are NOT passed through arctan2 -- psi_ref's own row in
+    compute_per_csf_thetas and the donor entries seeded from it -- and caps
+    every angle compute_per_csf_thetas returns (the module docstring).  Same form and
     same cap as utilcsf._clip_near_degenerate_amplitude, but UNCONDITIONAL: that
     function only clips when |denominator| < 1e-5 Ha and otherwise returns the
     raw ratio, which would not have caught the failure this exists for.  On N2
@@ -538,18 +556,62 @@ def connected_donor_seniorities(ref_sen):
 _W = {}
 
 
-def _theta_worker_init(psi_ref, E_ref, ref_sen, Enuc, obt, tbt):
-    """Hand each worker the big read-only state once (mirrors _hmat_worker_init)."""
+def _theta_worker_init(psi_ref, E_ref, ref_sen, Enuc, obt, tbt, reference_residual=None, reference_seniorities=None):
+    """Hand each worker the big read-only state once (mirrors _hmat_worker_init).
+
+    ``reference_residual`` (r(d) = <d|H|psi_ref> as a utils_sample_reallocation_optimized.InterleavedDeterminantVector),
+    when given, serves <psi_ref|H|X> = sum_d c^X_d r(d) instead of Helm_between_CSFs(psi_ref, X). ``reference_seniorities`` are the seniorities psi_ref holds (default: ref_sen alone);
+    a CSF is coupled to psi_ref when H can connect it to any of them.
+    """
     import os
     for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
                  "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
         os.environ[_var] = "1"
+    if reference_residual is not None:
+        # the only form of a vector in the CSF coefficients' (interleaved) phase convention: a PyCI-ordered one would
+        # add terms with wrong relative signs and give wrong angles without any error
+        from utils_sample_reallocation_optimized import InterleavedDeterminantVector
+        if not isinstance(reference_residual, InterleavedDeterminantVector):
+            raise TypeError("reference_residual must be an InterleavedDeterminantVector, got "
+                            f"{type(reference_residual).__name__}")
     _W['psi_ref'] = psi_ref
     _W['E_ref'] = E_ref
     _W['ref_sen'] = int(ref_sen)
     _W['Enuc'] = Enuc
     _W['obt'] = obt
     _W['tbt'] = tbt
+    _W['reference_residual'] = reference_residual
+    _W['ref_seniorities'] = (tuple(int(s) for s in reference_seniorities) if reference_seniorities is not None
+                             else (int(ref_sen),))
+    if _W.get('_diagonal_energy_memo_owner') is not obt:
+        _W['_diagonal_energy_memo'] = {}
+        _W['_diagonal_energy_memo_owner'] = obt
+
+
+def _reference_can_couple(seniority):
+    """H can connect a seniority-``seniority`` CSF to psi_ref (to any seniority psi_ref holds)."""
+    return any(seniority_coupling_possible(s, seniority) for s in _W['ref_seniorities'])
+
+
+def _reference_coupling(CSF):
+    """<psi_ref|H|CSF>: Helm_between_CSFs, or the reference residual when one was given."""
+    residual = _W.get('reference_residual')
+    if residual is None:
+        return _u.Helm_between_CSFs(_W['Enuc'], _W['obt'], _W['tbt'], _W['psi_ref'], CSF)
+    return residual.contract_with_csf(CSF)
+
+
+def _diagonal_energy(CSF):
+    """<CSF|H|CSF>. With a reference residual (psi_ref changes every round, the CSFs do not) it is memoized per
+    Hamiltonian in this process: serially (nparal 1) a run computes each CSF's diagonal energy once over all its rounds;
+    loky workers are started afresh whenever psi_ref changes (every rebuild), so with nparal > 1 they recompute."""
+    if _W.get('reference_residual') is None:
+        return _u.Helm_between_CSFs(_W['Enuc'], _W['obt'], _W['tbt'], CSF, CSF)
+    key = (tuple(int(d) for d in CSF[1]), np.asarray(CSF[2], dtype=float).tobytes())
+    memo = _W['_diagonal_energy_memo']
+    if key not in memo:
+        memo[key] = _u.Helm_between_CSFs(_W['Enuc'], _W['obt'], _W['tbt'], CSF, CSF)
+    return memo[key]
 
 
 def _eval_one_csf(item):
@@ -561,22 +623,18 @@ def _eval_one_csf(item):
     against list_list_genmat.
     """
     tag, CSF, pairs = item
-    psi_ref = _W['psi_ref']
     E_ref = _W['E_ref']
-    ref_sen = _W['ref_sen']
-    Enuc, obt, tbt = _W['Enuc'], _W['obt'], _W['tbt']
 
     occ = csf_spatial_occupation(CSF)
     occ_str = occ_string(occ)
-    E_csf = _u.Helm_between_CSFs(Enuc, obt, tbt, CSF, CSF)
+    E_csf = _diagonal_energy(CSF)
 
     # Seniority screening: a two-body H shifts seniority by at most 4, so
     # beyond that the coupling is exactly zero and the (expensive)
     # Helm_between_CSFs call is pure waste.  See seniority_coupling_possible
     # for why this is screened on seniority rather than occupation pattern.
-    connected = seniority_coupling_possible(ref_sen, seniority_of_occupation(occ))
-    H_ref_csf = (_u.Helm_between_CSFs(Enuc, obt, tbt, psi_ref, CSF)
-                 if connected else 0.0)
+    connected = _reference_can_couple(seniority_of_occupation(occ))
+    H_ref_csf = _reference_coupling(CSF) if connected else 0.0
     c1 = _safe_ratio(H_ref_csf, E_ref - E_csf)
     c1_reason = _zero_reason(H_ref_csf, E_ref, E_csf, "csf not connected")
 
@@ -600,10 +658,9 @@ def _eval_one_csf(item):
         rec["applicable"] = True
         occ_ia = csf_spatial_occupation(CSF_ia)
         rec["occ_csf_ia"] = occ_string(occ_ia)
-        E_csf_ia = _u.Helm_between_CSFs(Enuc, obt, tbt, CSF_ia, CSF_ia)
-        H_ref_csf_ia = (_u.Helm_between_CSFs(Enuc, obt, tbt, psi_ref, CSF_ia)
-                        if seniority_coupling_possible(
-                            ref_sen, seniority_of_occupation(occ_ia)) else 0.0)
+        E_csf_ia = _diagonal_energy(CSF_ia)
+        H_ref_csf_ia = (_reference_coupling(CSF_ia)
+                        if _reference_can_couple(seniority_of_occupation(occ_ia)) else 0.0)
 
         rec["E_csf_ia"] = E_csf_ia
         rec["H_ref_csf_ia"] = H_ref_csf_ia
@@ -667,13 +724,32 @@ def _map_csfs(items, nparal):
 
     chunk_size = (len(items) + nparal - 1) // nparal
     chunks = [items[c:c + chunk_size] for c in range(0, len(items), chunk_size)]
+    # one opaque argument: joblib compares a reused loky pool's initargs with ==, which raises on two different psi_ref
+    # (lists holding numpy arrays); an object compares by identity. It is reused while _W holds the same objects, so the
+    # calls of one compute_per_csf_thetas (one per donor sector, then the CSFs) share one pool; a new reference starts one
+    arguments = (_W['psi_ref'], _W['E_ref'], _W['ref_sen'], _W['Enuc'], _W['obt'], _W['tbt'],
+                 _W.get('reference_residual'), _W.get('ref_seniorities'))
+    previous = _W.get('_worker_arguments')
+    if previous is None or any(a is not b for a, b in zip(previous.arguments, arguments)):
+        _W['_worker_arguments'] = _ThetaWorkerArguments(arguments)
     chunk_results = Parallel(
         n_jobs=nparal, backend='loky',
-        initializer=_theta_worker_init,
-        initargs=(_W['psi_ref'], _W['E_ref'], _W['ref_sen'],
-                  _W['Enuc'], _W['obt'], _W['tbt']),
+        initializer=_theta_worker_init_from,
+        initargs=(_W['_worker_arguments'],),
     )(delayed(_chunk_eval)(chunk) for chunk in chunks)
     return [r for chunk in chunk_results for r in chunk]
+
+
+class _ThetaWorkerArguments:
+    """_theta_worker_init's arguments as one object (equality by identity; see _map_csfs)."""
+    __slots__ = ("arguments",)
+
+    def __init__(self, arguments):
+        self.arguments = arguments
+
+
+def _theta_worker_init_from(worker_arguments):
+    _theta_worker_init(*worker_arguments.arguments)
 
 
 def _chunk_eval(chunk):
@@ -683,6 +759,48 @@ def _chunk_eval(chunk):
 # --------------------------------------------------------------------------
 # Donor table
 # --------------------------------------------------------------------------
+
+_DONOR_SECTOR_CSFS = {}
+
+
+def donor_csf_items(n_spatialmo, nelec, actmo_start, actmo_end, sen, pool_pairs, remember=False):
+    """(list_CSF, items) of one donor seniority sector: its canonical CSFs (l_pair_ex=False, l_single_spin_coupling=True),
+    and the ``((sen, k), CSF, applicable pool pairs)`` request of every CSF with at least one applicable pair. None when
+    the seniority is unrealisable in the active space. ``remember``: keep the sector's CSFs for the rest of the process (the
+psi_0 rebuild asks for the same sectors every round); otherwise they are freed with the result unless already kept."""
+    key = (n_spatialmo, nelec, actmo_start, actmo_end, int(sen))
+    if key in _DONOR_SECTOR_CSFS:
+        list_CSF = _DONOR_SECTOR_CSFS[key]
+    else:
+        nactorb = actmo_end - actmo_start + 1
+        nelact = nelec - actmo_start * 2
+        try:
+            list_CSF, _ = _u.generate_CASCI_space(
+                                            n_spatialmo, nelec, nactorb, nelact, 0, [int(sen)],
+                                            l_pair_ex=False,
+                                            l_single_spin_coupling=True,
+                                            debug=False)
+        except SystemExit:
+            list_CSF = None
+        if remember:
+            _DONOR_SECTOR_CSFS[key] = list_CSF
+    if list_CSF is None:
+        return None
+    items = []
+    for k, CSF in enumerate(list_CSF):
+        occ = csf_spatial_occupation(CSF)
+        applicable = [(i, a) for (i, a) in pool_pairs
+                      if pair_is_applicable(occ, i, a)]
+        if applicable:
+            items.append(((sen, k), CSF, applicable))
+    return list_CSF, items
+
+
+def donor_seniorities_for(reference_seniorities):
+    """The donor seniorities of a reference holding ``reference_seniorities``: the union of connected_donor_seniorities
+    over them (one seniority: exactly connected_donor_seniorities of it)."""
+    return sorted(set().union(*(connected_donor_seniorities(int(s)) for s in reference_seniorities)))
+
 
 def build_donor_theta_table(n_spatialmo, nelec, actmo_start, actmo_end,
                             donor_seniorities, pool_pairs, nparal=1,
@@ -732,51 +850,42 @@ def build_donor_theta_table(n_spatialmo, nelec, actmo_start, actmo_end,
     without a donor under that restriction are assigned a zero angle rather
     than one borrowed from outside the sampled space."
     """
-    nactorb = actmo_end - actmo_start + 1
-    nelact = nelec - actmo_start * 2
     table = defaultdict(list)
 
     for sen in donor_seniorities:
-        try:
-            list_CSF, _ = _u.generate_CASCI_space(
-                                            n_spatialmo, nelec, nactorb, nelact, 0, [int(sen)],
-                                            l_pair_ex=False, 
-                                            l_single_spin_coupling=True, 
-                                            debug=False)
-        except SystemExit:
+        donor_sector = donor_csf_items(n_spatialmo, nelec, actmo_start, actmo_end, sen, pool_pairs)
+        if donor_sector is None:
             # generate_CASCI_space sys.exit()s on an unrealisable seniority.
             # A donor sector that does not exist is not fatal -- the tier
             # waterfall simply falls through to `pool` for those pairs.
             if verbose:
                 print(f"  donor seniority {sen} unrealisable in this active space; skipping")
             continue
+        list_CSF, items = donor_sector
 
-        items = []
-        for k, CSF in enumerate(list_CSF):
-            occ = csf_spatial_occupation(CSF)
-            applicable = [(i, a) for (i, a) in pool_pairs
-                          if pair_is_applicable(occ, i, a)]
-            if applicable:
-                items.append(((sen, k), CSF, applicable))
-
-        n_direct = 0
-        for _tag, _occ, _E, _H, recs in _map_csfs(items, nparal):
-            for rec in recs:
-                if not rec["applicable"]:
-                    continue
-                if abs(rec["c1"]) <= THETA_COEF_THRSH or abs(rec["c2"]) <= THETA_COEF_THRSH:
-                    continue
-                table[(rec["i"], rec["a"])].append(
-                    (theta_from_coefs(rec["c1"], rec["c2"]), abs(rec["c1"])))
-                n_direct += 1
-                if intruder_entries is not None and intruder_coefficients(rec["c1"], rec["H_ref_csf"], rec["c2"], rec["H_ref_csf_ia"]):
-                    intruder_entries[(rec["i"], rec["a"])] += 1
-
+        n_direct = add_direct_rows_to_donor_table(table, _map_csfs(items, nparal), intruder_entries)
         if verbose:
             print(f"  donor seniority {sen}: {len(list_CSF)} CSFs -> "
                   f"{n_direct} directly-coupled (CSF,i,a) donors")
 
     return dict(table)
+
+
+def add_direct_rows_to_donor_table(table, evaluated, intruder_entries=None):
+    """Append every directly-resolved (CSF, i, a) of ``evaluated`` (_map_csfs output) to ``table`` as (theta, |c1|) and
+    return how many. ``intruder_entries`` as in build_donor_theta_table."""
+    n_direct = 0
+    for _tag, _occ, _E, _H, recs in evaluated:
+        for rec in recs:
+            if not rec["applicable"]:
+                continue
+            if abs(rec["c1"]) <= THETA_COEF_THRSH or abs(rec["c2"]) <= THETA_COEF_THRSH:
+                continue
+            table.setdefault((rec["i"], rec["a"]), []).append((theta_from_coefs(rec["c1"], rec["c2"]), abs(rec["c1"])))
+            n_direct += 1
+            if intruder_entries is not None and intruder_coefficients(rec["c1"], rec["H_ref_csf"], rec["c2"], rec["H_ref_csf_ia"]):
+                intruder_entries[(rec["i"], rec["a"])] += 1
+    return n_direct
 
 
 def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_entries=None):
@@ -789,7 +898,7 @@ def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_en
     deliberately never includes ref_sen itself, and even if it did, the
     generic per-CSF pipeline would zero psi_ref's row out the same way.
     compute_per_csf_thetas' own is_ref_csf branch sidesteps exactly this by
-    using c2 (clip_to_quarter_pi) as theta with no c1 involved at all; this
+    using c2 as theta, capped like every returned angle, with no c1; this
     seeds the same escape hatch into the donor table, post-hoc, for every OTHER CSF that
     cannot connect to psi_ref directly but shares an (i,a) pair psi_ref
     itself resolves.
@@ -798,9 +907,17 @@ def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_en
     (a magnitude-based measure of how strongly this source's information
     should count) -- there is no c1 here to weight by.
 
-    theta is clip_to_quarter_pi(c2) = sign(c2) * min(|c2|, pi/4), NOT raw c2, and
-    compute_per_csf_thetas' own is_ref_csf branch applies the SAME clip to
-    psi_ref's own row, so the two values for a given (psi_ref, i, a) agree.
+    theta is clip_to_quarter_pi(c2) = sign(c2) * min(|c2|, pi/4), NOT raw c2: the
+    value compute_per_csf_thetas' own is_ref_csf row ends with after the cap
+    on every returned angle, so the two values for a given (psi_ref, i, a)
+    agree.  The first-order angle of this row would be arctan(c2)
+    (theta_from_coefs(1, c2)); the rule uses c2 itself and bounds it with the
+    cap (kept, owner 2026-10-20).  Unlike the other donor entries it is capped
+    before the donor mean (owner, 2026-10-20): raw, c2 is unbounded (up to ~2
+    rad at N2 2.50 A) and weighted by |c2|, so it would carry the mean of its
+    pair past pi/4 whatever the other donors say, and donor_theta assumes
+    entries in (-pi/2, pi/2).  How much the two orders differ at N2 14o is not
+    measured.
     (Until the fix that introduced clip_to_quarter_pi the own row passed raw c2
     straight through, on the argument that it is applied to exactly one CSF and
     never touches donor_theta's weighted average. That argument missed that a
@@ -817,10 +934,6 @@ def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_en
     but is unconditional -- that function only clips when |denominator| < 1e-5 Ha,
     which is not the failure mode here (denominators of ~0.09 Ha already give
     |c2| > 1) -- and is a hard cap, not a smooth compression like arctan.
-    Tradeoff: no longer EXACTLY psi_ref's own first-order value once |c2|
-    exceeds pi/4 -- acceptable, since a large |c2| already means the
-    perturbative approximation is stretched thin regardless of which capping
-    scheme carries it.
 
     At Omega_max (e.g. Fe2S2's default reference) psi_ref's occupation has no
     doubly-occupied orbital left to source a pair excitation from, so no
@@ -851,8 +964,11 @@ def donor_theta(donor_table, i, a):
     """|c1|-weighted mean of the donor thetas for (i,a), or None if none exist.
 
     Weighting by |c1| keeps a donor that barely appears in psi_ref from
-    dominating the average.  A plain arithmetic mean is fine here (no circular
-    averaging needed) because every theta already lies in (-pi/2, pi/2).
+    dominating the average.  It is a plain arithmetic mean of angles in
+    (-pi/2, pi/2).  For one pair rotation theta and theta + pi give the same
+    state up to sign, so entries near +pi/2 and -pi/2 are close states whose
+    mean is near 0 (no circular averaging); the |c1| weighting keeps such
+    entries small (hostile review 2026-10-20, not changed).
     """
     donors = donor_table.get((i, a))
     if not donors:
@@ -873,11 +989,27 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
                            Enuc, obt, tbt, n_spatialmo, nelec,
                            actmo_start, actmo_end, pool_lookup,
                            nparal=1, want_rows=False, verbose=True,
-                           supplement_en_by_mp2=False):
+                           supplement_en_by_mp2=False, reference_residual=None, donors_from_these_csfs=False):
     """Per-(CSF, i, a) rotation angles, shaped for utilcsf.make_Uvec_full.
 
     Parameters
     ----------
+    donors_from_these_csfs : bool, default False
+        Needs ``reference_residual`` and ``psi_ref=None``. Two passes: c1/c2 for every row of ``list_CSF`` first, then the
+        donor table from the rows of ``list_CSF`` that qualify for the direct tier (not from the canonical CSFs of the donor
+        seniority sectors, whose couplings are then not computed), then the borrowing. Borrowed angles never become donor
+        entries, and nothing depends on the order of ``list_CSF`` (main.py --en_csf_angle_donor_source; bug ledger O-29).
+        False (default): unchanged.
+    reference_residual : utils_sample_reallocation_optimized.InterleavedDeterminantVector, optional
+        r(d) = <d|H|psi_ref> on every determinant the angles need (psi0_referenced_angles builds it with from_pyci).
+        psi_ref as a determinant expansion (e.g. a round's SQD ground state psi_0, main.py
+        --en_csf_angle_reference previous_round_psi0): <psi_ref|H|X> comes from it instead of Helm_between_CSFs, and
+        ``ref_info`` must then carry ``reference_seniorities`` (the seniorities psi_ref holds), which set both the
+        coupling screen and the donor seniorities (donor_seniorities_for). With ``psi_ref=None`` (psi_0, which is not a
+        sampled CSF) no CSF is treated as psi_ref (is_ref_csf) and the donor table is not seeded from psi_ref's own rows:
+        the self-reference row those two paths exist for does not occur. With a CSF psi_ref as well (the closed-shell
+        reference served through its residual) both paths apply as without the residual, and the angles are those of
+        the Helm_between_CSFs path. None (default): unchanged.
     list_list_ia : the per-CSF selected pair *groups* from
         select_ia_pairs_for_CSF_E0_with_sym_CSF.  With l_no_groupping=True
         (what main.py uses) every group is a singleton [[i, a]].
@@ -919,20 +1051,32 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
     # though its occupation pattern is not (see seniority_coupling_possible).
     ref_sen = int(ref_info["ref_sen"])
 
+    reference_seniorities = None
+    if reference_residual is not None:
+        if "reference_seniorities" not in ref_info:
+            raise ValueError("a reference_residual needs ref_info['reference_seniorities'], the seniorities psi_ref holds")
+        reference_seniorities = tuple(int(s) for s in ref_info["reference_seniorities"])
+
     # Populate the parent's own _W so a serial run (nparal <= 1) sees the same
     # state the workers would, and so _map_csfs can forward it as initargs.
-    _theta_worker_init(psi_ref, E_ref, ref_sen, Enuc, obt, tbt)
+    _theta_worker_init(psi_ref, E_ref, ref_sen, Enuc, obt, tbt, reference_residual, reference_seniorities)
 
+    if donors_from_these_csfs and (reference_residual is None or psi_ref is not None):
+        raise ValueError("donors_from_these_csfs needs a reference_residual and psi_ref=None (psi_0-referenced angles)")
     pool_pairs = sorted(pool_lookup.keys())
-    donor_sens = connected_donor_seniorities(int(ref_info["ref_sen"]))
-    if verbose:
-        print(f"Building donor theta table from seniorities {donor_sens} ...")
     intruder_donor_entries = Counter()
-    donor_table = build_donor_theta_table(
-                                    n_spatialmo, nelec, actmo_start, actmo_end, donor_sens,
-                                    pool_pairs, nparal=nparal, verbose=verbose,
-                                    intruder_entries=intruder_donor_entries)
-    n_seeded = _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_donor_entries)
+    if donors_from_these_csfs:
+        donor_table = {}      # filled from the direct rows of list_CSF once they are evaluated, below
+    else:
+        donor_sens = donor_seniorities_for(_W['ref_seniorities'])
+        if verbose:
+            print(f"Building donor theta table from seniorities {donor_sens} ...")
+        donor_table = build_donor_theta_table(
+                                        n_spatialmo, nelec, actmo_start, actmo_end, donor_sens,
+                                        pool_pairs, nparal=nparal, verbose=verbose,
+                                        intruder_entries=intruder_donor_entries)
+    n_seeded = (0 if psi_ref is None
+                else _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_donor_entries))
     if verbose:
         print(f"  psi_ref itself seeded {n_seeded} additional (i,a) donors "
               f"(bypasses the c1 self-reference guard; see "
@@ -957,6 +1101,8 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
         print(f"Computing per-CSF thetas for {len(items)} CSFs / {n_pairs} pairs ...")
 
     evaluated = _map_csfs(items, nparal)
+    if donors_from_these_csfs:
+        add_direct_rows_to_donor_table(donor_table, evaluated, intruder_donor_entries)
 
     list_list_theta = [None] * len(list_CSF)
     theta_rows = [] if want_rows else None
@@ -967,7 +1113,8 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
         # psi_ref is a single CSF: only the sampled CSF identical to it
         # overlaps with it, not merely same-seniority CSFs (a coarser
         # grouping than the per-orbital pattern pair excitations preserve).
-        is_ref_csf = abs(_u.overlap_CSFs(psi_ref, list_CSF[icsf])) > THETA_COEF_THRSH
+        is_ref_csf = (psi_ref is not None
+                      and abs(_u.overlap_CSFs(psi_ref, list_CSF[icsf])) > THETA_COEF_THRSH)
         thetas = []
         for rec in recs:
             i, a = rec["i"], rec["a"]
@@ -976,13 +1123,13 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
             direct_theta = None
             if is_ref_csf:
                 # Phi IS psi_ref here, so c1 is a self-reference (RSPT
-                # doesn't apply). Use c2 as the angle, like MP2's amplitude, but
-                # hard-capped at pi/4 (clip_to_quarter_pi): raw, it can be far
+                # doesn't apply). Use c2 as the angle, like MP2's amplitude; the
+                # pi/4 cap below clips it (clip_to_quarter_pi): raw, it can be far
                 # above pi/4 and rotates psi_ref's own weight away. The exported
                 # c2 column keeps the raw ratio; theta is its clip. Same value
                 # _seed_donor_table_with_psi_ref stores for this pair.
                 if abs(c2) > THETA_COEF_THRSH:
-                    direct_theta = clip_to_quarter_pi(c2)
+                    direct_theta = c2
             elif abs(c1) > THETA_COEF_THRSH and abs(c2) > THETA_COEF_THRSH:
                 direct_theta = theta_from_coefs(c1, c2)
 
@@ -1016,6 +1163,11 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
                     theta = 0.0
                     tier = TIER_DISCARDED
 
+            # every angle, of every tier, capped at pi/4 (module docstring): after the donor mean, so the donor table
+            # keeps the uncapped direct angles
+            if abs(theta) > THETA_CAP:
+                counts["capped"] += 1
+                theta = clip_to_quarter_pi(theta)
             counts[tier] += 1
             thetas.append(theta)
             if want_rows:
@@ -1043,7 +1195,12 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
         # c1/c2, donor ones averaged over at least one such donor entry
         "intruders_direct": counts["intruders_direct"],
         "intruders_donor": counts["intruders_donor"],
+        # angles above pi/4 before the cap, of every tier
+        "capped": counts["capped"],
     }
+    if reference_residual is not None:
+        # only on this path, so the summaries (and UCSF cache manifests) of the default path are unchanged
+        theta_summary["reference_seniorities"] = list(reference_seniorities)
     return list_list_theta, theta_summary, theta_rows
 
 
@@ -1067,7 +1224,9 @@ def format_theta_summary(summary, source="computed"):
             f"source={source} "
             # a cache manifest written before the intruder counts has neither key
             f"intruders_direct={summary.get('intruders_direct', 'unrecorded')} "
-            f"intruders_donor={summary.get('intruders_donor', 'unrecorded')}")
+            f"intruders_donor={summary.get('intruders_donor', 'unrecorded')} "
+            # a manifest written before every angle was capped (2026-10-20) has no count: its angles were not all capped
+            f"capped={summary.get('capped', 'unrecorded')}")
 
 
 def print_theta_summary(summary, source="computed", stream=None):

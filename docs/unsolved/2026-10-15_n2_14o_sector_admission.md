@@ -133,6 +133,11 @@ the seeds match, and at 2.50 Å D_res > 1e-8 reproduces growth's energies exactl
      - **the flattening at 2.50 Å (§6).** This is the main limitation of the study.
    - Many direct angles at 2.50 Å come from noise-level couplings: 24 of 58 have |c| < 1e-6 from the HF reference. These are
      seniority-2 single excitations that Brillouin's theorem sets to zero (bug ledger O-23, branch numbering).
+   - **Addressed 2026-10-19 (branch `psi0-referenced-angles`):** angles referenced to the previous round's psi_0 and capped at π/4
+     remove the unreachable floor and cut the 1e8 error ×0.51 / ×0.43 / ×0.65 (1.10 / 1.50 / 2.50 Å; 2.50 Å: 2.89 → 1.87 mHa
+     against a seed-{0} control; not spin-targeted). The spin-targeted rerun (2026-10-20, to 1e7) attributes most of the gain before the
+     final orbital rotation to the π/4 cap at 1.10 / 1.50 Å and to the new reference at 2.50 Å; after the 20-step rotation 2.50 Å
+     shows no gain at 1e7 (×1.03). `docs/unsolved/2026-10-18_psi0_referenced_angles.md`.
    - D_res itself does not use the UCSF coefficients, but the sampling it steers does.
 4. **The comparisons with growth and the fixed set are one paired draw** (replicate 1), up to 1e7. The admission arms' own replicate
    spread is 1–15 % (§5), so those contrasts are probably real, but they are not replicated.
@@ -317,7 +322,9 @@ At 2.50 Å the distinct determinants grow ×2.1, then ×1.7, per decade: more sh
 determinants.
 
 **So the main lever at 2.50 Å is the angles, not the shots or the selection.** Options:
-- EN-CSF angles referenced to the current psi_0, recomputed as it improves (owner's direction, 2026-10-15);
+- EN-CSF angles referenced to the current psi_0, recomputed as it improves (owner's direction, 2026-10-15; done 2026-10-19, see
+  `docs/unsolved/2026-10-18_psi0_referenced_angles.md`: with the π/4 cap, 2.50 Å at 1e8 goes from 2.89 to 1.87 mHa without spin
+  targeting; spin-targeted, before the rotation, 1e7: 5.77 → 4.11 mHa, after it no gain);
 - or keep the discarded rows with a nonzero angle.
 
 Then, for 1.10 and 1.50 Å: tempered sampling or deterministic extension of the determinant set.

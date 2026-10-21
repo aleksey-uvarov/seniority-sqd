@@ -72,7 +72,8 @@ The report draws the wrong-spin fraction per scorer, R and budget: `figures/diag
      chain warm-starts from the previous ψ0, which has no overlap with a new ground state of another spatial symmetry; the start
      therefore adds a fixed-seed random vector of equal weight (`SINGLET_SOLVE_START_PERTURBATION` = 1). At weight 1e-2 the chain
      still stopped 0.687 mHa high on near-degenerate singlets (N2 10o, 1.10 Å); at 1 no case found does (tests in
-     `test_suite/test_spin_targeting.py`).
+     `test_suite/test_spin_targeting.py`, including starts wholly in another symmetry block; a block-wise alternative was tried
+     and withdrawn on 2026-10-19, bug ledger O-24).
    - The plain warm-started round chain (flag off) has the same symmetry trap and no perturbation (pre-existing; review
      2026-10-15: up to 936 mHa on synthetic N2 10o bag sequences). No existing round summary shows its signature (E0 rising
      between rounds, 11,409 files scanned), plausibly because every seed holds the closed-shell reference; not changed (bug
@@ -92,6 +93,10 @@ The report draws the wrong-spin fraction per scorer, R and budget: `figures/diag
      policy under targeting is undecided (bug ledger O-22).
 3. **Decide how reports treat wrong-spin rows** (keep, drop, or report separately); today they are kept.
 4. **Fe2S2 MP2:** a root-cause test of the S = 5 landing (does the sampled set contain the singlet's support?).
+5. **psi_0-referenced angles (2026-10-19, bug ledger O-28):** with `--en_csf_angle_reference previous_round_psi0` the round's
+   psi_0 also sets the angles of newly admitted states. A non-singlet psi_0 couples to no singlet CSF, so every rebuilt angle falls
+   to the discarded tier; not observed in the N2 14o runs. Since 2026-10-20 those angles require `--enforce_spin_symmetry` (O-28
+   fixed; `docs/unsolved/2026-10-18_psi0_referenced_angles.md`).
 
 ## What the manuscript must say until this is solved
 

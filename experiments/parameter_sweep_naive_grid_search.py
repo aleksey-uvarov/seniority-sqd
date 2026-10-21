@@ -24,6 +24,17 @@ from joblib.externals.loky import get_reusable_executor
 # this script's own directory on sys.path[0] by default.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from rotation_stderr_format import parse_rotation_info_from_stderr  # noqa: E402
+from en_csf_angle_options import (  # noqa: E402
+    DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
+    DEFAULT_EN_CSF_ANGLE_REFERENCE,
+    EN_CSF_ANGLE_CAP,
+    EN_CSF_ANGLE_DONOR_SOURCES,
+    EN_CSF_ANGLE_REFERENCES,
+    current_en_csf_angle_donor_source,
+    current_en_csf_angle_reference,
+    en_csf_angle_option_errors,
+    recorded_en_csf_angle_cap,
+)
 
 # Suppress benign joblib resource_tracker warnings about already-cleaned-up
 # memmapping folders (race condition in loky cleanup, data is not affected).
@@ -182,6 +193,24 @@ def enforce_spin_symmetry_conflict(config) -> Optional[str]:
     return None
 
 
+def en_csf_angle_option_errors_of_config(config):
+    """en_csf_angle_options.en_csf_angle_option_errors for a config (recorded or legacy option values mapped to the current
+    ones); none for a read_only (post-processing) config, which builds no UCSFs."""
+    if config.get('read_only'):
+        return []
+    try:
+        reference = current_en_csf_angle_reference(config.get('en_csf_angle_reference'))
+        donor_source = current_en_csf_angle_donor_source(config.get('en_csf_angle_donor_source'))
+    except ValueError as error:
+        return [str(error)]
+    return en_csf_angle_option_errors(
+        reference=reference, donor_source=donor_source,
+        pair_amplitude_source=config.get('pair_amplitude_source', 'mp2'), avo=bool(config.get('avo')),
+        no_pairs=bool(config.get('no_pairs')), adaptive_sampling=bool(config.get('adaptive_sampling')),
+        enforce_spin_symmetry=bool(config.get('enforce_spin_symmetry')),
+        sector_admission_scorer=config.get('sector_admission_scorer'))
+
+
 def validate_config(config, n_orbitals, n_electrons):
     """Check if configuration respects molecular constraints."""
     conflict = enforce_spin_symmetry_conflict(config)
@@ -309,6 +338,10 @@ def validate_config(config, n_orbitals, n_electrons):
         if admission_settings and not config.get('gradual_sector_growth'):
             print("Invalid sector admission without gradual_sector_growth=True")
             return False
+        # the en-csf angle options (main.py --en_csf_angle_reference / --en_csf_angle_donor_source): the same rules as main.py
+        for error in en_csf_angle_option_errors_of_config(config):
+            print(f"Invalid {error}")
+            return False
 
     return True
 
@@ -330,6 +363,8 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
     'sector_step',
     'sector_admission_scorer',
     'sector_admission_threshold',
+    'en_csf_angle_reference',
+    'en_csf_angle_donor_source',
 })
 
 _ROTATION_ONLY_PARAMS = frozenset({
@@ -355,6 +390,7 @@ def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = Non
     
     configs = []
     seen_keys: set = set()
+    refused_angle_option_cells = []
     print(f"Configs for molecule {molecule_path.name} (n_orbitals={n_orbitals}, n_electrons={n_electrons}):")
     for values in product(*param_ranges.values()):
         print(f"  Trying combination: {values}")
@@ -408,6 +444,10 @@ def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = Non
             config['orbene_source'] = str(orbene_source)
         if cache_dir is not None:
             config['cache_dir'] = str(cache_dir)
+        # the pi/4 cap rule of the main.py this driver runs (en_csf_angle_options; bug ledger O-31): records without it were
+        # made under an older rule, so config_to_key keeps them apart
+        if config.get('pair_amplitude_source') == 'en-csf':
+            config['en_csf_angle_cap'] = EN_CSF_ANGLE_CAP
 
         # Deduplicate: skip configs whose effective key was already added
         # (can happen after normalising adaptive params above).
@@ -416,9 +456,33 @@ def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = Non
             continue
         seen_keys.add(dedup_key)
 
+        angle_option_errors = en_csf_angle_option_errors_of_config(config)
+        if angle_option_errors:
+            refused_angle_option_cells.append((config, angle_option_errors))
+            print(f"Invalid {'; '.join(angle_option_errors)}")
+            continue
         if validate_config(config, n_orbitals, n_electrons):
             configs.append(config)
-    
+
+    # A cross product of the angle options (or with the knobs they need) drops some cells, like any other invalid
+    # combination; but a requested angle-option value that no cell can use is a misdeclared arm, which must not run
+    # nothing and exit 0.
+    # a requested value must be a current one: a legacy value (records of runs before 2026-10-20) names another cap rule
+    legacy = [(key, value) for key, current in (('en_csf_angle_reference', EN_CSF_ANGLE_REFERENCES),
+                                                ('en_csf_angle_donor_source', EN_CSF_ANGLE_DONOR_SOURCES))
+              for value in param_ranges.get(key, []) if value is not None and value not in current]
+    if legacy:
+        sys.exit(f"requested en-csf angle option values {legacy} are not current ones ({sorted(EN_CSF_ANGLE_REFERENCES)}, "
+                 f"{sorted(EN_CSF_ANGLE_DONOR_SOURCES)}; legacy values are read from records only)")
+    unusable = [(key, value) for key in ('en_csf_angle_reference', 'en_csf_angle_donor_source')
+                for value in param_ranges.get(key, []) if value is not None
+                if not any(config.get(key) == value for config in configs)]
+    if unusable:
+        for key, value in unusable:
+            errors = sorted({e for config, cell_errors in refused_angle_option_cells if config.get(key) == value
+                             for e in cell_errors})
+            print(f"ERROR: no cell can run {key}={value}: {'; '.join(errors) or 'every cell is invalid'}")
+        sys.exit(f"{len(unusable)} requested en-csf angle option value(s) cannot run in any cell; nothing was run")
     return configs
 
 
@@ -558,6 +622,12 @@ _THETA_RE = re.compile(
     r"\[THETA\]\s+direct=(\d+)\s+donor=(\d+)\s+pool=(\d+)\s+discarded=(\d+)\s+"
     r"ref_sen=(-?\d+)\s+ref_ndets=(\d+)\s+E_ref=(-?[\d.eE+-]+)\s+source=(\w+)"
     r"(?:\s+intruders_direct=(\d+|unrecorded)\s+intruders_donor=(\d+|unrecorded))?"
+    r"(?:\s+capped=(\d+|unrecorded))?"
+)
+# main.py --en_csf_angle_reference previous_round_psi0: one line per admission round, the rebuilt angles' tiers
+_THETA_REBUILD_RE = re.compile(
+    r"\[THETA_REBUILD\]\s+round=(\d+)\s+rebuilt=(\d+)\s+direct=(\d+)\s+donor=(\d+)\s+discarded=(\d+)"
+    r"\s+capped=(\d+)\s+cache=(\w+)"
 )
 
 
@@ -577,7 +647,7 @@ def parse_theta_tiers_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
     if not matches:
         return None
     (direct, donor, pool, discarded,
-     ref_sen, ref_ndets, e_ref, source, intruders_direct, intruders_donor) = matches[-1].groups()
+     ref_sen, ref_ndets, e_ref, source, intruders_direct, intruders_donor, capped) = matches[-1].groups()
     total = int(direct) + int(donor) + int(pool) + int(discarded)
     return {
         'direct': int(direct), 'donor': int(donor), 'pool': int(pool),
@@ -589,7 +659,18 @@ def parse_theta_tiers_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
         # angles fed by an intruder denominator (per_csf_thetas.intruder_coefficients); None when unrecorded
         'intruders_direct': int(intruders_direct) if intruders_direct not in (None, 'unrecorded') else None,
         'intruders_donor': int(intruders_donor) if intruders_donor not in (None, 'unrecorded') else None,
+        # angles above pi/4 before the cap (every angle is capped since 2026-10-20); None when unrecorded
+        'capped': int(capped) if capped not in (None, 'unrecorded') else None,
     }
+
+
+def parse_rebuilt_theta_tiers_from_stderr(stderr: str) -> Optional[List[Dict[str, Any]]]:
+    """The [THETA_REBUILD] lines (main.py, psi_0-referenced angles): one dict per admission round with a rebuild, or None
+    when there are none. The [THETA] record (theta_tiers) describes the round-1 angles only."""
+    rows = [{'round': int(r), 'rebuilt': int(n), 'direct': int(d), 'donor': int(o), 'discarded': int(x), 'capped': int(c),
+             'cache': cache}
+            for r, n, d, o, x, c, cache in _THETA_REBUILD_RE.findall(stderr or "")]
+    return rows or None
 
 
 def parse_near_degenerate_mp2_warnings_from_stdout(stdout: str) -> List[Dict[str, Any]]:
@@ -783,6 +864,14 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             cmd.extend(['--sector_admission_scorer', str(config['sector_admission_scorer'])])
         if config.get('sector_admission_threshold') is not None:
             cmd.extend(['--sector_admission_threshold', str(config['sector_admission_threshold'])])
+        # not for read_only: no UCSFs are built there, and legacy sample records carry retired values main.py refuses
+        if not config.get('read_only'):
+            reference = current_en_csf_angle_reference(config.get('en_csf_angle_reference'))
+            donor_source = current_en_csf_angle_donor_source(config.get('en_csf_angle_donor_source'))
+            if reference != DEFAULT_EN_CSF_ANGLE_REFERENCE:
+                cmd.extend(['--en_csf_angle_reference', reference])
+            if donor_source != DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE:
+                cmd.extend(['--en_csf_angle_donor_source', donor_source])
 
     if config.get('rotate_orbitals'):
         if config.get('rotation_gradient_method') is not None:
@@ -855,6 +944,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
 
         spin_info = parse_spin_info_from_stderr(result.stderr) if success else None
         theta_tiers = parse_theta_tiers_from_stderr(result.stderr) if success else None
+        theta_tiers_rebuilt = parse_rebuilt_theta_tiers_from_stderr(result.stderr) if success else None
 
         return {
             'config': config,
@@ -875,6 +965,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             'rotation_info': rotation_info,
             'spin_info': spin_info,
             'theta_tiers': theta_tiers,
+            'theta_tiers_rebuilt': theta_tiers_rebuilt,
             'stderr': result.stderr,
             'associated SDs file': f'sampled_sds_{unique_id_for_this_run}.txt' if config.get('sample_only') else None
         }
@@ -1045,7 +1136,8 @@ def config_to_key(config, include_seed=False):
                   'eigensolver_tol', 'enrich_between_rounds', 'enforce_spin_symmetry', 'per_state_seeding', 'exploration_first_round',
                   'initial_sectors', 'sector_expansions', 'sector_step', 'first_round_share',
                   'first_round_uniform_frac', 'gradual_sector_growth', 'csf_span_weight_threshold',
-                  'sector_admission_scorer', 'sector_admission_threshold']
+                  'sector_admission_scorer', 'sector_admission_threshold', 'en_csf_angle_reference',
+                  'en_csf_angle_donor_source', 'en_csf_angle_cap']
     if include_seed:
         key_params.append('seed')
     # The sample UUID distinguishes independent post-processing inputs.
@@ -1062,6 +1154,19 @@ def config_to_key(config, include_seed=False):
     # before the key existed) mean the same run, so both map to None --
     # otherwise every pre-existing row would look pending.
     falsy_as_none = {'enrich_between_rounds', 'enforce_spin_symmetry', 'per_state_seeding', 'exploration_first_round', 'gradual_sector_growth'}
+    # en-csf angle options (en_csf_angle_options): legacy values map to the current ones, and the default and absent (rows
+    # written before the option) are one run. The cap rule (en_csf_angle_cap, 2026-10-20) of an en-csf row: recorded, or
+    # the legacy one its reference value implies; rows of different rules are different runs.
+    if config.get('pair_amplitude_source') == 'en-csf':
+        config = {**config, 'en_csf_angle_cap': recorded_en_csf_angle_cap(config.get('en_csf_angle_cap'),
+                                                                          config.get('en_csf_angle_reference'))}
+    if config.get('en_csf_angle_reference') is not None:
+        reference = current_en_csf_angle_reference(config['en_csf_angle_reference'])
+        config = {**config, 'en_csf_angle_reference': None if reference == DEFAULT_EN_CSF_ANGLE_REFERENCE else reference}
+    if config.get('en_csf_angle_donor_source') is not None:
+        donor_source = current_en_csf_angle_donor_source(config['en_csf_angle_donor_source'])
+        config = {**config, 'en_csf_angle_donor_source': None if donor_source == DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE
+                  else donor_source}
     def _hashable(v):
         # 'seniorities' is a tuple in freshly-generated configs but comes back
         # as an unhashable JSON list when a config is round-tripped through a
@@ -1069,6 +1174,32 @@ def config_to_key(config, include_seed=False):
         return tuple(v) if isinstance(v, list) else v
     return tuple(_hashable((config.get(k) or None) if k in falsy_as_none else config.get(k, None))
                  for k in key_params)
+
+
+def _results_files_next_to(results_file):
+    """Every existing JSONL file in ``results_file``'s directory, ``results_file`` included."""
+    results_path = Path(results_file)
+    candidate_files = list(results_path.parent.glob("*.jsonl")) if results_path.parent.exists() else []
+    if results_path not in candidate_files:
+        candidate_files.append(results_path)
+    return [f for f in candidate_files if f.exists()]
+
+
+def en_csf_angle_cap_rules_of_sampling_records(results_file):
+    """The pi/4 cap rules (en_csf_angle_options.recorded_en_csf_angle_cap) of the en-csf records that sampled (not
+    read_only) in ``results_file``'s directory."""
+    rules = set()
+    for path in _results_files_next_to(results_file):
+        with open(path) as f:
+            for line in f:
+                try:
+                    config = json.loads(line)['config'] if line.strip() else None
+                    if config and config.get('pair_amplitude_source') == 'en-csf' and not config.get('read_only'):
+                        rules.add(recorded_en_csf_angle_cap(config.get('en_csf_angle_cap'),
+                                                            config.get('en_csf_angle_reference')))
+                except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+                    continue
+    return rules
 
 
 def load_completed_configs(results_file, include_seed=False):
@@ -1088,19 +1219,7 @@ def load_completed_configs(results_file, include_seed=False):
     completed = set()
     failed = set()
 
-    results_path = Path(results_file)
-
-    # Collect all JSONL files in the same directory.
-    if results_path.parent.exists():
-        candidate_files = list(results_path.parent.glob("*.jsonl"))
-    else:
-        candidate_files = []
-
-    # Always include the exact target (even if the directory doesn't exist yet)
-    if results_path not in candidate_files:
-        candidate_files.append(results_path)
-
-    existing_files = [f for f in candidate_files if f.exists()]
+    existing_files = _results_files_next_to(results_file)
 
     if not existing_files:
         return completed, failed
@@ -1108,7 +1227,7 @@ def load_completed_configs(results_file, include_seed=False):
     if len(existing_files) == 1:
         print(f"Loading existing results from {existing_files[0]}...")
     else:
-        print(f"Loading existing results from {len(existing_files)} file(s) in {results_path.parent}:")
+        print(f"Loading existing results from {len(existing_files)} file(s) in {Path(results_file).parent}:")
         for f in sorted(existing_files):
             print(f"  - {f.name}")
 
@@ -1125,6 +1244,11 @@ def load_completed_configs(results_file, include_seed=False):
                             failed.add(config_key)
                     except json.JSONDecodeError as e:
                         print(f"Warning: Skipping malformed line {line_num} in {candidate.name}: {e}")
+                    except (ValueError, TypeError) as e:
+                        # e.g. an en-csf angle option value this code does not know (another branch's driver): skipping it
+                        # could leave nothing completed and truncate the file another driver still appends to
+                        sys.exit(f"{candidate}: line {line_num} holds a record this driver cannot read ({e}); "
+                                 "use another output directory or this record's code")
                     except KeyError as e:
                         print(f"Warning: Skipping line {line_num} in {candidate.name} missing 'config': {e}")
 
@@ -1686,6 +1810,12 @@ Examples:
     parser.add_argument('--sector-admission-threshold', type=str, default=None,
                        help='Comma-separated thresholds, in the admission scorer\'s units (main.py --sector_admission_threshold). '
                             'Only with --sector-admission-scorer')
+    parser.add_argument('--en-csf-angle-reference', type=str, default=None,
+                       help='Comma-separated en-csf angle references (main.py --en_csf_angle_reference: '
+                            f'{", ".join(sorted(EN_CSF_ANGLE_REFERENCES))}; en_csf_angle_options.py)')
+    parser.add_argument('--en-csf-angle-donor-source', type=str, default=None,
+                       help='Comma-separated donor sources of psi_0-referenced angles (main.py --en_csf_angle_donor_source: '
+                            f'{", ".join(sorted(EN_CSF_ANGLE_DONOR_SOURCES))})')
     parser.add_argument('--per-state-seeding', type=str, default='false',
                        help='Comma-separated true/false values: draw each state\'s shots (per round) '
                             'from its own RNG stream default_rng([seed, round, state]) instead of one '
@@ -1940,6 +2070,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         first_round_uniform_frac_list = _split_or_none(getattr(args, 'first_round_uniform_frac', None), str)
         sector_admission_scorer_list = _split_or_none(getattr(args, 'sector_admission_scorer', None), str)
         sector_admission_threshold_list = _split_or_none(getattr(args, 'sector_admission_threshold', None), float)
+        en_csf_angle_reference_list = _split_or_none(getattr(args, 'en_csf_angle_reference', None), str)
+        en_csf_angle_donor_source_list = _split_or_none(getattr(args, 'en_csf_angle_donor_source', None), str)
     else:
         adaptive_scorer_list = None
         exploration_list = None
@@ -1953,6 +2085,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         gradual_sector_growth_list = None
         initial_sectors_list = sector_step_list = first_round_uniform_frac_list = None
         sector_admission_scorer_list = sector_admission_threshold_list = None
+        en_csf_angle_reference_list = None
+        en_csf_angle_donor_source_list = None
 
     # Build orbital-rotation dimension, same "true,false" sweep pattern as
     # adaptive_sampling above. Not offered for --sample-only: main.py exits
@@ -2018,7 +2152,9 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             for _name, _values in (('initial_sectors', initial_sectors_list), ('sector_step', sector_step_list),
                                    ('first_round_uniform_frac', first_round_uniform_frac_list),
                                    ('sector_admission_scorer', sector_admission_scorer_list),
-                                   ('sector_admission_threshold', sector_admission_threshold_list)):
+                                   ('sector_admission_threshold', sector_admission_threshold_list),
+                                   ('en_csf_angle_reference', en_csf_angle_reference_list),
+                                   ('en_csf_angle_donor_source', en_csf_angle_donor_source_list)):
                 if _values is not None:
                     param_ranges[_name] = _values
         param_ranges['rotate_orbitals'] = rotate_orbitals_list
@@ -2078,7 +2214,9 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             for _name, _values in (('initial_sectors', initial_sectors_list), ('sector_step', sector_step_list),
                                    ('first_round_uniform_frac', first_round_uniform_frac_list),
                                    ('sector_admission_scorer', sector_admission_scorer_list),
-                                   ('sector_admission_threshold', sector_admission_threshold_list)):
+                                   ('sector_admission_threshold', sector_admission_threshold_list),
+                                   ('en_csf_angle_reference', en_csf_angle_reference_list),
+                                   ('en_csf_angle_donor_source', en_csf_angle_donor_source_list)):
                 if _values is not None:
                     param_ranges[_name] = _values
 
@@ -2498,6 +2636,15 @@ if __name__ == "__main__":
             # CRASH RECOVERY: Check for existing results
             # ============================================
             completed_configs, failed_configs = load_completed_configs(str(results_file), include_seed=match_seed)
+            # en-csf runs under the current pi/4 cap rule must not share a results directory (and file names) with runs
+            # made under an older one (bug ledger O-31; owner 2026-10-20: fresh sweep roots). It sees finished records
+            # only: a driver of the old code still running in the same directory is not detected.
+            other_cap_rules = en_csf_angle_cap_rules_of_sampling_records(str(results_file)) - {EN_CSF_ANGLE_CAP}
+            if other_cap_rules and any(c.get('pair_amplitude_source') == 'en-csf' and not c.get('read_only')
+                                       for c in distance_configs):
+                sys.exit(f"{results_dir} holds en-csf runs made under the pi/4 cap rule(s) {sorted(other_cap_rules)}; "
+                         f"runs under the current rule ({EN_CSF_ANGLE_CAP}) would overwrite their files. Use a fresh "
+                         "output directory (sweep root).")
 
             if completed_configs or failed_configs:
 

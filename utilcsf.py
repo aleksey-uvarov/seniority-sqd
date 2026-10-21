@@ -1,5 +1,5 @@
 import numpy as np
-import scipy, time, sys, copy
+import scipy, time, sys, copy, math
 from openfermion import FermionOperator, hermitian_conjugated, normal_ordered, get_ground_state
 from utils_ferm import (
     get_on_idx, op_action_tz_remove_0coef,
@@ -4455,8 +4455,104 @@ def check_and_enrich_ucsf(sd:list[np.ndarray[float], List[int], np.ndarray[float
         full_format_state = [[new_sd], [int("".join(str(i) for i in new_sd), 2)], np.array([1.])]
         all_enriched_samples.append(full_format_state)
     return all_enriched_samples
-    
-    
+
+
+def occupation_decimals(occupations: np.ndarray) -> np.ndarray:
+    """Each row's determinant decimal (interleaved occupation vector, the first bit most significant; what CSF[1] and
+    get_on_idx hold), vectorized; Python ints (dtype object) above 62 spin orbitals."""
+    occupations = np.asarray(occupations)
+    if occupations.ndim != 2:
+        raise ValueError(f"occupations must be (n_determinants, 2*norb), got shape {occupations.shape}")
+    if occupations.shape[0] == 0:
+        return np.zeros(0, dtype=np.int64)
+    n_bits = occupations.shape[1]
+    if n_bits > 62:
+        return np.array([int("".join(str(int(x)) for x in row), 2) for row in occupations], dtype=object)
+    return occupations.astype(np.int64) @ (np.int64(1) << np.arange(n_bits - 1, -1, -1, dtype=np.int64))
+
+
+SPIN_COMPLETION_CHUNK = 2000  # inputs per vectorized block: bounds memory at ~CHUNK x C(k, n_up) x 2*norb int32 entries
+
+
+def spin_complete_determinant_list(sds: List[Any]) -> List[Any]:
+    """check_and_enrich_ucsf on every determinant of ``sds``, the first occurrence of every key (sd[1][0]) kept, vectorized:
+    the same determinants in the same order, each input as the same object, partners as [[int32 occupation], [decimal],
+    array([1.])] with the decimal of the interleaved bit string (first bit most significant). An input whose spatial
+    occupation and alpha count an earlier input already had is skipped: check_and_enrich_ucsf gives both the same set,
+    all of it already kept; so the partners built scale with the output, not with the inputs (2,000 spin couplings of
+    one 14-orbital seniority-14 pattern: 3,432 determinants, not 2,000 x 3,432). The rest are taken in chunks in their
+    own order. Above 62 spin-orbitals (the decimals no longer fit an int64) it loops over check_and_enrich_ucsf."""
+    if not sds:
+        return []
+    n_bits = len(np.asarray(sds[0][0][0]))
+    seen_patterns, first_of_pattern = set(), []
+    for sd in sds:
+        occupation = np.asarray(sd[0][0], dtype=np.int8)
+        pattern = ((occupation[0::2] + occupation[1::2]).tobytes(), int(occupation[0::2].sum()))
+        if pattern not in seen_patterns:
+            seen_patterns.add(pattern)
+            first_of_pattern.append(sd)
+    sds = first_of_pattern
+    seen, result = set(), []
+    if n_bits > 62:
+        for sd in sds:
+            for partner in check_and_enrich_ucsf(sd):
+                if partner[1][0] not in seen:
+                    seen.add(partner[1][0])
+                    result.append(partner)
+        return result
+    for start in range(0, len(sds), SPIN_COMPLETION_CHUNK):
+        chunk = sds[start:start + SPIN_COMPLETION_CHUNK]
+        for key, item in _spin_completed_sequence(chunk, n_bits):
+            if key not in seen:
+                seen.add(key)
+                result.append(item)
+    return result
+
+
+def _spin_completed_sequence(sds: List[Any], n_bits: int) -> List[Tuple[int, Any]]:
+    """(key, item) for check_and_enrich_ucsf's outputs over ``sds`` in order, the first occurrence of each key within them
+    kept; item is the input object or a new partner triplet."""
+    occupations = np.array([np.asarray(sd[0][0]) for sd in sds]).astype(np.int32)
+    alpha = occupations[:, 0::2]
+    open_shells = alpha != occupations[:, 1::2]
+    n_open = open_shells.sum(axis=1)
+    n_up = np.where(open_shells, alpha, 0).sum(axis=1)
+    # the sequence: each input (position 0), then its partners in itertools.combinations order without its own pattern
+    input_index = [np.arange(len(sds))]
+    position = [np.zeros(len(sds), dtype=np.int64)]
+    keys = [np.array([int(sd[1][0]) for sd in sds], dtype=np.int64)]
+    source = [np.full(len(sds), -1, dtype=np.int64)]          # -1: the input object; else a row of the partner block
+    partner_blocks, offset = [], 0
+    for k, up in sorted({(int(a), int(b)) for a, b in zip(n_open, n_up) if a >= 2}):
+        members = np.flatnonzero((n_open == k) & (n_up == up))
+        patterns = np.zeros((math.comb(k, up), k), dtype=bool)
+        for j, combo in enumerate(itertools.combinations(range(k), up)):
+            patterns[j, list(combo)] = True
+        orbitals = np.nonzero(open_shells[members])[1].reshape(len(members), k)         # open orbitals, ascending
+        own = alpha[members[:, None], orbitals].astype(bool)
+        keep = ~(patterns[None, :, :] == own[:, None, :]).all(axis=2)                   # (members, patterns)
+        partners = np.repeat(occupations[members][:, None, :], len(patterns), axis=1)
+        rows, columns = np.arange(len(members))[:, None, None], np.arange(len(patterns))[None, :, None]
+        partners[rows, columns, 2 * orbitals[:, None, :]] = patterns[None, :, :]
+        partners[rows, columns, 2 * orbitals[:, None, :] + 1] = ~patterns[None, :, :]
+        block = partners[keep]                                                          # input, then pattern order
+        partner_blocks.append(block)
+        input_index.append(np.broadcast_to(members[:, None], keep.shape)[keep])
+        position.append(np.cumsum(keep, axis=1)[keep])
+        keys.append(occupation_decimals(block) if len(block) else np.zeros(0, dtype=np.int64))
+        source.append(offset + np.arange(len(block)))
+        offset += len(block)
+    input_index, position = np.concatenate(input_index), np.concatenate(position)
+    keys, source = np.concatenate(keys), np.concatenate(source)
+    order = np.lexsort((position, input_index))
+    keys, source, input_index = keys[order], source[order], input_index[order]
+    _, first = np.unique(keys, return_index=True)
+    first.sort()
+    partner_rows = np.concatenate(partner_blocks) if partner_blocks else np.zeros((0, n_bits), dtype=np.int32)
+    return [(key, sds[i] if s < 0 else [[partner_rows[s].copy()], [key], np.array([1.])])
+            for key, s, i in zip(keys[first].tolist(), source[first].tolist(), input_index[first].tolist())]
+
 
 from select_ia_pairs_parallel import select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel
 select_ia_pairs_for_CSF_E0_with_sym_CSF = select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel

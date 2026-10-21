@@ -116,10 +116,11 @@ def _ucsf_key(source, **kw):
                                 mp2_ampld_thrsh=0.0, avo=False, pair_amplitude_source=source, **kw)
 
 
-def test_en_csf_key_encodes_the_self_row_clip_but_other_sources_do_not():
-    # psi_ref's own angle is capped at pi/4; entries built before held the raw c2 (ledger O-8:
+def test_en_csf_key_encodes_the_angle_cap_but_other_sources_do_not():
+    # every en-csf angle is capped at pi/4 (2026-10-20); entries built before capped only psi_ref's own row (ledger O-8:
     # the key encodes inputs, not the angle code), so en-csf keys must differ from the old ones.
     _, en_csf = _ucsf_key("en-csf", theta_ref_seniority=0)
-    assert en_csf["en_csf_selfrow_clip"] == "pi/4"
+    assert en_csf["en_csf_angle_cap"] == "every_angle"
+    assert "en_csf_selfrow_clip" not in en_csf
     for source in ("mp2", "en", "uniform"):
-        assert "en_csf_selfrow_clip" not in _ucsf_key(source)[1]
+        assert "en_csf_angle_cap" not in _ucsf_key(source)[1]
