@@ -1,0 +1,39 @@
+# Repository instructions
+
+## Working scope
+- Work in this repository or the explicitly selected worktree. Sibling repositories
+  are separate projects unless the task establishes a relationship.
+- Read relevant existing documentation and code before changing behavior.
+- Distinguish implementation facts, intended behavior, and research hypotheses.
+  Report conflicts among code, tests, results, and documentation explicitly.
+
+## Environment and verification
+- Discover setup and test commands from the repository's actual manifests, CI,
+  and documentation. Do not invent commands or claim unrun checks passed.
+- Run focused verification and required project gates. Report limitations.
+- Use isolated outputs for checks. Do not overwrite raw data, retained results,
+  reference values, or expensive caches to make verification convenient.
+- Before large sweeps or accelerator/cloud jobs, establish the intended compute
+  budget from the task; ordinary local checks need no extra approval.
+
+## Research and code quality
+- Preserve established units, conventions, approximation assumptions, and numerical
+  contracts unless the task explicitly changes them. Explain scientific changes.
+- Do not weaken tolerances or replace reference results merely to make tests pass.
+- For new experiments preserve input/configuration/code/environment/RNG provenance
+  appropriate to reproducibility. Retain failed and inconclusive outcomes as such.
+- Prefer direct functions and existing utilities; introduce abstractions for actual
+  needs. Remove unnecessary complexity while retaining useful scientific rationale.
+- Keep numerical kernels separable from I/O and orchestration when useful. Do not
+  impose a framework on a small exploratory analysis.
+
+## Requested reviews
+- When explicitly requested, use hostile-review. Its chemistry specialist is
+  relevant only when the changed behavior warrants that domain review.
+- Do not commit, push, merge, or publish review comments unless requested.
+
+## Existing documentation
+- `docs/20_CODE__ARCHITECTURE.md`: For cross-module changes, consult this architecture document and verify relevant claims against current code.
+- `docs/21_CODE__BUG_LEDGER.md`: Before investigating a suspected bug, check relevant entries in this ledger and verify their current status.
+- `docs/31_RESULTS__NEGATIVE_RESULTS.md`: Before repeating an experiment or interpreting lack of improvement, check the recorded regimes and limitations here.
+- Read other topic-specific notes only when relevant; do not load all docs.
