@@ -71,7 +71,8 @@ show the owner the table before committing.
   - `studies/n2_10o_sector_admission.toml`, `studies/fe2s2_10o_sector_admission.toml`,
     `studies/n2_14o_window0-13_sector_admission.toml`;
   - `studies/n2_14o_window0-13_psi0_referenced_angles.toml`, `studies/n2_14o_window0-13_psi0_angles_spin_targeted.toml`;
-  - not committed yet: `studies/{n2_14o_window0-13,fe2s2_10o}_end_to_end.toml` in the psi0 worktree.
+  - `studies/{n2_14o_window0-13,fe2s2_10o}_end_to_end.toml` and `experiments/end_to_end_analysis_2026-10-21/` (launcher,
+    bit-identity script), copied to `main` from the psi0 worktree on 2026-10-21.
 - **Related, decide whether to include:** branch `candidate-proposals` (worktree `../seniority-sqd-candidate-proposals`, branched
   from `sector-admission` at `36785f52`, not merged). It is the same line of work. Ask the owner whether it belongs in the inventory.
 
@@ -90,7 +91,7 @@ a later step, after this inventory says what to keep).
 **Still running (2026-10-21):** the N2 (10e,14o) end-to-end sweep in the psi0 worktree (every state from round 1, exact PT,
 sweep root `experiments/N2_14o_sweep_end_to_end_2026-10-21/`). It was expected to end around 15:30–16:00. Check with `ps` before
 reading its results; do not touch that worktree while it runs.
-- Its study files and launcher are uncommitted in that worktree.
+- Its study files and launcher are on `main` (copied; the running launcher still runs from the psi0 worktree's copy).
 - The question it answers is in `project_end_to_end_overnight_2026-10-21.md`.
 - Include it in the table. If it has not finished, mark its result "pending".
 
@@ -108,6 +109,9 @@ reading its results; do not touch that worktree while it runs.
 - The 13.9 GB rebuild cache is read only when an identical run repeats.
 
 ## Rules
+
+- `psi0-referenced-angles` and `sector-admission` are fully merged and are being retired: add nothing to them, and
+  do not open sessions in their worktrees. Everything new goes on `main`, in the main folder.
 
 - Never create a branch or worktree without asking. Never delete without being asked. Commit, merge and push only when asked.
 - No raw data on `main`; only conclusions (READMEs, reports) are committed.

@@ -1,0 +1,524 @@
+# End-to-end comparison of adaptive sector selection and adaptive shot allocation on N2 (10e,14o), window 0-13 (declared
+# 2026-10-21, before any run; owner's grid in docs/handoff_2026-10-21_overnight_end_to_end_runs, pasted into the session).
+# Every EN-CSF angle capped at pi/4 (bug ledger O-31; the code's only rule since 2026-10-20), so a fresh sweep root.
+# One replicate (seed_salt as the earlier 14o studies, so replicate 1 pairs with theirs), 1e5-1e7 shots, R = 3, W = 1. Every
+# adaptive arm: --enforce_spin_symmetry with between-round spin completion, per-state seeding, no split spins, final analytical
+# rotation (20), exact PT without amplitude access (en). Arms, in run order:
+#   baseline: uniform over every state, no rounds (non-adaptive), fixed-reference angles;
+#   D_res > 1e-6 Ha^2 from {0}, fixed-reference angles, en and uniform_sectors;
+#   D_res > 1e-6 Ha^2 from {0}, psi_0 angles (donors: the round's candidates), en and uniform_sectors;
+#   D_2state > 1e-6 Ha from {0}, fixed-reference angles, en and uniform_sectors;
+#   D_2state > 1e-6 Ha from {0}, psi_0 angles (donors: the round's candidates), en and uniform_sectors;
+#   fixed sectors: every state from round 1 (no growth, no admission), en;
+#   extra, last in the queue (not in the owner's grid): the uniform baseline with a spin-targeted final solve.
+# sector_step = 8 spans the seniority set, so every sector is open from round 2 and the admission score alone decides.
+# Bit-identity check: seed {0} has no angle the new cap changes in round 1, so the two D_res arms must reproduce the
+# angleref_closed_shell_reference_capped and angleref_previous_round_psi0_capped_donors_round_candidates arms of
+# n2_14o_window0-13_psi0_angles_spin_targeted.toml bit for bit.
+# UCSF cache: the psi_0 study's, with the capped entries rebuilt from its kept pair selections
+# (experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py, 2026-10-21).
+
+[study]
+name = "n2_14o_window0-13_end_to_end"
+label = "N$_2$ (cc-pVDZ, 10e,14o), window 0-13, adaptive sector selection and shot allocation, every EN-CSF angle capped at $\\pi/4$"
+chem_acc_ha = 0.0016
+min_shots = 10000
+fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 14o) active space: frozen core 2, frozen virtuals 12", "every EN-CSF angle capped at $\\pi/4$"]
+output_dir = "results/n2_14o/window0-13_end_to_end"
+sweep_root = "experiments/N2_14o_sweep_end_to_end_2026-10-21"
+name_knobs = ["senset", "angles", "window", "enrich_between_rounds", "enrich", "split_spins", "pp_rot"]
+held_fixed = { rounds = 3, window = 1 }
+
+[systems."1.10"]
+geometry = "1.10"
+label = "N$_2$ 1.10 \\AA"
+nelec = [5, 5]
+[systems."1.10".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_FCIDUMP"
+
+[systems."1.50"]
+geometry = "1.50"
+label = "N$_2$ 1.50 \\AA"
+nelec = [5, 5]
+[systems."1.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_FCIDUMP"
+
+[systems."2.50"]
+geometry = "2.50"
+label = "N$_2$ 2.50 \\AA"
+nelec = [5, 5]
+[systems."2.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_FCIDUMP"
+
+# ── baseline: uniform over every state, no rounds ──────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["uniform"]
+replicates = 1
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+suffix = "uniform_baseline_all_states"
+label = "Uniform over every state (non-adaptive)"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+avo = false
+csf_span_weight_threshold = 1e-12
+mp2_thrsh = 0.0
+tol = 1e-8
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # owner: at most 2 expensive (N2 14o) processes at once
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── D_res > 1e-6 Ha^2, fixed-reference angles ──────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]
+replicates = 1
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+suffix = "spin_admission_support_residual_norm_1e-6_angleref_fixed_reference"
+label = "Spin-targeted, D$_\\mathrm{res}$ > 1e-6, fixed-reference angles"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "fixed_reference"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # owner: at most 2 expensive (N2 14o) processes at once
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── D_res > 1e-6 Ha^2, psi_0 angles, donors from the round's candidates ──────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]
+replicates = 1
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"
+label = "Spin-targeted, D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles, donors: the round's candidates"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "previous_round_psi0"
+en_csf_angle_donor_source = "round_candidates"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # owner: at most 2 expensive (N2 14o) processes at once
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── D_2state > 1e-6 Ha, fixed-reference angles ──────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]
+replicates = 1
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+suffix = "spin_admission_two_state_energy_lowering_1e-6_angleref_fixed_reference"
+label = "Spin-targeted, D$_\\mathrm{2state}$ > 1e-6, fixed-reference angles"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "fixed_reference"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # owner: at most 2 expensive (N2 14o) processes at once
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── D_2state > 1e-6 Ha, psi_0 angles, donors from the round's candidates ──────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]
+replicates = 1
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+suffix = "spin_admission_two_state_energy_lowering_1e-6_angleref_previous_round_psi0_donors_round_candidates"
+label = "Spin-targeted, D$_\\mathrm{2state}$ > 1e-6, $\\psi_0$ angles, donors: the round's candidates"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "previous_round_psi0"
+en_csf_angle_donor_source = "round_candidates"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # owner: at most 2 expensive (N2 14o) processes at once
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── fixed sectors: every state from round 1 ──────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+suffix = "spin_all_states_from_round1"
+label = "Spin-targeted, every state from round 1 (no growth, no admission)"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # owner: at most 2 expensive (N2 14o) processes at once
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── extra (not in the owner's grid, last in the queue): the uniform baseline with a spin-targeted final solve ──────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["uniform"]
+replicates = 1
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+suffix = "uniform_baseline_spin_targeted_final_solve"
+label = "Uniform over every state (non-adaptive), spin-targeted final solve"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+avo = false
+csf_span_weight_threshold = 1e-12
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2     # owner: at most 2 expensive (N2 14o) processes at once
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── analysis ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# One replicate: every comparison is descriptive; ratios within 0.9-1.1 are not resolved.
+
+[benchmark]
+exact_pt_amplitude_access = false
+label = "Headline: spin-targeted sector admission (D$_\\mathrm{res}$ > 1e-6 Ha$^2$ from {0}), EN-CSF angles referenced to the previous round's $\\psi_0$, donors from the round's candidates, every angle capped at $\\pi/4$, exact PT without amplitude access, window 0-13 (CSF-span screen 1e-12), W = 1, R = 3, final analytical rotation (20)."
+
+[benchmark.qsense]
+experiment = ["n2_14o_window0-13_end_to_end_HF_sen0-2-4-6-8_angles-en-csf_window1_enrichrounds_enrich_nosplitspins_pprot-analytical_max20_spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"]
+method = ["en"]
+rounds = [3]
+pp_rot = "analytical_max20"
+
+[benchmark.variants]
+knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds", "scorer"]
+
+[benchmark.figures]
+by_angles = true
+by_scorer = false
+drop_replicate_points = false
+
+[benchmark.hci]
+tol = 1e-8
+frames = ["HF"]
+eps = [0.01, 0.003, 0.001, 0.0003, 0.0001]
+seeds = ["hf"]
+af_valid_frames = []
+
+[[ablation]]
+name = "sector_selection_exact_pt"
+description = "Sector selection with exact PT allocation and fixed-reference angles: every state from round 1 (reference), D_res > 1e-6 and D_2state > 1e-6 admission from {0}."
+factor = "sector_selection"
+reference = "all_states"
+levels = ["all_states", "support_residual_norm_1e-06", "two_state_energy_lowering_1e-06"]
+filter = { angle_method = ["fixed_reference__cap_every_angle"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3] }
+blocks = ["system"]
+defined_by = ["gradual_sector_growth", "initial_sectors", "sector_step", "sector_admission_scorer", "sector_admission_threshold"]
+dimension = true
+
+[[ablation]]
+name = "allocation_within_selection"
+description = "Inside each admission arm and angle reference, shots uniform over the admitted states (uniform_sectors, reference) against exact PT without amplitude access."
+factor = "scorer"
+reference = "uniform_sectors"
+levels = ["uniform_sectors", "en_noamp"]
+filter = { pp_rot = ["analytical_max20"], gradual_sector_growth = [true], rounds = [3] }
+blocks = ["system", "sector_selection", "angle_method"]
+curves_by = "sector_selection"
+defined_by = ["method", "amp_access"]
+dimension = true
+
+[[ablation]]
+name = "angle_reference_exact_pt"
+description = "Fixed-reference angles (reference) against psi_0 angles with candidate donors, both capped at pi/4, inside each admission arm, exact PT without amplitude access."
+factor = "angle_method"
+reference = "fixed_reference__cap_every_angle"
+levels = ["fixed_reference__cap_every_angle", "previous_round_psi0__cap_every_angle"]
+filter = { angle_donor_source = ["round_candidates", "none"], gradual_sector_growth = [true], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3] }
+blocks = ["system", "sector_selection"]
+curves_by = "sector_selection"
+defined_by = ["en_csf_angle_reference", "en_csf_angle_cap", "en_csf_angle_donor_source"]
+dimension = true
+
+[[ablation]]
+name = "angle_reference_uniform_sectors"
+description = "Fixed-reference angles (reference) against psi_0 angles with candidate donors, both capped at pi/4, inside each admission arm, shots uniform over the admitted states."
+factor = "angle_method"
+reference = "fixed_reference__cap_every_angle"
+levels = ["fixed_reference__cap_every_angle", "previous_round_psi0__cap_every_angle"]
+filter = { angle_donor_source = ["round_candidates", "none"], gradual_sector_growth = [true], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["uniform_sectors"], rounds = [3] }
+blocks = ["system", "sector_selection"]
+curves_by = "sector_selection"
+defined_by = ["en_csf_angle_reference", "en_csf_angle_cap", "en_csf_angle_donor_source"]
+dimension = true
+
+[[ablation]]
+name = "exact_pt_vs_uniform"
+description = "Exact PT without amplitude access, every state from round 1, R = 3 (spin-targeted) against non-adaptive uniform sampling over every state (reference, final solve not spin-targeted)."
+factor = "scorer"
+reference = "uniform"
+levels = ["uniform", "en_noamp"]
+filter = { condition = ["n2_14o_window0-13_end_to_end_HF_sen0-2-4-6-8_angles-en-csf_enrich_nosplitspins_pprot-analytical_max20_uniform_baseline_all_states", "n2_14o_window0-13_end_to_end_HF_sen0-2-4-6-8_angles-en-csf_window1_enrichrounds_enrich_nosplitspins_pprot-analytical_max20_spin_all_states_from_round1"], pp_rot = ["analytical_max20"], rounds = [3] }
+blocks = ["system"]
+defined_by = ["method", "amp_access", "rounds", "adaptation", "exploration", "exploration_first_round", "enrich_between_rounds", "enforce_spin_symmetry", "window", "beta", "skip_unfunded", "first_round_uniform_frac", "first_round_share", "round1_share"]
+dimension = true
+
+[[ablation]]
+name = "baseline_spin_targeting"
+description = "The uniform baseline's final solve without (reference) and with spin targeting (the extra arm)."
+factor = "enforce_spin_symmetry"
+reference = false
+levels = [false, true]
+filter = { method = ["uniform"], pp_rot = ["analytical_max20"] }
+blocks = ["system"]
+defined_by = ["enforce_spin_symmetry"]
+dimension = true
