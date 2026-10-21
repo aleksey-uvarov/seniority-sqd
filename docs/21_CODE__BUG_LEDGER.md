@@ -188,6 +188,18 @@ study at epsilon_1 = 1e-12 may depend on it. The owner is testing epsilon_1 and 
   steers on a biased signal in exactly the regime it targets. Without the flag E0 is the set's lowest root, so bag determinants
   are safe, but out-of-set determinants with h_dd < E0 are skipped the same way (not counted in any stored run). The denominator policy under targeting is undecided
   (`docs/unsolved/spin_targeting_and_spin_traps.md`, Proposed fixes 2).
+- **Status 2026-10-18 (uncommitted, worktree `seniority-sqd-sector-admission`; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`).**
+  - New allocation scorers that cannot go negative:
+    - `en_config`: two-state EN per unseen spatial configuration P, D_P = (sqrt(gap² + 4\|r_P\|²) − gap)/2, where gap uses the
+      energy of the singlet direction ψ0 couples to. It is ≥ 0 by construction and needs `--enrich_between_rounds`.
+    - `residual_norm`: Σ ⟨d\|H\|ψ0⟩² over unseen determinants.
+  - `make_en_scorer` now counts what its guard drops (`scorer_diagnostics_<stem>.csv`); its scores are unchanged.
+  - Measured with targeting, admission D_res > 1e-6 and R = 3 or 9: the guard dropped 0 candidates, and en_config found 0
+    configurations below E0, in every Fe2S2 {10}, N2 10o (1.10, 1.50, 2.50 Å) and N2 14o (1.10, 1.50 Å) run.
+  - Only the Fe2S2 {0} stress test had them: 2,524–3,742 candidates dropped per run.
+  - Where nothing is dropped, en_config matches en within 1%.
+  - The deflated-LOO and Good-Turing clamps are not changed (both scorers are refused under growth and admission).
+  - The item stays OPEN until the code is committed and the owner picks the policy.
 
 ### O-23 en-csf direct angles from noise-level couplings — OPEN (pre-existing)
 

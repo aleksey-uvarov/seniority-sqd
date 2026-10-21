@@ -71,6 +71,16 @@ not an exploration effect.
 2. **Not tested at that setting:** W = 3, completion between rounds, the MLE scorer and the 1e7 budget. If 1e7 is added, it is declared beforehand as its own per-budget check, not folded into the confirmed mean over 1e4-1e6.
 3. **The refactoring:** implemented 2026-10-07 (branch `sector-growth`); see the mapping above.
 4. **Nothing of this investigation is committed;** raw run folders stay off main.
+5. **2026-10-18, under sector admission and singlet targeting** (branch `sector-admission`, uncommitted scorers; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`):
+   - R = 9 at an even round 1 beat R = 3 on N2 10o: ×0.87–1.00 at 1e5–1e6, with admission identical. The runs here, without
+     admission or targeting, had shown a ×1.30 penalty that was not significant.
+   - u ∈ {1/9, 1/3, 1/2} at R = 9 was tested there with en_config and the gradient (N2 10o, Fe2S2 {10}; 3 replicates,
+     1e5–1e7; readout declared beforehand). A larger round 1 did not help:
+     - u = 1/2 hurt on Fe2S2 (×1.085–1.105 pooled, 0 of 18 pairs better) and at N2 2.50 Å (×1.08–1.12).
+     - It was neutral at N2 1.10 and 1.50 Å.
+     - With round 1 held at R = 3's (u = 1/3), R = 9 was ×0.93–0.94 against R = 3 at 1e6 on N2.
+   - These scorers (exact-PT family, no amplitude access) score from ψ0 and the supports, not from samples, so this says
+     nothing about the approximate scorers this page studied.
 
 ## 1. The question and what was known (from the handoff, part 2)
 

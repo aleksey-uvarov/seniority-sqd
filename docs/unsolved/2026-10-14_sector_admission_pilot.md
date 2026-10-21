@@ -254,7 +254,9 @@ paired Wilcoxon tests in the report cannot reach p < 0.25 at n = 3 (the smallest
 2. **What §4 and §6 suggest:** at 1.10 and 1.50 Å, residual-norm admission plus uniform shots is as good as growth plus exact PT. So the
    selection, not the per-state allocation, carries the gain there. At 2.50 Å (broad seed) the allocation still matters. Whether that
    is worth a design change is open.
-3. **Fe2S2:** seed {8, 10}, or spin targeting first.
+3. **Fe2S2:** seed {8, 10}, or spin targeting first. **Spin targeting tried 2026-10-16 (exploratory, uncommitted; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`):**
+   with `--enforce_spin_symmetry`, admission from {10} leaves the seed and reaches 0.22 mHa at 1e7 (R = 3, all four
+   allocation arms; 0.11 mHa at R = 9).
 4. **Whether admission is worth pursuing.** On N2 its only lever is a smaller space at a higher error, and growth plus exact PT is
    already near that trade-off. If kept, D_res is the gate to keep (robust to a poor UCSF; f flags poor ones).
 5. **Review of 2026-10-15 (`36785f52`; bug ledger R-51, O-25, O-27).**
@@ -265,7 +267,7 @@ paired Wilcoxon tests in the report cannot reach p < 0.25 at n = 3 (the smallest
    - D_2state never sees candidates H does not connect to ψ0 (O-25; no pilot round had one below E0).
    - ψ0 was not spin-targeted in any pilot run. D_res uses each UCSF's whole M_s = 0 support, which holds every total S, so with a
      wrong-spin ψ0 it ranks that spin's opportunity. `--enforce_spin_symmetry` now exists; with an EN allocation scorer it has an
-     open denominator problem (O-22).
+     open denominator problem (O-22). It was measured empty with seed {10} (2026-10-18, same report).
    - Wording to fix with the next revision of §7.2: "the selection, not the allocation, carries the gain" is stronger than §6
      shows: the exact PT / uniform contrasts under growth there have intervals containing 1 (0.88 [0.74, 1.05], 0.82 [0.59, 1.13]),
      and D_res and exact PT both use ⟨d\|H\|ψ0⟩, so the runs do not separate the two as independent causes.

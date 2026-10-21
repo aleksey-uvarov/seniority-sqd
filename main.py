@@ -40,6 +40,8 @@ from utils_sample_reallocation_optimized import (
     make_en_bandit_loo_scorer,
     make_en_bandit_block_scorer,
     make_en_bandit_loo_goodturing_scorer,
+    make_en_config_scorer,
+    make_residual_norm_scorer,
     make_pyci_diagonalizer,
     ground_state,
     SECTOR_ADMISSION_SCORERS,
@@ -556,6 +558,10 @@ def validate_arguments(args: Any) -> None:
         if args.adaptive_sampling and not args.read_only and args.adaptive_sampling_scorer == "en_bandit_block":
             raise ValueError("--enforce_spin_symmetry is refused with en_bandit_block: its leave-out sets drop sampled "
                              "determinants but keep their spin partners, so the reduced bag is not closed under S^2")
+    if (args.adaptive_sampling and not args.read_only and args.adaptive_sampling_scorer == "en_config"
+            and not args.enrich_between_rounds):
+        raise ValueError("--adaptive_sampling_scorer en_config needs --enrich_between_rounds: it scores whole spatial "
+                         "configurations, which spin completion keeps entirely in or entirely out of the bag")
     if args.exploration != 0.0 and not args.read_only:
         # read_only post-processing of a sample written before the retirement may still carry its exploration
         raise ValueError("--exploration is retired; use --first_round_uniform_frac")
@@ -1090,11 +1096,15 @@ def make_parser():
                              "'en_bandit_loo_goodturing' (oracle-free EN-bandit, Good-Turing singleton "
                              "estimator -- scores off cumulative singleton determinants instead of "
                              "this round's novelties), "
-                             "'product_space_en' (EN in α×β product space — use with --split_spins), "
-                             "'string_novelty' (expected new product-space dets per shot)",
+                             "'en_config' (EN per unseen spatial configuration with the two-state formula: the "
+                             "denominator is the energy of the residual direction psi_0 couples to, so it stays "
+                             "meaningful under --enforce_spin_symmetry; needs --enrich_between_rounds), "
+                             "'residual_norm' (sum of <d|H|psi_0>^2 over unseen determinants, Ha^2: EN without its "
+                             "denominator), "
+                             "'uniform_sectors' (the same score for every active state)",
                         type=str, default=None)
     parser.add_argument("--no_explicit_access_to_qsense_amplitudes",
-                            help="Disable explicit access to qSense amplitudes for adaptive sampling (only applies in conjunction with --adaptive_sampling_scorer 'en').",
+                            help="Disable explicit access to qSense amplitudes for adaptive sampling (applies to --adaptive_sampling_scorer 'en', 'en_config' and 'residual_norm').",
                             action="store_true")
     parser.add_argument("--exploration",
                         help="Retired: accepts only 0 (it was a uniform slice of every round). The only uniform budget is "
@@ -1332,6 +1342,20 @@ def write_round_summary(round_summary: List[Dict[str, Any]], output_dir: str, fi
                 row["active_sectors"], row["n_admitted"], row["n_candidates"], row["n_newly_admitted"],
             ))
     print(f"Round summary written to {filepath}")
+
+
+def write_scorer_diagnostics(rows: List[Dict[str, Any]], output_dir: str, filename: str) -> None:
+    """One row per (round, scored state) from the allocation scorer's own bookkeeping (``scorer.diagnostics``): for 'en'
+    the candidates and how many the h_dd - E_0 guard dropped; for 'en_config' the configurations scored and how many lie
+    below E_0; for 'residual_norm' the unseen determinants. Columns are the union of the rows' keys."""
+    os.makedirs(output_dir, exist_ok=True)
+    filepath = os.path.join(output_dir, filename)
+    fieldnames = list(dict.fromkeys(key for row in rows for key in row))
+    with open(filepath, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+    print(f"Scorer diagnostics written to {filepath}")
 
 
 def write_ucsf_states(tagged_states: List[Tuple[Any, str]], round_history: List[Dict[str, Any]], output_dir: str,
@@ -1850,6 +1874,14 @@ if __name__=="__main__":
                 scorer_args.diagonalize_fn = round_diagonalizer
                 scorer = make_en_scorer(scorer_args)
 
+            elif args.adaptive_sampling_scorer == "en_config":
+                scorer_args.diagonalize_fn = round_diagonalizer
+                scorer = make_en_config_scorer(scorer_args)
+
+            elif args.adaptive_sampling_scorer == "residual_norm":
+                scorer_args.diagonalize_fn = round_diagonalizer
+                scorer = make_residual_norm_scorer(scorer_args)
+
             elif args.adaptive_sampling_scorer == "uniform_sectors":
                 scorer = make_uniform_scorer()
                 if args.sector_admission_scorer is not None:     # admission needs psi_0 every round; the allocation stays uniform
@@ -1978,7 +2010,8 @@ if __name__=="__main__":
                 # (see ReoptScorerArgs); without this in the filename, an --en scorer
                 # run with --no_explicit_access_to_qsense_amplitudes collides with the
                 # default (True) run and silently overwrites its exported file.
-                if args.adaptive_sampling_scorer == "en" and args.no_explicit_access_to_qsense_amplitudes:
+                if (args.adaptive_sampling_scorer in ("en", "en_config", "residual_norm")
+                        and args.no_explicit_access_to_qsense_amplitudes):
                     _adaptive_sampling_infix += "_noqsenseamp"
             else:
                 _adaptive_sampling_infix = ""
@@ -2012,6 +2045,9 @@ if __name__=="__main__":
                                      f"round_summary{_fname_stem}.csv")
                 write_ucsf_states(tagged_states, round_history, args.output_dir,
                                   f"ucsf_states{_fname_stem}.csv")
+                if getattr(scorer, "diagnostics", None):
+                    write_scorer_diagnostics(scorer.diagnostics, args.output_dir,
+                                             f"scorer_diagnostics{_fname_stem}.csv")
 
         unique_sds = list(unique_sd_map.values())
 

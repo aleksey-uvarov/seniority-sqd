@@ -70,8 +70,8 @@ python main.py hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP 0 9 0 9 \
 
 Key flags: `--shots`, `--max_seniority`, `--seniorities`, `--mp2_ampld_thrsh`,
 `--split_spins`, `--avo`, `--adaptive_sampling`, `--adaptive_n_rounds`,
-`--adaptive_sampling_scorer` (`diagonal`, `en`, `en_bandit_loo`,
-`en_bandit_block`, `product_space_en`, `string_novelty`), `--clairvoyant`,
+`--adaptive_sampling_scorer` (`en`, `en_config`, `residual_norm`, `en_bandit_loo`,
+`en_bandit_loo_goodturing`, `en_bandit_block`, `uniform_sectors`), `--clairvoyant`,
 `--sample_only`, `--read_only`, `--cache_dir`.
 
 - `--seniorities` requests an explicit, possibly non-contiguous set of target

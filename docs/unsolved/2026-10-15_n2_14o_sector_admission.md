@@ -120,7 +120,10 @@ the seeds match, and at 2.50 Å D_res > 1e-8 reproduces growth's energies exactl
        the singlet E_0. Spin-projected denominators give the same state ranking (Spearman 1.000).
      - Fe2S2: only 2 in-bag determinants, which matter to the deflated scorers only.
      - So for exact PT and D_res it is probably not a blocker. It is not measured at 14o.
-   - A proper fix is in progress in this worktree: `en_config`, a two-state EN per configuration (uncommitted, another session).
+   - A fix exists in this worktree (uncommitted, another session, 2026-10-16 to 18): `en_config`, a two-state EN per
+     configuration (≥ 0 by construction), and `residual_norm` (the gradient). With targeting on at 14o (window 0-13,
+     D_res > 1e-6, 1.10 and 1.50 Å, R = 3 and 9, one replicate), exact PT's guard dropped 0 candidates and en_config found 0
+     configurations below E0. The three scorers agree within 3% (`experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`).
 3. **The EN-CSF angles are not recomputed as the reference improves.**
    - Each UCSF's pair angles are first-order (Epstein–Nesbet) coefficients relative to one fixed reference, `theta_ref_seniority = 0`:
      the lowest-diagonal-energy seniority-0 CSF, a single closed-shell determinant.
@@ -280,6 +283,11 @@ Dimension in thousands of determinants.
 
 - **The gain is 2–4 %, with a slightly smaller matrix.** Rounds 4–9 admit only a few dozen more states (1,543 → 1,579 at 1e5).
 - At 10o, R = 9 equalled R = 3 over three replicates (×0.97–1.02).
+- **With singlet targeting (2026-10-18; D_res > 1e-6, one replicate at 14o, three at 10o; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`):**
+  - At 14o, 1.10 and 1.50 Å: R = 9 is ×0.89–0.96 at 1e6 and ×0.97–1.03 at 1e5 for exact PT, en_config and the gradient. It
+    admits 5–16% more states. Exact PT took 0.6–1.9 h per run at R = 9 (on the Mac).
+  - At 10o, R = 9 is ×0.87–1.00 at 1e5–1e6 with the same admitted set. This is more than the ×0.97–1.02 above, and the cause
+    of the difference (targeting, scorer, or noise) is not tested.
 - **Sampling time was ×2.8–4.5,** but that run predates the residual fix: the wasted candidate × candidate block was built in each
   of its 8 admission rounds against 2 for R = 3. The cost of R = 9 on the fixed code is not measured.
 
@@ -339,7 +347,8 @@ Then, for 1.10 and 1.50 Å: tempered sampling or deterministic extension of the 
    - Then rerun the headline arm.
    - R = 9 (×0.96 at 1e7) and a better orbital frame (open issue #6) are secondary.
 3. **Spin:** O-22 measured nearly empty for exact PT and D_res (Limitation 2), so singlet targeting can be run as its own arm.
-   Check O-22 at 14o in that run.
+   Check O-22 at 14o in that run. **Checked 2026-10-18 at 1.10 and 1.50 Å, not at 2.50 Å:** empty with targeting on
+   (Limitation 2).
 4. **Next step of this investigation: why HCI wins, by comparing ground-state vectors** (owner, 2026-10-16; not started).
    - HCI is ~10× lower in error at equal dimension (§7), so its determinant set is much better chosen. Its selection is
      deterministic and follows the current wavefunction (heat-bath: add d when |H_dj c_j| > ε). Ours is sampled from fixed UCSF

@@ -2,7 +2,9 @@
 
 Status: **open, partly addressed.** The owner postponed spin recovery on 2026-10-06. On 2026-10-15 singlet targeting was added
 behind an off-by-default flag, `--enforce_spin_symmetry` (fixes 1 and 2 below). No reported study has run with it; the only runs
-with it are the singlet-targeted reference runs of branch `candidate-proposals` (`experiments/run_candidate_proposals_reference_states.sh`: exact PT without amplitude access, D_res > 1e-4, 1e6 shots), which carry the EN denominator problem below (O-22). This page collects
+with it are the singlet-targeted reference runs of branch `candidate-proposals` (`experiments/run_candidate_proposals_reference_states.sh`: exact PT without amplitude access, D_res > 1e-4, 1e6 shots), which carry the EN denominator problem below (O-22). An exploratory study ran with the flag on 2026-10-16 to 18
+(`experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`, uncommitted). It frees Fe2S2 admission from the S = 5 trap, and the EN denominator problem turned out to be empty in the
+setups in use (Proposed fixes 2). This page collects
 everything the repository knows about spin, so that nothing has to be rediscovered. Nothing here was re-run; every number is quoted
 from the file named next to it.
 
@@ -26,6 +28,7 @@ the reports** (`docs/unsolved/handoff_2026-10-01_sqdlab_report_revisions.md` §6
 | same, by configuration (wrong-spin runs out of 30, 1e4 and 1e5) | R = 3 completion off: 10; R = 3 on: 21; R = 9 off: 26; R = 9 on: 27; R = 12 off: 25-26; R = 12 on: 30 | `docs/unsolved/2026-10-04_main_text_default_configuration.md`, Step 4 |
 | same, with a larger uniform round 1 (out of 20 = 10 units × 2 scorers, not independent) | R = 3: about 7 at every round-1 share; R = 9: 17, 13 (or 18), 9 (or 12) at e = 0, 0.1, 0.25 (two runs of the analysis) | `docs/unsolved/2026-10-04_exploration_share.md` §0 and Results |
 | Fe2S2, MP2 angles with `broken` orbital energies | every run (all scorers, uniform sampling included, all budgets) reports −116.501403315 Ha, the exact S = 5 eigenstate, <S^2> = 30, 15.78 mHa above the singlet FCI; zero replicate spread | bug ledger O-3; `docs/solved/handoff_2026-10-03_rounds_check_and_next_sweeps.md` |
+| Fe2S2, en-csf, sector admission from {10} (D_res > 1e-6) | without targeting, every admission arm stays on the seed's S = 5 state (15.78 mHa); with `--enforce_spin_symmetry`: 0.22 mHa at 1e7 (R = 3), 0.11 mHa (R = 9), ⟨S²⟩ = 0 | `2026-10-14_sector_admission_pilot.md` §5; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md` |
 | Fe2S2, en-csf, MLE deflated PT, R = 9, 1e4 | one wrong-spin row | `docs/unsolved/handoff_2026-10-01_sqdlab_report_revisions.md` §3.5 |
 
 The report draws the wrong-spin fraction per scorer, R and budget: `figures/diagnostics/spin_*` (from `csv/spin_fractions.csv`,
@@ -90,6 +93,14 @@ The report draws the wrong-spin fraction per scorer, R and budget: `figures/diag
      out. An M_s = 0 open-shell determinant sits about an exchange integral below its singlet, so this is common in exactly
      the spin-trap regime the flag is for (H8 at 1.9 Å: 54–154 of about 2,200 coupled candidates per bag). The denominator
      policy under targeting is undecided (bug ledger O-22).
+   - **Measured 2026-10-16 to 18 (exploratory, uncommitted; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`):**
+     - With the seeds in use, nothing goes negative. Exact PT's guard dropped 0 candidates in every Fe2S2 {10}, N2 10o and
+       N2 14o (1.10, 1.50 Å) run with targeting.
+     - In Fe2S2 {10} no out-of-bag determinant lies below the seed singlet (the closest is 180 mHa above).
+     - Only the Fe2S2 {0} stress test has them (genuine intruders), and no scorer makes that seed usable (about 200 mHa).
+     - Two scorers that cannot go negative exist: `en_config` (two-state EN per spatial configuration, with the singlet
+       direction's energy) and `residual_norm` (the gradient, Σ ⟨d\|H\|ψ0⟩²). Both match exact PT within a few percent and are
+       2–30× cheaper. The gradient is lower in error at N2 2.50 Å (×0.88–0.95 at R = 3).
 3. **Decide how reports treat wrong-spin rows** (keep, drop, or report separately); today they are kept.
 4. **Fe2S2 MP2:** a root-cause test of the S = 5 landing (does the sampled set contain the singlet's support?).
 

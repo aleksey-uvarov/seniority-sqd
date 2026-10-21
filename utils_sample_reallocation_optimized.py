@@ -613,7 +613,8 @@ def adaptive_sample(
                 Enuc=scorer_args.Enuc,
                 obt=scorer_args.obt, tbt=scorer_args.tbt,
                 extra={'total_shots_so_far': int(sum(total_shots_used.values())),
-                       'enrichment_only_decimals': enrichment_only_decimals},
+                       'enrichment_only_decimals': enrichment_only_decimals,
+                       'active_states': {all_uids[i]: info[all_uids[i]]['state'] for i in act_idx}},
             )
             
             if '_E0' in diag_cache:
@@ -1029,6 +1030,8 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     docs/adaptive_scorer_gauge_and_floors.md).
     """
     _cached_hdiag = _make_hdiag_cache(args)
+    # one row per scored state (main.py writes them next to the round history); bookkeeping only, the scores are unchanged
+    diagnostics: List[Dict[str, Any]] = []
 
     def scorer(snap: StateSnapshot, ctx: GlobalContext) -> float:
 
@@ -1060,6 +1063,8 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
         gs_coeffs: np.ndarray = pyci_to_interleaved_phase(bag_occ_matrix) * raw_gs_coeffs
 
         total_en_gain = 0.0
+        n_candidates = 0
+        n_skipped_by_guard = 0   # candidates with h_dd - E_0 < DIV_GUARD: dropped (bug ledger O-22 under singlet targeting)
         # Spin partners adaptive_sample's enrich_fn put in the bag: already in
         # the subspace, so not candidates (empty without enrichment).
         enrichment_only = ctx.extra.get('enrichment_only_decimals', ()) if ctx.extra else ()
@@ -1083,7 +1088,9 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
             # deliberately NOT used yet (it would change the oracle's values vs
             # every past run).  See docs/adaptive_scorer_gauge_and_floors.md.
             en_denominator = _cached_hdiag(candidate_occ_vec, candidate_decimal) - ground_state_energy
+            n_candidates += 1
             if en_denominator < DIV_GUARD:
+                n_skipped_by_guard += 1
                 continue
 
             # h_coupling = <d_i|H|psi_0> = sum_{d in bag} gs_coeff_d * <d_i|H|d>
@@ -1093,9 +1100,192 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
             en_correction = (h_coupling ** 2) / en_denominator
             total_en_gain += en_correction * sampling_prob
 
+        diagnostics.append({"round": ctx.round_number + 1, "uid": snap.uid, "candidates": n_candidates,
+                            "skipped_by_guard": n_skipped_by_guard, "score": total_en_gain})
         return total_en_gain
 
+    scorer.diagnostics = diagnostics
     return scorer
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  Configuration EN and residual norm: allocation scorers for spin-pure psi_0
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# Under --enforce_spin_symmetry psi_0 is the bag's lowest SINGLET, which need not be its lowest root, so make_en_scorer's
+# determinant denominator h_dd - E_0 can go negative for a reason that is spin, not energy (bug ledger O-22). An
+# open-shell M_s = 0 determinant mixes total spins and its diagonal sits below the singlet psi_0 can couple to (two open
+# shells: h_dd = E_singlet - K_ij). H|psi_0> has psi_0's spin, and so does its part on any one spatial configuration (S^2
+# only moves spins inside singly occupied orbitals; it never changes which spatial orbitals are occupied), so the
+# denominator that matches the numerator is the energy of that residual direction, not a determinant's.
+#
+#   en_config      per unseen spatial configuration P: r_P = <d|H|psi_0> on P's determinants,
+#                  eps_P = r_P.H_PP.r_P / |r_P|^2, D_P = (sqrt(gap^2 + 4|r_P|^2) - gap)/2 with gap = eps_P - E_0
+#                  (Izmaylov's note Eq. 19 with the sector a spatial configuration and the candidate its normalised residual,
+#                  capture fraction 1). D_P >= 0 for either sign of the gap; for a large gap it is |r_P|^2/gap (EN with a
+#                  spin-adapted denominator); when psi_0 is the bag's lowest state of its spin it is a lower bound on the drop
+#                  of that spin's lowest energy from adding P to the bag. A closed-shell P is one determinant (eps_P = h_dd).
+#                  Needs whole configurations (spin completion between rounds): one partly in the bag is an error.
+#                  Configurations whose |r_P|^2 is below COUPLING2_FLOOR (eigensolver noise) score 0: the Rayleigh
+#                  quotient of a noise vector is meaningless.
+#   residual_norm  sum over the state's unseen determinants of r_d^2 (Ha^2): make_en_scorer's numerator without its
+#                  denominator (the note's D_res on the unseen support). Sign- and spin-safe, blind to the gap.
+# With explicit amplitude access both weight by sampling probability (en_config: a configuration's summed probability, since
+# one draw brings it all in), else uniformly. r for every active state is computed once per round in one PyCI operator
+# (ucsf_support_residuals, as admission does). One diagnostics row per scored state: scorer.diagnostics.
+
+COUPLING2_FLOOR = 1e-16   # Ha^2: |r_P|^2 below this is treated as no coupling by make_en_config_scorer
+
+
+def two_state_lowering(v2: float, gap: float) -> float:
+    """(sqrt(gap^2 + 4 v2) - gap) / 2 for a squared coupling ``v2`` and gap = eps - E_0, in the cancellation-free form
+    for gap > 0 (two_state_energy_lowering's formula with v^2 and the gap given directly)."""
+    root = float(np.sqrt(gap * gap + 4.0 * v2))
+    return 2.0 * v2 / (root + gap) if gap > 0 else (root - gap) / 2.0
+
+
+def spatial_configuration_groups(occ_matrix: np.ndarray) -> List[np.ndarray]:
+    """Row indices of ``occ_matrix`` (interleaved occupation vectors) grouped by spatial occupation, in first-seen order."""
+    occ = np.asarray(occ_matrix).astype(np.int8)
+    spatial = occ[:, 0::2] + occ[:, 1::2]
+    groups: Dict[bytes, List[int]] = {}
+    for i, row in enumerate(spatial):
+        groups.setdefault(row.tobytes(), []).append(i)
+    return [np.array(rows, dtype=np.int64) for rows in groups.values()]
+
+
+def configuration_hamiltonian_blocks(det_arrays: List[np.ndarray], fcidump_path: str,
+                                     nelec: int) -> List[Tuple[np.ndarray, np.ndarray]]:
+    """[(rows, H_PP)] for every spatial configuration P among ``det_arrays``: the row indices of P's determinants and the
+    dense Hamiltonian on them in the Helm_between_SDs (interleaved) phase convention, core energy on the diagonal -- the
+    conventions of E_0 and of ucsf_support_residuals' r."""
+    import pyci
+
+    ham = _pyci_hamiltonian(fcidump_path)
+    occ_matrix = np.asarray([np.asarray(d) for d in det_arrays])
+    blocks = []
+    for rows in spatial_configuration_groups(occ_matrix):
+        wfn = pyci.fullci_wfn(ham.nbasis, nelec // 2, nelec - nelec // 2)
+        for i in rows:
+            wfn.add_det(list(_spinorb_to_ab(occ_matrix[i])))
+        n = len(rows)
+        if len(wfn) != n:
+            raise ValueError("a spatial configuration lists a determinant twice")
+        op = pyci.sparse_op(ham, wfn, nrow=n, ncol=n, symmetric=False)
+        block = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape).toarray()
+        phase = pyci_to_interleaved_phase(occ_matrix[rows])
+        blocks.append((rows, phase[:, None] * block * phase[None, :] + ham.ecore * np.eye(n)))
+    return blocks
+
+
+def _make_unseen_residuals(args: ReoptScorerArgs) -> Callable[[StateSnapshot, GlobalContext], Tuple[np.ndarray, np.ndarray]]:
+    """(positions of the state's out-of-bag determinants in its determinant list, r = <d|H|psi_0> on them, interleaved
+    convention). A round's first call computes r for every active state (ctx.extra['active_states']) in one PyCI operator;
+    later calls of the round read that. A direct call without the active states computes the one state."""
+    cache: Dict[str, Any] = {"key": None, "by_uid": {}}
+
+    def fill(states: Dict[str, Any], bag: List[Any], psi0: np.ndarray, in_bag: Set[int]) -> None:
+        uids, positions, supports = [], [], []
+        for uid, state in states.items():
+            pos = np.array([i for i, d in enumerate(state[1]) if int(d) not in in_bag], dtype=np.int64)
+            if pos.size == 0:
+                cache["by_uid"][uid] = (pos, np.zeros(0))
+                continue
+            uids.append(uid)
+            positions.append(pos)
+            supports.append([[state[0][i] for i in pos], [state[1][i] for i in pos], np.zeros(pos.size)])
+        for uid, pos, r in zip(uids, positions,
+                               ucsf_support_residuals(supports, bag, psi0, args.fcidump_path, args.nelec)):
+            cache["by_uid"][uid] = (pos, np.asarray(r, dtype=float))
+
+    def unseen_residuals(snap: StateSnapshot, ctx: GlobalContext) -> Tuple[np.ndarray, np.ndarray]:
+        if ctx.ground_state_energy is None or ctx.ground_state_vector is None:
+            raise ValueError("this scorer needs the ground state energy and vector in the context")
+        bag = list(ctx.all_discovered_sds)
+        psi0 = np.asarray(ctx.ground_state_vector, dtype=float)
+        if len(bag) != len(psi0):
+            raise ValueError(f"bag length ({len(bag)}) != ground-state vector length ({len(psi0)}): stale ground state")
+        key = (ctx.round_number, len(bag), float(ctx.ground_state_energy))
+        if cache["key"] != key:
+            cache["key"], cache["by_uid"] = key, {}
+            states = dict((ctx.extra or {}).get("active_states") or {})
+            states.setdefault(snap.uid, snap.state)
+            fill(states, bag, psi0, ctx.all_discovered_decimals)
+        if snap.uid not in cache["by_uid"]:
+            fill({snap.uid: snap.state}, bag, psi0, ctx.all_discovered_decimals)
+        return cache["by_uid"][snap.uid]
+
+    return unseen_residuals
+
+
+def make_en_config_scorer(args: ReoptScorerArgs) -> ScorerFn:
+    """Configuration EN with the two-state formula (see the section comment): sum over the state's unseen spatial
+    configurations P of weight_P * D_P, weight_P = P's summed sampling probability with explicit amplitude access, else 1.
+    Requires args.diagonalize_fn (psi_0 every round) and whole configurations in the bag (spin completion between rounds)."""
+    if args.diagonalize_fn is None:
+        raise ValueError("en_config needs args.diagonalize_fn (E_0 and psi_0 every round)")
+    unseen_residuals = _make_unseen_residuals(args)
+    blocks_by_uid: Dict[str, List[Tuple[np.ndarray, np.ndarray]]] = {}
+    diagnostics: List[Dict[str, Any]] = []
+
+    def scorer(snap: StateSnapshot, ctx: GlobalContext) -> float:
+        positions, residual = unseen_residuals(snap, ctx)
+        E0 = float(ctx.ground_state_energy)
+        if snap.uid not in blocks_by_uid:
+            blocks_by_uid[snap.uid] = configuration_hamiltonian_blocks(snap.det_arrays, args.fcidump_path, args.nelec)
+        r_at = dict(zip(positions.tolist(), residual.tolist()))
+        total = 0.0
+        n_scored = n_below = n_dets_below = 0
+        for rows, block in blocks_by_uid[snap.uid]:
+            n_out = sum(1 for i in rows.tolist() if i in r_at)
+            if n_out == 0:
+                continue
+            if n_out != len(rows):
+                raise ValueError(f"en_config: a spatial configuration of state {snap.uid} is partly in the bag; the scorer "
+                                 "needs whole configurations (--enrich_between_rounds)")
+            r = np.array([r_at[i] for i in rows.tolist()])
+            v2 = float(r @ r)
+            if v2 < COUPLING2_FLOOR:
+                continue
+            weight = float(np.sum(snap.probabilities[rows])) if args.explicit_access_to_qsense_amplitudes else 1.0
+            if args.explicit_access_to_qsense_amplitudes and weight < args.p_min:
+                continue
+            gap = float(r @ block @ r) / v2 - E0
+            total += weight * two_state_lowering(v2, gap)
+            n_scored += 1
+            n_below += int(gap < 0)
+            n_dets_below += int(np.count_nonzero(np.diag(block) - E0 < DIV_GUARD))
+        diagnostics.append({"round": ctx.round_number + 1, "uid": snap.uid, "unseen_determinants": int(len(positions)),
+                            "configurations_scored": n_scored, "configurations_below_E0": n_below,
+                            "determinants_below_E0": n_dets_below, "score": total})
+        return total
+
+    scorer.diagnostics = diagnostics
+    return scorer
+
+
+def make_residual_norm_scorer(args: ReoptScorerArgs) -> ScorerFn:
+    """Residual norm (see the section comment): sum over the state's unseen determinants of p_d r_d^2 with explicit
+    amplitude access (p_d >= args.p_min), else of r_d^2 (Ha^2). Requires args.diagonalize_fn."""
+    if args.diagonalize_fn is None:
+        raise ValueError("residual_norm needs args.diagonalize_fn (psi_0 every round)")
+    unseen_residuals = _make_unseen_residuals(args)
+    diagnostics: List[Dict[str, Any]] = []
+
+    def scorer(snap: StateSnapshot, ctx: GlobalContext) -> float:
+        positions, residual = unseen_residuals(snap, ctx)
+        if args.explicit_access_to_qsense_amplitudes:
+            p = np.asarray(snap.probabilities)[positions]
+            keep = p >= args.p_min
+            total = float(np.sum(p[keep] * residual[keep] ** 2))
+        else:
+            total = float(residual @ residual)
+        diagnostics.append({"round": ctx.round_number + 1, "uid": snap.uid, "unseen_determinants": int(len(positions)),
+                            "score": total})
+        return total
+
+    scorer.diagnostics = diagnostics
+    return scorer
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  Oracle-Free EN-Bandit  (SW-UCB tempered, sliding-window)

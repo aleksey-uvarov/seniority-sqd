@@ -766,7 +766,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
                 cmd.extend(['--en_bandit_beta', str(config['en_bandit_beta'])])
             if config.get('en_bandit_skip_unfunded'):
                 cmd.append('--en_bandit_skip_unfunded')
-        if (config.get('adaptive_sampling_scorer') == 'en'
+        if (config.get('adaptive_sampling_scorer') in ('en', 'en_config', 'residual_norm')
                 and config.get('explicit_access_to_qsense_amplitudes') is False):
             cmd.append('--no_explicit_access_to_qsense_amplitudes')
         if config.get('enrich_between_rounds'):
