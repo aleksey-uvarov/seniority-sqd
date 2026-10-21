@@ -1,0 +1,356 @@
+# Spin-targeted rerun of the psi_0-referenced EN-CSF angles on N2 (10e,14o), window 0-13 (declared 2026-10-20, before any run; owner
+# "go" 2026-10-20). Owner decisions behind it: psi_0 angles require spin targeting (bug ledger O-28, 2026-10-19); the donors of a
+# rebuilt row without direct coefficients are the direct rows of all the round's candidates, before admission (O-29, 2026-10-20);
+# the closed-shell reference with every angle capped at pi/4 is the control that separates the cap from the change of reference.
+# Every arm: --enforce_spin_symmetry with between-round spin completion (it needs it), seed {0} at all three geometries, D_res > 1e-6,
+# R = 3, exact PT without amplitude access (en) and uniform over the admitted states (uniform_sectors), 1e5-1e7 shots, replicate 1
+# (seed_salt as the earlier studies, so replicate 1 pairs with theirs; the spin-targeted bags differ from round 2 on). Arms, in run order:
+#   psi_0 angles capped at pi/4, donors from the round's candidates (the method);
+#   closed-shell angles, every one capped at pi/4 (the control);
+#   closed-shell angles as cached (the baseline, spin-targeted);
+#   psi_0 angles capped, donors from the round's admitted candidates only (the cheaper variant; owner: run if time allows).
+# UCSF cache: the psi_0 study's (pair_selection.pkl already in each entry), shared; rebuilds are keyed apart by their donor source.
+
+# 2026-10-20: every EN-CSF angle is now capped at pi/4 (bug ledger O-31). The runs of this study were made under the older rules
+# (en_csf_angle_cap psi_ref_own_rows; the psi_0 arms rebuilt_angles, the closed-shell capped control every_angle); the knob values
+# below are the current names of their options, and the driver refuses to add runs under the new rule to these sweep roots.
+
+[study]
+name = "n2_14o_window0-13_psi0_angles_spin_targeted"
+label = "N$_2$ (cc-pVDZ, 10e,14o), window 0-13, sector admission, spin-targeted, psi$_0$-referenced EN-CSF angles"
+chem_acc_ha = 0.0016
+min_shots = 10000
+fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 14o) active space: frozen core 2, frozen virtuals 12", "singlet-targeted solves"]
+output_dir = "results/n2_14o/window0-13_psi0_angles_spin_targeted"
+sweep_root = "experiments/N2_14o_sweep_psi0_angles_spin_targeted"
+name_knobs = ["senset", "angles", "window", "enrich_between_rounds", "enrich", "split_spins", "pp_rot"]
+held_fixed = { rounds = 3, window = 1 }
+
+[systems."1.10"]
+geometry = "1.10"
+label = "N$_2$ 1.10 \\AA"
+nelec = [5, 5]
+[systems."1.10".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_FCIDUMP"
+
+[systems."1.50"]
+geometry = "1.50"
+label = "N$_2$ 1.50 \\AA"
+nelec = [5, 5]
+[systems."1.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_FCIDUMP"
+
+[systems."2.50"]
+geometry = "2.50"
+label = "N$_2$ 2.50 \\AA"
+nelec = [5, 5]
+[systems."2.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_FCIDUMP"
+
+# ── the method: psi_0 angles capped at pi/4, donors from the round's candidates ──────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]
+replicates = 1
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_capped_donors_round_candidates"
+label = "Spin-targeted, D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles capped at $\\pi/4$, donors: the round's candidates"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "previous_round_psi0"
+en_csf_angle_donor_source = "round_candidates"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 5
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── control: closed-shell angles, every one capped at pi/4 ──────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]
+replicates = 1
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+suffix = "spin_admission_support_residual_norm_1e-6_angleref_closed_shell_reference_capped"
+label = "Spin-targeted, D$_\\mathrm{res}$ > 1e-6, closed-shell angles capped at $\\pi/4$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "fixed_reference"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 5
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── baseline: closed-shell angles as cached ──────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]
+replicates = 1
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+suffix = "spin_admission_support_residual_norm_1e-6_sectors0"
+label = "Spin-targeted, D$_\\mathrm{res}$ > 1e-6, closed-shell angles"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 5
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── cheaper variant: psi_0 angles capped, donors from the round's admitted candidates ──────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]
+replicates = 1
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_capped_donors_round_admitted_candidates"
+label = "Spin-targeted, D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles capped at $\\pi/4$, donors: the round's admitted candidates"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3]
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "previous_round_psi0"
+en_csf_angle_donor_source = "round_admitted_candidates"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 5
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── analysis ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+[benchmark]
+exact_pt_amplitude_access = false
+label = "Headline: spin-targeted sector admission (D$_\\mathrm{res}$ > 1e-6 Ha$^2$ from {0}), EN-CSF angles referenced to the previous round's $\\psi_0$, capped at $\\pi/4$, donors from the round's candidates, exact PT without amplitude access, window 0-13 (CSF-span screen 1e-12), W = 1, R = 3, final analytical rotation (20)."
+
+[benchmark.qsense]
+experiment = ["n2_14o_window0-13_psi0_angles_spin_targeted_HF_sen0-2-4-6-8_angles-en-csf_window1_enrichrounds_enrich_nosplitspins_pprot-analytical_max20_spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_capped_donors_round_candidates"]
+method = ["en"]
+rounds = [3]
+pp_rot = "analytical_max20"
+
+[benchmark.variants]
+knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds", "scorer"]
+
+[benchmark.figures]
+by_angles = true
+by_scorer = false
+drop_replicate_points = false
+
+[benchmark.hci]
+tol = 1e-8
+frames = ["HF"]
+eps = [0.01, 0.003, 0.001, 0.0003, 0.0001]
+seeds = ["hf"]
+af_valid_frames = []
+
+[[ablation]]
+name = "angle_reference_exact_pt"
+description = "Spin-targeted: closed-shell angles (reference), closed-shell angles capped at pi/4 (the control), psi_0 angles capped at pi/4 with candidate donors (the method); seed {0}, D_res > 1e-6, same seeds."
+factor = "angle_method"
+reference = "fixed_reference__cap_psi_ref_own_rows"
+levels = ["fixed_reference__cap_psi_ref_own_rows", "fixed_reference__cap_every_angle", "previous_round_psi0__cap_rebuilt_angles"]
+filter = { angle_donor_source = ["round_candidates", "none"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3], first_round_uniform_frac = "unset" }
+blocks = ["system"]
+defined_by = ["en_csf_angle_reference", "en_csf_angle_cap", "en_csf_angle_donor_source"]
+dimension = true
+
+[[ablation]]
+name = "donor_source_exact_pt"
+description = "Spin-targeted psi_0 angles capped at pi/4: donors from the round's candidates (reference) against donors from the round's admitted candidates only."
+factor = "angle_donor_source"
+reference = "round_candidates"
+levels = ["round_candidates", "round_admitted_candidates"]
+filter = { angle_method = ["previous_round_psi0__cap_rebuilt_angles"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3], first_round_uniform_frac = "unset" }
+blocks = ["system"]
+defined_by = ["en_csf_angle_donor_source"]
+dimension = true
+
+[[ablation]]
+name = "angle_reference_uniform_sectors"
+description = "Spin-targeted: closed-shell angles (reference), closed-shell angles capped at pi/4 (the control), psi_0 angles capped at pi/4 with candidate donors (the method); seed {0}, D_res > 1e-6, same seeds."
+factor = "angle_method"
+reference = "fixed_reference__cap_psi_ref_own_rows"
+levels = ["fixed_reference__cap_psi_ref_own_rows", "fixed_reference__cap_every_angle", "previous_round_psi0__cap_rebuilt_angles"]
+filter = { angle_donor_source = ["round_candidates", "none"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["uniform_sectors"], rounds = [3], first_round_uniform_frac = "unset" }
+blocks = ["system"]
+defined_by = ["en_csf_angle_reference", "en_csf_angle_cap", "en_csf_angle_donor_source"]
+dimension = true
+
+[[ablation]]
+name = "donor_source_uniform_sectors"
+description = "Spin-targeted psi_0 angles capped at pi/4: donors from the round's candidates (reference) against donors from the round's admitted candidates only."
+factor = "angle_donor_source"
+reference = "round_candidates"
+levels = ["round_candidates", "round_admitted_candidates"]
+filter = { angle_method = ["previous_round_psi0__cap_rebuilt_angles"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["uniform_sectors"], rounds = [3], first_round_uniform_frac = "unset" }
+blocks = ["system"]
+defined_by = ["en_csf_angle_donor_source"]
+dimension = true

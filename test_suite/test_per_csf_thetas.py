@@ -289,8 +289,9 @@ def test_direct_rows_reproduce_theta_from_their_own_energies(computed, psi_ref):
     """The exported energies must be sufficient to re-derive theta offline.
 
     c1 = H_ref_csf/(E_ref - E_csf), c2 = H_ref_csf_ia/(E_ref - E_csf_ia),
-    theta = arctan2(c2*sign(c1), |c1|). If this fails the energy columns are
-    decorative rather than auditable.
+    theta = clip_to_quarter_pi(arctan2(c2*sign(c1), |c1|)) (every angle is
+    capped at pi/4). If this fails the energy columns are decorative rather
+    than auditable.
     """
     _, info = psi_ref
     _, _, _, _, rows = computed
@@ -304,7 +305,7 @@ def test_direct_rows_reproduce_theta_from_their_own_energies(computed, psi_ref):
         assert c1 == pytest.approx(H_ref_csf / (E_ref - E_csf), rel=1e-9)
         assert c2 == pytest.approx(H_ref_csf_ia / (E_ref - E_csf_ia), rel=1e-9)
         assert theta == pytest.approx(
-            float(np.arctan2(c2 * np.sign(c1), abs(c1))), rel=1e-9)
+            pct.clip_to_quarter_pi(float(np.arctan2(c2 * np.sign(c1), abs(c1)))), rel=1e-9)
         checked += 1
     assert checked > 0
 
@@ -476,3 +477,36 @@ def test_uncapped_self_row_would_have_exceeded_the_cap(sen0_self_row):
     """Guards the guard: without clip_to_quarter_pi the raw c2 is outside the cap here."""
     _psi, _info, _CSF, _pool, thetas, rows, _h = sen0_self_row
     assert any(abs(r[6]) > abs(t) + 1e-9 for r, t in zip(rows, thetas))
+
+
+def test_intruder_coefficients_read_the_denominator_sign():
+    E_ref, h = -1.0, 0.1
+    below, above = -1.5, -0.5                                   # E_x below E_ref is the intruder (E_ref - E_x > 0)
+    c_below, c_above = h / (E_ref - below), h / (E_ref - above)
+    assert pct.intruder_coefficients(c_below, h, c_above, h) == "c1"
+    assert pct.intruder_coefficients(-c_above, -h, -c_below, -h) == "c2"  # a negative coupling flips both signs
+    assert pct.intruder_coefficients(c_below, h, c_below, h) == "c1 c2"
+    assert pct.intruder_coefficients(0.0, h, None, None) == ""            # zeroed or padded: no denominator
+
+
+def _intruder_by_energies(row, E_ref):
+    (_sen, _i, _a, _theta, c1, _r1, c2, _r2, _tier, E_csf, E_csf_ia, _h1, _h2, _o1, _o2) = row
+    return " ".join(name for name, c, E in (("c1", c1, E_csf), ("c2", c2, E_csf_ia))
+                    if c not in (None, 0.0) and E is not None and E < E_ref)
+
+
+@pytest.mark.parametrize("fixture", ["computed", "sen0_self_row"])
+def test_intruder_flags_and_counts_match_the_energies(fixture, request, psi_ref):
+    if fixture == "computed":
+        _, _, _, summary, rows = request.getfixturevalue("computed")
+        E_ref = psi_ref[1]["E_ref"]
+    else:
+        _psi, info, _CSF, _pool, _thetas, rows, _h = request.getfixturevalue("sen0_self_row")
+        E_ref, summary = info["E_ref"], None
+    for row in rows:
+        assert pct.intruder_coefficients(row[4], row[11], row[6], row[12]) == _intruder_by_energies(row, E_ref)
+    if summary is not None:
+        assert summary["intruders_direct"] == sum(1 for r in rows if r[8] == pct.TIER_DIRECT and _intruder_by_energies(r, E_ref))
+        assert "intruders_direct=" in pct.format_theta_summary(summary) and "intruders_donor=" in pct.format_theta_summary(summary)
+    assert "intruders_direct=unrecorded" in pct.format_theta_summary(
+        {pct.TIER_DIRECT: 1, pct.TIER_DONOR: 0, pct.TIER_POOL: 0, "ref_sen": 0, "ref_ndets": 1, "E_ref": -1.0})

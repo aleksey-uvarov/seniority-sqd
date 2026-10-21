@@ -1,0 +1,479 @@
+# Sector admission pilot (2026-10-14, owner): from round 2 on, a state gets shots only once H connects its open-shell pattern to the
+# previous round's psi_0 and its admission score passes a threshold (main.py --sector_admission_scorer; Izmaylov's adaptive subspace
+# expansion note, 2026-10-10). Arms, all exact PT without amplitude access (en), EN-CSF angles, R = 3 and 9, one replicate:
+#   all states from round 1 | sector growth from the seed, step 4 | admission by two-state energy lowering (Ha) | admission by the
+#   support residual norm (Ha^2), one experiment per threshold, both with every sector open from round 2 (the step spans the seniority set), so admission alone decides.
+# Seeds as in the earlier growth runs (owner): Fe2S2 from the seniority-10 CSFs ({10}). seed_salt pairs replicate 1 with the important reruns' replicate 1.
+# Pilot scale and local; thresholds are a first calibration.
+[study]
+name = "fe2s2_10o_sector_admission"
+label = "[2Fe--2S] (10e,10o), sector admission"
+chem_acc_ha = 0.0016
+min_shots = 10000
+output_dir = "results/fe2s2/sector_admission"
+sweep_root = "experiments/Fe2S2_sweep_sector_admission"
+name_knobs = ["senset", "angles", "pp_rot"]
+held_fixed = { rounds = 3, window = 1 }
+
+[systems."fe2s2"]
+geometry = "fe2s2"
+label = "[2Fe--2S]"
+nelec = [5, 5]
+af_blocks = [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]
+[systems."fe2s2".frames]
+CASSCF = "hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805"
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en", "uniform"]     # uniform added 2026-10-14 (owner): non-adaptive uniform over every state, a negative control
+replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "all_states"
+label = "All states from round 1"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
+replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "growth_sectors10_step4"
+label = "Sector growth from {10}, step 4"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [4, 9]     # from {10}, step 4 reaches seniority 0 only in round 4 (no step above 4: owner, 22e16o sketch)
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
+replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_two_state_energy_lowering_1e-4"
+label = "Sector admission, two state energy lowering above 1e-4 Ha"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
+replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_two_state_energy_lowering_1e-5"
+label = "Sector admission, two state energy lowering above 1e-5 Ha"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-5
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
+replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_two_state_energy_lowering_1e-6"
+label = "Sector admission, two state energy lowering above 1e-6 Ha"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-6
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
+replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_support_residual_norm_1e-4"
+label = "Sector admission, support residual norm above 1e-4 Ha$^2$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-4
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
+replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_support_residual_norm_1e-6"
+label = "Sector admission, support residual norm above 1e-6 Ha$^2$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en", "uniform_sectors"]     # uniform_sectors added 2026-10-14 (owner): the same selection, shots uniform over the active states (negative control)
+replicates = 3     # 1 on 2026-10-14 (pilot); 2 and 3 added the same day (owner)
+seed_salt = "fe2s2"     # the important-reruns seeds: replicate 1 draws as that study's replicate 1 (paired)
+cache_dir = "experiments/Fe2S2_sweep_sector_admission/ucsf_cache"
+suffix = "admission_support_residual_norm_1e-8"
+label = "Sector admission, support residual norm above 1e-8 Ha$^2$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 9]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10     # every sector open from round 2: admission alone decides
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-8
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["none", "analytical_max20"]
+
+# UCJ-SQD baseline: the important reruns' CASSCF-basis experiment (owner, 2026-10-14), read only.
+[[experiment]]
+dir = "experiments/Fe2S2_sweep_important_reruns/fe2s2_CASSCF_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none"
+generate = false
+driver = "ucj"
+systems = ["fe2s2"]
+frame = "CASSCF"
+label = "UCJ-SQD, CASSCF-basis Hamiltonian"
+
+[benchmark]
+exact_pt_amplitude_access = false
+label = "Headline (owner, 2026-10-16): sector admission by the support residual norm above 1e-6 Ha^2, as for N2, exact PT without amplitude access, EN-CSF angles, R = 3."
+
+[benchmark.ucj]
+reps = [1, 2, 3]
+frame = "CASSCF"
+include_legacy = true
+rotated = false             # UCJ-SQD energy before any rotation, as in the important reruns
+
+[benchmark.ucj.curve]
+reps = [3]
+split_spins = [true]
+
+[benchmark.qsense]
+experiment = ["admission_support_residual_norm_1e-6"]
+method = ["en"]
+rounds = [3]
+pp_rot = "analytical_max20"
+
+[benchmark.variants]
+knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds", "scorer"]
+
+[benchmark.hci]
+tol = 1e-8
+frames = ["CASSCF"]
+eps = [1e-3, 1e-4, 1e-5]
+seeds = ["hf", "af"]
+af_valid_frames = ["CASSCF"]
+
+# ── analysis declarations (added 2026-10-14 after the first runs; one replicate, so the tests are descriptive) ──
+# Every filter lists rounds: otherwise held_fixed (R = 3) would drop the R = 9 rows.
+# Growth runs at R = 4 and 9, admission and all states at R = 3 and 9: only R = 9 pairs across them.
+
+[[ablation]]
+name = "growth_vs_all_states"
+description = "Sector growth from {10} (step 4) against all states from round 1, exact PT without amplitude access (pairs at R = 9 only)."
+factor = "sector_selection"
+reference = "all_states"
+levels = ["all_states", "growth"]
+filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 4, 9] }
+blocks = ["rounds"]
+defined_by = ["gradual_sector_growth", "initial_sectors", "sector_step"]
+dimension = true
+
+[[ablation]]
+name = "admission_residual_norm_vs_growth"
+description = "Sector admission by the support residual norm (1e-4, 1e-6, 1e-8 Ha^2) against sector growth, both from {10} (pairs at R = 9 only). psi_0 from {10} is the S = 5 state, so admission never leaves the seed."
+factor = "sector_selection"
+reference = "growth"
+levels = ["growth", "support_residual_norm_0.0001", "support_residual_norm_1e-06", "support_residual_norm_1e-08"]
+filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 4, 9] }
+blocks = ["rounds"]
+defined_by = ["sector_step", "sector_admission_scorer", "sector_admission_threshold"]
+dimension = true
+
+[[ablation]]
+name = "admission_two_state_vs_growth"
+description = "Sector admission by the two-state energy lowering (1e-4, 1e-5, 1e-6 Ha) against sector growth, both from {10} (pairs at R = 9 only)."
+factor = "sector_selection"
+reference = "growth"
+levels = ["growth", "two_state_energy_lowering_0.0001", "two_state_energy_lowering_1e-05", "two_state_energy_lowering_1e-06"]
+filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 4, 9] }
+blocks = ["rounds"]
+defined_by = ["sector_step", "sector_admission_scorer", "sector_admission_threshold"]
+dimension = true
+
+[[ablation]]
+name = "rounds"
+description = "R = 3 (reference) against R = 9 for all states and every admission arm, exact PT without amplitude access (growth has no R = 3)."
+factor = "rounds"
+reference = 3
+levels = [3, 9]
+filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false] }
+blocks = ["sector_selection"]
+dimension = true
+
+# Negative controls (added 2026-10-14, owner): the allocation inside a fixed selection, and adaptivity against none.
+[[ablation]]
+name = "allocation_within_selection"
+description = "Inside each sector selection (growth and every admission threshold), shots uniform over the active states (uniform_sectors, reference) against exact PT without amplitude access."
+factor = "scorer"
+reference = "uniform_sectors"
+levels = ["uniform_sectors", "en_noamp"]
+filter = { pp_rot = ["analytical_max20"], gradual_sector_growth = [true], rounds = [3, 4, 9] }
+blocks = ["system", "rounds", "sector_selection"]
+curves_by = "sector_selection"     # one curve (and one test) per selection; panel rows are the round counts
+defined_by = ["method", "amp_access"]
+dimension = true
+
+[[ablation]]
+name = "exact_pt_vs_uniform"
+description = "Exact PT without amplitude access (all states from round 1, R = 3) against non-adaptive uniform sampling over every state (reference)."
+factor = "scorer"
+reference = "uniform"
+levels = ["uniform", "en_noamp"]
+filter = { pp_rot = ["analytical_max20"], gradual_sector_growth = [false], rounds = [3] }
+blocks = ["system"]
+defined_by = ["method", "amp_access", "rounds", "adaptation", "exploration", "exploration_first_round", "enrich_between_rounds", "window", "beta", "skip_unfunded", "first_round_uniform_frac", "first_round_share", "round1_share"]
+dimension = true

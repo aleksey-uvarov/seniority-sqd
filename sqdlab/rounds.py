@@ -66,11 +66,15 @@ def history_metrics(history: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
                    funded_zero_new_share=float((funded.new_dets_this_round.dropna() == 0).mean())
                        if 'new_dets_this_round' in funded and funded.new_dets_this_round.notna().any() else np.nan,
                    shots_round=float(group.shots_round_total.sum()),
-                   shots_cumulative=float(group.shots_cumulative.sum()))
+                   shots_cumulative=float(group.shots_cumulative.sum()),
+                   n_funded_cumulative=int((group.shots_cumulative > 0).sum()))
         rows.append(row)
         tagged = group.assign(lead_sen=pd.to_numeric(group.uid.astype(str).str.extract(r'lead_sen=(\d+)', expand=False)))
         for sen, sector in tagged.groupby('lead_sen', dropna=False):
             sectors.append(dict(round=int(number), lead_sen=sen, n_states=len(sector),
+                                n_funded_states=int((sector.shots_round_total > 0).sum()),
+                                shots_round=float(sector.shots_round_total.sum()),
+                                new_dets_round=float(sector.new_dets_this_round.sum()) if 'new_dets_this_round' in sector else np.nan,
                                 uniform_share=len(sector) / len(group),
                                 shots_cumulative=float(sector.shots_cumulative.sum()),
                                 cumulative_share=float(sector.shots_cumulative.sum() / row['shots_cumulative'])
@@ -106,6 +110,8 @@ def load(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None, 
                 continue
             identity = identities.iloc[0][key_columns].to_dict()
             identity['history_file'] = display_path(path)
+            # the reference energy of the run's system, for the error of every round's intermediate diagonalization
+            identity['E_ref'] = found.E_ref.dropna().iloc[0] if 'E_ref' in found and found.E_ref.notna().any() else np.nan
             try:
                 history = pd.read_csv(path)
                 round_metrics, sector_metrics = history_metrics(history)
@@ -115,7 +121,8 @@ def load(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None, 
                     if 'round' not in summary or summary.duplicated('round').any():
                         raise ValueError('Missing/duplicate round in summary')
                     # Summary is authoritative for intermediate solve and determinant counts.
-                    fields = ['round', 'new_this_round', 'enriched_this_round', 'cumulative_unique_dets', 'E0', 'diag_tol']
+                    fields = ['round', 'new_this_round', 'enriched_this_round', 'cumulative_unique_dets', 'E0', 'diag_tol',
+                              'n_admitted', 'n_candidates', 'n_newly_admitted']
                     round_metrics = round_metrics.merge(summary[[c for c in fields if c in summary]], on='round', how='left', validate='one_to_one')
                 else:
                     issues.append(dict(file=display_path(path), issue='missing_round_summary', candidates=1))

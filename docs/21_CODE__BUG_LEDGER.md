@@ -2,7 +2,8 @@
 
 Snapshot: written 2026-09-29 against the working tree, updated 2026-09-30 for `main` after the repository cleanup
 (fix commits below are `main` commits), and updated 2026-10-06 against the working tree of branch `sector-growth` (R-38 to R-43,
-O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
+O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21), and on 2026-10-15 against branch `sector-admission` at `36785f52`
+(R-51, O-22 to O-27; not merged), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31, uncommitted); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
 `sqdlab/legacy/history.py` (`CODE_CHANGES`). Paths marked † live on the tag `investigations-2026-09-30`
 (`docs/solved/README.md`).
 
@@ -30,6 +31,13 @@ Rules used here:
 - **Status 2026-10-06.** Postponed by the owner. Everything known (where it shows up in the re-runs, the structural zero of the
   exact-PT scorer on spin-pure S > 0 roots, why completion between rounds makes it worse, what was tried) is collected in
   `docs/unsolved/spin_targeting_and_spin_traps.md`.
+- **Status 2026-10-15 (branch `sector-admission`, `36785f52`).** Singlet targeting exists behind the off-by-default
+  `--enforce_spin_symmetry` (`main.TOTAL_SPIN = 0`): every diagonalization (adaptive rounds, final solve, `--rotate_orbitals`
+  re-solves) returns the lowest root of H + λŜ² (λ = 1 Ha) on a set closed under Ŝ², through
+  `utils_sample_reallocation_optimized.ground_state` / `singlet_ground_state`. It needs `--enrich_samples` (and
+  `--enrich_between_rounds` for adaptive runs) and is refused with `--split_spins` and `en_bandit_block`; a failed singlet solve
+  raises `SpinTargetingError` and stops the run. Without the flag (every run so far) the behaviour above is unchanged, so the item
+  stays OPEN for reported data. New consequences: O-22 (EN denominators) and O-24 (warm-start trap).
 
 ### O-3 Fe2S2 MP2 (`broken` orbital energies) runs all land on one energy — DISPUTED cause
 
@@ -89,8 +97,8 @@ at 1e-4 in the re-run (`docs/old_investigations/adaptive_scorer_investigation_ha
 
 ### O-10 Stale help text and docstrings — OPEN (documentation)
 
-- `--adaptive_sampling_scorer` help still lists `product_space_en` and `string_novelty` (`main.py`),
-  removed in `8aa8a0a7`; passing them raises `ValueError`.
+- ~~`--adaptive_sampling_scorer` help still lists `product_space_en` and `string_novelty` (`main.py`),
+  removed in `8aa8a0a7`; passing them raises `ValueError`.~~ Fixed in `8b0a618b` (the help now lists the scorers that exist).
 - `main.fcidump_to_utilcsf` docstring: "Unused" (`main.py`), but it is called for `--orbene_source broken`.
 - `--en_bandit_window` and `--en_bandit_beta` help say they apply to `en_bandit_loo` and `en_bandit_block` only; `main.py` passes both
   to `en_bandit_loo_goodturing` too, and that scorer uses the window (checked 2026-10-06; the question was open in the 2026-10-03 handoff).
@@ -166,7 +174,10 @@ relative eigenvalue tolerance: tighter than the notebook's Davidson, but not mea
 study at epsilon_1 = 1e-12 may depend on it. The owner is testing epsilon_1 and the eigensolver tolerance on the cluster (2026-10-08). Fix: pass `tol_residual` well below sqrt(epsilon_1) (or solve to 1e-14 and check), then recompute.
 Since 2026-10-08 the production screen keeps its weights in the CSF cache entry (`csf_span_weights_tol1e-10.npy`, `screen_csfs(..., cache_entry_dir)`), so a tolerance change gets a new file instead of reading old weights; the 1e-11 floors of 2026-10-09 (`experiments/seniority_weights_by_frame_2026-10-09/n2_14o_cutoff_floors.csv`) carry the same caveat.
 
-### O-22 The UCSF warm-up spends hours on Python CSF matrix elements — OPEN (performance, 2026-10-09)
+### O-32 The UCSF warm-up spends hours on Python CSF matrix elements — OPEN (performance, 2026-10-09)
+
+Numbered O-22 on `main` until the 2026-10-21 merge of `sector-admission`, whose O-22 (EN denominators under spin targeting) is cited
+far more widely; this item was renumbered instead.
 
 The UCSF generation of the window 0-13 study took 6,600-9,440 s per geometry (6 workers; everything else in the warm-up under 35 s). The
 pair selection (`select_ia_pairs_parallel._process_one_csf`) builds, for every CSF and every candidate pair, the pair-excited CSF's
@@ -178,6 +189,199 @@ Proposed fix, same numbers: all CSF-CSF elements as C^T H C with the PyCI sparse
 the enlarged matrix's lowest eigenvalue from one base diagonalization plus a secular equation per added CSF; verify bit-for-bit pair
 order against the three window 0-13 UCSF caches. It probably also removes O-19 (same worker pool). Until then the Trillium script
 (`experiments/ref_scripts/run_n2_14o_window0-13_growth_trillium.sh`) warms the caches in a separate job, three at once at 9 workers.
+
+### O-22 EN-family scorers assume E0 is the lowest root; `--enforce_spin_symmetry` breaks that — OPEN (owner decision)
+
+- **Evidence.** Hostile review, 2026-10-15. With a singlet-targeted ψ0 that is not the bag's lowest root, E0 is an excited root of
+  the bag, so h_dd ≥ E0 no longer holds for every bag determinant. An M_s = 0 open-shell determinant sits about an exchange
+  integral below its singlet, so this is common in the spin-trap regime the flag is for. Measured on H8 at 1.9 Å (STO-3G),
+  spin-complete bags whose lowest root had S = 3 or 4: 2-10 bag determinants per bag with h_dd < E0, and 54-154 of about 2,200
+  coupled out-of-bag determinants with h_dd < E0.
+- **Code.** `make_en_scorer` skips out-of-bag determinants with an EN denominator below `DIV_GUARD` (it drops them); the deflated-LOO
+  and Good-Turing scorers clamp `max(h_dd − E0, 0)` on bag determinants (comment "variational: h_dd >= E0 for d in S").
+- **Data impact.** The only runs with the flag so far are the singlet-targeted reference runs of branch `candidate-proposals` (`experiments/run_candidate_proposals_reference_states.sh`: exact PT without amplitude access, D_res > 1e-4, 1e6 shots); their allocation and their
+  round references carry this bias, and so does any comparison against them (e.g. the spin-effect estimate in
+  `docs/unsolved/2026-10-15_n2_14o_sector_admission.md`, Limitation 1). Any run with the flag and an EN-family allocation scorer
+  steers on a biased signal in exactly the regime it targets. Without the flag E0 is the set's lowest root, so bag determinants
+  are safe, but out-of-set determinants with h_dd < E0 are skipped the same way (not counted in any stored run). The denominator policy under targeting is undecided
+  (`docs/unsolved/spin_targeting_and_spin_traps.md`, Proposed fixes 2).
+- **Status 2026-10-18 (committed `8b0a618b` on `sector-admission`; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`).**
+  - New allocation scorers that cannot go negative:
+    - `en_config`: two-state EN per unseen spatial configuration P, D_P = (sqrt(gap² + 4\|r_P\|²) − gap)/2, where gap uses the
+      energy of the singlet direction ψ0 couples to. It is ≥ 0 by construction and needs `--enrich_between_rounds`.
+    - `residual_norm`: Σ ⟨d\|H\|ψ0⟩² over unseen determinants.
+  - `make_en_scorer` now counts what its guard drops (`scorer_diagnostics_<stem>.csv`); its scores are unchanged.
+  - Measured with targeting, admission D_res > 1e-6 and R = 3 or 9: the guard dropped 0 candidates, and en_config found 0
+    configurations below E0, in every Fe2S2 {10}, N2 10o (1.10, 1.50, 2.50 Å) and N2 14o (1.10, 1.50 Å) run.
+  - Only the Fe2S2 {0} stress test had them: 2,524–3,742 candidates dropped per run.
+  - Where nothing is dropped, en_config matches en within 1%.
+  - The deflated-LOO and Good-Turing clamps are not changed (both scorers are refused under growth and admission).
+  - Memory note (review 2026-10-21, deferred): `make_en_config_scorer` keeps the dense H_PP block of every configuration of
+    every state it has scored (`blocks_by_uid`), bag configurations included, and never frees them. Measured on N2 10o:
+    ~130 µs per block, 8,953 configurations in 1.16 s and 9.4 MB. Estimated if every state ends up active: ~6×10⁵
+    configurations, ~80 s and ~7.5 GB at full N2 14o; ~9.4 GB at Fe2S2 22e16o up to seniority 10. Fix before such runs:
+    store the blocks as CSR (~10–43 % of entries are nonzero) or build them only for configurations with unseen determinants.
+  - Caveat found in review (2026-10-21): below E0 en_config's D_P tends to |gap| as the coupling vanishes, so a weakly coupled
+    configuration whose residual direction lies below E0 scores about its depth, not its coupling, and the score jumps from 0
+    to about |gap| at the fixed coupling floor (1e-16 Ha², not tied to `--eigensolver_tol`). On an N2 10o singlet spin-trap
+    bag such configurations held 41% of the score at tol 1e-8 and 81% at 1e-6, where D_P exceeded the exact drop once (1 mHa).
+    Only the Fe2S2 {0} stress test reaches gap < 0 in the runs above. Comment at `COUPLING2_FLOOR`.
+  - The item stays OPEN until the owner picks the policy.
+
+### O-23 en-csf direct angles from noise-level couplings — OPEN (pre-existing)
+
+- **Evidence.** Hostile review, 2026-10-15, on the exported `csf_pair_selection.csv` files. θ = arctan2(c2·sign(c1), |c1|) uses only
+  the ratio, and the direct tier needs only |c1|, |c2| > `THETA_COEF_THRSH` = 1e-12 (`per_csf_thetas.py`). N2 2.50 Å, HF reference:
+  24 of 58 direct angles have |c1| or |c2| < 1e-6 (c1 = c2 = 5.7e-9 gives θ = π/4; c1 = 9.8e-9, c2 = 1.97e-8 gives 1.108 rad). These
+  are seniority-2 single excitations from HF, whose couplings Brillouin's theorem sets to zero, so the angles are SCF-residual noise
+  turned into O(1) rotations. Fe2S2: 294 of 885 direct angles involve |c| < 1e-6, 201 of them with |θ| > 0.3 (up to 1.569 rad); with
+  no symmetry there, some may be real weak couplings.
+- **Data impact.** Every en-csf run (the angle set is cached per UCSF entry). Energy impact not measured. No test asserts that a pair
+  with couplings at the SCF-noise level gets no direct angle. Related to the reference choice (`docs/unsolved/pt_angles_reference_choice.md`).
+
+### O-24 The warm-started round solve can stay in the previous ground state's spatial symmetry — OPEN (pre-existing for the plain path)
+
+- **Mechanism.** Each round warm-starts the eigensolver from the previous ψ0, padded with zeros. With symmetry-adapted orbitals H is
+  block-diagonal by Abelian irrep on any determinant set, so when the lowest root's irrep changes between rounds the start has exactly
+  zero overlap with the new ground state and the Krylov solve stays in the old irrep.
+- **Plain path (flag off; PyCI `op.solve(c0=...)`).** Hostile review, 2026-10-15: on H8, 15 of 50 checkpoint solves trapped (5 to
+  120 mHa); synthetic N2 10o bag sequences up to 936 mHa (1.10 Å) and 475 mHa (2.50 Å). No existing round summary shows the signature
+  (E0 rising between rounds; 11,409 files scanned, necessary but not sufficient), plausibly because every seed holds the closed-shell
+  reference. The final solve is cold (random start), so its energy is not trapped; but the round psi_0 steers admission and the allocation, and with --en_csf_angle_reference previous_round_psi0* also the rebuilt angles, so a trapped round solve would change the sampled set and the final energy. Not changed.
+- **Singlet path (flag on).** The start adds a fixed-seed random vector of equal weight (`SINGLET_SOLVE_START_PERTURBATION` = 1).
+  At weight 1e-2 it still stopped 0.687 mHa high on near-degenerate singlets (N2 10o 1.10 Å, 1 of 40 solves); at 1, 0 of 40 there and
+  0 of 120 across geometries. A trapped solve returns a pure singlet, so the ⟨S²⟩ check cannot catch it; the perturbation makes it
+  unlikely, not impossible. Tests: `test_the_warm_started_singlet_chain_matches_cold_solves`,
+  `test_the_warm_started_chain_finds_the_lowest_of_near_degenerate_singlets`, and (2026-10-19) a start wholly in another symmetry
+  block of N2 10o, with and without spin-symmetric cross-block couplings of 1e-9 to 1e-7 Ha.
+  A block-wise warm start (solve each connected component of H's couplings above a floor, keep the lowest) was tried on 2026-10-19
+  and withdrawn (hostile review): ARPACK's tolerance is relative, so couplings between the floor and ~tol·|λ| (3e-8 and 1e-7 Ha at
+  tol 1e-8, |λ| ~ 30 Ha) still trapped it 386 mHa high, and at 2.50 Å 4.7M physical couplings lie below 1e-8. Without symmetry
+  labels no coupling floor makes a pure warm start safe; the time it saved was ~1.4 s per round solve against ~16 s to build H.
+
+### O-25 Sector admission drops candidates H does not connect to ψ0 before D_2state scores them — OPEN (no data impact)
+
+`connected_to_psi0` keeps only candidates whose open-shell pattern is within 4 flips of a ψ0 determinant with |c| ≥ `COEFF_CUTOFF`;
+the rest are never scored. For them v = 0, so D_res = 0 but D_2state = max(E0 − ε, 0), positive when the UCSF lies below ψ0.
+No pilot round had one (closest 0.85 Ha above E0). It is reachable: Fe2S2 seeded at seniority 0 has E0 = −115.843 Ha over the 252
+closed-shell determinants, and 13 of 210 seniority-6, 41 of 45 seniority-8 and the seniority-10 UCSF lie below it, all more than 4
+flips away. Fix when wanted: give the dropped candidates max(E0 − ε, 0) from the cached ε, with no residual work.
+`docs/unsolved/2026-10-14_sector_admission_pilot.md` §1.
+
+### O-26 The en-csf "intruder" count is sign-only — OPEN (definition; owner decision)
+
+The `[THETA]` counts `intruders_direct` / `intruders_donor` and the `intruder` column of `csf_pair_selection.csv` (2026-10-15) flag a
+coefficient whose state lies below E_ref (positive denominator E_ref − E_x), whatever the gap. In multireference PT an intruder is an
+external state nearly degenerate with the reference (small |denominator| of either sign; Roos and Andersson, Chem. Phys. Lett. 245,
+215 (1995)). With the default reference (Ω_max) the count saturates (H6 at 1.2 Å: 42 of 42 direct and 40 of 40 donor angles flagged),
+and it misses near-degenerate states just above E_ref (N2 2.50 Å HF row (2,7): c2 = −0.95, 0.22 Ha above E_ref, not flagged).
+UCSF cache entries written before the change print `unrecorded`. Options: rename (e.g. `below_reference`), and/or add a
+small-|denominator| count.
+
+### O-27 Sector admission review items left open (2026-10-15) — OPEN (engineering)
+
+- `csf_span_screen.ucsf_diagonal_energies` checks the cached `ucsf_diagonal_energies.npy` by length only. A stale UCSF cache entry is
+  rebuilt in memory but not rewritten (`save_entries` returns when the directory exists), so a rebuilt list with the same length but
+  another order or coefficients reads another UCSF's ⟨U|H|U⟩, and D_2state is silently wrong (review reading of the code, not
+  reproduced). Fix: key the file on the entry's fingerprint.
+- An exception in admission scoring (e.g. `MemoryError` from the residual operator, or the support-overlap `ValueError`) ends the run,
+  while a failed round diagonalization only degrades it.
+- `connected_to_psi0` uses `np.bitwise_count` (NumPy ≥ 2); NumPy is not pinned.
+- With admission, more admitted states than shots in a later round is reachable, and the remainder goes to the lowest-index states
+  (O-15).
+- `sqdlab.figures.error_vs_funded_ucsf_states` and `sector_rounds` take each system's largest budget without `restrict(selection)`,
+  so an arm not run at that budget is left out silently.
+- Spin targeting: Ŝ² is rebuilt from the whole set at every singlet solve (2.9 s and about 3.7 GB peak for the 4.0M-determinant N2
+  14o space); the ARPACK path runs in Python, about 2× slower than PyCI's `op.solve` on 63.5k determinants.
+
+### O-28 psi_0-referenced angles do not check psi_0's spin — FIXED (2026-10-20, uncommitted; owner decision 2026-10-19)
+
+- **Evidence.** Hostile review 2026-10-19, reproduced on stretched H6: a bag closed under S² whose lowest root is a triplet (26.8 mHa
+  below its lowest singlet) gives psi_0 with no coupling to any singlet CSF, so every rebuilt angle falls to the discarded tier
+  (51 of 51 rows, θ = 0). `--en_csf_angle_reference previous_round_psi0*` does not require `--enforce_spin_symmetry`.
+- **Data impact.** None observed: in the N2 14o runs every round-3 rebuild had reference seniorities 0-2-4 and at most 47 discarded
+  rows. Reachable with more rounds or systems with low-lying high-spin states (Fe2S2).
+- **Options.** Require spin targeting with psi_0 angles, or fall back to the fixed angles when psi_0 is not a singlet.
+- **Fix.** Spin targeting is required (owner): `main.py`, the sweep driver and sqdlab (at study load) refuse
+  `--en_csf_angle_reference previous_round_psi0` without `--enforce_spin_symmetry` (`en_csf_angle_options.en_csf_angle_option_errors`,
+  tested; the values `previous_round_psi0*` of 2026-10-19 are legacy since the refactor of O-31). Every earlier psi_0-angle run was unconstrained; the spin-targeted rerun is
+  `studies/n2_14o_window0-13_psi0_angles_spin_targeted.toml`.
+
+### O-29 The donor tier of psi_0-referenced angles leaves out psi_0's own seniorities — FIXED behind a flag (2026-10-20, uncommitted)
+
+`donor_seniorities_for` is the union of `connected_donor_seniorities(s)` over the seniorities psi_0 holds, and that function leaves
+out s itself (a rule for a single-CSF reference, the self-reference singularity). For a multi-determinant psi_0 a seniority-s CSF
+outside the bag has a proper EN coefficient. Effect: donor coverage jumps between rounds ({2, 4} for a seniority-0 psi_0, {0, ..., 6}
+once psi_0 holds seniority 2). Also raised by the same review: donor CSFs partly inside the bag would get an EN coefficient from
+their out-of-bag part only. Settled 2026-10-20: psi_0 angles require spin targeting, hence a bag closed under S², so a CSF lies
+wholly in or out of it; a donor row touching the bag has c1 or c2 exactly 0 and does not enter the donor table. Hostile review
+2026-10-19.
+- **Measured 2026-10-20 (N2 14o, round-2/3 rebuilds of the capped 1e7 runs, offline, on fixed captured round inputs).** Under the
+  shipped donors, whole sectors cleaned of bag-touching rows plus psi_0's own seniorities, this round's candidates, or the
+  admitted candidates, the tier split is identical (0 discarded) and no admitted state's angle moves by more than 0.027 rad.
+  Bag-touching donor rows: 0 in round 2, 461-740 in round 3. The donor sectors are ~3/4 of the rebuild's coefficient work.
+  End-to-end effect on final energies untested (other angles change the sampling, the next psi_0 and admission).
+- **Decision (owner, 2026-10-20).** Donors from the direct rows of all the current round's candidates, before admission (works with
+  D_res and D_2state; admission and angles stay separate); |c1|-weighted mean, π/4 cap and θ = 0 fallback kept; borrowed angles
+  are not donor entries; no donor-sector enumeration. Assert that each donor row's Φ and Φ^(ia) lie outside the bag (the
+  structural reason: one open-shell pattern per UCSF, the bag holds only admitted patterns). Admitted-only donors, or expanding
+  only the admitted UCSFs under D_res, are later optimizations. `docs/unsolved/2026-10-18_psi0_referenced_angles.md`
+  §§ 3, 7.1.
+- **Implemented (2026-10-20).** `main.py --en_csf_angle_donor_source round_candidates` (`compute_per_csf_thetas(donors_from_these_csfs=
+  True)`, `Psi0ReferencedUcsfBuilder(donors_from_rebuilt_candidates=True)`: no donor-sector coupling is computed). The default stays
+  `connected_seniority_sectors` so the stored runs keep their meaning; the cheaper `round_admitted_candidates` (D_res only:
+  `adaptive_sample(rebuild_admitted_only=True)`) is the owner's optional variant. Every rebuild now raises if a determinant of a
+  candidate's Φ or Φ^(ia) lies in the bag. Tests in `test_suite/test_psi0_referenced_angles.py` (two passes, order independence,
+  no donor-sector requests, the bag check, end to end on H4).
+
+### O-31 en-csf direct angles are not capped at π/4 — FIXED (2026-10-20, uncommitted; owner decision 2026-10-20)
+
+- **Evidence.** On every branch (main, sector-admission, sector-growth, candidate-proposals, the 2026-09-30 archive tag)
+  `per_csf_thetas` caps only psi_ref's own pair rows and the donor entries seeded from them (`d599f783`, from
+  `docs/solved/2026-09-29_psi_ref_self_row_rule_study.md`); every other direct angle is arctan2(c2·sign c1, |c1|), up to π/2, and
+  donor means average those uncapped angles. Recomputed for the cached N2 14o UCSFs (2026-10-20): 7 / 67 / 122 angles above π/4 at
+  1.10 / 1.50 / 2.50 Å, max 1.56 rad (`experiments/psi0_referenced_angles_analysis_2026-10-20/count_closed_shell_angles.py`).
+- **Data impact.** Every en-csf run. Capping all of them (`--en_csf_angle_reference closed_shell_reference_capped`, branch
+  `psi0-referenced-angles`) lowers the spin-targeted N2 14o error before the rotation ×0.54-0.72 at 1.10 / 1.50 Å and ×0.91 at 2.50
+  Å, after the rotation ×0.79-1.00 at 1.10 / 1.50 Å and ×0.97-1.01 at 2.50 Å, with 0-5 % more determinants
+  (`docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 7.3, § 7.5).
+- **Decision (owner, 2026-10-20).** The cap applies to every en-csf angle in every generation path, round 1 included, as the default,
+  with no CLI option; after the donor mean (the donor table keeps the uncapped direct angles); runs under the new rule go to fresh
+  sweep roots. Kept as they were (owner, after the 2026-10-20 hostile review): psi_ref's own rows use c2 (not arctan c2)
+  before the cap, and the donor entries seeded from them are capped when formed (a raw, |c2|-weighted ratio would carry the
+  mean past π/4). The cap is an empirical regularizer, not a first-order validity bound (the first-order wavefunction projected onto span{Φ, Φ^(ia)} gives tan θ = c2/c1 exactly).
+- **Fix.** `per_csf_thetas.compute_per_csf_thetas` clips every returned angle (`theta_summary["capped"]`, `[THETA] capped=`). The
+  UCSF cache key field `en_csf_selfrow_clip` became `en_csf_angle_cap`, so every older en-csf entry misses;
+  `experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py` rebuilds them from their `pair_selection.pkl` (tested on
+  H4; dry run reconstructs the three N2 14o keys). The cap-all control (`closed_shell_reference_capped`) and
+  `previous_round_psi0_capped` are legacy values: the sweep driver records the rule in each en-csf config (`en_csf_angle_cap`),
+  keys runs of different rules apart and refuses a results directory of another rule; sqdlab reads the rule as the read-only knob
+  `en_csf_angle_cap` (`psi_ref_own_rows` for records without it). Old studies are readable, not reproducible from the default.
+  `docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 4.1.
+
+### O-30 psi_0-referenced angles: review items left open (2026-10-19) — mostly FIXED (2026-10-20, uncommitted); two items OPEN
+
+- The rebuild cache (`<cache_dir>/psi0_referenced_ucsfs/`) hits only on round-2 rebuilds of runs that share round 1 (the en and
+  uniform_sectors runs of one seed: 68 hits); round 3 never hits (0 of 120), since psi_0 is not bitwise reproducible. It holds
+  13 GB for the two 14o studies (2026-10-20). A failed write only warns. **Fixed 2026-10-20:** it stores the angles and ⟨U|H|U⟩
+  (version 3), the states are rebuilt on a hit.
+- With the default whole-sector donors a round-3 rebuild at 14o takes ~11.5 min: ~630 s computing c1/c2, three quarters of it
+  for the donor sectors (0-8); the residual takes 18-20 s. With `round_candidates` donors it takes 157-194 s. `make_Uvec_full` allocates dense scratch matrices (~1.3 GB per round at 14o) of which only the states are kept.
+- Run records (`theta_tiers`, `csf_pair_selection*.csv`) describe the cached closed-shell angles; the rebuilt angles' tier counts
+  are only in the round summary (`rebuild_*`). **Fixed 2026-10-20:** main.py prints one `[THETA_REBUILD]` line per admission round,
+  the driver records them as `theta_tiers_rebuilt`; `--export_pair_amplitudes` is refused with psi_0 angles.
+- A kept pair selection is checked against the run's CSF list (fingerprint), not against the cached UCSF supports, before round
+  1; a mismatch raises at the first admission round. **Open.**
+- Memory, open (hostile review 2026-10-20): `make_Uvec_full` builds dense (pair-space × candidates) scratch on every rebuild,
+  cache hits included (~2 GB per round at 14o); `InterleavedDeterminantVector` copies the bag's occupations on every EN-scored
+  round (~0.9 GB at 4M determinants); the serial `_diagonal_energy` memo grows with every donor-sector CSF and is never freed;
+  each admission round builds the bag's PyCI operator twice (rebuild residual, then admission scoring; three times with
+  `round_admitted_candidates`) though a rebuild changes neither support nor psi_0, and materializes the bag several times
+  (float64 array, two decimal sets); the last residual stays resident through sampling.
+- The pair selection is computed inside the first psi_0 sample run of each UCSF key (at least 6 workers), not in the sweep's
+  serialized warm-up. **Fixed 2026-10-20:** every en-csf UCSF build keeps it in its cache entry (the warm-up included, ~250 MB
+  per 14o entry), written before the entry is published; a psi_0 run never computes it and refuses an entry without it
+  (rebuild such an entry with `experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py`).
 
 ### O-14 Uncommitted fixes — RESOLVED (2026-09-30)
 
@@ -240,7 +444,11 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 | R-48 | `seniority_truncated_ground_state` (`hamiltonians/N2_at_different_stretch_distances/14o/utils_gs_sector_seclection_cheating.py`) seeded Davidson at determinant 0; an `open_shell_patterns` mask that excluded it gave P H P x0 = 0, so it returned ECORE and an all-NaN vector, and the S² guard did not fire (`NaN > 1e-6` is False) | reproduced on a 6-orbital N2 FCIDUMP (hostile review, 2026-10-08) | seed at the allowed determinant with the lowest diagonal; `ValueError` on an empty mask (`75f73bfe`) | none found: N2 screens always keep the closed-shell pattern |
 | R-49 | Same function: the preconditioner was diag(H) without the diagonal of the `spin_penalty * S^2` shift (M_S² + Ω/2 per determinant), as in `fci.addons.fix_spin_`; Davidson stalled on high-seniority states | Fe2S2 (10e,10o), Ω ≤ 10: not converged after 500 or 3000 iterations, ending 2.3 / 1.3 Ha above FCI; with the diagonal, exact FCI in 106 matvecs. Plausibly the "fix_spin_ stalls" of `hamiltonians/Fe2S2/FFP/fe2s2_22e16o_analysis.py` | diagonal added (`75f73bfe`); it still stalls when the lowest state is not a singlet (Fe2S2 (14e,12o), S = 3) | none: N2 truncated energies re-checked unchanged (2.50 Å Ω ≤ 4 and ≤ 6) |
 | R-50 | Same module: neither `ground_state` nor `seniority_truncated_ground_state` checked Davidson convergence, and `ground_state` (direct_spin1) returned the lowest M_S = 0 state of any spin | hostile review, 2026-10-08 | `lib.davidson1` with a `RuntimeError` on non-convergence; `ground_state` uses direct_spin0 when n_α = n_β and raises unless ⟨S²⟩ < 1e-6; `max_space` / `max_cycle` / `max_memory` knobs (`75f73bfe`) | none found: N2 14o ground states are singlets (2.50 Å triplet 1.9 mHa above) |
+| R-51 | `ucsf_support_residuals` (sector admission) built the PyCI operator with the candidate supports as rows and every determinant as columns, so it computed and stored the whole support × support block and kept only the bag columns | hostile review, 2026-10-15, real N2 14o 2.50 Å cache: 700 candidates, 193M stored entries of which 10.2M (5%) used, about 10 GB, 57 s; the 2.50 Å D_res 1e-8 run scored 1,341 candidates (660k rows) in round 2. Fits the swap and the first-launch reboot of the 14o study, not proven | the operator's rows are the smaller of the bag and the supports (`36785f52`); residuals identical to 0.0 on 300 candidates, 7× faster; tests against Helm sums for both layouts — **FIXED** (branch `sector-admission`) | none: cost only. The 14o sector-admission study was relaunched on the fix and finished 2026-10-16; a finished 1.10 Å cell rerun on the fix was byte-identical in all five output files, so the earlier cells were kept (`docs/unsolved/2026-10-15_n2_14o_sector_admission.md` §9) |
 | R-34 | Smaller historical fixes with little recorded detail: non-unique determinants with `--split_spins` (`162098bc`), line breaks when writing large determinants (`9e552d7f`), nuclear energy in the benchmarker (`a987fae2`), `select_ia_pairs` parallel bug (`53fcd366`, `ceacd85d`), UCSF/SD sampling mistakes (`05cee8fb`, `c543de2a`), `ModuleNotFoundError: utilcsf` (`92184144`) | commit subjects only | same commits | UNKNOWN |
+
+Test-suite state, `sector-admission` at `36785f52` (2026-10-15, worktree): 569 passed, 56 skipped, 5 failed, all in
+`test_sqdlab_report_revisions.py`, which needs data absent from the worktree (a clean checkout of the previous commit fails 10 there).
 
 Test-suite state, `sector-growth` at `7e03684a` (2026-10-08, before the merge into `main`, sweep data on disk): 585 passed, 3 skipped, none failed.
 
@@ -269,6 +477,8 @@ other than intended.
 - `diag_h1` indexes sorted H1 eigenvalues by unrotated orbital index; deprecated and harmless only when angles do not
   consume orbital energies (`docs/mp2_orbital_energy_policy.md`, `fcidump_orbene.py` docstring).
 - `--rotate_orbitals` not implemented for `--split_spins` or MS2≠0 (explicit `NotImplementedError`).
+- `--enforce_spin_symmetry` targets singlets only (`main.TOTAL_SPIN` other than 0 is refused) and needs spin-complete sets; λ = 1 Ha
+  is beaten by a spin-S root more than λS(S+1) below the set's lowest singlet, which raises (no automatic retry).
 - UCJ has no spin completion, following the IBM paper (`sqdlab/PREFERENCES.md`†).
 - `--from-samples` reprocessing needs a sidecar even for EN-CSF/uniform angles (requested `auto` behaviour,
   `docs/sqdlab_adversarial_review.md`†).

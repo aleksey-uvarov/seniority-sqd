@@ -2,7 +2,7 @@
 test_suite/test_spin_enrichment.py
 ----------------------------------
 Spin completion (utilcsf.check_and_enrich_ucsf) and its use between adaptive
-sampling rounds (adaptive_sample(enrich_fn=...), main.py --enrich_between_rounds).
+sampling rounds (adaptive_sample(enrich_list_fn=...), main.py --enrich_between_rounds).
 
 check_and_enrich_ucsf used to go through recursive_flips, which returns only
 the LAST generation of pairwise flips: for a seniority-2 determinant that is
@@ -37,7 +37,7 @@ from pyscf import ao2mo, gto, scf, tools  # noqa: E402
 from fcidump_orbene import fcidump_to_utilcsf  # noqa: E402
 from main import compute_spin_expectation  # noqa: E402
 from utilcsf import (  # noqa: E402
-    check_and_enrich_ucsf, obt_phys_spatial_to_spin, tbt_phys_spatial_to_spin,
+    check_and_enrich_ucsf, obt_phys_spatial_to_spin, spin_complete_determinant_list, tbt_phys_spatial_to_spin,
 )
 from utils_sample_reallocation_optimized import (  # noqa: E402
     GlobalContext, ReoptScorerArgs, StateSnapshot, adaptive_sample,
@@ -137,7 +137,7 @@ def test_unbalanced_open_shells_conserve_ms():
 
 
 # --------------------------------------------------------------------------
-# adaptive_sample(enrich_fn=...) on a real Hamiltonian
+# adaptive_sample(enrich_list_fn=...) on a real Hamiltonian
 # --------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -166,7 +166,7 @@ def _state(dets, amps):
 def _h4_states(norb):
     """Two 'UCSF-like' states whose support is deliberately spin-INcomplete:
     each carries one member of several open-shell multiplets, so any
-    spin completeness in the bag can only come from enrich_fn."""
+    spin completeness in the bag can only come from enrich_list_fn."""
     hf = _occ([0, 1], [0, 1], norb)
     s2 = _occ([0, 2], [0, 1], norb)             # seniority 2: partner (0,1)/(0,2) absent
     s4 = _occ([0, 1], [2, 3], norb)             # seniority 4: 5 of 6 arrangements absent
@@ -175,7 +175,7 @@ def _h4_states(norb):
             (_state([s2b, s4], [0.6, 0.4]), "state_b")]
 
 
-def _run(h4, enrich_fn, n_rounds=3, shots=4000, seed=7):
+def _run(h4, enrich_list_fn, n_rounds=3, shots=4000, seed=7):
     diag = make_pyci_diagonalizer(h4["path"], h4["nelec"])
     bags = []                                     # every bag the round loop diagonalized
 
@@ -193,12 +193,12 @@ def _run(h4, enrich_fn, n_rounds=3, shots=4000, seed=7):
         wisdom={uid: 1.0 for _, uid in states},
         scorer=lambda snap, ctx: 1.0, rng=np.random.default_rng(seed),
         scorer_args=args, adaptation=1.0, n_rounds=n_rounds,
-        enrich_fn=enrich_fn)
+        enrich_list_fn=enrich_list_fn)
     return sds, summary, bags
 
 
 def test_every_round_diagonalizes_a_spin_complete_bag(h4):
-    sds, summary, bags = _run(h4, enrich_fn=check_and_enrich_ucsf)
+    sds, summary, bags = _run(h4, enrich_list_fn=spin_complete_determinant_list)
     assert len(bags) == len(summary) == 3
     na = nb = h4["nelec"] // 2
     for dets, vec in bags:
@@ -209,16 +209,16 @@ def test_every_round_diagonalizes_a_spin_complete_bag(h4):
         assert abs(S - round(S)) < 1e-6, f"<S^2>={ss} is not a pure spin state"
 
 
-def test_without_enrich_fn_the_round_bag_is_spin_incomplete(h4):
-    """The same states WITHOUT enrich_fn: the scorer's per-round bag is spin-
+def test_without_enrich_list_fn_the_round_bag_is_spin_incomplete(h4):
+    """The same states WITHOUT enrich_list_fn: the scorer's per-round bag is spin-
     incomplete -- the situation --enrich_between_rounds exists to fix."""
-    _, summary, bags = _run(h4, enrich_fn=None)
+    _, summary, bags = _run(h4, enrich_list_fn=None)
     assert not _is_spin_complete(bags[0][0])
     assert all(r["enriched_this_round"] == 0 for r in summary)
 
 
 def test_enriched_bag_bookkeeping(h4):
-    sds, summary, bags = _run(h4, enrich_fn=check_and_enrich_ucsf)
+    sds, summary, bags = _run(h4, enrich_list_fn=spin_complete_determinant_list)
     decs = [sd[1][0] for sd in sds]
     assert len(decs) == len(set(decs))                               # no duplicates
     assert sum(r["new_this_round"] + r["enriched_this_round"] for r in summary) == len(sds)
@@ -311,7 +311,7 @@ def test_main_rejects_enrich_between_rounds_without_adaptive_sampling(h4):
     parser = make_parser()
     base = [h4["path"], "0", "3", "0", "3", "--shots", "100"]
     validate_arguments(parser.parse_args(
-        base + ["--adaptive_sampling", "--enrich_between_rounds"]))   # fine
+        base + ["--adaptive_sampling", "--adaptive_sampling_scorer", "en", "--enrich_between_rounds"]))   # fine
     with pytest.raises(ValueError, match="enrich_between_rounds"):
         validate_arguments(parser.parse_args(base + ["--enrich_between_rounds"]))
 
@@ -320,9 +320,67 @@ def test_round_summary_csv_has_the_enriched_column(tmp_path):
     import csv
     from main import write_round_summary
     rows = [dict(round=1, n_active=2, new_this_round=5, enriched_this_round=3,
-                 cumulative_unique_dets=8, E0=-1.5, diag_tol=1e-8)]
+                 cumulative_unique_dets=8, E0=-1.5, diag_tol=1e-8, active_sectors="",
+                 n_admitted=2, n_candidates=0, n_newly_admitted=0)]
     write_round_summary(rows, str(tmp_path), "rs.csv")
     with open(tmp_path / "rs.csv") as f:
         got = list(csv.DictReader(f))
     assert got[0]["enriched_this_round"] == "3"
     assert got[0]["new_this_round"] == "5" and got[0]["cumulative_unique_dets"] == "8"
+
+
+def test_the_vectorized_list_completion_is_the_loop_over_check_and_enrich_ucsf():
+    """utilcsf.spin_complete_determinant_list is the loop over check_and_enrich_ucsf with the first occurrence of each key
+    kept: the same order, the inputs as the same objects, int32 partners. Random determinants of any seniority and M_s,
+    with repeated inputs."""
+    from utilcsf import spin_complete_determinant_list
+    rng = np.random.default_rng(1)
+    for _ in range(100):
+        norb = int(rng.integers(2, 9))
+        n_alpha, n_beta = int(rng.integers(0, norb + 1)), int(rng.integers(0, norb + 1))
+        sds = []
+        for _ in range(int(rng.integers(1, 25))):
+            occ = np.zeros(2 * norb)
+            occ[2 * rng.choice(norb, n_alpha, replace=False)] = 1
+            occ[2 * rng.choice(norb, n_beta, replace=False) + 1] = 1
+            sds.append(_sd(occ))
+        sds += [sds[i] for i in rng.integers(0, len(sds), 3)]
+        loop = {}
+        for sd in sds:
+            for partner in check_and_enrich_ucsf(sd):
+                loop.setdefault(partner[1][0], partner)
+        loop = list(loop.values())
+        fast = spin_complete_determinant_list(sds)
+        assert [x[1][0] for x in fast] == [x[1][0] for x in loop]
+        for x, y in zip(fast, loop):
+            assert np.array_equal(np.asarray(x[0][0]), np.asarray(y[0][0]))
+            assert np.asarray(x[0][0]).dtype == np.asarray(y[0][0]).dtype
+            assert (x is y) == any(x is s for s in sds)
+    assert spin_complete_determinant_list([]) == []
+
+
+def test_spin_completion_memory_scales_with_the_output_not_the_inputs():
+    """2,000 spin couplings of the one seniority-14 pattern of 14 orbitals: 3,432 determinants. Building every input's
+    partners before deduplicating took ~3.5 GB here (hostile review 2026-10-20); the same pattern is completed once."""
+    import tracemalloc
+    from utilcsf import spin_complete_determinant_list
+    norb = 14
+    sds = []
+    for combo in itertools.islice(itertools.combinations(range(norb), 7), 2000):
+        occ = np.zeros(2 * norb)
+        for orbital in range(norb):
+            occ[2 * orbital + (0 if orbital in combo else 1)] = 1
+        sds.append([[occ], [int("".join(str(int(x)) for x in occ), 2)], np.array([1.])])
+    tracemalloc.start()
+    out = spin_complete_determinant_list(sds)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert len(out) == comb(14, 7) and out[0] is sds[0]
+    assert peak < 100e6
+    loop, seen = [], set()
+    for sd in sds[:3]:
+        for partner in check_and_enrich_ucsf(sd):
+            if partner[1][0] not in seen:
+                seen.add(partner[1][0])
+                loop.append(partner[1][0])
+    assert [sd[1][0] for sd in spin_complete_determinant_list(sds[:3])] == loop

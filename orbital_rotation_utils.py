@@ -18,6 +18,7 @@ import pyscf.ao2mo
 import pyscf.tools.fcidump
 from utilcsf import obt_phys_spatial_to_spin, tbt_phys_spatial_to_spin
 from rotation_stderr_format import format_rotation_summary_line, format_rotation_fcidump_line
+from utils_sample_reallocation_optimized import ground_state
 
 # Type contracts used throughout this module.
 # Pairs: spatial-orbital index pairs allowed to rotate, e.g. [[2, 4], [3, 9]].
@@ -356,7 +357,7 @@ def write_rotated_fcidump(
 
 def rediag_in_rotated_frame(
     obt_rot_spatial: np.ndarray, tbt_rot_spatial: np.ndarray, Enuc: float,
-    wfn_old: "pyci.wavefunction", tol: float = 1.0e-9,
+    wfn_old: "pyci.wavefunction", tol: float = 1.0e-9, total_spin: Optional[int] = None,
 ) -> Tuple[float, np.ndarray, "pyci.hamiltonian", "pyci.wavefunction"]:
     """
     Re-diagonalize H(kappa_opt) in the same determinant set as wfn_old.
@@ -374,6 +375,10 @@ def rediag_in_rotated_frame(
     energies. np.ascontiguousarray guards the raw buffer pointer on the C++
     side, which has no stride handling of its own.
 
+    With ``total_spin`` (main.py --enforce_spin_symmetry; only 0) the re-diagonalization is the lowest singlet
+    (utils_sample_reallocation_optimized.ground_state): the orbital rotation is spin-free and the determinant set
+    stays closed under S^2, so the guarantee above holds within the singlets.
+
     Returns E_diag, coeffs, ham_rot, wfn_rot.
     """
     two_mo = 2.0 * tbt_rot_spatial.transpose(0, 1, 3, 2)
@@ -381,8 +386,8 @@ def rediag_in_rotated_frame(
     wfn_rot = pyci.fullci_wfn(ham_rot.nbasis, wfn_old.nocc_up, wfn_old.nocc_dn)
     wfn_rot.add_dets_from_wfn(wfn_old)
     op_rot = pyci.sparse_op(ham_rot, wfn_rot)
-    e_vals, e_vecs = op_rot.solve(n=1, tol=tol)
-    return e_vals[0], e_vecs[0, :], ham_rot, wfn_rot
+    e_diag, coeffs = ground_state(op_rot, wfn_rot, ham_rot.ecore, tol=tol, total_spin=total_spin)
+    return e_diag, coeffs, ham_rot, wfn_rot
 
 
 def micro_casscf(
@@ -391,6 +396,7 @@ def micro_casscf(
     gradient_method: GradientMethod = "fd", max_macro: int = 1, energy_tol: float = 1e-8,
     eigensolver_tol: float = 1.0e-9,
     verbose: bool = True,
+    total_spin: Optional[int] = None,
 ) -> MicroCasscfResult:
     """
     Alternate rotate (frozen RDMs) -> re-diag (fixed orbitals) within the
@@ -412,7 +418,7 @@ def micro_casscf(
             obt_cur, tbt_cur, Enuc, rdm1, rdm2_2d, gradient_method=gradient_method, verbose=verbose
         )
         e_diag, coeffs, ham_rot, wfn = rediag_in_rotated_frame(
-            rot["obt_rot_spatial"], rot["tbt_rot_spatial"], Enuc, wfn, tol=eigensolver_tol
+            rot["obt_rot_spatial"], rot["tbt_rot_spatial"], Enuc, wfn, tol=eigensolver_tol, total_spin=total_spin
         )
         obt_cur, tbt_cur = rot["obt_rot_spatial"], rot["tbt_rot_spatial"]
         energy_history.append(e_diag)
@@ -504,6 +510,7 @@ def run_rotation_and_report(
     gradient_method: GradientMethod, max_macro: int,
     output_dir: str, filename_tag: str,
     eigensolver_tol: float = 1.0e-9,
+    total_spin: Optional[int] = None,
 ) -> MicroCasscfResult:
     """
     Shared orchestration for the --rotate_orbitals CLI path (main.py and
@@ -530,7 +537,7 @@ def run_rotation_and_report(
     micro_result = micro_casscf(
         obt_spatial, tbt_spatial, Enuc, wfn, coeffs,
         gradient_method=gradient_method, max_macro=max_macro,
-        eigensolver_tol=eigensolver_tol,
+        eigensolver_tol=eigensolver_tol, total_spin=total_spin,
     )
     E_rot = micro_result["E_final"]
     s2_after = pyci_spin_square(micro_result["wfn"], micro_result["coeffs"])

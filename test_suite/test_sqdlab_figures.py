@@ -160,6 +160,19 @@ def test_line_styles_follow_the_round_count_not_the_order_of_appearance():
     assert plots.LINESTYLES == ('-', '--', '-.') and figures.line_styles(frame.drop(columns='rounds')) == {}
 
 
+def test_line_style_tells_the_admission_score_in_a_figure_with_admission_runs():
+    """Dashed for the residual norm, dotted for the two-state lowering, solid without admission; the round count only when no run admits."""
+    frame = pd.DataFrame({'condition': ['dres', 'd2', 'growth'], 'rounds': [3., 9., 3.],
+                          'sector_admission_scorer': ['support_residual_norm', 'two_state_energy_lowering', np.nan]})
+    admission = figures.admission_scorers(frame)
+    assert admission == {'dres': 'support_residual_norm', 'd2': 'two_state_energy_lowering'}
+    styles = figures.line_styles(frame)
+    assert [figures.curve_linestyle(r, styles, admission, c) for c, r in zip(frame.condition, frame.rounds)] == ['--', ':', '-']
+    assert figures.curve_linestyle(9., styles, {}, 'd2') == '--'          # no admission run: the round count again
+    assert [plots.selection_admission_scorer(s) for s in ('support_residual_norm_1e-06', 'two_state_energy_lowering_1e-05', 'growth')] == \
+        ['support_residual_norm', 'two_state_energy_lowering', None]
+
+
 def test_subset_cells_refuse_a_filter_that_keeps_several_frames():
     frame, _ = data()
     frame = pd.concat([frame, frame.assign(frame='DMRG')], ignore_index=True)

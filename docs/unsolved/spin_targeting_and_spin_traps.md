@@ -1,13 +1,17 @@
-# Spin: no spin targeting, and the states the runs fall into (unsolved; postponed by the owner 2026-10-06)
+# Spin: spin targeting, and the states the runs fall into (unsolved; singlet targeting added 2026-10-15)
 
-Status: **open, deliberately postponed.** The owner decided on 2026-10-06 not to work on spin recovery for now. This page collects
-everything the repository knows about spin, so that nothing has to be rediscovered when the work resumes. Nothing here was re-run;
-every number is quoted from the file named next to it.
+Status: **open, partly addressed.** The owner postponed spin recovery on 2026-10-06. On 2026-10-15 singlet targeting was added
+behind an off-by-default flag, `--enforce_spin_symmetry` (fixes 1 and 2 below). No reported study has run with it; the only runs
+with it are the singlet-targeted reference runs of branch `candidate-proposals` (`experiments/run_candidate_proposals_reference_states.sh`: exact PT without amplitude access, D_res > 1e-4, 1e6 shots), which carry the EN denominator problem below (O-22). An exploratory study ran with the flag on 2026-10-16 to 18
+(`experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`). It frees Fe2S2 admission from the S = 5 trap, and the EN denominator problem turned out to be empty in the
+setups in use (Proposed fixes 2). This page collects
+everything the repository knows about spin, so that nothing has to be rediscovered. Nothing here was re-run; every number is quoted
+from the file named next to it.
 
 ## The problem
 
-No diagonalization in the pipeline targets a spin state. The solver returns the lowest root of the sampled subspace, whatever its
-spin (bug ledger O-2; `main.py`, and the round loop in `utils_sample_reallocation_optimized.adaptive_sample`). When the sampled
+Without `--enforce_spin_symmetry`, no diagonalization in the pipeline targets a spin state. The solver returns the lowest root of
+the sampled subspace, whatever its spin (bug ledger O-2; `main.py`, and the round loop in `utils_sample_reallocation_optimized.adaptive_sample`). When the sampled
 subspace has a high-spin state below the lowest singlet, that is what a run reports. `[SPIN]` on stderr and `spin_info` in the pp
 JSONL rows record <S^2>, so wrong-spin runs can be detected, but they are not excluded: **wrong-spin rows enter every statistic of
 the reports** (`docs/unsolved/handoff_2026-10-01_sqdlab_report_revisions.md` §6).
@@ -24,6 +28,7 @@ the reports** (`docs/unsolved/handoff_2026-10-01_sqdlab_report_revisions.md` §6
 | same, by configuration (wrong-spin runs out of 30, 1e4 and 1e5) | R = 3 completion off: 10; R = 3 on: 21; R = 9 off: 26; R = 9 on: 27; R = 12 off: 25-26; R = 12 on: 30 | `docs/unsolved/2026-10-04_main_text_default_configuration.md`, Step 4 |
 | same, with a larger uniform round 1 (out of 20 = 10 units × 2 scorers, not independent) | R = 3: about 7 at every round-1 share; R = 9: 17, 13 (or 18), 9 (or 12) at e = 0, 0.1, 0.25 (two runs of the analysis) | `docs/unsolved/2026-10-04_exploration_share.md` §0 and Results |
 | Fe2S2, MP2 angles with `broken` orbital energies | every run (all scorers, uniform sampling included, all budgets) reports −116.501403315 Ha, the exact S = 5 eigenstate, <S^2> = 30, 15.78 mHa above the singlet FCI; zero replicate spread | bug ledger O-3; `docs/solved/handoff_2026-10-03_rounds_check_and_next_sweeps.md` |
+| Fe2S2, en-csf, sector admission from {10} (D_res > 1e-6) | without targeting, every admission arm stays on the seed's S = 5 state (15.78 mHa); with `--enforce_spin_symmetry`: 0.22 mHa at 1e7 (R = 3), 0.11 mHa (R = 9), ⟨S²⟩ = 0 | `2026-10-14_sector_admission_pilot.md` §5; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md` |
 | Fe2S2, en-csf, MLE deflated PT, R = 9, 1e4 | one wrong-spin row | `docs/unsolved/handoff_2026-10-01_sqdlab_report_revisions.md` §3.5 |
 
 The report draws the wrong-spin fraction per scorer, R and budget: `figures/diagnostics/spin_*` (from `csv/spin_fractions.csv`,
@@ -54,18 +59,58 @@ The report draws the wrong-spin fraction per scorer, R and budget: `figures/diag
 | `fix_spin_` penalties for an S > 0 ladder | "unphysical results" | `docs/31_RESULTS__NEGATIVE_RESULTS.md` E |
 | SZ-mode DMRG for 2.50 Å reference states | quintet/septet for every seed up to D = 256; SU2 mode is used instead | ledger R-29; 31 E |
 
-## Proposed fixes (none implemented)
+## Proposed fixes
 
-1. **Singlet targeting in the diagonalization:** H + λ(Ŝ² − S(S+1)), or several roots and keep the one with the target S, on a
-   spin-complete determinant set (2026-09-24 handoff, "Recommended next steps" 1; the review recommends going straight to this
-   instead of relying on completion between rounds).
-2. **Apply it in every round of the adaptive loop, not only at the end,** so that the exact-PT scorer steers by a singlet ψ0 (the
-   structural zero above).
+1. **Singlet targeting in the diagonalization (implemented 2026-10-15).** `--enforce_spin_symmetry` makes every diagonalization
+   return the lowest root of H + λŜ² (λ = `SPIN_PENALTY_HA` = 1 Ha; `utils_sample_reallocation_optimized.singlet_ground_state`) on a
+   spin-complete set, and report its ⟨H⟩.
+   - Only singlets: `main.TOTAL_SPIN = 0` sets the target, and any other value is refused (every determinant space is M_s = 0).
+   - The set must be closed under Ŝ² (`spin_squared_matrix` refuses one that is not), so the final solve needs `--enrich_samples`
+     and the adaptive rounds need `--enrich_between_rounds`. The `--enrich_samples` ablation therefore runs only with the flag off.
+   - A spin-S root more than λS(S+1) below the set's lowest singlet beats the penalty; the solve then returns |⟨S²⟩| > 1e-6 and
+     raises `SpinTargetingError`, as do a set that is not closed under Ŝ² and an ARPACK solve that does not converge. The error
+     aborts the run in the rounds too (it is not a "diag hiccup"). λ is not a universal guarantee; nothing recovers from it.
+   - The `--rotate_orbitals` re-solves also return the lowest singlet (the rotation is spin-free and keeps the set closed).
+   - Not detected: an ARPACK solve that stops on an excited singlet (it is a pure singlet, so the ⟨S²⟩ check passes). The round
+     chain warm-starts from the previous ψ0, which has no overlap with a new ground state of another spatial symmetry; the start
+     therefore adds a fixed-seed random vector of equal weight (`SINGLET_SOLVE_START_PERTURBATION` = 1). At weight 1e-2 the chain
+     still stopped 0.687 mHa high on near-degenerate singlets (N2 10o, 1.10 Å); at 1 no case found does (tests in
+     `test_suite/test_spin_targeting.py`, including starts wholly in another symmetry block; a block-wise alternative was tried
+     and withdrawn on 2026-10-19, bug ledger O-24).
+   - The plain warm-started round chain (flag off) has the same symmetry trap and no perturbation (pre-existing; review
+     2026-10-15: up to 936 mHa on synthetic N2 10o bag sequences). No existing round summary shows its signature (E0 rising
+     between rounds, 11,409 files scanned), plausibly because every seed holds the closed-shell reference; not changed (bug
+     ledger O-24).
+   - Refused with `--split_spins` and with `en_bandit_block`, whose leave-out sets drop sampled determinants but keep their spin
+     partners. The UCJ-SQD baselines (`parameter_sweep_standard_sqd.py`) do not use it.
+   - Several roots and keeping the one with the target S was the alternative; it also needs a spin-complete set for spin-pure roots.
+2. **Apply it in every round of the adaptive loop, not only at the end (implemented 2026-10-15, same flag),** so that the exact-PT
+   scorer steers by a singlet ψ0 (the structural zero above). Sector admission (`--sector_admission_scorer`) also scores against
+   the round's ψ0. Each UCSF's support is its pattern's whole M_s = 0 determinant set, which holds every total S, so with a
+   wrong-spin ψ0, D_res ranks that spin's opportunity.
+   - **Open (review 2026-10-15, not changed):** with a singlet-targeted ψ0 that is not the set's lowest root, E0 is an excited
+     root, so h_dd ≥ E0 no longer holds for every bag determinant. `make_en_scorer` skips out-of-bag determinants with
+     h_dd < E0, and the deflated-LOO and Good-Turing scorers clamp max(h_dd − E0, 0) on bag determinants, so those terms drop
+     out. An M_s = 0 open-shell determinant sits about an exchange integral below its singlet, so this is common in exactly
+     the spin-trap regime the flag is for (H8 at 1.9 Å: 54–154 of about 2,200 coupled candidates per bag). The denominator
+     policy under targeting is undecided (bug ledger O-22).
+   - **Measured 2026-10-16 to 18 (exploratory; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`):**
+     - With the seeds in use, nothing goes negative. Exact PT's guard dropped 0 candidates in every Fe2S2 {10}, N2 10o and
+       N2 14o (1.10, 1.50 Å) run with targeting.
+     - In Fe2S2 {10} no out-of-bag determinant lies below the seed singlet (the closest is 180 mHa above).
+     - Only the Fe2S2 {0} stress test has them (genuine intruders), and no scorer makes that seed usable (about 200 mHa).
+     - Two scorers that cannot go negative exist: `en_config` (two-state EN per spatial configuration, with the singlet
+       direction's energy) and `residual_norm` (the gradient, Σ ⟨d\|H\|ψ0⟩²). Both match exact PT within a few percent and are
+       2–30× cheaper. The gradient is lower in error at N2 2.50 Å (×0.88–0.95 at R = 3).
 3. **Decide how reports treat wrong-spin rows** (keep, drop, or report separately); today they are kept.
 4. **Fe2S2 MP2:** a root-cause test of the S = 5 landing (does the sampled set contain the singlet's support?).
+5. **psi_0-referenced angles (2026-10-19, bug ledger O-28):** with `--en_csf_angle_reference previous_round_psi0` the round's
+   psi_0 also sets the angles of newly admitted states. A non-singlet psi_0 couples to no singlet CSF, so every rebuilt angle falls
+   to the discarded tier; not observed in the N2 14o runs. Since 2026-10-20 those angles require `--enforce_spin_symmetry` (O-28
+   fixed; `docs/unsolved/2026-10-18_psi0_referenced_angles.md`).
 
 ## What the manuscript must say until this is solved
 
-The method has no spin targeting; reported energies are the lowest root of the sampled subspace; the N2 2.50 Å low-budget cells
+For runs without `--enforce_spin_symmetry` (every run so far): the method has no spin targeting; reported energies are the lowest root of the sampled subspace; the N2 2.50 Å low-budget cells
 include wrong-spin runs (state how many, from `figures/diagnostics/spin_*`); the Fe2S2 MP2 condition lands on S = 5 and is not
 used for angle-source conclusions.

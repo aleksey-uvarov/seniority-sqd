@@ -22,6 +22,10 @@ from typing import Any, Literal
 
 import numpy as np
 
+from en_csf_angle_options import (DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE, DEFAULT_EN_CSF_ANGLE_REFERENCE, EN_CSF_ANGLE_CAP_RULES,
+                                  EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES, current_en_csf_angle_donor_source,
+                                  current_en_csf_angle_reference, recorded_en_csf_angle_cap)
+
 Config = Mapping[str, Any]
 Row = Mapping[str, Any]
 Stage = Literal["sampling", "processing"]              # when a knob acts
@@ -216,6 +220,7 @@ class Stem:
     group: str
     flag: bool | None = None
     adaptive_only: bool = False
+    absent: Any = None                # the knob value when its (value) token is missing: main.py's default writes none
 
 
 class Default(Enum):
@@ -398,6 +403,34 @@ def _read_orbene_file(cfg: Config) -> str | None:
     return _repo_path(cfg["orbene_input"]) if cfg.get("orbene_input") else None
 
 
+# main.py writes the admission scorer into its file names as the note's symbol (utils_sample_reallocation_optimized.
+# SECTOR_ADMISSION_FILE_TOKENS; test_sector_admission checks the two maps agree).
+SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN = {"Dres": "support_residual_norm", "D2state": "two_state_energy_lowering"}
+
+
+def _sector_admission_scorer_name(value: Any) -> str:
+    return SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN.get(str(value), str(value))
+
+
+def _en_csf_angle_option(current: Callable[[Any], str]) -> Callable[[Any], str]:
+    """en_csf_angle_options' mapping of a recorded value (current, legacy, or a file token) to the current one, as a
+    SchemaError on an unknown value. Declared values must be current ones (config.py checks them before this)."""
+    def cast(value: Any) -> str:
+        try:
+            return current(value)
+        except ValueError as exc:
+            raise SchemaError(str(exc)) from exc
+    return cast
+
+
+def _read_en_csf_angle_cap(cfg: Config) -> str:
+    """The pi/4 cap rule an en-csf record was made under (en_csf_angle_options.recorded_en_csf_angle_cap)."""
+    try:
+        return recorded_en_csf_angle_cap(cfg.get("en_csf_angle_cap"), cfg.get("en_csf_angle_reference"))
+    except ValueError as exc:
+        raise SchemaError(str(exc)) from exc
+
+
 def _canonical_uniform_frac(value: Any) -> str:
     """first_round_uniform_frac as typed (``0.25``, ``1/3``); the round-file token writes ``/`` as ``-``."""
     text = str(value).strip().replace("-", "/")
@@ -505,6 +538,9 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     _simple("enrich_between_rounds", "enrich_between_rounds", "--enrich-between-rounds", cast=parse_bool,
             label="between-round spin completion", missing=False, applies=_ADAPTIVE, default=(False,),
             pp_forward=False, stem=Stem("enrichrounds", flag=True), token="enrichrounds"),
+    _simple("enforce_spin_symmetry", "enforce_spin_symmetry", "--enforce-spin-symmetry",
+            cast=parse_bool, label="spin-targeted solves", missing=False, default=(False,),
+            pp_forward=False, stem=Stem("spin", flag=True, adaptive_only=True), token="spin"),
     # Round 1 is one uniform pool of ceil(u*N) shots, the other rounds split the rest evenly
     # (utils_sample_reallocation_optimized._round_schedule); absent = an even 1/R share. A decimal as typed, or a fraction such as "1/3".
     _simple("first_round_uniform_frac", "first_round_uniform_frac", "--first-round-uniform-frac", cast=_canonical_uniform_frac,
@@ -534,6 +570,36 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     replace(_simple("sector_step", "sector_step", "--sector-step", cast=parse_int, label="sector step", applies=_ADAPTIVE,
                     default=Default.OMIT, pp_forward=False, stem=Stem("step"), token="step"),
             read=_read_growth_setting("sector_step")),
+    # Sector admission (utils_sample_reallocation_optimized.adaptive_sample): under growth, from round 2 on an envelope state gets shots
+    # only once H connects it to psi_0 and its admission score exceeds the threshold (Ha^2 for support_residual_norm, Ha for
+    # two_state_energy_lowering). Records written before it (2026-10-14): no admission (None).
+    _simple("sector_admission_scorer", "sector_admission_scorer", "--sector-admission-scorer", cast=_sector_admission_scorer_name,
+            label="sector admission",
+            applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
+            choices=frozenset({"support_residual_norm", "two_state_energy_lowering"}), stem=Stem("sectoradmissionscorer")),
+    _simple("sector_admission_threshold", "sector_admission_threshold", "--sector-admission-threshold", cast=parse_float,
+            label="admission threshold", applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
+            stem=Stem("sectoradmissionthreshold")),
+    # The en-csf angle options (main.py --en_csf_angle_reference / --en_csf_angle_donor_source, en_csf_angle_options.py):
+    # previous_round_psi0 rebuilds each admission round's candidates with angles referenced to the previous round's psi_0,
+    # the donor source says where its rows without direct coefficients borrow their angle (bug ledger O-29). Absent (and
+    # without a file token): the defaults. Legacy values (records and file tokens before 2026-10-20) read as current ones;
+    # the cap rule they ran under is en_csf_angle_cap.
+    _simple("en_csf_angle_reference", "en_csf_angle_reference", "--en-csf-angle-reference",
+            cast=_en_csf_angle_option(current_en_csf_angle_reference), label="en-csf angle reference",
+            missing=DEFAULT_EN_CSF_ANGLE_REFERENCE, applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
+            choices=frozenset(EN_CSF_ANGLE_REFERENCES),
+            stem=Stem("encsfanglereference", absent=DEFAULT_EN_CSF_ANGLE_REFERENCE)),
+    _simple("en_csf_angle_donor_source", "en_csf_angle_donor_source", "--en-csf-angle-donor-source",
+            cast=_en_csf_angle_option(current_en_csf_angle_donor_source), label="en-csf donor source",
+            missing=DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE, applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
+            choices=frozenset(EN_CSF_ANGLE_DONOR_SOURCES),
+            stem=Stem("encsfangledonorsource", absent=DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE)),
+    # Which en-csf angles are capped at pi/4 (en_csf_angle_options.EN_CSF_ANGLE_CAP_RULES), read only: recorded by the
+    # driver since 2026-10-20 (every angle), else what the record's legacy angle reference implies (psi_ref's own rows).
+    Knob(name="en_csf_angle_cap", label=r"$\pi/4$ cap", read=_read_en_csf_angle_cap, encode=None, applies=_en_csf,
+         depends_on=("angles",), default=Default.OMIT, listable=False, choices=frozenset(EN_CSF_ANGLE_CAP_RULES),
+         config_key="en_csf_angle_cap"),
     # Per-state RNG streams (main.py --per_state_seeding, docs/per_state_seeding.tex): same law per run, common
     # random numbers across runs that share a seed. Records written before the flag existed used the shared stream.
     _simple("per_state_seeding", "per_state_seeding", "--per-state-seeding", cast=parse_bool,
@@ -546,8 +612,9 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
             stage="processing", default=(True,)),
     _simple("split_spins", "split_spins", "--split-spins", cast=parse_bool, label="split spins",
             stage="processing", default=(False,)),
-    _simple("sen_gt", "sen_greater_than", "--sen-greater-than", cast=parse_int, label=r"$\Omega >$ filter",
-            stage="processing", default=Default.OMIT, listable=False),
+    # Legacy (retired 2026-10-14): post-sampling seniority filter on the --read_only path; records written with it still load.
+    _legacy(_simple("sen_gt", "sen_greater_than", "--sen-greater-than", cast=parse_int, label=r"$\Omega >$ filter",
+                    stage="processing", listable=False)),
     Knob(name="pp_rot", label="post-sampling rotation", stage="processing",
          read=lambda cfg: read_pp_rot(cfg.get("rotate_orbitals"), cfg.get("rotation_gradient_method"),
                                       cfg.get("rotation_max_macro")),

@@ -1,0 +1,204 @@
+# EN-CSF angles referenced to the previous round's psi_0, under sector admission, on N2 (10e,14o), CSF window 0-13 (declared 2026-10-18,
+# before any run; Phase 1 of the plan in docs/unsolved/2026-10-18_psi0_referenced_angles.md).
+# main.py --en_csf_angle_reference previous_round_psi0: at every admission round each candidate UCSF is rebuilt with its EN-CSF angles
+# referenced to the previous round's ground state (psi_ref := psi_0, E_ref := E_0, same tiers and pair selection), then scored; admitted
+# states keep those angles, the round-1 seed keeps the closed-shell reference's. 2026-10-19: every rebuilt angle is capped at pi/4
+# (previous_round_psi0_capped, owner's 2026-10-15 decision); the uncapped variant, run first, is kept as an ablation (1e5-1e7). Seed {0} at all three geometries (2.50 A included: the
+# seniority-0 sector holds the largest FCI weight there, 0.398 against 0.271 / 0.320 for 2 / 4; owner 2026-10-18).
+# Arms, exact PT without amplitude access (en) and uniform over the admitted states (uniform_sectors), D_res > 1e-6 Ha^2, R = 3,
+# 1e5-1e8 shots, replicates 1-3, every other knob as the headline of studies/n2_14o_window0-13_sector_admission.toml:
+#   psi_0-referenced angles, seed {0}, 1.10 / 1.50 / 2.50 A (new);
+#   fixed closed-shell angles, seed {0}, 2.50 A (new; the existing 2.50 A runs seed {0, 2, 4}, so this separates the seed from the angles);
+#   fixed closed-shell angles: the admission study's headline runs (read only; seed {0} at 1.10 / 1.50, {0, 2, 4} at 2.50 A).
+# seed_salt is the growth study's name, as in the admission study, so replicate k pairs with replicate k of both.
+# UCSF cache: an APFS clone of the admission study's (this study adds pair_selection.pkl and psi0_referenced_ucsfs/ to it).
+
+# 2026-10-20: every EN-CSF angle is now capped at pi/4 (bug ledger O-31). The runs of this study were made under the older rules
+# (en_csf_angle_cap psi_ref_own_rows; the psi_0 arms rebuilt_angles, the closed-shell capped control every_angle); the knob values
+# below are the current names of their options, and the driver refuses to add runs under the new rule to these sweep roots.
+
+[study]
+name = "n2_14o_window0-13_psi0_referenced_angles"
+label = "N$_2$ (cc-pVDZ, 10e,14o), window 0-13, sector admission, psi$_0$-referenced EN-CSF angles"
+chem_acc_ha = 0.0016
+min_shots = 10000
+fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 14o) active space: frozen core 2, frozen virtuals 12"]
+output_dir = "results/n2_14o/window0-13_psi0_referenced_angles"
+sweep_root = "experiments/N2_14o_sweep_psi0_referenced_angles"
+name_knobs = ["senset", "angles", "window", "enrich_between_rounds", "enrich", "split_spins", "pp_rot"]
+held_fixed = { rounds = 3, window = 1 }
+
+[systems."1.10"]
+geometry = "1.10"
+label = "N$_2$ 1.10 \\AA"
+nelec = [5, 5]
+[systems."1.10".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_FCIDUMP"
+
+[systems."1.50"]
+geometry = "1.50"
+label = "N$_2$ 1.50 \\AA"
+nelec = [5, 5]
+[systems."1.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_FCIDUMP"
+
+[systems."2.50"]
+geometry = "2.50"
+label = "N$_2$ 2.50 \\AA"
+nelec = [5, 5]
+[systems."2.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_FCIDUMP"
+
+# ── psi_0-referenced angles capped at pi/4, seed {0} (the method; added 2026-10-19) ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+# existing data, read only: run before spin targeting was required (bug ledger O-28) and under the older pi/4 cap rules,
+# so the current main.py cannot regenerate it (its generating knobs: git history of this file before 2026-10-20)
+[[experiment]]
+dir = "experiments/N2_14o_sweep_psi0_referenced_angles/n2_14o_window0-13_psi0_referenced_angles_HF_sen0-2-4-6-8_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_capped"
+generate = false
+frame = "HF"
+systems = ["1.10", "1.50", "2.50"]
+label = "Sector admission (D$_\\mathrm{res}$ > 1e-6), angles from the previous round's $\\psi_0$ capped at $\\pi/4$, seed {0}"
+
+# ── ablation: psi_0-referenced angles WITHOUT the pi/4 cap, seed {0} (run 2026-10-18/19, 1e5-1e7; 1e8 not run) ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+# existing data, read only: run before spin targeting was required (bug ledger O-28) and under the older pi/4 cap rules,
+# so the current main.py cannot regenerate it (its generating knobs: git history of this file before 2026-10-20)
+[[experiment]]
+dir = "experiments/N2_14o_sweep_psi0_referenced_angles/n2_14o_window0-13_psi0_referenced_angles_HF_sen0-2-4-6-8_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_admission_support_residual_norm_1e-6_angleref_previous_round_psi0"
+generate = false
+frame = "HF"
+systems = ["1.10", "1.50", "2.50"]
+label = "Sector admission (D$_\\mathrm{res}$ > 1e-6), angles from the previous round's $\\psi_0$, no cap (ablation), seed {0}"
+
+# ── fixed closed-shell angles, seed {0}, 2.50 A (the seed control) ───────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]
+replicates = 3
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+suffix = "admission_support_residual_norm_1e-6_sectors0"
+label = "Sector admission (D$_\\mathrm{res}$ > 1e-6), closed-shell-referenced angles, seed {0}"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000, 100000000]
+rounds = [3]
+window = 1
+beta = 0.0
+avo = false
+csf_span_weight_threshold = 1e-12
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = false
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 8
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 2
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── existing data, read only: the admission study's headline (fixed closed-shell angles) ─────────────────────────────────────────────
+
+[[experiment]]
+dir = "experiments/N2_14o_sweep_sector_admission/n2_14o_window0-13_sector_admission_HF_sen0-2-4-6-8_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_admission_support_residual_norm_1e-6"
+generate = false
+frame = "HF"
+systems = ["1.10", "1.50"]
+label = "Sector admission (D$_\\mathrm{res}$ > 1e-6), closed-shell-referenced angles, seed {0} (admission study)"
+
+[[experiment]]
+dir = "experiments/N2_14o_sweep_sector_admission/n2_14o_window0-13_sector_admission_HF_sen0-2-4-6-8_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_admission_support_residual_norm_1e-6_sectors0-2-4"
+generate = false
+frame = "HF"
+systems = ["2.50"]
+label = "Sector admission (D$_\\mathrm{res}$ > 1e-6), closed-shell-referenced angles, seed {0, 2, 4} (admission study)"
+
+# ── analysis ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+[benchmark]
+exact_pt_amplitude_access = false
+label = "Headline: sector admission by the support residual norm above 1e-6 Ha$^2$ from {0}, EN-CSF angles referenced to the previous round's $\\psi_0$ and capped at $\\pi/4$, exact PT without amplitude access, window 0-13 with the CSF-span screen at 1e-12, W = 1, R = 3, final analytical rotation (20)."
+
+[benchmark.qsense]
+experiment = ["n2_14o_window0-13_psi0_referenced_angles_HF_sen0-2-4-6-8_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_capped"]
+method = ["en"]
+rounds = [3]
+pp_rot = "analytical_max20"
+
+[benchmark.variants]
+knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds", "scorer"]
+
+[benchmark.figures]
+by_angles = true
+by_scorer = false
+drop_replicate_points = false
+
+[benchmark.hci]
+tol = 1e-8
+frames = ["HF"]
+eps = [0.01, 0.003, 0.001, 0.0003, 0.0001]
+seeds = ["hf"]
+af_valid_frames = []
+
+[[ablation]]
+name = "angle_reference_exact_pt"
+description = "EN-CSF angles from the fixed closed-shell reference (reference), from the previous round's psi_0 uncapped (1e5-1e7 only), and from psi_0 capped at pi/4; seed {0}, D_res > 1e-6, exact PT without amplitude access, same seeds."
+factor = "angle_method"
+reference = "fixed_reference__cap_psi_ref_own_rows"
+levels = ["fixed_reference__cap_psi_ref_own_rows", "previous_round_psi0__cap_psi_ref_own_rows", "previous_round_psi0__cap_rebuilt_angles"]
+filter = { initial_sectors = ["0"], shots = [100000, 1000000, 10000000, 100000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3], first_round_uniform_frac = "unset" }
+blocks = ["system"]
+defined_by = ["en_csf_angle_reference", "en_csf_angle_cap"]
+dimension = true
+
+[[ablation]]
+name = "angle_reference_uniform_sectors"
+description = "The same three angle references with the shots uniform over the admitted states (uniform_sectors)."
+factor = "angle_method"
+reference = "fixed_reference__cap_psi_ref_own_rows"
+levels = ["fixed_reference__cap_psi_ref_own_rows", "previous_round_psi0__cap_psi_ref_own_rows", "previous_round_psi0__cap_rebuilt_angles"]
+filter = { initial_sectors = ["0"], shots = [100000, 1000000, 10000000, 100000000], pp_rot = ["analytical_max20"], method = ["uniform_sectors"], rounds = [3], first_round_uniform_frac = "unset" }
+blocks = ["system"]
+defined_by = ["en_csf_angle_reference", "en_csf_angle_cap"]
+dimension = true
+
+[[ablation]]
+name = "seed_2p50"
+description = "At 2.50 A, closed-shell angles: seed {0, 2, 4} (reference, the admission study) against seed {0} (this study's control)."
+factor = "initial_sectors"
+reference = "0-2-4"
+levels = ["0-2-4", "0"]
+filter = { system = ["2.50"], angle_method = ["fixed_reference__cap_psi_ref_own_rows"], shots = [100000, 1000000, 10000000, 100000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3], first_round_uniform_frac = "unset" }
+blocks = ["system"]
+defined_by = ["initial_sectors"]
+dimension = true

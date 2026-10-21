@@ -301,3 +301,22 @@ The existing `visualize_pair_amplitudes_n2.py` and its outputs are unchanged.
 - [AUTHOR: which reference option (section 4) to test first on the shot-free metric?]
 - [AUTHOR: how will sector weights and CSF overlaps be obtained when the full
   determinant expansion of an MPS is not affordable?]
+- [AUTHOR: should a direct angle need couplings above the SCF-noise level? θ uses only
+  c2/c1, so couplings of 1e-8 Ha set O(1) angles: N2 2.50 Å HF reference, 24 of 58
+  direct angles with |c| < 1e-6 (Brillouin-zero single excitations); Fe2S2, 294 of 885,
+  201 of them with |θ| > 0.3 (hostile review 2026-10-15; bug ledger O-23).]
+- [AUTHOR: the `[THETA]` line counts intruders since 2026-10-15 (`intruders_direct`,
+  `intruders_donor`; per row in `csf_pair_selection.csv`), defined by sign only: a state
+  below E_ref. With the default Ω_max reference nearly every angle is flagged, and
+  near-degenerate states just above E_ref are not. Keep, rename, or add a
+  small-denominator count? (bug ledger O-26)]
+- Decided for future ψ0-referenced angles (owner, 2026-10-15): compute a newly admitted
+  UCSF's angles from the round's ψ0 and freeze them at admission; keep the π/4 cap; report
+  intruders. **Implemented 2026-10-18/19** (`--en_csf_angle_reference previous_round_psi0_capped`, since the 2026-10-20 refactor `previous_round_psi0` with every angle capped,
+  branch `psi0-referenced-angles`): capped at π/4 on every rebuilt angle, they cut the N2 14o
+  error at 1e8 ×0.51 / ×0.43 / ×0.65 (1.10 / 1.50 / 2.50 Å; not spin-targeted); uncapped they lose.
+  The spin-targeted rerun (2026-10-20, to 1e7) splits the gain before the final orbital rotation:
+  the cap alone gives most of it at 1.10 / 1.50 Å, the new reference most of it at 2.50 Å. After
+  the 20-step rotation the new reference adds ×0.87 / ×0.80 to the cap at 1.10 / 1.50 Å (1e7) and
+  nothing at 2.50 Å (×1.03 against the baseline). Results and open questions:
+  `docs/unsolved/2026-10-18_psi0_referenced_angles.md`.

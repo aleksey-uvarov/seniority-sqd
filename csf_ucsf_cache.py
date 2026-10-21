@@ -26,9 +26,11 @@ import os
 import shutil
 import tempfile
 import warnings
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+from en_csf_angle_options import EN_CSF_ANGLE_CAP
 
 # 2: UCSF pair order made deterministic (select_ia_pairs_parallel.lowest_eigenpair /
 #    order_by_improvement); version-1 entries hold one random draw of that order.
@@ -146,11 +148,13 @@ def ucsf_cache_key(
         # cached thetas were built under the old, always-on MP2 pool
         # fallback, which is no longer what an omitted flag means).
         fields["supplement_en_by_mp2"] = bool(supplement_en_by_mp2)
-        # psi_ref's own row angle is capped at pi/4 (per_csf_thetas.clip_to_quarter_pi).
-        # Entries built before that held the RAW c2 (up to ~1.4 rad on N2 2.50 A), and the key
-        # encodes inputs, not the angle code (ledger O-8), so it must be busted here. en-csf
-        # only, so mp2/en/avo entries stay valid.
-        fields["en_csf_selfrow_clip"] = "pi/4"
+        # Every en-csf angle is capped at pi/4, after the donor mean (per_csf_thetas; bug
+        # ledger O-31, 2026-10-20). Entries built before capped only psi_ref's own row
+        # (key field en_csf_selfrow_clip, 2026-09-29), and the key encodes inputs, not the
+        # angle code (ledger O-8), so it must be busted here. en-csf only, so mp2/en/avo
+        # entries stay valid. experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py
+        # builds the new entries from an old entry's pair_selection.pkl.
+        fields["en_csf_angle_cap"] = EN_CSF_ANGLE_CAP
     if csf_span_weight_threshold is not None:
         # main.py --csf_span_weight_threshold drops CSFs before the UCSFs are built. Only present when set, so every
         # unscreened entry keeps its key.
@@ -206,9 +210,13 @@ def save_entries(
     entries: List[Any],
     somo_dmo: Optional[List[Any]] = None,
     theta_summary: Optional[Dict[str, Any]] = None,
+    write_extra_files: Optional[Callable[[str], None]] = None,
 ) -> None:
     """Write a cache entry. No-op if it already exists (another process may
-    have won a concurrent write race — a rare double-compute, not a bug)."""
+    have won a concurrent write race — a rare double-compute, not a bug).
+    ``write_extra_files(directory)`` adds the caller's files to the entry
+    before it is renamed into place (main.py: the en-csf pair selection), so
+    the entry never appears without them."""
     entry_dir = os.path.join(cache_dir, key)
     if os.path.isdir(entry_dir):
         return
@@ -239,6 +247,8 @@ def save_entries(
         np.save(os.path.join(tmp_dir, "coeffs.npy"), coeffs_arr)
         with open(os.path.join(tmp_dir, "manifest.json"), "w") as f:
             json.dump(manifest, f)
+        if write_extra_files is not None:
+            write_extra_files(tmp_dir)
         if os.path.isdir(entry_dir):
             # Another process finished writing this exact entry while we
             # were computing/serializing it.

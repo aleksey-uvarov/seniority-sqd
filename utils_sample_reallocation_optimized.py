@@ -17,10 +17,15 @@ from collections import Counter, deque
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Callable, Deque, Dict, List, Optional, Set, Tuple
+import itertools
 import os
 import inspect
+from functools import lru_cache
 
-from utilcsf import Helm_between_SDs
+import scipy.sparse as sparse
+
+from utilcsf import Helm_between_SDs, occupation_decimals
+from en_csf_angle_options import ADMISSION_SCORER_INDEPENDENT_OF_ANGLES
 
 
 # ── numerical knobs ──────────────────────────────────────────────────────────
@@ -31,8 +36,12 @@ from utilcsf import Helm_between_SDs
 # implied by the variational principle are max(., 0) in place, not knobs.
 # See docs/adaptive_scorer_gauge_and_floors.md.
 P_MIN = 1e-16         # sampling probability below which an unseen det is ignored
-COEFF_CUTOFF = 1e-13  # |c_d'| (normalised bag amplitude) below which d' is dropped from <d|H|psi_0>; used by make_en_scorer's coupling sum only
+COEFF_CUTOFF = 1e-13  # |c_d'| (normalised bag amplitude) below which d' is dropped from <d|H|psi_0> (make_en_scorer) or from the admission sources
 DIV_GUARD = 1e-13     # smallest denominator trusted in a division (h_dd - E_0, 1 - c_d^2)
+SPIN_PENALTY_HA = 1.0 # lambda of the singlet-targeted solve H + lambda S^2: a spin-S root is pushed up by lambda S(S+1)
+SPIN_TOL = 1e-6       # largest |<S^2>| a singlet-targeted solve may return
+DENSE_SPIN_SOLVE_MAX_DETS = 200  # below this many determinants the singlet-targeted solve is a dense eigh, else ARPACK
+SINGLET_SOLVE_START_PERTURBATION = 1.0  # weight of the fixed random vector added to the singlet-targeted ARPACK start
 
 
 # ── data containers ──────────────────────────────────────────────────────────
@@ -88,8 +97,11 @@ ScorerFn = Callable[[StateSnapshot, GlobalContext], float]
 
 def _spinorb_to_ab(sd: np.ndarray) -> Tuple[int, int]:
     norb = len(sd) // 2
-    mask = 1 << np.arange(norb, dtype=np.uint64)
-    return int(mask @ sd[0::2]), int(mask @ sd[1::2])
+    if norb > 64:
+        raise ValueError(f"alpha/beta bitstrings hold at most 64 spatial orbitals, got {norb}")
+    mask = np.uint64(1) << np.arange(norb, dtype=np.uint64)
+    occ = np.asarray(sd).astype(np.uint64)      # integer arithmetic: a float dot product rounds above 53 orbitals
+    return int(mask @ occ[0::2]), int(mask @ occ[1::2])
 
 
 def pyci_to_interleaved_phase(occ_matrix: np.ndarray) -> np.ndarray:
@@ -117,6 +129,108 @@ def pyci_to_interleaved_phase(occ_matrix: np.ndarray) -> np.ndarray:
     return 1.0 - 2.0 * (n_swaps % 2)
 
 
+class SpinTargetingError(RuntimeError):
+    """A singlet-targeted solve could not return a singlet: the set is not closed under S^2, is not M_s = 0, its ARPACK
+    solve failed, or a non-singlet beat the penalty."""
+
+
+
+def _interleaved_vector_from_interleaved(occupations: np.ndarray, coefficients: np.ndarray) -> "InterleavedDeterminantVector":
+    """Unpickling only: the coefficients are already interleaved (they were made by from_pyci)."""
+    return InterleavedDeterminantVector(occupations, coefficients, _token=InterleavedDeterminantVector._TOKEN)
+
+
+class InterleavedDeterminantVector:
+    """A determinant expansion in the interleaved phase convention (a0 b0 a1 b1 ...): the one Helm_between_SDs and the
+    CSF/UCSF coefficients use. PyCI's eigenvectors and operator products are in its alpha-string-then-beta-string
+    convention; the two differ by a sign per determinant (pyci_to_interleaved_phase), so contracting one with the other
+    adds terms with wrong relative signs, at any tolerance and without an error.
+
+    Representation invariant: every vector contracted with interleaved matrix elements or coefficients is one of these,
+    and the only constructor, ``from_pyci``, applies the phase. Functions that contract (_h_coupling_to_bag,
+    per_csf_thetas' reference_residual) refuse anything else. ucsf_support_residuals returns plain residual arrays and
+    applies pyci_to_interleaved_phase itself, the one other site. Read-only (copies of the given arrays).
+    """
+    __slots__ = ("occupations", "coefficients", "_coefficient_by_decimal")
+    _TOKEN = object()
+
+    def __init__(self, occupations: np.ndarray, coefficients: np.ndarray, _token: Any = None):
+        if _token is not InterleavedDeterminantVector._TOKEN:
+            raise TypeError("build an InterleavedDeterminantVector with InterleavedDeterminantVector.from_pyci")
+        if len(occupations) != len(coefficients):
+            raise ValueError(f"{len(occupations)} determinants for {len(coefficients)} coefficients")
+        # copies, so no caller can change the vector afterwards (a 4M-determinant bag's occupations: ~0.9 GB, bug ledger O-30)
+        occupations, coefficients = np.array(occupations, copy=True), np.array(coefficients, copy=True)
+        occupations.flags.writeable = False
+        coefficients.flags.writeable = False
+        object.__setattr__(self, "occupations", occupations)
+        object.__setattr__(self, "coefficients", coefficients)
+        object.__setattr__(self, "_coefficient_by_decimal", None)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise AttributeError("an InterleavedDeterminantVector is read-only")
+
+    def __reduce__(self):
+        return (_interleaved_vector_from_interleaved, (np.asarray(self.occupations), np.asarray(self.coefficients)))
+
+    @classmethod
+    def from_pyci(cls, occupations: np.ndarray, pyci_coefficients: np.ndarray) -> "InterleavedDeterminantVector":
+        """``occupations``: (n, 2*norb) interleaved occupation vectors; ``pyci_coefficients``: the vector in PyCI's
+        convention, in the same determinant order."""
+        occupations = np.asarray(occupations)
+        if occupations.ndim != 2:
+            raise ValueError(f"occupations must be (n_determinants, 2*norb), got shape {occupations.shape}")
+        coefficients = pyci_to_interleaved_phase(occupations) * np.asarray(pyci_coefficients, dtype=float)
+        return cls(occupations, coefficients, _token=cls._TOKEN)
+
+    def __len__(self) -> int:
+        return len(self.coefficients)
+
+    def contract_with_csf(self, CSF: Any) -> float:
+        """sum_d c^CSF_d v(d) over the CSF's determinants (CSF[1] decimals, CSF[2] coefficients); for v(d) = <d|H|psi_0>
+        it is <psi_0|H|CSF>. Raises KeyError on a determinant this vector does not hold."""
+        if self._coefficient_by_decimal is None:
+            object.__setattr__(self, "_coefficient_by_decimal",
+                               dict(zip(occupation_decimals(self.occupations).tolist(), self.coefficients.tolist())))
+        return float(sum(c * self._coefficient_by_decimal[int(d)] for d, c in zip(CSF[1], CSF[2])))
+
+def spin_squared_matrix(alpha: np.ndarray, beta: np.ndarray, norb: int) -> sparse.csr_matrix:
+    """S^2 over the distinct determinants (alpha[i], beta[i]) (bitstrings, PyCI's alpha-string x beta-string phase
+    convention), which must be closed under S^2: every determinant's open-shell spin flips must be among them. S^2 = S_-S_+ + S_z + S_z^2: diagonal n_beta_only + M_s + M_s^2; off the diagonal, for p alpha-only
+    and q beta-only, a_pb^+ a_pa a_qa^+ a_qb = -(a_qa^+ a_pa)(a_pb^+ a_qb) moves the alpha of p to q and the beta of q to p,
+    with sign -(-1)^(alpha and beta electrons strictly between p and q)."""
+    if 2 * norb > 64:
+        raise ValueError(f"S^2 keys hold at most 32 spatial orbitals, got {norb}")
+    alpha = np.asarray(alpha, dtype=np.uint64)
+    beta = np.asarray(beta, dtype=np.uint64)
+    n = len(alpha)
+    shift = np.uint64(norb)
+    keys = (alpha << shift) | beta
+    order = np.argsort(keys)
+    sorted_keys = keys[order]
+    if n > 1 and np.any(sorted_keys[1:] == sorted_keys[:-1]):
+        raise ValueError("a determinant appears twice")
+    alpha_only, beta_only = alpha & ~beta, beta & ~alpha
+    m_s = (np.bitwise_count(alpha).astype(float) - np.bitwise_count(beta)) / 2
+    rows, cols, values = [np.arange(n)], [np.arange(n)], [np.bitwise_count(beta_only) + m_s + m_s ** 2]
+    for p, q in itertools.permutations(range(norb), 2):
+        bit_p, bit_q = np.uint64(1 << p), np.uint64(1 << q)
+        hit = np.flatnonzero((alpha_only & bit_p).astype(bool) & (beta_only & bit_q).astype(bool))
+        if not hit.size:
+            continue
+        flip = bit_p | bit_q
+        target = ((alpha[hit] ^ flip) << shift) | (beta[hit] ^ flip)
+        position = np.minimum(np.searchsorted(sorted_keys, target), n - 1)
+        if not np.array_equal(sorted_keys[position], target):
+            raise ValueError("the determinants are not closed under S^2 (a spin flip of an open-shell determinant is missing)")
+        between = np.uint64(((1 << max(p, q)) - 1) ^ ((1 << (min(p, q) + 1)) - 1))
+        parity = np.bitwise_count(alpha[hit] & between).astype(np.int64) + np.bitwise_count(beta[hit] & between)
+        rows.append(order[position])
+        cols.append(hit)
+        values.append(np.where(parity % 2, 1.0, -1.0))
+    return sparse.csr_matrix((np.concatenate(values), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
+
+
 def _accepts_tol(fn: Callable) -> bool:
     """Whether a diagonalize_fn takes the optional `tol` keyword (older ones do not)."""
     try:
@@ -138,6 +252,23 @@ def _split_budget(total: int, n: int) -> List[int]:
      """
     base, rem = divmod(total, n)
     return [base + (1 if i < rem else 0) for i in range(n)]
+
+
+def _replace_state(state_info: Dict[str, Any], new_state: Any, uid: str) -> None:
+    """Swap a state's coefficients for a rebuilt state's (rebuild_candidates_fn): same support in the same order, new
+    sampling probabilities. Only for a state that has not been sampled yet (a candidate)."""
+    old_decimals = state_info["det_decimals"]
+    new_decimals = np.fromiter((int(d) for d in new_state[1]), dtype=np.int64, count=len(new_state[1]))
+    if not np.array_equal(old_decimals, new_decimals):
+        raise ValueError(f"the rebuilt state {uid} does not have the support of the state it replaces")
+    if state_info["seen"]:
+        raise ValueError(f"state {uid} was already sampled; only candidates are rebuilt")
+    probs = np.abs(np.asarray(new_state[2], dtype=float)) ** 2
+    if not np.isclose(probs.sum(), 1.0, atol=1e-8):
+        raise ValueError(f"the rebuilt state {uid} is not normalized (sum of probabilities {probs.sum():.10f})")
+    state_info["state"] = new_state
+    state_info["probs"] = probs / probs.sum()
+    state_info["det_arrays"] = new_state[0]
 
 
 def _distribute_uniform(uids: List[str], budget: int) -> Dict[str, int]:
@@ -305,7 +436,7 @@ def adaptive_sample(
     *,
     adaptation: float = 0.30,
     n_rounds: int = 4,
-    enrich_fn: Optional[Callable[[Any], List[Any]]] = None,
+    enrich_list_fn: Optional[Callable[[List[Any]], List[Any]]] = None,
     per_state_seed: Optional[int] = None,
     first_round_uniform_frac: Any = None,
     sector_of: Optional[Dict[str, int]] = None,
@@ -313,6 +444,12 @@ def adaptive_sample(
     initial_sectors: Optional[List[int]] = None,
     sector_step: Optional[int] = None,
     scorer_name: Optional[str] = None,
+    sector_admission_scorer: Optional[str] = None,
+    sector_admission_threshold: Optional[float] = None,
+    ucsf_diagonal_energy_by_uid: Optional[Dict[str, float]] = None,
+    rebuild_candidates_fn: Optional[Callable[[List[str], List[Any], float, np.ndarray],
+                                             Tuple[Dict[str, Any], Dict[str, float], Dict[str, Any]]]] = None,
+    rebuild_admitted_only: bool = False,
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
@@ -338,16 +475,38 @@ def adaptive_sample(
     scorer_name : str, optional
         The scorer's ``--adaptive_sampling_scorer`` name; the scorers in SCORERS_BLIND_TO_NEVER_SAMPLED_STATES
         are refused under gradual sector growth.
+    sector_admission_scorer, sector_admission_threshold, ucsf_diagonal_energy_by_uid : sector admission
+        Off unless ``sector_admission_scorer`` (a SECTOR_ADMISSION_SCORERS name), which needs gradual sector growth
+        (its schedule is the envelope), the threshold and a diagonalize_fn. Round 1 admits the
+        envelope's states. At the start of every later round each envelope state not yet admitted whose open-shell
+        pattern H connects to psi_0 (connected_to_psi0) is scored against the previous round's psi_0, and admitted
+        if its score exceeds the threshold; admitted states stay. The active set is the admitted states: everything
+        below (round-1 pool, prior, allocation scorer) sees only them. ``ucsf_diagonal_energy_by_uid`` maps every uid to
+        <U|H|U> (Ha, with the core energy). Every scored candidate also gets the other score and the capture fraction
+        (round_history), whichever score gates. A round without psi_0 (the diagonalization failed) admits nothing.
+        Spin enrichment between rounds is allowed: its partners keep the open-shell pattern, so with one UCSF per
+        pattern they never fall in a candidate's support (ucsf_support_residuals raises if one does).
+    rebuild_candidates_fn : callable(uids, bag, E0, psi0) -> (states, diagonal energies, summary), optional
+        Only with sector admission (main.py --en_csf_angle_reference previous_round_psi0,
+        psi0_referenced_angles.Psi0ReferencedUcsfBuilder). At every admission round, before scoring, the candidates H
+        connects to psi_0 are rebuilt by it (same supports, new coefficients) and scored as rebuilt; an admitted state
+        keeps the rebuilt state, a candidate that is not admitted is rebuilt again at the next admission round. Its summary
+        goes into the round summary (``rebuild_*`` columns).
+    rebuild_admitted_only : bool, default False
+        With rebuild_candidates_fn and the support_residual_norm admission scorer (D_res depends only on the support, which a
+        rebuild keeps): the candidates are scored as they are, only the admitted ones are rebuilt, and those are scored again
+        so the recorded diagnostics (D_2state, capture fraction) describe the sampled states (main.py
+        --en_csf_angle_donor_source round_admitted_candidates).
     per_state_seed : int, optional
         If given, state i's draws in round r come from default_rng([per_state_seed, r, i]) instead of the
         shared `rng`, so a state's random numbers do not depend on how many shots OTHER states got.
     wisdom : dict {uid: weight}
         Normalised prior allocation weights (e.g. from Boltzmann model).
         States with weight 0 are still reachable via round 1 and the scorer.
-    enrich_fn : callable(sd) -> list of sd, optional
-        Spin-completion applied to each round's newly-sampled determinants
-        BEFORE that round's intermediate diagonalization (e.g.
-        utilcsf.check_and_enrich_ucsf), so the scorer's E0 / psi_0 come from a
+    enrich_list_fn : callable(list of sd) -> list of sd, optional
+        Spin-completion applied to each round's newly-sampled determinants (the list of them in, the list with their
+        partners out, first occurrence of each key kept: utilcsf.spin_complete_determinant_list, the vectorized
+        check_and_enrich_ucsf over a list) BEFORE that round's intermediate diagonalization, so the scorer's E0 / psi_0 come from a
         spin-complete bag. Without it the bag holds only sampled determinants,
         and the round-by-round ground state can differ in spin from the one
         the final (post-sampling-enriched) diagonalization finds. The added
@@ -374,19 +533,28 @@ def adaptive_sample(
         the state this round), ``shots_round_total`` (their sum),
         ``shots_cumulative`` (total shots allocated to the state so far,
         through this round), ``new_dets_this_round`` (globally-novel SDs
-        this state contributed to the shared bag this round), and
+        this state contributed to the shared bag this round),
         ``seen_count`` (cumulative count of distinct SDs drawn from this
-        state's own distribution so far, through this round).
+        state's own distribution so far, through this round), ``active``
+        (1 if the state was in this round's active set),
+        ``admission_score`` (its gating sector admission score this round, or
+        ``None`` if it was not a connected candidate) and one
+        ``admission_<name>`` per ADMISSION_DIAGNOSTICS entry (both scores and
+        the capture fraction, likewise ``None``).
     round_summary : list of dict
         One record per round, with keys: ``round`` (1-indexed), ``n_active``
-        (number of states with nonzero budget this round), ``new_this_round``
+        (number of states with nonzero budget this round), ``active_sectors``
+        (the growth envelope's sectors, dash separated; "" without growth), ``new_this_round``
         (globally-novel SAMPLED SDs added to the bag this round),
-        ``enriched_this_round`` (spin partners added by enrich_fn this round;
+        ``enriched_this_round`` (spin partners added by enrich_list_fn this round;
         0 without it), ``cumulative_unique_dets``
         (bag size after this round), ``E0`` (ground-state energy from the
         round's intermediate diagonalization, or ``None`` if the scorer does
-        not diagonalize or the diagonalization failed), and ``diag_tol``
-        (the tolerance used for that diagonalization, or ``None``).
+        not diagonalize or the diagonalization failed), ``diag_tol``
+        (the tolerance used for that diagonalization, or ``None``),
+        ``n_admitted`` (states in the active set), ``n_candidates`` (connected
+        candidates scored for admission) and ``n_newly_admitted``; without
+        sector admission the active set is the envelope and the last two are 0.
     """
     S = len(tagged_states)
     if S == 0:
@@ -396,6 +564,34 @@ def adaptive_sample(
 
     if gradual_sector_growth and (sector_of is None or any(u not in sector_of for u in all_uids)):
         raise ValueError("gradual sector growth needs sector_of to map every state to its seniority sector")
+    if (sector_admission_scorer is None) != (sector_admission_threshold is None):
+        raise ValueError("sector admission needs both its scorer and its threshold")
+    open_shell_mask_by_uid: Dict[str, int] = {}
+    state_by_uid = {uid: state for state, uid in tagged_states}
+    if sector_admission_scorer is not None:
+        if sector_admission_scorer not in SECTOR_ADMISSION_SCORERS:
+            raise ValueError(f"unknown sector admission scorer {sector_admission_scorer!r}; "
+                             f"one of {sorted(SECTOR_ADMISSION_SCORERS)}")
+        if not gradual_sector_growth:
+            raise ValueError("sector admission needs gradual sector growth: its schedule is the envelope admission draws from")
+        if not sector_admission_threshold > 0:
+            raise ValueError(f"the sector admission threshold must be > 0 (at 0, eigensolver noise in psi_0 admits states its "
+                             f"symmetry forbids; keep it well above that noise), got {sector_admission_threshold}")
+        if scorer_args.diagonalize_fn is None:
+            raise ValueError("sector admission scores against psi_0, so it needs a diagonalize_fn")
+        if ucsf_diagonal_energy_by_uid is None or any(u not in ucsf_diagonal_energy_by_uid for u in all_uids):
+            raise ValueError("sector admission needs ucsf_diagonal_energy_by_uid for every state")
+        masks = open_shell_masks(np.array([state[0][0] for state, _ in tagged_states]))
+        open_shell_mask_by_uid = {u: int(m) for u, m in zip(all_uids, masks)}
+    if rebuild_candidates_fn is not None:
+        if sector_admission_scorer is None:
+            raise ValueError("rebuilding candidates needs sector admission: it rebuilds the candidates admission scores")
+        # rebuilt states replace the caller's entries in a copy, never in the caller's dict
+        ucsf_diagonal_energy_by_uid = dict(ucsf_diagonal_energy_by_uid)
+    if rebuild_admitted_only and (rebuild_candidates_fn is None
+                                  or sector_admission_scorer != ADMISSION_SCORER_INDEPENDENT_OF_ANGLES):
+        raise ValueError(f"rebuild_admitted_only needs rebuild_candidates_fn and the {ADMISSION_SCORER_INDEPENDENT_OF_ANGLES} "
+                         "admission scorer (the only score that does not depend on the coefficients)")
     schedule = _round_schedule(
         total_shots, n_rounds, first_round_uniform_frac,
         Counter(sector_of[u] for u in all_uids) if gradual_sector_growth else {None: S},
@@ -437,13 +633,14 @@ def adaptive_sample(
     # ── collection ──
     unique_decimal_repr_of_sampled_states: Set[int] = set()
     unique_sds: List[Any] = []
-    # In the bag only because enrich_fn added them (never drawn by any state).
+    # In the bag only because enrich_list_fn added them (never drawn by any state).
     enrichment_only_decimals: Set[int] = set()
     diag_cache: Dict[str, Any] = {} # for storing expensive diag results across rounds, like E0 and ground state vector for EN scorer
     total_shots_used: Dict[str, int] = {u: 0 for u in all_uids}
     round_history: List[Dict[str, Any]] = []
     round_summary: List[Dict[str, Any]] = []
 
+    admitted: Set[str] = set()
     for r, budgets in enumerate(schedule):
         print(f"\n  -- round {r+1}/{n_rounds} ", end="")
 
@@ -453,6 +650,23 @@ def adaptive_sample(
             print(f"| sectors {sorted(active_sectors)} ", end="")
         else:
             act_idx = list(range(S))
+        admission_scores: Dict[str, Dict[str, float]] = {}
+        n_newly_admitted = 0
+        rebuild_summary: Dict[str, Any] = {}
+        if sector_admission_scorer is not None:
+            if r == 0:
+                admitted.update(all_uids[i] for i in act_idx)
+            elif '_vec' in diag_cache:
+                newly, admission_scores, rebuild_summary = _admit_candidates(
+                    [all_uids[i] for i in act_idx if all_uids[i] not in admitted], open_shell_mask_by_uid, unique_sds,
+                    diag_cache['_E0'], diag_cache['_vec'], scorer_args, sector_admission_scorer, sector_admission_threshold,
+                    info, state_by_uid, ucsf_diagonal_energy_by_uid, rebuild_candidates_fn, rebuild_admitted_only)
+                admitted.update(newly)
+                n_newly_admitted = len(newly)
+            else:
+                print("| no ground state, nothing admitted ", end="")
+            act_idx = [i for i in act_idx if all_uids[i] in admitted]
+            print(f"| admitted {len(act_idx)} (+{n_newly_admitted} of {len(admission_scores)} connected) ", end="")
         act_uids = [all_uids[i] for i in act_idx]
         w_act = raw_w[act_idx]
         w_act = w_act / w_act.sum() if w_act.sum() > 0 else np.ones(len(act_idx)) / len(act_idx)
@@ -501,7 +715,8 @@ def adaptive_sample(
                 Enuc=scorer_args.Enuc,
                 obt=scorer_args.obt, tbt=scorer_args.tbt,
                 extra={'total_shots_so_far': int(sum(total_shots_used.values())),
-                       'enrichment_only_decimals': enrichment_only_decimals},
+                       'enrichment_only_decimals': enrichment_only_decimals,
+                       'active_states': {all_uids[i]: info[all_uids[i]]['state'] for i in act_idx}},
             )
             
             if '_E0' in diag_cache:
@@ -607,20 +822,20 @@ def adaptive_sample(
 
         # ── spin completion of this round's sampled dets (before the diag) ──
         enriched_this_round = 0
-        if enrich_fn is not None and new_this_round > 0:
-            for sd in unique_sds[len(unique_sds) - new_this_round:]:
-                for partner in enrich_fn(sd):
-                    dec = int(partner[1][0])
-                    if dec not in unique_decimal_repr_of_sampled_states:
-                        unique_decimal_repr_of_sampled_states.add(dec)
-                        enrichment_only_decimals.add(dec)
-                        unique_sds.append(partner)
-                        enriched_this_round += 1
+        if enrich_list_fn is not None and new_this_round > 0:
+            for partner in enrich_list_fn(unique_sds[len(unique_sds) - new_this_round:]):
+                dec = int(partner[1][0])
+                if dec not in unique_decimal_repr_of_sampled_states:
+                    unique_decimal_repr_of_sampled_states.add(dec)
+                    enrichment_only_decimals.add(dec)
+                    unique_sds.append(partner)
+                    enriched_this_round += 1
 
         print(f"     +{new_this_round} new determinants"
-              + (f" +{enriched_this_round} spin partners" if enrich_fn is not None else "")
+              + (f" +{enriched_this_round} spin partners" if enrich_list_fn is not None else "")
               + f" ({len(unique_sds)} total)")
 
+        act_set = set(act_uids)
         for u in all_uids:
             round_history.append({
                 "round": r + 1,
@@ -633,6 +848,9 @@ def adaptive_sample(
                 "shots_cumulative": total_shots_used[u],
                 "new_dets_this_round": new_dets_by_uid[u],
                 "seen_count": len(info[u]["seen"]),
+                "active": int(u in act_set),
+                "admission_score": admission_scores[u][sector_admission_scorer] if u in admission_scores else None,
+                **{f"admission_{name}": admission_scores.get(u, {}).get(name) for name in ADMISSION_DIAGNOSTICS},
             })
 
         # ── intermediate diag (if scorer needs it) ──
@@ -650,6 +868,8 @@ def adaptive_sample(
                 diag_cache['_vec'] = vec_or_info
                 _round_E0 = E0
                 print(f"     E0 = {E0:.8f} Ha")
+            except SpinTargetingError:
+                raise
             except Exception as e:
                 # The previous round's ground state no longer matches the (grown) bag,
                 # and the scorers index its coefficients by bag position: drop it, so
@@ -666,6 +886,12 @@ def adaptive_sample(
             "cumulative_unique_dets": len(unique_sds),
             "E0": _round_E0,
             "diag_tol": _round_tol,
+            "n_admitted": len(act_uids),
+            "n_candidates": len(admission_scores),
+            "n_newly_admitted": n_newly_admitted,
+            # the rebuild's own summary fields (Psi0ReferencedUcsfBuilder.SUMMARY_FIELDS); main.write_round_summary leaves
+            # a round without a rebuild empty in those columns
+            **{f"rebuild_{k}": v for k, v in rebuild_summary.items()},
         })
 
     print(f"\n{'='*60}")
@@ -705,8 +931,7 @@ def _make_hdiag_cache(args: ReoptScorerArgs) -> Callable[[np.ndarray, int], floa
 def _h_coupling_to_bag(
     args: ReoptScorerArgs,
     candidate_occ: np.ndarray,
-    bag_occ_matrix: np.ndarray,
-    gs_coeffs: np.ndarray,
+    psi0: InterleavedDeterminantVector,
     coeff_floor: float,
 ) -> float:
     """<d|H|psi_0> = sum_{d' in bag} c_{d'} <d|H|d'>, vectorized-pruned.
@@ -720,10 +945,13 @@ def _h_coupling_to_bag(
     per-element Python loop, so Helm_between_SDs (the expensive, branchy
     scalar routine) is only called for the — typically tiny — surviving
     subset. The connectivity filter is exact; the coefficient cutoff
-    (coeff_floor, normally COEFF_CUTOFF) is a truncation.  gs_coeffs must be in
-    the Helm_between_SDs (interleaved) phase convention -- multiply a pyci
-    eigenvector by pyci_to_interleaved_phase first.
+    (coeff_floor, normally COEFF_CUTOFF) is a truncation.  psi0 is an
+    InterleavedDeterminantVector (the Helm_between_SDs phase convention), the
+    only form accepted.
     """
+    if not isinstance(psi0, InterleavedDeterminantVector):
+        raise TypeError(f"psi0 must be an InterleavedDeterminantVector, got {type(psi0).__name__}")
+    bag_occ_matrix, gs_coeffs = psi0.occupations, psi0.coefficients
     coeff_mask = np.abs(gs_coeffs) >= coeff_floor
     if not np.any(coeff_mask):
         return 0.0
@@ -739,6 +967,188 @@ def _h_coupling_to_bag(
             candidate_occ, bag_occ_matrix[bag_idx], lrdm=False)
         s += gs_coeffs[bag_idx] * h_off
     return s
+
+
+# ── sector admission: which never-funded states join the active set ─────────
+#
+# The admission scores of Izmaylov's adaptive subspace expansion (2026-10-10 note). A state's open-shell pattern
+# is a sector (the joint eigenspace of the local parities Z_{p,alpha} Z_{p,beta}); the UCSF is the fixed candidate
+# state in it. Neither score sees a sampling probability: they rank sectors against psi_0, while the allocation
+# scorer decides where the shots of the admitted ones go.
+
+class DeterminantInBagError(ValueError):
+    """pyci_coupling_to_bag: a requested determinant is in the bag, or repeated."""
+
+
+def pyci_coupling_to_bag(occupations: np.ndarray, bag_occupations: np.ndarray, psi0: np.ndarray, fcidump_path: str,
+                         nelec: int) -> np.ndarray:
+    """<d|H|psi_0> in PyCI's phase convention for every row d of ``occupations`` (interleaved occupation vectors, none in
+    the bag, distinct), ``psi0`` as the PyCI diagonalizer returns it, in bag order. One PyCI sparse operator: its rows are
+    the smaller of the bag and the requested determinants, its columns both, and the result is read from the off-diagonal
+    block (transposed when the rows are the bag; H is real symmetric). Raises ValueError on a requested determinant in the
+    bag or a repeated one."""
+    import pyci
+
+    occupations, bag_occupations = list(occupations), list(bag_occupations)
+    ham = _pyci_hamiltonian(fcidump_path)
+    # the smaller side are the rows: PyCI builds every row's couplings to every column, the rows' own block included
+    rows_are_bag = len(bag_occupations) <= len(occupations)
+    wfn = pyci.fullci_wfn(ham.nbasis, nelec // 2, nelec - nelec // 2)
+    for occ in (bag_occupations + occupations if rows_are_bag else occupations + bag_occupations):
+        wfn.add_det(list(_spinorb_to_ab(occ)))
+    if len(wfn) != len(bag_occupations) + len(occupations):
+        raise DeterminantInBagError("a requested determinant is in the bag, or repeated")
+    n_rows = len(bag_occupations) if rows_are_bag else len(occupations)
+    # symmetric=False is required: PyCI 0.6 defaults to storing only the lower triangle, which would drop every
+    # row x later-column element here
+    op = pyci.sparse_op(ham, wfn, nrow=n_rows, ncol=len(wfn), symmetric=False)
+    block = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape)[:, n_rows:]
+    psi0 = np.asarray(psi0, dtype=float)
+    return block.T @ psi0 if rows_are_bag else block @ psi0
+
+
+def ucsf_support_residuals(states: List[Any], bag: List[Any], psi0: np.ndarray, fcidump_path: str,
+                           nelec: int) -> List[np.ndarray]:
+    """r(d) = <d|H|psi_0> for every determinant d of every state's support (interleaved phase convention, the UCSF
+    coefficients' own), one array per state in support order (pyci_coupling_to_bag). ``psi0`` as the PyCI diagonalizer
+    returns it.
+    A support determinant already in the bag is an error: r would then not be the support's part of (H - E_0)|psi_0>."""
+    if not states:
+        return []
+    supports = [np.asarray(state[0]) for state in states]
+    support_occupations = np.concatenate(supports)
+    try:
+        residual = pyci_coupling_to_bag(support_occupations, [sd[0][0] for sd in bag], psi0, fcidump_path, nelec)
+    except DeterminantInBagError as error:
+        raise ValueError("a candidate state shares a determinant with the bag (or with another candidate)") from error
+    # H_interleaved = D H_pyci D and psi0_interleaved = D psi0, so r_interleaved = D (H_pyci psi0)
+    residual = pyci_to_interleaved_phase(support_occupations) * residual
+    return np.split(residual, np.cumsum([len(support) for support in supports])[:-1])
+
+
+@lru_cache(maxsize=4)
+def _pyci_hamiltonian(fcidump_path: str) -> Any:
+    import pyci
+    return pyci.hamiltonian(fcidump_path)
+
+
+def support_residual_norm(residual: np.ndarray, coefficients: np.ndarray, diagonal_energy: float, E0: float) -> float:
+    """D_res = ||r||^2 over the UCSF's support (Ha^2), every determinant weighted alike whatever its amplitude. When the
+    support is its open-shell pattern's whole M_s = 0 determinant set, this is note Eq. 11 for the whole local-seniority
+    sector, every total S included. ||r|| is half the steepest energy slope dE/dtheta any unit-norm state on the
+    support could give; not an energy."""
+    return float(residual @ residual)
+
+
+def two_state_lowering(v2: float, gap: float) -> float:
+    """(sqrt(gap^2 + 4 v2) - gap) / 2 (note Eq. 19) for a squared coupling ``v2`` and gap = eps - E_0, written as
+    2 v2 / (sqrt(gap^2 + 4 v2) + gap) for gap > 0, where the difference form cancels."""
+    root = float(np.sqrt(gap * gap + 4.0 * v2))
+    return 2.0 * v2 / (root + gap) if gap > 0 else (root - gap) / 2.0
+
+
+def two_state_energy_lowering(residual: np.ndarray, coefficients: np.ndarray, diagonal_energy: float, E0: float) -> float:
+    """D_2state = (sqrt(gap^2 + 4 v^2) - gap) / 2 (Ha; note Eq. 19): the exact energy decrease from adding the UCSF to
+    psi_0 alone, with v = <U|H|psi_0> and gap = <U|H|U> - E_0. Adding its whole support to the bag lowers E_0 at least
+    this much; sampling adds only part of the support, which carries no such bound."""
+    v = float(coefficients @ residual)
+    return two_state_lowering(v * v, diagonal_energy - E0)
+
+
+SECTOR_ADMISSION_SCORERS: Dict[str, Callable[[np.ndarray, np.ndarray, float, float], float]] = {
+    "support_residual_norm": support_residual_norm,
+    "two_state_energy_lowering": two_state_energy_lowering,
+}
+# Each scorer's token in main.py's export file names: the note's symbol, since the long name would push the names past the
+# 255-character file-name limit (sqdlab/registry.py maps the tokens back).
+SECTOR_ADMISSION_FILE_TOKENS = {"support_residual_norm": "Dres", "two_state_energy_lowering": "D2state"}
+
+
+def open_shell_masks(occ_matrix: np.ndarray) -> np.ndarray:
+    """Bit p set where spatial orbital p is singly occupied, one int64 per row of interleaved occupation vectors."""
+    occ = np.asarray(occ_matrix).astype(np.int8)
+    open_shells = occ[:, 0::2] != occ[:, 1::2]
+    if open_shells.shape[1] > 63:
+        raise ValueError(f"open-shell bit masks hold at most 63 spatial orbitals, got {open_shells.shape[1]}")
+    return open_shells.astype(np.int64) @ (np.int64(1) << np.arange(open_shells.shape[1], dtype=np.int64))
+
+
+def connected_to_psi0(candidate_masks: np.ndarray, bag_occ_matrix: np.ndarray, psi0: np.ndarray) -> np.ndarray:
+    """Which candidates H can connect to psi_0: their open-shell pattern differs in at most 4 orbitals from that of a
+    bag determinant with |c| >= COEFF_CUTOFF (a double excitation moves two electrons, changing at most 4 orbitals
+    between open and closed). Every candidate it drops has r = 0 up to the bag coefficients below the cutoff."""
+    sources = np.unique(open_shell_masks(bag_occ_matrix[np.abs(psi0) >= COEFF_CUTOFF]))
+    connected = np.zeros(len(candidate_masks), dtype=bool)
+    for source in sources:
+        connected |= np.bitwise_count(candidate_masks ^ source) <= 4
+    return connected
+
+
+def capture_fraction(residual: np.ndarray, coefficients: np.ndarray, diagonal_energy: float, E0: float) -> float:
+    """f = v^2 / ||r||^2 (note Eq. 15): how much of the support's residual the UCSF captures (NaN without a residual).
+    A sector with a large ||r||^2 but a small f matters, but the UCSF is a poor state for it."""
+    norm = float(residual @ residual)
+    return float(coefficients @ residual) ** 2 / norm if norm > 0 else float("nan")
+
+
+# Recorded for every scored candidate, whichever score gates admission.
+ADMISSION_DIAGNOSTICS: Dict[str, Callable[[np.ndarray, np.ndarray, float, float], float]] = {
+    **SECTOR_ADMISSION_SCORERS, "capture_fraction": capture_fraction}
+
+
+def _connected_candidates(candidates: List[str], open_shell_mask_by_uid: Dict[str, int], bag: List[Any],
+                          psi0: np.ndarray) -> List[str]:
+    """The candidates H connects to psi_0 (connected_to_psi0), in order."""
+    if not candidates:
+        return []
+    connected = connected_to_psi0(np.array([open_shell_mask_by_uid[u] for u in candidates], dtype=np.int64),
+                                  np.array([sd[0][0] for sd in bag]), psi0)
+    return list(itertools.compress(candidates, connected))
+
+
+def _score_admission_candidates(scored: List[str], state_by_uid: Dict[str, Any], bag: List[Any], E0: float, psi0: np.ndarray,
+                                args: ReoptScorerArgs, ucsf_diagonal_energy_by_uid: Dict[str, float]) -> Dict[str, Dict[str, float]]:
+    """Both admission scores and the capture fraction (ADMISSION_DIAGNOSTICS) of the candidates ``scored`` (those H connects
+    to psi_0, the previous round's ground state; _connected_candidates), keyed by uid."""
+    if not scored:
+        return {}
+    residuals = ucsf_support_residuals([state_by_uid[u] for u in scored], bag, psi0, args.fcidump_path, args.nelec)
+    return {uid: {name: score(residual, np.asarray(state_by_uid[uid][2], dtype=float), ucsf_diagonal_energy_by_uid[uid], E0)
+                  for name, score in ADMISSION_DIAGNOSTICS.items()}
+            for uid, residual in zip(scored, residuals)}
+
+
+def _admit_candidates(candidates: List[str], open_shell_mask_by_uid: Dict[str, int], bag: List[Any], E0: float,
+                      psi0: np.ndarray, args: ReoptScorerArgs, sector_admission_scorer: str, sector_admission_threshold: float,
+                      info: Dict[str, dict], state_by_uid: Dict[str, Any], ucsf_diagonal_energy_by_uid: Dict[str, float],
+                      rebuild_candidates_fn: Optional[Callable[..., Any]], rebuild_admitted_only: bool
+                      ) -> Tuple[List[str], Dict[str, Dict[str, float]], Dict[str, Any]]:
+    """One admission round of adaptive_sample: (newly admitted uids, the scores of the connected candidates, the rebuild's
+    summary or {}). The candidates H connects to psi_0 are rebuilt by rebuild_candidates_fn (all of them before scoring,
+    or with rebuild_admitted_only the admitted ones after it, scored again), in place in info, state_by_uid and
+    ucsf_diagonal_energy_by_uid."""
+    connected = _connected_candidates(candidates, open_shell_mask_by_uid, bag, psi0)
+
+    def rebuild(uids: List[str]) -> Dict[str, Any]:
+        if rebuild_candidates_fn is None or not uids:
+            return {}
+        rebuilt_states, rebuilt_energies, summary = rebuild_candidates_fn(uids, bag, E0, psi0)
+        for u, new_state in rebuilt_states.items():
+            _replace_state(info[u], new_state, u)
+            state_by_uid[u] = new_state
+            ucsf_diagonal_energy_by_uid[u] = rebuilt_energies[u]
+        return summary
+
+    def score(uids: List[str]) -> Dict[str, Dict[str, float]]:
+        return _score_admission_candidates(uids, state_by_uid, bag, E0, psi0, args, ucsf_diagonal_energy_by_uid)
+
+    rebuild_summary = {} if rebuild_admitted_only else rebuild(connected)
+    admission_scores = score(connected)
+    newly = [u for u, s in admission_scores.items() if s[sector_admission_scorer] > sector_admission_threshold]
+    if rebuild_admitted_only:
+        rebuild_summary = rebuild(newly)
+        admission_scores.update(score(newly))
+    return newly, admission_scores, rebuild_summary
 
 
 # ── EN scorer (oracle): Epstein-Nesbet perturbative energy lowering ─────────
@@ -783,6 +1193,8 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     docs/adaptive_scorer_gauge_and_floors.md).
     """
     _cached_hdiag = _make_hdiag_cache(args)
+    # one row per scored state (main.py writes them next to the round history); bookkeeping only, the scores are unchanged
+    diagnostics: List[Dict[str, Any]] = []
 
     def scorer(snap: StateSnapshot, ctx: GlobalContext) -> float:
 
@@ -810,11 +1222,13 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
         # single vectorized comparison against a plain (n_bag, n_spinorb) array.
         bag_occ_matrix: np.ndarray = np.array([sd[0][0] for sd in bag_sds])
 
-        # pyci phase convention -> Helm_between_SDs (interleaved) convention.
-        gs_coeffs: np.ndarray = pyci_to_interleaved_phase(bag_occ_matrix) * raw_gs_coeffs
+        # pyci phase convention -> Helm_between_SDs (interleaved) convention, the only form _h_coupling_to_bag takes
+        psi0 = InterleavedDeterminantVector.from_pyci(bag_occ_matrix, raw_gs_coeffs)
 
         total_en_gain = 0.0
-        # Spin partners adaptive_sample's enrich_fn put in the bag: already in
+        n_candidates = 0
+        n_skipped_by_guard = 0   # candidates with h_dd - E_0 < DIV_GUARD: dropped (bug ledger O-22 under singlet targeting)
+        # Spin partners adaptive_sample's enrich_list_fn put in the bag: already in
         # the subspace, so not candidates (empty without enrichment).
         enrichment_only = ctx.extra.get('enrichment_only_decimals', ()) if ctx.extra else ()
 
@@ -837,19 +1251,204 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
             # deliberately NOT used yet (it would change the oracle's values vs
             # every past run).  See docs/adaptive_scorer_gauge_and_floors.md.
             en_denominator = _cached_hdiag(candidate_occ_vec, candidate_decimal) - ground_state_energy
+            n_candidates += 1
             if en_denominator < DIV_GUARD:
+                n_skipped_by_guard += 1
                 continue
 
             # h_coupling = <d_i|H|psi_0> = sum_{d in bag} gs_coeff_d * <d_i|H|d>
-            h_coupling = _h_coupling_to_bag(args, candidate_occ_vec, bag_occ_matrix,
-                                             gs_coeffs, coeff_floor=COEFF_CUTOFF)
+            h_coupling = _h_coupling_to_bag(args, candidate_occ_vec, psi0, coeff_floor=COEFF_CUTOFF)
 
             en_correction = (h_coupling ** 2) / en_denominator
             total_en_gain += en_correction * sampling_prob
 
+        diagnostics.append({"round": ctx.round_number + 1, "uid": snap.uid, "candidates": n_candidates,
+                            "skipped_by_guard": n_skipped_by_guard, "score": total_en_gain})
         return total_en_gain
 
+    scorer.diagnostics = diagnostics
     return scorer
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  Configuration EN and residual norm: allocation scorers for spin-pure psi_0
+# ══════════════════════════════════════════════════════════════════════════════
+#
+# Under --enforce_spin_symmetry psi_0 is the bag's lowest SINGLET, which need not be its lowest root, so make_en_scorer's
+# determinant denominator h_dd - E_0 can go negative for a reason that is spin, not energy (bug ledger O-22). An
+# open-shell M_s = 0 determinant mixes total spins and its diagonal sits below the singlet psi_0 can couple to (two open
+# shells: h_dd = E_singlet - K_ij). H|psi_0> has psi_0's spin, and so does its part on any one spatial configuration (S^2
+# only moves spins inside singly occupied orbitals; it never changes which spatial orbitals are occupied), so the
+# denominator that matches the numerator is the energy of that residual direction, not a determinant's.
+#
+#   en_config      per unseen spatial configuration P: r_P = <d|H|psi_0> on P's determinants,
+#                  eps_P = r_P.H_PP.r_P / |r_P|^2, D_P = (sqrt(gap^2 + 4|r_P|^2) - gap)/2 with gap = eps_P - E_0
+#                  (Izmaylov's note Eq. 19 with the sector a spatial configuration and the candidate its normalised residual,
+#                  capture fraction 1). D_P >= 0 for either sign of the gap; for a large gap it is |r_P|^2/gap (EN with a
+#                  spin-adapted denominator); when psi_0 is the bag's lowest state of its spin it is a lower bound on the drop
+#                  of that spin's lowest energy from adding P to the bag. A closed-shell P is one determinant (eps_P = h_dd).
+#                  Needs whole configurations (spin completion between rounds): one partly in the bag is an error.
+#                  Configurations whose |r_P|^2 is below COUPLING2_FLOOR (eigensolver noise) score 0: the Rayleigh
+#                  quotient of a noise vector is meaningless.
+#                  Below E_0 (gap < 0) D_P -> |gap| as |r_P|^2 -> 0: a weakly coupled configuration whose residual
+#                  direction lies below E_0 scores about its depth, not its coupling, and the score jumps from 0 to about
+#                  |gap| at the floor. The floor is fixed, not tied to --eigensolver_tol: on an N2 10o singlet spin-trap bag
+#                  such configurations held 41% of the total score at tol 1e-8 and 81% at 1e-6, where the residual
+#                  direction is spin-contaminated and D_P exceeded the exact drop once (by 1 mHa). Seen only in the
+#                  Fe2S2 {0} stress test (bug ledger O-22).
+#   residual_norm  sum over the state's unseen determinants of r_d^2 (Ha^2): make_en_scorer's numerator without its
+#                  denominator (the note's D_res on the unseen support). Sign- and spin-safe, blind to the gap.
+# With explicit amplitude access both weight by sampling probability (en_config: a configuration's summed probability, since
+# one draw brings it all in), else uniformly. r for every active state is computed once per round in one PyCI operator
+# (ucsf_support_residuals, as admission does). One diagnostics row per scored state: scorer.diagnostics.
+
+COUPLING2_FLOOR = 1e-16   # Ha^2: |r_P|^2 below this is treated as no coupling by make_en_config_scorer
+
+
+def spatial_configuration_groups(occ_matrix: np.ndarray) -> List[np.ndarray]:
+    """Row indices of ``occ_matrix`` (interleaved occupation vectors) grouped by spatial occupation, in first-seen order."""
+    occ = np.asarray(occ_matrix).astype(np.int8)
+    spatial = occ[:, 0::2] + occ[:, 1::2]
+    groups: Dict[bytes, List[int]] = {}
+    for i, row in enumerate(spatial):
+        groups.setdefault(row.tobytes(), []).append(i)
+    return [np.array(rows, dtype=np.int64) for rows in groups.values()]
+
+
+def configuration_hamiltonian_blocks(det_arrays: List[np.ndarray], fcidump_path: str,
+                                     nelec: int) -> List[Tuple[np.ndarray, np.ndarray]]:
+    """[(rows, H_PP)] for every spatial configuration P among ``det_arrays``: the row indices of P's determinants and the
+    dense Hamiltonian on them in the Helm_between_SDs (interleaved) phase convention, core energy on the diagonal -- the
+    conventions of E_0 and of ucsf_support_residuals' r."""
+    import pyci
+
+    ham = _pyci_hamiltonian(fcidump_path)
+    occ_matrix = np.asarray([np.asarray(d) for d in det_arrays])
+    blocks = []
+    for rows in spatial_configuration_groups(occ_matrix):
+        wfn = pyci.fullci_wfn(ham.nbasis, nelec // 2, nelec - nelec // 2)
+        for i in rows:
+            wfn.add_det(list(_spinorb_to_ab(occ_matrix[i])))
+        n = len(rows)
+        if len(wfn) != n:
+            raise ValueError("a spatial configuration lists a determinant twice")
+        op = pyci.sparse_op(ham, wfn, nrow=n, ncol=n, symmetric=False)
+        block = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape).toarray()
+        phase = pyci_to_interleaved_phase(occ_matrix[rows])
+        blocks.append((rows, phase[:, None] * block * phase[None, :] + ham.ecore * np.eye(n)))
+    return blocks
+
+
+def _make_unseen_residuals(args: ReoptScorerArgs) -> Callable[[StateSnapshot, GlobalContext], Tuple[np.ndarray, np.ndarray]]:
+    """(positions of the state's out-of-bag determinants in its determinant list, r = <d|H|psi_0> on them, interleaved
+    convention). A round's first call computes r for every active state (ctx.extra['active_states']) in one PyCI operator;
+    later calls of the round read that. A direct call without the active states computes the one state."""
+    cache: Dict[str, Any] = {"key": None, "by_uid": {}}
+
+    def fill(states: Dict[str, Any], bag: List[Any], psi0: np.ndarray, in_bag: Set[int]) -> None:
+        uids, positions, supports = [], [], []
+        for uid, state in states.items():
+            pos = np.array([i for i, d in enumerate(state[1]) if int(d) not in in_bag], dtype=np.int64)
+            if pos.size == 0:
+                cache["by_uid"][uid] = (pos, np.zeros(0))
+                continue
+            uids.append(uid)
+            positions.append(pos)
+            supports.append([[state[0][i] for i in pos], [state[1][i] for i in pos], np.zeros(pos.size)])
+        for uid, pos, r in zip(uids, positions,
+                               ucsf_support_residuals(supports, bag, psi0, args.fcidump_path, args.nelec)):
+            cache["by_uid"][uid] = (pos, np.asarray(r, dtype=float))
+
+    def unseen_residuals(snap: StateSnapshot, ctx: GlobalContext) -> Tuple[np.ndarray, np.ndarray]:
+        if ctx.ground_state_energy is None or ctx.ground_state_vector is None:
+            raise ValueError("this scorer needs the ground state energy and vector in the context")
+        bag = list(ctx.all_discovered_sds)
+        psi0 = np.asarray(ctx.ground_state_vector, dtype=float)
+        if len(bag) != len(psi0):
+            raise ValueError(f"bag length ({len(bag)}) != ground-state vector length ({len(psi0)}): stale ground state")
+        key = (ctx.round_number, len(bag), float(ctx.ground_state_energy))
+        if cache["key"] != key:
+            cache["key"], cache["by_uid"] = key, {}
+            states = dict((ctx.extra or {}).get("active_states") or {})
+            states.setdefault(snap.uid, snap.state)
+            fill(states, bag, psi0, ctx.all_discovered_decimals)
+        if snap.uid not in cache["by_uid"]:
+            fill({snap.uid: snap.state}, bag, psi0, ctx.all_discovered_decimals)
+        return cache["by_uid"][snap.uid]
+
+    return unseen_residuals
+
+
+def make_en_config_scorer(args: ReoptScorerArgs) -> ScorerFn:
+    """Configuration EN with the two-state formula (see the section comment): sum over the state's unseen spatial
+    configurations P of weight_P * D_P, weight_P = P's summed sampling probability with explicit amplitude access, else 1.
+    Requires args.diagonalize_fn (psi_0 every round) and whole configurations in the bag (spin completion between rounds)."""
+    if args.diagonalize_fn is None:
+        raise ValueError("en_config needs args.diagonalize_fn (E_0 and psi_0 every round)")
+    unseen_residuals = _make_unseen_residuals(args)
+    # Dense H_PP of every configuration of every state ever scored, kept for the whole run (bag configurations included).
+    # About 9 MB at N2 10o; estimated ~7.5 GB at full N2 14o and ~9.4 GB at Fe2S2 22e16o (bug ledger O-22, memory note).
+    blocks_by_uid: Dict[str, List[Tuple[np.ndarray, np.ndarray]]] = {}
+    diagnostics: List[Dict[str, Any]] = []
+
+    def scorer(snap: StateSnapshot, ctx: GlobalContext) -> float:
+        positions, residual = unseen_residuals(snap, ctx)
+        E0 = float(ctx.ground_state_energy)
+        if snap.uid not in blocks_by_uid:
+            blocks_by_uid[snap.uid] = configuration_hamiltonian_blocks(snap.det_arrays, args.fcidump_path, args.nelec)
+        r_at = dict(zip(positions.tolist(), residual.tolist()))
+        total = 0.0
+        n_scored = n_below = n_dets_below = 0
+        for rows, block in blocks_by_uid[snap.uid]:
+            n_out = sum(1 for i in rows.tolist() if i in r_at)
+            if n_out == 0:
+                continue
+            if n_out != len(rows):
+                raise ValueError(f"en_config: a spatial configuration of state {snap.uid} is partly in the bag; the scorer "
+                                 "needs whole configurations (--enrich_between_rounds)")
+            r = np.array([r_at[i] for i in rows.tolist()])
+            v2 = float(r @ r)
+            if v2 < COUPLING2_FLOOR:
+                continue
+            weight = float(np.sum(snap.probabilities[rows])) if args.explicit_access_to_qsense_amplitudes else 1.0
+            if args.explicit_access_to_qsense_amplitudes and weight < args.p_min:
+                continue
+            gap = float(r @ block @ r) / v2 - E0
+            total += weight * two_state_lowering(v2, gap)
+            n_scored += 1
+            n_below += int(gap < 0)
+            n_dets_below += int(np.count_nonzero(np.diag(block) - E0 < DIV_GUARD))
+        diagnostics.append({"round": ctx.round_number + 1, "uid": snap.uid, "unseen_determinants": int(len(positions)),
+                            "configurations_scored": n_scored, "configurations_below_E0": n_below,
+                            "determinants_below_E0": n_dets_below, "score": total})
+        return total
+
+    scorer.diagnostics = diagnostics
+    return scorer
+
+
+def make_residual_norm_scorer(args: ReoptScorerArgs) -> ScorerFn:
+    """Residual norm (see the section comment): sum over the state's unseen determinants of p_d r_d^2 with explicit
+    amplitude access (p_d >= args.p_min), else of r_d^2 (Ha^2). Requires args.diagonalize_fn."""
+    if args.diagonalize_fn is None:
+        raise ValueError("residual_norm needs args.diagonalize_fn (psi_0 every round)")
+    unseen_residuals = _make_unseen_residuals(args)
+    diagnostics: List[Dict[str, Any]] = []
+
+    def scorer(snap: StateSnapshot, ctx: GlobalContext) -> float:
+        positions, residual = unseen_residuals(snap, ctx)
+        if args.explicit_access_to_qsense_amplitudes:
+            p = np.asarray(snap.probabilities)[positions]
+            keep = p >= args.p_min
+            total = float(np.sum(p[keep] * residual[keep] ** 2))
+        else:
+            total = float(residual @ residual)
+        diagnostics.append({"round": ctx.round_number + 1, "uid": snap.uid, "unseen_determinants": int(len(positions)),
+                            "score": total})
+        return total
+
+    scorer.diagnostics = diagnostics
+    return scorer
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  Oracle-Free EN-Bandit  (SW-UCB tempered, sliding-window)
@@ -1445,8 +2044,80 @@ def make_en_bandit_loo_goodturing_scorer(
 
 # ── pyci diagonalizer ────────────────────────────────────────────────────────
 
-def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
+def singlet_ground_state(op: Any, wfn: Any, ecore: float, *, tol: float = 1e-8,
+                         c0: Optional[np.ndarray] = None) -> Tuple[float, np.ndarray]:
+    """Lowest singlet of H on the PyCI wave function ``wfn`` (operator ``op``, closed under S^2): the lowest root of
+    H + SPIN_PENALTY_HA S^2, dense below DENSE_SPIN_SOLVE_MAX_DETS determinants, else ARPACK from ``c0``. On a set closed
+    under S^2, H and S^2 commute, so the root is an exact eigenvector of H. Returns (<H> with ``ecore``, vector in PyCI's
+    phase convention). Raises SpinTargetingError when it cannot return a singlet (any failure of the solve is one).
+    Not caught: ARPACK can stop on an excited singlet when the start has too little weight on the lowest one; the
+    random part of the start (SINGLET_SOLVE_START_PERTURBATION) makes that unlikely, not impossible."""
+    try:
+        return _singlet_ground_state(op, wfn, ecore, tol, c0)
+    except SpinTargetingError:
+        raise
+    except Exception as error:
+        raise SpinTargetingError(f"the singlet-targeted solve failed: {error!r}") from error
+
+
+def _singlet_ground_state(op: Any, wfn: Any, ecore: float, tol: float,
+                          c0: Optional[np.ndarray]) -> Tuple[float, np.ndarray]:
+    from scipy.sparse.linalg import ArpackError, LinearOperator, eigsh
+
+    if wfn.nocc_up != wfn.nocc_dn:
+        raise SpinTargetingError(f"no singlet has M_s = {(wfn.nocc_up - wfn.nocc_dn) / 2}")
+    dets = wfn.to_det_array()
+    try:
+        s2 = spin_squared_matrix(dets[:, 0, 0], dets[:, 1, 0], wfn.nbasis)
+    except ValueError as error:
+        raise SpinTargetingError(str(error)) from error
+    n = s2.shape[0]
+    if n < DENSE_SPIN_SOLVE_MAX_DETS:
+        penalized = np.column_stack([op.matvec(column) for column in np.eye(n)]) + SPIN_PENALTY_HA * s2.toarray()
+        vec = np.linalg.eigh(penalized)[1][:, 0]
+    else:
+        penalized = LinearOperator((n, n), dtype=float,
+                                   matvec=lambda x: op.matvec(np.ascontiguousarray(x, dtype=float)) + SPIN_PENALTY_HA * (s2 @ x))
+        # a fixed random vector, as heavy as the warm start, is added to it: a previous ground state of another spatial
+        # symmetry has no overlap with this one, and ARPACK would converge to an excited singlet the S^2 check cannot
+        # catch (at weight 1e-2 it still did, by 0.69 mHa, for near-degenerate singlets of N2 at 1.10 A)
+        start = np.random.default_rng(0).standard_normal(n)
+        start /= np.linalg.norm(start)
+        if c0 is not None:
+            start = np.asarray(c0, dtype=float) / np.linalg.norm(c0) + SINGLET_SOLVE_START_PERTURBATION * start
+        try:
+            vec = eigsh(penalized, k=1, which="SA", v0=start, tol=tol)[1][:, 0]
+        except ArpackError as error:
+            raise SpinTargetingError(f"the singlet-targeted ARPACK solve failed: {error}") from error
+    vec = np.ascontiguousarray(vec, dtype=float)
+    spin = float(vec @ (s2 @ vec))
+    if abs(spin) > SPIN_TOL:
+        raise SpinTargetingError(f"the singlet-targeted solve returned <S^2> = {spin:.3g}: a spin-S root lies more than "
+                                 f"{SPIN_PENALTY_HA} S(S+1) Ha below the set's lowest singlet (raise SPIN_PENALTY_HA), or "
+                                 f"the solve tolerance is too loose")
+    return float(vec @ op.matvec(vec)) + ecore, vec
+
+
+def ground_state(op: Any, wfn: Any, ecore: float, *, tol: float = 1e-8, total_spin: Optional[int] = None,
+                 c0: Optional[np.ndarray] = None) -> Tuple[float, np.ndarray]:
+    """(E, vector in PyCI's phase convention) of the PyCI operator ``op`` on ``wfn``: its lowest root, or with
+    ``total_spin`` (only 0) its lowest singlet (singlet_ground_state). ``c0`` warm-starts the solve; a single
+    determinant needs no solve."""
+    if total_spin is not None:
+        if total_spin != 0:
+            raise NotImplementedError(f"spin-targeted solves target singlets only (H + lambda S^2), got total_spin={total_spin}")
+        return singlet_ground_state(op, wfn, ecore, tol=tol, c0=c0)
+    if len(wfn) == 1:
+        # op.get_element is the bare matrix element; op.solve's energies include the core energy
+        return float(op.get_element(0, 0)) + ecore, np.array([1.0])
+    e_vals, e_vecs = op.solve(n=1, c0=c0, tol=tol) if c0 is not None else op.solve(n=1, tol=tol)
+    # copied out of PyCI's buffer, so a stored warm start cannot be clobbered by a later in-place solve
+    return float(e_vals[0]), np.asarray(e_vecs[0, :], dtype=float).copy()
+
+
+def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[int] = None):
     """Returns ``(all_sds[, tol]) -> (E0, eigenvector)`` for ScorerArgs.diagonalize_fn.
+
 
     Incremental, warm-started PyCI ground-state diagonalizer.
 
@@ -1487,8 +2158,8 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
     same contract the original code exposed, which the EN / EN-bandit scorers
     rely on when mapping bag positions to coefficients ``c_d = <d|psi_0>``.
     The vector is in pyci's own (alpha-string x beta-string) phase convention;
-    anything contracting it with Helm_between_SDs elements must first multiply
-    by ``pyci_to_interleaved_phase`` (make_en_scorer does).  It is left in
+    anything contracting it with Helm_between_SDs elements converts it with
+    ``InterleavedDeterminantVector.from_pyci`` (make_en_scorer does).  It is left in
     pyci's convention here because it is also the warm-start seed and is
     validated against ``sparse_op.matvec`` in bench_reallocation.py.
 
@@ -1499,9 +2170,14 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
     tol : float, optional (default 1e-8)
         ARPACK convergence tolerance for this call.  The adaptive loop and the
         block scorer pass ``ReoptScorerArgs.eigensolver_tol``.
+
+    With ``total_spin`` (only 0) every solve returns the lowest singlet
+    (ground_state), so every set it is called on must be closed under S^2.
     """
     import pyci
 
+    if total_spin not in (None, 0):
+        raise NotImplementedError(f"spin-targeted solves target singlets only (H + lambda S^2), got total_spin={total_spin}")
     occs = (nelec // 2, nelec - nelec // 2)
 
     state: Dict[str, Any] = {
@@ -1522,21 +2198,9 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
         """Forget the incremental chain (the Hamiltonian is kept); the next call rebuilds it."""
         state.update(wfn=None, op=None, chain_keys=[], prev_vec=None, prev_energy=None)
 
-    def _solve(op, ndet: int, c0: Optional[np.ndarray], tol: float) -> Tuple[float, np.ndarray]:
-        """Ground-state solve.  The 1x1 CI matrix is handled without ARPACK."""
-        if ndet == 1:
-            # 1-SD case: the single determinant IS the ground state, with
-            # energy <d|H|d>.  op.get_element returns the bare matrix element;
-            # add ham.ecore so the result is consistent with op.solve(), which
-            # includes the core energy.
-            return float(op.get_element(0, 0)) + _get_ham().ecore, np.array([1.0])
-        if c0 is not None:
-            e_vals, e_vecs = op.solve(n=1, c0=c0, tol=tol)
-        else:
-            e_vals, e_vecs = op.solve(n=1, tol=tol)
-        # Copy out of PyCI's buffer so the stored warm-start seed cannot be
-        # clobbered by a later in-place solve.
-        return float(e_vals[0]), np.asarray(e_vecs[0, :], dtype=float).copy()
+    def _solve(op: Any, wfn: Any, c0: Optional[np.ndarray], tol: float) -> Tuple[float, np.ndarray]:
+        """ground_state on the chain's (or a cold) wave function, with this diagonalizer's total_spin."""
+        return ground_state(op, wfn, _get_ham().ecore, tol=tol, total_spin=total_spin, c0=c0)
 
     def _rebuild_chain(all_sds: List[Any], tol: float) -> Tuple[float, np.ndarray]:
         """Build the persistent chain from scratch (ham reused).  Bit-for-bit
@@ -1551,7 +2215,7 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
             wfn.add_det([a, b])
             keys.append(int(sd[1][0]))
         op = pyci.sparse_op(ham, wfn)
-        e0, vec = _solve(op, len(all_sds), None, tol)
+        e0, vec = _solve(op, wfn, None, tol)
         state["wfn"], state["op"], state["chain_keys"] = wfn, op, keys
         state["prev_energy"], state["prev_vec"] = e0, vec
         return e0, vec
@@ -1565,7 +2229,7 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
             a, b = _spinorb_to_ab(sd[0][0])
             wfn.add_det([a, b])
         op = pyci.sparse_op(ham, wfn)
-        return _solve(op, len(all_sds), None, tol)
+        return _solve(op, wfn, None, tol)
 
     def diagonalize(all_sds: List[Any], tol: float = 1e-8) -> Tuple[float, np.ndarray]:
         n_in = len(all_sds)
@@ -1625,7 +2289,7 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int):
                     c0 = np.zeros(n_now, dtype=float)
                     c0[: prev.shape[0]] = prev
 
-            e0, vec = _solve(op, n_now, c0, tol)
+            e0, vec = _solve(op, wfn, c0, tol)
         except Exception:
             _reset_chain()
             raise

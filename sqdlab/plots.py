@@ -12,6 +12,8 @@ import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter, NullFormatter
+from en_csf_angle_options import (EN_CSF_ANGLE_CAP_RULES, EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES,
+                                  en_csf_angle_method)
 from notebooks import plot_style as style
 from .config import Study
 from .registry import KNOBS
@@ -39,6 +41,9 @@ SCORER_FAMILIES = {'en': 'Exact PT', 'en_noamp': 'Exact PT', 'en_bandit_loo': 'M
 UCJ_STYLES = (('black', 'X'), ('dimgray', 'P'), ('saddlebrown', '*'))      # colour and marker of the first, second, third UCJ-SQD experiment drawn in a figure
 ANGLES = {'en-csf': 'EN-CSF', 'mp2': 'MP2', 'en': 'EN', 'uniform': 'uniform'}      # pair-amplitude (angle) sources
 LINESTYLES = ('-', '--', '-.')      # round counts ascending: solid, dashed, dash-dot; dotted lines are HCI and the dimension lines, and UCJ-SQD is solid black
+# In a figure that holds sector-admission runs the line style tells the admission score instead of the round count (owner, 2026-10-16):
+# dashed for the support residual norm, dotted for the two-state energy lowering, solid for every other selection (growth, all states)
+ADMISSION_LINESTYLES = {'support_residual_norm': '--', 'two_state_energy_lowering': ':'}
 CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.CB_PURPLE, style.CB_SKY, '#7f7f7f', 'black')
 
 
@@ -96,6 +101,16 @@ def scorer_style(scorer: str) -> tuple[str, str, str]:
     return SCORERS.get(scorer, (str(scorer), 'black', 'o'))
 
 
+def admission_linestyle(admission_scorer: Any) -> str:
+    """The line style of a curve whose runs used ``admission_scorer`` (``--sector_admission_scorer``; missing: no admission, solid)."""
+    return ADMISSION_LINESTYLES.get(admission_scorer, '-') if isinstance(admission_scorer, str) else '-'
+
+
+def selection_admission_scorer(selection: Any) -> str | None:
+    """The admission scorer of a ``sector_selection`` level (``<scorer>_<threshold>``), or None for growth and all states."""
+    return next((name for name in ADMISSION_LINESTYLES if str(selection).startswith(f'{name}_')), None)
+
+
 # Derived analysis columns (sqdlab.analysis.prepare) and how their levels read in a legend: knob name -> (title, {level: text})
 DERIVED_FACTORS = {
     'gradual_sector_growth': ('gradual sector growth', {False: 'no sector growth (all sectors from round 1)',
@@ -105,6 +120,17 @@ DERIVED_FACTORS = {
                                        '0.25': '25 % of the budget in round 1'}),
     'uniform_budget_share': ('uniform share of the budget', {}),
     'round1_budget_share': ('share of the budget in round 1', {}),
+    'sector_selection': ('sector selection', {'all_states': 'all states from round 1', 'growth': 'sector growth',
+                                              **{f'{scorer}_{threshold}': f'admission, {text} above {threshold} {unit}'
+                                                 for scorer, text, unit in (('support_residual_norm', 'residual norm', 'Ha^2'),
+                                                                            ('two_state_energy_lowering', 'two-state lowering', 'Ha'))
+                                                 for threshold in ('0.0001', '1e-05', '1e-06', '1e-08')}}),
+    'angle_reference': ('en-csf angle reference', {name: option.label for name, option in EN_CSF_ANGLE_REFERENCES.items()}),
+    'angle_donor_source': ('en-csf donor source', {'none': 'none (fixed angles)',
+                                                    **{name: option.label for name, option in EN_CSF_ANGLE_DONOR_SOURCES.items()}}),
+    'angle_method': ('en-csf angles', {en_csf_angle_method(name, rule): f'{option.label}, {rule_label}'
+                                       for name, option in EN_CSF_ANGLE_REFERENCES.items()
+                                       for rule, rule_label in EN_CSF_ANGLE_CAP_RULES.items()}),
 }
 
 

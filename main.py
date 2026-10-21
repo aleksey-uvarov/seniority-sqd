@@ -8,12 +8,10 @@ import pyscf.fci
 import pyscf.tools
 import pyscf.ao2mo
 import sys
-import pickle
 import pyci
 import warnings
 from typing import Dict, List, Tuple, Optional, Union, Any
 from collections import Counter
-from collections.abc import Callable
 from scipy.sparse import SparseEfficiencyWarning
 
 warnings.filterwarnings("ignore", category=SparseEfficiencyWarning)
@@ -32,7 +30,16 @@ from csf_ucsf_cache import (
     file_fingerprint as cache_file_fingerprint,
 )
 import per_csf_thetas
-from csf_span_screen import screen_csfs
+from psi0_referenced_angles import Psi0ReferencedUcsfBuilder, read_pair_selection, stamped_pair_selection, write_pair_selection
+from en_csf_angle_options import (
+    DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
+    DEFAULT_EN_CSF_ANGLE_REFERENCE,
+    EN_CSF_ANGLE_DONOR_SOURCES,
+    EN_CSF_ANGLE_REFERENCES,
+    en_csf_angle_file_infix,
+    en_csf_angle_option_errors,
+)
+from csf_span_screen import screen_csfs, ucsf_diagonal_energies
 from utils_sample_reallocation_optimized import (
     adaptive_sample,
     _round_schedule,
@@ -42,12 +49,23 @@ from utils_sample_reallocation_optimized import (
     make_en_bandit_loo_scorer,
     make_en_bandit_block_scorer,
     make_en_bandit_loo_goodturing_scorer,
-    make_pyci_diagonalizer
+    make_en_config_scorer,
+    make_residual_norm_scorer,
+    make_pyci_diagonalizer,
+    ground_state,
+    SECTOR_ADMISSION_SCORERS,
+    SECTOR_ADMISSION_FILE_TOKENS,
+    _spinorb_to_ab,
 )
 from orbital_rotation_utils import run_rotation_and_report
 
 # --split_spins: Davidson iteration cap of the pyscf SelectedCI solve (pyscf default 100; bug ledger R-38)
 SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000
+
+# Total spin S of the target state: the CSFs are built with it and --enforce_spin_symmetry makes every diagonalization (the
+# adaptive rounds' and the final one) return its lowest state. Only 0 is implemented: every determinant space is M_s = 0
+# (NELEC // 2 alpha electrons) and the spin-targeted solve is H + lambda S^2.
+TOTAL_SPIN = 0
 
 def _sd_to_decimal(sd_array: np.ndarray) -> int:
     """Convert a binary spin-orbital occupation vector to a unique integer.
@@ -88,15 +106,9 @@ def _resolve_sidecar_path(input_file: str, mo_energy_file: Optional[str]) -> Opt
     ]
     return next((c for c in candidates if os.path.exists(c)), None)
 
-def make_hashable(obj: Any) -> Any:
-    if isinstance(obj, list) or isinstance(obj, np.ndarray):
-        return tuple(make_hashable(e) for e in obj)
-    return obj
-
 def fcidump_to_utilcsf(dump_data: dict):
-    """DEPRECATED HF reconstruction. Unused: load_molecular_data now resolves orbital
-    energies via fcidump_orbene (mean-field sidecar or legacy diag H1).
-    Kept only for reference; its orbital energies are wrong for open-shell/active-space
+    """DEPRECATED HF reconstruction, used only by --orbene_source broken (an A/B comparison); load_molecular_data
+    otherwise resolves orbital energies via fcidump_orbene. Its orbital energies are wrong for open-shell/active-space
     FCIDUMPs (see fcidump_orbene.py)."""
     g = pyscf.ao2mo.restore(1, dump_data["H2"], dump_data["NORB"])
     g_transformed = 0.5 * g.transpose(0, 2, 3, 1)
@@ -104,7 +116,6 @@ def fcidump_to_utilcsf(dump_data: dict):
     g_piiq_pop = g[:, :dump_data["NELEC"] // 2, :dump_data["NELEC"] // 2, :]
     V = 2 * np.einsum("prqq -> pr", g_pqii_pop) - np.einsum("pqqr -> pr", g_piiq_pop)
     fock_mo = dump_data["H1"] + V
-    np.diag(fock_mo)
 
     return dump_data["ECORE"], dump_data["H1"], g_transformed, np.diag(fock_mo), dump_data["NELEC"]
 
@@ -148,7 +159,7 @@ def CSFs(n_spatialmo, nelec, actmo_start, actmo_end, max_seniority, l_pair_ex=Fa
     """
     nactorb = actmo_end - actmo_start + 1
     nelact = nelec - (actmo_start * 2)
-    S_by2 = 0  # Only singlets here
+    S_by2 = int(2 * TOTAL_SPIN)
     target_seniorities = list(seniorities) if seniorities is not None else list(range(0, max_seniority + 1, 2))
 
     if nelact < 0 or nelact > 2 * nactorb: # RRF
@@ -204,19 +215,12 @@ def _pad_selection_rows(list_CSF, list_list_ia, list_list_theta, tier):
     return rows
 
 
-def UCSFs_from_pair_amplitudes(list_CSF, 
-                               list_SOMO_DMO, 
-                               actmo_start, 
-                               actmo_end,
-                               Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal, excluded_mo=(),
-                               l_include_ia_in_CAS=True, 
-                               pair_amplitude_source="mp2", 
-                               onvec_ref=None,
-                               return_pair_diagnostics=False,
-                               return_theta_summary=False,
-                               psi_ref=None, psi_ref_info=None,
-                               n_spatialmo=None, nelec=None,
-                               supplement_en_by_mp2=False):
+def compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc, obt, tbt, orbene, mp2_ampld_thrsh,
+                           nparal, excluded_mo=(), l_include_ia_in_CAS=True, pair_amplitude_source="mp2",
+                           onvec_ref=None):
+    """The half of UCSFs_from_pair_amplitudes that does not depend on the angles' reference: the (i,a) pair pool and, per
+    CSF, the selected pairs, their generator matrices, the pair-excitation spaces and their offsets. It is the expensive
+    half (the 14o warm-ups spend nearly all their time here)."""
     # ia pairs: i (hole) ranges 0..actmo_end, a (particle) ranges actmo_start..nmo-1,
     # i<a only. See prepare_mp2_amplitudes_actmo's / prepare_en_amplitudes_actmo's
     # own docstrings for what "hole"/"particle" mean for each pair_amplitude_source.
@@ -251,6 +255,56 @@ def UCSFs_from_pair_amplitudes(list_CSF,
         iend = istart + len(list_list_pair_ex_space[iCSF_group])
         list_UCSF_subspace_start_end.append([istart,iend])
         istart = iend
+
+    return dict(list_CSF=list_CSF, sorted_ampld=sorted_mp2_ampld, sorted_ia=sorted_ia_pair, sorted_ecorr=sorted_mp2_Ecorr,
+                pair_ex_space=list_list_pair_ex_space, list_list_ia=list_list_ia, list_list_genmat=list_list_genmat,
+                sym_CSF_vec=list_sym_CSF_vec, start_end=list_UCSF_subspace_start_end)
+
+
+def en_csf_reference_state(theta_ref_hf, theta_ref_seniority, n_spatialmo, nelec, actmo_start, actmo_end, Enuc, obt, tbt,
+                           nparal):
+    """The fixed reference (psi_ref, psi_ref_info) of the en-csf angles: the HF determinant (--theta_ref_hf) or the
+    ground state of one seniority sector (--theta_ref_seniority)."""
+    if theta_ref_hf:
+        return per_csf_thetas.build_hf_reference_state(n_spatialmo=n_spatialmo, nelec=nelec, actmo_start=actmo_start,
+                                                       actmo_end=actmo_end, Enuc=Enuc, obt=obt, tbt=tbt)
+    return per_csf_thetas.build_seniority_reference_state(n_spatialmo=n_spatialmo, nelec=nelec, actmo_start=actmo_start,
+                                                          actmo_end=actmo_end, seniority=theta_ref_seniority, Enuc=Enuc,
+                                                          obt=obt, tbt=tbt, nparal=nparal)
+
+
+def UCSFs_from_pair_amplitudes(list_CSF,
+                               list_SOMO_DMO, 
+                               actmo_start, 
+                               actmo_end,
+                               Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal, excluded_mo=(),
+                               l_include_ia_in_CAS=True, 
+                               pair_amplitude_source="mp2", 
+                               onvec_ref=None,
+                               return_pair_diagnostics=False,
+                               return_theta_summary=False,
+                               psi_ref=None, psi_ref_info=None,
+                               n_spatialmo=None, nelec=None,
+                               supplement_en_by_mp2=False,
+                               pair_selection_out=None,
+                               pair_selection=None):
+    """``pair_selection_out``: a dict to receive compute_pair_selection's result (the reference-independent half; main
+    keeps it in the UCSF cache entry for en-csf). ``pair_selection``: that result, computed before for the same
+    ``list_CSF`` (e.g. kept in an older cache entry), used instead of computing it."""
+    if pair_selection is None:
+        pair_selection = compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc, obt, tbt, orbene,
+                                                mp2_ampld_thrsh, nparal, excluded_mo=excluded_mo,
+                                                l_include_ia_in_CAS=l_include_ia_in_CAS,
+                                                pair_amplitude_source=pair_amplitude_source, onvec_ref=onvec_ref)
+    elif len(pair_selection["list_list_ia"]) != len(list_CSF):
+        raise ValueError(f"the given pair selection is for {len(pair_selection['list_list_ia'])} CSFs, not {len(list_CSF)}")
+    if pair_selection_out is not None:
+        pair_selection_out.update(pair_selection)
+    sorted_mp2_ampld, sorted_ia_pair = pair_selection["sorted_ampld"], pair_selection["sorted_ia"]
+    sorted_mp2_Ecorr = pair_selection["sorted_ecorr"]
+    list_list_pair_ex_space, list_list_ia = pair_selection["pair_ex_space"], pair_selection["list_list_ia"]
+    list_list_genmat, list_sym_CSF_vec = pair_selection["list_list_genmat"], pair_selection["sym_CSF_vec"]
+    list_UCSF_subspace_start_end = pair_selection["start_end"]
 
     # Get the excited CSFs within CAS
     # list_list_pairex_CSF_vec, garbage = pick_pairex_within_CAS(
@@ -465,22 +519,6 @@ def sample_from_csf(csf: List[Any], n_shots: int = 1, method: str = "honest", rn
         return sampled_sds
 
 
-def pretty_print_SD(sd: np.array) -> None:
-    if sd.shape[0] % 2 != 0:
-        raise ValueError("a Slater determinant must have an even number of spin-orbitals")
-    s = []
-    for i in range(sd.shape[0] // 2):
-        if sd[2 * i] == 1 and sd[2 * i + 1] == 1:
-            s.append("*")
-        elif (sd[2 * i] == 1 and sd[2 * i + 1] == 0):
-            s.append("^")
-        elif (sd[2 * i] == 0 and sd[2 * i + 1] == 1):
-            s.append("v")
-        else:
-            s.append("_")
-    print("".join(s))
-
-
 def seniority(sd: np.array) -> int:
     
     if sd.shape[0] % 2 != 0:
@@ -495,13 +533,8 @@ def seniority(sd: np.array) -> int:
 
 def spinorb_to_ab_bitstrings(sd: np.ndarray) -> Tuple[int, int]:
     """Convert full spin–orbital occupation vector (len=2*norb)
-    to (α_int, β_int) bitstrings for PySCF FCI."""
-    norb = len(sd) // 2
-    occ_a = sd[0::2]  # even indices → alpha orbitals
-    occ_b = sd[1::2]  # odd indices  → beta orbitals
-    # Convert to bitstrings (LSB = orbital 0)
-    mask = (1 << np.arange(norb, dtype=np.uint64)) # np arrange creates [0, 1, 2, ..., norb-1], and 1<< does bitshift, so we get [1, 2, 4, 8, ..., 2**(norb-1)]
-    return int(mask @ occ_a), int(mask @ occ_b)
+    to (α_int, β_int) bitstrings for PySCF FCI (LSB = orbital 0); the sampler's converter, so both agree."""
+    return _spinorb_to_ab(np.asarray(sd))
 
 def ab_bitstrings_to_spinorb(a_str: int, b_str: int, norb: int) -> np.ndarray:
     """Convert (α_int, β_int) bitstrings back to full spin–orbital occupation vector."""
@@ -549,6 +582,20 @@ def compute_spin_expectation(
     ss, multiplicity = pyscf.fci.spin_op.spin_square(civec, norb, (neleca, nelecb))
     return float(ss), float(multiplicity)
 
+# the --adaptive_sampling_scorer values the sampling dispatch below implements
+ADAPTIVE_SAMPLING_SCORERS = ("en", "en_config", "residual_norm", "uniform_sectors", "en_bandit_loo", "en_bandit_block",
+                             "en_bandit_loo_goodturing")
+
+
+def keep_pair_selection(directory: str, pair_selection: Dict[str, Any]) -> None:
+    """write_pair_selection into a cache entry being saved; a failure (a full disk) only warns: the entry is published
+    without it, and a psi_0-referenced run on it then refuses to start (main.py) instead of this run ending here."""
+    try:
+        write_pair_selection(directory, pair_selection)
+    except OSError as error:
+        print(f"[pair_selection] not kept in the UCSF cache entry ({error!r})", flush=True)
+
+
 def validate_arguments(args: Any) -> None:
     """Validate command-line arguments."""
     if args.sample_only and args.sample_output is None:
@@ -557,14 +604,30 @@ def validate_arguments(args: Any) -> None:
         raise ValueError("--read_only requires --read_from")
     if args.read_only and args.sample_only:
         raise ValueError("Cannot use both --read_only and --sample_only")
-    if args.sen_greater_than is not None and not args.read_only:
-        raise ValueError("--sen_greater_than only applies on the --read_only path")
     if args.export_round_history and not args.adaptive_sampling:
         raise ValueError("--export_round_history requires --adaptive_sampling "
                           "(non-adaptive allocation has no rounds to record)")
     if args.enrich_between_rounds and not args.adaptive_sampling:
         raise ValueError("--enrich_between_rounds requires --adaptive_sampling "
                           "(non-adaptive sampling has no rounds; use --enrich_samples)")
+    if TOTAL_SPIN != 0:
+        raise NotImplementedError(f"TOTAL_SPIN = {TOTAL_SPIN}: only singlets are implemented (M_s = 0 determinant spaces, H + lambda S^2)")
+    if args.enforce_spin_symmetry:
+        # every spin-targeted solve needs a determinant set closed under S^2
+        if args.split_spins:
+            raise NotImplementedError("--enforce_spin_symmetry is not implemented for --split_spins")
+        if not args.enrich_samples and not args.sample_only:
+            raise ValueError("--enforce_spin_symmetry needs --enrich_samples: the final spin-targeted solve needs a spin-complete set")
+        if args.adaptive_sampling and not args.read_only and not args.enrich_between_rounds:
+            raise ValueError("--enforce_spin_symmetry needs --enrich_between_rounds with --adaptive_sampling: the spin-targeted "
+                             "round solves need a spin-complete bag")
+        if args.adaptive_sampling and not args.read_only and args.adaptive_sampling_scorer == "en_bandit_block":
+            raise ValueError("--enforce_spin_symmetry is refused with en_bandit_block: its leave-out sets drop sampled "
+                             "determinants but keep their spin partners, so the reduced bag is not closed under S^2")
+    if (args.adaptive_sampling and not args.read_only and args.adaptive_sampling_scorer == "en_config"
+            and not args.enrich_between_rounds):
+        raise ValueError("--adaptive_sampling_scorer en_config needs --enrich_between_rounds: it scores whole spatial "
+                         "configurations, which spin completion keeps entirely in or entirely out of the bag")
     if args.exploration != 0.0 and not args.read_only:
         # read_only post-processing of a sample written before the retirement may still carry its exploration
         raise ValueError("--exploration is retired; use --first_round_uniform_frac")
@@ -575,6 +638,32 @@ def validate_arguments(args: Any) -> None:
                          "(non-adaptive sampling has no rounds)")
     if args.gradual_sector_growth and args.no_pairs:
         raise ValueError("--gradual_sector_growth needs the UCSF states (it is not defined with --no_pairs)")
+    if (args.sector_admission_scorer is None) != (args.sector_admission_threshold is None):
+        raise ValueError("--sector_admission_scorer and --sector_admission_threshold go together")
+    if args.sector_admission_scorer is not None:
+        if not args.gradual_sector_growth:
+            raise ValueError("--sector_admission_scorer needs --gradual_sector_growth (its schedule is the envelope admission draws from)")
+        if not args.sector_admission_threshold > 0:
+            raise ValueError(f"--sector_admission_threshold must be > 0, got {args.sector_admission_threshold}")
+    if args.adaptive_sampling and not args.read_only and args.adaptive_sampling_scorer not in ADAPTIVE_SAMPLING_SCORERS:
+        # refused here, not after the UCSFs are built (hours at 14 orbitals)
+        raise ValueError(f"--adaptive_sampling needs --adaptive_sampling_scorer, one of {list(ADAPTIVE_SAMPLING_SCORERS)}; "
+                         f"got {args.adaptive_sampling_scorer!r}")
+    if not args.read_only:
+        # a --read_only run builds no UCSFs, so the angle options have no effect there (post-processing forwards them)
+        errors = en_csf_angle_option_errors(
+            reference=args.en_csf_angle_reference, donor_source=args.en_csf_angle_donor_source,
+            pair_amplitude_source=args.pair_amplitude_source, avo=args.avo, no_pairs=args.no_pairs,
+            adaptive_sampling=args.adaptive_sampling, enforce_spin_symmetry=args.enforce_spin_symmetry,
+            sector_admission_scorer=args.sector_admission_scorer)
+        if errors:
+            raise ValueError("; ".join(f"--{e}" for e in errors))
+        if (EN_CSF_ANGLE_REFERENCES[args.en_csf_angle_reference].rebuilds_candidates_each_admission_round
+                and args.export_pair_amplitudes):
+            # the export holds the round-1 (fixed-reference) angles; the rebuilt angles are not written anywhere but the
+            # round summary's rebuild_* columns, so the export would describe angles the run did not sample from
+            raise ValueError(f"--export_pair_amplitudes is not implemented with --en_csf_angle_reference "
+                             f"{args.en_csf_angle_reference} (it would write the fixed reference's angles)")
     if args.rotate_orbitals and args.split_spins:
         raise NotImplementedError("--rotate_orbitals is not implemented for --split_spins")
     if args.csf_span_weight_threshold is not None and args.csf_span_weight_threshold < 0:
@@ -642,60 +731,19 @@ def write_sampled_sds(unique_sds: List[Any], output_file: str) -> None:
         for sd in unique_sds:
             np.savetxt(f, sd[0][0].reshape(1, -1), fmt='%.1f')
 
-def seniority_greater_than(sd: np.ndarray, sen: int) -> bool:
-    assert sd.ndim == 1, (
-        f"seniority_greater_than expects a 1-D spin-orbital array, got shape {sd.shape}. "
-        "Did you accidentally pass the whole SD matrix?"
-    )
-    return seniority(sd) > sen
-
-
-def read_sds_from_file(
-    input_file: str,
-    sd_filter: Optional[Callable[..., bool]] = None,
-    *filter_args: Any,
-) -> List[Any]:
-    """Read Slater determinants from file, optionally filtering by a predicate.
-
-    Expected format: one SD per line as a flat array:
+def read_sds_from_file(input_file: str) -> List[Any]:
+    """Read Slater determinants from file, one SD per line as a flat array:
         1. 1. 1. 1. 1. 1. 0. 0. 0. 0.
-
-    Args:
-        input_file:   Path to the file.
-        sd_filter:    Optional predicate ``f(sd_array, *filter_args) -> bool``.
-                      SDs for which it returns *False* are skipped.
-        *filter_args: Extra positional arguments forwarded verbatim to sd_filter.
     """
     unique_sds: List[Any] = []
-    n_total: int = 0
-    n_kept: int = 0
- 
     with open(input_file, "r") as f:
         for line in f:
             line = line.strip()
             if not line:
                 continue
             sd_array: np.ndarray = np.fromstring(line.strip("[]"), sep=" ")
-            n_total += 1
- 
-            if sd_filter is not None and not sd_filter(sd_array, *filter_args):
-                continue
- 
-            n_kept += 1
-            decimal: int = _sd_to_decimal(sd_array)   # BUG 1 FIX: was int(np.sum(sd_array))
-            unique_sds.append([[sd_array], [decimal], np.array([1.0])])
- 
-    # BUG 2 FIX: always print how many SDs were read / kept
-    if sd_filter is not None:
-        n_dropped: int = n_total - n_kept
-        pct_dropped: float = 100.0 * n_dropped / n_total if n_total > 0 else 0.0
-        print(
-            f"  [filter] {n_total} SDs read → {n_kept} kept, "
-            f"{n_dropped} dropped ({pct_dropped:.1f}% reduction)"
-        )
-    else:
-        print(f"  [read] {n_total} SDs read (no filter applied)")
- 
+            unique_sds.append([[sd_array], [_sd_to_decimal(sd_array)], np.array([1.0])])
+    print(f"  [read] {len(unique_sds)} SDs read")
     return unique_sds
 
 def load_molecular_data(input_file: str,
@@ -1133,11 +1181,16 @@ def make_parser():
                              "'en_bandit_loo_goodturing' (oracle-free EN-bandit, Good-Turing singleton "
                              "estimator -- scores off cumulative singleton determinants instead of "
                              "this round's novelties), "
-                             "'product_space_en' (EN in α×β product space — use with --split_spins), "
-                             "'string_novelty' (expected new product-space dets per shot)",
+                             "'en_config' (EN per unseen spatial configuration with the two-state formula: the "
+                             "denominator is the energy of the residual direction psi_0 couples to, so it stays "
+                             "meaningful under --enforce_spin_symmetry; needs --enrich_between_rounds), "
+                             "'residual_norm' (sum of <d|H|psi_0>^2 over unseen determinants, Ha^2: EN without its "
+                             "denominator), "
+                             "'uniform_sectors' (uniform over the active states). A --read_only run accepts the name a "
+                             "sample was written with (also retired ones: product_space_en, string_novelty).",
                         type=str, default=None)
     parser.add_argument("--no_explicit_access_to_qsense_amplitudes",
-                            help="Disable explicit access to qSense amplitudes for adaptive sampling (only applies in conjunction with --adaptive_sampling_scorer 'en').",
+                            help="Disable explicit access to qSense amplitudes for adaptive sampling (applies to --adaptive_sampling_scorer 'en', 'en_config' and 'residual_norm').",
                             action="store_true")
     parser.add_argument("--exploration",
                         help="Retired: accepts only 0 (it was a uniform slice of every round). The only uniform budget is "
@@ -1183,6 +1236,12 @@ def make_parser():
                              "Changes which shots get allocated, so it is a sampling-time setting, "
                              "unlike --enrich_samples.",
                         action="store_true")
+    parser.add_argument("--enforce_spin_symmetry",
+                        help="Every diagonalization returns the lowest state of total spin TOTAL_SPIN (main.py; singlets only), as "
+                             "the lowest root of H + lambda S^2 on a spin-complete set: the final one (needs --enrich_samples) and, "
+                             "with --adaptive_sampling, every round's (needs --enrich_between_rounds), so the allocation scorer "
+                             "and sector admission steer by a target-spin psi_0. Refused with --split_spins and en_bandit_block.",
+                        action="store_true")
     parser.add_argument("--first_round_uniform_frac",
                         help="Adaptive sampling only: round 1 is one uniform pool of ceil(u*N) shots over the round-1 active states "
                              "(no score exists yet), the other rounds split the rest evenly, all scorer-driven. A decimal as typed "
@@ -1203,6 +1262,36 @@ def make_parser():
                         help="With --gradual_sector_growth (mandatory there): each round adds every sector within this many "
                              "seniorities of an active one (2: the neighbours +-2; 4: {0} -> {0, 2, 4} -> {0, 2, 4, 6, 8}).",
                         type=int, default=None)
+    parser.add_argument("--sector_admission_scorer", choices=sorted(SECTOR_ADMISSION_SCORERS), default=None,
+                        help="With --gradual_sector_growth (whose schedule becomes the envelope): from round 2 on, admit an envelope "
+                             "state only once H connects its open-shell pattern to the previous round's ground state psi_0 and this "
+                             "score exceeds --sector_admission_threshold; only admitted states get shots, admitted states stay. "
+                             "support_residual_norm: ||<d|H|psi_0>||^2 over the state's determinants (Ha^2). "
+                             "two_state_energy_lowering: the exact energy decrease of adding the state to psi_0 alone (Ha). "
+                             "Independent of --adaptive_sampling_scorer, which still allocates the shots of the admitted states.")
+    parser.add_argument("--sector_admission_threshold", type=float, default=None,
+                        help="With --sector_admission_scorer (mandatory there): the score a candidate must exceed to be admitted, "
+                             "in the scorer's units.")
+    parser.add_argument("--en_csf_angle_reference", choices=sorted(EN_CSF_ANGLE_REFERENCES),
+                        default=DEFAULT_EN_CSF_ANGLE_REFERENCE,
+                        help="The reference of the en-csf angles (en_csf_angle_options.py). fixed_reference (default): the "
+                             "reference --theta_ref_seniority / --theta_ref_hf select, every UCSF built once before sampling. "
+                             "previous_round_psi0 (needs --sector_admission_scorer and --enforce_spin_symmetry, bug ledger "
+                             "O-28): at every admission round each candidate UCSF is rebuilt with angles referenced to the "
+                             "previous round's ground state psi_0 (psi_ref := psi_0, E_ref := E_0) before it is scored; an "
+                             "admitted state keeps those angles, a candidate that is not admitted is rebuilt again at the next "
+                             "admission round, and the round-1 states keep the fixed reference's angles "
+                             "(psi0_referenced_angles.py). Every en-csf angle is capped at pi/4 either way (bug ledger O-31).")
+    parser.add_argument("--en_csf_angle_donor_source", choices=sorted(EN_CSF_ANGLE_DONOR_SOURCES),
+                        default=DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
+                        help="With --en_csf_angle_reference previous_round_psi0: where a rebuilt row whose c1 or c2 vanishes "
+                             "borrows its angle from (bug ledger O-29). connected_seniority_sectors (default): the canonical "
+                             "CSFs of the seniority sectors within 4 of psi_0's. round_candidates (owner, 2026-10-20): the "
+                             "rows of all the round's candidates that qualify for the direct tier, before admission (two "
+                             "passes; the donor sectors' couplings are not computed). round_admitted_candidates (cheaper): "
+                             "the candidates are scored first and only the admitted ones are rebuilt, borrowing from each "
+                             "other's direct rows; needs --sector_admission_scorer support_residual_norm, the score that "
+                             "does not depend on the angles.")
     parser.add_argument("--per_state_seeding", action="store_true",
                         help="Draw state i's shots (round r) from default_rng([seed, r, i]) instead of one RNG "
                              "stream shared by all states, so a state's random numbers no longer depend on the "
@@ -1229,17 +1318,6 @@ def make_parser():
             "time. Disabled (current behavior) when omitted."
         ),
         type=str,
-        default=None,
-    )
-
-    parser.add_argument(
-        "--sen_greater_than",
-        help=(
-            "When reading SDs from file (--read_only / --read_from), keep only SDs "
-            "whose seniority is strictly greater than this value. "
-            "E.g. --sen_greater_than 0 drops all seniority-0 (fully paired) determinants."
-        ),
-        type=int,
         default=None,
     )
 
@@ -1314,7 +1392,8 @@ def write_round_history(round_history: List[Dict[str, Any]], output_dir: str, fi
     filepath = os.path.join(output_dir, filename)
     fieldnames = ["round", "uid", "score", "shots_explore", "shots_wisdom",
                   "shots_adapt", "shots_round_total", "shots_cumulative",
-                  "new_dets_this_round", "seen_count"]
+                  "new_dets_this_round", "seen_count", "active", "admission_score",
+                  "admission_two_state_energy_lowering", "admission_support_residual_norm", "admission_capture_fraction"]
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(fieldnames)
@@ -1327,12 +1406,14 @@ def write_round_history(round_history: List[Dict[str, Any]], output_dir: str, fi
             # is lost. That's still bounded per row, unlike raw repr, which
             # matters since this file has rounds * states rows.
             score = row["score"]
+            admission = [row.get(name) for name in fieldnames[-4:]]
             writer.writerow((
                 row["round"], row["uid"],
                 f"{score:.15g}" if score is not None else "",
                 row["shots_explore"], row["shots_wisdom"], row["shots_adapt"],
                 row["shots_round_total"], row["shots_cumulative"],
-                row["new_dets_this_round"], row["seen_count"],
+                row["new_dets_this_round"], row["seen_count"], row["active"],
+                *(f"{value:.15g}" if value is not None else "" for value in admission),
             ))
     print(f"Round history written to {filepath}")
 
@@ -1350,10 +1431,15 @@ def write_round_summary(round_summary: List[Dict[str, Any]], output_dir: str, fi
     os.makedirs(output_dir, exist_ok=True)
     filepath = os.path.join(output_dir, filename)
     fieldnames = ["round", "n_active", "new_this_round", "enriched_this_round",
-                  "cumulative_unique_dets", "E0", "diag_tol"]
+                  "cumulative_unique_dets", "E0", "diag_tol", "active_sectors",
+                  "n_admitted", "n_candidates", "n_newly_admitted"]
+    # --en_csf_angle_reference previous_round_psi0 adds the rebuild_* columns (absent otherwise: the file is unchanged)
+    rebuild_fields = ([f"rebuild_{k}" for k in Psi0ReferencedUcsfBuilder.SUMMARY_FIELDS]
+                      if any(f"rebuild_{k}" in row for row in round_summary for k in Psi0ReferencedUcsfBuilder.SUMMARY_FIELDS)
+                      else [])
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(fieldnames)
+        writer.writerow(fieldnames + rebuild_fields)
         for row in round_summary:
             e0 = row["E0"]
             tol = row["diag_tol"]
@@ -1363,8 +1449,48 @@ def write_round_summary(round_summary: List[Dict[str, Any]], output_dir: str, fi
                 row["cumulative_unique_dets"],
                 f"{e0:.15g}" if e0 is not None else "",
                 f"{tol:.15g}" if tol is not None else "",
+                row["active_sectors"], row["n_admitted"], row["n_candidates"], row["n_newly_admitted"],
+                *("" if row.get(k) is None else row[k] for k in rebuild_fields),
             ))
     print(f"Round summary written to {filepath}")
+
+
+def write_scorer_diagnostics(rows: List[Dict[str, Any]], output_dir: str, filename: str) -> None:
+    """One row per (round, scored state) from the allocation scorer's own bookkeeping (``scorer.diagnostics``): for 'en'
+    the candidates and how many the h_dd - E_0 guard dropped; for 'en_config' the unseen determinants, the configurations
+    scored, how many of those lie below E_0 and how many of their determinants have h_dd - E_0 below the guard (scored
+    configurations only, after the coupling floor and p_min, so not comparable with en's skipped_by_guard); for
+    'residual_norm' the unseen determinants. Columns are the union of the rows' keys."""
+    os.makedirs(output_dir, exist_ok=True)
+    filepath = os.path.join(output_dir, filename)
+    fieldnames = list(dict.fromkeys(key for row in rows for key in row))
+    with open(filepath, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+    print(f"Scorer diagnostics written to {filepath}")
+
+
+def write_ucsf_states(tagged_states: List[Tuple[Any, str]], round_history: List[Dict[str, Any]], output_dir: str,
+                      filename: str = "ucsf_states.csv") -> None:
+    """One row per state: its uid, open-shell orbitals (dash separated), determinant count, the first round it was in the
+    active set (blank if never), its total shots and the distinct determinants drawn from it."""
+    os.makedirs(output_dir, exist_ok=True)
+    filepath = os.path.join(output_dir, filename)
+    first_active, last = {}, {}
+    for row in round_history:
+        if row["active"] and row["uid"] not in first_active:
+            first_active[row["uid"]] = row["round"]
+        last[row["uid"]] = row
+    with open(filepath, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["uid", "lead_sen", "open_shell_orbitals", "ndets", "first_active_round", "shots_total", "dets_seen"])
+        for state, uid in tagged_states:
+            occupation = np.asarray(state[0][0]).astype(int)
+            open_shells = np.flatnonzero(occupation[0::2] != occupation[1::2])
+            writer.writerow((uid, len(open_shells), "-".join(str(p) for p in open_shells), len(state[0]),
+                             first_active.get(uid, ""), last[uid]["shots_cumulative"], last[uid]["seen_count"]))
+    print(f"UCSF states written to {filepath}")
 
 
 def write_pair_amplitude_pool(pool_rows: List[Tuple[List[int], float, float]], output_dir: str,
@@ -1436,7 +1562,10 @@ def write_csf_pair_selection(selection_rows: List[Tuple[Any, ...]], output_dir: 
     psi_ref, "denominator vanishes": exact energy degeneracy with psi_ref,
     "not applicable": the pair excitation isn't even defined for this CSF's
     occupation) rather than making a reader re-derive it from H_ref_csf/
-    E_csf/E_csf_ia by hand. Per-CSF prod(cos theta) is not a column because
+    E_csf/E_csf_ia by hand. `intruder` names the row's own coefficients whose
+    denominator is an intruder ("c1", "c2", "c1 c2" or ""): E_csf or E_csf_ia
+    below E_ref (per_csf_thetas.intruder_coefficients); angles borrowed from
+    intruder donors are counted in the [THETA] line, not here. Per-CSF prod(cos theta) is not a column because
     it is one groupby away:
     df.groupby("occ_csf").theta.apply(lambda t: np.cos(t).prod()).
     """
@@ -1454,7 +1583,7 @@ def write_csf_pair_selection(selection_rows: List[Tuple[Any, ...]], output_dir: 
         writer.writerow(["seniority", "i", "a", "theta",
                           "c1", "c1_reason", "c2", "c2_reason", "tier",
                           "E_csf", "E_csf_ia", "H_ref_csf", "H_ref_csf_ia",
-                          "occ_csf", "occ_csf_ia",
+                          "occ_csf", "occ_csf_ia", "intruder",
                           "pair_amplitude_source", "theta_ref_seniority"])
         for row in selection_rows:
             (sen, i, a, theta, c1, c1_reason, c2, c2_reason, tier,
@@ -1464,6 +1593,7 @@ def write_csf_pair_selection(selection_rows: List[Tuple[Any, ...]], output_dir: 
                               _g(c1), _s(c1_reason), _g(c2), _s(c2_reason), tier,
                               _g(E_csf), _g(E_csf_ia), _g(H_ref_csf), _g(H_ref_csf_ia),
                               _s(occ_csf), _s(occ_csf_ia),
+                              per_csf_thetas.intruder_coefficients(c1, H_ref_csf, c2, H_ref_csf_ia),
                               pair_amplitude_source,
                               "" if theta_ref_seniority is None else theta_ref_seniority])
     print(f"CSF pair selection written to {filepath}")
@@ -1474,6 +1604,8 @@ if __name__=="__main__":
 
     args = parser.parse_args()
     validate_arguments(args)
+    # every spin-targeted solve's target (round, final and rotation): None leaves them unconstrained
+    target_total_spin = TOTAL_SPIN if args.enforce_spin_symmetry else None
 
     # Lightweight stage timing, printed to stderr (never stdout) so it can't
     # disturb the "last stdout line is the bare energy float" convention that
@@ -1597,6 +1729,12 @@ if __name__=="__main__":
             _checkpoint("clairvoyant_fci_solve")
 
         cached_ucsfs = None
+        ucsf_diagonal_energy_by_uid = None
+        rebuild_candidates_fn = None
+        # en-csf: compute_pair_selection's result when this run builds the UCSFs, kept in the cache entry for runs that
+        # rebuild the angles (previous_round_psi0; a new cap rule: experiments/rebuild_en_csf_ucsf_cache_entries_*.py)
+        pair_selection_of_run = {} if args.pair_amplitude_source == "en-csf" and not args.avo else None
+        rebuilds_candidates = EN_CSF_ANGLE_REFERENCES[args.en_csf_angle_reference].rebuilds_candidates_each_admission_round
         if args.no_pairs:
             if args.shots / len(filtered_CSFs) < 1:
                 raise ValueError("Fewer shots than CSFs to sample from")
@@ -1666,6 +1804,7 @@ if __name__=="__main__":
 
             pair_diagnostics = None
             theta_summary = None
+            psi_ref = psi_ref_info = None
             if cached_ucsfs is not None:
                 ucsfs = cached_ucsfs
                 print("Loaded", len(ucsfs), "UCSFs from cache")
@@ -1691,19 +1830,10 @@ if __name__=="__main__":
                 else:
                     ucsfs = _ucsf_result
             else:
-                psi_ref = psi_ref_info = None
                 if args.pair_amplitude_source == "en-csf":
-                    if args.theta_ref_hf:
-                        psi_ref, psi_ref_info = per_csf_thetas.build_hf_reference_state(
-                            n_spatialmo=obt_spatial.shape[0], nelec=nelec,
-                            actmo_start=lowest_mo_csf, actmo_end=highest_mo_csf,
-                            Enuc=Enuc, obt=obt, tbt=tbt)
-                    else:
-                        psi_ref, psi_ref_info = per_csf_thetas.build_seniority_reference_state(
-                            n_spatialmo=obt_spatial.shape[0], nelec=nelec,
-                            actmo_start=lowest_mo_csf, actmo_end=highest_mo_csf,
-                            seniority=theta_ref_seniority,
-                            Enuc=Enuc, obt=obt, tbt=tbt, nparal=nparal)
+                    psi_ref, psi_ref_info = en_csf_reference_state(
+                        args.theta_ref_hf, theta_ref_seniority, obt_spatial.shape[0], nelec, lowest_mo_csf, highest_mo_csf,
+                        Enuc, obt, tbt, nparal)
                     _checkpoint("psi_ref_construction")
 
                 _want_summary = args.pair_amplitude_source == "en-csf"
@@ -1716,7 +1846,8 @@ if __name__=="__main__":
                                                         return_theta_summary=_want_summary,
                                                         psi_ref=psi_ref, psi_ref_info=psi_ref_info,
                                                         n_spatialmo=obt_spatial.shape[0], nelec=nelec,
-                                                        supplement_en_by_mp2=args.supplement_en_by_mp2)
+                                                        supplement_en_by_mp2=args.supplement_en_by_mp2,
+                                                        pair_selection_out=pair_selection_of_run)
                 # Flat-tuple opt-ins, in declaration order: summary then diagnostics.
                 _rest = list(_ucsf_result[1:]) if isinstance(_ucsf_result, tuple) else []
                 ucsfs = _ucsf_result[0] if isinstance(_ucsf_result, tuple) else _ucsf_result
@@ -1727,9 +1858,15 @@ if __name__=="__main__":
                 if theta_summary is not None:
                     per_csf_thetas.print_theta_summary(theta_summary, source="computed")
 
+            if pair_selection_of_run:
+                pair_selection_of_run = stamped_pair_selection(pair_selection_of_run, filtered_CSFs)
             if cache_dir and cached_ucsfs is None:
+                # en-csf: the pair selection goes into the entry before it is published, so a run that rebuilds the
+                # angles (previous_round_psi0) always finds it there
                 cache_save_entries(cache_dir, ucsf_key, ucsf_fields, ucsfs,
-                                    theta_summary=theta_summary)
+                                    theta_summary=theta_summary,
+                                    write_extra_files=((lambda directory: keep_pair_selection(directory, pair_selection_of_run))
+                                                       if pair_selection_of_run else None))
 
             if pair_diagnostics is not None:
                 pool_rows, selection_rows = pair_diagnostics
@@ -1759,6 +1896,18 @@ if __name__=="__main__":
                                          f"csf_pair_selection{_pair_amp_stem}.csv",
                                          theta_ref_seniority=theta_ref_seniority)
 
+            ucsf_cache_entry_dir = os.path.join(cache_dir, ucsf_key) if cache_dir else None
+            pair_selection = None
+            if rebuilds_candidates:
+                # built by this run, else kept in the cache entry (every en-csf entry built since 2026-10-20 has it); never
+                # computed here, where it would take hours with the sampling run's --nparal
+                pair_selection = pair_selection_of_run or read_pair_selection(ucsf_cache_entry_dir, filtered_CSFs)
+                if pair_selection is None:
+                    raise RuntimeError(f"the UCSF cache entry {ucsf_cache_entry_dir} holds no pair selection for this run's "
+                                       "CSFs; rebuild it (experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py) "
+                                       "or remove it so the warm-up builds it again")
+            pair_selection_of_run = None      # not kept alive through sampling unless the rebuild needs it
+
             print("Qty of UCSFs", len(ucsfs))
             if args.shots / len(ucsfs) < 1:
                 raise ValueError("Fewer shots than UCSFs")
@@ -1771,6 +1920,19 @@ if __name__=="__main__":
                 for i, ucsf in enumerate(ucsfs)
             ]
             _ucsf_infix = f"_ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}"
+            if args.sector_admission_scorer is not None:
+                # <U|H|U> does not depend on psi_0, so it lives in the UCSF cache entry and every sweep reuses it
+                energies = ucsf_diagonal_energies(ucsfs, args.input, nelec, ucsf_cache_entry_dir)
+                ucsf_diagonal_energy_by_uid = {uid: float(e) for (_, uid), e in zip(tagged_states, energies)}
+                _checkpoint("ucsf_diagonal_energies")
+            if rebuilds_candidates:
+                rebuild_candidates_fn = Psi0ReferencedUcsfBuilder(
+                    pair_selection=pair_selection, uids=[uid for _, uid in tagged_states], Enuc=Enuc, obt=obt, tbt=tbt,
+                    n_spatialmo=obt_spatial.shape[0], nelec=nelec, actmo_start=lowest_mo_csf, actmo_end=highest_mo_csf,
+                    fcidump_path=args.input, nparal=nparal, cache_dir=cache_dir,
+                    ucsf_cache_key=ucsf_key if cache_dir else None, supplement_en_by_mp2=args.supplement_en_by_mp2,
+                    donors_from_rebuilt_candidates=EN_CSF_ANGLE_DONOR_SOURCES[
+                        args.en_csf_angle_donor_source].donors_from_rebuilt_candidates)
 
         if args.no_pairs:
             _ucsf_ckpt_label = "no_pairs_skip"
@@ -1841,20 +2003,33 @@ if __name__=="__main__":
                 explicit_access_to_qsense_amplitudes=not args.no_explicit_access_to_qsense_amplitudes
             )
 
+            # built once; each scorer below that needs psi_0 takes it (it loads the Hamiltonian on its first call)
+            round_diagonalizer = make_pyci_diagonalizer(args.input, nelec, total_spin=target_total_spin)
+
             # Choose scorer
             if args.adaptive_sampling_scorer == "en":
-                scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
+                scorer_args.diagonalize_fn = round_diagonalizer
                 scorer = make_en_scorer(scorer_args)
+
+            elif args.adaptive_sampling_scorer == "en_config":
+                scorer_args.diagonalize_fn = round_diagonalizer
+                scorer = make_en_config_scorer(scorer_args)
+
+            elif args.adaptive_sampling_scorer == "residual_norm":
+                scorer_args.diagonalize_fn = round_diagonalizer
+                scorer = make_residual_norm_scorer(scorer_args)
 
             elif args.adaptive_sampling_scorer == "uniform_sectors":
                 scorer = make_uniform_scorer()
+                if args.sector_admission_scorer is not None:     # admission needs psi_0 every round; the allocation stays uniform
+                    scorer_args.diagonalize_fn = round_diagonalizer
 
             elif args.adaptive_sampling_scorer == "en_bandit_loo":
                 if args.adaptive_n_rounds < 2:
                     print("WARNING: en_bandit_loo scorer with adaptive_n_rounds=1 — "
                           "UCB never fires (round 0 always falls back to uniform). "
                           "Consider adaptive_n_rounds >= 2.")
-                scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
+                scorer_args.diagonalize_fn = round_diagonalizer
                 scorer = make_en_bandit_loo_scorer(
                     scorer_args,
                     window=args.en_bandit_window,
@@ -1867,7 +2042,7 @@ if __name__=="__main__":
                     print("WARNING: en_bandit_block scorer with adaptive_n_rounds=1 — "
                           "UCB never fires (round 0 always falls back to uniform). "
                           "Consider adaptive_n_rounds >= 2.")
-                scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
+                scorer_args.diagonalize_fn = round_diagonalizer
                 scorer = make_en_bandit_block_scorer(
                     scorer_args,
                     window=args.en_bandit_window,
@@ -1880,7 +2055,7 @@ if __name__=="__main__":
                     print("WARNING: en_bandit_loo_goodturing scorer with adaptive_n_rounds=1 — "
                           "UCB never fires (round 0 always falls back to uniform). "
                           "Consider adaptive_n_rounds >= 2.")
-                scorer_args.diagonalize_fn = make_pyci_diagonalizer(args.input, nelec)
+                scorer_args.diagonalize_fn = round_diagonalizer
                 scorer = make_en_bandit_loo_goodturing_scorer(
                     scorer_args,
                     window=args.en_bandit_window,
@@ -1900,13 +2075,28 @@ if __name__=="__main__":
                 rng=rng,
                 scorer_args=scorer_args,
                 n_rounds=args.adaptive_n_rounds,
-                enrich_fn=check_and_enrich_ucsf if args.enrich_between_rounds else None,
+                enrich_list_fn=spin_complete_determinant_list if args.enrich_between_rounds else None,
                 per_state_seed=args.seed if args.per_state_seeding else None,
                 first_round_uniform_frac=args.first_round_uniform_frac,
                 sector_of=({uid: int(uid.rsplit("lead_sen=", 1)[1]) for _, uid in tagged_states}
                            if args.gradual_sector_growth else None),
+                sector_admission_scorer=args.sector_admission_scorer,
+                sector_admission_threshold=args.sector_admission_threshold,
+                ucsf_diagonal_energy_by_uid=ucsf_diagonal_energy_by_uid,
+                rebuild_candidates_fn=rebuild_candidates_fn,
+                rebuild_admitted_only=EN_CSF_ANGLE_DONOR_SOURCES[
+                    args.en_csf_angle_donor_source].rebuild_admitted_candidates_only,
                 **schedule_options,
             )
+            if rebuild_candidates_fn is not None:
+                # the rebuilt angles' tiers, one line per admission round (the [THETA] line describes the round-1 angles);
+                # to stderr like [THETA], parsed by the sweep driver into the record's theta_tiers_rebuilt
+                for row in round_summary:
+                    if row.get("rebuild_rebuilt"):
+                        print(f"[THETA_REBUILD] round={row['round']} "
+                              + " ".join(f"{k}={row[f'rebuild_{k}']}" for k in ("rebuilt", "direct", "donor", "discarded",
+                                                                               "capped", "cache")),
+                              file=sys.stderr)
 
             for sd in unique_sds_adaptive:
                 key = sd[1][0]
@@ -1942,11 +2132,18 @@ if __name__=="__main__":
                 # Only appended when set, so existing filenames are unchanged.
                 if args.enrich_between_rounds:
                     _adaptive_sampling_infix += "_enrichrounds"
+                if args.enforce_spin_symmetry:
+                    _adaptive_sampling_infix += f"_spinS{TOTAL_SPIN}"
                 if args.gradual_sector_growth:
                     _adaptive_sampling_infix += (
                         f"_sectors{args.initial_sectors}_step{args.sector_step}")
                 if args.first_round_uniform_frac is not None:
                     _adaptive_sampling_infix += f"_firstrounduniformfrac{args.first_round_uniform_frac.replace('/', '-')}"
+                if args.sector_admission_scorer is not None:
+                    _adaptive_sampling_infix += (f"_admit{SECTOR_ADMISSION_FILE_TOKENS[args.sector_admission_scorer]}"
+                                                 f"{args.sector_admission_threshold}")
+                _adaptive_sampling_infix += en_csf_angle_file_infix(args.en_csf_angle_reference,
+                                                                    args.en_csf_angle_donor_source)
                 # en_bandit_loo/en_bandit_block/en_bandit_loo_goodturing are parameterized
                 # by window and beta; without these in the filename, different window/beta
                 # runs of the same scorer collide and silently overwrite each other's
@@ -1964,7 +2161,8 @@ if __name__=="__main__":
                 # (see ReoptScorerArgs); without this in the filename, an --en scorer
                 # run with --no_explicit_access_to_qsense_amplitudes collides with the
                 # default (True) run and silently overwrites its exported file.
-                if args.adaptive_sampling_scorer == "en" and args.no_explicit_access_to_qsense_amplitudes:
+                if (args.adaptive_sampling_scorer in ("en", "en_config", "residual_norm")
+                        and args.no_explicit_access_to_qsense_amplitudes):
                     _adaptive_sampling_infix += "_noqsenseamp"
             else:
                 _adaptive_sampling_infix = ""
@@ -1996,6 +2194,11 @@ if __name__=="__main__":
                                      f"round_history{_fname_stem}.csv")
                 write_round_summary(round_summary, args.output_dir,
                                      f"round_summary{_fname_stem}.csv")
+                write_ucsf_states(tagged_states, round_history, args.output_dir,
+                                  f"ucsf_states{_fname_stem}.csv")
+                if getattr(scorer, "diagnostics", None):
+                    write_scorer_diagnostics(scorer.diagnostics, args.output_dir,
+                                             f"scorer_diagnostics{_fname_stem}.csv")
 
         unique_sds = list(unique_sd_map.values())
 
@@ -2017,15 +2220,8 @@ if __name__=="__main__":
         # Apply enrichment once, after sampling+dedup, for both adaptive and
         # non-adaptive paths — never per raw sample (see comment above).
         if args.enrich_samples:
-            enriched = []
-            for sd in unique_sds:
-                enriched.extend(check_and_enrich_ucsf(sd))
-            unique_sd_map = {}
-            for sd in enriched:
-                key = sd[1][0]
-                if key not in unique_sd_map:
-                    unique_sd_map[key] = sd
-            unique_sds = list(unique_sd_map.values())
+            # check_and_enrich_ucsf on every determinant, first occurrence of each key kept (vectorized, same list)
+            unique_sds = spin_complete_determinant_list(unique_sds)
             _checkpoint("post_sample_enrichment")
 
         seniorities = []
@@ -2045,27 +2241,13 @@ if __name__=="__main__":
             print(f"[TIMING] total: {time.perf_counter() - _t_start:.3f}s", file=sys.stderr)
             exit(0)
     else:
-        unique_sds = read_sds_from_file(
-            args.read_from,
-            seniority_greater_than if args.sen_greater_than is not None else None,
-            *([args.sen_greater_than] if args.sen_greater_than is not None else []),
-        )
+        unique_sds = read_sds_from_file(args.read_from)
         _checkpoint("read_sds_from_file")
-        if args.sen_greater_than is not None:
-            print(f"Filtered to SDs with seniority > {args.sen_greater_than}")
 
         # Apply enrichment to the read SDs (post-read, before energy computation)
         if args.enrich_samples:
-            enriched = []
-            for sd in unique_sds:
-                enriched.extend(check_and_enrich_ucsf(sd))
-            # Deduplicate: keep only the first occurrence of each SD key
-            seen = {}
-            for sd in enriched:
-                key = sd[1][0]
-                if key not in seen:
-                    seen[key] = sd
-            unique_sds = list(seen.values())
+            # check_and_enrich_ucsf on every determinant, first occurrence of each key kept (vectorized, same list)
+            unique_sds = spin_complete_determinant_list(unique_sds)
             _checkpoint("read_only_enrichment")
 
         print("===== unique SDs ======") # flashy signals makes parsing easier
@@ -2075,12 +2257,10 @@ if __name__=="__main__":
     # Now we have unique_sds either from sampling or from reading a file
     if len(unique_sds) < 2:
         # Both solvers below need at least 2 determinants (pyci's op.solve(n=1, ...)
-        # requires nev <= n-1, i.e. n >= 2). This happens when --shots is too small
-        # to reliably sample any determinant above --sen_greater_than, not from a bug
-        # in filtering/enrichment: it's a legitimate empty/singleton subspace.
-        print(f"ERROR: only {len(unique_sds)} determinant(s) survived sampling/filtering "
+        # requires nev <= n-1, i.e. n >= 2): a legitimate empty/singleton subspace, not a bug.
+        print(f"ERROR: only {len(unique_sds)} determinant(s) survived sampling "
               f"(need at least 2 to solve for an eigenvalue). This usually means --shots "
-              f"is too small for the --sen_greater_than cutoff used. Exiting.", file=sys.stderr)
+              f"is too small. Exiting.", file=sys.stderr)
         sys.exit(1)
 
     if not args.split_spins:
@@ -2092,7 +2272,9 @@ if __name__=="__main__":
             wfn.add_det([a_str, b_str])
 
         op = pyci.sparse_op(ham, wfn)
-        e_vals, e_vecs5 = op.solve(n=1, tol=(args.eigensolver_tol if args.eigensolver_tol is not None else 1.0e-9))
+        final_tol = args.eigensolver_tol if args.eigensolver_tol is not None else 1.0e-9
+        e0, vec = ground_state(op, wfn, ham.ecore, tol=final_tol, total_spin=target_total_spin)
+        e_vals, e_vecs5 = np.array([e0]), vec[np.newaxis, :]
         print(f"Number of determinants: {len(wfn)}")
         _checkpoint("diagonalization")
 
@@ -2101,7 +2283,8 @@ if __name__=="__main__":
         if spin_result is not None:
             ss, multiplicity = spin_result
             sz = 0.5 * (occs[0] - occs[1])
-            print(f"[SPIN] <S^2>={ss:.6f}  2S+1={multiplicity:.6f}  <Sz>={sz:.6f}", file=sys.stderr)
+            print(f"[SPIN] <S^2>={ss:.6f}  2S+1={multiplicity:.6f}  <Sz>={sz:.6f}"
+                  + (f"  (enforced S={TOTAL_SPIN})" if args.enforce_spin_symmetry else ""), file=sys.stderr)
         else:
             print("[SPIN] skipped: active space too large for the dense FCI-vector "
                   "embedding spin_square needs", file=sys.stderr)
@@ -2132,7 +2315,8 @@ if __name__=="__main__":
                 gradient_method=args.rotation_gradient_method, max_macro=args.rotation_max_macro,
                 output_dir=args.rotation_output_dir,
                 filename_tag=f"shots{args.shots}_seed{args.seed}_{args.rotation_gradient_method}",
-                eigensolver_tol=(args.eigensolver_tol if args.eigensolver_tol is not None else 1.0e-9),
+                eigensolver_tol=final_tol,
+                total_spin=target_total_spin,
             )
     else:
         myci = pyscf.fci.selected_ci.SelectedCI()

@@ -31,7 +31,9 @@ from zoneinfo import ZoneInfo
 
 from .columns import LEGACY_COLUMNS, REFERENCE, RESERVED, RUN_COLUMNS, UCJ_COLUMNS
 from .layout import REPO_ROOT, repo_relative
-from .registry import KNOBS, METHODS, UCJ_KNOBS, Knob, KnobValues, SchemaError, in_round_stem
+from en_csf_angle_options import en_csf_angle_option_errors
+
+from .registry import KNOBS, METHODS, UCJ_KNOBS, Knob, KnobValues, SchemaError, applicable_knobs, in_round_stem
 
 DEFAULT_EXCLUDE = ("_STALE_", "_pre_phasefix", "_cache_warmup", "ucsf_cache", "_archive")
 DEFAULT_CHEM_ACC_HA = 1.6e-3
@@ -213,12 +215,56 @@ def _existing(path: str, where: str) -> str:
     return rel
 
 
+_EN_CSF_ANGLE_OPTION_KNOBS = ("en_csf_angle_reference", "en_csf_angle_donor_source")
+
+
+_EN_CSF_ANGLE_RULE_KNOBS = ("angles", "avo", "enforce_spin_symmetry", "sector_admission_scorer", *_EN_CSF_ANGLE_OPTION_KNOBS)
+
+
+def _en_csf_angle_option_errors(exp: "Experiment") -> list[str]:
+    """en_csf_angle_options.en_csf_angle_option_errors over every driver call of a generated experiment (each value
+    combination of the knobs it reads). A declared angle-option value that no combination can run is an error, so a
+    misdeclared arm fails at study load instead of running nothing; combinations that are invalid only as a cross product
+    are dropped by the driver, as any other."""
+    defaults = {"angles": ("mp2",), "avo": (False,), "enforce_spin_symmetry": (False,), "sector_admission_scorer": (None,),
+                **{name: (KNOBS[name].read({}),) for name in _EN_CSF_ANGLE_OPTION_KNOBS}}
+    usable = {(name, value): False for name in _EN_CSF_ANGLE_OPTION_KNOBS for value in exp.knobs.get(name, ())}
+    errors_of_value: dict[tuple[str, Any], set[str]] = {key: set() for key in usable}
+    for group in exp.groups:
+        for method in exp.methods:
+            cell = applicable_knobs(exp.cell_knobs(group, method), method)
+            for values in product(*(cell.get(name) or defaults[name] for name in _EN_CSF_ANGLE_RULE_KNOBS)):
+                combination = dict(zip(_EN_CSF_ANGLE_RULE_KNOBS, values))
+                errors = en_csf_angle_option_errors(
+                    reference=combination["en_csf_angle_reference"], donor_source=combination["en_csf_angle_donor_source"],
+                    pair_amplitude_source=combination["angles"], avo=bool(combination["avo"]), no_pairs=False,
+                    adaptive_sampling=METHODS[method].adaptive,
+                    enforce_spin_symmetry=bool(combination["enforce_spin_symmetry"]),
+                    sector_admission_scorer=combination["sector_admission_scorer"])
+                for name in _EN_CSF_ANGLE_OPTION_KNOBS:
+                    key = (name, combination[name])
+                    if key in usable:
+                        if errors:
+                            errors_of_value[key].update(f"group {group.name!r}, method {method!r}: {e}" for e in errors)
+                        else:
+                            usable[key] = True
+    return [f"{name} = {value!r} runs in no group and method: " + "; ".join(sorted(errors_of_value[(name, value)]))
+            for (name, value), ok in usable.items() if not ok]
+
+
 def _knob_values(table: Mapping[str, Any], where: str, knobs: Mapping[str, Knob] = KNOBS) -> KnobValues:
     out = {}
     for name, value in table.items():
         if name not in knobs:
             raise ConfigError(f"{where}: unknown knob {name!r}; known {sorted(knobs)}")
         values = value if isinstance(value, list) else [value]
+        if name in _EN_CSF_ANGLE_OPTION_KNOBS and knobs is KNOBS:
+            # the knobs read legacy values from records as current ones; a declaration must name a current one, since a
+            # legacy value names runs made under an older pi/4 cap rule (en_csf_angle_options.LEGACY_EN_CSF_ANGLE_REFERENCES)
+            not_current = [v for v in values if v not in knobs[name].choices]
+            if not_current:
+                raise ConfigError(f"{where}.{name}: {not_current} not among the current values "
+                                  f"{sorted(knobs[name].choices)} (en_csf_angle_options.py)")
         if name == "orbene_file":
             values = [_existing(v, f"{where}.{name}") for v in values]
         try:
@@ -437,13 +483,18 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
             raise ConfigError(f"{where}: set cache_dir (the UCSF cache the warm-up stage fills)")
         cache_dir = repo_relative(t["cache_dir"])
     path = f"{repo_relative(study['sweep_root'])}/{name}"
-    return Experiment(name=name, path=path, methods=methods, knobs=knobs, method_knobs=_frozen(method_knobs),
-                      post=post, pp_label=t.get("pp_label"), cache_dir=cache_dir, groups=groups,
-                      **{**common, "label": common["label"] or name})
+    experiment = Experiment(name=name, path=path, methods=methods, knobs=knobs, method_knobs=_frozen(method_knobs),
+                            post=post, pp_label=t.get("pp_label"), cache_dir=cache_dir, groups=groups,
+                            **{**common, "label": common["label"] or name})
+    if driver == "qsense":
+        errors = _en_csf_angle_option_errors(experiment)
+        if errors:
+            raise ConfigError(f"{where}: invalid en-csf angle options: " + "; ".join(errors))
+    return experiment
 
 
 # columns an analysis section can filter or model on: the run table (with its errors), the UCJ table
-_RUN_COLUMNS = frozenset((*RUN_COLUMNS, *REFERENCE, *LEGACY_COLUMNS, "S2_headline", "scorer", "uniform_budget_share", "round1_share", "round1_budget_share"))     # scorer: method, with _noamp for exact PT without amplitude access; uniform_budget_share: analysis.prepare
+_RUN_COLUMNS = frozenset((*RUN_COLUMNS, *REFERENCE, *LEGACY_COLUMNS, "S2_headline", "scorer", "uniform_budget_share", "round1_share", "round1_budget_share", "sector_selection", "angle_reference", "angle_donor_source", "angle_method"))     # scorer: method, with _noamp for exact PT without amplitude access; uniform_budget_share: analysis.prepare
 _UCJ_COLUMNS = frozenset((*UCJ_COLUMNS, *REFERENCE, "S2_headline"))
 
 

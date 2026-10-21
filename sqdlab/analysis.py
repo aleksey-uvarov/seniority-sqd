@@ -14,6 +14,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from en_csf_angle_options import EN_CSF_ANGLE_REFERENCES, en_csf_angle_method
+
 from .columns import CELL, KNOB_COLUMNS
 from .config import Study
 from .registry import KNOBS, NO_ROTATION
@@ -58,9 +60,28 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
         # "none": no growth)
         growth = _column(out, "gradual_sector_growth").fillna(out["initial_sectors"].notna()).astype(bool)
         out["gradual_sector_growth"] = growth
+        # which states a run could fund: "all_states" (no growth), "growth" (the growth timetable alone), or "<admission scorer>_<threshold>"
+        # (sector admission on top of growth); missing for non-adaptive sampling
+        scorer, threshold = _column(out, "sector_admission_scorer"), pd.to_numeric(_column(out, "sector_admission_threshold"))
+        admission = scorer.astype(str) + "_" + threshold.map(lambda v: f"{v:g}", na_action="ignore").astype(str)
+        out["sector_selection"] = (admission.where(scorer.notna(), "growth").where(growth, "all_states")
+                                   .where(out["rounds"].notna() if "rounds" in out else True))
         legacy = pd.to_numeric(_column(out, "first_round_share"))
         declared = _column(out, "first_round_uniform_frac").where(lambda v: v.notna(), legacy.map(lambda v: f"{v:g}", na_action="ignore"))
         out["round1_share"] = declared.where(declared.notna(), "even").where(growth, "none")
+        # the en-csf angle options as ablation factors (en_csf_angle_options; the knobs read legacy values as current ones):
+        # undefined without rounds or without en-csf angles
+        adaptive = out["rounds"].notna() if "rounds" in out else pd.Series(True, index=out.index)
+        en_csf = adaptive & (_column(out, "angles") == "en-csf")
+        out["angle_reference"] = _column(out, "en_csf_angle_reference").where(en_csf)
+        # the donor source: "none" when the angles are not rebuilt
+        rebuilds = out["angle_reference"].map(
+            lambda v: EN_CSF_ANGLE_REFERENCES[v].rebuilds_candidates_each_admission_round if v in EN_CSF_ANGLE_REFERENCES else False)
+        out["angle_donor_source"] = _column(out, "en_csf_angle_donor_source").where(rebuilds.astype(bool), "none").where(en_csf)
+        # reference and pi/4 cap rule together (en_csf_angle_method): runs before 2026-10-20 capped only psi_ref's own rows
+        out["angle_method"] = pd.Series([en_csf_angle_method(str(reference), str(cap)) for reference, cap
+                                         in zip(out["angle_reference"], _column(out, "en_csf_angle_cap"))],
+                                        index=out.index).where(en_csf)
     if "t_sample_total" in out:
         out["t_end_to_end"] = out["t_total"].where(out["kind"] != "pp", out["t_total"] + out["t_sample_total"])
         out["t_processing"] = out["t_total"].where(out["kind"] == "pp")
