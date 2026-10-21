@@ -63,7 +63,12 @@ are keyed by that module's source). They read the exact ground state and are dia
    ▼
  (i,a) pair pool + angles                utilcsf.prepare_grouped_ia_pair_amplitudes
    │                                     mp2 | en | uniform  → one angle per (i,a)
-   │                                     en-csf              → per_csf_thetas.compute_per_csf_thetas (per (CSF,i,a))
+   │                                     en-csf              → per_csf_thetas.compute_per_csf_thetas (per (CSF,i,a); every
+   │                                                           angle capped at pi/4 after the donor mean, bug ledger O-31)
+   │                                     (--en_csf_angle_reference previous_round_psi0: candidates rebuilt each admission round
+   │                                      from psi_0, psi0_referenced_angles.Psi0ReferencedUcsfBuilder, from the pair selection
+   │                                      kept in the UCSF cache entry; --en_csf_angle_donor_source picks the donor rows; the
+   │                                      option values, file tokens, legacy values and rules: en_csf_angle_options.py)
    ▼
  pair selection + UCSFs                  select_ia_pairs_parallel.select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel
    │                                     utilcsf.make_Uvec_full                       [cache: csf_ucsf_cache]
@@ -75,7 +80,7 @@ are keyed by that module's source). They read the exact ground state and are dia
  sampling + dedup                        main.sample_from_csf ("honest" multinomial draws)
    │  --sample_only → sampled_sds_*.txt  (later re-read with --read_only / sweep --from-samples)
    ▼
- spin completion (--enrich_samples)      utilcsf.check_and_enrich_ucsf
+ spin completion (--enrich_samples)      utilcsf.spin_complete_determinant_list (vectorized; per determinant: check_and_enrich_ucsf)
    ▼
  diagonalization                         pyci sparse_op.solve (default) | pyscf selected_ci product space (--split_spins)
    │  [SPIN] <S^2> on stderr
@@ -139,7 +144,7 @@ was a real bug (see `21_CODE__BUG_LEDGER.md`).
 | `mp2` (default) | `utilcsf.prepare_mp2_amplitudes_actmo` (`utilcsf.py`) | `<aa|ii>/(ε_i−ε_a)` used **directly** as the angle; exactly degenerate pairs get π/4; `0<|Δε|<1e-5` clipped to ±π/4 by `_clip_near_degenerate_amplitude` (`utilcsf.py`) |
 | `en` | `utilcsf.prepare_en_amplitudes_actmo` (`utilcsf.py`) | Epstein–Nesbet ratio against the closed-shell Aufbau determinant (`build_closed_shell_onvec`); only pairs occupied→empty in that determinant |
 | `uniform` | `utilcsf.prepare_grouped_ia_pair_amplitudes` (`utilcsf.py`, branch `"uniform"`) | every pair π/4, pool taken from the MP2 pair list (commit `85592734`) |
-| `en-csf` | pool from MP2 (unpruned, `utilcsf.py`); angles from `per_csf_thetas.compute_per_csf_thetas` | per (CSF,i,a): `atan2(c2·sign(c1), |c1|)` from EN coefficients relative to a reference `psi_ref` |
+| `en-csf` | pool from MP2 (unpruned, `utilcsf.py`); angles from `per_csf_thetas.compute_per_csf_thetas` | per (CSF,i,a): `atan2(c2·sign(c1), |c1|)` from EN coefficients relative to a reference `psi_ref`, every angle capped at π/4 (since 2026-10-20, bug ledger O-31) |
 
 `per_csf_thetas.py` (ACTIVE):
 
@@ -149,12 +154,24 @@ was a real bug (see `21_CODE__BUG_LEDGER.md`).
 | `build_hf_reference_state` | DEPRECATED (`--theta_ref_hf`; emits a deprecation warning, `per_csf_thetas.py`) |
 | `build_donor_theta_table`, `_seed_donor_table_with_psi_ref`, `donor_theta`, `connected_donor_seniorities` | "donor" tier: borrow the |c1|-weighted mean angle from CSFs connected to `psi_ref`; `psi_ref`'s own angles seeded and clipped to ±π/4 |
 | `_eval_one_csf`, `_zero_reason`, `theta_from_coefs` | per-row c1/c2, reason strings for exported CSVs |
-| `clip_to_quarter_pi` | psi_ref's own row (and the donor entries seeded from it): θ = sign(c2)·min(\|c2\|, π/4) (`d599f783`) |
-| `format_theta_summary`, `print_theta_summary` | the `[THETA] direct=… donor=… pool=… discarded=…` stderr line, cached in the UCSF manifest; since 2026-10-15 (branch `sector-admission`) it ends with `intruders_direct=… intruders_donor=…` (`unrecorded` for older cache entries) |
+| `clip_to_quarter_pi` | sign(x)·min(\|x\|, π/4): forms psi_ref's own row and the donor entries seeded from it (`d599f783`), and since 2026-10-20 caps every returned angle after the donor mean (`theta_summary["capped"]`, bug ledger O-31) |
+| `format_theta_summary`, `print_theta_summary` | the `[THETA] direct=… donor=… pool=… discarded=…` stderr line, cached in the UCSF manifest; since 2026-10-15 (branch `sector-admission`) it ends with `intruders_direct=… intruders_donor=…`, since 2026-10-20 with `capped=…` (`unrecorded` for older cache entries) |
 | `intruder_coefficients` | which of a row's c1/c2 has a state below E_ref (positive denominator; sign-only, bug ledger O-26); the `intruder` column of `csf_pair_selection.csv` |
 
 Tiers: `direct`, `donor`, `pool` (only with `--supplement_en_by_mp2`, kept "only for reproducing pre-existing runs",
 `main.py`), `discarded` (θ=0).
+
+`en_csf_angle_options.py` (ACTIVE, standard library): the values of `--en_csf_angle_reference {fixed_reference,
+previous_round_psi0}` and `--en_csf_angle_donor_source`, one table row per value (`EnCsfAngleReference`, `EnCsfAngleDonorSource`:
+what it does, its file token), the legacy values and tokens of runs before 2026-10-20 and the cap rules they ran under
+(`EN_CSF_ANGLE_CAP_RULES`, `recorded_en_csf_angle_cap`), and `en_csf_angle_option_errors`, the one rule set that
+`main.validate_arguments`, the sweep driver's `validate_config` and sqdlab's study loading call. main.py's adaptive file-name
+infix (`en_csf_angle_file_infix`), the sqdlab knobs, the round-file regex and the plot labels derive from it.
+`psi0_referenced_angles.py` (ACTIVE, behind `--en_csf_angle_reference previous_round_psi0`): `Psi0ReferencedUcsfBuilder` rebuilds
+an admission round's candidates from psi_0 (cache of angles and ⟨U|H|U⟩ under `<cache_dir>/psi0_referenced_ucsfs/`);
+`stamped_pair_selection` / `write_pair_selection` / `read_pair_selection` keep `main.compute_pair_selection`'s result in the UCSF
+cache entry (`pair_selection.pkl`, written into the entry before `csf_ucsf_cache.save_entries` publishes it, `write_extra_files`);
+a psi_0-referenced run whose entry lacks it refuses to start.
 
 Investigated and kept off `main`: angles read off the exact FCI vector ("oracle" angles), alternative rules for
 psi_ref's own angles, and a psi_ref orthogonal to the sampled spin coupling (`docs/solved/`).
@@ -186,7 +203,8 @@ manuscript draft says preliminary tests found no noticeable difference and it is
 `file_fingerprint`. Content-addressed (FCIDUMP and sidecar bytes hashed), `.npy` + JSON manifest, never pickle.
 `CACHE_VERSION = 2` (`970c2eaa`; v1 entries hold the old random pair order). The key does **not** include the
 implementation of the angle code, so a code change in `per_csf_thetas.py` does not invalidate entries; such changes
-add a key field instead (`en_csf_selfrow_clip`, bug ledger O-8). `csf_span_weight_threshold` is a UCSF key field only when set
+add a key field instead (`en_csf_selfrow_clip`, bug ledger O-8; since 2026-10-20 `en_csf_angle_cap`, O-31, with
+`experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py` to rebuild older entries from their kept pair selection). `csf_span_weight_threshold` is a UCSF key field only when set
 (the CSF entry always holds every CSF), so unscreened entries keep their keys.
 
 ### 3.6 Shot allocation without adaptation — ACTIVE (uniform) / LEGACY (priors)
@@ -209,7 +227,8 @@ are deduplicated on the fly by their integer key `sd[1][0]` (`main.py`).
 
 | object | responsibility |
 |---|---|
-| `adaptive_sample` | R rounds on the schedule of `_round_schedule`; round-by-round diagonalization; `round_history` and `round_summary`; optional `enrich_fn` (`--enrich_between_rounds`) |
+| `adaptive_sample` | R rounds on the schedule of `_round_schedule`; round-by-round diagonalization; `round_history` and `round_summary`; optional spin completion between rounds (`enrich_list_fn`, `--enrich_between_rounds`); optional `rebuild_candidates_fn` (psi_0-referenced angles: candidates rebuilt before admission scores them, `rebuild_*` round-summary columns) |
+| `InterleavedDeterminantVector` | a determinant expansion in the interleaved phase convention (Helm_between_SDs, CSF/UCSF coefficients); built only by `from_pyci`, which applies `pyci_to_interleaved_phase`; `_h_coupling_to_bag` and `per_csf_thetas`' `reference_residual` (`contract_with_csf`) take nothing else |
 | `_round_schedule` | every round's budget (round 1's uniform pool, the prior share, the scorer-driven rest) and active sectors; the one place that validates the round-1 knob and the growth mode (`ValueError`) |
 | `active_sectors_by_round`, `parse_first_round_uniform_frac`, `SCORERS_BLIND_TO_NEVER_SAMPLED_STATES` | growth's active sets; the round-1 share as an exact fraction; the scorers refused under growth |
 | `ReoptScorerArgs`, `StateSnapshot`, `GlobalContext` | data passed to scorers |
@@ -495,7 +514,7 @@ determinant counts the sweep parses; stderr carries `[TIMING]`, `[SPIN]`, `[THET
 | `test_select_ia_pairs_parallel.py` (63) | parallel pair selection vs serial |
 | `test_avo_simple.py` (1), `test_avo_less_simple.py` (2) | AVO pipeline end to end (`test_avo_general_cases.py` contains no tests) |
 | `test_en_amplitudes.py` (8) | EN pair amplitudes |
-| `test_per_csf_thetas.py` (30) | tiers, donor seeding, supplement flag, the psi_ref self-row cap |
+| `test_per_csf_thetas.py` (30) | tiers, donor seeding, supplement flag, the π/4 cap |
 | `test_scorer_gauge.py` (5) | Helm = D·H_pyci·D, oracle and LOO against pyci-only references, failed mid-run solve |
 | `test_spin_enrichment.py` (19) | spin completion, between-round enrichment |
 | `test_orbital_rotation.py` (23), `test_rotation_spin.py` (5) | rotation energy invariants, gradients, FCIDUMP round trip, spin |

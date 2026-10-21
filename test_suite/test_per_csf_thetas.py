@@ -289,8 +289,9 @@ def test_direct_rows_reproduce_theta_from_their_own_energies(computed, psi_ref):
     """The exported energies must be sufficient to re-derive theta offline.
 
     c1 = H_ref_csf/(E_ref - E_csf), c2 = H_ref_csf_ia/(E_ref - E_csf_ia),
-    theta = arctan2(c2*sign(c1), |c1|). If this fails the energy columns are
-    decorative rather than auditable.
+    theta = clip_to_quarter_pi(arctan2(c2*sign(c1), |c1|)) (every angle is
+    capped at pi/4). If this fails the energy columns are decorative rather
+    than auditable.
     """
     _, info = psi_ref
     _, _, _, _, rows = computed
@@ -304,7 +305,7 @@ def test_direct_rows_reproduce_theta_from_their_own_energies(computed, psi_ref):
         assert c1 == pytest.approx(H_ref_csf / (E_ref - E_csf), rel=1e-9)
         assert c2 == pytest.approx(H_ref_csf_ia / (E_ref - E_csf_ia), rel=1e-9)
         assert theta == pytest.approx(
-            float(np.arctan2(c2 * np.sign(c1), abs(c1))), rel=1e-9)
+            pct.clip_to_quarter_pi(float(np.arctan2(c2 * np.sign(c1), abs(c1)))), rel=1e-9)
         checked += 1
     assert checked > 0
 

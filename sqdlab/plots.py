@@ -12,6 +12,8 @@ import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter, NullFormatter
+from en_csf_angle_options import (EN_CSF_ANGLE_CAP_RULES, EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES,
+                                  en_csf_angle_method)
 from notebooks import plot_style as style
 from .config import Study
 from .registry import KNOBS
@@ -123,6 +125,12 @@ DERIVED_FACTORS = {
                                                  for scorer, text, unit in (('support_residual_norm', 'residual norm', 'Ha^2'),
                                                                             ('two_state_energy_lowering', 'two-state lowering', 'Ha'))
                                                  for threshold in ('0.0001', '1e-05', '1e-06', '1e-08')}}),
+    'angle_reference': ('en-csf angle reference', {name: option.label for name, option in EN_CSF_ANGLE_REFERENCES.items()}),
+    'angle_donor_source': ('en-csf donor source', {'none': 'none (fixed angles)',
+                                                    **{name: option.label for name, option in EN_CSF_ANGLE_DONOR_SOURCES.items()}}),
+    'angle_method': ('en-csf angles', {en_csf_angle_method(name, rule): f'{option.label}, {rule_label}'
+                                       for name, option in EN_CSF_ANGLE_REFERENCES.items()
+                                       for rule, rule_label in EN_CSF_ANGLE_CAP_RULES.items()}),
 }
 
 

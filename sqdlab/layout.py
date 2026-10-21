@@ -25,6 +25,8 @@ from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
+from en_csf_angle_options import EN_CSF_ANGLE_DONOR_SOURCE_OF_FILE_TOKEN, EN_CSF_ANGLE_REFERENCE_OF_FILE_TOKEN
+
 from .registry import BASELINE, KNOBS, LEGACY_GROWTH_DEFAULT, in_round_stem
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -202,6 +204,13 @@ def fci_cache_dir(output_dir: Path) -> Path:
 # (main.py, `_fname_stem`). This regex is the one place to update when that stem changes;
 # test_sqdlab_layout.py parses every such file on disk to catch drift.
 ROUND_FILE_KINDS = ("round_history", "round_summary", "shot_allocation", "ucsf_states")
+
+
+def _regex_alternation_longest_first(tokens) -> str:
+    """A regex alternation of file-name tokens, the longest first (``psi0cap`` before ``psi0``)."""
+    return "|".join(sorted(map(re.escape, tokens), key=len, reverse=True))
+
+
 ROUND_FILE = re.compile(
     rf"^(?P<kind>{'|'.join(ROUND_FILE_KINDS)})_(?P<mol>.+?)"
     r"_csf(?P<csf>\d+-\d+)(?:_ucsf(?P<ucsf>\d+-\d+))?"
@@ -212,6 +221,8 @@ ROUND_FILE = re.compile(
     r"(?:_sectors(?P<sectors>\d+(?:-\d+)*))?(?:_expand(?P<expansions>\d+))?(?:_step(?P<step>\d+))?(?:_firstshare(?P<firstshare>[^_]+?))?"
     r"(?:_firstrounduniformfrac(?P<firstrounduniformfrac>[^_]+?))?"
     r"(?:_admit(?P<sectoradmissionscorer>D2state|Dres)(?P<sectoradmissionthreshold>[^_]+?))?"
+    rf"(?:_angleref(?P<encsfanglereference>{_regex_alternation_longest_first(EN_CSF_ANGLE_REFERENCE_OF_FILE_TOKEN)}))?"
+    rf"(?:_donors(?P<encsfangledonorsource>{_regex_alternation_longest_first(EN_CSF_ANGLE_DONOR_SOURCE_OF_FILE_TOKEN)}))?"
     r"(?:_window(?P<window>\d+)_beta(?P<beta>[^_]+?)(?P<skipunfunded>_skipunfunded)?)?"
     r"(?P<noqsenseamp>_noqsenseamp)?)?"
     r"\.(?:csv|txt)$"
@@ -249,7 +260,7 @@ def parse_round_file(name: str) -> dict[str, Any] | None:
         elif stem.group == "prior":
             value = _prior(raw)
         else:
-            value = knob.canonical(raw) if raw else None
+            value = knob.canonical(raw) if raw else stem.absent
         out[knob.name] = value if in_round_stem(knob, method) and knob.applies(out) else None
     if out.get("sector_expansions") is not None and out["sector_step"] is None:
         # a growth file written before --gradual_sector_growth (2026-10-07; recognised by its `_expand`) drops `_step2`

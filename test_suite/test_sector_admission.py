@@ -93,9 +93,9 @@ def test_the_two_state_score_is_the_exact_two_state_lowering_and_a_lower_bound(h
     args = _args(h4)
     E0, psi0 = args.diagonalize_fn([_sd(o) for o in bag], tol=1e-12)
     eps = float(ucsf_diagonal_energies([candidate], h4["path"], h4["nelec"])[0])
-    scores = sampler._score_admission_candidates(
-        ["a"], {"a": candidate}, {"a": int(sampler.open_shell_masks(np.array(support[:1]))[0])},
-        [_sd(o) for o in bag], E0, psi0, args, {"a": eps})
+    scored = sampler._connected_candidates(["a"], {"a": int(sampler.open_shell_masks(np.array(support[:1]))[0])},
+                                           [_sd(o) for o in bag], psi0)
+    scores = sampler._score_admission_candidates(scored, {"a": candidate}, [_sd(o) for o in bag], E0, psi0, args, {"a": eps})
 
     helm_bag = np.array([[_helm(h4, x, y) for y in bag] for x in bag])
     energies, vectors = np.linalg.eigh(helm_bag)
@@ -126,14 +126,14 @@ def h6_states(h6):
     return tagged, sector_of
 
 
-def _admission_run(system, states, threshold, *, scorer_name="support_residual_norm", rounds=3, enrich_fn=None):
+def _admission_run(system, states, threshold, *, scorer_name="support_residual_norm", rounds=3, enrich_list_fn=None):
     tagged, sector_of = states
     energies = ucsf_diagonal_energies([state for state, _ in tagged], system["path"], system["nelec"])
     _, used, history, summary = sampler.adaptive_sample(
         tagged_states=tagged, total_shots=SHOTS, wisdom={uid: 1.0 for _, uid in tagged}, scorer=sampler.make_uniform_scorer(),
         rng=np.random.default_rng(0), scorer_args=_args(system), adaptation=1.0, n_rounds=rounds, per_state_seed=5,
         sector_of=sector_of, gradual_sector_growth=True, initial_sectors=[0], sector_step=6,
-        sector_admission_scorer=scorer_name, sector_admission_threshold=threshold, enrich_fn=enrich_fn,
+        sector_admission_scorer=scorer_name, sector_admission_threshold=threshold, enrich_list_fn=enrich_list_fn,
         ucsf_diagonal_energy_by_uid={uid: float(e) for (_, uid), e in zip(tagged, energies)})
     assert sum(used.values()) == SHOTS
     return history, summary
@@ -200,9 +200,9 @@ def test_admission_is_refused_without_its_requirements(h6, h6_states):
 def test_enrichment_partners_inside_a_candidate_are_refused_not_scored(h6, h6_states):
     """Single-determinant states put several states on one open-shell pattern, so a spin partner of a sampled one is another
     state's support: the overlap check refuses it. Real UCSFs (one per pattern) never trigger it."""
-    from utilcsf import check_and_enrich_ucsf
+    from utilcsf import spin_complete_determinant_list
     with pytest.raises(ValueError, match="shares a determinant with the bag"):
-        _admission_run(h6, h6_states, 1e-4, enrich_fn=check_and_enrich_ucsf)
+        _admission_run(h6, h6_states, 1e-4, enrich_list_fn=spin_complete_determinant_list)
 
 
 def _main_args(*extra):

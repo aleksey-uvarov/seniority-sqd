@@ -3,7 +3,7 @@
 Snapshot: written 2026-09-29 against the working tree, updated 2026-09-30 for `main` after the repository cleanup
 (fix commits below are `main` commits), and updated 2026-10-06 against the working tree of branch `sector-growth` (R-38 to R-43,
 O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21), and on 2026-10-15 against branch `sector-admission` at `36785f52`
-(R-51, O-22 to O-27; not merged); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
+(R-51, O-22 to O-27; not merged), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31, uncommitted); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
 `sqdlab/legacy/history.py` (`CODE_CHANGES`). Paths marked † live on the tag `investigations-2026-09-30`
 (`docs/solved/README.md`).
 
@@ -230,12 +230,17 @@ study at epsilon_1 = 1e-12 may depend on it. The owner is testing epsilon_1 and 
 - **Plain path (flag off; PyCI `op.solve(c0=...)`).** Hostile review, 2026-10-15: on H8, 15 of 50 checkpoint solves trapped (5 to
   120 mHa); synthetic N2 10o bag sequences up to 936 mHa (1.10 Å) and 475 mHa (2.50 Å). No existing round summary shows the signature
   (E0 rising between rounds; 11,409 files scanned, necessary but not sufficient), plausibly because every seed holds the closed-shell
-  reference. The final solve is cold (random start), so final energies are not affected. Not changed.
+  reference. The final solve is cold (random start), so its energy is not trapped; but the round psi_0 steers admission and the allocation, and with --en_csf_angle_reference previous_round_psi0* also the rebuilt angles, so a trapped round solve would change the sampled set and the final energy. Not changed.
 - **Singlet path (flag on).** The start adds a fixed-seed random vector of equal weight (`SINGLET_SOLVE_START_PERTURBATION` = 1).
   At weight 1e-2 it still stopped 0.687 mHa high on near-degenerate singlets (N2 10o 1.10 Å, 1 of 40 solves); at 1, 0 of 40 there and
   0 of 120 across geometries. A trapped solve returns a pure singlet, so the ⟨S²⟩ check cannot catch it; the perturbation makes it
   unlikely, not impossible. Tests: `test_the_warm_started_singlet_chain_matches_cold_solves`,
-  `test_the_warm_started_chain_finds_the_lowest_of_near_degenerate_singlets`.
+  `test_the_warm_started_chain_finds_the_lowest_of_near_degenerate_singlets`, and (2026-10-19) a start wholly in another symmetry
+  block of N2 10o, with and without spin-symmetric cross-block couplings of 1e-9 to 1e-7 Ha.
+  A block-wise warm start (solve each connected component of H's couplings above a floor, keep the lowest) was tried on 2026-10-19
+  and withdrawn (hostile review): ARPACK's tolerance is relative, so couplings between the floor and ~tol·|λ| (3e-8 and 1e-7 Ha at
+  tol 1e-8, |λ| ~ 30 Ha) still trapped it 386 mHa high, and at 2.50 Å 4.7M physical couplings lie below 1e-8. Without symmetry
+  labels no coupling floor makes a pure warm start safe; the time it saved was ~1.4 s per round solve against ~16 s to build H.
 
 ### O-25 Sector admission drops candidates H does not connect to ψ0 before D_2state scores them — OPEN (no data impact)
 
@@ -271,6 +276,95 @@ small-|denominator| count.
   so an arm not run at that budget is left out silently.
 - Spin targeting: Ŝ² is rebuilt from the whole set at every singlet solve (2.9 s and about 3.7 GB peak for the 4.0M-determinant N2
   14o space); the ARPACK path runs in Python, about 2× slower than PyCI's `op.solve` on 63.5k determinants.
+
+### O-28 psi_0-referenced angles do not check psi_0's spin — FIXED (2026-10-20, uncommitted; owner decision 2026-10-19)
+
+- **Evidence.** Hostile review 2026-10-19, reproduced on stretched H6: a bag closed under S² whose lowest root is a triplet (26.8 mHa
+  below its lowest singlet) gives psi_0 with no coupling to any singlet CSF, so every rebuilt angle falls to the discarded tier
+  (51 of 51 rows, θ = 0). `--en_csf_angle_reference previous_round_psi0*` does not require `--enforce_spin_symmetry`.
+- **Data impact.** None observed: in the N2 14o runs every round-3 rebuild had reference seniorities 0-2-4 and at most 47 discarded
+  rows. Reachable with more rounds or systems with low-lying high-spin states (Fe2S2).
+- **Options.** Require spin targeting with psi_0 angles, or fall back to the fixed angles when psi_0 is not a singlet.
+- **Fix.** Spin targeting is required (owner): `main.py`, the sweep driver and sqdlab (at study load) refuse
+  `--en_csf_angle_reference previous_round_psi0` without `--enforce_spin_symmetry` (`en_csf_angle_options.en_csf_angle_option_errors`,
+  tested; the values `previous_round_psi0*` of 2026-10-19 are legacy since the refactor of O-31). Every earlier psi_0-angle run was unconstrained; the spin-targeted rerun is
+  `studies/n2_14o_window0-13_psi0_angles_spin_targeted.toml`.
+
+### O-29 The donor tier of psi_0-referenced angles leaves out psi_0's own seniorities — FIXED behind a flag (2026-10-20, uncommitted)
+
+`donor_seniorities_for` is the union of `connected_donor_seniorities(s)` over the seniorities psi_0 holds, and that function leaves
+out s itself (a rule for a single-CSF reference, the self-reference singularity). For a multi-determinant psi_0 a seniority-s CSF
+outside the bag has a proper EN coefficient. Effect: donor coverage jumps between rounds ({2, 4} for a seniority-0 psi_0, {0, ..., 6}
+once psi_0 holds seniority 2). Also raised by the same review: donor CSFs partly inside the bag would get an EN coefficient from
+their out-of-bag part only. Settled 2026-10-20: psi_0 angles require spin targeting, hence a bag closed under S², so a CSF lies
+wholly in or out of it; a donor row touching the bag has c1 or c2 exactly 0 and does not enter the donor table. Hostile review
+2026-10-19.
+- **Measured 2026-10-20 (N2 14o, round-2/3 rebuilds of the capped 1e7 runs, offline, on fixed captured round inputs).** Under the
+  shipped donors, whole sectors cleaned of bag-touching rows plus psi_0's own seniorities, this round's candidates, or the
+  admitted candidates, the tier split is identical (0 discarded) and no admitted state's angle moves by more than 0.027 rad.
+  Bag-touching donor rows: 0 in round 2, 461-740 in round 3. The donor sectors are ~3/4 of the rebuild's coefficient work.
+  End-to-end effect on final energies untested (other angles change the sampling, the next psi_0 and admission).
+- **Decision (owner, 2026-10-20).** Donors from the direct rows of all the current round's candidates, before admission (works with
+  D_res and D_2state; admission and angles stay separate); |c1|-weighted mean, π/4 cap and θ = 0 fallback kept; borrowed angles
+  are not donor entries; no donor-sector enumeration. Assert that each donor row's Φ and Φ^(ia) lie outside the bag (the
+  structural reason: one open-shell pattern per UCSF, the bag holds only admitted patterns). Admitted-only donors, or expanding
+  only the admitted UCSFs under D_res, are later optimizations. `docs/unsolved/2026-10-18_psi0_referenced_angles.md`
+  §§ 3, 7.1.
+- **Implemented (2026-10-20).** `main.py --en_csf_angle_donor_source round_candidates` (`compute_per_csf_thetas(donors_from_these_csfs=
+  True)`, `Psi0ReferencedUcsfBuilder(donors_from_rebuilt_candidates=True)`: no donor-sector coupling is computed). The default stays
+  `connected_seniority_sectors` so the stored runs keep their meaning; the cheaper `round_admitted_candidates` (D_res only:
+  `adaptive_sample(rebuild_admitted_only=True)`) is the owner's optional variant. Every rebuild now raises if a determinant of a
+  candidate's Φ or Φ^(ia) lies in the bag. Tests in `test_suite/test_psi0_referenced_angles.py` (two passes, order independence,
+  no donor-sector requests, the bag check, end to end on H4).
+
+### O-31 en-csf direct angles are not capped at π/4 — FIXED (2026-10-20, uncommitted; owner decision 2026-10-20)
+
+- **Evidence.** On every branch (main, sector-admission, sector-growth, candidate-proposals, the 2026-09-30 archive tag)
+  `per_csf_thetas` caps only psi_ref's own pair rows and the donor entries seeded from them (`d599f783`, from
+  `docs/solved/2026-09-29_psi_ref_self_row_rule_study.md`); every other direct angle is arctan2(c2·sign c1, |c1|), up to π/2, and
+  donor means average those uncapped angles. Recomputed for the cached N2 14o UCSFs (2026-10-20): 7 / 67 / 122 angles above π/4 at
+  1.10 / 1.50 / 2.50 Å, max 1.56 rad (`experiments/psi0_referenced_angles_analysis_2026-10-20/count_closed_shell_angles.py`).
+- **Data impact.** Every en-csf run. Capping all of them (`--en_csf_angle_reference closed_shell_reference_capped`, branch
+  `psi0-referenced-angles`) lowers the spin-targeted N2 14o error before the rotation ×0.54-0.72 at 1.10 / 1.50 Å and ×0.91 at 2.50
+  Å, after the rotation ×0.79-1.00 at 1.10 / 1.50 Å and ×0.97-1.01 at 2.50 Å, with 0-5 % more determinants
+  (`docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 7.3, § 7.5).
+- **Decision (owner, 2026-10-20).** The cap applies to every en-csf angle in every generation path, round 1 included, as the default,
+  with no CLI option; after the donor mean (the donor table keeps the uncapped direct angles); runs under the new rule go to fresh
+  sweep roots. Kept as they were (owner, after the 2026-10-20 hostile review): psi_ref's own rows use c2 (not arctan c2)
+  before the cap, and the donor entries seeded from them are capped when formed (a raw, |c2|-weighted ratio would carry the
+  mean past π/4). The cap is an empirical regularizer, not a first-order validity bound (the first-order wavefunction projected onto span{Φ, Φ^(ia)} gives tan θ = c2/c1 exactly).
+- **Fix.** `per_csf_thetas.compute_per_csf_thetas` clips every returned angle (`theta_summary["capped"]`, `[THETA] capped=`). The
+  UCSF cache key field `en_csf_selfrow_clip` became `en_csf_angle_cap`, so every older en-csf entry misses;
+  `experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py` rebuilds them from their `pair_selection.pkl` (tested on
+  H4; dry run reconstructs the three N2 14o keys). The cap-all control (`closed_shell_reference_capped`) and
+  `previous_round_psi0_capped` are legacy values: the sweep driver records the rule in each en-csf config (`en_csf_angle_cap`),
+  keys runs of different rules apart and refuses a results directory of another rule; sqdlab reads the rule as the read-only knob
+  `en_csf_angle_cap` (`psi_ref_own_rows` for records without it). Old studies are readable, not reproducible from the default.
+  `docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 4.1.
+
+### O-30 psi_0-referenced angles: review items left open (2026-10-19) — mostly FIXED (2026-10-20, uncommitted); two items OPEN
+
+- The rebuild cache (`<cache_dir>/psi0_referenced_ucsfs/`) hits only on round-2 rebuilds of runs that share round 1 (the en and
+  uniform_sectors runs of one seed: 68 hits); round 3 never hits (0 of 120), since psi_0 is not bitwise reproducible. It holds
+  13 GB for the two 14o studies (2026-10-20). A failed write only warns. **Fixed 2026-10-20:** it stores the angles and ⟨U|H|U⟩
+  (version 3), the states are rebuilt on a hit.
+- With the default whole-sector donors a round-3 rebuild at 14o takes ~11.5 min: ~630 s computing c1/c2, three quarters of it
+  for the donor sectors (0-8); the residual takes 18-20 s. With `round_candidates` donors it takes 157-194 s. `make_Uvec_full` allocates dense scratch matrices (~1.3 GB per round at 14o) of which only the states are kept.
+- Run records (`theta_tiers`, `csf_pair_selection*.csv`) describe the cached closed-shell angles; the rebuilt angles' tier counts
+  are only in the round summary (`rebuild_*`). **Fixed 2026-10-20:** main.py prints one `[THETA_REBUILD]` line per admission round,
+  the driver records them as `theta_tiers_rebuilt`; `--export_pair_amplitudes` is refused with psi_0 angles.
+- A kept pair selection is checked against the run's CSF list (fingerprint), not against the cached UCSF supports, before round
+  1; a mismatch raises at the first admission round. **Open.**
+- Memory, open (hostile review 2026-10-20): `make_Uvec_full` builds dense (pair-space × candidates) scratch on every rebuild,
+  cache hits included (~2 GB per round at 14o); `InterleavedDeterminantVector` copies the bag's occupations on every EN-scored
+  round (~0.9 GB at 4M determinants); the serial `_diagonal_energy` memo grows with every donor-sector CSF and is never freed;
+  each admission round builds the bag's PyCI operator twice (rebuild residual, then admission scoring; three times with
+  `round_admitted_candidates`) though a rebuild changes neither support nor psi_0, and materializes the bag several times
+  (float64 array, two decimal sets); the last residual stays resident through sampling.
+- The pair selection is computed inside the first psi_0 sample run of each UCSF key (at least 6 workers), not in the sweep's
+  serialized warm-up. **Fixed 2026-10-20:** every en-csf UCSF build keeps it in its cache entry (the warm-up included, ~250 MB
+  per 14o entry), written before the entry is published; a psi_0 run never computes it and refuses an entry without it
+  (rebuild such an entry with `experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py`).
 
 ### O-14 Uncommitted fixes — RESOLVED (2026-09-30)
 
