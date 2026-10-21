@@ -63,7 +63,7 @@ def three_state_theta(H, select="weighted"):
         idx = next((k for k in range(V.shape[1])
                     if V[1, k] ** 2 + V[2, k] ** 2 > 1e-12), 0)
     v = V[:, idx]
-    return float(np.arctan2(v[2] * np.sign(v[1]), abs(v[1]))), idx, v
+    return float(np.arctan(v[2] / v[1])), idx, v
 
 
 def probe_decoupled():

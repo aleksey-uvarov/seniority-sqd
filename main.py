@@ -1554,7 +1554,7 @@ def write_csf_pair_selection(selection_rows: List[Tuple[Any, ...]], output_dir: 
     pattern, see per_csf_thetas.occ_string) are filled by every source.
 
     The c1/c2/energy columns make the file self-contained: theta is
-    recoverable offline as arctan2(c2*sign(c1), abs(c1)), and c1/c2 are
+    recoverable offline as arctan(c2/c1), and c1/c2 are
     themselves recoverable as H_ref_csf/(E_ref - E_csf) and
     H_ref_csf_ia/(E_ref - E_csf_ia), with E_ref from the run's [THETA] stderr
     line. c1_reason/c2_reason record *why* a coefficient was forced to 0.0

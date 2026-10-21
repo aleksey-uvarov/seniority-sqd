@@ -144,7 +144,7 @@ was a real bug (see `21_CODE__BUG_LEDGER.md`).
 | `mp2` (default) | `utilcsf.prepare_mp2_amplitudes_actmo` (`utilcsf.py`) | `<aa|ii>/(ε_i−ε_a)` used **directly** as the angle; exactly degenerate pairs get π/4; `0<|Δε|<1e-5` clipped to ±π/4 by `_clip_near_degenerate_amplitude` (`utilcsf.py`) |
 | `en` | `utilcsf.prepare_en_amplitudes_actmo` (`utilcsf.py`) | Epstein–Nesbet ratio against the closed-shell Aufbau determinant (`build_closed_shell_onvec`); only pairs occupied→empty in that determinant |
 | `uniform` | `utilcsf.prepare_grouped_ia_pair_amplitudes` (`utilcsf.py`, branch `"uniform"`) | every pair π/4, pool taken from the MP2 pair list (commit `85592734`) |
-| `en-csf` | pool from MP2 (unpruned, `utilcsf.py`); angles from `per_csf_thetas.compute_per_csf_thetas` | per (CSF,i,a): `atan2(c2·sign(c1), |c1|)` from EN coefficients relative to a reference `psi_ref`, every angle capped at π/4 (since 2026-10-20, bug ledger O-31) |
+| `en-csf` | pool from MP2 (unpruned, `utilcsf.py`); angles from `per_csf_thetas.compute_per_csf_thetas` | per (CSF,i,a): `arctan(c2/c1)` from EN coefficients relative to a reference `psi_ref`, every angle capped at π/4 (since 2026-10-20, bug ledger O-31) |
 
 `per_csf_thetas.py` (ACTIVE):
 

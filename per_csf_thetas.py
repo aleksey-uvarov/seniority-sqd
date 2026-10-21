@@ -22,14 +22,14 @@ first-order coefficients relative to a high-seniority reference state
     E_r   = <psi_ref|H|psi_ref>
     c1    = <psi_ref|H|Phi>      / (E_r - <Phi|H|Phi>)
     c2    = <psi_ref|H|Phi^(ia)> / (E_r - <Phi^(ia)|H|Phi^(ia)>)
-    theta = arctan2(c2 * sign(c1), abs(c1))        in (-pi/2, pi/2)
+    theta = arctan(c2 / c1)                        in (-pi/2, pi/2)
 
-``arctan2`` with the sign folded onto the numerator keeps theta in the
-principal branch while preserving the correct *relative* sign of Phi and
-Phi^(ia).  Plain ``arctan(c2/c1)`` conflates quadrants; bare
-``atan2(c2, c1)`` can return cos(theta) < 0, flipping the reference CSF's
-global sign.  Because arctan is bounded, a vanishing denominator cannot
-blow the angle up (no near-degeneracy clipping in that sense).
+theta is the direction of the line through (c1, c2), not of the point:
+(c1, c2) and (-c1, -c2) are the same state, so only the ratio -- the relative
+weight and relative sign of Phi and Phi^(ia) -- is physical, and bare
+``arctan2(c2, c1)`` would be wrong (see theta_from_coefs).  Because arctan is
+bounded, a vanishing denominator cannot blow the angle up (no near-degeneracy
+clipping in that sense).
 
 Every angle compute_per_csf_thetas returns, whatever its tier, is capped at
 pi/4 (clip_to_quarter_pi; owner, 2026-10-20, bug ledger O-31).  The cap is
@@ -61,7 +61,7 @@ therefore takes exactly one of four routes, recorded per row as ``tier``:
 ``direct``     both |c1| and |c2| above THETA_COEF_THRSH -- the formula
                above.  The only tier where the new method actually applies.
                For the sampled CSF that IS psi_ref, c1 is the self-reference
-               singularity, so theta = c2 instead (unbounded, unlike arctan2),
+               singularity, so theta = c2 instead (unbounded, unlike arctan),
                then the pi/4 cap every angle gets.
 ``donor``      c1 or c2 = 0; reuse the |c1|-weighted mean theta of the
                connected (ref_sen +/-2 / +/-4; with psi_0, around every
@@ -165,7 +165,7 @@ import utilcsf as _u
 # pipeline.  utilcsf._clip_near_degenerate_amplitude clips an amplitude used
 # DIRECTLY as an angle when |denominator| < 1e-5 Ha (near_degenerate_thrsh),
 # and otherwise leaves it uncapped.  Here every angle that is a ratio of two
-# coefficients goes through arctan2 and is therefore bounded without any such
+# coefficients goes through arctan and is therefore bounded without any such
 # guard; the only angles that are NOT (psi_ref's own row, and the donor
 # entries seeded from it) are raw ratios, unbounded, and capped by
 # clip_to_quarter_pi (the own row with every returned angle, the seeded entries
@@ -310,11 +310,25 @@ def combine_duplicate_dets(CSF, tol=1e-14):
 
 
 def theta_from_coefs(c1, c2):
-    """theta = arctan2(c2 * sign(c1), |c1|), i.e. the principal branch.
+    """theta = arctan(c2 / c1): the angle of the line through (c1, c2).
 
-    Keeps theta in (-pi/2, pi/2) so cos(theta) > 0 and the reference CSF
-    never picks up a spurious global sign flip, while still reproducing the
-    correct *relative* sign of Phi and Phi^(ia).
+    One pair rotation gives cos(theta) Phi + sin(theta) Phi^(ia); theta points
+    that vector along (c1, c2), the first-order wavefunction's component in
+    span{Phi, Phi^(ia)}.  A state is fixed only up to norm and global sign, so
+    (c1, c2) and (-c1, -c2) are the same state and only c2/c1 is physical: the
+    relative weight and the relative sign (interference) of Phi and Phi^(ia).
+    The sign of c1 alone follows the sign conventions of Phi and psi_ref.
+
+    Of the two rotations that reach that line, theta and theta + pi, arctan's
+    branch (-pi/2, pi/2) is the smaller one: continuous with theta = 0 (no
+    rotation), and cos(theta) > 0, so Phi keeps its sign.  With several pairs
+    in the product the theta + pi branch is not even the same state.  Bare
+    arctan2(c2, c1) is the angle of the point instead: theta + pi whenever
+    c1 < 0, with the sign of c2 and a magnitude near pi, so the pi/4 cap would
+    pin it at pi/4 with the wrong sign.  The form used until 2026-10-21,
+    arctan2(c2 * sign(c1), |c1|), is this arctan (equal to within one ulp).
+
+    Callers pass only |c1|, |c2| > THETA_COEF_THRSH (c1 = 0 divides by zero).
 
     Note this angle is blind to H12 = <Phi|H|Phi^(ia)>, the very coupling the
     rotation resums. Diagonalising the 3x3 in span{psi_ref, Phi, Phi^(ia)}
@@ -322,13 +336,13 @@ def theta_from_coefs(c1, c2):
     needs an explicit eigenvector-selection rule. See
     docs/three_state_theta_alternative.tex.
     """
-    return float(np.arctan2(c2 * np.sign(c1), abs(c1)))
+    return float(np.arctan(c2 / c1))
 
 
 def clip_to_quarter_pi(c2):
     """sign(c2) * min(|c2|, pi/4): a raw first-order ratio used as an angle, hard-capped.
 
-    Forms the angles that are NOT passed through arctan2 -- psi_ref's own row in
+    Forms the angles that are NOT passed through arctan -- psi_ref's own row in
     compute_per_csf_thetas and the donor entries seeded from it -- and caps
     every angle compute_per_csf_thetas returns (the module docstring).  Same form and
     same cap as utilcsf._clip_near_degenerate_amplitude, but UNCONDITIONAL: that
