@@ -24,15 +24,19 @@ relative to a high-seniority reference state $\psiref$:
   \qquad
   c_2 = \frac{\bra{\psi_{\text{ref}}}H\ket{\Phi^{(ia)}}}
              {E_r - \bra{\Phi^{(ia)}}H\ket{\Phi^{(ia)}}}, \\
-  \theta &= \operatorname{atan2}\!\big(c_2\,\mathrm{sign}(c_1),\,|c_1|\big)
+  \theta &= \arctan(c_2/c_1)
   \in (-\tfrac{\pi}{2}, \tfrac{\pi}{2}).
 \end{align}
 Since $e^{\theta \hat T_{ia}}\ket{\Phi} = \cos\theta\ket{\Phi} +
 \sin\theta\ket{\Phi^{(ia)}}$, this makes the ratio of the two components
-match their ratio in the first-order wavefunction. Folding
-$\mathrm{sign}(c_1)$ onto the numerator keeps $\cos\theta > 0$, so the
-reference CSF never acquires a spurious global sign, while the relative sign
-of $\Phi$ and $\Phi^{(ia)}$ is preserved.
+match their ratio in the first-order wavefunction. $(c_1, c_2)$ and
+$(-c_1, -c_2)$ are the same state, so only the ratio is physical and $\theta$
+is the angle of the line through $(c_1, c_2)$. The branch of $\arctan$ keeps
+$\cos\theta > 0$, so the reference CSF never acquires a spurious global sign,
+while the relative sign of $\Phi$ and $\Phi^{(ia)}$ is preserved. (Until
+2026-10-21 the code wrote this as
+$\operatorname{atan2}(c_2\,\mathrm{sign}(c_1), |c_1|)$, the same angle to
+within one ulp.)
 
 This note records the three-state alternative that was considered and set
 aside, and---more importantly---the two places where the case originally made
@@ -50,7 +54,7 @@ relevant eigenvector $v$:
     H_{02} & H_{12} & E_2
   \end{pmatrix},
   \qquad
-  \theta_{3\times3} = \operatorname{atan2}\!\big(v_2\,\mathrm{sign}(v_1),\,|v_1|\big).
+  \theta_{3\times3} = \arctan(v_2/v_1).
 \end{equation}
 The cost is six $H$ elements \emph{plus three overlap elements}
 $S_{01}, S_{02}, S_{12}$ per triple. $\psi_{\text{ref}}$ is automatically
@@ -120,7 +124,9 @@ and the same $0/0$. The naive rule \texttt{eigh(...)[:, 0]} is therefore
 wrong, and so is ``the eigenvector with maximum overlap with
 $\psi_{\text{ref}}$'': that selector \emph{returns} $\psi_{\text{ref}}$ in
 exactly the degenerate case it was meant to rescue. Probe output, varying
-only $E_r$ with $H_{01} = H_{02} = 0$ and $H_{12} = 0.15$:
+only $E_r$ with $H_{01} = H_{02} = 0$ and $H_{12} = 0.15$ (re-run 2026-10-22;
+the earlier version of this table had the $\Phi$ and $\Phi^{(ia)}$ components
+swapped):
 
 \begin{center}
 \begin{tabular}{rlrl}
@@ -128,9 +134,9 @@ only $E_r$ with $H_{01} = H_{02} = 0$ and $H_{12} = 0.15$:
 $E_r$ & selection rule & idx & $v = (\psi_{\text{ref}}, \Phi, \Phi^{(ia)})$ \\
 \midrule
 $-3.0$ & lowest   & 0 & $(+1.000, +0.000, +0.000)$ \quad $\leftarrow 0/0$ \\
-$-3.0$ & weighted & 1 & $(+0.000, -0.949, +0.316)$ \\
-$-1.0$ & lowest   & 0 & $(+0.000, -0.949, +0.316)$ \\
-$+0.5$ & lowest   & 0 & $(+0.000, -0.949, +0.316)$ \\
+$-3.0$ & weighted & 1 & $(+0.000, -0.316, +0.949)$ \\
+$-1.0$ & lowest   & 0 & $(+0.000, -0.316, +0.949)$ \\
+$+0.5$ & lowest   & 0 & $(+0.000, -0.316, +0.949)$ \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -152,8 +158,10 @@ not something \texttt{eigh} gives by default.
         explicit eigenvector-selection rule, and the obvious candidates
         (lowest eigenvalue; maximum overlap with $\psi_{\text{ref}}$) both
         fail in exactly the case of interest.
-  \item Use \texttt{atan2}, not \texttt{arctan}, in either scheme; the
-        quadrant ambiguity is identical.
+  \item Use $\arctan$ of the ratio in either scheme, not
+        $\operatorname{atan2}$ of the two components: $\theta$ is the angle
+        of a line (a state up to sign), and $\operatorname{atan2}(c_2, c_1)$
+        adds $\pi$ whenever $c_1 < 0$.
   \item Cost is six $H$ elements plus three overlaps, not six elements.
 \end{itemize}
 
