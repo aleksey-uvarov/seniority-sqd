@@ -480,7 +480,7 @@ reference = "uniform"
 levels = ["uniform", "en_noamp"]
 filter = { condition = ["fe2s2_10o_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_uniform_baseline_all_states", "fe2s2_10o_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_all_states_from_round1"], pp_rot = ["analytical_max20"], rounds = [3] }
 blocks = ["system"]
-defined_by = ["method", "amp_access", "rounds", "adaptation", "exploration", "exploration_first_round", "enrich_between_rounds", "enforce_spin_symmetry", "window", "beta", "skip_unfunded", "first_round_uniform_frac", "first_round_share", "round1_share"]
+defined_by = ["method", "amp_access", "rounds", "adaptation", "exploration", "exploration_first_round", "enrich_between_rounds", "enforce_spin_symmetry", "en_csf_angle_reference", "en_csf_angle_donor_source", "window", "beta", "skip_unfunded", "first_round_uniform_frac", "first_round_share", "round1_share"]
 dimension = true
 
 [[ablation]]

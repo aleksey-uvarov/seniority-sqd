@@ -51,11 +51,20 @@ def test_bundle_checks_hamiltonian_and_convergence(tmp_path):
 def test_production_recipes_share_one_input_per_system(study_name, reference):
     from sqdlab.sweep import plan
     study = load_study_or_skip(f'studies/{study_name}_important_reruns.toml')
-    # The N2 re-run declares no generated UCJ experiment (its baseline is legacy data); Fe2S2 keeps the input orbitals and their Aufbau reference,
-    # like the earlier UCJ_SQD data, in its CASSCF frame and in the RHF-basis (reopt) form of the same Hamiltonian.
+    # N2's UCJ experiment (split spins on, owner 2026-10-20) reads the CCSD sidecars next to each FCIDUMP, computed in the FCIDUMP's
+    # own RHF orbitals, so it declares no preparation and samples on the QSENSE recipes' FCIDUMP. Fe2S2 keeps the input orbitals and
+    # their Aufbau reference, like the earlier UCJ_SQD data, in its CASSCF frame and in the RHF-basis (reopt) form of the same Hamiltonian.
     ucj = [e for e in study.experiments.values() if e.driver == 'ucj' and e.generate]
-    assert bool(ucj) == (reference is not None)
+    assert ucj
+    qsense_input = {system: study.systems[system].fcidump(e.frame) for e in study.experiments.values()
+                    if e.generate and e.driver == 'qsense' for system in e.systems}
     for exp in ucj:
+        if reference is None:
+            assert 'ccsd_reference' not in exp.knobs
+            for call in plan(study, exp, replicates=[1]):
+                assert '--ccsd-reference' not in call.argv
+                assert call.argv[2].endswith(qsense_input[call.group])
+            continue
         assert exp.knobs['ccsd_reference'] == (reference,)
         for call in plan(study, exp, replicates=[1]):
             assert call.argv[call.argv.index('--ccsd-reference') + 1] == reference

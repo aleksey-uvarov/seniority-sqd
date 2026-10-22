@@ -123,6 +123,28 @@ systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 label = "UCJ-SQD, post-sampling rotation"
 
+# UCJ-SQD with split spins on (owner, 2026-10-20): the legacy UCJ data above has split spins off only, and UCJ baselines use split
+# spins on as in the original SQD paper (the alpha x beta product of the sampled strings). The same CCSD amplitudes as the legacy
+# runs (the t1/t2 sidecars next to each FCIDUMP; CCSD did not converge at 2.50 A, see convergence_warnings.log there), so split
+# spins is the only change. Reported before rotation, as every UCJ curve.
+[[experiment]]
+driver = "ucj"
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+replicates = 5     # as the legacy UCJ data and the QSENSE experiments
+label = "UCJ-SQD, split spins on"
+
+[experiment.knobs]
+tol = 1e-8
+reps = [1, 2, 3]
+shots = [10000, 100000, 1000000, 10000000]
+split_spins = [true]
+pp_rot = "none"
+
+[experiment.resources]
+max_concurrent = 1
+cores = 2     # two jobs: a 1e7-shot run holds ~1 GB of bitstrings, and the machine is shared with other sessions
+
 # Robustness (run 2026-10-02, replicates 1 to 5): CSF completion between adaptive rounds ON (enrich_between_rounds = true), the same seeds and the full grid of the EN-CSF main experiment above (R = 3 and 9, exact PT with and without amplitude access, MLE and Good-Turing deflated PT; all four shot budgets). EN-CSF angles only: MP2 angles are not tested with completion. The OFF level of [[ablation]] csf_completion_between_rounds is the main experiment. A separate experiment, because the knob is part of an experiment name: a list in the existing
 # experiments would rename their directories and orphan their data.
 [[experiment]]
@@ -260,10 +282,12 @@ frame = "HF"
 rotated = false       # UCJ-SQD energy before its rotation (default). true: the rotated energy; then pin the rotation, e.g. pp_rot = "fd_max20"
                       # (the only rotation this data has: finite-difference gradient, 20 macro-iterations; QSENSE uses the analytical gradient)
 
-# The benchmark curve is ONE fixed configuration, not the best variant at each budget (that choice used the true error). The N2 UCJ data has split spins off only;
+# The benchmark curve is ONE fixed configuration, not the best variant at each budget (that choice used the true error). Split spins on since 2026-10-20 (owner: UCJ baselines use split spins on, as in the original SQD paper; the legacy
+# split-spins-off data stays as a variant);
 # every variant stays in csv/ucj_variants.csv and benchmark/ucj_reps.
 [benchmark.ucj.curve]
 reps = [3]
+split_spins = [true]
 
 # One benchmark figure per angle source (EN-CSF, MP2) by default; by_scorer = true also splits by scorer family (exact PT with and
 # without amplitude access, MLE deflated PT, Good-Turing deflated PT), one figure per angle source and family. false/false pools everything.

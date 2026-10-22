@@ -117,12 +117,13 @@ def load(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None, 
                 round_metrics, sector_metrics = history_metrics(history)
                 summary_path = path.with_name(path.name.replace('round_history_', 'round_summary_', 1))
                 if summary_path.exists():
-                    summary = pd.read_csv(summary_path)
+                    summary = pd.read_csv(summary_path, dtype={'active_sectors': str})     # "0-2-4": a single "10" would read as a number
                     if 'round' not in summary or summary.duplicated('round').any():
                         raise ValueError('Missing/duplicate round in summary')
-                    # Summary is authoritative for intermediate solve and determinant counts.
+                    # Summary is authoritative for intermediate solve and determinant counts, and for the seniority sectors
+                    # open in each round (sector growth) and the states admitted (sector admission).
                     fields = ['round', 'new_this_round', 'enriched_this_round', 'cumulative_unique_dets', 'E0', 'diag_tol',
-                              'n_admitted', 'n_candidates', 'n_newly_admitted']
+                              'active_sectors', 'n_admitted', 'n_candidates', 'n_newly_admitted']
                     round_metrics = round_metrics.merge(summary[[c for c in fields if c in summary]], on='round', how='left', validate='one_to_one')
                 else:
                     issues.append(dict(file=display_path(path), issue='missing_round_summary', candidates=1))
