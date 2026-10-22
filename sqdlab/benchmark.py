@@ -160,6 +160,7 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     include_legacy = ucj_settings.pop('include_legacy', False)
     ucj_rotated = ucj_settings.pop('rotated', False)
     curve_filter = ucj_settings.pop('curve', {})      # fixes the configuration of the benchmark curve; every variant stays in ucj_variants.csv
+    ucj_settings.pop('every_frame_in_figures', None)      # a figure option (figures.benchmark_figures), not a row filter
     if ucj_rotated:
         ucj_settings.setdefault('pp_rot', 'none')      # a study that wants rotated UCJ pins the rotation (pp_rot) it means
         source = ucj

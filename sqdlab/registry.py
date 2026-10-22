@@ -56,6 +56,7 @@ class Method:
 METHODS: dict[str, Method] = {m.key: m for m in (
     Method("uniform", "Uniform", "baseline"),
     Method("en", "Exact PT", "oracle", amp_access=True, gauge_sensitive=True),
+    Method("residual_norm", "Residual norm", "oracle", amp_access=True),
     Method("en_bandit_loo", "Deflated PT (MLE)", "bandit", gauge_sensitive=True),
     Method("en_bandit_loo_goodturing", "Deflated PT (Good--Turing)", "bandit", gauge_sensitive=True),
     Method("en_bandit_block", "Full-batch leave-out", "bandit"),

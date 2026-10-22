@@ -72,6 +72,9 @@ class Made(NamedTuple):
 FIXED_COLUMNS = ('csf_space', 'ucsf_space', 'senset', 'angles', 'theta_ref', 'orbene', 'pp_rot', 'window', 'beta', 'exploration', 'adaptation', 'rounds',
                  'round1_budget_share', 'initial_sectors', 'sector_expansions', 'sector_step', 'round1_share')
 _STUDY: list[Study] = []      # the study being drawn (set by ``run``): ``emit`` puts its fixed conditions on every figure
+_SPIN_TARGETED: dict[str, bool] = {}      # experiment -> whether its solves were spin-targeted (set by ``run``; main.py targets the singlet only)
+# Settings a row without a value does not make vary: such a row is not a QSENSE run (UCJ-SQD, HCI), so the setting can still be fixed
+NOT_APPLICABLE_WHEN_MISSING = ('angles',)
 
 
 def _fixed_value(column: str, value: Any) -> str:
@@ -91,7 +94,9 @@ def fixed_conditions_lines(study: Study | None, data: pd.DataFrame | None) -> li
         if column not in data or data[column].dropna().empty or (column == 'round1_share' and set(data[column].dropna()) == {'none'}):
             continue          # (a study without sector growth has nothing to say about it)
         # unset counts as a value: a setting present on some rows only (a growth arm against no growth) is not held fixed
-        per_system = {str(system): list(pd.unique(g[column])) for system, g in data.groupby('system')}
+        per_system = {str(system): list(pd.unique(g[column].dropna() if column in NOT_APPLICABLE_WHEN_MISSING else g[column]))
+                      for system, g in data.groupby('system')}
+        per_system = {k: v for k, v in per_system.items() if v}
         per_system = {k: v for k, v in per_system.items() if not (len(v) == 1 and pd.isna(v[0]))}
         if any(len(v) > 1 for v in per_system.values()):           # varies (or is unset somewhere) inside a system: drawn, not fixed
             if column == 'rounds':
@@ -110,6 +115,10 @@ def fixed_conditions_lines(study: Study | None, data: pd.DataFrame | None) -> li
             lines.append(f'{title}: {next(iter(values.values()))}')
         else:
             lines.append(f'{title}: ' + '; '.join(f'{plots.system_title(study, system) if study is not None and system in study.systems else system} {value}' for system, value in values.items()))
+    # spin targeting, once for the figure when every QSENSE curve in it has it (UCJ-SQD and HCI rows carry no angle source)
+    qsense = data[data['angles'].notna()] if 'angles' in data else data.iloc[0:0]
+    if len(qsense) and 'condition' in qsense and qsense['condition'].map(_SPIN_TARGETED).eq(True).all():
+        lines.append('spin-targeted solves: singlet (S = 0)')
     shots = sorted(data.shots.dropna().unique()) if 'shots' in data else []
     if len(shots) > 1:
         lines.append(f'shots: {shots_label(shots[0])} to {shots_label(shots[-1])}')
@@ -218,9 +227,9 @@ def scorer_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, experiments:
     styles = styles if styles is not None else line_styles(frame)
     for key, g in frame.groupby(keys, dropna=False, sort=False):
         row = dict(zip(keys, key))
-        label, color, marker = plots.scorer_style(row['scorer'])
+        _, color, marker = plots.scorer_style(row['scorer'])
         ls = curve_linestyle(row.get('rounds'), styles, admission, row.get('condition'))
-        text = plots.curve_label(label, g)
+        text = plots.curve_label(plots.allocation_label(row['scorer']), g)
         if several and experiments:
             text += f', {experiments.get(row["condition"], row["condition"])}'
         plots.curve(ax, g[x], g[y], **plots.uncertainty(g, x, y), label=text, color=color, ls=ls, marker=marker)
@@ -235,7 +244,7 @@ def variant_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, colors: Map
     keys = [c for c in ('condition', 'scorer', 'rounds', 'angles') if c in frame]
     for key, g in frame.groupby(keys, dropna=False, sort=False):
         row = dict(zip(keys, key))
-        label, _, marker = plots.scorer_style(row['scorer'])
+        label, marker = plots.allocation_label(row['scorer']), plots.scorer_style(row['scorer'])[2]
         ls = curve_linestyle(row.get('rounds'), styles, admission, row.get('condition'))
         name = experiments.get(row['condition'], row['condition']) + (' (headline)' if row['condition'] in headline else '')
         color = colors[row['condition']]
@@ -249,8 +258,9 @@ def uniform_curve(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, points: pd.D
     if frame.empty:
         return
     _, color, marker = plots.scorer_style('uniform')
-    plots.curve(ax, frame[x], frame[y], **plots.uncertainty(frame, x, y), color=color, ls='-', marker=marker,
-                label=plots.curve_label('Uniform sampling over every sector (non-adaptive)', frame))
+    omega = plots.seniority_set_text(frame.get('senset'))      # the sectors it spread its shots over (owner, 2026-10-22)
+    base = f'Uniform sampling over the seniority sectors {omega} (non-adaptive)' if omega else 'Uniform sampling over every sector (non-adaptive)'
+    plots.curve(ax, frame[x], frame[y], **plots.uncertainty(frame, x, y), color=color, ls='-', marker=marker, label=plots.curve_label(base, frame))
     draw_points(ax, points, frame, x, y, color=color, marker=marker)
 
 
@@ -260,15 +270,18 @@ def ucj_best(output: Path) -> pd.DataFrame:
     return curves if len(curves) else read(output, 'headline_ucj_best')
 
 
-def ucj_names(best: pd.DataFrame) -> dict[Any, str]:
+def ucj_names(best: pd.DataFrame, labels: Mapping[str, str] | None = None) -> dict[Any, str]:
     """Legend entry of each UCJ-SQD experiment's curve, by ``source``: its fixed configuration (reps and split spins) or, when the rows mix several, the
-    best one at each shot budget (the reps that won are annotated at the points); the orbital frame when several experiments are drawn."""
+    best one at each shot budget (the reps that won are annotated at the points); when several experiments are drawn, each one's label in ``labels``
+    (the study's experiment labels), else its orbital frame."""
     names = {}
     for source, rows in best.groupby('source', sort=False):
         fixed = rows.reps.nunique() == 1 and (rows.split_spins.nunique() == 1 if 'split_spins' in rows else True)
         config = (f'reps = {int(rows.reps.iloc[0])}' + (f', split spins {plots.level_label(str(rows.split_spins.iloc[0]) == "True")}' if 'split_spins' in rows else '')
                   if fixed else 'best reps and split spins (reps annotated)')
-        base = f'UCJ-SQD, {rows.frame.iloc[0]} frame, {config}' if best.source.nunique() > 1 else f'UCJ-SQD, {config}'
+        several = best.source.nunique() > 1
+        base = (f'{labels[source]}, {config}' if several and labels and source in labels else
+                f'UCJ-SQD, {rows.frame.iloc[0]} frame, {config}' if several else f'UCJ-SQD, {config}')
         names[source] = plots.curve_label(base, rows)
     return names
 
@@ -297,13 +310,20 @@ def ucj_draw(ax: Axes, best: pd.DataFrame, x: str, y: str, names: Mapping[Any, s
         ucj_curve(ax, rows, x, y, label=names[source], index=list(names).index(source), points=mine)
 
 
-def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':') -> None:
+def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', label_eps: bool = False) -> None:
     """One HCI curve per (seed, orbital frame): the seed sets the colour, the frame the marker; one point per declared threshold,
-    which the legend says."""
+    which the legend says. ``label_eps``: each point is also labelled with its threshold (the headline dimension figures; owner, 2026-10-22)."""
     frames = list(dict.fromkeys(frame['frame']))
     for (seed, name), g in frame.groupby(['seed', 'frame'], sort=False):
-        plots.curve(ax, g['dim'], g['err'], label=f'HCI, {seed.upper()} seed, {name} frame (points: selection threshold $\\epsilon$)',
-                    color=plots.style.CB_PURPLE if seed == 'hf' else 'gray', ls=ls, marker=HCI_MARKERS[frames.index(name) % len(HCI_MARKERS)])
+        color = plots.style.CB_PURPLE if seed == 'hf' else 'gray'
+        points = 'labelled by the selection threshold' if label_eps else 'points: selection threshold'
+        plots.curve(ax, g['dim'], g['err'], label=f'HCI, {seed.upper()} seed, {name} frame ({points} $\\epsilon$)',
+                    color=color, ls=ls, marker=HCI_MARKERS[frames.index(name) % len(HCI_MARKERS)])
+        if label_eps:
+            for dim, err, eps in zip(g['dim'], g['err'], g['eps']):
+                mantissa, exponent = f'{eps:.0e}'.split('e')
+                ax.annotate(f'{mantissa}e{int(exponent)}', (dim, err), xytext=(4, 3), textcoords='offset points', color=color,
+                            fontsize=0.7 * plots.LEGEND_SIZE)
 
 
 def dimension_lines(ax: Axes, study: Study, system: str, frame: pd.DataFrame, *, horizontal: bool,
@@ -415,8 +435,9 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     headline = headline_text(headline_selection(output))
     subset = subset_selection(study)
     frames = set(cells.frame) | set(q.frame) if len(cells) else set(q.frame)
-    best = best[best.frame.isin(frames)] if best.frame.isin(frames).any() else best      # UCJ in the frame the QSENSE curves use
-    ucj_label = ucj_names(best)
+    if not study.sections.get('benchmark', {}).get('ucj', {}).get('every_frame_in_figures', False):
+        best = best[best.frame.isin(frames)] if best.frame.isin(frames).any() else best      # UCJ in the frame the QSENSE curves use
+    ucj_label = ucj_names(best, labels)
     made = []
 
     def one(name, description, draw, *, xlabel, ylabel, source, selection, chem=True, wide=False, title=''):
@@ -442,7 +463,7 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
                 uniform_curve(ax, sub(uniform, system), x, 'geom_mean', points=uniform_points)
             ucj_draw(ax, sub(best, system), x, 'geom_mean', ucj_label, ucj_points)
             if x == 'mean_dim':
-                hci_curves(ax, sub(hci, system), ls=':')
+                hci_curves(ax, sub(hci, system), ls=':', label_eps=with_uniform)      # the headline figures label each HCI point with its threshold
                 dimension_lines(ax, study, system, sub(frame, system), horizontal=False)
         return draw
 
@@ -591,9 +612,15 @@ def contrast_panel(ax: Axes, frame: pd.DataFrame, spec: Mapping[str, Any], study
         same = [frame[c].dropna().unique() for c in ('angles', 'senset', 'pp_rot')]
         if all(len(v) == 1 for v in same):
             rows = reference[(reference.angles == same[0][0]) & (reference.senset == same[1][0]) & (reference.pp_rot == same[2][0])]
+            spin = frame['enforce_spin_symmetry'].dropna().unique() if 'enforce_spin_symmetry' in frame else []
+            if len(spin) == 1 and 'enforce_spin_symmetry' in rows:      # the uniform baseline solved as the drawn runs (spin-targeted or not), when the study has it
+                matching = rows[rows.enforce_spin_symmetry.fillna(False).astype(bool) == bool(spin[0])]
+                rows = matching if len(matching) else rows
             if len(rows):
                 summary = summarize(rows, ['shots']).sort_values('shots')
                 label, color, marker = plots.scorer_style('uniform')
+                omega = plots.seniority_set_text(rows.get('senset'))
+                label = f'{label} over the seniority sectors {omega}' if omega else label
                 plots.curve(ax, summary['shots'] if x == 'shots' else summary[x], summary.geom_mean, **plots.uncertainty(summary, x, 'geom_mean'),
                             color=color, marker=marker, label=plots.curve_label(f'{label} (reference)', angles=rows.get('angles'), counts=summary.n))
     if as_bars:
@@ -623,7 +650,7 @@ def draw_contrast(study: Study, spec: Mapping[str, Any], frame: pd.DataFrame, co
                            reference=None if reference is None else reference[reference.system == system])
     plots.hide_unused(axes, len(cells))
     scorers = list(dict.fromkeys(frame.scorer.dropna())) if 'scorer' in frame else []
-    fixed = f'; scorer: {plots.scorer_style(scorers[0])[0]}' if len(scorers) == 1 and spec['factor'] not in ('method', 'scorer') and 'scorer' not in {c for combo in combos for c in combo} else ''
+    fixed = f'; shot allocation scorer: {plots.scorer_style(scorers[0])[0]}' if len(scorers) == 1 and spec['factor'] not in ('method', 'scorer') and 'scorer' not in {c for combo in combos for c in combo} else ''
     plots.legend_below(fig, axes, columns=2, title=plots.knob_title(spec['factor']) + fixed)
     return fig
 
@@ -984,6 +1011,10 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
     output = Path(output_dir or study.output_dir)
     data = prepare(runs, study)
     _STUDY[:] = [study]
+    plots.LEGEND_ANGLES = data['angles'].dropna().nunique() > 1 if 'angles' in data else True
+    _SPIN_TARGETED.clear()
+    if 'enforce_spin_symmetry' in data:
+        _SPIN_TARGETED.update(data.groupby('condition')['enforce_spin_symmetry'].agg(lambda v: bool(v.fillna(False).astype(bool).all())))
     made = [*benchmark(study, data, output), *ablations(study, data, output),
             *comparisons(study, data, output), *diagnostics(study, output)]
     provenance = provenance or Provenance.build(study, {})

@@ -25,6 +25,9 @@ matplotlib.rcParams.update({'axes.labelsize': 10 * FONT_SCALE, 'axes.titlesize':
                             'legend.fontsize': 10 * FONT_SCALE, 'legend.title_fontsize': 10 * FONT_SCALE})
 
 BARE = ('system', 'frame', 'condition', 'group', 'method')   # named by their value alone
+# Whether legend entries name the pair-amplitude (angle) source: off when every QSENSE run of the study uses one source, which the box
+# at the top of every figure then states (figures.run sets it; owner, 2026-10-22)
+LEGEND_ANGLES = True
 
 # colour, marker and label of each scorer (Wong palette); every figure draws a scorer the same way
 SCORERS = {
@@ -35,9 +38,12 @@ SCORERS = {
     'en_bandit_loo_goodturing': ('Good-Turing deflated PT', style.CB_ORANGE, 'v'),
     'en_bandit_block': ('Block leave-out', style.CB_VERMIL, 'P'),
     'uniform_sectors': ('Uniform, active sectors', '#CC79A7', 'X'),
+    'residual_norm': ('Residual norm, amplitude access', style.CB_YELLOW, '<'),
+    'residual_norm_noamp': ('Residual norm, no amplitude access', style.CB_YELLOW, '>'),
 }
 # the scorer families a benchmark figure can be split by (``[benchmark.figures] by_scorer``): exact PT with and without amplitude access are one family
-SCORER_FAMILIES = {'en': 'Exact PT', 'en_noamp': 'Exact PT', 'en_bandit_loo': 'MLE deflated PT', 'en_bandit_loo_goodturing': 'Good-Turing deflated PT'}
+SCORER_FAMILIES = {'en': 'Exact PT', 'en_noamp': 'Exact PT', 'en_bandit_loo': 'MLE deflated PT', 'en_bandit_loo_goodturing': 'Good-Turing deflated PT',
+                   'residual_norm': 'Residual norm', 'residual_norm_noamp': 'Residual norm'}
 UCJ_STYLES = (('black', 'X'), ('dimgray', 'P'), ('saddlebrown', '*'))      # colour and marker of the first, second, third UCJ-SQD experiment drawn in a figure
 ANGLES = {'en-csf': 'EN-CSF', 'mp2': 'MP2', 'en': 'EN', 'uniform': 'uniform'}      # pair-amplitude (angle) sources
 LINESTYLES = ('-', '--', '-.')      # round counts ascending: solid, dashed, dash-dot; dotted lines are HCI and the dimension lines, and UCJ-SQD is solid black
@@ -101,6 +107,13 @@ def scorer_style(scorer: str) -> tuple[str, str, str]:
     return SCORERS.get(scorer, (str(scorer), 'black', 'o'))
 
 
+def allocation_label(scorer: str) -> str:
+    """A run's scorer as legend text, named the shot allocation scorer so it is not read as the sector admission scorer (owner,
+    2026-10-22); non-adaptive uniform sampling has none."""
+    label = scorer_style(scorer)[0]
+    return label if scorer == 'uniform' else f'shot allocation scorer: {label}'
+
+
 def admission_linestyle(admission_scorer: Any) -> str:
     """The line style of a curve whose runs used ``admission_scorer`` (``--sector_admission_scorer``; missing: no admission, solid)."""
     return ADMISSION_LINESTYLES.get(admission_scorer, '-') if isinstance(admission_scorer, str) else '-'
@@ -120,11 +133,7 @@ DERIVED_FACTORS = {
                                        '0.25': '25 % of the budget in round 1'}),
     'uniform_budget_share': ('uniform share of the budget', {}),
     'round1_budget_share': ('share of the budget in round 1', {}),
-    'sector_selection': ('sector selection', {'all_states': 'all states from round 1', 'growth': 'sector growth',
-                                              **{f'{scorer}_{threshold}': f'admission, {text} above {threshold} {unit}'
-                                                 for scorer, text, unit in (('support_residual_norm', 'residual norm', 'Ha^2'),
-                                                                            ('two_state_energy_lowering', 'two-state lowering', 'Ha'))
-                                                 for threshold in ('0.0001', '1e-05', '1e-06', '1e-08')}}),
+    'sector_selection': ('sector selection', {'all_states': 'all states from round 1', 'growth': 'sector growth'}),     # admission levels: level_label
     'angle_reference': ('en-csf angle reference', {name: option.label for name, option in EN_CSF_ANGLE_REFERENCES.items()}),
     'angle_donor_source': ('en-csf donor source', {'none': 'none (fixed angles)',
                                                     **{name: option.label for name, option in EN_CSF_ANGLE_DONOR_SOURCES.items()}}),
@@ -134,8 +143,17 @@ DERIVED_FACTORS = {
 }
 
 
+# A ``sector_selection`` level ``<admission scorer>_<threshold>`` as legend text: the scorer and the unit of its threshold
+ADMISSION_SCORER_TEXT = {'support_residual_norm': ('support residual norm D_res', 'Ha^2'),
+                         'two_state_energy_lowering': ('two-state lowering D_2state', 'Ha')}
+
+
 def level_label(value: Any, factor: str | None = None) -> str:
     """A factor level as legend text. Scorer names apply only to levels of the scorer factor: ``en`` is also an angle source."""
+    admission = selection_admission_scorer(value) if factor == 'sector_selection' else None
+    if admission is not None:
+        text, unit = ADMISSION_SCORER_TEXT[admission]
+        return f'sector admission scorer: {text} > {str(value)[len(admission) + 1:]} {unit}'
     if factor in DERIVED_FACTORS and not (isinstance(value, float) and pd.isna(value)):
         text = DERIVED_FACTORS[factor][1].get(value)
         if text is not None:
@@ -172,6 +190,12 @@ def replicates_text(counts: Any) -> str | None:
     return None if not text else f'{text} replicate' + ('' if text == '1' else 's')
 
 
+def seniority_set_text(sensets: Any) -> str | None:
+    """The seniority set the rows share, as legend text (``$\\Omega \\in \\{0, 2, 4\\}$``); None when they share none."""
+    values = list(dict.fromkeys(str(v) for v in np.atleast_1d(sensets) if v is not None and pd.notna(v)))
+    return r'$\Omega \in \{' + ', '.join(values[0].split('-')) + r'\}$' if len(values) == 1 else None
+
+
 def curve_label(base: str, frame: Any = None, *, angles: Any = None, rounds: Any = None, counts: Any = None) -> str:
     """A legend entry: ``base`` with its pair-amplitude (angle) source, adaptive rounds and replicates, e.g.
     ``MLE deflated PT, EN-CSF angles, 3 rounds, 5 replicates``. Each part is left out when there is no value (uniform sampling has no
@@ -181,7 +205,7 @@ def curve_label(base: str, frame: Any = None, *, angles: Any = None, rounds: Any
         rounds = frame['rounds'] if rounds is None and 'rounds' in frame else rounds
         counts = frame['n'] if counts is None and 'n' in frame else counts
     parts = [base]
-    for text in (values_text(np.atleast_1d(angles), 'angles') if angles is not None else None,
+    for text in (values_text(np.atleast_1d(angles), 'angles') if angles is not None and LEGEND_ANGLES else None,
                  f'{values_text(np.atleast_1d(rounds))} rounds' if values_text(np.atleast_1d(rounds)) else None,
                  replicates_text(counts)):
         if text:
@@ -198,7 +222,7 @@ def knobs_text(row: pd.Series, columns: list[str], title: Callable[[str], str] |
 def knob_title(name: str) -> str:
     """Human name of a column (the registry label of a knob)."""
     if name in ('method', 'scorer'):
-        return 'scorer'
+        return 'shot allocation scorer'
     if name in DERIVED_FACTORS:
         return DERIVED_FACTORS[name][0]
     return KNOBS[name].label if name in KNOBS else name

@@ -532,7 +532,7 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
             _check_columns(v.get("knobs_held_at_headline", []), _RUN_COLUMNS | tags, "benchmark.variants.knobs_held_at_headline")
             _check_columns(v.get("excluded_values", {}), _RUN_COLUMNS | tags, "benchmark.variants.excluded_values")
         _check_columns(b.get("qsense", {}), _RUN_COLUMNS | {"experiment"}, "benchmark.qsense")
-        _check_columns(b.get("ucj", {}), _UCJ_COLUMNS | {"include_legacy", "rotated", "curve"}, "benchmark.ucj")
+        _check_columns(b.get("ucj", {}), _UCJ_COLUMNS | {"include_legacy", "rotated", "curve", "every_frame_in_figures"}, "benchmark.ucj")
         if not isinstance(b.get("ucj", {}).get("curve", {}), dict):
             raise ConfigError("benchmark.ucj.curve must be a table of UCJ columns (e.g. reps, split_spins) that fix the configuration of the benchmark curve")
         _check_columns(b.get("ucj", {}).get("curve", {}), _UCJ_COLUMNS, "benchmark.ucj.curve")
@@ -542,6 +542,8 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
             raise ConfigError("benchmark.ucj.rotated must be true or false")
         if not isinstance(b.get("ucj", {}).get("include_legacy", True), bool):
             raise ConfigError("benchmark.ucj.include_legacy must be true or false")
+        if not isinstance(b.get("ucj", {}).get("every_frame_in_figures", False), bool):
+            raise ConfigError("benchmark.ucj.every_frame_in_figures must be true or false")
         if "hci" in b:
             h = _check_keys(b["hci"], "benchmark.hci", ("frames", "eps"), ("seeds", "af_valid_frames", "tol"))
             for key in ("frames", "af_valid_frames"):
