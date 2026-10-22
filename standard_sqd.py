@@ -13,8 +13,13 @@ import framesqd
 from orbital_rotation_utils import load_spatial_integrals_from_fcidump, run_rotation_and_report
 
 # Split-spin solves (pyscf SelectedCI) stop silently at pyscf's default of 100 Davidson iterations, which is
-# too few in the RHF basis (bug ledger R-38); a solve that still does not converge raises.
+# too few in the RHF basis (bug ledger R-38). The energy is the lowest of several roots: a sampled product of alpha and beta
+# strings mixes spins, and its two lowest roots can lie a fraction of a mHa apart (Fe2S2 RHF basis, 54 x 52 strings:
+# 0.34 mHa), where a one-root Davidson does not converge in 1000 iterations; with four lowest roots within 1.8 mHa (150 x 150
+# strings) four roots do not either, eight do. The solve raises when that lowest root does not converge; a higher root may not,
+# inside a cluster of nearly equal roots, without changing the lowest (to 1e-8 Ha).
 SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000
+SPLIT_SPIN_DAVIDSON_NROOTS = 8
 
 
 def pretty_print_bitstring(sd: str) -> None:
@@ -266,15 +271,19 @@ if __name__=="__main__":
         myci.max_cycle = SPLIT_SPIN_DAVIDSON_MAX_CYCLE
         if args.eigensolver_tol is not None:
             myci.conv_tol = args.eigensolver_tol
-        w = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
-                                                     eri,
-                                                     fcidump_data["NORB"],
-                                                     fcidump_data["NELEC"],
-                                                     (ci_strs_a, ci_strs_b),
-                                                     ecore=fcidump_data["ECORE"])
-        if not myci.converged:
+        nroots = min(SPLIT_SPIN_DAVIDSON_NROOTS, len(ci_strs_a) * len(ci_strs_b))
+        energies, _ = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
+                                                               eri,
+                                                               fcidump_data["NORB"],
+                                                               fcidump_data["NELEC"],
+                                                               (ci_strs_a, ci_strs_b),
+                                                               ecore=fcidump_data["ECORE"],
+                                                               nroots=nroots)
+        lowest = int(np.argmin(np.atleast_1d(energies)))
+        if not np.atleast_1d(myci.converged)[lowest]:
             raise RuntimeError(f"Split-spin Davidson did not converge in {myci.max_cycle} iterations "
-                               f"({len(ci_strs_a)} x {len(ci_strs_b)} strings)")
+                               f"({len(ci_strs_a)} x {len(ci_strs_b)} strings, lowest of {nroots} roots)")
+        w = (float(np.atleast_1d(energies)[lowest]),)
         print(len(chosen_amplitudes))
         print(len(ci_strs_a) * len(ci_strs_b))
         print(w[0])

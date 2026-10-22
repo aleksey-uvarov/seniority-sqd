@@ -59,8 +59,11 @@ from utils_sample_reallocation_optimized import (
 )
 from orbital_rotation_utils import run_rotation_and_report
 
-# --split_spins: Davidson iteration cap of the pyscf SelectedCI solve (pyscf default 100; bug ledger R-38)
+# --split_spins: Davidson iteration cap of the pyscf SelectedCI solve (pyscf default 100; bug ledger R-38), and its number of
+# roots: the lowest is kept, since a sampled alpha x beta product space can have two lowest roots a fraction of a mHa apart,
+# where a one-root Davidson does not converge (as standard_sqd.py)
 SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000
+SPLIT_SPIN_DAVIDSON_NROOTS = 8
 
 # Total spin S of the target state: the CSFs are built with it and --enforce_spin_symmetry makes every diagonalization (the
 # adaptive rounds' and the final one) return its lowest state. Only 0 is implemented: every determinant space is M_s = 0
@@ -2335,16 +2338,21 @@ if __name__=="__main__":
         print("*"*20)
 
         eri = pyscf.ao2mo.restore(1, fcidump_data["H2"], obt_spatial.shape[0])
-        # pyscf stops silently at 100 Davidson iterations by default, too few in some frames (bug ledger R-38)
+        # pyscf stops silently at 100 Davidson iterations by default, too few in some frames (bug ledger R-38); the lowest of
+        # several roots (SPLIT_SPIN_DAVIDSON_NROOTS)
         myci.max_cycle = SPLIT_SPIN_DAVIDSON_MAX_CYCLE
-        w = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
-                                                     eri,
-                                                     obt_spatial.shape[0], nelec,
-                                                     (ci_strs_a, ci_strs_b),
-                                                     ecore=fcidump_data["ECORE"])
-        if not myci.converged:
+        nroots = min(SPLIT_SPIN_DAVIDSON_NROOTS, len(ci_strs_a) * len(ci_strs_b))
+        energies, civecs = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
+                                                                    eri,
+                                                                    obt_spatial.shape[0], nelec,
+                                                                    (ci_strs_a, ci_strs_b),
+                                                                    ecore=fcidump_data["ECORE"],
+                                                                    nroots=nroots)
+        lowest = int(np.argmin(np.atleast_1d(energies)))
+        if not np.atleast_1d(myci.converged)[lowest]:      # only the root kept must converge (as standard_sqd.py)
             raise RuntimeError(f"Split-spin Davidson did not converge in {myci.max_cycle} iterations "
-                               f"({len(ci_strs_a)} x {len(ci_strs_b)} strings)")
+                               f"({len(ci_strs_a)} x {len(ci_strs_b)} strings, lowest of {nroots} roots)")
+        w = (float(np.atleast_1d(energies)[lowest]), civecs[lowest] if nroots > 1 else civecs)
         _checkpoint("diagonalization")
 
         civec = w[1]

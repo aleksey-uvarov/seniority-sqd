@@ -1,4 +1,4 @@
-"""standard_sqd.py: ffsim bitstring order (bug ledger R-39) and the split-spin Davidson cap (R-38)."""
+"""standard_sqd.py: ffsim bitstring order (bug ledger R-39) and the split-spin Davidson cap and roots (R-38)."""
 import os
 import sys
 
@@ -53,3 +53,34 @@ def test_split_spin_cap_reaches_fci_on_full_fe2s2_rhf_basis_space():
     assert not results[100][0] and results[100][1] - FE2S2_SINGLET_FCI > 1e-4  # the old silent stop
     converged, energy = results[standard_sqd.SPLIT_SPIN_DAVIDSON_MAX_CYCLE]
     assert converged and abs(energy - FE2S2_SINGLET_FCI) < 1e-6
+
+
+# The alpha and beta strings sampled by the Fe2S2 RHF-basis UCJ (reps 1, 1e5 shots, seed 645016387; 2026-10-22): a product space whose
+# two lowest roots lie 0.34 mHa apart
+NEAR_DEGENERATE_ALPHA = [31, 47, 55, 59, 61, 62, 79, 87, 91, 93, 94, 103, 107, 110, 115, 121, 143, 151, 155, 157, 158, 167, 171, 173, 174,
+                         199, 203, 217, 233, 271, 279, 283, 285, 299, 327, 331, 339, 345, 395, 527, 535, 539, 541, 542, 551, 555, 557, 558,
+                         587, 595, 647, 651, 775, 779]
+NEAR_DEGENERATE_BETA = [31, 47, 55, 59, 61, 79, 87, 91, 93, 94, 103, 107, 110, 143, 151, 155, 157, 158, 171, 173, 199, 203, 206, 211, 217,
+                        271, 279, 283, 285, 286, 299, 301, 302, 327, 331, 339, 341, 397, 409, 527, 535, 539, 551, 555, 557, 583, 587, 595,
+                        601, 611, 651, 779]
+
+
+def test_split_spin_roots_converge_where_one_root_does_not():
+    import pyscf.ao2mo
+    from pyscf.fci import selected_ci
+    from pyscf.tools import fcidump
+    data = fcidump.read(FE2S2_RHF_BASIS_FCIDUMP)
+    eri = pyscf.ao2mo.restore(1, data["H2"], data["NORB"])
+    strings = (NEAR_DEGENERATE_ALPHA, NEAR_DEGENERATE_BETA)
+    results = {}
+    for nroots in (1, standard_sqd.SPLIT_SPIN_DAVIDSON_NROOTS):
+        myci = selected_ci.SelectedCI()
+        myci.max_cycle, myci.conv_tol = standard_sqd.SPLIT_SPIN_DAVIDSON_MAX_CYCLE, 1e-8
+        energies, _ = selected_ci.kernel_fixed_space(myci, data["H1"], eri, 10, data["NELEC"], strings, ecore=data["ECORE"],
+                                                     nroots=nroots)
+        lowest = int(np.argmin(np.atleast_1d(energies)))
+        results[nroots] = (bool(np.atleast_1d(myci.converged)[lowest]), float(np.atleast_1d(energies)[lowest]))      # the root kept
+    assert not results[1][0]                                    # one root stalls between the two nearly equal roots
+    converged, lowest = results[standard_sqd.SPLIT_SPIN_DAVIDSON_NROOTS]
+    assert converged and lowest < results[1][1] - 1e-4          # and stops above the lowest root
+    assert abs(lowest - (-116.29738862)) < 1e-7
