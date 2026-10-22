@@ -1120,7 +1120,7 @@ def analyze_results(results):
 def config_to_key(config, include_seed=False):
     """Convert a config dict to a hashable key for comparison.
 
-    Includes input_molecule to distinguish between identical parameters on different molecules.
+    Includes input_molecule (its file name) to distinguish between identical parameters on different molecules.
     By default seeds are excluded for legacy launchers that assign fresh seeds on restart.
     include_seed=True opts into exact seeded resume matching for the orchestrator.
     """
@@ -1143,8 +1143,10 @@ def config_to_key(config, include_seed=False):
                   'en_csf_angle_donor_source', 'en_csf_angle_cap']
     if include_seed:
         key_params.append('seed')
-    # The sample UUID distinguishes independent post-processing inputs.
+    # The sample UUID distinguishes independent post-processing inputs. The molecule by its file name: records keep the absolute
+    # path of the checkout that ran them, so a results directory moved from a worktree into the main folder still resumes.
     config = {**config, 'orbene_source': config.get('orbene_source') or 'auto',
+              'input_molecule': Path(config['input_molecule']).name if config.get('input_molecule') else None,
               'read_from': Path(config['read_from']).name if config.get('read_from') else None}
     key_params.append('read_from')
     # Growth rows written before --gradual_sector_growth (2026-10-07) switched it on through initial_sectors alone, and
