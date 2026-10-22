@@ -156,6 +156,11 @@ of guard fails in:
 | `COEFF_CUTOFF = 1e-13` | \|c_d′\| of a bag determinant (normalised vector, so ≈ relative to max\|c\|) | `en` coupling sum |
 | `DIV_GUARD = 1e-13` | a denominator that should be positive (h_ii − E0, 1 − c_d²) | `en` intruder skip; `loo` d ≈ ψ0 skip |
 
+Since this note (2026-10-22): with `--enforce_spin_symmetry` (2026-10-15) ψ0 is the bag's lowest singlet, which can be an excited
+root of the bag, so h_dd ≥ E0 no longer holds for every bag determinant and the variational sign clamp is not guaranteed (bug ledger
+O-22). `P_MIN` is applied only with amplitude access; without it every out-of-bag determinant of a state's list counts, zero-amplitude
+ones included (O-33).
+
 What happened to each old guard:
 
 | old | new |

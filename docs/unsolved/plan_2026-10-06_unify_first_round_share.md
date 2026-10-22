@@ -142,7 +142,7 @@ construction, so a bad configuration fails in seconds.
   - `driver_args` never forwards them.
 - **Completed generated blocks become `dir` entries** (`{ dir = "<existing directory>", generate = false, label = ... }`), because `generate = false` exists only in the `dir` form (`sqdlab/config.py:365`).
   - The directory name, and so the experiment name, is unchanged, and declarations filter by knobs.
-  - This applies to `studies/{n2,fe2s2}_exploration_first_round.toml` now, and to the sector-growth studies after their runs finish (that session does it).
+  - This applies to `studies/old_adhoc_and_neg/{n2,fe2s2}_exploration_first_round.toml` now, and to the sector-growth studies after their runs finish (that session does it).
 - **The `exploration` column is not remapped.** On old flag rows it keeps its recorded meaning (the parameter of the enlarged round 1). Everywhere else it is 0. The two frozen ablations that use it are untouched, and the architecture doc states this.
 - **Derived columns** (`sqdlab.analysis.prepare`):
   - `round1_budget_share` gains the new knob as its first source, for every adaptive method.
@@ -283,7 +283,7 @@ Still open for that session: steps 3 and 6.)
 > **After S3 lands:**
 > 1. Copy the CSVs of your reports and the outputs of `experiments/sector_growth_analysis_2026-10-06/sector_growth_analysis.py` to a scratch
 >    folder.
-> 2. In `studies/n2_sector_growth.toml` and `studies/n2_14o_sector_growth.toml`, replace every completed generated block by a `dir` entry for
+> 2. In `studies/n2_sector_growth.toml` and `studies/old_adhoc_and_neg/n2_14o_sector_growth.toml`, replace every completed generated block by a `dir` entry for
 >    its existing directory (`{ dir = "...", generate = false, label = ... }`; the directory name is unchanged). Re-point every filter,
 >    label and description that names `first_round_share` (prefer `round1_budget_share`) or `sector_growth` (now `gradual_sector_growth`).
 > 3. In your analysis script, read `round1_budget_share` and `gradual_sector_growth`.
@@ -323,8 +323,8 @@ Still open for that session: steps 3 and 6.)
 - The §3.3 fill for old rows sits in the registry's record reading and in `layout.parse_round_file` (which `rounds.match_file` uses):
   a growth row without a `gradual_sector_growth` key reads the mode on and missing expansions / step as 2; an `_expand` file name without
   `_step` reads step 2.
-- Completed generated blocks became `dir` entries with their recipes kept as comments: `studies/{n2,fe2s2}_exploration_first_round.toml`
-  and, at the owner's request (section 8, step 2), `studies/n2_14o_sector_growth.toml`, where `sector_growth` was renamed
+- Completed generated blocks became `dir` entries with their recipes kept as comments: `studies/old_adhoc_and_neg/{n2,fe2s2}_exploration_first_round.toml`
+  and, at the owner's request (section 8, step 2), `studies/old_adhoc_and_neg/n2_14o_sector_growth.toml`, where `sector_growth` was renamed
   `gradual_sector_growth` in the ablations (`first_round_share` stays in `defined_by`: it is the column that varies on those runs).
 
 **Checks (S1-S4):**

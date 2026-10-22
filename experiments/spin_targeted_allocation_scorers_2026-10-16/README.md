@@ -2,8 +2,9 @@
 
 Status: exploratory. 3 replicates per cell (N2 14o: 1). R = 3 unless stated; an R = 9 rerun is under "More rounds", and a
 round-1 share test at R = 9 under "Round-1 uniform share". The code was committed in `8b0a618b` (branch
-`sector-admission`, 2026-10-21). Only this README is in the repository: the CSVs, scripts and run archives it names
-are kept locally with the runs (in this folder of the `seniority-sqd-sector-admission` worktree). Bug ledger O-22.
+`sector-admission`, 2026-10-21) and merged into `main` the same day (`6492103e`). Only this README is in the repository: the CSVs, scripts and run archives it names
+are kept locally with the runs (in this folder of the main checkout, untracked; moved from the `seniority-sqd-sector-admission`
+worktree on 2026-10-21). Bug ledger O-22.
 
 Every number here is conditional on the fixed-reference EN-CSF angles. Each UCSF's angles are computed once from the closed-shell
 reference and never updated from the round's ψ0 (`docs/unsolved/2026-10-15_n2_14o_sector_admission.md`, Limitation 3; the
@@ -423,4 +424,6 @@ Per cell: fold against u = 1/9 (pairs below 1), en_config / gradient.
 - Configuration-level LOO / Good-Turing (in-bag deflation by whole configurations, which is ≥ 0 by the singlet
   variational principle). Those scorers are refused under growth/admission anyway.
 - sqdlab registry and plot entries for the new scorers.
-- Angles referenced to the round's ψ0 (owner's next step). Every result here would need rerunning after that change.
+- Angles referenced to the round's ψ0: implemented 2026-10-20 (`docs/unsolved/2026-10-18_psi0_referenced_angles.md`), together
+  with the π/4 cap on every EN-CSF angle (bug ledger O-31). These runs predate both: their angles cap only psi_ref's own rows.
+  Nothing here has been rerun with either change.

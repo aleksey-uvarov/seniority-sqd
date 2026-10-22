@@ -2,7 +2,7 @@
 
 Status: **implemented and tested; spin-targeted rerun done 2026-10-20 (one replicate, 1e5-1e7); refactored 2026-10-20 (§ 4.1):
 every EN-CSF angle is now capped at π/4 by default, no cap option.** Branch `psi0-referenced-angles` (worktree
-`../seniority-sqd-psi0-angles`) from `sector-admission` at `8e2c3446`; committed `5a9e7f66`, merged into `main` 2026-10-21 (`6492103e`). Open questions are extensions
+`../seniority-sqd-psi0-angles`, removed 2026-10-21) from `sector-admission` at `8e2c3446`; committed `5a9e7f66`, merged into `main` 2026-10-21 (`6492103e`). Open questions are extensions
 (§ 8), not blockers. The runs reported here were made before the refactor, under the option names of § 4 (legacy names, read by
 sqdlab and the driver as § 4.1 says).
 
@@ -27,8 +27,8 @@ capped at π/4, rows without direct coefficients borrowing from the round's othe
   cap-all / psi_0) are the size of the gap; extrapolated, the three end at 3.42 / 3.31 / 3.35 mHa, so psi_0 does not beat the
   cap alone there even converged. Without spin targeting and with three replicates (§ 6, with its caveats), the gain after the rotation reached ×0.51 /
   0.43 / 0.65 at 1e8.
-- **The committed en-csf code caps only psi_ref's own rows** (`d599f783`, the 2026-09-29 self-row study), on every branch: the
-  cached N2 14o closed-shell angles have 7 / 67 / 122 above π/4 (1.10 / 1.50 / 2.50 Å, up to 1.56 rad). Capping all of them (the
+- **Until 2026-10-20 the en-csf code capped only psi_ref's own rows** (`d599f783`, the 2026-09-29 self-row study), on every branch: the
+  cached N2 14o closed-shell angles had 7 / 67 / 122 above π/4 (1.10 / 1.50 / 2.50 Å, up to 1.56 rad). Capping all of them (the
   cap-all control) improves the error after the rotation at 1.10 / 1.50 Å (×0.79-1.00), leaves 2.50 Å unchanged, and adds only
   0-5 % determinants. The owner made the cap on every angle of every path the default (2026-10-20, after the donor mean;
   implemented, § 4.1).
@@ -60,7 +60,8 @@ round's psi_0, gives those rows angles.
    double excitation changes the open/closed status of at most 4 orbitals, so the test is necessary for a coupling, not
    sufficient).
 3. Each candidate keeps its pair selection (reference-independent, cached as `pair_selection.pkl`) and gets new angles:
-   θ = arctan2(c2·sign(c1), |c1|), c = <psi_0|H|X>/(E_0 − <X|H|X>), X the lead CSF Φ (c1) or its pair excitation Φ^(ia) (c2).
+   θ = arctan(c2/c1), c = <psi_0|H|X>/(E_0 − <X|H|X>), X the lead CSF Φ (c1) or its pair excitation Φ^(ia) (c2). The runs
+   reported here wrote it arctan2(c2·sign(c1), |c1|), the same angle to within one ulp (changed in `04fc35c3`, 2026-10-21).
 4. Two passes over the candidates. First c1, c2 for every row; the rows with both above `THETA_COEF_THRSH` (1e-12) are direct and
    form the donor table, per pair (i, a), weighted by |c1|. Then every other row borrows the weighted mean for its pair, or gets
    θ = 0 when no candidate resolves that pair. Borrowed angles never become donors; nothing depends on the candidates' order.
@@ -318,8 +319,11 @@ the recomputed errors equal the runs' pre-rotation energies to 1 µHa. Exact PT,
 
 ## 8. Open (extensions, not blockers)
 
-0. **Merge** into `sector-admission` and `main` (`docs/handoff_2026-10-20_cleanup_refactor_merge.md` § 3). The cap and the
-   refactor are done (§ 4.1). No run has been made under the new default yet; reruns go to fresh sweep roots.
+0. **Merge**: done 2026-10-21 (`e9220254` into `sector-admission`, then `6492103e` into `main`; not pushed). The first runs under
+   the new default are the end-to-end studies of 2026-10-21 (`studies/n2_14o_window0-13_end_to_end.toml`,
+   `studies/fe2s2_10o_end_to_end.toml`, fresh sweep roots; reports `results/n2_14o/window0-13_end_to_end/`,
+   `results/fe2s2/end_to_end/`). Their N2 D_res arms reproduce the cap-all control and the method of § 7.2 bit for bit (36 of 36
+   cells; `2026-10-21_experiment_inventory.md` row 27).
 
 1. **Saturated UCSFs at 2.50 Å.** Most remaining error is FCI weight that admitted UCSFs give little probability, while their
    shots redraw the same determinants. Levers: how a UCSF spreads probability over its support (the angles, the hard π/4 cap

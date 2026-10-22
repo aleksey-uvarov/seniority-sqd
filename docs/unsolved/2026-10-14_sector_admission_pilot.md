@@ -1,6 +1,6 @@
 # Sector admission: pilot on N2 (10e,10o) and Fe2S2 (10e,10o), 2026-10-14
 
-Status: pilot done, **three replicates** (§6; §2–§5 quote replicate 1 unless stated); awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`), merged into `main` 2026-10-21 (`6492103e`).
+Status: pilot done, **three replicates** (§6; §2–§5 quote replicate 1 unless stated); awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`, removed 2026-10-21), merged into `main` 2026-10-21 (`6492103e`).
 Headline (owner, 2026-10-16; replaces 1e-4 Ha² of 2026-10-15): N2 and Fe2S2 use residual-norm admission above 1e-6 Ha², the
 threshold of the 14o study (`2026-10-15_n2_14o_sector_admission.md`). At 10o it gives exactly the growth runs, as 1e-8 does; 1e-4,
 the most selective threshold tested that reached chemical accuracy at every geometry, stays in the variants figures, which show
@@ -274,7 +274,7 @@ paired Wilcoxon tests in the report cannot reach p < 0.25 at n = 3 (the smallest
 
 ## 8. Data and regeneration
 
-Data is on disk in the worktree, not committed:
+Data is on disk in the main folder (moved from the worktree on 2026-10-21), not committed:
 - `experiments/N2_sweep_sector_admission/` (with the archived 2.50 Å {0} runs)
 - `experiments/Fe2S2_sweep_sector_admission/`
 

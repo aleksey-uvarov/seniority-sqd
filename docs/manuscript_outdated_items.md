@@ -1,5 +1,11 @@
 # Manuscript tables and figures: what to replace, and with what (updated 2026-10-04; first version 2026-09-29)
 
+**Status 2026-10-22.** Every replacement below comes from the important re-runs (2026-10-01 to 03), which predate sector admission
+(2026-10-14), singlet targeting (2026-10-15) and the π/4 cap on every EN-CSF angle (2026-10-20; the re-runs cap only psi_ref's own
+rows). They show the method as it was then. Under the current default there are only the one-replicate end-to-end runs of
+2026-10-21 (`docs/unsolved/README.md`, page table). Since 2026-10-20 the N2 UCJ-SQD benchmark curve uses split spins on
+(`studies/n2_important_reruns.toml`).
+
 Basis: the labels and captions of `docs/current_rough_draft.tex` (line numbers below are of that file), and the regenerated reports of the
 re-runs, `results/n2/important_reruns/` and `results/fe2s2/important_reruns/` (`figures/<family>/<name>.pdf`, `tables/<name>.tex`; the same
 names under `unrotated/` are the before-rotation view). The previous version of this list (2026-09-29) said which items could not survive; this
@@ -65,7 +71,7 @@ the main text shows, and which levels move to the appendices, is decided by that
 
 | Draft item | Why |
 |---|---|
-| `tab:h2o-sen4` (L1850) | the H2O re-runs (`studies/h2o_important_reruns.toml`) were declared but never launched |
+| `tab:h2o-sen4` (L1850) | the H2O re-runs (`studies/old_adhoc_and_neg/h2o_important_reruns.toml`) were declared but never launched |
 | `tab:n2-seniority-cutoff` (L3133) | N2 has one seniority set (0-2-4-6); there is no cutoff to compare |
 | `tab:beta-collapse`, `fig:beta-collapse` (L3220, L3254) | beta > 0 was not re-run (the re-runs fix beta = 0) |
 

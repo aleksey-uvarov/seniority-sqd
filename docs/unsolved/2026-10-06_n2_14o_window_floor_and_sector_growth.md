@@ -115,7 +115,7 @@ round is the only one on the fully grown set. Whether later expansion helps at R
 From {0} the active sets are {0}, {0, 2}, {0, 2, 4}; from {0, 2, 4}: {0, 2, 4}, {0, 2, 4, 6}, {0, 2, 4, 6} (the set has no sector above 6).
 
 References, read in place (nothing regenerated): the main experiment (all sectors from round 1, R = 3 and 9, exact PT; the non-adaptive uniform baseline in the same directory) and, at 1.10 and 2.50 A only,
-the exploration-first-round arms (`studies/n2_exploration_first_round.toml`, R = 9 at e = 0.25 is the current candidate default). The first-round studies have no 1.50 A runs.
+the exploration-first-round arms (`studies/old_adhoc_and_neg/n2_exploration_first_round.toml`, R = 9 at e = 0.25 is the current candidate default). The first-round studies have no 1.50 A runs.
 
 ### Analysis (declared now; script `experiments/sector_growth_analysis_2026-10-06/sector_growth_analysis.py`, written before the runs finish)
 
@@ -154,7 +154,7 @@ All 36 declared tests are in the CSV (BH over all of them); the folds below are 
 ### 14-orbital addendum (declared 2026-10-06, before any 14o run; owner: the 14o system, window 0-9, one replicate)
 
 The 10-orbital study above is the wrong testbed for the pipeline, which is aimed at larger spaces; this addendum repeats it on N2 (10e,14o), the system of the 14o pilot and of the window investigation
-(`2026-10-05_n2_14o_floor.md`). Study `studies/n2_14o_sector_growth.toml` (runs in `experiments/N2_14o_sweep_sector_growth/`, reports in `results/n2_14o/sector_growth/`).
+(`2026-10-05_n2_14o_floor.md`). Study `studies/old_adhoc_and_neg/n2_14o_sector_growth.toml` (runs in `experiments/N2_14o_sweep_sector_growth/`, reports in `results/n2_14o/sector_growth/`).
 
 - Same mechanism and knobs. Initial sectors {0} at 1.10 and 1.50 A, {0, 2, 4} at 2.50 A, two expansions, exact PT without amplitude access and uniform over the active states, R = 3 and 9, round-1 share even / 10 % / 25 %, 1e4 to 1e6 shots.
 - CSF window 0-9, pair window 0-13, seniority set 0-2-4-6, EN-CSF angles, final analytical rotation (20 macro-iterations); the pilot's UCSF cache is reused (466 states; the 1.10 and 2.50 A caches are built on the first call).
@@ -231,10 +231,10 @@ Already at 2-13 and 1e4 shots with R = 9 the pilot had 1,111 shots in a round fo
 - **Floor-dominated testbed.** At 14o with window 0-9 every arm converges to the window floor (24.0, 37.6 and 40.9 mHa at 1e7), so the 14o result can show that growth costs nothing and shrinks the diagonalized space, but not that it improves the energy.
 - **The built-in `diagnostics/seniority_shot_share` figure blends arms** (it averages every experiment with the same scorer and R); use `experiments/sector_growth_analysis_2026-10-06/sector_shares_by_arm.py`.
 - **Line endings.** My edits had converted `main.py` and `experiments/parameter_sweep_naive_grid_search.py` from CRLF (as in HEAD) to LF, which made `git diff` show about 4,000 lines each; restored 2026-10-06, the diffs are +48/-0 and +53/-2.
-- **The round-1 refactor (2026-10-07).** `studies/n2_14o_sector_growth.toml` is now seven `dir` entries (the runs are complete; the recipes are kept as
+- **The round-1 refactor (2026-10-07).** `studies/old_adhoc_and_neg/n2_14o_sector_growth.toml` is now seven `dir` entries (the runs are complete; the recipes are kept as
   comments) and its ablations name `gradual_sector_growth`. Its report and both analysis scripts (which now read `gradual_sector_growth` and the derived
   round-1 share through `sqdlab.analysis.prepare`) give the same numbers as before; the differences are the added columns, `curve_id` tokens, and labels
-  and captions that name gradual sector growth. `studies/n2_14o_window2-13_growth.toml` (declared 2026-10-07, cites a Part 5 that this file does not
+  and captions that name gradual sector growth. `studies/old_adhoc_and_neg/n2_14o_window2-13_growth.toml` (declared 2026-10-07, cites a Part 5 that this file does not
   contain yet) was written with `sector_expansions = 2`; that line is gone (same active sectors per round). Its first launch (03:07) failed on every
   adaptive call with a duplicated `adaptation` keyword in `main.py` (fixed 2026-10-07); only the no-growth arm has 3 finished configurations.
 - **Sweep note.** The sweep's warm-up call used `--nparal 15`, which deadlocked the forkserver pool in the pair selection at 14o twice; the 14o study sets `cores = 6`.
@@ -246,7 +246,7 @@ Why: window 0-9 sets a 59 to 65 mHa floor that hides any gain of a few mHa (Part
 window, from DMRG BD = 20); at size 12 it ranks 2-13 first at all three geometries. Window 2-13 holds 6 electrons (orbitals 0 and 1 doubly occupied), so seniority 8 cannot
 exist in it and the seniority set is 0-2-4-6.
 
-Study `studies/n2_14o_window2-13_growth.toml` (runs in `experiments/N2_14o_sweep_window2-13_growth/`, report in `results/n2_14o/window2-13_growth/`), as run:
+Study `studies/old_adhoc_and_neg/n2_14o_window2-13_growth.toml` (runs in `experiments/N2_14o_sweep_window2-13_growth/`, report in `results/n2_14o/window2-13_growth/`), as run:
 
 - N2 (10e,14o), HF frame, 1.10, 1.50 and 2.50 A; CSF window 2-13, pair window 0-13, seniority set 0-2-4-6; EN-CSF angles, psi_ref seniority 0, sidecar orbital energies,
   no MP2 supplement; exact PT without amplitude access; **R = 3**; 1e5, 1e6, 1e7 shots; **one replicate**, per-state seeding; completion on, split spins off, final analytical
@@ -346,7 +346,7 @@ the energy once the window floor is gone? The study declares one ablation, `grow
 
 **Amendment (owner, 2026-10-08, during the first warm-up, before any sampling call):** a third condition, non-adaptive uniform sampling over every state
 (method `uniform`, the whole budget spread evenly over the 1,432 to 1,620 screened states, no rounds), added to the no-growth experiment as in the window 0-9
-baseline (`studies/n2_14o_sector_growth.toml`); same seeds, cache, completion and final rotation as the arms. Reported with the arms: its errors before and
+baseline (`studies/old_adhoc_and_neg/n2_14o_sector_growth.toml`); same seeds, cache, completion and final rotation as the arms. Reported with the arms: its errors before and
 after the rotation, its dimension, and exact PT / uniform (no growth) per geometry and budget; the study declares a second ablation, `exact_pt_vs_uniform`.
 Also the same day, wall time only: `max_concurrent` 3 and `cores` 9 in the no-growth experiment (its remaining warm-ups are run from the growth experiments,
 `cores = 6`), 3 post-processing jobs per call in every experiment.
@@ -422,8 +422,8 @@ any rotation (as in the window 0-9 study). CCSD converged at 1.10 A, converged o
   UCJ split-on 19.6 / 27.3 / 16.3 mHa at 1e7). UCJ-SQD diagonalizes 1.9 to 5.5 times fewer determinants at the same budget, so this is not a dimension-matched comparison.
 - **Against HCI at the same dimension:** HCI at epsilon 1e-4 is 0.18 / 0.40 / 0.42 mHa with 32k / 51k / 95k determinants, where the growth headline (interpolated)
   is 2.0 / 3.1 / 7.8 mHa: HCI is 8 to 19 times better at equal dimension (`csv/hci_matched_dimension.csv`). No QSENSE run reaches HCI's error-per-determinant.
-- The UCJ-SQD rows have no recorded spin (as in the window 0-9 report). In the worktree, the UCJ directories and the three `<stem>_run.log` CCSD logs (git-ignored)
-  are symlinks to the main folder; in the main folder the same relative paths hold the data.
+- The UCJ-SQD rows have no recorded spin (as in the window 0-9 report). The UCJ directories and the three `<stem>_run.log` CCSD logs (git-ignored) are in the
+  main folder (the study's worktree, since removed, reached them through symlinks).
 
 **Sector check of the screen (added 2026-10-08 after the runs, owner).** The span solve starts from the lowest-energy CSF and stays in its symmetry sector;
 at 2.50 A that CSF is open-shell (seniority 2), so nothing guaranteed the sector held the span's ground state. Checked after the fact: random-start solves

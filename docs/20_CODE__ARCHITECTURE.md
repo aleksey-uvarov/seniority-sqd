@@ -14,6 +14,12 @@ Update 2026-10-15, from branch `sector-admission` (`36785f52`, merged into `main
 admission in the adaptive sampler (§3.8), singlet targeting `--enforce_spin_symmetry` (§3.10, §3.11), intruder counts in the en-csf
 angle summary (§3.3). Bug ledger R-51, O-22 to O-27.
 
+Update 2026-10-21/22, `main`: branch `psi0-referenced-angles` merged (`5a9e7f66`; `e9220254` into `sector-admission`, `6492103e`
+into `main`; not pushed): psi_0-referenced EN-CSF angles and every EN-CSF angle capped at π/4 (§3.3, bug ledger O-28 to O-31), the
+spin-safe allocation scorers `en_config` and `residual_norm` (§3.8, `8b0a618b`), θ = arctan(c2/c1) (`04fc35c3`), the end-to-end
+studies (§3.13), bug ledger O-33. Both worktrees of the merged branches were removed on 2026-10-21; their run data are in the main
+folder. Test suite on `main` (2026-10-22, sweep data on disk): 710 passed, 3 skipped, none failed.
+
 Paths marked † are not on `main`: they live on the tag `investigations-2026-09-30` (branch
 `archive/investigations-2026-09-30`; see `docs/solved/README.md`).
 
@@ -232,9 +238,9 @@ are deduplicated on the fly by their integer key `sd[1][0]` (`main.py`).
 | `_round_schedule` | every round's budget (round 1's uniform pool, the prior share, the scorer-driven rest) and active sectors; the one place that validates the round-1 knob and the growth mode (`ValueError`) |
 | `active_sectors_by_round`, `parse_first_round_uniform_frac`, `SCORERS_BLIND_TO_NEVER_SAMPLED_STATES` | growth's active sets; the round-1 share as an exact fraction; the scorers refused under growth |
 | `ReoptScorerArgs`, `StateSnapshot`, `GlobalContext` | data passed to scorers |
-| `make_en_scorer` | exact PT: EN score over the full unseen-determinant distribution of each state; `explicit_access_to_qsense_amplitudes` toggles probability weighting (`--no_explicit_access_to_qsense_amplitudes`). It also records, per state and round, how many candidates its `DIV_GUARD` skip drops (`scorer.diagnostics`; `main.write_scorer_diagnostics` writes `scorer_diagnostics_<stem>.csv`) |
+| `make_en_scorer` | exact PT: EN score over the full unseen-determinant distribution of each state; `explicit_access_to_qsense_amplitudes` toggles probability weighting (`--no_explicit_access_to_qsense_amplitudes`). It also records, per state and round, how many candidates its `DIV_GUARD` skip drops (`scorer.diagnostics`; `main.write_scorer_diagnostics` writes `scorer_diagnostics_<stem>.csv`). Without amplitude access every out-of-bag determinant of a state's list counts, zero-amplitude ones included (bug ledger O-33) |
 | `make_en_config_scorer` | `--adaptive_sampling_scorer en_config` (2026-10-16): spin-adapted EN per unseen spatial configuration P. D_P = (sqrt(gap² + 4\|r_P\|²) − gap)/2, with r_P = ⟨d\|H\|ψ0⟩ on P and gap = r_P·H_PP·r_P/\|r_P\|² − E0; ≥ 0. Needs `--enrich_between_rounds` (`main.py` refuses it otherwise; a configuration partly in the bag raises). Weight per configuration: its summed sampling probability, or 1 without amplitude access |
-| `make_residual_norm_scorer` | `residual_norm` (2026-10-16), the energy gradient: Σ ⟨d\|H\|ψ0⟩² over each state's unseen determinants (Ha²), i.e. EN without its denominator |
+| `make_residual_norm_scorer` | `residual_norm` (2026-10-16), the energy gradient: Σ ⟨d\|H\|ψ0⟩² over each state's unseen determinants (Ha²), i.e. EN without its denominator; without amplitude access zero-amplitude determinants count too (O-33) |
 | `two_state_lowering` (also behind admission's `two_state_energy_lowering`), `spatial_configuration_groups`, `configuration_hamiltonian_blocks`, `_make_unseen_residuals` | helpers of the two: the 2×2 lowering; determinants grouped by spatial occupation; per-configuration H blocks (PyCI, phase-converted to the interleaved convention, plus the core energy); one residual-operator call per round over every active state's unseen determinants (`ctx.extra['active_states']`, which `adaptive_sample` passes) |
 | `_make_en_bandit_core` | sliding-window (W) average + SW-UCB bonus (β); shared by the oracle-free scorers |
 | `make_en_bandit_loo_scorer` | oracle-free "deflated PT"/MLE: closed form q_d = c_d²(h_dd−E0)/(1−c_d²) |
@@ -360,7 +366,9 @@ With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_s
   (`docs/unsolved/2026-10-02_ucj_support_and_preparation_report.md` §9: RHF-CCSD UCJ is orthogonal, ~1e-7, to the
   antiferromagnetic ground state; the current `input` + CASSCF curve should not be shown). `sqdlab/prepare_ucj.py` builds a CCSD bundle with the
   reference→input basis matrix C and the state is rotated back into the input basis before sampling
-  (`docs/ucj_original_basis.md`†). Sweeps: `experiments/parameter_sweep_standard_sqd.py`.
+  (`docs/ucj_original_basis.md`†). Sweeps: `experiments/parameter_sweep_standard_sqd.py`. N2: the benchmark curve is UCJ-SQD with
+  split spins on since 2026-10-20 (owner), from the experiment `studies/n2_important_reruns.toml` declares (run 2026-10-20, reps 1-3,
+  5 replicates, the CCSD sidecars next to each FCIDUMP, no CCSD bundle); the legacy split-spins-off data stays as a variant.
 - HCI: `experiments/fe2s2_hci_seed_comparison.py` (HF vs antiferromagnetic Néel seeds, PyCI and PySCF);
   `sqdlab/baselines.py` caches HCI curves.
 
@@ -373,14 +381,22 @@ With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_s
 | `experiments/run_step3_postprocess.py` | parallel `--from-samples` over replicate folders |
 | `sqdlab/sweep.py` + `studies/*_important_reruns.toml` | orchestrator: one `[[experiment]]` per results directory, deterministic seeds shared by every method of a replicate, `sweep_manifest.jsonl`. The N2 and Fe2S2 re-run recipes (2026-09-30): en-csf and MP2 angles × exact PT with and without amplitude access, MLE and Good-Turing deflated PT, per-state seeding on. Run 2026-10-03: R = 3, 9, 12 everywhere; Fe2S2 EN-CSF experiments 10 replicates (MP2 5); window W = 3 for the bandit scorers in separate EN-CSF experiments (the window is part of the experiment name); uniform sampling in the Fe2S2 main experiments; exact PT with amplitude access only in replicates 1-5 at R = 3 and 9 (`amp_access = [false]` since). Resume is per configuration (the driver reads every JSONL in a results directory), so a longer `rounds` list runs only the new rounds and the pp stage skips processed samples. Directory names (2026-10-04): `[study] name_knobs` (opt-in; both studies use senset, angles, window, enrich_between_rounds, enrich, split_spins, pp_rot) names an experiment by those knobs only and drops the systems list, e.g. `fe2s2_CASSCF_sen6-8-10+8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins`; the existing directories were moved, old to new in `<sweep_root>/RENAMED_2026-10-04.json`. Runs link by file basename, so moving a directory keeps resume and loading intact |
 
-Other studies (2026-10-02 to 06): `studies/n2_14o_pilot.toml` (N2 14o, three CSF windows `0-9`, `2-11`, `2-13`, pair window `0-13`,
-exact PT without amplitude access, `pp_rot = analytical_max20`; tracked), `studies/n2_14o_sector_growth.toml` (window 0-9, growth arms
+Other studies (2026-10-02 to 06): `studies/old_adhoc_and_neg/n2_14o_pilot.toml` (N2 14o, three CSF windows `0-9`, `2-11`, `2-13`, pair window `0-13`,
+exact PT without amplitude access, `pp_rot = analytical_max20`; tracked), `studies/old_adhoc_and_neg/n2_14o_sector_growth.toml` (window 0-9, growth arms
 against the no-growth baseline, one replicate, `cores = 6` because `--nparal 15` deadlocked the pair selection, bug ledger O-19;
 completed, `dir` entries since 2026-10-07) and
-`studies/{n2,fe2s2}_exploration_first_round.toml` (round-1 share at R = 3, 9, 12; completed, so their generated blocks became `dir`
-entries on 2026-10-07, the recipes kept as comments) are untracked. The 10-orbital sector-growth study
+`studies/old_adhoc_and_neg/{n2,fe2s2}_exploration_first_round.toml` (round-1 share at R = 3, 9, 12; completed, so their generated blocks became `dir`
+entries on 2026-10-07, the recipes kept as comments) moved to `studies/old_adhoc_and_neg/` (`8da98096`, 2026-10-08). The 10-orbital sector-growth study
 (`results/n2/sector_growth`) was deleted by the owner on 2026-10-06. Cache warm-up samples the experiment's smallest declared budget
 (`sqdlab/sweep.py`, `3de808b8`; a fixed 1000 shots failed for windows with more states than that, bug ledger R-41).
+
+Studies since 2026-10-08 (tracked): `studies/n2_14o_window0-13_growth.toml` (window 0-13 with the CSF-span screen, growth against no
+growth; the Trillium extension), `studies/fe2s2_22e16o_growth.toml` (sketch, on hold), `studies/{n2_10o,fe2s2_10o}_sector_admission.toml`
+and `studies/n2_14o_window0-13_sector_admission.toml` (sector admission, 2026-10-14 to 16),
+`studies/n2_14o_window0-13_psi0_referenced_angles.toml` and `studies/n2_14o_window0-13_psi0_angles_spin_targeted.toml` (psi_0
+angles, 2026-10-18 to 20), and `studies/{n2_14o_window0-13,fe2s2_10o}_end_to_end.toml` (2026-10-21: sector selection × shot
+allocation × angle reference under the current default, one replicate, fresh sweep roots). Their pages are listed in
+`docs/unsolved/README.md`.
 
 Directory layout: `<experiment>/<group>/replicate_<N>/<method>/Results_<tag>_stretch/[pp_<label>/]` (`sqdlab/layout.py`
 docstring). Sweep outputs under `experiments/N2_sweep/`, `experiments/Fe2S2_sweep/` are gitignored except for

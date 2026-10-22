@@ -1,5 +1,9 @@
 # Handoff 2026-10-21: inventory of the sector-admission and psi_0-angle experiments
 
+Status: done 2026-10-21: the deliverable is `2026-10-21_experiment_inventory.md` (awaiting the owner's decisions there). Since
+then the KEEP/ASK data of both worktrees was moved into the main folder and the two worktrees were removed, so the worktree paths
+below describe the state when the handoff was written.
+
 Paste this into a fresh Claude Code session opened on `/Users/rodrigo/Desktop/my_repos/seniority-sqd` (branch `main`).
 
 ---

@@ -1,7 +1,9 @@
 # Negative, inconclusive and abandoned results
 
 Snapshot: written 2026-09-29, updated 2026-09-30 for `main` (B5, B13 and the caveats), updated 2026-10-06 with the re-runs
-(2026-10-01 to 03) and the investigations of 2026-10-02 to 06 (A1, A5, A7, A8, A10, A14, A15, B4, B14, C6, D3, D5, E, F). Sources: `docs/`,
+(2026-10-01 to 03) and the investigations of 2026-10-02 to 06 (A1, A5, A7, A8, A10, A14, A15, B4, B14, C6, D3, D5, E, F), updated
+2026-10-22 with the sector-admission, spin-targeting and psi_0-angle work of 2026-10-09 to 21 (A16-A19, B15, B16, D6, D7; caveats 3
+and 6, B14 and C2). Sources: `docs/`,
 `docs/current_rough_draft.tex`, notebooks, `experiments/`, `results/` (sqdlab report regenerated from existing data),
 code comments and git history. Every number is quoted from the file named next to it; nothing was re-run for this
 document. Paths marked † live on the tag `investigations-2026-09-30`; solved investigations have one page each in
@@ -27,13 +29,16 @@ entry lists its scope and what would be needed to reopen it.
    self-row cap, with per-state seeding. Entries updated 2026-10-06 say which data they quote.
 2. **Code regimes.** `en`/`en_bandit_loo` results before 2026-09-14 used the wrong determinant phase (R-2);
    `docs/adaptive_scorer_gauge_and_floors.md` §6 defines regimes A/B/C.
-3. **Spin.** No diagonalization targets spin (O-2). Several conditions end on high-spin states (N2 2.50 Å en-csf;
-   Fe2S2 `broken` MP2), and wrong-spin rows are included in every statistic. Postponed by the owner; everything known is in
+3. **Spin.** Before 2026-10-15 no diagonalization targeted spin (O-2), and the re-runs are untargeted: several conditions end on
+   high-spin states (N2 2.50 Å en-csf; Fe2S2 `broken` MP2), and wrong-spin rows are included in every statistic. Singlet targeting
+   (`--enforce_spin_symmetry`) exists since 2026-10-15; the entries below say when their runs used it. Everything known is in
    `docs/unsolved/spin_targeting_and_spin_traps.md`.
 4. **Replicates.** Most cells of the previous data have 1–5 replicates (re-runs: N2 5 per geometry; Fe2S2 10 for EN-CSF, 5 for MP2); the pilot power analysis (`results/<system>/power/power_table.md`)
    exists because many planned contrasts are underpowered.
 5. **Folds** in `results/<system>/csv/ablation_tests.csv` are geometric means of error(level)/error(reference);
    above 1 means the level is worse.
+6. **Angle rule.** Runs before 2026-10-20 capped only psi_ref's own en-csf angles at π/4; since then every en-csf angle is capped
+   (bug ledger O-31). Entries from A16 on say which rule their runs used.
 
 ---
 
@@ -212,6 +217,49 @@ uniform budget (`docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, impl
   does) or a {0, 2} start, a 14o testbed whose floor is far below the differences sought (window 2-13 was not: done 2026-10-07, Part 5); the four-arm R = 9
   window-2-13 design (round-1 share 1/9 against 0.3333) is declared and not run.
 
+### A16. Sector admission against the fixed set of all states — FAILED per shot (better at equal dimension)
+
+- **Tried.** `--sector_admission_scorer support_residual_norm` (D_res, Ha²) with `--gradual_sector_growth` as the envelope: from round 2
+  a state not yet admitted joins when its residual norm against the previous round's psi_0 exceeds the threshold
+  (`docs/unsolved/2026-10-14_sector_admission_pilot.md`, `docs/unsolved/2026-10-15_n2_14o_sector_admission.md`).
+- **Evidence.** N2 (10e,14o), window 0-13, three replicates, own-row cap, no spin targeting: at D_res > 1e-6 the error matches
+  timetable growth (×1.01-1.05 at 1e7) and never beats the fixed set of all states per shot; at equal dimension it is 10-20 % below
+  growth and 1.7-3× below the fixed set (14o report, Summary). End to end (2026-10-21, every angle capped, singlet-targeted, one
+  replicate): D_res with fixed angles gives ×1.17 / 1.11 / 0.97 the error of every state from round 1 at 1e7 (1.10 / 1.50 / 2.50 Å;
+  `docs/unsolved/2026-10-21_experiment_inventory.md` row 29). Fe2S2 (10e,10o): every end-to-end arm is at 0.28-0.54 mHa from 1e5
+  shots on, so that system cannot separate admission from the fixed set (row 25).
+- **Scope.** Systems where every state can be built and funded. No system whose full state set is too large to sample at the
+  budget has been run.
+- **Reopen with.** Such a system, compared at equal shots.
+
+### A17. Two-state energy lowering (D_2state) as the admission gate — FAILED
+
+- **Evidence.** N2 (10e,14o): ×1.4-3.5 the error of D_res at the same threshold; one fixed spin coupling per sector captures only
+  1-5 % of a high-seniority sector's residual (14o report, Summary). End to end (2026-10-21, every angle capped, singlet-targeted):
+  2.0 / 4.8 / 15.7 mHa (fixed angles) and 1.7 / 4.4 / 12.0 mHa (psi_0 angles) at 1e7, ×3.3-4.9 the D_res error (inventory row 28).
+  The pilot already kept it out of the headline: it scores the fixed UCSF and undercounts sectors the UCSF fits poorly.
+- **Reopen with.** A candidate state that fits a sector's residual (more than one spin coupling per sector).
+
+### A18. A larger uniform round 1 under admission (R = 9, u = 1/3 and 1/2) — FAILED
+
+- **Tried.** `--first_round_uniform_frac` u ∈ {1/9, 1/3, 1/2} at R = 9 with `en_config` and `residual_norm`, D_res > 1e-6 admission,
+  singlet targeting, own-row cap; N2 (10e,10o) after the rotation and Fe2S2 {10} unrotated; 1e5-1e7, 3 replicates; readout declared
+  before the runs (`experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`, "Round-1 uniform share at R = 9").
+- **Evidence.** No gain from a larger round 1. u = 1/2 hurt on Fe2S2 (×1.085-1.105, 0 of 18 pairs better) and at N2 2.50 Å
+  (×1.08-1.12, 0 of 18); at 1.10 and 1.50 Å the folds scatter both ways (×0.92-1.08). Verdict there: keep the even round 1. Not
+  negative: R = 9 at u = 1/3 against R = 3 (round 1 identical) is ×0.93-0.94 on N2 at 1e6 (17 of 18 pairs better).
+
+### A19. Spin-safe allocation scorers (`en_config`, `residual_norm`) against exact PT — INCONCLUSIVE (no difference where measured)
+
+- **Tried.** Two allocation scorers that cannot go negative when psi_0 is a targeted singlet that is not the bag's lowest root (bug
+  ledger O-22).
+- **Evidence.** With targeting and D_res > 1e-6 admission, exact PT's denominator guard dropped no candidate in any Fe2S2 {10}, N2 10o
+  and N2 14o run, and `en_config` matches `en` within 1 % there (O-22). The gradient (`residual_norm`) equals EN within a few percent
+  at N2 1.10 / 1.50 Å and on Fe2S2, and is lower at N2 (10e,10o) 2.50 Å: 0.95 / 0.92 / 0.88 at 1e5 / 1e6 / 1e7, 8 of 9 pairs,
+  descriptive (n = 3, budgets share random streams). Only the Fe2S2 {0} stress test reaches the denominator problem, where `en_config`
+  helps (0.85 at 1e5) (scorer study README, "Reading").
+- **Why inconclusive.** Three replicates, and the budgets of one replicate share random streams.
+
 ---
 
 ## B. Pair-rotation angles and references
@@ -277,6 +325,10 @@ from a donor table built from one canonical placement (`l_pair_ex=False`), and t
 The control (`--supplement_en_by_mp2` or donors from all placements) was never run, and the N2 re-runs ran without it, so the en-csf
 against MP2 comparison at 2.50 Å reflects the discard tier as much as the angle values. Fe2S2 at Ω_ref = 10 has no discarded rows. The
 owner considers the angle question closed (the cap); this entry records the caveat.
+**Update 2026-10-18 to 20.** The blockers audit measured the same mechanism at N2 (10e,14o) 2.50 Å: 1.8e-3 of the FCI weight sits
+on determinants with sampling probability exactly 0, reached only through discarded rows; adding them to the 1e7 set lowers the
+unrotated error 5.75 → 2.47 mHa (`docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 2). psi_0-referenced angles leave almost
+no row at θ = 0 (B16).
 
 ### B6. Three-state (3×3) angle formula — NOT PURSUED
 
@@ -320,6 +372,26 @@ denominator choice.
 (`docs/current_rough_draft.tex:1537`). Code remains and is tested (`main.ucsfs_from_avo`, `avo_utils.py`); off in
 every recorded grid.
 
+### B15. Capping only psi_ref's own angles at π/4 — SUPERSEDED (2026-10-20)
+
+The rule of 2026-09-29 (B13, bug ledger R-36) left every other direct angle free up to π/2: the cached N2 (10e,14o) closed-shell
+angles had 7 / 67 / 122 above π/4 at 1.10 / 1.50 / 2.50 Å (up to 1.56 rad). Capping every angle lowered the spin-targeted N2 14o
+error before the rotation ×0.54-0.72 at 1.10 / 1.50 Å and ×0.91 at 2.50 Å, after the rotation ×0.79-1.00 and ×0.97-1.01, with 0-5 %
+more determinants; one replicate (bug ledger O-31; `docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 7.3). Since 2026-10-20 every
+en-csf angle is capped, as an empirical regularizer rather than a first-order bound (owner).
+
+### B16. EN-CSF angles referenced to the previous round's psi_0 — INCONCLUSIVE
+
+- **Tried.** Under admission and singlet targeting, each admission round rebuilds the candidate UCSFs with psi_0 as the reference
+  (`--en_csf_angle_reference previous_round_psi0`, donors from the round's candidates; psi_0 page § 3).
+- **Evidence.** Spin-targeted, one replicate, 1e5-1e7, exact PT (psi_0 page § 7.3). After the 20-step rotation, at 1e7: ×0.79 / 0.63 /
+  1.03 against the closed-shell baseline and ×0.87 / 0.80 / 1.05 against the cap-all control (1.10 / 1.50 / 2.50 Å). Before the
+  rotation the new reference adds ×0.90 / 0.84 / 0.79 to the cap at 1e7. With uniform allocation it is worse than the cap alone at
+  1.50 Å (×1.07-1.23). The psi_0 sets are 4-32 % larger at equal shots, with no matched-dimension comparison. Uncapped psi_0 angles were
+  worse than fixed ones (§ 1). The rotation is unconverged in every run, and at 2.50 Å the after-rotation gap is the size of the
+  unconverged remainder (§ 7.5). On Fe2S2 no end-to-end arm separates from another (A16).
+- **Reopen with.** Replicates, 1e8, a matched-dimension comparison and a converged rotation (psi_0 page § 8).
+
 ---
 
 ## C. Orbital energies, orbitals and frames
@@ -346,6 +418,8 @@ DMRG-rotated basis is behind the FCI-rotated one at 1.50 Å; its OLS conclusion 
 2026-10-08: the rotation's objective itself does not concentrate seniority: at N2 1.50 Å both the DMRG- and FCI-referenced
 rotations lower the commutator cost by 24 % while ⟨Ω⟩ grows ×4.9, and the N2 rotations start from `HF_other_pi_mixing`, not the
 `HF` frame they are compared with (`docs/unsolved/2026-10-08_orbital_rotation_objective.md`).
+2026-10-09: FCI natural orbitals as a frame are not a seniority objective either. Fe2S2 (22e,16o) moves from 87 % at seniority 10
+(localized orbitals) to 53 % at seniority 4 and 22 % at 0; N2 (10e,14o) barely changes (`docs/unsolved/README.md` #6).
 
 ### C3. Post-sampling orbital rotation — modest gain, not a negative result
 
@@ -438,6 +512,20 @@ eigensolver is bug ledger O-21. Open: 2.50 Å (3.6 mHa at 1e7), replicates, and 
 `experiments/ad_hoc_notebooks/negative_control.ipynb`; H2O senset 0-2 vs 0-2-4 fold 167. Recorded so that the
 controls are not mistaken for abandoned methods.
 
+### D6. Fe2S2 (22e,16o) with an orbital window or a seniority cap — FAILED to reach chemical accuracy
+
+Window floors (2026-10-09, against each carve's own FCI): the 10 / 12 / 14 least-occupied natural orbitals miss by 95-113 / 71-82 /
+22-23 mHa, all 16 orbitals at seniority ≤ 8 by 7-9 mHa, and the localized Fe 3d window by 470 mHa. Only all 16 orbitals with every
+seniority (30,827 states) are exact (`experiments/fe2s2_22e16o_windows_2026-10-09/window_floors.csv`, local; `docs/unsolved/README.md`
+#10). The CASCI carve is also 141.5 mHa above the (30e,20o) DMRG, against 9.9 mHa for the singlet CASSCF(22,16) carve.
+
+### D7. Sector admission on Fe2S2 without spin targeting — FAILED (spin trap); resolved by targeting
+
+Without targeting, every admission arm at every threshold and budget stays on the seed UCSF (252 determinants, 15.78 mHa): psi_0 is
+the S = 5 state, an exact eigenstate of H that couples to no configuration with a pair (`docs/unsolved/2026-10-14_sector_admission_pilot.md`
+§ 5). With `--enforce_spin_symmetry`, admission leaves the seed: 15.78 → 0.22 mHa
+(`experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`, "Reading"). Every untargeted Fe2S2 admission number is trapped.
+
 ---
 
 ## E. Tooling approaches abandoned
@@ -465,4 +553,4 @@ controls are not mistaken for abandoned methods.
   A5); the Fe2S2 UCJ baseline (C6); a general rule for `psi_ref` (B4).
 - Open problems: spin (`docs/unsolved/spin_targeting_and_spin_traps.md`); the Fe2S2 MP2 S = 5 landing (bug ledger O-3); everything at
   14 orbitals (D5, A15); whether an approximate scorer can beat uniform on Fe2S2 (A1, Good-UCB).
-- H2O: the re-runs (`studies/h2o_important_reruns.toml`) were declared and never launched.
+- H2O: the re-runs (`studies/old_adhoc_and_neg/h2o_important_reruns.toml`) were declared and never launched.

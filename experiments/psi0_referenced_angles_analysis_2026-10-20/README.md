@@ -10,6 +10,10 @@ The numbers in the docs were computed on 2026-10-18..20 with the code before the
 at π/4, bug ledger O-31; `--en_csf_angle_reference {fixed_reference, previous_round_psi0}`). The scripts were updated to the
 current API, so rerunning them now gives the current rule's numbers: `count_closed_shell_angles.py` then finds no angle above π/4,
 and `capture_rounds.py` replays a `previous_round_psi0` run whose round-1 angles are capped too (the captured runs' were not).
+The pre-cap N2 (10e,14o) UCSF cache entries were deleted on 2026-10-21 (owner; `docs/unsolved/2026-10-21_experiment_inventory.md`),
+so the scripts that read cached angles can no longer reproduce the docs' numbers for the pre-cap runs (the blockers audit and § 7.5);
+they read the capped entries. Since en-csf angles are `arctan(c2/c1)` (`04fc35c3`, 2026-10-21), an entry rebuilt from its pair
+selection differs from the kept one in the last bit of about 12 % of its angles; cache keys are unchanged.
 
 | script | what it does | doc |
 |---|---|---|

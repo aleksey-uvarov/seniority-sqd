@@ -1,6 +1,6 @@
 # Sector admission on N2 (10e,14o), window 0-13: results report, 2026-10-15/16
 
-Status: done; awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`), merged into `main` 2026-10-21 (`6492103e`).
+Status: done; awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`, removed 2026-10-21), merged into `main` 2026-10-21 (`6492103e`).
 - Study: `studies/n2_14o_window0-13_sector_admission.toml`.
 - Report: `results/n2_14o/window0-13_sector_admission/` (README index, `figures/all_figures.pdf`, `tables/all_tables.pdf`, `csv/`).
 - Pilot at 10o: `docs/unsolved/2026-10-14_sector_admission_pilot.md`.
@@ -404,9 +404,9 @@ Then, for 1.10 and 1.50 Å: tempered sampling or deterministic extension of the 
 
 ## 10. Data and regeneration
 
-Data is on disk in the worktree, not committed:
+Data is on disk in the main folder (moved from the worktree on 2026-10-21), not committed:
 - `experiments/N2_14o_sweep_sector_admission/` (experiments, timing call, UCSF cache, `logs/`);
-- the growth study's directories and the UCJ runs, symlinked from the main folder.
+- the growth study's directories and the UCJ runs, in the main folder too (the worktree reached them through symlinks).
 
 ```
 python -m sqdlab.sweep studies/n2_14o_window0-13_sector_admission.toml <experiment>   # one experiment at a time

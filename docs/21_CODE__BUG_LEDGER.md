@@ -3,7 +3,7 @@
 Snapshot: written 2026-09-29 against the working tree, updated 2026-09-30 for `main` after the repository cleanup
 (fix commits below are `main` commits), and updated 2026-10-06 against the working tree of branch `sector-growth` (R-38 to R-43,
 O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21), and on 2026-10-15 against branch `sector-admission` at `36785f52`
-(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
+(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; on 2026-10-22 against `main` (O-33; status of O-2 and O-23); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
 `sqdlab/legacy/history.py` (`CODE_CHANGES`). Paths marked † live on the tag `investigations-2026-09-30`
 (`docs/solved/README.md`).
 
@@ -38,6 +38,11 @@ Rules used here:
   `--enrich_between_rounds` for adaptive runs) and is refused with `--split_spins` and `en_bandit_block`; a failed singlet solve
   raises `SpinTargetingError` and stops the run. Without the flag (every run so far) the behaviour above is unchanged, so the item
   stays OPEN for reported data. New consequences: O-22 (EN denominators) and O-24 (warm-start trap).
+- **Status 2026-10-22.** Runs with the flag: the allocation-scorer study (2026-10-16 to 18,
+  `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`), the psi_0-referenced angle study (2026-10-20,
+  `studies/n2_14o_window0-13_psi0_angles_spin_targeted.toml`; psi_0 angles require the flag, O-28) and every adaptive arm of the
+  end-to-end studies (2026-10-21, `studies/{n2_14o_window0-13,fe2s2_10o}_end_to_end.toml`). The benchmark data of the important
+  reruns (2026-10-01 to 03) are untargeted, so the item stays OPEN for them.
 
 ### O-3 Fe2S2 MP2 (`broken` orbital energies) runs all land on one energy — DISPUTED cause
 
@@ -236,6 +241,9 @@ order against the three window 0-13 UCSF caches. It probably also removes O-19 (
   are seniority-2 single excitations from HF, whose couplings Brillouin's theorem sets to zero, so the angles are SCF-residual noise
   turned into O(1) rotations. Fe2S2: 294 of 885 direct angles involve |c| < 1e-6, 201 of them with |θ| > 0.3 (up to 1.569 rad); with
   no symmetry there, some may be real weak couplings.
+- **Status 2026-10-22.** Since 2026-10-20 every en-csf angle is capped at π/4 (O-31), so such a row now rotates by at most π/4;
+  the tier rule is unchanged. Since `04fc35c3` (2026-10-21) the angle is written arctan(c2/c1), the same angle as the form above to
+  within one ulp.
 - **Data impact.** Every en-csf run (the angle set is cached per UCSF entry). Energy impact not measured. No test asserts that a pair
   with couplings at the SCF-noise level gets no direct angle. Related to the reference choice (`docs/unsolved/pt_angles_reference_choice.md`).
 
@@ -383,6 +391,29 @@ wholly in or out of it; a donor row touching the bag has c1 or c2 exactly 0 and 
   per 14o entry), written before the entry is published; a psi_0 run never computes it and refuses an entry without it
   (rebuild such an entry with `experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py`).
 
+### O-33 Scores without amplitude access count support determinants of zero amplitude — OPEN (definition; owner decision)
+
+- **Evidence.** Found 2026-10-22 while checking the method note against the code. A UCSF's determinant list is its whole
+  pair-excitation space: `utilcsf.make_Uvec_full` builds it with `LC_CSFs`, which keeps zero coefficients. With the CSF window and the
+  pair window covering every orbital (the N2 (10e,14o) window 0-13 and Fe2S2 (10e,10o) studies), that list is every M_s = 0 determinant
+  of the state's open-shell pattern. Without amplitude access, `make_en_scorer` gives every out-of-bag support determinant weight 1
+  (`p_min` is applied to that weight only), and `make_residual_norm_scorer` sums r(d)² over all of them. So both score determinants
+  the state can never return, and since those are never drawn they never leave the state's unseen set.
+- **Measured.** The Fe2S2 (10e,10o) end-to-end UCSF cache (`experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache/ucsf__*e9960717`;
+  every angle capped at π/4, no discarded row): 3,500 of the 25,200 seniority-6 support determinants (13.9 %, in 94 of the 210
+  seniority-6 states) have |c| < 1e-14. All of them sit on singly pair-excited configurations, and the surviving configuration weights
+  are powers of 2: rotations capped at exactly π/4 interfere destructively (in one such state the seed CSF keeps 1/16 of the weight).
+  The fixed-reference N2 (10e,14o) angles leave zeros through discarded (θ = 0) rows as well: 93,790 of 867,542 cached coefficients at
+  2.50 Å, in 692 of 1,620 UCSFs (`docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 2, pre-cap angles).
+- **Two readings.** (a) "Without amplitude access" means knowing the support from the circuit's structure (which configurations the
+  pair rotations reach) but not exact cancellations: then the code is the definition, and the method text must define a state's
+  support as its construction support, not {d : p(d) > 0}. Rows with θ = 0 are structurally known (no gate) and could still be
+  excluded. (b) The intended support is {d : p(d) > 0}: then both scorers should drop p(d) = 0, as the amplitude-weighted variant
+  already does through `P_MIN` (1e-16).
+- **Not affected.** Admission's D_res (`support_residual_norm`) scores the whole sector on purpose.
+- **Data impact.** Every run with `en` or `residual_norm` without amplitude access: the headline allocation of the important reruns
+  and of the end-to-end studies. Size not measured.
+
 ### O-14 Uncommitted fixes — RESOLVED (2026-09-30)
 
 Everything the shared working tree held is committed: the fixes on `main` (`09266bee` .. `f270c921`), the
@@ -446,6 +477,10 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 | R-50 | Same module: neither `ground_state` nor `seniority_truncated_ground_state` checked Davidson convergence, and `ground_state` (direct_spin1) returned the lowest M_S = 0 state of any spin | hostile review, 2026-10-08 | `lib.davidson1` with a `RuntimeError` on non-convergence; `ground_state` uses direct_spin0 when n_α = n_β and raises unless ⟨S²⟩ < 1e-6; `max_space` / `max_cycle` / `max_memory` knobs (`75f73bfe`) | none found: N2 14o ground states are singlets (2.50 Å triplet 1.9 mHa above) |
 | R-51 | `ucsf_support_residuals` (sector admission) built the PyCI operator with the candidate supports as rows and every determinant as columns, so it computed and stored the whole support × support block and kept only the bag columns | hostile review, 2026-10-15, real N2 14o 2.50 Å cache: 700 candidates, 193M stored entries of which 10.2M (5%) used, about 10 GB, 57 s; the 2.50 Å D_res 1e-8 run scored 1,341 candidates (660k rows) in round 2. Fits the swap and the first-launch reboot of the 14o study, not proven | the operator's rows are the smaller of the bag and the supports (`36785f52`); residuals identical to 0.0 on 300 candidates, 7× faster; tests against Helm sums for both layouts — **FIXED** (branch `sector-admission`) | none: cost only. The 14o sector-admission study was relaunched on the fix and finished 2026-10-16; a finished 1.10 Å cell rerun on the fix was byte-identical in all five output files, so the earlier cells were kept (`docs/unsolved/2026-10-15_n2_14o_sector_admission.md` §9) |
 | R-34 | Smaller historical fixes with little recorded detail: non-unique determinants with `--split_spins` (`162098bc`), line breaks when writing large determinants (`9e552d7f`), nuclear energy in the benchmarker (`a987fae2`), `select_ia_pairs` parallel bug (`53fcd366`, `ceacd85d`), UCSF/SD sampling mistakes (`05cee8fb`, `c543de2a`), `ModuleNotFoundError: utilcsf` (`92184144`) | commit subjects only | same commits | UNKNOWN |
+
+Test-suite state on `main` (2026-10-22, `342a3195` plus the pending study and test changes, sweep data on disk): 710 passed,
+3 skipped, none failed. `test_ucj_input_basis.py` was brought in line with the N2 split-spins UCJ experiment the owner declared on
+2026-10-20 (it reads the FCIDUMPs' CCSD sidecars, no CCSD bundle).
 
 Test-suite state, `sector-admission` at `36785f52` (2026-10-15, worktree): 569 passed, 56 skipped, 5 failed, all in
 `test_sqdlab_report_revisions.py`, which needs data absent from the worktree (a clean checkout of the previous commit fails 10 there).

@@ -9,7 +9,7 @@ Wording: "exact PT" is the scorer `method = "en"`. Older text below calls it the
 ## 0. Status and summary (2026-10-06)
 
 **Where things are**
-- Studies: `studies/{n2,fe2s2}_exploration_first_round.toml` (the valid study). The spread-exploration study was invalid and deleted on 2026-10-06 (note below).
+- Studies: `studies/old_adhoc_and_neg/{n2,fe2s2}_exploration_first_round.toml` (the valid study). The spread-exploration study was invalid and deleted on 2026-10-06 (note below).
 - Runs: `experiments/{N2,Fe2S2}_sweep_exploration_first_round/`.
 - Reports: `results/{n2,fe2s2}/exploration_first_round/`.
 - Analysis: `experiments/exploration_share_analysis_2026-10-04/`.
@@ -334,7 +334,7 @@ The narrow-grid results above are therefore invalid for the owner's question. Th
     of the resume key; sqdlab knob `exploration_first_round` (missing = false).
   - Tests: `test_suite/test_exploration_first_round.py` (8 tests); the related suites pass (241).
   - `_distribute_uniform` is unchanged. With the exploration in round 1 the pool is at least 1000 shots at 1e4, so every state is funded.
-- Studies: `studies/{n2,fe2s2}_exploration_first_round.toml`, the same grid and declarations as the narrow exploration-share study (the
+- Studies: `studies/old_adhoc_and_neg/{n2,fe2s2}_exploration_first_round.toml`, the same grid and declarations as the narrow exploration-share study (the
   defined_by of each ablation includes the flag, so e = 0 pairs with e > 0). Runs are in `experiments/{N2,Fe2S2}_sweep_exploration_first_round/`
   and reports in `results/{n2,fe2s2}/exploration_first_round/`.
 - Analysis: B, C and D as declared above, unchanged
@@ -646,7 +646,7 @@ angles x uniform and exact PT R = 3, 1e5 shots, the same seed) the energies and 
 Uncommitted files that are not yours: the modified `docs/investigations/` files,
 `docs/unsolved/2026-10-02_ucj_support_and_preparation_report.md`, `docs/solved/PT_angle_investigation*`,
 `experiments/ucj_support_investigation_2026-10-02/`, `hamiltonians/.../14o/gs_seniority_14o.ipynb` and
-`utils_gs_sector_seclection_cheating.py`. A separate session owns the N2 (10e,14o) pilot (`studies/n2_14o_pilot.toml`).
+`utils_gs_sector_seclection_cheating.py`. A separate session owns the N2 (10e,14o) pilot (`studies/old_adhoc_and_neg/n2_14o_pilot.toml`).
 
 ---
 
@@ -667,7 +667,7 @@ Part 2 (`docs/unsolved/2026-10-04_exploration_share.md`), in order:
    confirmation reuses the replicates that selected it and the gain is Fe2S2's alone (see the investigation's confirmation section).
 
 Studies, separate from the important re-runs: `studies/{n2,fe2s2}_exploration_share.toml` (spread; invalid, its studies, runs, reports and logs deleted 2026-10-06) and
-`studies/{n2,fe2s2}_exploration_first_round.toml`. Runs are in `experiments/{N2,Fe2S2}_sweep_exploration_{share,first_round}/` and reports in
+`studies/old_adhoc_and_neg/{n2,fe2s2}_exploration_first_round.toml`. Runs are in `experiments/{N2,Fe2S2}_sweep_exploration_{share,first_round}/` and reports in
 `results/{n2,fe2s2}/exploration_{share,first_round}/`. Scripts are in `experiments/main_text_default_configuration_2026-10-04/` and
 `experiments/exploration_share_analysis_2026-10-04/`. New derived run column: `uniform_budget_share` (`sqdlab.analysis.prepare`).
 
