@@ -40,7 +40,7 @@ Rules used here:
   stays OPEN for reported data. New consequences: O-22 (EN denominators) and O-24 (warm-start trap).
 - **Status 2026-10-22.** Runs with the flag: the allocation-scorer study (2026-10-16 to 18,
   `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`), the psi_0-referenced angle study (2026-10-20,
-  `studies/n2_14o_window0-13_psi0_angles_spin_targeted.toml`; psi_0 angles require the flag, O-28) and every adaptive arm of the
+  `studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_angles_spin_targeted.toml`; psi_0 angles require the flag, O-28) and every adaptive arm of the
   end-to-end studies (2026-10-21, `studies/{n2_14o_window0-13,fe2s2_10o}_end_to_end.toml`). The benchmark data of the important
   reruns (2026-10-01 to 03) are untargeted, so the item stays OPEN for them.
 
@@ -313,7 +313,7 @@ small-|denominator| count.
 - **Fix.** Spin targeting is required (owner): `main.py`, the sweep driver and sqdlab (at study load) refuse
   `--en_csf_angle_reference previous_round_psi0` without `--enforce_spin_symmetry` (`en_csf_angle_options.en_csf_angle_option_errors`,
   tested; the values `previous_round_psi0*` of 2026-10-19 are legacy since the refactor of O-31). Every earlier psi_0-angle run was unconstrained; the spin-targeted rerun is
-  `studies/n2_14o_window0-13_psi0_angles_spin_targeted.toml`.
+  `studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_angles_spin_targeted.toml`.
 
 ### O-29 The donor tier of psi_0-referenced angles leaves out psi_0's own seniorities — FIXED behind a flag (2026-10-20, `5a9e7f66`)
 

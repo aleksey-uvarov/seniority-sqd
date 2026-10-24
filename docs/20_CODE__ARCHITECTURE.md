@@ -390,12 +390,14 @@ entries on 2026-10-07, the recipes kept as comments) moved to `studies/old_adhoc
 (`results/n2/sector_growth`) was deleted by the owner on 2026-10-06. Cache warm-up samples the experiment's smallest declared budget
 (`sqdlab/sweep.py`, `3de808b8`; a fixed 1000 shots failed for windows with more states than that, bug ledger R-41).
 
-Studies since 2026-10-08 (tracked): `studies/n2_14o_window0-13_growth.toml` (window 0-13 with the CSF-span screen, growth against no
-growth; the Trillium extension), `studies/fe2s2_22e16o_growth.toml` (sketch, on hold), `studies/{n2_10o,fe2s2_10o}_sector_admission.toml`
-and `studies/n2_14o_window0-13_sector_admission.toml` (sector admission, 2026-10-14 to 16),
-`studies/n2_14o_window0-13_psi0_referenced_angles.toml` and `studies/n2_14o_window0-13_psi0_angles_spin_targeted.toml` (psi_0
-angles, 2026-10-18 to 20), and `studies/{n2_14o_window0-13,fe2s2_10o}_end_to_end.toml` (2026-10-21: sector selection × shot
-allocation × angle reference under the current default, one replicate, fresh sweep roots). Their pages are listed in
+Studies since 2026-10-08 (tracked): `studies/old_adhoc_and_neg/n2_14o_window0-13_growth.toml` (window 0-13 with the CSF-span screen,
+growth against no growth; the Trillium extension), `studies/fe2s2_22e16o_growth.toml` (sketch, on hold),
+`studies/old_adhoc_and_neg/{n2_10o,fe2s2_10o}_sector_admission.toml` and `studies/old_adhoc_and_neg/n2_14o_window0-13_sector_admission.toml`
+(sector admission, 2026-10-14 to 16), `studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_referenced_angles.toml` and
+`studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_angles_spin_targeted.toml` (psi_0 angles, 2026-10-18 to 20), and
+`studies/{n2_14o_window0-13,fe2s2_10o,n2_10o}_end_to_end.toml` (2026-10-21/22: sector selection × shot allocation × angle reference
+under the current default, fresh sweep roots). The growth, admission and psi_0-angle studies moved to `studies/old_adhoc_and_neg/` on
+2026-10-23 (owner: superseded by the end-to-end studies); their sweep roots and data did not move. Their pages are listed in
 `docs/unsolved/README.md`.
 
 Directory layout: `<experiment>/<group>/replicate_<N>/<method>/Results_<tag>_stretch/[pp_<label>/]` (`sqdlab/layout.py`

@@ -16,28 +16,32 @@ each experiment's `shots`; sqdlab resumes per cell).
 | D_res > 1e-7, fixed and psi_0 angles, exact PT | 6 | ~2-3 call-h |
 | D_2state > 1e-6, fixed and psi_0 angles, exact PT and `uniform_sectors` | 12 | ~4-5 call-h |
 | every state from round 1, exact PT | 3 | the expensive one: 9.75 h wall to reach 1e7; at 1e8 the bag nears the pools' 0.78-0.87M determinants |
-| uniform baseline, final solve not spin-targeted | 3 | ~1.7 call-h (as its spin-targeted twin, row 34) |
+
+Dropped 2026-10-23 (owner): the uniform baseline whose final solve is not spin-targeted. Spin targeting is part of the method's
+definition, so arms without it are not run or replicated again. Agent's assessment after the 2026-10-23 replicates (inventory
+row 37), not the owner's: the remaining arms here add supporting information rather than a main-text claim; D_res > 1e-7 against
+1e-6 at 1e7 is ×0.95 / 0.96 / 0.98 at 1.10 / 1.50 / 2.50 A (geometric mean of three seeds).
 
 Memory on the 24 GB laptop: 2 at once at 1e8 (largest process 5.1 GB on 2026-10-22, 43 % free at the lowest); every state from
 round 1 alone.
 
-## 2. N2 (10e,14o) end to end at R = 5
+## 2. Seeds 2 and 3 for the headline ratios (queued 2026-10-23, to run after the per-round psi_0 export)
 
-**Owner's hypothesis (2026-10-22):** five rounds bring the headline (D_res > 1e-6, psi_0 angles, exact PT) to chemical accuracy at
-2.50 Å.
+Owner, 2026-10-23: quantitative main-text claims need seeds on both sides of every headline ratio, R = 5 on both systems, and seeds
+at 1e8 for 1.10 and 1.50 A. Run with the per-round psi_0 export of `docs/handoff_2026-10-23_round_state_export_and_replicate_queue.md`
+switched on, so these runs also feed the state comparison without reruns. Exact PT without amplitude access, spin-targeted,
+replicates 2 and 3 (seed 1 exists; 1e7 for N2 and 2.50 A at 1e8 are inventory row 37).
 
-Context:
-- At R = 3 the headline reaches 1.90 mHa at 1e8, ×1.19 above chemical accuracy (1.6 mHa); fixed angles 2.81 mHa.
-- Admission spreads over the rounds: 199-225 states are admitted after round 2 and 835-1,131 after round 3 (fixed angles, 1e7), so
-  most admitted states get a single round of shots.
-- On Fe2S2 (10e,10o), R = 5 against R = 3 gave ×0.84 at D_res > 1e-6 (with ×1.28 the dimension) and ×0.98-0.99 at looser thresholds
-  (inventory row 31).
-- Earlier R = 9 runs at 14o gave ×0.89-1.03 (inventory rows 6 and 14), under older settings (not singlet-targeted, or before every
-  angle was capped at π/4).
-- N2 (10e,10o) end to end, every arm at R = 3 and 5 (`studies/n2_10o_end_to_end.toml`, inventory row 35, 2026-10-22): R = 5 against
-  R = 3 with exact PT is ×0.80-1.03 (fixed angles) and ×0.69-1.09 (psi_0), with the gains mostly at 1e5 and unresolved at 1e7
-  (×0.86-1.10 over all arms); every D_res arm there is already below chemical accuracy at R = 3.
+| cells (seeds 2 and 3) | count | estimated cost |
+|---|---|---|
+| N2 14o headline (D_res > 1e-6, psi_0 angles), R = 3 and 5, 1e5 and 1e6, 3 geometries | 24 | 11-19 call-h (longest cell ~1.4 h) |
+| N2 14o headline, R = 3 and 5, 1e8, 1.10 and 1.50 A | 8 | 8-14 call-h (longest ~2.4 h, more for slow seeds) |
+| N2 14o spin-targeted uniform baseline, 1e5-1e7 | 18 | 4-7 call-h |
+| N2 14o spin-targeted uniform baseline, 1e8 | 6 | 3-6 call-h (up to 6.3 GB per process) |
+| Fe2S2 (10e,10o) D_res > 1e-6, fixed and psi_0 angles, R = 3 and 5, 1e5-1e7 | 24 | under 1 call-h (cells of 1-3 min) |
+| Fe2S2 spin-targeted uniform baseline, 1e5-1e7 | 6 | under 0.5 call-h |
 
-Grid: D_res > 1e-6 with psi_0 and with fixed angles, exact PT, R = 5, 1e5-1e8 (other allocations optional). Cost estimate: an R = 5
-cell takes ~1.5-2× an R = 3 cell, so ~5 call-h for the 18 cells at 1e5-1e7 (6 at once) and ~3-4 call-h for the 6 cells at 1e8
-(2 at once).
+Total about 28-47 call-h. The range is seed 1's measured time ×1.0-1.7: seeds 2-3 at 1e7 took ×1.2 (R = 3) to ×1.7 (R = 5 at 1.50 and
+2.50 A) of seed 1. The 1e8 cells set the wall time: at 2 at once about 6-10 h, beside a 1e5-1e7 lane. Not in the owner's list but
+the same shape, if the psi_0-against-fixed-angles ratio is a main-text claim: N2 fixed-angle D_res > 1e-6, R = 3 and 5, 1e5-1e7
+(17-29 call-h) and 1e8 (12-21 call-h).

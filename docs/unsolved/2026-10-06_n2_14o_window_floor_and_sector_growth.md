@@ -326,7 +326,7 @@ at most 1.4e-16) and the allowed ones below eps. **eps = 1e-12** (owner's choice
 The screened floor is the lowest eigenvalue of H on every determinant whose open-shell pattern is that of a kept state, unrotated, in mHa above FCI. It is
 far below chemical accuracy (1.6 mHa) and below any arm difference seen so far, so in this window the floor no longer hides the arms.
 
-Study `studies/n2_14o_window0-13_growth.toml` (declared 2026-10-07, amended 2026-10-08 with the screen before any sampling; runs in
+Study `studies/old_adhoc_and_neg/n2_14o_window0-13_growth.toml` (declared 2026-10-07, amended 2026-10-08 with the screen before any sampling; runs in
 `experiments/N2_14o_sweep_window0-13_growth/`, report in `results/n2_14o/window0-13_growth/`), as it will be run:
 
 - N2 (10e,14o), HF frame, 1.10, 1.50 and 2.50 A; CSF window 0-13, pair window 0-13, seniority set 0-2-4-6-8; CSF-span screen at 1e-12; EN-CSF angles,

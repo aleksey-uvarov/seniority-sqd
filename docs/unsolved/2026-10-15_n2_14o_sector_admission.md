@@ -1,7 +1,7 @@
 # Sector admission on N2 (10e,14o), window 0-13: results report, 2026-10-15/16
 
 Status: done; awaiting the owner. Branch `sector-admission` (worktree `../seniority-sqd-sector-admission`, removed 2026-10-21), merged into `main` 2026-10-21 (`6492103e`).
-- Study: `studies/n2_14o_window0-13_sector_admission.toml`.
+- Study: `studies/old_adhoc_and_neg/n2_14o_window0-13_sector_admission.toml`.
 - Report: `results/n2_14o/window0-13_sector_admission/` (README index, `figures/all_figures.pdf`, `tables/all_tables.pdf`, `csv/`).
 - Pilot at 10o: `docs/unsolved/2026-10-14_sector_admission_pilot.md`.
 
@@ -69,7 +69,7 @@ Each arm runs with exact PT and with `uniform_sectors`. At 2.50 Å, D_res > 1e-8
 sweep call costs: the **timing call** (exact PT only, R = 3 and 9, replicate 1). It is the study's only R = 9 data. D_res > 1e-8 is
 not in the report folder (owner, 2026-10-16); its numbers are in this note.
 
-**Comparisons**, read only from the 14o growth study (`studies/n2_14o_window0-13_growth.toml`):
+**Comparisons**, read only from the 14o growth study (`studies/old_adhoc_and_neg/n2_14o_window0-13_growth.toml`):
 - the **fixed set:** all sectors from round 1, exact PT, plus non-adaptive uniform over every state;
 - **timetable growth:** sectors opened on a schedule, step 4, from the same seed, exact PT.
 
@@ -409,8 +409,8 @@ Data is on disk in the main folder (moved from the worktree on 2026-10-21), not 
 - the growth study's directories and the UCJ runs, in the main folder too (the worktree reached them through symlinks).
 
 ```
-python -m sqdlab.sweep studies/n2_14o_window0-13_sector_admission.toml <experiment>   # one experiment at a time
-python -m sqdlab.report studies/n2_14o_window0-13_sector_admission.toml --compile-tex
+python -m sqdlab.sweep studies/old_adhoc_and_neg/n2_14o_window0-13_sector_admission.toml <experiment>   # one experiment at a time
+python -m sqdlab.report studies/old_adhoc_and_neg/n2_14o_window0-13_sector_admission.toml --compile-tex
 ```
 
 Launchers used are in `logs/`:

@@ -5,7 +5,7 @@
 # 79% (512 states), 12 keeps 85% (2,047), 14 keeps 95% (8,100); there the weight by seniority 0..10 is 0.22 / 0.01 / 0.53 / 0.08 / 0.14 / 0.01.
 # Window floors (energies) not computed yet.
 # SKETCH (2026-10-08, not run): sector growth, scorers, rounds and the CSF-span cutoff on [2Fe-2S] (22e,16o) CASCI. All paths repo-relative.
-# Schema: sqdlab/config.py. Knob names: sqdlab/registry.py. Modelled on studies/n2_14o_window0-13_growth.toml (same arms, same knob block).
+# Schema: sqdlab/config.py. Knob names: sqdlab/registry.py. Modelled on studies/old_adhoc_and_neg/n2_14o_window0-13_growth.toml (same arms, same knob block).
 #
 # The space. 11 alpha + 11 beta electrons in 16 localized orbitals (0-4 Fe_A 3d, 5-10 bridging S 3p, 11-15 Fe_B 3d; fe2s2_22e16o_run.log), so
 # seniority runs 0..10 and Omega <= 10 is the full space. FCI weight by seniority: 10: 0.871, 8: 0.123, 6: 0.0054, 0-4: ~0.0004 (same log).

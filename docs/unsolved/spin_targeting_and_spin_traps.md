@@ -6,7 +6,7 @@ of branch `candidate-proposals` (`experiments/run_candidate_proposals_reference_
 > 1e-4, 1e6 shots), which carry the EN denominator problem below (O-22); an exploratory study, 2026-10-16 to 18
 (`experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`), which found that targeting frees Fe2S2 admission from the
 S = 5 trap and that the EN denominator problem is empty in the setups in use (Proposed fixes 2); the psi_0-referenced angle study,
-2026-10-20 (`studies/n2_14o_window0-13_psi0_angles_spin_targeted.toml`, `docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 7),
+2026-10-20 (`studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_angles_spin_targeted.toml`, `docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 7),
 whose psi_0 angles require the flag (O-28); and every adaptive arm of the end-to-end studies, 2026-10-21
 (`studies/n2_14o_window0-13_end_to_end.toml`, `studies/fe2s2_10o_end_to_end.toml`). The benchmark numbers of the important
 reruns (2026-10-01 to 03) predate the flag and are untargeted. This page collects

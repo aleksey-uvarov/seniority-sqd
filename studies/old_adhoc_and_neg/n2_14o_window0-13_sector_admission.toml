@@ -6,7 +6,7 @@
 # uniform over the admitted states (uniform_sectors, negative control), EN-CSF angles, R = 3 and 9, 1e5 / 1e6 / 1e7 shots, replicate 1:
 #   admission by the support residual norm (1e-4, 1e-6, 1e-8 Ha^2) | admission by the two-state energy lowering (1e-5, 1e-6 Ha);
 #   one experiment per threshold and per seed group: {0} at 1.10 and 1.50 A, the whole sectors {0, 2, 4} at 2.50 A (suffix _sectors0-2-4).
-# Every other knob is the 14o growth study's (studies/n2_14o_window0-13_growth.toml), CSF-span screen 1e-12 included, and seed_salt is that
+# Every other knob is the 14o growth study's (studies/old_adhoc_and_neg/n2_14o_window0-13_growth.toml), CSF-span screen 1e-12 included, and seed_salt is that
 # study's name, so replicate k pairs with its replicate k. Its no-growth and growth arms and the window 0-9 study's UCJ-SQD runs are read
 # only (`dir` entries, symlinks to the main folder). Those directories also hold Good-Turing, 1e8 and round-1-uniform rows: every filter
 # below pins method, shots and rounds. 2026-10-16 (owner): replicates 2-3 for D_res > 1e-6 and D_2state > 1e-6; D_res > 1e-4,

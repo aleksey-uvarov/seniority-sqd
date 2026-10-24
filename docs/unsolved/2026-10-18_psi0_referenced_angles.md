@@ -195,7 +195,7 @@ is ×0.56 / ×0.68 the closed-shell error at 1e7 with 24-34 % fewer determinants
 
 ## 6. Phase 1: pipeline runs without spin targeting (2026-10-18/19)
 
-`studies/n2_14o_window0-13_psi0_referenced_angles.toml`: D_res > 1e-6, R = 3, exact PT and uniform_sectors, seed {0}, replicates
+`studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_referenced_angles.toml`: D_res > 1e-6, R = 3, exact PT and uniform_sectors, seed {0}, replicates
 1-3, whole-sector donors (the method before O-29). Final error after the rotation, ratio psi_0 / fixed closed-shell angles with the
 same seed, geometric mean [min, max] over 3 paired replicates:
 
@@ -241,7 +241,7 @@ Cost: the whole-sector donors were ~3/4 of the c1/c2 work, which was ~90 % of th
 
 ### 7.2 Spin-targeted rerun: setup
 
-`studies/n2_14o_window0-13_psi0_angles_spin_targeted.toml` (declared before any run), 2026-10-20 03:08-06:29, 72 runs, all exit 0.
+`studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_angles_spin_targeted.toml` (declared before any run), 2026-10-20 03:08-06:29, 72 runs, all exit 0.
 Every arm `--enforce_spin_symmetry` with between-round spin completion, seed {0}, D_res > 1e-6, R = 3, exact PT and uniform_sectors,
 1e5-1e7, replicate 1 (earlier three-replicate spreads were ±5-10 %, so single ratios within ~0.9-1.1 are not resolved). Arms: the
 method (psi_0 capped, candidate donors); the control (closed-shell angles, every one capped at π/4); the baseline (closed-shell
@@ -341,8 +341,8 @@ the recomputed errors equal the runs' pre-rotation energies to 1 µHa. Exact PT,
 
 ## 9. Reproduce
 
-Scripts: `experiments/psi0_referenced_angles_analysis_2026-10-20/` (README there). Studies: `studies/n2_14o_window0-13_psi0_referenced_angles.toml`
-(§ 6), `studies/n2_14o_window0-13_psi0_angles_spin_targeted.toml` (§ 7.2-7.4; launcher `run_spin_targeted_chain.sh`). Data, not
+Scripts: `experiments/psi0_referenced_angles_analysis_2026-10-20/` (README there). Studies: `studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_referenced_angles.toml`
+(§ 6), `studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_angles_spin_targeted.toml` (§ 7.2-7.4; launcher `run_spin_targeted_chain.sh`). Data, not
 committed: `experiments/N2_14o_sweep_psi0_referenced_angles/` (its `ucsf_cache/` holds the pair selections and rebuilds both studies
 use) and `experiments/N2_14o_sweep_psi0_angles_spin_targeted/`. Reports: `results/n2_14o/window0-13_psi0_referenced_angles/`,
 `results/n2_14o/window0-13_psi0_angles_spin_targeted/`.

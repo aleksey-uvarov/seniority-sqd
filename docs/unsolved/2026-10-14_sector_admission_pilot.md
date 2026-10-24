@@ -283,8 +283,8 @@ the important reruns' Fe2S2 CASSCF UCJ).
 
 Regenerate:
 ```
-python -m sqdlab.sweep studies/n2_10o_sector_admission.toml --all       # about 70 min + 45 min (2.50 Å seed) on 15 cores
-python -m sqdlab.sweep studies/fe2s2_10o_sector_admission.toml --all    # about 1 h (all states and growth; admission arms are fast)
+python -m sqdlab.sweep studies/old_adhoc_and_neg/n2_10o_sector_admission.toml --all       # about 70 min + 45 min (2.50 Å seed) on 15 cores
+python -m sqdlab.sweep studies/old_adhoc_and_neg/fe2s2_10o_sector_admission.toml --all    # about 1 h (all states and growth; admission arms are fast)
 python -m sqdlab.report studies/<study>.toml --compile-tex              # tectonic
 ```
 

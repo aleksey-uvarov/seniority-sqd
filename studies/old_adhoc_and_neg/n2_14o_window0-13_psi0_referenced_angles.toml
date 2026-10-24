@@ -6,7 +6,7 @@
 # (previous_round_psi0_capped, owner's 2026-10-15 decision); the uncapped variant, run first, is kept as an ablation (1e5-1e7). Seed {0} at all three geometries (2.50 A included: the
 # seniority-0 sector holds the largest FCI weight there, 0.398 against 0.271 / 0.320 for 2 / 4; owner 2026-10-18).
 # Arms, exact PT without amplitude access (en) and uniform over the admitted states (uniform_sectors), D_res > 1e-6 Ha^2, R = 3,
-# 1e5-1e8 shots, replicates 1-3, every other knob as the headline of studies/n2_14o_window0-13_sector_admission.toml:
+# 1e5-1e8 shots, replicates 1-3, every other knob as the headline of studies/old_adhoc_and_neg/n2_14o_window0-13_sector_admission.toml:
 #   psi_0-referenced angles, seed {0}, 1.10 / 1.50 / 2.50 A (new);
 #   fixed closed-shell angles, seed {0}, 2.50 A (new; the existing 2.50 A runs seed {0, 2, 4}, so this separates the seed from the angles);
 #   fixed closed-shell angles: the admission study's headline runs (read only; seed {0} at 1.10 / 1.50, {0, 2, 4} at 2.50 A).

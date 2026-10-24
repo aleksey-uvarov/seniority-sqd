@@ -2,7 +2,7 @@
 # owner: "run things on the smaller N2, every arm, and also 3 and 5 rounds"). Every arm of studies/n2_14o_window0-13_end_to_end.toml
 # (including the 2026-10-22 additions: the residual norm allocation and D_res > 1e-7), with every adaptive arm at R = 3 and R = 5,
 # 1e5-1e7 shots, one replicate. Every EN-CSF angle capped at pi/4 (bug ledger O-31), so a fresh sweep root and its own UCSF cache.
-# The N2 10o settings of studies/n2_10o_sector_admission.toml and the important reruns: the full 10-orbital window, seniority set
+# The N2 10o settings of studies/old_adhoc_and_neg/n2_10o_sector_admission.toml and the important reruns: the full 10-orbital window, seniority set
 # 0-2-4-6, theta_ref 0, orbital energies from the sidecar, no CSF-span screen; seed_salt "n2", so replicate 1 pairs with theirs.
 # Seed {0} at every geometry (as the 14o end-to-end study; the 10o pilot seeded 2.50 A with {0, 2, 4}); sector_step = 6 spans the
 # seniority set, so every sector is open from round 2 and the admission score alone decides. Every adaptive arm:
