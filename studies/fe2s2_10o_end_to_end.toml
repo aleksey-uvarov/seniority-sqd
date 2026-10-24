@@ -20,6 +20,9 @@
 # (owner, 2026-10-22: unsound as a baseline; measured in the localized basis the RHF-UCJ state spreads over nearly every determinant,
 # so it reaches the FCI energy only by sampling nearly the whole space). No 1e8: admission does not depend on the budget here (round 1
 # samples all 252 seed determinants at every shot count).
+# Extended 2026-10-24 (owner; pending experiments entry 2, run with main.py --export_subspace_ground_states, which saves every round's
+# psi_0 and the final state before and after the rotation): replicates 2 and 3 of both D_res > 1e-6 arms (exact PT, R = 3 and 5) and of
+# the spin-targeted uniform baseline, 1e5-1e7. The other methods of those arms keep one replicate.
 
 [study]
 name = "fe2s2_10o_end_to_end"
@@ -93,7 +96,7 @@ default = 1
 systems = ["fe2s2"]
 frame = "CASSCF"
 methods = ["en", "uniform_sectors", "residual_norm"]
-replicates = 1
+replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2): exact PT, R = 3 and 5
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-6_angleref_fixed_reference"
@@ -154,7 +157,7 @@ default = 1
 systems = ["fe2s2"]
 frame = "CASSCF"
 methods = ["en", "uniform_sectors", "residual_norm"]
-replicates = 1
+replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2): exact PT, R = 3 and 5
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"
@@ -385,7 +388,7 @@ default = 1
 systems = ["fe2s2"]
 frame = "CASSCF"
 methods = ["uniform"]
-replicates = 1
+replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2)
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "uniform_baseline_spin_targeted_final_solve"

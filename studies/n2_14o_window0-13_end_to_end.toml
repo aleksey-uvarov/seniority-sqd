@@ -31,6 +31,11 @@
 # R = 3, at 1e7; D_res > 1e-6 at R = 3 and 5 at 1e8 for 2.50 A. Question: is R = 5 better than R = 3 and than the looser threshold
 # beyond seed noise (replicate 1 at 1e7: x0.78-0.82 and x0.81-0.85), and does 2.50 A stay below chemical accuracy at 1e8 (1.235 mHa)?
 # The other cells of these two experiments keep one replicate.
+# Extended 2026-10-24 (owner; pending experiments entry 2, run with main.py --export_subspace_ground_states, which saves every round's
+# psi_0 and the final state before and after the rotation): replicates 2 and 3 of the psi_0 D_res > 1e-6 arm at 1e5 and 1e6 (R = 3 and 5)
+# and at 1e8 for 1.10 and 1.50 A, and of the spin-targeted uniform baseline (1e5-1e8), exact PT for the adaptive arm. Replicate 1 of
+# the psi_0 arm at 1e7 (R = 3 and 5) rerun with the export in its own sweep root (experiments/N2_14o_sweep_end_to_end_psi0_export_reruns_2026-10-24)
+# for its states; it must reproduce the record here. Cells run before 2026-10-24 have no saved states.
 
 [study]
 name = "n2_14o_window0-13_end_to_end"
@@ -411,7 +416,7 @@ default = 1
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 methods = ["uniform"]
-replicates = 1
+replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2), 1e5-1e8
 seed_salt = "n2_14o_window0-13_growth"
 cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
 suffix = "uniform_baseline_spin_targeted_final_solve"

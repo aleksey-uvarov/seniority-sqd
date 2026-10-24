@@ -27,6 +27,12 @@ round 1 alone.
 
 ## 2. Seeds 2 and 3 for the headline ratios (queued 2026-10-23, to run after the per-round psi_0 export)
 
+**Launched 2026-10-24 00:23** with the export on (`experiments/seed_queue_with_states_2026-10-24/run_seed_queue_with_states_chain.sh`,
+uncommitted code of that night in its `logs/code_diff_at_launch.patch`), every cell below plus replicate 1 of the N2 psi_0 arm at 1e7
+(R = 3 and 5, 3 geometries) rerun in its own sweep root for its states. **Finished 2026-10-24 09:29**, every step exit 0, lowest free
+memory 34 %, no guard pause; the 6 reruns reproduce the record in every recorded digit (`logs/check_reruns_and_state_files.txt`). Still to
+do: the inventory rows (with the seed results), then delete this entry.
+
 Owner, 2026-10-23: quantitative main-text claims need seeds on both sides of every headline ratio, R = 5 on both systems, and seeds
 at 1e8 for 1.10 and 1.50 A. Run with the per-round psi_0 export of `docs/handoff_2026-10-23_round_state_export_and_replicate_queue.md`
 switched on, so these runs also feed the state comparison without reruns. Exact PT without amplitude access, spin-targeted,
