@@ -825,6 +825,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         ('export_allocation', '--export_allocation'),
         ('export_round_history', '--export_round_history'),
         ('export_pair_amplitudes', '--export_pair_amplitudes'),
+        ('export_subspace_ground_states', '--export_subspace_ground_states'),
         ('adaptive_sampling', '--adaptive_sampling'),
         ('rotate_orbitals', '--rotate_orbitals'),
         ('theta_ref_hf', '--theta_ref_hf'),
@@ -885,7 +886,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             cmd.extend(['--rotation_output_dir', str(results_dir)])
 
     if (config.get('export_allocation') or config.get('export_round_history')
-            or config.get('export_pair_amplitudes')) and results_dir:
+            or config.get('export_pair_amplitudes') or config.get('export_subspace_ground_states')) and results_dir:
         cmd.extend(['--output_dir', str(results_dir)])
 
     if config.get('clairvoyant') and config.get('clairvoyant_cutoff') is not None:
@@ -1721,6 +1722,11 @@ Examples:
                             '--export_round_history to main.py; only valid when '
                             '--adaptive-sampling is true (main.py raises otherwise, since '
                             'non-adaptive allocation has no rounds to record).')
+    parser.add_argument('--export-subspace-ground-states', action='store_true',
+                       help='Export the subspace ground states (psi_0 after every adaptive round in a sampling call; the '
+                            'final eigenvector before and after the orbital rotation, with the rotation matrix, in a '
+                            'diagonalizing call) as .npz files in the results directory. Forwarded as '
+                            '--export_subspace_ground_states to main.py; not part of the resume key.')
     parser.add_argument('--export-pair-amplitudes', action='store_true',
                        help='Export the global (i,a) pair-amplitude pool and each CSF\'s '
                             'selected-pair/rotation-angle table to CSV files in the results '
@@ -1860,8 +1866,12 @@ Examples:
                         'loky pool, not threads); each of --n-jobs outer workers spawns its own '
                         'nparal-way inner pool, so total concurrent processes can reach '
                         'n_jobs * nparal (default: n_jobs/n_jobs = 1)')
-    
-    return parser.parse_args()
+
+    args = parser.parse_args()
+    if args.export_subspace_ground_states and not (args.sample_only or args.from_samples):
+        # main.py exports the rounds' psi_0 in a sample-only call and the final state in a read_only one, never in one full call
+        parser.error('--export-subspace-ground-states needs --sample-only or --from-samples')
+    return args
 
 
 def parse_bool_list(bool_str: str) -> List[bool]:
@@ -2049,6 +2059,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     export_allocation = getattr(args, 'export_allocation', False)
     export_round_history = getattr(args, 'export_round_history', False)
     export_pair_amplitudes = getattr(args, 'export_pair_amplitudes', False)
+    export_subspace_ground_states = getattr(args, 'export_subspace_ground_states', False)
 
     # Build adaptive sampling dimension. --adaptive-sampling is a comma-separated
     # bool list (like --split-spins/--avo/--enrich-samples) so "true,false" sweeps
@@ -2126,6 +2137,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'export_allocation': [export_allocation],
             'export_round_history': [export_round_history],
             'export_pair_amplitudes': [export_pair_amplitudes],
+            'export_subspace_ground_states': [export_subspace_ground_states],
             'eigensolver_tol': eigensolver_tol_list,
         }
         if seniorities_sets_list is not None:
@@ -2187,6 +2199,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'export_allocation': [export_allocation],
             'export_round_history': [export_round_history],
             'export_pair_amplitudes': [export_pair_amplitudes],
+            'export_subspace_ground_states': [export_subspace_ground_states],
             'eigensolver_tol': eigensolver_tol_list,
         }
         param_ranges['sample_only'] = [True]
@@ -2464,6 +2477,12 @@ if __name__ == "__main__":
         if args.nparal is not None:
             for cfg in configs:
                 cfg['nparal'] = args.nparal
+        # the processing call decides, not the sample record: a sample written without it still gets its final state; a
+        # split-spin cell (main.py has no export there) is processed without it
+        for cfg in configs:
+            cfg['export_subspace_ground_states'] = args.export_subspace_ground_states and not cfg.get('split_spins')
+        if args.export_subspace_ground_states and any(cfg.get('split_spins') for cfg in configs):
+            print("--export-subspace-ground-states: split-spin cells are processed without it (not implemented there)")
     else:
         # Option A: Generate fresh parameter grid across multiple molecules
         print(f"Generating parameter grid for sample only mode across multiple molecules...")

@@ -450,6 +450,7 @@ def adaptive_sample(
     rebuild_candidates_fn: Optional[Callable[[List[str], List[Any], float, np.ndarray],
                                              Tuple[Dict[str, Any], Dict[str, float], Dict[str, Any]]]] = None,
     rebuild_admitted_only: bool = False,
+    on_round_ground_state: Optional[Callable[..., None]] = None,
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
@@ -497,6 +498,12 @@ def adaptive_sample(
         rebuild keeps): the candidates are scored as they are, only the admitted ones are rebuilt, and those are scored again
         so the recorded diagnostics (D_2state, capture fraction) describe the sampled states (main.py
         --en_csf_angle_donor_source round_admitted_candidates).
+    on_round_ground_state : callable(**round_state), optional
+        Called after every round whose diagonalization succeeded (main.py --export_subspace_ground_states), with
+        ``round`` (1-indexed), ``energy`` (E0, Ha), ``eigensolver_tol``, ``bag`` (the determinant list in the order of
+        ``coefficients``; it keeps growing, so copy what you need), ``coefficients`` (psi_0 in PyCI's phase convention),
+        ``enrichment_only_decimals`` (bag keys only spin completion added, never drawn), ``active_uids`` and ``shots`` (the
+        round's active states and the shots each got). It must not change them; nothing it does reaches the sampling.
     per_state_seed : int, optional
         If given, state i's draws in round r come from default_rng([per_state_seed, r, i]) instead of the
         shared `rng`, so a state's random numbers do not depend on how many shots OTHER states got.
@@ -876,6 +883,12 @@ def adaptive_sample(
                 # next round's adaptation falls back to uniform instead.
                 diag_cache.clear()
                 print(f"     diag hiccup: {e}")
+        # outside the try: an error of the callback must stop the run, not pass for a diag hiccup (which changes the
+        # next round's allocation)
+        if on_round_ground_state is not None and _round_E0 is not None:
+            on_round_ground_state(round=r + 1, energy=_round_E0, eigensolver_tol=_round_tol, bag=unique_sds,
+                                  coefficients=diag_cache['_vec'], enrichment_only_decimals=enrichment_only_decimals,
+                                  active_uids=act_uids, shots=[budget[u] for u in act_uids])
 
         round_summary.append({
             "round": r + 1,

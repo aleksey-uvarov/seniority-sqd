@@ -50,6 +50,7 @@ class MicroCasscfResult(TypedDict):
     obt_spatial: np.ndarray
     tbt_spatial: np.ndarray
     ham: Optional["pyci.hamiltonian"]
+    orbital_rotation: np.ndarray
     S2_before: NotRequired[float]
     S2_after: NotRequired[float]
 
@@ -67,6 +68,19 @@ def flatten_tbt4D_to_V2D(tbt: np.ndarray) -> np.ndarray:
 
     return v2d
 
+
+def orbital_rotation_matrix(x_orbrot: np.ndarray, list_orb_rot: Pairs, n_spatialmo: int) -> np.ndarray:
+    """O = expm(kappa), kappa antisymmetric with kappa[i, j] = x for each pair (i, j): the rotated orbital j is
+    sum_p O[p, j] phi_p, so h_new = O.T @ h @ O (orthogonal_transform_obt_tbt)."""
+    kappa_mat = np.zeros([n_spatialmo, n_spatialmo])
+
+    for ix, (iorb, jorb) in enumerate(list_orb_rot):
+        kappa_mat[iorb, jorb] = x_orbrot[ix]
+        kappa_mat[jorb, iorb] = -x_orbrot[ix]
+
+    return expm(kappa_mat)
+
+
 def orthogonal_transform_obt_tbt(
     x_orbrot: np.ndarray, list_orb_rot: Pairs, obt_spatial: np.ndarray, tbt_phys_spatial: np.ndarray,
     l_return_tbt2D: bool = False, l_return_spatial: bool = False,
@@ -79,14 +93,7 @@ def orthogonal_transform_obt_tbt(
         raise ValueError("Cannot return both 2D tbt and spatial integrals.")
 
 
-    n_spatialmo = obt_spatial.shape[0]
-    kappa_mat = np.zeros([n_spatialmo, n_spatialmo])
-
-    for ix, (iorb, jorb) in enumerate(list_orb_rot):
-        kappa_mat[iorb, jorb] = x_orbrot[ix]
-        kappa_mat[jorb, iorb] = -x_orbrot[ix]
-
-    Omat = expm(kappa_mat)
+    Omat = orbital_rotation_matrix(x_orbrot, list_orb_rot, obt_spatial.shape[0])
 
     # 1-body: h_new = O.T @ h @ O (Standard matrix multiplication)
     obt_spatial_trans = Omat.T @ obt_spatial @ Omat
@@ -404,6 +411,8 @@ def micro_casscf(
     Monotonically lowers E_diag each cycle (variational principle). This is
     main.py --rotate_orbitals's only code path; max_macro=1 (default) is
     the single-shot case, no separate one-shot logic elsewhere.
+    ``orbital_rotation`` is the product of every cycle's rotation, U = O_1 O_2 ... O_n: the final orbital j is
+    sum_p U[p, j] phi_p in the input orbitals, and the final integrals are U.T @ h @ U.
     """
     wfn, coeffs = wfn_initial, coeffs_initial
     obt_cur, tbt_cur = obt_spatial, tbt_spatial
@@ -411,6 +420,7 @@ def micro_casscf(
     e_prev = None
     energy_history = []
     converged = False
+    orbital_rotation = np.eye(obt_spatial.shape[0])
 
     for it in range(max_macro):
         rdm1, rdm2_2d = extract_rdms_from_pyci(wfn, coeffs)
@@ -421,6 +431,7 @@ def micro_casscf(
             rot["obt_rot_spatial"], rot["tbt_rot_spatial"], Enuc, wfn, tol=eigensolver_tol, total_spin=total_spin
         )
         obt_cur, tbt_cur = rot["obt_rot_spatial"], rot["tbt_rot_spatial"]
+        orbital_rotation = orbital_rotation @ orbital_rotation_matrix(rot["x_opt"], rot["list_orb_rot"], obt_cur.shape[0])
         energy_history.append(e_diag)
         if verbose:
             print(f"[micro-CASSCF] iter {it}: E={e_diag:.10f}", file=sys.stderr)
@@ -433,7 +444,7 @@ def micro_casscf(
     return {
         "converged": converged, "n_macro": it + 1, "E_final": e_diag,
         "energy_history": energy_history, "wfn": wfn, "coeffs": coeffs,
-        "obt_spatial": obt_cur, "tbt_spatial": tbt_cur, "ham": ham_rot,
+        "obt_spatial": obt_cur, "tbt_spatial": tbt_cur, "ham": ham_rot, "orbital_rotation": orbital_rotation,
     }
 
 

@@ -19,7 +19,7 @@ def test_pairing_independent_of_directory():
     assert seed_for('n2','1.10',1)!=seed_for('n2','1.10',2)
 
 
-@pytest.mark.parametrize('name',['n2_important_reruns','fe2s2_important_reruns','old_adhoc_and_neg/h2o_important_reruns','n2_14o_window0-13_growth','fe2s2_22e16o_growth'])
+@pytest.mark.parametrize('name',['n2_important_reruns','fe2s2_important_reruns','old_adhoc_and_neg/h2o_important_reruns','old_adhoc_and_neg/n2_14o_window0-13_growth','fe2s2_22e16o_growth'])
 def test_all_declared_argv_parse_in_existing_driver(name,monkeypatch):
     study=load_study_or_skip(f'studies/{name}.toml')
     for exp in study.experiments.values():

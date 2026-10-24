@@ -610,6 +610,11 @@ def validate_arguments(args: Any) -> None:
     if args.export_round_history and not args.adaptive_sampling:
         raise ValueError("--export_round_history requires --adaptive_sampling "
                           "(non-adaptive allocation has no rounds to record)")
+    if args.export_subspace_ground_states and args.split_spins:
+        raise NotImplementedError("--export_subspace_ground_states is not implemented for --split_spins")
+    if args.export_subspace_ground_states and not (args.sample_only or args.read_only):
+        raise ValueError("--export_subspace_ground_states needs --sample_only (the rounds' psi_0) or --read_only (the final state, "
+                         "named after its --read_from sample file), as the sweeps' sample and post-processing calls")
     if args.enrich_between_rounds and not args.adaptive_sampling:
         raise ValueError("--enrich_between_rounds requires --adaptive_sampling "
                           "(non-adaptive sampling has no rounds; use --enrich_samples)")
@@ -1163,6 +1168,14 @@ def make_parser():
                              "non-adaptive allocation has no rounds to record.",
                         action="store_true")
 
+    parser.add_argument("--export_subspace_ground_states",
+                        help="export the subspace ground states as compressed .npz files in --output_dir: with "
+                             "--sample_only, psi_0 of every adaptive round on that round's bag (round_psi0_<round-file "
+                             "stem>.npz; none without a per-round diagonalization); with --read_only, the final eigenvector "
+                             "before and, with --rotate_orbitals, after the orbital rotation, with the rotation matrix "
+                             "(final_state_<sample file stem>_<enrich>_<rotation>.npz). Results are unchanged.",
+                        action="store_true")
+
     parser.add_argument("--export_pair_amplitudes",
                         help="export the global (i,a) pair-amplitude pool and each CSF's "
                              "selected-pair/rotation-angle table to CSV files. Debug/"
@@ -1494,6 +1507,33 @@ def write_ucsf_states(tagged_states: List[Tuple[Any, str]], round_history: List[
             writer.writerow((uid, len(open_shells), "-".join(str(p) for p in open_shells), len(state[0]),
                              first_active.get(uid, ""), last[uid]["shots_cumulative"], last[uid]["seen_count"]))
     print(f"UCSF states written to {filepath}")
+
+
+# How --export_subspace_ground_states files store a determinant and the sign of its coefficient (written into every file)
+SUBSPACE_GROUND_STATE_CONVENTION = (
+    "PyCI: a determinant is (alpha string, beta string), bit p set when spatial orbital p is occupied, with spin "
+    "orbitals ordered alpha 0..n-1 then beta 0..n-1 (not the interleaved order of Helm_between_SDs, "
+    "utils_sample_reallocation_optimized.pyci_to_interleaved_phase). The orbitals are the FCIDUMP's, except for "
+    "coefficients_after_rotation: the rotated orbitals phi'_j = sum_p orbital_rotation[p, j] phi_p")
+
+
+def determinant_strings(sds: List[Any]) -> Tuple[np.ndarray, np.ndarray]:
+    """(alpha, beta) uint64 strings of a determinant list in the triplet format, in its order (spinorb_to_ab_bitstrings,
+    vectorized)."""
+    occupations = np.array([sd[0][0] for sd in sds]).astype(np.uint64)      # interleaved alpha/beta occupations
+    if occupations.shape[1] // 2 > 64:
+        raise ValueError(f"alpha/beta strings hold at most 64 spatial orbitals, got {occupations.shape[1] // 2}")
+    weights = np.uint64(1) << np.arange(occupations.shape[1] // 2, dtype=np.uint64)
+    return occupations[:, 0::2] @ weights, occupations[:, 1::2] @ weights
+
+
+def write_subspace_ground_state(output_dir: str, filename: str, **arrays: Any) -> None:
+    """One subspace ground state as a compressed .npz (--export_subspace_ground_states), with its phase convention."""
+    os.makedirs(output_dir, exist_ok=True)
+    filepath = os.path.join(output_dir, filename)
+    np.savez_compressed(filepath, phase_convention=SUBSPACE_GROUND_STATE_CONVENTION, **arrays)
+    # stderr: the sweep driver reads the energy from the last stdout line, which the final state's export follows
+    print(f"Subspace ground state written to {filepath}", file=sys.stderr)
 
 
 def write_pair_amplitude_pool(pool_rows: List[Tuple[List[int], float, float]], output_dir: str,
@@ -1972,6 +2012,8 @@ if __name__=="__main__":
         unique_sd_map = {}  # sd_decimal -> sd object
         round_history: Optional[List[Dict[str, Any]]] = None  # only populated on the adaptive path
         round_summary: Optional[List[Dict[str, Any]]] = None  # only populated on the adaptive path
+        round_ground_states: List[Dict[str, Any]] = []         # --export_subspace_ground_states, adaptive path only
+        first_drawn_round: List[int] = []                       # per bag position: the first kept round it was drawn by (0: not)
 
         if not args.adaptive_sampling:
             for i_state, (state, uid) in enumerate(tagged_states):
@@ -2070,6 +2112,19 @@ if __name__=="__main__":
                 raise ValueError(
                     f"Unknown adaptive scorer: {args.adaptive_sampling_scorer}")
 
+            def keep_round_ground_state(*, round, energy, eigensolver_tol, bag, coefficients, enrichment_only_decimals,
+                                        active_uids, shots):
+                # the bag only grows, in order (adaptive_sample), so a round's bag is the first len(bag) determinants of the
+                # returned one; whether each was drawn by now is read here, as spin partners can be drawn in a later round
+                first_drawn_round.extend([0] * (len(bag) - len(first_drawn_round)))
+                for i, sd in enumerate(bag):
+                    if not first_drawn_round[i] and int(sd[1][0]) not in enrichment_only_decimals:
+                        first_drawn_round[i] = round
+                round_ground_states.append(dict(
+                    round=round, energy=energy, eigensolver_tol=np.nan if eigensolver_tol is None else eigensolver_tol,
+                    bag_size=len(bag), coefficients=np.array(coefficients, dtype=float),
+                    active_uids=np.array(active_uids, dtype=str), active_shots=np.array(shots, dtype=np.int64)))
+
             unique_sds_adaptive, shot_allocator, round_history, round_summary = adaptive_sample(
                 tagged_states=tagged_states,
                 total_shots=args.shots,
@@ -2089,6 +2144,7 @@ if __name__=="__main__":
                 rebuild_candidates_fn=rebuild_candidates_fn,
                 rebuild_admitted_only=EN_CSF_ANGLE_DONOR_SOURCES[
                     args.en_csf_angle_donor_source].rebuild_admitted_candidates_only,
+                on_round_ground_state=keep_round_ground_state if args.export_subspace_ground_states else None,
                 **schedule_options,
             )
             if rebuild_candidates_fn is not None:
@@ -2108,7 +2164,7 @@ if __name__=="__main__":
 
         _checkpoint("adaptive_sampling" if args.adaptive_sampling else "sampling")
 
-        if args.export_allocation or args.export_round_history:
+        if args.export_allocation or args.export_round_history or args.export_subspace_ground_states:
             _mol_stem = os.path.splitext(os.path.basename(args.input))[0]
             _alloc_method = (
                 f"clairvoyant_cut{args.clairvoyant_cutoff}" if args.clairvoyant
@@ -2203,6 +2259,22 @@ if __name__=="__main__":
                     write_scorer_diagnostics(scorer.diagnostics, args.output_dir,
                                              f"scorer_diagnostics{_fname_stem}.csv")
 
+            if round_ground_states:
+                # one file per cell, like the other round files (and as short: names reach the 255-byte limit): the last
+                # kept round's bag once, then per round its size, E0 and psi_0 on it, and its active states and shots
+                alpha, beta = determinant_strings(unique_sds_adaptive[:round_ground_states[-1]["bag_size"]])
+                per_round = {f"{name}_round{state['round']}": state[name] for state in round_ground_states
+                             for name in ("coefficients", "active_uids", "active_shots")}
+                write_subspace_ground_state(
+                    args.output_dir, f"round_psi0{_fname_stem}.npz", fcidump=args.input, norb=obt_spatial.shape[0],
+                    alpha_strings=alpha, beta_strings=beta, first_drawn_round=np.array(first_drawn_round[:len(alpha)]),
+                    **{name: np.array([state[name] for state in round_ground_states])
+                       for name in ("round", "energy", "eigensolver_tol", "bag_size")},
+                    **per_round)
+            elif args.export_subspace_ground_states:
+                print("--export_subspace_ground_states: no round was diagonalized (non-adaptive sampling, or a scorer "
+                      "without psi_0), so there is no round_psi0 file", file=sys.stderr)
+
         unique_sds = list(unique_sd_map.values())
 
         # Pre-enrichment composition, logged unconditionally (cheap: just
@@ -2295,6 +2367,7 @@ if __name__=="__main__":
         print(f"[TIMING] total: {time.perf_counter() - _t_start:.3f}s", file=sys.stderr)
         print(e_vals[0])
 
+        rotation = None
         if args.rotate_orbitals:
             if fcidump_data.get("MS2", 0) != 0:
                 # write_rotated_fcidump (orbital_rotation_utils.py) always
@@ -2313,7 +2386,7 @@ if __name__=="__main__":
             # (see tbt_phys_spatial_to_spin in utilcsf.py).
             tbt_spatial = tbt[0::2, 0::2, 0::2, 0::2]
 
-            run_rotation_and_report(
+            rotation = run_rotation_and_report(
                 obt_spatial, tbt_spatial, Enuc, wfn, e_vecs5[0, :], e_vals[0],
                 gradient_method=args.rotation_gradient_method, max_macro=args.rotation_max_macro,
                 output_dir=args.rotation_output_dir,
@@ -2321,6 +2394,29 @@ if __name__=="__main__":
                 eigensolver_tol=final_tol,
                 total_spin=target_total_spin,
             )
+
+        if args.export_subspace_ground_states:
+            # named after the sample file (the record's read_from: sampled_sds_<x>.txt -> final_state_<x>_<processing>.npz)
+            # and the processing knobs a from-samples sweep crosses (spin completion, rotation; split spins is refused), so
+            # several post-processings of one output directory never share a file
+            sample_name = os.path.splitext(os.path.basename(args.read_from))[0].removeprefix("sampled_sds_")
+            processing_name = (("enrich_" if args.enrich_samples else "noenrich_")
+                               + (f"rotated_{args.rotation_gradient_method}_mm{args.rotation_max_macro}"
+                                  if args.rotate_orbitals else "unrotated"))
+            dets = wfn.to_det_array()              # (n, 2, 1) uint64: the solve's own order (norb <= 64, _spinorb_to_ab)
+            final_state = dict(alpha_strings=dets[:, 0, 0], beta_strings=dets[:, 1, 0], energy_before_rotation=e_vals[0],
+                               coefficients_before_rotation=e_vecs5[0, :], eigensolver_tol=final_tol, fcidump=args.input,
+                               norb=obt_spatial.shape[0])
+            if rotation is not None:
+                # the rotated re-solve's wave function (PyCI add_dets_from_wfn) lists the same determinants in another
+                # order: its coefficients are put in the unrotated order
+                position = {det.tobytes(): i for i, det in enumerate(rotation["wfn"].to_det_array())}
+                order = np.array([position[det.tobytes()] for det in dets])
+                final_state.update(energy_after_rotation=rotation["E_final"],
+                                   coefficients_after_rotation=np.asarray(rotation["coeffs"])[order],
+                                   orbital_rotation=rotation["orbital_rotation"], rotation_macro_iterations=rotation["n_macro"],
+                                   rotation_converged=rotation["converged"])
+            write_subspace_ground_state(args.output_dir, f"final_state_{sample_name}_{processing_name}.npz", **final_state)
     else:
         myci = pyscf.fci.selected_ci.SelectedCI()
         ci_strs_a = set()

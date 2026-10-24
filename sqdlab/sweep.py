@@ -126,6 +126,7 @@ def plan(study: Study, exp: Experiment, *, replicates=None, only=None) -> list[C
                       '--export-allocation','--n-jobs',str(jobs('sampling',method)),'--nparal','1']
                 if mode=='sample_only':argv.append('--sample-only')
                 if method != 'uniform':argv.append('--export-round-history')
+                if exp.export_subspace_ground_states:argv.append('--export-subspace-ground-states')
                 calls.append(Call('sample' if exp.post is not None else 'full',group.name,rep,method,tuple(argv),out,seed))
                 if exp.post is not None:
                     samples=samples_dir(root,group.name,rep,method,molecule);out=pp_dir(samples,exp.pp_label)
@@ -133,6 +134,7 @@ def plan(study: Study, exp: Experiment, *, replicates=None, only=None) -> list[C
                           *driver_args(knobs,method,call='processing'),'--from-samples',
                           '--jsonl-dir',str(samples),'--sds-dir',str(samples),'--output-dir',str(out),
                           '--seed',str(seed),'--match-seed','--n-jobs',str(jobs('processing',method)),'--nparal','1']
+                    if exp.export_subspace_ground_states:argv.append('--export-subspace-ground-states')
                     calls.append(Call('pp',group.name,rep,method,tuple(argv),out,seed))
     return [*warmups.values(),*calls]
 

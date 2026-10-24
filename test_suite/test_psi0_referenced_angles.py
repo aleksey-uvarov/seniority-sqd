@@ -299,7 +299,7 @@ def test_sqdlab_reads_legacy_records_as_the_current_reference_and_their_cap_rule
 
 def test_sqdlab_refuses_a_legacy_declaration_and_a_misdeclared_arm(tmp_path):
     from sqdlab.config import ConfigError, load_study
-    source = open(os.path.join(_ROOT, "studies", "n2_14o_window0-13_psi0_angles_spin_targeted.toml")).read()
+    source = open(os.path.join(_ROOT, "studies", "old_adhoc_and_neg", "n2_14o_window0-13_psi0_angles_spin_targeted.toml")).read()
     for old, new, message in [
             ('en_csf_angle_reference = "fixed_reference"', 'en_csf_angle_reference = "closed_shell_reference_capped"',
              "not among the current values"),

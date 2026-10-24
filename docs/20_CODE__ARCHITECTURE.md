@@ -501,6 +501,19 @@ determinant counts the sweep parses; stderr carries `[TIMING]`, `[SPIN]`, `[THET
 `sampled_sds_*.txt`, `shot_allocation_*.txt`, `round_history_*.csv`, `round_summary_*.csv`,
 `pair_amplitude_pool_*.csv`, `csf_pair_selection_*.csv` (15 fields, `main.write_csf_pair_selection`).
 
+Subspace ground states (`--export_subspace_ground_states`, off by default, 2026-10-24; sqdlab: `export_subspace_ground_states = true`
+in `[study]` or an `[[experiment]]`, which needs a `post` section; not in the driver's resume key). The sample call writes
+`round_psi0_<round-file stem>.npz`: the last diagonalized round's bag once (`alpha_strings`, `beta_strings`, uint64, bit p = orbital p;
+`first_drawn_round`, 0 for a determinant only spin completion added), per round `round`, `energy` (E0), `eigensolver_tol`, `bag_size`
+(round r's bag is the first `bag_size` determinants: the bag only grows, in order), and `coefficients_round<r>` (psi_0, PyCI phase
+convention), `active_uids_round<r>`, `active_shots_round<r>`. A cell without a per-round diagonalization (non-adaptive) has none. The
+read_only call writes `final_state_<sample file stem without sampled_sds_>_<enrich|noenrich>_<rotated_<method>_mm<n>|unrotated>.npz`:
+the final bag in the solve's order, `energy_before_rotation`, `coefficients_before_rotation` and, with a rotation, `orbital_rotation` U
+(rotated orbital j = sum_p U[p, j] phi_p; integrals U.T h U), `energy_after_rotation`, `coefficients_after_rotation` (in the rotated
+orbitals, put in the unrotated determinant order: PyCI's `add_dets_from_wfn` reorders), `rotation_macro_iterations`, `rotation_converged`.
+Every file carries its `phase_convention` text. Not for `--split_spins` or a call that both samples and diagonalizes (no sample file to
+name the final state after). Footprint: Fe2S2 (10e,10o) 1e7 R = 5, 0.41 + 0.26 MB.
+
 ---
 
 ## 5. Conventions that cross files

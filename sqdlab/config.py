@@ -157,6 +157,7 @@ class Experiment:
     resources: Resources
     stage_outputs: bool
     groups: tuple[Group, ...] = ()
+    export_subspace_ground_states: bool = False    # main.py --export_subspace_ground_states in the sweep's calls
 
     def cell_knobs(self, group: Group, method: str) -> KnobValues:
         """Knob values of one (group, method) driver call; method settings override the
@@ -386,7 +387,7 @@ def experiment_name(study: str, systems: tuple[str, ...], frame: str, driver: Dr
 _LEGACY_KEYS = ("dir", "generate", "label", "tags", "driver", "frame", "systems")
 _GENERATED_KEYS = ("label", "tags", "driver", "frame", "system", "systems", "methods", "replicates", "knobs",
                    "method_knobs", "post", "pp_label", "cache_dir", "seed_salt", "resources", "stage_outputs",
-                   "suffix", "generate")
+                   "export_subspace_ground_states", "suffix", "generate")
 
 
 def _parse_tags(raw: Mapping[str, Any], where: str) -> Mapping[str, Any]:
@@ -443,7 +444,9 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
     salt = str(t.get("seed_salt", study["name"]))
     common = dict(label=t.get("label"), driver=driver, generate=True, tags=_parse_tags(t.get("tags", {}), where),
                   frame=t["frame"], systems=names, replicates=replicates, seed_salt=salt, resources=resources,
-                  stage_outputs=bool(t.get("stage_outputs", study.get("stage_outputs", False))))
+                  stage_outputs=bool(t.get("stage_outputs", study.get("stage_outputs", False))),
+                  export_subspace_ground_states=bool(t.get("export_subspace_ground_states",
+                                                           study.get("export_subspace_ground_states", False))))
     if driver == "ucj":
         extra = sorted({"methods", "method_knobs", "post", "pp_label", "cache_dir"} & set(t))
         if extra:
@@ -465,6 +468,9 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
         if set(method_knobs) - set(methods):
             raise ConfigError(f"{where}.method_knobs names methods outside {where}.methods")
         post = _knob_values(t["post"], f"{where}.post") if "post" in t else None
+        if common["export_subspace_ground_states"] and post is None:
+            raise ConfigError(f"{where}: export_subspace_ground_states needs a post section: main.py exports the rounds' psi_0 "
+                              "in the sample call and the final state in the post-processing call, not in one full call")
         if post is not None:
             _check_stage_placement(where, [("knobs", knobs), *((f"method_knobs.{m}", v) for m, v in
                                                               method_knobs.items()), ("post", post)])
@@ -618,7 +624,7 @@ def load_study(path: str | Path) -> Study:
     top = _check_keys(raw, path.name, ("study", "systems"), ("experiment", "labels") + ANALYSIS_SECTIONS)
     s = _check_keys(top["study"], "study", ("name", "label"),
                     ("chem_acc_ha", "min_shots", "timezone", "output_dir", "exclude_dirs", "stage_outputs",
-                     "sweep_root", "name_knobs", "fixed_conditions", "held_fixed"))
+                     "export_subspace_ground_states", "sweep_root", "name_knobs", "fixed_conditions", "held_fixed"))
     if not isinstance(s.get("held_fixed", {}), dict) or set(s.get("held_fixed", {})) - set(KNOBS):
         raise ConfigError(f"study.held_fixed must map registry knobs to one value each, e.g. {{ rounds = 3, window = 1 }}; known {sorted(KNOBS)}")
     unknown = sorted(set(s.get("name_knobs", ())) - set(KNOBS))
