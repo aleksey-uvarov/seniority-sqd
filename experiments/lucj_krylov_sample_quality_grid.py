@@ -29,6 +29,8 @@ THREAD_VARS = ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'VE
                'NUMEXPR_NUM_THREADS', 'PYCI_NUM_THREADS')
 BUDGETS = (10_000, 100_000, 1_000_000, 10_000_000)
 EIGENSOLVER_TOL = "1e-08"
+# Uniform control: small budgets, because 1e3 uniform shots already fill the 10o split-spin product space (amendment 6)
+UNIFORM_CONTROL_BUDGETS = (10, 30, 100, 300, 1_000, 10_000)
 
 N2_DIR = MAIN / "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes"
 N2_UCJ = MAIN / "experiments/N2_sweep_important_reruns/n2_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none"
@@ -134,6 +136,18 @@ def skqd_jobs():
                                    initial_determinant=initial, time_step=dt, krylov_dimension=KRYLOV_DIMENSION, argv=argv)
 
 
+def uniform_jobs():
+    """Post-hoc control (DECLARED_DESIGN.md, amendment 6): uniform determinant sampling, same seeds, budgets and solve."""
+    for system in SKQD_SYSTEMS:
+        for replicate, seed in replicate_seeds(system).items():
+            for shots in UNIFORM_CONTROL_BUDGETS:
+                argv = [sys.executable, str(WORKTREE / "experiments" / "uniform_determinant_sampling_control.py"),
+                        str(SYSTEMS[system]["fcidump"]), "--shots", str(shots), "--seed", str(seed),
+                        "--eigensolver_tol", EIGENSOLVER_TOL]
+                yield dict(family="uniform", arm="R0_uniform_determinants", system=system, replicate=replicate, seed=seed,
+                           shots=shots, argv=argv)
+
+
 def job_key(job):
     return f"{job['arm']}|{job['system']}|{job['replicate']}|{job['shots']}"
 
@@ -150,7 +164,7 @@ def provenance():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("family", choices=["lucj", "skqd"])
+    parser.add_argument("family", choices=["lucj", "skqd", "uniform"])
     parser.add_argument("--workers", type=int, default=5)
     parser.add_argument("--only_system", default=None, help="Run one system only (smoke runs)")
     parser.add_argument("--only_shots", type=int, default=None, help="Run one budget only (smoke runs)")
@@ -161,7 +175,7 @@ def main():
     if records.exists():
         with records.open() as fh:
             done = {r["key"] for r in map(json.loads, fh) if r["exit_code"] == 0}
-    jobs = [j for j in (lucj_jobs() if args.family == "lucj" else skqd_jobs())
+    jobs = [j for j in {"lucj": lucj_jobs, "skqd": skqd_jobs, "uniform": uniform_jobs}[args.family]()
             if job_key(j) not in done and (args.only_system in (None, j["system"]))
             and (args.only_shots in (None, j["shots"]))]
     (DATA / "skqd_diagnostics").mkdir(exist_ok=True)
