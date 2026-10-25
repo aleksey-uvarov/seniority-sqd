@@ -58,6 +58,8 @@ LUCJ_ARMS = {   # arm: (connectivity, compressed, n_reps); U1/U3 rerun the store
 LUCJ_SYSTEMS = ("n2_1.10", "n2_1.50", "n2_2.50", "fe2s2_rhf")
 SKQD_SYSTEMS = ("n2_1.10", "n2_1.50", "n2_2.50", "fe2s2_rhf", "fe2s2_casscf")
 SKQD_INITIAL_DETERMINANTS = ("aufbau", "lowest_diagonal_energy")
+# aufbau is the lowest-diagonal-energy determinant here (reference/fci_and_spectrum.csv): one arm (amendment 5)
+SKQD_AUFBAU_IS_LOWEST_DIAGONAL = ("n2_1.10", "n2_1.50")
 SKQD_TIME_STEPS = ("pi_over_spectral_range", "1.0")
 KRYLOV_DIMENSION = 15
 
@@ -117,13 +119,15 @@ def skqd_jobs():
     for system in SKQD_SYSTEMS:
         for replicate, seed in replicate_seeds(system).items():
             for initial in SKQD_INITIAL_DETERMINANTS:
+                if initial == "lowest_diagonal_energy" and system in SKQD_AUFBAU_IS_LOWEST_DIAGONAL:
+                    continue
                 for dt in SKQD_TIME_STEPS:
                     arm = f"SKQD_{initial}_dt-{dt}_d{KRYLOV_DIMENSION}"
                     for shots in BUDGETS:
                         key = f"{arm}_{system}_rep{replicate}_shots{shots}"
                         argv = [sys.executable, str(WORKTREE / "standard_skqd.py"), str(SYSTEMS[system]["fcidump"]),
                                 "--shots", str(shots), "--seed", str(seed), "--eigensolver_tol", EIGENSOLVER_TOL,
-                                "--krylov_dimension", str(KRYLOV_DIMENSION), "--krylov_time_step", dt,
+                                "--split_spins", "--krylov_dimension", str(KRYLOV_DIMENSION), "--krylov_time_step", dt,
                                 "--krylov_initial_determinant", initial, "--krylov_state_cache_dir", str(cache),
                                 "--diagnostics_json", str(DATA / "skqd_diagnostics" / f"{key}.json")]
                         yield dict(family="skqd", arm=arm, system=system, replicate=replicate, seed=seed, shots=shots,
