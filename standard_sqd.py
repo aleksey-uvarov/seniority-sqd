@@ -62,8 +62,10 @@ def bitstring_to_array(s: str) -> np.ndarray:
 
 
 def ucj_interaction_pairs(connectivity: str, norb: int) -> Optional[tuple]:
-    """(alpha-alpha, alpha-beta) diagonal-Coulomb pairs of the LUCJ ansatz in the FCIDUMP orbital order; None (all-to-all) is
-    the UCJ ansatz. Same lists as ffsim 0.0.83 variational/util.py interaction_pairs_spin_balanced ('square', 'heavy-hex');
+    """(alpha-alpha, alpha-beta) diagonal-Coulomb pairs of the LUCJ ansatz; None (all-to-all) is the UCJ ansatz. The indices are
+    each layer's rotated modes (ffsim applies a layer's diagonal Coulomb in the basis of its orbital rotation, modes ordered by
+    the factorization's eigenvalues), not the FCIDUMP orbitals. Same lists as ffsim 0.0.83 variational/util.py
+    interaction_pairs_spin_balanced ('square', 'heavy-hex');
     heavy-hex puts alpha-beta pairs on every fourth orbital, the default of ffsim/qiskit/lucj_pass_manager.py and the layout of
     Robledo-Moreno et al. 2025."""
     if connectivity == "all_to_all":
