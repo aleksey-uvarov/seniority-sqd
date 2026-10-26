@@ -19,8 +19,8 @@ from .ablate import EFFECT_COLUMNS
 from .analysis import add_units, cells_of, contrasted, separating_knobs, unpooled_knobs
 from .config import Study
 from .layout import REPO_ROOT
-from .latex import escape
-from .plots import count_text, knob_title, level_label, replicates_text, values_text
+from .latex import escape, escape_outside_math
+from .plots import knob_title, level_label, replicates_text, values_text
 from .references import SystemReference
 
 SWEEP_MANIFEST = 'sweep_manifest.jsonl'
@@ -221,8 +221,8 @@ def facts_text(frame: pd.DataFrame) -> str:
     """``Data: ...`` for the rows of one method: replicates, rounds, angle source, seniority set, frame and rotation; empty without any."""
     column = lambda name: frame[name] if name in frame else pd.Series(dtype=object)     # noqa: E731
     facts = []
-    if counts := count_text(column('n') if 'n' in frame else column('n_replicates')):
-        facts.append(f'replicates n = {counts}')
+    if counts := replicates_text(column('n') if 'n' in frame else column('n_replicates'), column('shots') if 'shots' in frame else None):
+        facts.append(counts)
     if rounds := values_text(column('rounds')):
         facts.append(f'adaptive rounds R = {rounds}')
     if angles := values_text(column('angles'), 'angles'):
@@ -371,7 +371,8 @@ def paired_result_text(spec: Mapping[str, Any], levels: list[Any], effects: pd.D
                 pooled = tests_here[(tests_here.test == 'paired_wilcoxon') & tests_here.level.map(lambda v: same_level(v, level))]
                 if len(pooled) and pd.notna(pooled.fold.iloc[0]):
                     t = pooled.iloc[0]
-                    bits.append(f'over all budgets {t.fold:.2g} (Wilcoxon p = {t.p:.2g}, BH q = {t.q:.2g}' + (f', {int(t.n)} replicates)' if pd.notna(t.n) else ')'))
+                    test = f'Wilcoxon p = {t.p:.2g}, BH q = {t.q:.2g}' if pd.notna(t.p) else 'no test: too few replicates'
+                    bits.append(f'over all budgets {t.fold:.2g} ({test}' + (f', {int(t.n)} replicates)' if pd.notna(t.n) else ')'))
             if bits:
                 found.setdefault('; '.join(bits), []).append(level_name(level, factor))
         prefix = f'{level_label(value, by)}: ' if by else ''
@@ -400,28 +401,35 @@ def first_sentence(text: str) -> str:
     return text if end < 0 else text[:end]
 
 
-def figure_tex(name: str, description: str, provenance: str, family: str = '') -> str:
+def figure_tex(name: str, description: str, provenance: str, family: str = '', conditions: tuple[str, ...] = (),
+               replicates: tuple[str, ...] = ()) -> str:
     """The ``figure`` environment of ``<name>.pdf``: ``\\caption[short]{long}``. The PDF is referenced by its file name, relative to the ``.tex``
-    (and capped to the page height); the label is ``fig:<family>:<name>``, since figures of two families can share a name."""
-    short = escape(first_sentence(description).rstrip('.'))
-    long = escape(description.strip()) + ' ' + escape(provenance)
+    (and capped to the page height); the label is ``fig:<family>:<name>``, since figures of two families can share a name. ``conditions``: the
+    lines of the figure's box when the study puts them in the caption (``fixed_conditions_in_caption``), their math kept; ``replicates``: the
+    exact replicate (seed) counts, which the box states too."""
+    short = escape_outside_math(first_sentence(description).rstrip('.'))
+    held = (' Held fixed: ' + '; '.join(escape_outside_math(line) for line in conditions) + '.') if conditions else ''
+    counts = ''.join(' ' + escape_outside_math(line) + '.' for line in replicates)
+    long = escape_outside_math(description.strip()) + counts + held + ' ' + escape_outside_math(provenance)    # labels keep their math
     label = f'fig:{family}:{name}' if family else f'fig:{name}'
     return ('\\begin{figure}[htbp]\n\\centering\n'
             f'\\includegraphics[width=\\linewidth,height=.6\\textheight,keepaspectratio]{{{name}.pdf}}\n'
             f'\\caption[{{{short}}}]{{{long}}}\n\\label{{{label}}}\n\\end{{figure}}\n')
 
 
-def write_figure_tex(path: Path, description: str, provenance: str) -> None:
+def write_figure_tex(path: Path, description: str, provenance: str, conditions: tuple[str, ...] = (), replicates: tuple[str, ...] = ()) -> None:
     """``<path>.tex`` next to ``<path>.pdf``."""
     path = Path(path)
-    path.with_name(path.name + '.tex').write_text(figure_tex(path.name, description, provenance, path.parent.name))
+    path.with_name(path.name + '.tex').write_text(figure_tex(path.name, description, provenance, path.parent.name, conditions, replicates))
 
 
 def all_figures_tex(names: list[str]) -> str:
-    """A LaTeX document that collects the figures (``<family>/<name>``, in order); each ``.tex`` finds its PDF through ``\\graphicspath``."""
+    """A LaTeX document that collects the figures (``<family>/<name>``, in order), one a page; each ``.tex`` finds its PDF through
+    ``\\graphicspath``. The ``\\clearpage`` after each figure keeps the float queue empty: a document of nothing but floats jams at the
+    first tall one (2026-10-25: "Output loop---100 consecutive dead cycles" at a 3 x 3 round-score grid among 55 figures)."""
     text = ('\\documentclass{article}\n\\usepackage[margin=2cm]{geometry}\n\\usepackage{graphicx}\n\\usepackage[T1]{fontenc}\n'
             '\\usepackage{float}\n\\usepackage{caption}\n\\captionsetup{font=scriptsize,justification=raggedright,singlelinecheck=false}\n\\begin{document}\n')
     for name in names:
         family = name.rsplit('/', 1)[0]
-        text += f'\\graphicspath{{{{{family}/}}}}\n\\input{{{name}.tex}}\n'
-    return text + '\\clearpage\n\\end{document}\n'
+        text += f'\\graphicspath{{{{{family}/}}}}\n\\input{{{name}.tex}}\n\\clearpage\n'
+    return text + '\\end{document}\n'

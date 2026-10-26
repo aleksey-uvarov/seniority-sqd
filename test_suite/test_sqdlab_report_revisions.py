@@ -95,7 +95,7 @@ def test_ablation_residuals_say_what_they_pool(tmp_path):
     frame = frame[frame.method == 'en'].assign(amp_access=[True] * 3 + [False] * 3, scorer=None)
     frame['err'] = frame.err * np.where(frame.amp_access, 1., 2.)
     spec = {'name': 'amp', 'factor': 'amp_access', 'reference': False, 'levels': [False, True], 'blocks': ['system']}
-    ablate.run(replace(study('fe2s2'), sections={'ablation': [spec]}), frame, output_dir=tmp_path)
+    ablate.run(replace(study('fe2s2'), sections={'ablation': [spec]}, held_fixed={}), frame, output_dir=tmp_path)     # the runs are R = 3, the study's default R = 9
     residuals = pd.read_csv(tmp_path / 'csv' / 'ablation_residuals.csv')
     assert {'ablation', 'residual', 'system', 'rounds', 'scorer', 'senset', 'shots'} <= set(residuals)
     assert figures.residual_label(residuals) == 'R=3; scorer Exact PT, amplitude access/Exact PT, no amplitude access; system fe2s2; set 0-2-4-6-8-10'

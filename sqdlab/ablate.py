@@ -5,7 +5,7 @@ Each ``[[ablation]]`` names a factor, its levels and the reference level. A ``pp
 in each cell (analysis.matched_units; ``unpaired_runs`` counts the runs left out). Cells that agree on every other knob form pairs (shared seed), and one
 number per independent replicate enters a paired Wilcoxon test and, with the declared ``blocks``, a log-error OLS with replicate-clustered errors.
 Writes ``csv/ablation_tests.csv``, ``ablation_by_shots.csv`` (fold, win rate and runtime fold at each
-shot budget), ``ablation_pairs.csv`` and ``ablation_residuals.csv`` (each fitted row's system, angle source, rounds, scorer, seniority set and shots).
+shot budget) and ``ablation_residuals.csv`` (each fitted row's system, angle source, rounds, scorer, seniority set and shots).
 An ablation with nothing to compare (no rows, or the reference or a second level missing) is reported on stdout; without any rows it is skipped.
 """
 from __future__ import annotations
@@ -106,10 +106,10 @@ def fit_ols(frame: pd.DataFrame, spec: Mapping[str, Any]) -> tuple[tuple[Any, bo
     return (fit, infer, formula), positive
 
 
-def contrast_tests(spec: Mapping[str, Any], frame: pd.DataFrame, every: pd.DataFrame, tagged: Mapping[str, Any], tests: list, pairs_all: list,
+def contrast_tests(spec: Mapping[str, Any], frame: pd.DataFrame, every: pd.DataFrame, tagged: Mapping[str, Any], tests: list,
                    by_shots: list, residuals: list) -> None:
     """The paired Wilcoxon per level, the per-budget effects and the OLS of one declaration (or of one ``curves_by`` value of it, ``tagged``
-    onto every row it adds), appended to the four lists."""
+    onto every row it adds), appended to the three lists."""
     factor, name, reference = spec['factor'], spec['name'], spec['reference']
     model = {**spec, 'blocks': [b for b in spec.get('blocks', []) if b not in tagged]}       # a knob held at one value is no block
     unpaired = len(every) - len(frame)          # runs whose replicate lacks a level of their cell: left out of everything
@@ -125,7 +125,6 @@ def contrast_tests(spec: Mapping[str, Any], frame: pd.DataFrame, every: pd.DataF
                       'rows_missing_pair_seed': int(frame.seed.isna().sum()),
                       'unmatched_reference_cells': n_reference - len(pairs), 'unmatched_level_cells': n_level - len(pairs),
                       'unpaired_runs': unpaired})
-        pairs_all.append(pairs.assign(ablation=name, level=level, **tagged))
         facets = [c for c in dict.fromkeys([*model.get('blocks', []), *([spec['interaction']] if spec.get('interaction') else [])])
                   if c not in ('system', factor) and c in pairs and pairs[c].nunique(dropna=False) > 1]
         by_shots += [{'ablation': name, **tagged, 'factor': factor, 'reference': reference, 'level': level, **row}
@@ -157,7 +156,7 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
     csv = output / 'csv'
     csv.mkdir(parents=True, exist_ok=True)
     data = prepare(runs, study)
-    tests, pairs_all, by_shots, residuals = [], [], [], []
+    tests, by_shots, residuals = [], [], []
     for spec in contrast_specs(study, 'ablation'):
         every = contrast_rows(spec, data)
         frame = contrast_rows(spec, data, paired=True)          # the paired test, the OLS, the tables and the figures read the same replicates
@@ -169,13 +168,12 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
         parts = [(value, panel_rows(frame, {by: value}), panel_rows(every, {by: value})) for value in pd.unique(frame[by])] if by else [(None, frame, every)]
         for value, frame, every in parts:
             tagged = {by: value} if by else {}
-            contrast_tests(spec, frame, every, tagged, tests, pairs_all, by_shots, residuals)
+            contrast_tests(spec, frame, every, tagged, tests, by_shots, residuals)
     table = pd.DataFrame(tests)
     if len(table):
         table['q'] = bh_adjust(table.p)          # one family: every reported test of the study
     table.to_csv(csv / 'ablation_tests.csv', index=False)
     pd.DataFrame(by_shots).to_csv(csv / 'ablation_by_shots.csv', index=False)
-    (pd.concat(pairs_all, ignore_index=True) if pairs_all else pd.DataFrame()).to_csv(csv / 'ablation_pairs.csv', index=False)
     (pd.concat(residuals, ignore_index=True) if residuals else pd.DataFrame(columns=['ablation', 'residual'])
      ).to_csv(csv / 'ablation_residuals.csv', index=False)
     return table

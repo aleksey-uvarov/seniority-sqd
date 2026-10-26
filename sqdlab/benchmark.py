@@ -5,7 +5,9 @@ through the original UCJ sweep wrapper before producing the report.
 
 The headline (``[benchmark.qsense]``) is declared before the data: it selects one experiment's
 rows, in which only the scorer (``method``, ``amp_access``) and ``rounds`` may still differ; every other
-setting must be single-valued, so no curve is chosen after the fact.
+setting must be single-valued, so no curve is chosen after the fact. A headline may also list several
+seniority sets (``senset``, e.g. the full set and 6-8-10 of Fe2S2, owner 2026-10-25), from one experiment
+or one each: one configuration per set.
 """
 from __future__ import annotations
 import argparse
@@ -26,9 +28,57 @@ from .references import attach_errors, study_references
 from .store import MANIFEST
 
 HEADLINE_VARIES = ('method', 'amp_access', 'rounds')      # what a headline may span; everything else is fixed
+HEADLINE_SETS = 'senset'      # a headline may also span the seniority sets it lists, one configuration each
 CURVE = ['system', 'condition', 'frame', 'senset', 'scorer', 'rounds', 'angles', 'pp_rot']
 UCJ_VARIANT = ['system', 'frame', 'source', 'reps', 'split_spins', 'pp_rot', 'tol']
 UCJ_SUMMARY = [*UCJ_VARIANT, 'shots']
+SUMMARY_STATS = ['n', 'geom_mean', 'geom_sem_factor', 'geom_sd_factor', 'mean_dim', 'std_dim', 'n_spin_unknown', 'err_floor']     # analysis.summarize
+# The QSENSE curves a benchmark figure draws are rows of csv/cells.csv marked by role (owner, 2026-10-26: no CSV that another one holds): the
+# declared headline, non-adaptive uniform sampling at its settings, and the [benchmark.variants]; their replicates are rows of csv/replicates.csv
+CURVE_ROLES = ('headline', 'uniform', 'variant')
+# The UCJ-SQD rows are csv/ucj_variants.csv: every orbital frame, marked as in the declared frame ([benchmark.ucj] frame: the tables and the
+# dimension comparison), the headline's best reps at each budget, and each UCJ experiment's best (the benchmark figures)
+UCJ_ROLES = ('declared_frame', 'headline_best', 'best_by_source')
+
+
+def role_curves(cells: pd.DataFrame, role: str) -> pd.DataFrame:
+    """The curve points of a role (CURVE_ROLES), as summarize(rows, [*CURVE, 'shots']) gives them."""
+    if cells.empty or role not in cells:
+        return pd.DataFrame(columns=[*CURVE, 'shots', *SUMMARY_STATS])
+    return cells[cells[role].astype(bool)][[*CURVE, 'shots', *SUMMARY_STATS]].reset_index(drop=True)
+
+
+def role_points(points: pd.DataFrame, curves: str) -> pd.DataFrame:
+    """The replicates behind the ``curves`` (``uniform``, ``variant``, ``ucj``), as replicate_points gives them."""
+    keys = UCJ_SUMMARY if curves == 'ucj' else [*CURVE, 'shots']
+    if points.empty or 'curves' not in points:
+        return pd.DataFrame(columns=[*keys, 'err', 'dim'])
+    return points[points.curves == curves][[*keys, 'err', 'dim']].reset_index(drop=True)
+
+
+def ucj_role(ucj: pd.DataFrame, role: str) -> pd.DataFrame:
+    """The UCJ-SQD rows of a role (UCJ_ROLES), without the role columns."""
+    if ucj.empty or role not in ucj:
+        return ucj.iloc[0:0]
+    return ucj[ucj[role].astype(bool)].drop(columns=[c for c in UCJ_ROLES if c in ucj]).reset_index(drop=True)
+
+
+def mark(table: pd.DataFrame, rows: pd.DataFrame, keys: list[str], role: str) -> pd.DataFrame:
+    """``table`` with a boolean column ``role``: true on the rows ``rows`` holds (by ``keys``), each of which must be one row of ``table`` with
+    the same replicate count ``n`` (a role is whole cells: a selection that keeps some replicates of a cell would be drawn as the whole cell)."""
+    table = table.copy()
+    if rows.empty:
+        table[role] = False
+        return table
+    counted = ['n'] if 'n' in rows and 'n' in table else []
+    wanted = rows[[*keys, *counted]].drop_duplicates(keys)
+    matched = table[[*keys, *counted]].reset_index().merge(wanted, on=keys, how='inner', suffixes=('', '_role'))
+    if len(matched) != len(wanted):
+        raise ValueError(f'{role}: {len(wanted)} curve points but {len(matched)} matching rows: a point pools several cells or matches none')
+    if counted and (matched['n'] != matched['n_role']).any():
+        raise ValueError(f'{role}: a curve point keeps only some replicates of its cell (a selection inside a cell, e.g. by replicate)')
+    table[role] = table.index.isin(matched['index'])
+    return table
 CCSD_COLUMNS = ['ccsd_status', 'ccsd_status_source']
 
 
@@ -58,15 +108,16 @@ def experiments_as_conditions(study: Study, settings: Mapping[str, Any]) -> dict
 
 
 def headline_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """The declared headline's rows, checked to differ only in the scorer and the rounds. Exact PT is limited to the variant that
-    ``[benchmark] exact_pt_amplitude_access`` names; the returned selection records it."""
+    """The declared headline's rows, checked to differ only in the scorer and the rounds within each seniority set it lists. Exact PT is
+    limited to the variant that ``[benchmark] exact_pt_amplitude_access`` names; the returned selection records it."""
     selection = experiments_as_conditions(study, settings)
     selection.update(exact_pt_filter(study))       # exact PT without (default) or with amplitude access, or both: [benchmark] exact_pt_amplitude_access
     q = select(data, selection)
     if q.empty:
         return q, selection
-    fixed = [c for c in CELL if c not in ('shots', 'system', 'condition', 'group', *HEADLINE_VARIES)]
-    for system, group in q.groupby('system'):
+    spans = [HEADLINE_SETS] if isinstance(settings.get(HEADLINE_SETS), list) and len(settings[HEADLINE_SETS]) > 1 else []
+    fixed = [c for c in CELL if c not in ('shots', 'system', 'condition', 'group', *HEADLINE_VARIES, *spans)]
+    for system, group in q.groupby(['system', *spans]):
         # the values a knob takes across scorers must agree (missing: the scorer has no such knob), and each scorer must be
         # single-valued in its own
         shared = [c for c in fixed if group[c].dropna().nunique() > 1]
@@ -90,9 +141,9 @@ def uniform_rows(data: pd.DataFrame, q: pd.DataFrame) -> pd.DataFrame:
     for system, headline in q.groupby('system'):
         rows = uniform[uniform['system'] == system]
         for c in fixed:
-            value = headline[c].dropna().unique()
-            if len(value):
-                rows = rows[rows[c].isna() | (rows[c] == value[0])]
+            values = headline[c].dropna().unique()      # several only for the seniority sets a headline lists
+            if len(values):
+                rows = rows[rows[c].isna() | rows[c].isin(values)]
         if rows['condition'].nunique() > 1:
             own = rows[rows['condition'].isin(headline['condition'])]
             if own.empty:
@@ -133,8 +184,7 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     tables.mkdir(parents=True, exist_ok=True)
     # These outputs are optional. Never leave a previous headline looking current
     # after its declaration is removed or its new results are unavailable.
-    for name in ('headline_curves', 'headline_ucj_best', 'ucj_best_by_source', 'ucj_replicates', 'headline_comparison', 'ucj_variants',
-                 'variants_curves', 'variants_replicates', 'uniform_curves', 'uniform_replicates'):
+    for name in ('headline_comparison', 'ucj_variants', 'replicates'):
         (csv / f'{name}.csv').unlink(missing_ok=True)
     refs = refs or study_references(study)
     if runs is None:
@@ -143,13 +193,14 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     data = prepare(runs, study)
     cells = add_scorer(summarize(data, list(CELL)))
     cells.insert(0, 'curve_id', [identity_name({c: row[c] for c in CELL if c != 'shots'}) for _, row in cells.iterrows()])
-    cells.to_csv(csv / 'cells.csv', index=False)
+    for role in CURVE_ROLES:
+        cells[role] = False
+    points = []         # the replicates behind the uniform, variant and UCJ-SQD curves (the headline's: the figures take them from the runs)
     ucj = prepare(attach_errors(load_ucj(study), refs), study)
     settings = study.sections.get('benchmark', {})
     hci_variants = hci(study, settings.get('hci'), refs, output)
     hci_variants.to_csv(csv / 'hci.csv', index=False)
-    hci_best = hci_variants.sort_values('err').drop_duplicates(['system', 'frame', 'eps'])
-    hci_best.to_csv(csv / 'hci_best.csv', index=False)
+    hci_best = hci_variants.sort_values('err').drop_duplicates(['system', 'frame', 'eps'])         # recorded in the manifest
     manifest = {'energy_reported': energy, 'ucj_energy_reported': 'after' if settings.get('ucj', {}).get('rotated', False) else 'before',
                 'ucj_spin_completion': False, 'ucj_legacy_rows': int(ucj.legacy.sum()),
                 'reference_energies': {k: v.energy for k, v in refs.items()}, 'warnings': [],
@@ -172,7 +223,9 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
 
     candidates = eligible(ucj_settings)
     every_frame = eligible({k: v for k, v in ucj_settings.items() if k != 'frame'})      # the benchmark figures draw every frame's UCJ, the headline one frame's
-    with_ccsd_status(summarize(candidates, UCJ_SUMMARY), candidates).to_csv(csv / 'ucj_variants.csv', index=False)
+    ucj_table = with_ccsd_status(summarize(every_frame, UCJ_SUMMARY), every_frame)
+    ucj_table = mark(ucj_table, summarize(candidates, UCJ_SUMMARY), UCJ_SUMMARY, 'declared_frame')
+    ucj_table['headline_best'] = ucj_table['best_by_source'] = False
     if not settings.get('qsense'):
         message = 'No benchmark.qsense headline declared; all-configuration summaries written, headline comparison omitted.'
         manifest['warnings'].append(message)
@@ -183,26 +236,24 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
             manifest['warnings'].append('Declared QSENSE headline has no processed results yet.')
         else:
             qs = summarize(q, [*CURVE, 'shots'])
-            qs.to_csv(csv / 'headline_curves.csv', index=False)
+            cells = mark(cells, qs, [*CURVE, 'shots'], 'headline')
             uniform = uniform_rows(data, q)      # drawn in every benchmark error figure
-            summarize(uniform, [*CURVE, 'shots']).to_csv(csv / 'uniform_curves.csv', index=False)
-            replicate_points(uniform, [*CURVE, 'shots']).to_csv(csv / 'uniform_replicates.csv', index=False)
+            cells = mark(cells, summarize(uniform, [*CURVE, 'shots']), [*CURVE, 'shots'], 'uniform')
+            points.append(replicate_points(uniform, [*CURVE, 'shots']).assign(curves='uniform'))
             manifest['uniform_conditions'] = sorted(uniform['condition'].unique())
             if 'variants' in settings:
                 rows, manifest['variants_selection'] = variant_rows(study, settings['variants'], data, q)
-                summarize(rows, [*CURVE, 'shots']).to_csv(csv / 'variants_curves.csv', index=False)
-                replicate_points(rows, [*CURVE, 'shots']).to_csv(csv / 'variants_replicates.csv', index=False)
+                cells = mark(cells, summarize(rows, [*CURVE, 'shots']), [*CURVE, 'shots'], 'variant')
+                points.append(replicate_points(rows, [*CURVE, 'shots']).assign(curves='variant'))
             # UCJ is not given the headline's rotation: its best ``reps`` at each budget, reported before rotation unless
             # ``[benchmark.ucj] rotated = true`` (then the rotation ``pp_rot`` pins); recorded in the comparison as ``pp_rot_ucj``.
             variants = with_ccsd_status(summarize(candidates[candidates.system.isin(q.system)], UCJ_SUMMARY), candidates)
             best = select(variants, curve_filter).sort_values('geom_mean').drop_duplicates(['system', 'shots'])
-            best.to_csv(csv / 'headline_ucj_best.csv', index=False)
-            replicate_points(every_frame[every_frame.system.isin(q.system)], UCJ_SUMMARY).to_csv(csv / 'ucj_replicates.csv', index=False)      # the points behind the curves
+            ucj_table = mark(ucj_table, best, UCJ_SUMMARY, 'headline_best')
+            points.append(replicate_points(every_frame[every_frame.system.isin(q.system)], UCJ_SUMMARY).assign(curves='ucj'))      # the points behind the curves
             per_source = with_ccsd_status(summarize(every_frame[every_frame.system.isin(q.system)], UCJ_SUMMARY), every_frame)
-            declared = {name: i for i, name in enumerate(study.experiments)}      # curves in declaration order, so each experiment keeps its style
             per_source = select(per_source, curve_filter).sort_values('geom_mean').drop_duplicates(['system', 'source', 'shots'])
-            per_source.sort_values(['system', 'source', 'shots'], key=lambda c: c.map(declared) if c.name == 'source' else c, kind='stable'
-                                   ).to_csv(csv / 'ucj_best_by_source.csv', index=False)
+            ucj_table = mark(ucj_table, per_source, UCJ_SUMMARY, 'best_by_source')
             comparison = qs.merge(best.rename(columns={'frame': 'frame_ucj', 'pp_rot': 'pp_rot_ucj'}), on=['system', 'shots'], how='left',
                                   suffixes=('_qsense', '_ucj'))
             comparison['error_ratio_ucj_over_qsense'] = comparison.geom_mean_ucj / comparison.geom_mean_qsense
@@ -217,6 +268,9 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
                 manifest['warnings'].append('Baseline coverage or replicate counts differ from QSENSE.')
             if variants.empty:
                 manifest['warnings'].append('No UCJ baseline matches the declared eligibility. Regenerate the recipes with -f on the rerun study.')
+    cells.to_csv(csv / 'cells.csv', index=False)
+    ucj_table.to_csv(csv / 'ucj_variants.csv', index=False)
+    (pd.concat(points, ignore_index=True) if points else pd.DataFrame(columns=['curves'])).to_csv(csv / 'replicates.csv', index=False)
     (output / MANIFEST).write_text(json.dumps(manifest, indent=2, default=str) + '\n')
     return cells
 

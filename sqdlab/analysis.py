@@ -233,6 +233,42 @@ def restrict(frame: pd.DataFrame, selection: Mapping[str, Any]) -> pd.DataFrame:
     return select(frame, {k: v for k, v in selection.items() if k != "experiment" and k not in absent})
 
 
+def _sector_kind(rows: pd.DataFrame) -> pd.Series:
+    """``expanding`` for an adaptive run that grows or admits sectors (``sector_selection`` other than all_states; in a table without it, such as
+    the round tables, gradual sector growth or an admission scorer), else ``fixed``: every sector of the seniority set from round 1."""
+    if "sector_selection" in rows:
+        expanding = rows["sector_selection"].notna() & rows["sector_selection"].ne("all_states")
+    else:
+        expanding = pd.Series(False, index=rows.index)
+        if "gradual_sector_growth" in rows:
+            expanding |= rows["gradual_sector_growth"].fillna(False).astype(bool)
+        if "sector_admission_scorer" in rows:
+            expanding |= rows["sector_admission_scorer"].notna()
+    return expanding.map({True: "expanding", False: "fixed"})
+
+
+def sector_kind_by_condition(data: pd.DataFrame) -> dict[str, frozenset[str]]:
+    """Experiment (``condition``) -> the sector kinds of its adaptive runs (:func:`_sector_kind`), for summaries that keep only the experiment."""
+    adaptive = data[data["method"].ne("uniform")] if {"method", "condition"} <= set(data) else data.iloc[0:0]
+    return {condition: frozenset(_sector_kind(rows)) for condition, rows in adaptive.groupby("condition")}
+
+
+def sector_kinds(frame: pd.DataFrame, by_condition: Mapping[str, frozenset[str]] | None = None) -> set[str]:
+    """Whether the adaptive QSENSE curves of ``frame`` (rows whose scorer or method is not non-adaptive uniform sampling) fund a ``fixed`` or an
+    ``expanding`` set of sectors (owner, 2026-10-25), from the rows' own columns, else from their experiment (``by_condition``). Without
+    adaptive rows, uniform sampling over every sector is ``fixed``; a frame without QSENSE rows (UCJ-SQD, HCI, reference weights) has none."""
+    column = next((c for c in ("scorer", "method") if c in frame), None)
+    if column is None:
+        return set()
+    qsense = frame[frame[column].notna()]
+    adaptive = qsense[qsense[column] != "uniform"]
+    if adaptive.empty:
+        return {"fixed"} if len(qsense) else set()
+    if by_condition and "condition" in adaptive and not {"sector_selection", "sector_admission_scorer", "gradual_sector_growth"} & set(adaptive):
+        return set().union(*(by_condition.get(c, {"fixed"}) for c in adaptive["condition"].dropna().unique())) or {"fixed"}
+    return set(_sector_kind(adaptive))
+
+
 def shots_label(shots: float) -> str:
     """A shot budget for labels: ``$10^{6}$`` for a power of ten, else the number."""
     exponent = np.log10(shots)

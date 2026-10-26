@@ -6,6 +6,15 @@ rows). They show the method as it was then. Under the current default there are 
 2026-10-21 (`docs/unsolved/README.md`, page table). Since 2026-10-20 the N2 UCJ-SQD benchmark curve uses split spins on
 (`studies/n2_important_reruns.toml`).
 
+**Status 2026-10-25 (owner).** Both important-rerun reports, their `unrotated/` views and the two (10e,10o) end-to-end reports were regenerated;
+every file name below now starts with the system and the sector kind, `n2_10o10e_fixedsectors_` or `fe2s2_10o10e_fixedsectors_` here (e.g.
+`figures/benchmark/fe2s2_10o10e_fixedsectors_error_vs_shots_headline_en_csf.pdf`, `csv/n2_10o10e_fixedsectors_cells.csv`; the end-to-end reports,
+whose headlines admit sectors, use `expandingsectors`). Headline R by the owner's rule (R = 9 only if better than R = 3 in both error and subspace dimension): Fe2S2 R = 9
+(x0.82-0.90 error, x0.79-0.99 dimension at 1e4-1e7, 10 seeds), N2 R = 3 (R = 9 smaller but not more accurate: x2.38 / 1.54 at 2.50 A, 1e4 / 1e5).
+The Fe2S2 headline draws adaptive sampling on every seniority sector and on the sectors 6, 8, 10 alone, and its UCJ-SQD curve is option A (RHF-CCSD
+in the RHF basis, the 2026-10-22 rerun; 138-227 mHa) instead of the CASSCF-basis `input` recipe. Legends: no EN-CSF (the box states it), exact PT
+as "PT" in the headline figures, uniform sampling with its Omega.
+
 Basis: the labels and captions of `docs/current_rough_draft.tex` (line numbers below are of that file), and the regenerated reports of the
 re-runs, `results/n2/important_reruns/` and `results/fe2s2/important_reruns/` (`figures/<family>/<name>.pdf`, `tables/<name>.tex`; the same
 names under `unrotated/` are the before-rotation view). The previous version of this list (2026-09-29) said which items could not survive; this

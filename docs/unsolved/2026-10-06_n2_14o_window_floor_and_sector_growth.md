@@ -271,7 +271,7 @@ FCI after the final rotation and before it, the ratio growth / no growth, the di
 ### Results (run 2026-10-07 10:08 to 13:14 EDT; report `results/n2_14o/window2-13_growth`, table `experiments/window2-13_growth_analysis_2026-10-07/window2-13_growth_table.csv`)
 
 Descriptive, as declared (one replicate, no test). Every sampling and post-processing call exited 0; the six records of the failed 03:07 launch are flagged
-`failed_sample` in `csv/load_issues.csv` and left out. Errors against FCI in mHa, (a) no growth / (c) growth, exact PT without amplitude access, R = 3, even split.
+`failed_sample` in the load issues (`diagnostics.md` since 2026-10-26; before, `csv/load_issues.csv`) and left out. Errors against FCI in mHa, (a) no growth / (c) growth, exact PT without amplitude access, R = 3, even split.
 
 | geometry | shots | after rotation (a / c) | c / a | before rotation (a / c) | above the unrotated floor (a / c) | dimension (a / c) | dim c / a |
 |---|---|---|---|---|---|---|---|
@@ -421,7 +421,7 @@ any rotation (as in the window 0-9 study). CCSD converged at 1.10 A, converged o
 - **Against UCJ-SQD:** at the same shot budget the headline is 4.4 to 34 times lower (in window 0-9 it was level with UCJ or worse: 24.0 / 37.6 / 40.9 against
   UCJ split-on 19.6 / 27.3 / 16.3 mHa at 1e7). UCJ-SQD diagonalizes 1.9 to 5.5 times fewer determinants at the same budget, so this is not a dimension-matched comparison.
 - **Against HCI at the same dimension:** HCI at epsilon 1e-4 is 0.18 / 0.40 / 0.42 mHa with 32k / 51k / 95k determinants, where the growth headline (interpolated)
-  is 2.0 / 3.1 / 7.8 mHa: HCI is 8 to 19 times better at equal dimension (`csv/hci_matched_dimension.csv`). No QSENSE run reaches HCI's error-per-determinant.
+  is 2.0 / 3.1 / 7.8 mHa: HCI is 8 to 19 times better at equal dimension (`csv/hci_matched_dimension.csv` at the time; since 2026-10-26 the headline curves' table `tables/<prefix>_hci_matched_dimension.tex`, every curve from `sqdlab.dimension_comparison.compare`). No QSENSE run reaches HCI's error-per-determinant.
 - The UCJ-SQD rows have no recorded spin (as in the window 0-9 report). The UCJ directories and the three `<stem>_run.log` CCSD logs (git-ignored) are in the
   main folder (the study's worktree, since removed, reached them through symlinks).
 

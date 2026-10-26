@@ -17,12 +17,17 @@ name = "fe2s2"
 label = "[2Fe--2S] (10e,10o)"
 chem_acc_ha = 0.0016
 min_shots = 10000
+# Source of the Hamiltonian (box at the top of every figure), as in studies/fe2s2_10o_end_to_end.toml: the (30e,20o) [Fe2S2(SCH3)4]2- FCIDUMP of
+# Li and Chan, J. Chem. Theory Comput. 2017 (arXiv:1703.04789: localized BP86 orbitals, TZP-DKH basis, sf-X2C), and the (10e,10o) CASSCF carve of
+# hamiltonians/Fe2S2/FFP/10e10o_active_space_rrf.py (the CASSCF frame below). These runs predate the cap of every EN-CSF angle at pi/4 (O-31).
+fixed_conditions = ["[Fe$_2$S$_2$(SCH$_3$)$_4$]$^{2-}$, (30e,20o) model of Li and Chan (2017): TZP-DKH basis, sf-X2C Hamiltonian", "(10e,10o) CASSCF active space within it"]
 output_dir = "results/fe2s2/important_reruns"
 sweep_root = "experiments/Fe2S2_sweep_important_reruns"
 # Experiment directory names (2026-10-04): only these knobs, and no systems list; every other knob is constant in this study and
 # recorded in each run record. Two experiments that would share a name are refused at load.
 name_knobs = ["senset", "angles", "window", "enrich_between_rounds", "enrich", "split_spins", "pp_rot"]
-held_fixed = { rounds = 3, window = 1 }     # every figure and table holds these unless it varies them (the rounds and window ablations)
+# every figure and table holds these unless it varies them (the rounds and window ablations); R = 9 since 2026-10-25, the headline's R (below)
+held_fixed = { rounds = 9, window = 1 }
 
 [systems."fe2s2"]
 geometry = "fe2s2"
@@ -201,6 +206,7 @@ split_spins = [false, true]
 pp_rot = "none"
 
 # The same UCJ-SQD recipe on the RHF-basis form of the Hamiltonian, to compare the two orbital bases of one Hamiltonian (both are scored against the same FCI energy).
+# Its split-spin rows predate the split-spin solver fix (bug ledger R-38: 3.7-9.4 mHa too high); the benchmark draws the rerun below instead.
 [[experiment]]
 driver = "ucj"
 systems = ["fe2s2"]
@@ -216,6 +222,18 @@ reps = [1, 2, 3]
 shots = [10000, 100000, 1000000, 10000000]
 split_spins = [false, true]
 pp_rot = "none"
+
+# UCJ-SQD option A of docs/unsolved/2026-10-02_ucj_support_and_preparation_report.md section 9, read only (owner, 2026-10-25: the benchmark curve of
+# this study, as of the end-to-end study): the RHF-CCSD recipe in the RHF basis (frame reopt), rerun 2026-10-22 on current code by
+# studies/fe2s2_10o_end_to_end.toml with this study's seeds (seed_salt "fe2s2"), 5 replicates. It replaces the CASSCF-basis `input` curve (its reference
+# puts all 10 electrons on one iron, 0.7-3.6 Ha above FCI) in the benchmark figures.
+[[experiment]]
+dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none"
+generate = false
+driver = "ucj"
+systems = ["fe2s2"]
+frame = "reopt"
+label = "UCJ-SQD, RHF-CCSD in the RHF basis (literature recipe)"
 
 # Robustness (run 2026-10-02, replicates 1 to 5): CSF completion between adaptive rounds ON (enrich_between_rounds = true), the same seeds and the full grid of the EN-CSF main experiment above (R = 3 and 9, exact PT with and without amplitude access, MLE and Good-Turing deflated PT; all four shot budgets). EN-CSF angles only: MP2 angles are not tested with completion. The OFF level of [[ablation]] csf_completion_between_rounds is the main experiment. A separate experiment, because the knob is part of an experiment name: a list in the existing
 # experiments would rename their directories and orphan their data.
@@ -374,22 +392,32 @@ pp_rot = ["none", "analytical_max20"]
 [benchmark]
 exact_pt_amplitude_access = false     # default: exact PT WITHOUT amplitude access in the headline, the all-scorers figures and the tables. true: with it; "both": both variants.
                                          # The amplitude_access ablation and the scorers comparison still compare both.
-label = "Declared headline: EN-CSF angles, W = 1, final analytical rotation (20), completion off."
+label = "Declared headline: EN-CSF angles, W = 1, R = 9, final analytical rotation (20), completion off; every seniority sector, and the sectors 6, 8 and 10 alone."
 
+# Headline R (owner's rule, 2026-10-25, for the (10e,10o) systems): R = 9 when it is better than R = 3 in both energy error and subspace
+# dimension, else R = 3. Here R = 9 is better at every budget (exact PT without amplitude access, every sector, 10 seeds paired): error x0.82 /
+# 0.87 / 0.84 / 0.90 and dimension x0.79 / 0.88 / 0.95 / 0.99 at 1e4 / 1e5 / 1e6 / 1e7 (R = 9 lower in 10 / 8 / 8 / 9 of 10 seeds); on the
+# sectors 6-8-10 alone x0.88 / 0.95 / 1.00 / 0.99 and x0.87 / 0.97 / 0.99 / 1.00. Until 2026-10-25 the headline was R = 3 on every sector.
+# Also owner, 2026-10-25: the headline draws adaptive sampling on every seniority sector and on the sectors 6, 8 and 10 alone (the restricted-set
+# experiment, which also ran 8-10).
 [benchmark.qsense]
-experiment = "fe2s2_CASSCF_sen0-2-4-6-8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins"
+experiment = ["fe2s2_CASSCF_sen0-2-4-6-8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins", "fe2s2_CASSCF_sen6-8-10+8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins"]
+senset = ["0-2-4-6-8-10", "6-8-10"]     # one curve each
 method = ["en"]     # the headline: exact PT (amplitude access as benchmark.exact_pt_amplitude_access says) at the default R
-rounds = [3]
+rounds = [9]
 pp_rot = "analytical_max20"
 
 [benchmark.ucj]
 reps = [1, 2, 3]
-frame = "CASSCF"            # the headline, tables and ratio use the CASSCF-basis UCJ; the benchmark figures also draw the other frame's UCJ
-include_legacy = false      # only the UCJ experiment above; the earlier 5-replicate data (experiments/FeS2/UCJ_SQD) belongs to studies/fe2s2.toml
+frame = "reopt"             # option A (since 2026-10-25; until then the CASSCF-basis `input` recipe of the experiment above)
+source = "fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none"
+include_legacy = true       # the option A runs are read from the end-to-end study's sweep root (a `dir` experiment)
 rotated = false             # UCJ-SQD energy before any rotation
+every_frame_in_figures = true     # A is in frame reopt, QSENSE in CASSCF; both scored against the one FCI energy
 
 # The benchmark curve is ONE fixed configuration, not the best variant at each budget (that choice used the true error and was noise: reps barely matters, see
-# docs/unsolved/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md). Every variant stays in csv/ucj_variants.csv and benchmark/ucj_reps.
+# docs/unsolved/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md). Every variant of the declared source (option A, [benchmark.ucj] source) stays in
+# csv/ucj_variants.csv and benchmark/ucj_reps; this study's own `input` UCJ experiments (CASSCF and RHF basis) are in raw/ only.
 [benchmark.ucj.curve]
 reps = [3]
 split_spins = [true]
@@ -398,6 +426,7 @@ split_spins = [true]
 # without amplitude access, MLE deflated PT, Good-Turing deflated PT), one figure per angle source and family. false/false pools everything.
 # filter (optional, any run column) leaves out runs the benchmark did not explore, e.g. filter = { orbene = ["sidecar"] }.
 [benchmark.figures]
+font_scale = 1.4          # every text size of the figures (owner, 2026-10-26; default 1.15)
 by_angles = true
 by_scorer = false
 drop_replicate_points = false     # false: every curve figure also draws the individual replicates behind its curve (small translucent points); true: only the curve and its band
@@ -439,7 +468,7 @@ reference = "en-csf"
 levels = ["en-csf", "mp2"]
 filter = { condition = ["fe2s2_CASSCF_sen0-2-4-6-8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins", "fe2s2_CASSCF_sen0-2-4-6-8-10_angles-mp2_window1_noenrichrounds_enrich_nosplitspins"], method = ["en"], amp_access = [false], pp_rot = ["analytical_max20"] }
 blocks = ["system", "rounds"]
-defined_by = ["orbene", "orbene_file", "theta_ref", "supplement_mp2"]
+defined_by = ["orbene", "orbene_file", "theta_ref", "supplement_mp2", "en_csf_angle_cap"]     # the pi/4 cap rule applies to EN-CSF angles only (a knob since 2026-10-20)
 match = ["system", "frame", "csf_space", "ucsf_space", "senset", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot"]
 dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
 

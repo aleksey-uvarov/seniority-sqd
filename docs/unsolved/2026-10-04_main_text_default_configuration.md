@@ -20,7 +20,7 @@ below are new.
   (`en_bandit_loo_goodturing`) R x W in {1, 3} x completion; uniform sampling (no R, W or completion). Every cell has all four budgets
   (1e4 to 1e7), every system and every replicate (N2 5 per geometry, Fe2S2 10), one seed per (system, replicate), no missing and no
   nonpositive errors.
-- UCJ-SQD reference: the declared benchmark curve, `csv/headline_ucj_best.csv` (N2 reps = 3, split spins off, HF; Fe2S2 reps = 3, split
+- UCJ-SQD reference: the declared benchmark curve, `csv/ucj_variants.csv` rows marked `headline_best` (until 2026-10-26: `csv/headline_ucj_best.csv`) (N2 reps = 3, split spins off, HF; Fe2S2 reps = 3, split
   spins on, CASSCF basis; 5 replicates, unrotated).
 
 ## Decision rule (declared before the computation)
@@ -78,7 +78,7 @@ result in the appendices. The single R of the main-text tables is chosen by the 
 
 1. Fe2S2 restricted sets 6-8-10 and 8-10 (R x W, completion off): steps 1.1-1.3 over the 6 configurations, cells (set, scorer, budget).
 2. Energy before the rotation (`err_before`): steps 1 and 3 repeated.
-3. Spin trap at N2 2.50 A, 1e4 and 1e5 shots: the number of wrong-spin runs (`spin_mismatch` in `csv/spin.csv`) per configuration, out of
+3. Spin trap at N2 2.50 A, 1e4 and 1e5 shots: the number of wrong-spin runs (per run: `S2_headline` in `raw/<experiment>.csv`; per cell: `csv/spin_fractions.csv`; until 2026-10-26 also `csv/spin.csv`) per configuration, out of
    3 scorers x 5 replicates x 2 budgets.
 4. Cost: geometric-mean `t_end_to_end` per configuration (`csv/runtime_summary.csv`), relative to (R = 3, W = 1, off).
 

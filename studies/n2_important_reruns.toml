@@ -15,6 +15,7 @@ name = "n2"
 label = "N$_2$ (cc-pVDZ, 10e,10o)"
 chem_acc_ha = 0.0016
 min_shots = 10000
+fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 10o) active space"]     # as studies/n2_10o_end_to_end.toml (the same FCIDUMPs)
 output_dir = "results/n2/important_reruns"
 sweep_root = "experiments/N2_sweep_important_reruns"
 # Experiment directory names (2026-10-04): only these knobs, and no systems list; every other knob is constant in this study and
@@ -269,6 +270,9 @@ exact_pt_amplitude_access = false     # default: exact PT WITHOUT amplitude acce
                                          # The amplitude_access ablation and the scorers comparison still compare both.
 label = "Declared headline: EN-CSF angles, W = 1, final analytical rotation (20), completion off."
 
+# Headline R (owner's rule, 2026-10-25, for the (10e,10o) systems): R = 9 when it is better than R = 3 in both energy error and subspace
+# dimension, else R = 3. Here R = 3 stays: R = 9 has the smaller dimension (x0.84-0.92) but not the smaller error (exact PT without amplitude
+# access, 5 seeds paired; 1e4 / 1e5 / 1e6 / 1e7: 1.10 A x0.74 / 1.06 / 0.99 / 1.00, 1.50 A x1.07 / 0.92 / 1.03 / 1.03, 2.50 A x2.38 / 1.54 / 0.97 / 0.98).
 [benchmark.qsense]
 experiment = "n2_HF_sen0-2-4-6_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20"
 method = ["en"]     # the headline: exact PT (amplitude access as benchmark.exact_pt_amplitude_access says) at the default R
@@ -293,6 +297,7 @@ split_spins = [true]
 # without amplitude access, MLE deflated PT, Good-Turing deflated PT), one figure per angle source and family. false/false pools everything.
 # filter (optional, any run column) leaves out runs the benchmark did not explore, e.g. filter = { orbene = ["sidecar"] }.
 [benchmark.figures]
+font_scale = 1.4          # every text size of the figures (owner, 2026-10-26; default 1.15)
 by_angles = true
 by_scorer = false
 drop_replicate_points = false     # false: every curve figure also draws the individual replicates behind its curve (small translucent points); true: only the curve and its band
@@ -334,7 +339,7 @@ reference = "en-csf"
 levels = ["en-csf", "mp2"]
 filter = { condition = ["n2_HF_sen0-2-4-6_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20", "n2_HF_sen0-2-4-6_angles-mp2_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20"], method = ["en"], amp_access = [false], pp_rot = ["analytical_max20"] }
 blocks = ["system", "rounds"]
-defined_by = ["orbene", "orbene_file", "theta_ref", "supplement_mp2"]
+defined_by = ["orbene", "orbene_file", "theta_ref", "supplement_mp2", "en_csf_angle_cap"]     # the pi/4 cap rule applies to EN-CSF angles only (a knob since 2026-10-20)
 match = ["system", "frame", "csf_space", "ucsf_space", "senset", "method", "shots", "rounds", "window", "beta", "skip_unfunded", "amp_access", "enrich_between_rounds", "exploration", "adaptation", "mp2_thrsh", "avo", "tol", "prior", "enrich", "split_spins", "sen_gt", "pp_rot"]
 dimension = true     # adds the error against the diagonalized dimension and the dimension against shots
 

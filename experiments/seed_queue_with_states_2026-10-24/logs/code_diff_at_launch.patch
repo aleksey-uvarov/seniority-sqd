@@ -1,0 +1,549 @@
+diff --git a/experiments/parameter_sweep_naive_grid_search.py b/experiments/parameter_sweep_naive_grid_search.py
+index 93b8522a..443e3ec4 100644
+--- a/experiments/parameter_sweep_naive_grid_search.py
++++ b/experiments/parameter_sweep_naive_grid_search.py
+@@ -825,6 +825,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
+         ('export_allocation', '--export_allocation'),
+         ('export_round_history', '--export_round_history'),
+         ('export_pair_amplitudes', '--export_pair_amplitudes'),
++        ('export_subspace_ground_states', '--export_subspace_ground_states'),
+         ('adaptive_sampling', '--adaptive_sampling'),
+         ('rotate_orbitals', '--rotate_orbitals'),
+         ('theta_ref_hf', '--theta_ref_hf'),
+@@ -885,7 +886,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
+             cmd.extend(['--rotation_output_dir', str(results_dir)])
+ 
+     if (config.get('export_allocation') or config.get('export_round_history')
+-            or config.get('export_pair_amplitudes')) and results_dir:
++            or config.get('export_pair_amplitudes') or config.get('export_subspace_ground_states')) and results_dir:
+         cmd.extend(['--output_dir', str(results_dir)])
+ 
+     if config.get('clairvoyant') and config.get('clairvoyant_cutoff') is not None:
+@@ -1721,6 +1722,11 @@ Examples:
+                             '--export_round_history to main.py; only valid when '
+                             '--adaptive-sampling is true (main.py raises otherwise, since '
+                             'non-adaptive allocation has no rounds to record).')
++    parser.add_argument('--export-subspace-ground-states', action='store_true',
++                       help='Export the subspace ground states (psi_0 after every adaptive round in a sampling call; the '
++                            'final eigenvector before and after the orbital rotation, with the rotation matrix, in a '
++                            'diagonalizing call) as .npz files in the results directory. Forwarded as '
++                            '--export_subspace_ground_states to main.py; not part of the resume key.')
+     parser.add_argument('--export-pair-amplitudes', action='store_true',
+                        help='Export the global (i,a) pair-amplitude pool and each CSF\'s '
+                             'selected-pair/rotation-angle table to CSV files in the results '
+@@ -1860,8 +1866,12 @@ Examples:
+                         'loky pool, not threads); each of --n-jobs outer workers spawns its own '
+                         'nparal-way inner pool, so total concurrent processes can reach '
+                         'n_jobs * nparal (default: n_jobs/n_jobs = 1)')
+-    
+-    return parser.parse_args()
++
++    args = parser.parse_args()
++    if args.export_subspace_ground_states and not (args.sample_only or args.from_samples):
++        # main.py exports the rounds' psi_0 in a sample-only call and the final state in a read_only one, never in one full call
++        parser.error('--export-subspace-ground-states needs --sample-only or --from-samples')
++    return args
+ 
+ 
+ def parse_bool_list(bool_str: str) -> List[bool]:
+@@ -2049,6 +2059,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
+     export_allocation = getattr(args, 'export_allocation', False)
+     export_round_history = getattr(args, 'export_round_history', False)
+     export_pair_amplitudes = getattr(args, 'export_pair_amplitudes', False)
++    export_subspace_ground_states = getattr(args, 'export_subspace_ground_states', False)
+ 
+     # Build adaptive sampling dimension. --adaptive-sampling is a comma-separated
+     # bool list (like --split-spins/--avo/--enrich-samples) so "true,false" sweeps
+@@ -2126,6 +2137,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
+             'export_allocation': [export_allocation],
+             'export_round_history': [export_round_history],
+             'export_pair_amplitudes': [export_pair_amplitudes],
++            'export_subspace_ground_states': [export_subspace_ground_states],
+             'eigensolver_tol': eigensolver_tol_list,
+         }
+         if seniorities_sets_list is not None:
+@@ -2187,6 +2199,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
+             'export_allocation': [export_allocation],
+             'export_round_history': [export_round_history],
+             'export_pair_amplitudes': [export_pair_amplitudes],
++            'export_subspace_ground_states': [export_subspace_ground_states],
+             'eigensolver_tol': eigensolver_tol_list,
+         }
+         param_ranges['sample_only'] = [True]
+@@ -2464,6 +2477,12 @@ if __name__ == "__main__":
+         if args.nparal is not None:
+             for cfg in configs:
+                 cfg['nparal'] = args.nparal
++        # the processing call decides, not the sample record: a sample written without it still gets its final state; a
++        # split-spin cell (main.py has no export there) is processed without it
++        for cfg in configs:
++            cfg['export_subspace_ground_states'] = args.export_subspace_ground_states and not cfg.get('split_spins')
++        if args.export_subspace_ground_states and any(cfg.get('split_spins') for cfg in configs):
++            print("--export-subspace-ground-states: split-spin cells are processed without it (not implemented there)")
+     else:
+         # Option A: Generate fresh parameter grid across multiple molecules
+         print(f"Generating parameter grid for sample only mode across multiple molecules...")
+diff --git a/main.py b/main.py
+index 0fb78f4f..d8cabdc3 100644
+--- a/main.py
++++ b/main.py
+@@ -610,6 +610,11 @@ def validate_arguments(args: Any) -> None:
+     if args.export_round_history and not args.adaptive_sampling:
+         raise ValueError("--export_round_history requires --adaptive_sampling "
+                           "(non-adaptive allocation has no rounds to record)")
++    if args.export_subspace_ground_states and args.split_spins:
++        raise NotImplementedError("--export_subspace_ground_states is not implemented for --split_spins")
++    if args.export_subspace_ground_states and not (args.sample_only or args.read_only):
++        raise ValueError("--export_subspace_ground_states needs --sample_only (the rounds' psi_0) or --read_only (the final state, "
++                         "named after its --read_from sample file), as the sweeps' sample and post-processing calls")
+     if args.enrich_between_rounds and not args.adaptive_sampling:
+         raise ValueError("--enrich_between_rounds requires --adaptive_sampling "
+                           "(non-adaptive sampling has no rounds; use --enrich_samples)")
+@@ -1163,6 +1168,14 @@ def make_parser():
+                              "non-adaptive allocation has no rounds to record.",
+                         action="store_true")
+ 
++    parser.add_argument("--export_subspace_ground_states",
++                        help="export the subspace ground states as compressed .npz files in --output_dir: with "
++                             "--sample_only, psi_0 of every adaptive round on that round's bag (round_psi0_<round-file "
++                             "stem>.npz; none without a per-round diagonalization); with --read_only, the final eigenvector "
++                             "before and, with --rotate_orbitals, after the orbital rotation, with the rotation matrix "
++                             "(final_state_<sample file stem>_<enrich>_<rotation>.npz). Results are unchanged.",
++                        action="store_true")
++
+     parser.add_argument("--export_pair_amplitudes",
+                         help="export the global (i,a) pair-amplitude pool and each CSF's "
+                              "selected-pair/rotation-angle table to CSV files. Debug/"
+@@ -1496,6 +1509,33 @@ def write_ucsf_states(tagged_states: List[Tuple[Any, str]], round_history: List[
+     print(f"UCSF states written to {filepath}")
+ 
+ 
++# How --export_subspace_ground_states files store a determinant and the sign of its coefficient (written into every file)
++SUBSPACE_GROUND_STATE_CONVENTION = (
++    "PyCI: a determinant is (alpha string, beta string), bit p set when spatial orbital p is occupied, with spin "
++    "orbitals ordered alpha 0..n-1 then beta 0..n-1 (not the interleaved order of Helm_between_SDs, "
++    "utils_sample_reallocation_optimized.pyci_to_interleaved_phase). The orbitals are the FCIDUMP's, except for "
++    "coefficients_after_rotation: the rotated orbitals phi'_j = sum_p orbital_rotation[p, j] phi_p")
++
++
++def determinant_strings(sds: List[Any]) -> Tuple[np.ndarray, np.ndarray]:
++    """(alpha, beta) uint64 strings of a determinant list in the triplet format, in its order (spinorb_to_ab_bitstrings,
++    vectorized)."""
++    occupations = np.array([sd[0][0] for sd in sds]).astype(np.uint64)      # interleaved alpha/beta occupations
++    if occupations.shape[1] // 2 > 64:
++        raise ValueError(f"alpha/beta strings hold at most 64 spatial orbitals, got {occupations.shape[1] // 2}")
++    weights = np.uint64(1) << np.arange(occupations.shape[1] // 2, dtype=np.uint64)
++    return occupations[:, 0::2] @ weights, occupations[:, 1::2] @ weights
++
++
++def write_subspace_ground_state(output_dir: str, filename: str, **arrays: Any) -> None:
++    """One subspace ground state as a compressed .npz (--export_subspace_ground_states), with its phase convention."""
++    os.makedirs(output_dir, exist_ok=True)
++    filepath = os.path.join(output_dir, filename)
++    np.savez_compressed(filepath, phase_convention=SUBSPACE_GROUND_STATE_CONVENTION, **arrays)
++    # stderr: the sweep driver reads the energy from the last stdout line, which the final state's export follows
++    print(f"Subspace ground state written to {filepath}", file=sys.stderr)
++
++
+ def write_pair_amplitude_pool(pool_rows: List[Tuple[List[int], float, float]], output_dir: str,
+                               pair_amplitude_source: str = "mp2",
+                               filename: str = "pair_amplitude_pool.csv") -> None:
+@@ -1972,6 +2012,8 @@ if __name__=="__main__":
+         unique_sd_map = {}  # sd_decimal -> sd object
+         round_history: Optional[List[Dict[str, Any]]] = None  # only populated on the adaptive path
+         round_summary: Optional[List[Dict[str, Any]]] = None  # only populated on the adaptive path
++        round_ground_states: List[Dict[str, Any]] = []         # --export_subspace_ground_states, adaptive path only
++        first_drawn_round: List[int] = []                       # per bag position: the first kept round it was drawn by (0: not)
+ 
+         if not args.adaptive_sampling:
+             for i_state, (state, uid) in enumerate(tagged_states):
+@@ -2070,6 +2112,19 @@ if __name__=="__main__":
+                 raise ValueError(
+                     f"Unknown adaptive scorer: {args.adaptive_sampling_scorer}")
+ 
++            def keep_round_ground_state(*, round, energy, eigensolver_tol, bag, coefficients, enrichment_only_decimals,
++                                        active_uids, shots):
++                # the bag only grows, in order (adaptive_sample), so a round's bag is the first len(bag) determinants of the
++                # returned one; whether each was drawn by now is read here, as spin partners can be drawn in a later round
++                first_drawn_round.extend([0] * (len(bag) - len(first_drawn_round)))
++                for i, sd in enumerate(bag):
++                    if not first_drawn_round[i] and int(sd[1][0]) not in enrichment_only_decimals:
++                        first_drawn_round[i] = round
++                round_ground_states.append(dict(
++                    round=round, energy=energy, eigensolver_tol=np.nan if eigensolver_tol is None else eigensolver_tol,
++                    bag_size=len(bag), coefficients=np.array(coefficients, dtype=float),
++                    active_uids=np.array(active_uids, dtype=str), active_shots=np.array(shots, dtype=np.int64)))
++
+             unique_sds_adaptive, shot_allocator, round_history, round_summary = adaptive_sample(
+                 tagged_states=tagged_states,
+                 total_shots=args.shots,
+@@ -2089,6 +2144,7 @@ if __name__=="__main__":
+                 rebuild_candidates_fn=rebuild_candidates_fn,
+                 rebuild_admitted_only=EN_CSF_ANGLE_DONOR_SOURCES[
+                     args.en_csf_angle_donor_source].rebuild_admitted_candidates_only,
++                on_round_ground_state=keep_round_ground_state if args.export_subspace_ground_states else None,
+                 **schedule_options,
+             )
+             if rebuild_candidates_fn is not None:
+@@ -2108,7 +2164,7 @@ if __name__=="__main__":
+ 
+         _checkpoint("adaptive_sampling" if args.adaptive_sampling else "sampling")
+ 
+-        if args.export_allocation or args.export_round_history:
++        if args.export_allocation or args.export_round_history or args.export_subspace_ground_states:
+             _mol_stem = os.path.splitext(os.path.basename(args.input))[0]
+             _alloc_method = (
+                 f"clairvoyant_cut{args.clairvoyant_cutoff}" if args.clairvoyant
+@@ -2203,6 +2259,22 @@ if __name__=="__main__":
+                     write_scorer_diagnostics(scorer.diagnostics, args.output_dir,
+                                              f"scorer_diagnostics{_fname_stem}.csv")
+ 
++            if round_ground_states:
++                # one file per cell, like the other round files (and as short: names reach the 255-byte limit): the last
++                # kept round's bag once, then per round its size, E0 and psi_0 on it, and its active states and shots
++                alpha, beta = determinant_strings(unique_sds_adaptive[:round_ground_states[-1]["bag_size"]])
++                per_round = {f"{name}_round{state['round']}": state[name] for state in round_ground_states
++                             for name in ("coefficients", "active_uids", "active_shots")}
++                write_subspace_ground_state(
++                    args.output_dir, f"round_psi0{_fname_stem}.npz", fcidump=args.input, norb=obt_spatial.shape[0],
++                    alpha_strings=alpha, beta_strings=beta, first_drawn_round=np.array(first_drawn_round[:len(alpha)]),
++                    **{name: np.array([state[name] for state in round_ground_states])
++                       for name in ("round", "energy", "eigensolver_tol", "bag_size")},
++                    **per_round)
++            elif args.export_subspace_ground_states:
++                print("--export_subspace_ground_states: no round was diagonalized (non-adaptive sampling, or a scorer "
++                      "without psi_0), so there is no round_psi0 file", file=sys.stderr)
++
+         unique_sds = list(unique_sd_map.values())
+ 
+         # Pre-enrichment composition, logged unconditionally (cheap: just
+@@ -2295,6 +2367,7 @@ if __name__=="__main__":
+         print(f"[TIMING] total: {time.perf_counter() - _t_start:.3f}s", file=sys.stderr)
+         print(e_vals[0])
+ 
++        rotation = None
+         if args.rotate_orbitals:
+             if fcidump_data.get("MS2", 0) != 0:
+                 # write_rotated_fcidump (orbital_rotation_utils.py) always
+@@ -2313,7 +2386,7 @@ if __name__=="__main__":
+             # (see tbt_phys_spatial_to_spin in utilcsf.py).
+             tbt_spatial = tbt[0::2, 0::2, 0::2, 0::2]
+ 
+-            run_rotation_and_report(
++            rotation = run_rotation_and_report(
+                 obt_spatial, tbt_spatial, Enuc, wfn, e_vecs5[0, :], e_vals[0],
+                 gradient_method=args.rotation_gradient_method, max_macro=args.rotation_max_macro,
+                 output_dir=args.rotation_output_dir,
+@@ -2321,6 +2394,29 @@ if __name__=="__main__":
+                 eigensolver_tol=final_tol,
+                 total_spin=target_total_spin,
+             )
++
++        if args.export_subspace_ground_states:
++            # named after the sample file (the record's read_from: sampled_sds_<x>.txt -> final_state_<x>_<processing>.npz)
++            # and the processing knobs a from-samples sweep crosses (spin completion, rotation; split spins is refused), so
++            # several post-processings of one output directory never share a file
++            sample_name = os.path.splitext(os.path.basename(args.read_from))[0].removeprefix("sampled_sds_")
++            processing_name = (("enrich_" if args.enrich_samples else "noenrich_")
++                               + (f"rotated_{args.rotation_gradient_method}_mm{args.rotation_max_macro}"
++                                  if args.rotate_orbitals else "unrotated"))
++            dets = wfn.to_det_array()              # (n, 2, 1) uint64: the solve's own order (norb <= 64, _spinorb_to_ab)
++            final_state = dict(alpha_strings=dets[:, 0, 0], beta_strings=dets[:, 1, 0], energy_before_rotation=e_vals[0],
++                               coefficients_before_rotation=e_vecs5[0, :], eigensolver_tol=final_tol, fcidump=args.input,
++                               norb=obt_spatial.shape[0])
++            if rotation is not None:
++                # the rotated re-solve's wave function (PyCI add_dets_from_wfn) lists the same determinants in another
++                # order: its coefficients are put in the unrotated order
++                position = {det.tobytes(): i for i, det in enumerate(rotation["wfn"].to_det_array())}
++                order = np.array([position[det.tobytes()] for det in dets])
++                final_state.update(energy_after_rotation=rotation["E_final"],
++                                   coefficients_after_rotation=np.asarray(rotation["coeffs"])[order],
++                                   orbital_rotation=rotation["orbital_rotation"], rotation_macro_iterations=rotation["n_macro"],
++                                   rotation_converged=rotation["converged"])
++            write_subspace_ground_state(args.output_dir, f"final_state_{sample_name}_{processing_name}.npz", **final_state)
+     else:
+         myci = pyscf.fci.selected_ci.SelectedCI()
+         ci_strs_a = set()
+diff --git a/orbital_rotation_utils.py b/orbital_rotation_utils.py
+index 15fa4c01..47c2e9a4 100644
+--- a/orbital_rotation_utils.py
++++ b/orbital_rotation_utils.py
+@@ -50,6 +50,7 @@ class MicroCasscfResult(TypedDict):
+     obt_spatial: np.ndarray
+     tbt_spatial: np.ndarray
+     ham: Optional["pyci.hamiltonian"]
++    orbital_rotation: np.ndarray
+     S2_before: NotRequired[float]
+     S2_after: NotRequired[float]
+ 
+@@ -67,6 +68,19 @@ def flatten_tbt4D_to_V2D(tbt: np.ndarray) -> np.ndarray:
+ 
+     return v2d
+ 
++
++def orbital_rotation_matrix(x_orbrot: np.ndarray, list_orb_rot: Pairs, n_spatialmo: int) -> np.ndarray:
++    """O = expm(kappa), kappa antisymmetric with kappa[i, j] = x for each pair (i, j): the rotated orbital j is
++    sum_p O[p, j] phi_p, so h_new = O.T @ h @ O (orthogonal_transform_obt_tbt)."""
++    kappa_mat = np.zeros([n_spatialmo, n_spatialmo])
++
++    for ix, (iorb, jorb) in enumerate(list_orb_rot):
++        kappa_mat[iorb, jorb] = x_orbrot[ix]
++        kappa_mat[jorb, iorb] = -x_orbrot[ix]
++
++    return expm(kappa_mat)
++
++
+ def orthogonal_transform_obt_tbt(
+     x_orbrot: np.ndarray, list_orb_rot: Pairs, obt_spatial: np.ndarray, tbt_phys_spatial: np.ndarray,
+     l_return_tbt2D: bool = False, l_return_spatial: bool = False,
+@@ -79,14 +93,7 @@ def orthogonal_transform_obt_tbt(
+         raise ValueError("Cannot return both 2D tbt and spatial integrals.")
+ 
+ 
+-    n_spatialmo = obt_spatial.shape[0]
+-    kappa_mat = np.zeros([n_spatialmo, n_spatialmo])
+-
+-    for ix, (iorb, jorb) in enumerate(list_orb_rot):
+-        kappa_mat[iorb, jorb] = x_orbrot[ix]
+-        kappa_mat[jorb, iorb] = -x_orbrot[ix]
+-
+-    Omat = expm(kappa_mat)
++    Omat = orbital_rotation_matrix(x_orbrot, list_orb_rot, obt_spatial.shape[0])
+ 
+     # 1-body: h_new = O.T @ h @ O (Standard matrix multiplication)
+     obt_spatial_trans = Omat.T @ obt_spatial @ Omat
+@@ -404,6 +411,8 @@ def micro_casscf(
+     Monotonically lowers E_diag each cycle (variational principle). This is
+     main.py --rotate_orbitals's only code path; max_macro=1 (default) is
+     the single-shot case, no separate one-shot logic elsewhere.
++    ``orbital_rotation`` is the product of every cycle's rotation, U = O_1 O_2 ... O_n: the final orbital j is
++    sum_p U[p, j] phi_p in the input orbitals, and the final integrals are U.T @ h @ U.
+     """
+     wfn, coeffs = wfn_initial, coeffs_initial
+     obt_cur, tbt_cur = obt_spatial, tbt_spatial
+@@ -411,6 +420,7 @@ def micro_casscf(
+     e_prev = None
+     energy_history = []
+     converged = False
++    orbital_rotation = np.eye(obt_spatial.shape[0])
+ 
+     for it in range(max_macro):
+         rdm1, rdm2_2d = extract_rdms_from_pyci(wfn, coeffs)
+@@ -421,6 +431,7 @@ def micro_casscf(
+             rot["obt_rot_spatial"], rot["tbt_rot_spatial"], Enuc, wfn, tol=eigensolver_tol, total_spin=total_spin
+         )
+         obt_cur, tbt_cur = rot["obt_rot_spatial"], rot["tbt_rot_spatial"]
++        orbital_rotation = orbital_rotation @ orbital_rotation_matrix(rot["x_opt"], rot["list_orb_rot"], obt_cur.shape[0])
+         energy_history.append(e_diag)
+         if verbose:
+             print(f"[micro-CASSCF] iter {it}: E={e_diag:.10f}", file=sys.stderr)
+@@ -433,7 +444,7 @@ def micro_casscf(
+     return {
+         "converged": converged, "n_macro": it + 1, "E_final": e_diag,
+         "energy_history": energy_history, "wfn": wfn, "coeffs": coeffs,
+-        "obt_spatial": obt_cur, "tbt_spatial": tbt_cur, "ham": ham_rot,
++        "obt_spatial": obt_cur, "tbt_spatial": tbt_cur, "ham": ham_rot, "orbital_rotation": orbital_rotation,
+     }
+ 
+ 
+diff --git a/sqdlab/config.py b/sqdlab/config.py
+index eaeae998..f1faeb67 100644
+--- a/sqdlab/config.py
++++ b/sqdlab/config.py
+@@ -157,6 +157,7 @@ class Experiment:
+     resources: Resources
+     stage_outputs: bool
+     groups: tuple[Group, ...] = ()
++    export_subspace_ground_states: bool = False    # main.py --export_subspace_ground_states in the sweep's calls
+ 
+     def cell_knobs(self, group: Group, method: str) -> KnobValues:
+         """Knob values of one (group, method) driver call; method settings override the
+@@ -386,7 +387,7 @@ def experiment_name(study: str, systems: tuple[str, ...], frame: str, driver: Dr
+ _LEGACY_KEYS = ("dir", "generate", "label", "tags", "driver", "frame", "systems")
+ _GENERATED_KEYS = ("label", "tags", "driver", "frame", "system", "systems", "methods", "replicates", "knobs",
+                    "method_knobs", "post", "pp_label", "cache_dir", "seed_salt", "resources", "stage_outputs",
+-                   "suffix", "generate")
++                   "export_subspace_ground_states", "suffix", "generate")
+ 
+ 
+ def _parse_tags(raw: Mapping[str, Any], where: str) -> Mapping[str, Any]:
+@@ -443,7 +444,9 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
+     salt = str(t.get("seed_salt", study["name"]))
+     common = dict(label=t.get("label"), driver=driver, generate=True, tags=_parse_tags(t.get("tags", {}), where),
+                   frame=t["frame"], systems=names, replicates=replicates, seed_salt=salt, resources=resources,
+-                  stage_outputs=bool(t.get("stage_outputs", study.get("stage_outputs", False))))
++                  stage_outputs=bool(t.get("stage_outputs", study.get("stage_outputs", False))),
++                  export_subspace_ground_states=bool(t.get("export_subspace_ground_states",
++                                                           study.get("export_subspace_ground_states", False))))
+     if driver == "ucj":
+         extra = sorted({"methods", "method_knobs", "post", "pp_label", "cache_dir"} & set(t))
+         if extra:
+@@ -465,6 +468,9 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
+         if set(method_knobs) - set(methods):
+             raise ConfigError(f"{where}.method_knobs names methods outside {where}.methods")
+         post = _knob_values(t["post"], f"{where}.post") if "post" in t else None
++        if common["export_subspace_ground_states"] and post is None:
++            raise ConfigError(f"{where}: export_subspace_ground_states needs a post section: main.py exports the rounds' psi_0 "
++                              "in the sample call and the final state in the post-processing call, not in one full call")
+         if post is not None:
+             _check_stage_placement(where, [("knobs", knobs), *((f"method_knobs.{m}", v) for m, v in
+                                                               method_knobs.items()), ("post", post)])
+@@ -618,7 +624,7 @@ def load_study(path: str | Path) -> Study:
+     top = _check_keys(raw, path.name, ("study", "systems"), ("experiment", "labels") + ANALYSIS_SECTIONS)
+     s = _check_keys(top["study"], "study", ("name", "label"),
+                     ("chem_acc_ha", "min_shots", "timezone", "output_dir", "exclude_dirs", "stage_outputs",
+-                     "sweep_root", "name_knobs", "fixed_conditions", "held_fixed"))
++                     "export_subspace_ground_states", "sweep_root", "name_knobs", "fixed_conditions", "held_fixed"))
+     if not isinstance(s.get("held_fixed", {}), dict) or set(s.get("held_fixed", {})) - set(KNOBS):
+         raise ConfigError(f"study.held_fixed must map registry knobs to one value each, e.g. {{ rounds = 3, window = 1 }}; known {sorted(KNOBS)}")
+     unknown = sorted(set(s.get("name_knobs", ())) - set(KNOBS))
+diff --git a/sqdlab/sweep.py b/sqdlab/sweep.py
+index ba0eb525..6a840046 100644
+--- a/sqdlab/sweep.py
++++ b/sqdlab/sweep.py
+@@ -126,6 +126,7 @@ def plan(study: Study, exp: Experiment, *, replicates=None, only=None) -> list[C
+                       '--export-allocation','--n-jobs',str(jobs('sampling',method)),'--nparal','1']
+                 if mode=='sample_only':argv.append('--sample-only')
+                 if method != 'uniform':argv.append('--export-round-history')
++                if exp.export_subspace_ground_states:argv.append('--export-subspace-ground-states')
+                 calls.append(Call('sample' if exp.post is not None else 'full',group.name,rep,method,tuple(argv),out,seed))
+                 if exp.post is not None:
+                     samples=samples_dir(root,group.name,rep,method,molecule);out=pp_dir(samples,exp.pp_label)
+@@ -133,6 +134,7 @@ def plan(study: Study, exp: Experiment, *, replicates=None, only=None) -> list[C
+                           *driver_args(knobs,method,call='processing'),'--from-samples',
+                           '--jsonl-dir',str(samples),'--sds-dir',str(samples),'--output-dir',str(out),
+                           '--seed',str(seed),'--match-seed','--n-jobs',str(jobs('processing',method)),'--nparal','1']
++                    if exp.export_subspace_ground_states:argv.append('--export-subspace-ground-states')
+                     calls.append(Call('pp',group.name,rep,method,tuple(argv),out,seed))
+     return [*warmups.values(),*calls]
+ 
+diff --git a/studies/fe2s2_10o_end_to_end.toml b/studies/fe2s2_10o_end_to_end.toml
+index ba73d856..933c1faa 100644
+--- a/studies/fe2s2_10o_end_to_end.toml
++++ b/studies/fe2s2_10o_end_to_end.toml
+@@ -20,6 +20,9 @@
+ # (owner, 2026-10-22: unsound as a baseline; measured in the localized basis the RHF-UCJ state spreads over nearly every determinant,
+ # so it reaches the FCI energy only by sampling nearly the whole space). No 1e8: admission does not depend on the budget here (round 1
+ # samples all 252 seed determinants at every shot count).
++# Extended 2026-10-24 (owner; pending experiments entry 2, run with main.py --export_subspace_ground_states, which saves every round's
++# psi_0 and the final state before and after the rotation): replicates 2 and 3 of both D_res > 1e-6 arms (exact PT, R = 3 and 5) and of
++# the spin-targeted uniform baseline, 1e5-1e7. The other methods of those arms keep one replicate.
+ 
+ [study]
+ name = "fe2s2_10o_end_to_end"
+@@ -93,7 +96,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en", "uniform_sectors", "residual_norm"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2): exact PT, R = 3 and 5
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_admission_support_residual_norm_1e-6_angleref_fixed_reference"
+@@ -154,7 +157,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en", "uniform_sectors", "residual_norm"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2): exact PT, R = 3 and 5
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"
+@@ -385,7 +388,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["uniform"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "uniform_baseline_spin_targeted_final_solve"
+diff --git a/studies/n2_14o_window0-13_end_to_end.toml b/studies/n2_14o_window0-13_end_to_end.toml
+index 710fc931..761b0de4 100644
+--- a/studies/n2_14o_window0-13_end_to_end.toml
++++ b/studies/n2_14o_window0-13_end_to_end.toml
+@@ -31,6 +31,11 @@
+ # R = 3, at 1e7; D_res > 1e-6 at R = 3 and 5 at 1e8 for 2.50 A. Question: is R = 5 better than R = 3 and than the looser threshold
+ # beyond seed noise (replicate 1 at 1e7: x0.78-0.82 and x0.81-0.85), and does 2.50 A stay below chemical accuracy at 1e8 (1.235 mHa)?
+ # The other cells of these two experiments keep one replicate.
++# Extended 2026-10-24 (owner; pending experiments entry 2, run with main.py --export_subspace_ground_states, which saves every round's
++# psi_0 and the final state before and after the rotation): replicates 2 and 3 of the psi_0 D_res > 1e-6 arm at 1e5 and 1e6 (R = 3 and 5)
++# and at 1e8 for 1.10 and 1.50 A, and of the spin-targeted uniform baseline (1e5-1e8), exact PT for the adaptive arm. Replicate 1 of
++# the psi_0 arm at 1e7 (R = 3 and 5) rerun with the export in its own sweep root (experiments/N2_14o_sweep_end_to_end_psi0_export_reruns_2026-10-24)
++# for its states; it must reproduce the record here. Cells run before 2026-10-24 have no saved states.
+ 
+ [study]
+ name = "n2_14o_window0-13_end_to_end"
+@@ -411,7 +416,7 @@ default = 1
+ systems = ["1.10", "1.50", "2.50"]
+ frame = "HF"
+ methods = ["uniform"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2), 1e5-1e8
+ seed_salt = "n2_14o_window0-13_growth"
+ cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
+ suffix = "uniform_baseline_spin_targeted_final_solve"
+diff --git a/test_suite/test_psi0_referenced_angles.py b/test_suite/test_psi0_referenced_angles.py
+index 91a22a3b..c98405b9 100644
+--- a/test_suite/test_psi0_referenced_angles.py
++++ b/test_suite/test_psi0_referenced_angles.py
+@@ -299,7 +299,7 @@ def test_sqdlab_reads_legacy_records_as_the_current_reference_and_their_cap_rule
+ 
+ def test_sqdlab_refuses_a_legacy_declaration_and_a_misdeclared_arm(tmp_path):
+     from sqdlab.config import ConfigError, load_study
+-    source = open(os.path.join(_ROOT, "studies", "n2_14o_window0-13_psi0_angles_spin_targeted.toml")).read()
++    source = open(os.path.join(_ROOT, "studies", "old_adhoc_and_neg", "n2_14o_window0-13_psi0_angles_spin_targeted.toml")).read()
+     for old, new, message in [
+             ('en_csf_angle_reference = "fixed_reference"', 'en_csf_angle_reference = "closed_shell_reference_capped"',
+              "not among the current values"),
+diff --git a/test_suite/test_sqdlab_sweep.py b/test_suite/test_sqdlab_sweep.py
+index 61f11e41..44b272ab 100644
+--- a/test_suite/test_sqdlab_sweep.py
++++ b/test_suite/test_sqdlab_sweep.py
+@@ -19,7 +19,7 @@ def test_pairing_independent_of_directory():
+     assert seed_for('n2','1.10',1)!=seed_for('n2','1.10',2)
+ 
+ 
+-@pytest.mark.parametrize('name',['n2_important_reruns','fe2s2_important_reruns','old_adhoc_and_neg/h2o_important_reruns','n2_14o_window0-13_growth','fe2s2_22e16o_growth'])
++@pytest.mark.parametrize('name',['n2_important_reruns','fe2s2_important_reruns','old_adhoc_and_neg/h2o_important_reruns','old_adhoc_and_neg/n2_14o_window0-13_growth','fe2s2_22e16o_growth'])
+ def test_all_declared_argv_parse_in_existing_driver(name,monkeypatch):
+     study=load_study_or_skip(f'studies/{name}.toml')
+     for exp in study.experiments.values():
+diff --git a/utils_sample_reallocation_optimized.py b/utils_sample_reallocation_optimized.py
+index 35cf907a..17e5f78f 100644
+--- a/utils_sample_reallocation_optimized.py
++++ b/utils_sample_reallocation_optimized.py
+@@ -450,6 +450,7 @@ def adaptive_sample(
+     rebuild_candidates_fn: Optional[Callable[[List[str], List[Any], float, np.ndarray],
+                                              Tuple[Dict[str, Any], Dict[str, float], Dict[str, Any]]]] = None,
+     rebuild_admitted_only: bool = False,
++    on_round_ground_state: Optional[Callable[..., None]] = None,
+ ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
+     """
+     Adaptive multi-round sampler with pluggable quality scorer.
+@@ -497,6 +498,12 @@ def adaptive_sample(
+         rebuild keeps): the candidates are scored as they are, only the admitted ones are rebuilt, and those are scored again
+         so the recorded diagnostics (D_2state, capture fraction) describe the sampled states (main.py
+         --en_csf_angle_donor_source round_admitted_candidates).
++    on_round_ground_state : callable(**round_state), optional
++        Called after every round whose diagonalization succeeded (main.py --export_subspace_ground_states), with
++        ``round`` (1-indexed), ``energy`` (E0, Ha), ``eigensolver_tol``, ``bag`` (the determinant list in the order of
++        ``coefficients``; it keeps growing, so copy what you need), ``coefficients`` (psi_0 in PyCI's phase convention),
++        ``enrichment_only_decimals`` (bag keys only spin completion added, never drawn), ``active_uids`` and ``shots`` (the
++        round's active states and the shots each got). It must not change them; nothing it does reaches the sampling.
+     per_state_seed : int, optional
+         If given, state i's draws in round r come from default_rng([per_state_seed, r, i]) instead of the
+         shared `rng`, so a state's random numbers do not depend on how many shots OTHER states got.
+@@ -876,6 +883,12 @@ def adaptive_sample(
+                 # next round's adaptation falls back to uniform instead.
+                 diag_cache.clear()
+                 print(f"     diag hiccup: {e}")
++        # outside the try: an error of the callback must stop the run, not pass for a diag hiccup (which changes the
++        # next round's allocation)
++        if on_round_ground_state is not None and _round_E0 is not None:
++            on_round_ground_state(round=r + 1, energy=_round_E0, eigensolver_tol=_round_tol, bag=unique_sds,
++                                  coefficients=diag_cache['_vec'], enrichment_only_decimals=enrichment_only_decimals,
++                                  active_uids=act_uids, shots=[budget[u] for u in act_uids])
+ 
+         round_summary.append({
+             "round": r + 1,

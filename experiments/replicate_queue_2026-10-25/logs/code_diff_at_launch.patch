@@ -1,0 +1,1216 @@
+diff --git a/psi0_referenced_angles.py b/psi0_referenced_angles.py
+index 97f312f4..51cf5822 100644
+--- a/psi0_referenced_angles.py
++++ b/psi0_referenced_angles.py
+@@ -253,6 +253,17 @@ class Psi0ReferencedUcsfBuilder:
+         os.makedirs(os.path.dirname(path), exist_ok=True)
+         atomic_pickle({"uids": uids, "thetas": thetas, "energies": energies, "summary": summary}, path)
+ 
++    def cached_states(self, uids: Sequence[str], bag_occupations: np.ndarray, E0: float, psi0: np.ndarray) -> Optional[Dict[str, Any]]:
++        """The states a call with these inputs built, from the cache alone (None on a miss; nothing is computed or written):
++        sqdlab.ucsf_states rebuilds a run's sampled states from its exported bag (interleaved occupations) and psi_0."""
++        uids = list(uids)
++        if not uids or not self.cache_dir:
++            return None
++        loaded = self._load(self._fingerprint(uids, bag_occupations, np.asarray(psi0, dtype=float), E0), uids)
++        if loaded is None:
++            return None
++        return dict(zip(uids, self._states([self.index_of_uid[u] for u in uids], loaded[0])))
++
+     def _states(self, candidate_indices: List[int], thetas: List[List[float]]) -> List[Any]:
+         """The candidates' UCSFs with these angles (make_Uvec_full over the pair selection), in candidate order."""
+         pair_ex_space = [self.pair_selection["pair_ex_space"][k] for k in candidate_indices]
+diff --git a/sqdlab/config.py b/sqdlab/config.py
+index f1faeb67..51a3ae33 100644
+--- a/sqdlab/config.py
++++ b/sqdlab/config.py
+@@ -595,9 +595,16 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
+         _check_columns(p.get("filter", {}), _RUN_COLUMNS | tags, where + ".filter")
+         _check_columns(p["keys"].values(), _RUN_COLUMNS | {"mean_dim", "geom_mean", "n"}, where + ".keys")
+     if "diagnostics" in top:
+-        d = _check_keys(top["diagnostics"], "diagnostics", (), ("dmrg_bond_dims", "statistical_and_sampling_figures"))
+-        if not isinstance(d.get("statistical_and_sampling_figures", False), bool):
+-            raise ConfigError("diagnostics.statistical_and_sampling_figures must be true or false")
++        d = _check_keys(top["diagnostics"], "diagnostics", (),
++                        ("dmrg_bond_dims", "statistical_and_sampling_figures", "subspace_state_analyses", "subspace_state_roots"))
++        for flag in ("statistical_and_sampling_figures", "subspace_state_analyses"):
++            if not isinstance(d.get(flag, False), bool):
++                raise ConfigError(f"diagnostics.{flag} must be true or false")
++        roots = d.get("subspace_state_roots", [])
++        if not isinstance(roots, list) or not all(isinstance(r, str) for r in roots):
++            raise ConfigError("diagnostics.subspace_state_roots must be a list of repo-relative directories")
++        for root in roots:
++            _existing(root, "diagnostics.subspace_state_roots")
+         dims = d.get("dmrg_bond_dims", [])
+         if not isinstance(dims, list) or any(isinstance(v, bool) or not isinstance(v, int) or v < 2 for v in dims):
+             raise ConfigError("diagnostics.dmrg_bond_dims must be a list of bond dimensions (integers >= 2)")
+diff --git a/sqdlab/figures.py b/sqdlab/figures.py
+index 1e70d013..006159a4 100644
+--- a/sqdlab/figures.py
++++ b/sqdlab/figures.py
+@@ -7,9 +7,14 @@ CSVs the analysis modules wrote, faceted only by the knobs that vary in the data
+                            (the variants figures); UCJ reps, HCI seeds
+     figures/ablations/     one figure per declared ``[[ablation]]`` (one knob switched on/off; ``curves_by`` draws e.g. the scorers as curves)
+     figures/diagnostics/   every scorer at every round count (error against shots and dimension), one figure per declared ``[[comparison]]``
+-                           (categorical variants of one knob), wrong-spin heatmap, seniority weights;
+-                           with ``[diagnostics] statistical_and_sampling_figures = true`` also round shares, seniority shot share, runtime,
+-                           log-normality and residual Q-Q
++                           (categorical variants of one knob); one figure per system (owner, 2026-10-24: more figures, not more panels) of the
++                           wrong-spin heatmap, seniority weights, round errors against funded states (and the number of UCSF states), the
++                           per-round sector shots and new determinants; one figure per number of rounds R (a row per system, a column per score)
++                           of the round scores (mean and median of the allocation and the two admission scores per round) and their
++                           distribution; with ``[diagnostics] statistical_and_sampling_figures = true`` also round shares, seniority shot share,
++                           runtime, log-normality and residual Q-Q; with ``[diagnostics] subspace_state_analyses = true`` (sqdlab.round_states)
++                           one figure per R (a panel per system on one scale) of the infidelity of psi_0 by round, the expected subspace energy by
++                           round and the infidelity against it, the final state after the rotation as stars
+ 
+ Most figures have systems as columns; each is written as PDF and PNG, with a ``.tex`` next to it (``sqdlab.provenance``). Curves are
+ geometric means over independent replicates with a multiplicative-SEM band; every legend entry states the replicate count, the
+@@ -40,6 +45,7 @@ from .diagnose import SPIN_CELL
+ from .dmrg import describe as describe_dmrg
+ from .config import CONTRAST_FAMILY, Study, contrast_name, contrast_specs
+ from .provenance import Provenance, all_figures_tex, contrast_text, write_figure_tex
++from .rounds import SCORE_BIN_EDGES
+ from .seniority import dimension_lines as sector_dimension_lines
+ from .stats import geometric_summary
+ from .store import headline_selection, manifest, read
+@@ -730,7 +736,8 @@ def diagnostics(study: Study, output: Path) -> list[Made]:
+     selection = headline_selection(output)
+     extra = (round_shares, seniority_shares, runtime, lognormality) if statistical_and_sampling_figures(study) else ()
+     made = []
+-    for draw in (*extra, spin, seniority_weights, error_vs_funded_ucsf_states, sector_rounds):
++    for draw in (*extra, spin, seniority_weights, error_vs_funded_ucsf_states, sector_rounds, round_score_statistics,
++                 round_score_distribution, infidelity_by_round, expected_energy_by_round, infidelity_vs_expected_energy):
+         made += draw(study, output, selection)
+     return made
+ 
+@@ -746,22 +753,21 @@ def largest_budget(frame: pd.DataFrame) -> pd.DataFrame:
+ 
+ 
+ def round_shares(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
+-    """Zero-score states and funded states without new determinants, per adaptive round, at the largest budget."""
++    """Zero-score states and funded states without new determinants, per adaptive round, at the largest budget; one figure per system."""
+     metrics = largest_budget(restrict(read(output, 'round_metrics'), selection))
+     if metrics.empty:
+         return []
+     metrics = add_scorer(metrics)
+     extra = separating_knobs(metrics, ['system', 'scorer', 'rounds'])
+-    systems = systems_of(study, metrics)
+     quantities = [('zero_score_share', 'Zero-score fraction of states'), ('funded_zero_new_share', 'Funded states without new determinants')]
+-    fig, axes = plots.grid(len(quantities), len(systems))
+-    for j, system in enumerate(systems):
+-        axes[0, j].set_title(f'{plots.system_title(study, system)}, {shots_label(metrics[metrics.system == system].shots.iloc[0])} shots', fontsize=plots.TITLE_SIZE)
+-        for i, (column, ylabel) in enumerate(quantities):
+-            ax = axes[i, j]
+-            here = metrics[metrics.system == system]
+-            rounds = sorted(here.rounds.dropna().unique())
+-            admission = admission_scorers(here)
++    made = []
++    for system in systems_of(study, metrics):
++        here = metrics[metrics.system == system]
++        fig, axes = plots.grid(1, len(quantities))
++        rounds = sorted(here.rounds.dropna().unique())
++        admission = admission_scorers(here)
++        for ax, (column, ylabel) in zip(axes[0], quantities):
++            ax.set_title(f'{plots.system_title(study, system)}, {shots_label(here.shots.iloc[0])} shots', fontsize=plots.TITLE_SIZE)
+             for _, rows in here.groupby(['scorer', 'rounds', *extra], sort=False, dropna=False):
+                 first = rows.iloc[0]
+                 label, color, marker = plots.scorer_style(first.scorer)
+@@ -771,16 +777,18 @@ def round_shares(study: Study, output: Path, selection: Mapping[str, Any]) -> li
+                 ax.plot(mean.index, mean.values, color=color, marker=marker, markersize=3, ls=ls,
+                         label=plots.curve_label(label + plots.knobs_text(first, extra), rows, counts=[rows.replicate.nunique()]))
+             ax.set(xlabel='Adaptive round', ylabel=ylabel, ylim=(0, 1))
+-    plots.legend_below(fig, axes, columns=2)
+-    return [emit(fig, output, 'diagnostics/round_shares', 'Per adaptive round: zero-score states and funded states that add no determinants (headline scorers).',
+-                 metrics, headline_text(selection))]
++        plots.legend_below(fig, axes, columns=2)
++        made.append(emit(fig, output, f'diagnostics/round_shares_{slug(system)}',
++                         f'Per adaptive round: zero-score states and funded states that add no determinants (headline scorers), {plots.system_title(study, system)}.',
++                         here, headline_text(selection)))
++    return made
+ 
+ 
+ ROUND_CURVE = ['condition', 'scorer', 'rounds']      # one curve per experiment, scorer and round count
+ 
+ 
+ def error_vs_funded_ucsf_states(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
+-    """Error of every round's intermediate diagonalization against the states funded so far, at each system's largest budget."""
++    """Error of every round's intermediate diagonalization against the states funded so far, at each system's largest budget; one figure per system."""
+     metrics = largest_budget(read(output, 'round_metrics'))
+     if metrics.empty or not {'E0', 'E_ref'} <= set(metrics) or (metrics.E0 - metrics.E_ref).isna().all():
+         return []
+@@ -790,10 +798,10 @@ def error_vs_funded_ucsf_states(study: Study, output: Path, selection: Mapping[s
+     arms = list(dict.fromkeys(metrics[['condition', 'scorer', *extra]].astype(str).itertuples(index=False, name=None)))
+     rounds = sorted(metrics.rounds.dropna().unique())
+     admission = admission_scorers(metrics)
+-    systems = systems_of(study, metrics)
+-    fig, axes = panels(study, systems, panel=(5.0, 4.0))
+-    for j, system in enumerate(systems):
+-        ax, here = axes[0, j], metrics[metrics.system == system]
++    made = []
++    for system in systems_of(study, metrics):
++        fig, axes = plots.grid(1, 1, panel=(6.4, 4.6))
++        ax, here = axes[0, 0], metrics[metrics.system == system]
+         ax.set_title(f'{plots.system_title(study, system)}, {shots_label(here.shots.iloc[0])} shots', fontsize=plots.TITLE_SIZE)
+         for _, rows in here.groupby([*ROUND_CURVE, *extra], sort=False, dropna=False):
+             first = rows.iloc[0]
+@@ -808,16 +816,21 @@ def error_vs_funded_ucsf_states(study: Study, output: Path, selection: Mapping[s
+             final = links[links.history_file.isin(rows.history_file)].final_error.dropna() if len(links) else []
+             ax.plot([mean.funded.iloc[-1]] * len(final), final, ls='', marker='*', mfc='none', color=color, markersize=8)
+         plots.loglog(ax, 'UCSF states funded so far', ERROR, chem=study.chem_acc_ha)
+-    axes[0, 0].plot([], [], ls='', marker='*', mfc='none', color='gray', label='Final reported error (one star per post-sampling processing)')
+-    plots.legend_below(fig, axes, columns=2)
+-    return [emit(fig, output, 'diagnostics/error_vs_funded_ucsf_states',
+-                 'Per adaptive round: error of the intermediate diagonalization (geometric mean over replicates) against the number of UCSF '
+-                 'states that have received shots so far, at each system\'s largest budget; open stars: the final reported error.',
+-                 metrics, 'every experiment')]
++        for total in sorted(here.n_states.dropna().unique()):       # the states a round history lists: every UCSF state of the run's set
++            ax.axvline(total, color='dimgray', ls=':', lw=.9, label=f'every UCSF state of the system ({int(total):,})')
++        ax.plot([], [], ls='', marker='*', mfc='none', color='gray', label='Final reported error (one star per post-sampling processing)')
++        plots.legend_below(fig, axes, columns=1)
++        made.append(emit(fig, output, f'diagnostics/error_vs_funded_ucsf_states_{slug(system)}',
++                         'Per adaptive round: error of the intermediate diagonalization (geometric mean over replicates) against the number of UCSF '
++                         f'states that have received shots so far, {plots.system_title(study, system)}, at the largest budget; open stars: the final reported error; '
++                         'vertical dotted line: the number of UCSF states the runs could fund (every state of the screened set).',
++                         here, 'every experiment'))
++    return made
+ 
+ 
+ def sector_rounds(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
+-    """Per round and seniority sector: the new determinants and the shots, one grid per round count (rows: experiments), at the largest budget."""
++    """Per round and seniority sector: the new determinants and the shots at each system's largest budget, one figure per system, round count
++    and quantity, a panel per experiment and allocation scorer (at most three panels a row)."""
+     sectors = largest_budget(read(output, 'sector_shots'))
+     if sectors.empty or 'new_dets_round' not in sectors:
+         return []
+@@ -826,29 +839,30 @@ def sector_rounds(study: Study, output: Path, selection: Mapping[str, Any]) -> l
+     extra = separating_knobs(sectors, ['system', *ROUND_CURVE, 'lead_sen'])
+     seniorities = sorted(sectors.lead_sen.dropna().unique())
+     colors = dict(zip(seniorities, colormaps['viridis'](np.linspace(0, .9, len(seniorities)))))
+-    systems = systems_of(study, sectors)
+     made = []
+-    for count in sorted(sectors.rounds.dropna().unique()):
+-        at = sectors[sectors.rounds == count]
+-        arms = list(at.groupby(['condition', 'scorer', *extra], sort=False, dropna=False))
+-        for column, ylabel, what in (('new_dets_round', 'New determinants', 'new determinants added to the bag'), ('shots_round', 'Shots', 'shots')):
+-            fig, axes = plots.grid(len(arms), len(systems), panel=(3.4, 2.4))
+-            for i, (_, arm) in enumerate(arms):
+-                first = arm.iloc[0]
+-                for j, system in enumerate(systems):
+-                    ax, here = axes[i, j], arm[arm.system == system]
+-                    for sen, rows in here.groupby('lead_sen'):
++    for system in systems_of(study, sectors):
++        for count in sorted(sectors[sectors.system == system].rounds.dropna().unique()):
++            at = sectors[(sectors.system == system) & (sectors.rounds == count)]
++            arms = list(at.groupby(['condition', 'scorer', *extra], sort=False, dropna=False))
++            columns = min(3, len(arms))
++            for column, ylabel, what in (('new_dets_round', 'New determinants', 'new determinants added to the bag'), ('shots_round', 'Shots', 'shots')):
++                fig, axes = plots.grid(-(-len(arms) // columns), columns, panel=(4.2, 3.2))
++                for ax, (_, arm) in zip(np.ravel(axes), arms):
++                    first = arm.iloc[0]
++                    for sen, rows in arm.groupby('lead_sen'):
+                         mean = rows.groupby('round')[column].mean()
+                         ax.plot(mean.index, mean.values, color=colors[sen], marker='o', markersize=3, label=f'Seniority {int(sen)}')
+                     ax.set_yscale('symlog', linthresh=1)
+                     ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+                     ax.set(xlabel='Adaptive round', ylabel=ylabel)
+-                    ax.set_title(f'{plots.system_title(study, system)}: {labels.get(first.condition, first.condition)}'
+-                                 + plots.knobs_text(first, extra), fontsize=plots.TITLE_SIZE * .8)
+-            plots.legend_below(fig, axes, columns=len(seniorities))
+-            made.append(emit(fig, output, f'diagnostics/sector_{column}_rounds{int(count)}',
+-                             f'Per adaptive round and seniority sector, at {int(count)} rounds: the {what} (mean over replicates), one row per experiment, '
+-                             f'at each system\'s largest budget.', at, 'every experiment'))
++                    ax.set_title(textwrap.fill(f'{plots.system_title(study, system)}: {labels.get(first.condition, first.condition)}; {plots.allocation_label(first.scorer)}'
++                                               + plots.knobs_text(first, extra), 52), fontsize=plots.TITLE_SIZE * .7)
++                plots.hide_unused(axes, len(arms))
++                plots.legend_below(fig, axes, columns=len(seniorities))
++                made.append(emit(fig, output, f'diagnostics/sector_{column}_rounds{int(count)}_{slug(system)}',
++                                 f'Per adaptive round and seniority sector, {plots.system_title(study, system)} at {shots_label(at.shots.iloc[0])} shots and '
++                                 f'{int(count)} rounds: the {what} (mean over replicates), a panel per experiment and shot allocation scorer.',
++                                 at, 'every experiment'))
+     return made
+ 
+ 
+@@ -859,10 +873,11 @@ def seniority_shares(study: Study, output: Path, selection: Mapping[str, Any]) -
+         return []
+     shares = add_scorer(shares)
+     extra = separating_knobs(shares, ['system', 'scorer', 'rounds', 'lead_sen'])
+-    systems = systems_of(study, shares)
+-    fig, axes = panels(study, systems)
+-    for j, system in enumerate(systems):
+-        ax = axes[0, j]
++    made = []
++    for system in systems_of(study, shares):
++        fig, axes = plots.grid(1, 1, panel=(5.0, 3.6))
++        ax = axes[0, 0]
++        ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
+         g = shares[shares.system == system]
+         sectors = sorted(g.lead_sen.dropna().unique())
+         uniform = g.groupby('lead_sen').uniform_share.mean().reindex(sectors)
+@@ -879,9 +894,11 @@ def seniority_shares(study: Study, output: Path, selection: Mapping[str, Any]) -
+             ax.bar(np.arange(len(sectors)) + k * width, values, width, color=color, label=label, hatch=hatch, edgecolor='white')
+         ax.set_xticks(np.arange(len(sectors)) + .4 - width / 2, [str(int(s)) for s in sectors])
+         ax.set(xlabel='Seniority', ylabel='Share of shots')
+-    plots.legend_below(fig, axes, columns=2)
+-    return [emit(fig, output, 'diagnostics/seniority_shot_share', 'Share of the final cumulative shots per seniority sector, against uniform-over-states.',
+-                 shares, headline_text(selection))]
++        plots.legend_below(fig, axes, columns=1)
++        made.append(emit(fig, output, f'diagnostics/seniority_shot_share_{slug(system)}',
++                         f'Share of the final cumulative shots per seniority sector, against uniform-over-states, {plots.system_title(study, system)}.',
++                         g, headline_text(selection)))
++    return made
+ 
+ 
+ def runtime(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
+@@ -892,15 +909,18 @@ def runtime(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Ma
+     if times.empty:
+         return []
+     times = add_scorer(times)
+-    systems = systems_of(study, times)
+-    fig, axes = panels(study, systems)
+     styles = line_styles(times)
+-    for j, system in enumerate(systems):
+-        scorer_curves(axes[0, j], times[times.system == system], 'shots', 'geom_mean', styles=styles)
+-        plots.loglog(axes[0, j], SHOTS, RUNTIME)
+-    plots.legend_below(fig, axes)
+-    return [emit(fig, output, 'diagnostics/runtime_vs_shots', f'Wall time of a sample plus its processing against shots (headline scorers). {RUNTIME_CAVEAT}', times,
+-                 headline_text(selection), result=False)]
++    made = []
++    for system in systems_of(study, times):
++        fig, axes = plots.grid(1, 1, panel=(5.0, 3.6))
++        axes[0, 0].set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
++        scorer_curves(axes[0, 0], times[times.system == system], 'shots', 'geom_mean', styles=styles)
++        plots.loglog(axes[0, 0], SHOTS, RUNTIME)
++        plots.legend_below(fig, axes, columns=1)
++        made.append(emit(fig, output, f'diagnostics/runtime_vs_shots_{slug(system)}',
++                         f'Wall time of a sample plus its processing against shots (headline scorers), {plots.system_title(study, system)}. {RUNTIME_CAVEAT}',
++                         times[times.system == system], headline_text(selection), result=False))
++    return made
+ 
+ 
+ def spin(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
+@@ -917,13 +937,13 @@ def spin(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]
+     row_keys = ['condition', 'angles', 'scorer', 'rounds', *extra]
+     several = cells.groupby(['system', 'angles', 'scorer', 'rounds', *extra], dropna=False).condition.nunique().gt(1).any()
+     labels = experiment_labels(study)
+-    fig, axes = plots.grid(1, len(systems), panel=(5.6, .5 * cells.groupby('system').apply(lambda g: len(g[row_keys].drop_duplicates()),
+-                                                                                         include_groups=False).max() + 1.6))
+-    image = None
+-    for j, system in enumerate(systems):
+-        ax, g = axes[0, j], cells[cells.system == system]
+-        ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
++    made = []
++    for system in systems:
++        g = cells[cells.system == system]
+         keys = g[row_keys].drop_duplicates()
++        fig, axes = plots.grid(1, 1, panel=(7.6, .45 * len(keys) + 1.6))
++        ax = axes[0, 0]
++        ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
+         keys = keys.assign(rank=keys.scorer.map(lambda scorer: order.get(scorer, len(order)))).sort_values(['angles', 'rank', 'rounds'], kind='stable', na_position='first')
+         budgets = sorted(g.shots.unique())
+         grid = np.full((len(keys), len(budgets)), np.nan)
+@@ -938,17 +958,20 @@ def spin(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]
+         ax.set_xticks(range(len(budgets)), [shots_label(b) for b in budgets])
+         ax.set_yticks(range(len(keys)), [textwrap.fill(plots.curve_label(plots.scorer_style(k.scorer)[0] + plots.knobs_text(k, extra), angles=k.angles,
+                                                                          rounds=None if pd.isna(k.rounds) else k.rounds)
+-                                                       + (f', {labels.get(k.condition, k.condition)}' if several else ''), 45)     # wrapped: never wider than a panel
++                                                       + (f', {labels.get(k.condition, k.condition)}' if several else ''), 70)     # wrapped: never wider than the panel
+                                          for _, k in keys.iterrows()], fontsize=7)
+         ax.set(xlabel=SHOTS)
+         ax.tick_params(length=0)
+-    fig.colorbar(image, ax=axes.ravel().tolist(), shrink=.8, label='Fraction of replicates in the target spin state')
+-    wrong = cells[cells.fraction < 1]
+-    found = (f' Result: {len(wrong)} of {len(cells)} cells have a replicate outside the target spin state'
+-             + (f' (lowest fraction {wrong.fraction.min():.2g}).' if len(wrong) else '.'))
+-    return [emit(fig, output, 'diagnostics/spin', 'Replicates whose reported energy is in the target spin state, per scorer, round count and angle source: colour is the fraction, '
+-                 'a row per combination of the settings that differ; each cell reads k/n (k replicates of n with a known spin whose <S^2> is within 1e-3 of S(S+1); a replicate with any wrong-spin run counts as wrong).' + found,
+-                 cells, subset_selection(study))]
++        fig.colorbar(image, ax=ax, shrink=.8, label='Fraction of replicates in the target spin state')
++        wrong = g[g.fraction < 1]
++        found = (f' Result: {len(wrong)} of {len(g)} cells have a replicate outside the target spin state'
++                 + (f' (lowest fraction {wrong.fraction.min():.2g}).' if len(wrong) else '.'))
++        made.append(emit(fig, output, f'diagnostics/spin_{slug(system)}',
++                         f'Replicates whose reported energy is in the target spin state, {plots.system_title(study, system)}, per scorer, round count and angle source: '
++                         'colour is the fraction, a row per combination of the settings that differ; each cell reads k/n (k replicates of n with a known spin whose '
++                         '<S^2> is within 1e-3 of S(S+1); a replicate with any wrong-spin run counts as wrong).' + found,
++                         g, subset_selection(study)))
++    return made
+ 
+ 
+ def lognormality(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
+@@ -956,17 +979,19 @@ def lognormality(study: Study, output: Path, selection: Mapping[str, Any]) -> li
+     values = read(output, 'normality_qq_values')
+     if values.empty:
+         return []
+-    systems = systems_of(study, values)
+-    fig, axes = plots.grid(2, len(systems))
+-    for j, system in enumerate(systems):
+-        for i, scale in enumerate(('raw', 'log')):
++    made = []
++    for system in systems_of(study, values):
++        fig, axes = plots.grid(1, 2)
++        for ax, scale in zip(axes[0], ('raw', 'log')):
+             v = values[(values.system == system) & (values.scale == scale)].standardized_value
+             if len(v) >= 3:
+-                probplot(v, dist='norm', plot=axes[i, j])
+-            axes[i, j].set_title(f'{plots.system_title(study, system)}: {scale} error', fontsize=plots.TITLE_SIZE)
+-            axes[i, j].set_ylabel('Standardized within cell')
+-    return [emit(fig, output, 'diagnostics/lognormality', 'Pooled normal Q-Q of standardized within-cell errors and log errors (descriptive).', values,
+-                 'every cell with enough replicates')]
++                probplot(v, dist='norm', plot=ax)
++            ax.set_title(f'{plots.system_title(study, system)}: {scale} error', fontsize=plots.TITLE_SIZE)
++            ax.set_ylabel('Standardized within cell')
++        made.append(emit(fig, output, f'diagnostics/lognormality_{slug(system)}',
++                         f'Pooled normal Q-Q of standardized within-cell errors and log errors (descriptive), {plots.system_title(study, system)}.',
++                         values[values.system == system], 'every cell with enough replicates'))
++    return made
+ 
+ 
+ def seniority_weights(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
+@@ -975,16 +1000,16 @@ def seniority_weights(study: Study, output: Path, selection: Mapping[str, Any])
+     weights = read(output, 'seniority_weights')
+     if weights.empty:
+         return []
+-    systems = systems_of(study, weights)
+-    fig, axes = panels(study, systems, rows=2, panel=(5.0, 3.2))
+-    for j, system in enumerate(systems):
++    versions = sorted(set(weights.block2.dropna().astype(str))) if 'block2' in weights else []
++    made = []
++    for system in systems_of(study, weights):
+         g = weights[weights.system == system]
++        fig, axes = plots.grid(1, 2, panel=(5.0, 3.4))
+         frames, sources = list(dict.fromkeys(g.frame)), list(dict.fromkeys(g.source))
+         sectors = sorted(g.seniority.unique())
+         combos = list(dict.fromkeys(zip(g.source, g.frame)))
+         width = .8 / len(combos)
+-        for i, log in enumerate((False, True)):
+-            ax = axes[i, j]
++        for ax, log in zip(axes[0], (False, True)):
+             for k, (source, frame) in enumerate(combos):
+                 values = g[(g.source == source) & (g.frame == frame)].set_index('seniority').weight.reindex(sectors)
+                 ax.bar(np.arange(len(sectors)) + k * width, values.where(values > 0) if log else values, width,
+@@ -992,15 +1017,309 @@ def seniority_weights(study: Study, output: Path, selection: Mapping[str, Any])
+                        edgecolor='white', label=f'{source}, {frame} frame')
+             ax.set_xticks(np.arange(len(sectors)) + .4 - width / 2, [str(int(s)) for s in sectors])
+             ax.set(xlabel='Seniority', ylabel='Probability weight of the sector')
++            ax.set_title(f'{plots.system_title(study, system)}, {"logarithmic" if log else "linear"} scale', fontsize=plots.TITLE_SIZE)
+             if log:
+                 ax.set(yscale='log', ylim=(1e-8, 2))
+             else:
+                 ax.set_ylim(0, 1)
+-    plots.legend_below(fig, axes, columns=2)
+-    versions = sorted(set(weights.block2.dropna().astype(str))) if 'block2' in weights else []
+-    return [emit(fig, output, 'diagnostics/seniority_weights', 'Probability weight in each seniority sector of the FCI ground state and of the DMRG ground states at low bond '
+-                 'dimension (BD), per orbital frame (bars; linear scale above, logarithmic below). ' + describe_dmrg(', '.join(versions) or None), weights,
+-                 'every declared frame; DMRG bond dimensions from [diagnostics]')]
++        plots.legend_below(fig, axes, columns=2)
++        made.append(emit(fig, output, f'diagnostics/seniority_weights_{slug(system)}',
++                         f'Probability weight in each seniority sector of the FCI ground state and of the DMRG ground states at low bond dimension (BD), '
++                         f'{plots.system_title(study, system)}, per orbital frame (bars; linear scale left, logarithmic right). ' + describe_dmrg(', '.join(versions) or None),
++                         g, 'every declared frame; DMRG bond dimensions from [diagnostics]'))
++    return made
++
++
++# ── subspace states and round scores ──────────────────────────────────────────────────────────
++
++STATE_TERMS = ('psi_0 of round r: the ground state of H projected onto the determinants the round has collected (the bag), the state the next '
++               'round scores against. Fidelity F = |<psi|Psi_FCI>|^2 with the FCI ground state (psi normalized on its determinants, zero outside); '
++               'infidelity 1 - F.')
++EXPECTED_TERMS = ('Expected subspace energy E_alloc[E_0] of round r: the mean, over the shot noise of round r\'s draws (given the bag and psi_0 of round '
++                  'r - 1 and the round\'s states and shots), of the subspace ground-state energy E_0 of round r. Estimated to first order: the realized E_0 '
++                  'moved by the difference between the expected and the realized Epstein-Nesbet lowering (against psi_0 of round r - 1) of the round\'s '
++                  'new determinants; a determinant\'s inclusion probability 1 - (1 - P)^n (P: its state\'s probability of the determinant\'s spatial '
++                  'configuration, n: the state\'s shots) holds the sampling and the spin completion between rounds exactly, and the sampled states are '
++                  'rebuilt from the run\'s caches. From round 2 (round 1 has no psi_0 to expand around). Expensive steps: H psi over the whole '
++                  'determinant space and rebuilding the states, once per round and run (cached).')
++EXPECTED_ERROR = r'$E_\mathrm{alloc}[E_0] - E_\mathrm{FCI}$ (Ha)'
++NO_STATES_NOTE = ('Only runs since 2026-10-24 (and the reruns of [diagnostics] subspace_state_roots) saved their states: a budget missing '
++                  'from a panel has no saved states, not no result (the energies of every run are in the benchmark figures).')
++STYLE_TERMS = 'Colour: the shot budget; line style: the number of adaptive rounds R (R = 3 solid, R = 5 dashed); small points: each seed, line: their geometric mean.'
++ROUND_SCORE_TEXT = {'score': ('Shot allocation score', 'the shot allocation score of every active state (rounds 2..R; the run\'s allocation scorer, '
++                              'exact PT here: the Epstein-Nesbet lowering, against psi_0 of the previous round, of the state\'s determinants not yet drawn), Ha'),
++                    'admission_support_residual_norm': ('Sector admission score D_res', 'the sector admission score D_res of every candidate state: the sum, '
++                                                        'over its determinants d outside the bag, of <d|H|psi_0>^2 against psi_0 of the previous round '
++                                                        '(a quarter of the squared energy gradient over its support), Ha^2'),
++                    'admission_two_state_energy_lowering': ('Two-state lowering D_2state', 'the two-state energy lowering D_2state of every candidate '
++                                                            'state (the lowering of a 2 x 2 diagonalization of psi_0 with the candidate\'s residual direction), Ha')}
++
++
++SCORE_AXIS = {'score': 'Shot allocation score (Ha)', 'admission_support_residual_norm': r'Sector admission score $D_\mathrm{res}$ (Ha$^2$)',
++              'admission_two_state_energy_lowering': r'Two-state lowering $D_\mathrm{2state}$ (Ha)'}
++SCORE_SHORT = {'score': ('exact PT allocation score', 'Ha'), 'admission_support_residual_norm': (r'$D_\mathrm{res}$', 'Ha$^2$'),
++               'admission_two_state_energy_lowering': (r'$D_\mathrm{2state}$', 'Ha')}
++DISPLAY_FLOOR_LOG10 = -16        # admission scores at or below 1e-16 (numerical zeros: symmetry-forbidden couplings) are counted, not drawn
++
++
++def budget_color(shots: float) -> Any:
++    """One colour per shot budget, the same in every figure: viridis by log10 of the shots between 1e5 and 1e8."""
++    return colormaps['viridis'](.05 + .8 * float(np.clip((np.log10(shots) - 5) / 3, 0, 1)))
++
++
++def round_count_style(rounds: Any, counts: list) -> tuple[str, str]:
++    """The line style and marker of a round count, by its place among the round counts drawn (R = 3 solid circles, R = 5 dashed squares)."""
++    k = counts.index(rounds) if rounds in counts else 0
++    return plots.LINESTYLES[k % len(plots.LINESTYLES)], 'osD^v'[k % 5]
++
++
++def geometric(values: Any) -> float:
++    """Geometric mean of the positive values (nan without any)."""
++    values = pd.to_numeric(pd.Series(values), errors='coerce')
++    values = values[values > 0]
++    return float(10 ** np.log10(values).mean()) if len(values) else np.nan
++
++
++def state_arms(study: Study, frame: pd.DataFrame) -> list[tuple[tuple, str, pd.DataFrame]]:
++    """The experiments and allocation scorers of ``frame`` (one panel each), with a wrapped panel title."""
++    labels, several = experiment_labels(study), frame['method'].nunique() > 1
++    return [((condition, method), textwrap.fill(labels.get(condition, condition) + (f', {plots.allocation_label(method)}' if several else ''), 60), rows)
++            for (condition, method), rows in frame.groupby(['condition', 'method'], sort=False)]
++
++
++def per_seed_lines(ax: Axes, rows: pd.DataFrame, x: str, y: str, *, counts: list, label: bool = True) -> None:
++    """Each (budget, R) group of ``rows``: its seeds as small points and the geometric mean over seeds as a line."""
++    for (shots, rounds), cell in rows.groupby(['shots', 'rounds']):
++        color, (ls, marker) = budget_color(shots), round_count_style(rounds, counts)
++        ax.plot(cell[x], cell[y].where(cell[y] > 0), ls='none', marker=marker, markersize=3, color=color, alpha=.45)
++        mean = cell.groupby(x)[y].agg(geometric)
++        ax.plot(mean.index, mean.values, ls=ls, marker=marker, markersize=4, color=color,
++                label=f'{shots_label(shots)} shots, R = {int(rounds)}, {cell.seed.nunique()} seed' + ('s' if cell.seed.nunique() > 1 else '') if label else None)
++
++
++def round_count_panels(study: Study, frame: pd.DataFrame, count: Any, *, sharex: bool = False) -> tuple[pd.DataFrame, list, Figure, np.ndarray]:
++    """The rows of ``frame`` at ``count`` rounds and their panels, a panel per system (and experiment, when the figure holds several; at
++    most three a row), on one y scale (owner, 2026-10-24: the three N2 stretches side by side, a figure per number of rounds)."""
++    at = frame[frame['rounds'] == count]
++    several = at[['condition', 'method']].drop_duplicates().shape[0] > 1
++    cells = [(system, key, textwrap.fill(plots.system_title(study, system) + (f': {title}' if several else ''), 60), rows)
++             for system in systems_of(study, at) for key, title, rows in state_arms(study, at[at.system == system])]
++    columns = min(3, len(cells))
++    fig, axes = plots.grid(-(-len(cells) // columns), columns, panel=(4.6, 4.0), sharex=sharex, sharey=True)
++    plots.hide_unused(axes, len(cells))
++    if not several:       # one experiment: its name once, above the panels
++        fig.suptitle(state_arms(study, at)[0][1], fontsize=plots.TITLE_SIZE * .8)
++    return at, cells, fig, axes
++
++
++def rotated_finals(states: pd.DataFrame) -> pd.DataFrame:
++    """The final states after the rotation of the adaptive runs (the rows with a round count)."""
++    if states.empty or not {'state', 'rounds'} <= set(states):
++        return pd.DataFrame(columns=['system', 'condition', 'method', 'rounds', 'shots', 'infidelity', 'energy_error'])
++    return states[(states.state == 'final_after_rotation') & states['rounds'].notna()]
++
++
++def finals_of(final: pd.DataFrame, system: str, key: tuple, count: Any) -> pd.DataFrame:
++    condition, method = key
++    return final[(final.system == system) & (final.condition == condition) & (final.method == method) & (final['rounds'] == count)]
++
++
++def infidelity_by_round(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
++    """1 - F of psi_0 against the round and of the rotated final state, one figure per number of rounds R, a panel per system."""
++    states = read(output, 'round_state_fidelity')
++    if states.empty:
++        return []
++    rounds, final = states[states.state == 'round_psi0'], rotated_finals(states)
++    made = []
++    for count in sorted(rounds['rounds'].dropna().unique()):
++        at, cells, fig, axes = round_count_panels(study, rounds, count)
++        for ax, (system, key, title, rows) in zip(np.ravel(axes), cells):
++            per_seed_lines(ax, rows, 'round', 'infidelity', counts=[count])
++            after = finals_of(final, system, key, count)
++            for shots, cell in after.groupby('shots'):
++                ax.plot([count + .25] * len(cell), cell.infidelity.where(cell.infidelity > 0), ls='none', marker='*', markersize=10,
++                        color=budget_color(shots))
++            ax.set(yscale='log', xlabel='Adaptive round', ylabel=r'Infidelity $1 - F$ with the FCI ground state' if ax is axes[0, 0] else '')
++            ax.xaxis.set_major_locator(MaxNLocator(integer=True))
++            ax.set_title(title, fontsize=plots.TITLE_SIZE * .8)
++        axes[0, 0].plot([], [], ls='', marker='*', markersize=10, color='gray', label='final state after the orbital rotation (at R + 0.25)')
++        plots.legend_below(fig, axes, columns=2)
++        made.append(emit(fig, output, f'diagnostics/infidelity_by_round_rounds{int(count)}',
++                         f'Infidelity with the FCI ground state of psi_0 of every adaptive round, at R = {int(count)} rounds: a panel per system, on one '
++                         f'scale. {STATE_TERMS} Colour: the shot budget; small points: each seed, line: their geometric mean. Stars: the final state after '
++                         'the orbital rotation (each seed), compared in the FCIDUMP orbitals; the final state before the rotation is psi_0 of round R. '
++                         f'{NO_STATES_NOTE} Values per run in csv/round_state_fidelity.csv (with the captured FCI weight, an upper bound on F).',
++                         at, 'every run that exported its subspace ground states', result=False))
++    return made
++
++
++def rows_of(frame: pd.DataFrame, system: str) -> pd.DataFrame:
++    return frame[frame.system == system]
++
++
++def expected_energy_by_round(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
++    """E_alloc[E_0] - E_FCI against the round, one figure per number of rounds R with a panel per system on one y scale; the realized
++    E_0 - E_FCI as open markers and the final energy after the orbital rotation as stars at R + 0.25."""
++    expected = read(output, 'expected_subspace_energy')
++    if expected.empty:
++        return []
++    final = rotated_finals(read(output, 'round_state_fidelity'))
++    made = []
++    for count in sorted(expected['rounds'].dropna().unique()):
++        at, cells, fig, axes = round_count_panels(study, expected, count)
++        for ax, (system, key, title, rows) in zip(np.ravel(axes), cells):
++            per_seed_lines(ax, rows, 'round', 'expected_error', counts=[count])
++            after = finals_of(final, system, key, count)
++            for shots, cell in rows.groupby('shots'):
++                color = budget_color(shots)
++                ax.plot(cell['round'] + .08, cell.energy_error.where(cell.energy_error > 0), ls='none', marker='o', markersize=5, mfc='none', color=color)
++                error = after[after.shots == shots].energy_error
++                ax.plot([count + .25] * len(error), error.where(error > 0), ls='none', marker='*', markersize=10, color=color)
++            ax.axhline(study.chem_acc_ha, color='dimgray', ls=':', lw=.9, label='Chemical accuracy')
++            ax.set(yscale='log', xlabel='Adaptive round', ylabel=EXPECTED_ERROR if ax is axes[0, 0] else '')
++            ax.xaxis.set_major_locator(MaxNLocator(integer=True))
++            ax.set_title(title, fontsize=plots.TITLE_SIZE * .8)
++        axes[0, 0].plot([], [], ls='', marker='o', mfc='none', color='gray', label=r'realized $E_0 - E_\mathrm{FCI}$ (shifted right by 0.08)')
++        axes[0, 0].plot([], [], ls='', marker='*', markersize=10, color='gray', label=r'final energy after the orbital rotation, $E - E_\mathrm{FCI}$ (at R + 0.25)')
++        plots.legend_below(fig, axes, columns=2)
++        luck = (at.energy - at.expected_energy) / at.first_order_sd.where(at.first_order_sd > 0)
++        made.append(emit(fig, output, f'diagnostics/expected_energy_by_round_rounds{int(count)}',
++                         f'Expected subspace energy of every adaptive round from round 2, error to FCI, at R = {int(count)} rounds: a panel per system, on one '
++                         f'scale. {EXPECTED_TERMS} Colour: the shot budget; small points: each seed, line: their geometric mean. Open markers: the realized '
++                         'E_0 - E_FCI of the same runs; stars: the final energy after the orbital rotation (each seed), the reported energy (the rotation '
++                         'lowers every run, by 1-40 % of its error, which a log axis shows as a short step). Result: the '
++                         f'realized E_0 lies {luck.min():+.2g} to {luck.max():+.2g} first-order standard deviations from the expectation (the spread over '
++                         'the round\'s draws, csv/expected_subspace_energy.csv: first_order_sd); first order alone misses the variational E_0 of the realized '
++                         f'bag by {at.realized_first_order_error.min():.2g} to {at.realized_first_order_error.max():.2g} Ha (realized_first_order_error), '
++                         f'which the estimate cancels except for its draw-to-draw part. {NO_STATES_NOTE}',
++                         at, 'every run that exported its subspace ground states', result=False))
++    return made
++
++
++def infidelity_vs_expected_energy(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
++    """1 - F of psi_0 against E_alloc[E_0] - E_FCI, every round from round 2 of every run; one figure per number of rounds R, a panel per
++    system on one scale (both axes)."""
++    expected = read(output, 'expected_subspace_energy')
++    if expected.empty:
++        return []
++    made = []
++    for count in sorted(expected['rounds'].dropna().unique()):
++        at, cells, fig, axes = round_count_panels(study, expected, count, sharex=True)
++        for ax, (system, _, title, rows) in zip(np.ravel(axes), cells):
++            for shots, cell in rows.groupby('shots'):
++                color = budget_color(shots)
++                for _, run in cell.groupby('seed'):
++                    run = run.sort_values('round')
++                    ax.plot(run.expected_error, run.infidelity, ls='-', lw=.6, alpha=.5, color=color, marker='o', markersize=4)
++                ax.plot([], [], ls='-', marker='o', color=color, label=f'{shots_label(shots)} shots, {cell.seed.nunique()} seed' + ('s' if cell.seed.nunique() > 1 else ''))
++            ax.axvline(study.chem_acc_ha, color='dimgray', ls=':', lw=.9, label='Chemical accuracy')
++            plots.loglog(ax, EXPECTED_ERROR, r'Infidelity $1 - F$ of $\psi_0$' if ax is axes[0, 0] else '')
++            ax.set_title(title, fontsize=plots.TITLE_SIZE * .8)
++        plots.legend_below(fig, axes, columns=3)
++        made.append(emit(fig, output, f'diagnostics/infidelity_vs_expected_energy_rounds{int(count)}',
++                         f'Infidelity of psi_0 against the expected subspace energy, every adaptive round from round 2 of every run at R = {int(count)} rounds '
++                         '(one point each; a thin line joins the rounds of one run): a panel per system, on one scale. '
++                         f'{STATE_TERMS} {EXPECTED_TERMS} Colour: the shot budget. {NO_STATES_NOTE}', at, 'every run that exported its subspace ground states',
++                         result=False))
++    return made
++
++
++def score_selection(selection: Mapping[str, Any]) -> dict:
++    """The headline selection without its round count: the round-score figures draw every R of the headline experiment."""
++    return {k: v for k, v in selection.items() if k != 'rounds'}
++
++
++def round_score_statistics(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
++    """The mean (solid) and median (dashed) over the states of each round, of the three round scores, the headline experiment (none without a
++    declared headline: the curves would pool experiments); one figure per number of rounds R, a row per system and a column per score."""
++    statistics = restrict(read(output, 'round_score_statistics'), score_selection(selection)) if 'condition' in selection else pd.DataFrame()
++    if statistics.empty:
++        return []
++    made = []
++    for count in sorted(statistics['rounds'].dropna().unique()):
++        at = statistics[statistics['rounds'] == count]
++        systems, scores = systems_of(study, at), [c for c in ROUND_SCORE_TEXT if c in set(at.score)]
++        fig, axes = plots.grid(len(systems), len(scores), panel=(4.2, 3.2), sharex=True, sharey='col')
++        for i, system in enumerate(systems):
++            for j, score in enumerate(scores):
++                ax, rows = axes[i, j], at[(at.system == system) & (at.score == score)]
++                for shots, cell in rows.groupby('shots'):
++                    color = budget_color(shots)
++                    for column, ls, marker in (('mean', '-', 'o'), ('median', '--', 's')):
++                        ax.plot(cell['round'], cell[column].where(cell[column] > 0), ls='none', marker=marker, markersize=2.5, color=color, alpha=.4)
++                        line = cell.groupby('round')[column].agg(geometric)
++                        ax.plot(line.index, line.values, ls=ls, marker=marker, markersize=3.5, color=color)
++                    ax.plot([], [], ls='-', color=color, label=f'{shots_label(shots)} shots')
++                gating = rows[rows.sector_admission_scorer == score.removeprefix('admission_')] if 'sector_admission_scorer' in rows else rows.iloc[:0]
++                for threshold in gating.sector_admission_threshold.dropna().unique():
++                    ax.axhline(threshold, color='dimgray', ls=':', lw=.9, label='admission threshold')
++                short, unit = SCORE_SHORT[score]
++                ax.set(yscale='log', xlabel='Adaptive round' if i == len(systems) - 1 else '',
++                       ylabel='Mean or median over the states' if j == 0 else '')
++                ax.xaxis.set_major_locator(MaxNLocator(integer=True))
++                ax.set_title(f'{plots.system_title(study, system)}: {short} ({unit})', fontsize=plots.TITLE_SIZE * .8)
++        axes[0, 0].plot([], [], ls='-', marker='o', color='gray', label='mean over the states (geometric mean over seeds)')
++        axes[0, 0].plot([], [], ls='--', marker='s', color='gray', label='median over the states (geometric mean over seeds)')
++        plots.legend_below(fig, axes, columns=4)
++        seeds = plots.count_text(at.groupby(['system', 'shots']).seed.nunique())
++        made.append(emit(fig, output, f'diagnostics/round_scores_rounds{int(count)}',
++                         f'Round scores per adaptive round at R = {int(count)} rounds: the mean (solid) and median (dashed) over the states of the round, a row '
++                         'per system and a column per score (each column on one scale): '
++                         + '; '.join(text for _, text in ROUND_SCORE_TEXT.values()) + '. '
++                         f'Colour: the shot budget; small points: each seed ({seeds} per budget), lines: their geometric mean. A candidate is scored again every '
++                         'round until admitted. Values per run and round, with the counts, exact zeros, standard deviation (ddof = 1), quartiles and extremes, '
++                         'in csv/round_score_statistics.csv.', at, headline_text(score_selection(selection)), result=False))
++    return made
++
++
++def round_score_distribution(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
++    """The distribution over the states of the three round scores in each round (a line per round), the headline experiment (none without a
++    declared headline); one figure per number of rounds R, a row per system and a column per score."""
++    counts_table = restrict(read(output, 'round_score_histogram'), score_selection(selection)) if 'condition' in selection else pd.DataFrame()
++    if counts_table.empty:
++        return []
++    made = []
++    for count in sorted(counts_table['rounds'].dropna().unique()):
++        at = counts_table[counts_table['rounds'] == count]
++        systems, scores = systems_of(study, at), [c for c in ROUND_SCORE_TEXT if c in set(at.score)]
++        fig, axes = plots.grid(len(systems), len(scores), panel=(4.4, 3.4), sharex='col', sharey='col')
++        for i, system in enumerate(systems):
++            for j, score in enumerate(scores):
++                ax, rows = axes[i, j], at[(at.system == system) & (at.score == score)]
++                gating = rows[rows.sector_admission_scorer == score.removeprefix('admission_')] if 'sector_admission_scorer' in rows else rows.iloc[:0]
++                thresholds = sorted(gating.sector_admission_threshold.dropna().unique())
++                for r, cell in rows.groupby('round'):
++                    pooled = cell.groupby(['log10_low', 'log10_high'])['count'].sum().reset_index()
++                    total = pooled['count'].sum()
++                    binned = np.zeros(len(SCORE_BIN_EDGES) - 1)       # back onto the contiguous grid (the table keeps non-empty bins)
++                    np.add.at(binned, np.rint((pooled.log10_low.to_numpy() - SCORE_BIN_EDGES[0]) / np.diff(SCORE_BIN_EDGES[:2])).astype(int), pooled['count'])
++                    first = int(np.searchsorted(SCORE_BIN_EDGES, DISPLAY_FLOOR_LOG10 - 1e-9))
++                    below = binned[:first].sum() / total
++                    above = ', '.join(f'{binned[int(np.searchsorted(SCORE_BIN_EDGES, np.log10(t) - 1e-9)):].sum() / total:.0%} > {t:g}' for t in thresholds)
++                    label = f'round {int(r)}: {total:,} rows' + (f', {above}' if above else '') + (f', {below:.0%} at or below 1e-16' if below else '')
++                    shown = np.flatnonzero(binned[first:]) + first
++                    color = plots.CYCLE[(int(r) - 2) % len(plots.CYCLE)]
++                    if len(shown):
++                        ax.stairs(binned[shown[0]:shown[-1] + 1] / total, 10 ** SCORE_BIN_EDGES[shown[0]:shown[-1] + 2], color=color, label=label)
++                    else:
++                        ax.plot([], [], color=color, label=label)
++                for t in thresholds:
++                    ax.axvline(t, color='dimgray', ls=':', lw=.9)
++                short, unit = SCORE_SHORT[score]
++                ax.set(xscale='log', xlabel=f'{short} ({unit})' if i == len(systems) - 1 else '', ylabel='Fraction of the round\'s rows' if j == 0 else '')
++                ax.set_title(f'{plots.system_title(study, system)}: {short}', fontsize=plots.TITLE_SIZE * .8)
++                ax.legend(fontsize=6.5, frameon=False, loc='upper left', bbox_to_anchor=(0, -.18 if i == len(systems) - 1 else -.04))   # below the axes
++        runs = plots.count_text(at.groupby(['system', 'shots']).history_file.nunique())
++        made.append(emit(fig, output, f'diagnostics/round_score_distribution_rounds{int(count)}',
++                         f'Distribution of the round scores over the states of each adaptive round at R = {int(count)} rounds, a row per system and a column '
++                         'per score (each column on one scale): ' + '; '.join(text for _, text in ROUND_SCORE_TEXT.values()) + '. '
++                         f'The rows of every shot budget and seed of the headline experiment are pooled ({runs} runs per budget; bins of a quarter decade; '
++                         'dotted: the admission threshold of the runs that gate on the score; scores at or below 1e-16, numerical zeros of symmetry-forbidden '
++                         'couplings or states with nothing left to draw, are counted in the legend and not drawn). A candidate is scored again every round '
++                         'until admitted, so the admission rows of a round are the candidates still outside; the allocation rows are the admitted states. '
++                         'Per run and round in csv/round_score_histogram.csv and csv/round_score_statistics.csv.',
++                         at, headline_text(score_selection(selection)), result=False))
++    return made
+ 
+ 
+ # ── entry point ───────────────────────────────────────────────────────────────────────────────
+diff --git a/sqdlab/plots.py b/sqdlab/plots.py
+index e430f5e4..53ad6c1b 100644
+--- a/sqdlab/plots.py
++++ b/sqdlab/plots.py
+@@ -243,11 +243,12 @@ def save(fig: Figure, path: str | Path) -> None:
+     plt.close(fig)
+ 
+ 
+-def grid(rows: int, cols: int, *, panel: tuple[float, float] = (4.0, 3.3)) -> tuple[Figure, np.ndarray]:
+-    """A ``rows`` x ``cols`` grid of axes, always 2-D."""
++def grid(rows: int, cols: int, *, panel: tuple[float, float] = (4.0, 3.3), sharex: bool | str = False,
++         sharey: bool | str = False) -> tuple[Figure, np.ndarray]:
++    """A ``rows`` x ``cols`` grid of axes, always 2-D (``sharex``, ``sharey``: one scale for every panel, ``'col'`` per column)."""
+     style.apply_style()
+     return plt.subplots(rows, cols, figsize=(panel[0] * cols, panel[1] * rows), squeeze=False,
+-                        layout='constrained')
++                        layout='constrained', sharex=sharex, sharey=sharey)
+ 
+ 
+ def uncertainty(frame: Any, x: str, y: str) -> dict[str, Any]:
+diff --git a/sqdlab/report.py b/sqdlab/report.py
+index 7982badc..ce6826e3 100644
+--- a/sqdlab/report.py
++++ b/sqdlab/report.py
+@@ -19,7 +19,7 @@ from .references import study_references, attach_errors
+ from .layout import report_lock
+ from .provenance import Provenance
+ from .store import MANIFEST, manifest as headline_manifest
+-from . import ablate, benchmark, diagnose, dimension_comparison, figures, parity, power, raw, rounds, seniority, tables
++from . import ablate, benchmark, diagnose, dimension_comparison, figures, parity, power, raw, round_states, rounds, seniority, tables
+ 
+ GENERATED = ('csv', 'figures', 'tables', 'raw')
+ GENERATED_FILES = ('README.md', MANIFEST, 'diagnostics.md', 'round_diagnostics.md', 'parity_report.md')
+@@ -70,6 +70,7 @@ def _run(study: Study, *, output_dir: str | Path | None, force: bool, dry_run: b
+     ablate.run(study, runs, output_dir=output)
+     diagnose.run(study, runs, output_dir=output)
+     rounds.run(study, runs, samples=samples, output_dir=output)
++    round_states.run(study, runs, samples=samples, output_dir=output)
+     seniority.run(study, refs, output_dir=output)
+     dimension_comparison.run(study, output)
+     provenance = Provenance.build(study, refs, runs, issues)
+diff --git a/sqdlab/rounds.py b/sqdlab/rounds.py
+index 300e7513..cea20220 100644
+--- a/sqdlab/rounds.py
++++ b/sqdlab/rounds.py
+@@ -6,7 +6,7 @@ are reported and skipped, rather than inventing a seed or attaching the wrong ru
+ from __future__ import annotations
+ 
+ from pathlib import Path
+-from typing import Any
++from typing import Any, NamedTuple
+ import warnings
+ import numpy as np
+ import pandas as pd
+@@ -18,7 +18,14 @@ from .layout import REPO_ROOT, ROUND_FILE, display_path, parse_round_file
+ from .registry import KNOBS
+ 
+ SCORE_FLOOR = 1e-30       # scores are often exactly 0 (the absorbing-state failure mode); their logs need a floor
+-PROCESSING = {name for name, knob in KNOBS.items() if knob.stage == 'processing'}
++# The per-round scores of round_history ("gradients"): the shot allocation score of every active state (rounds 2..R) and the two
++# sector admission scores of every candidate (each scored against psi_0 of the previous round). D_res = sum over the candidate's
++# determinants d outside the bag of <d|H|psi_0>^2 (Ha^2), a quarter of the squared energy gradient over its support; D_2state is
++# the two-state energy lowering (Ha).
++ROUND_SCORES = {'score': 'shot allocation score', 'admission_support_residual_norm': 'D_res',
++                'admission_two_state_energy_lowering': 'D_2state'}
++SCORE_BIN_EDGES = np.arange(-30.5, 1.0 + 1e-9, 0.25)       # log10 bins of the round-score histograms (exact zeros at the floor)
++PROCESSING = tuple(name for name, knob in KNOBS.items() if knob.stage == 'processing')     # ordered: a set's order changes between processes (column order of round_run_links.csv)
+ SAMPLE_KEYS = ['condition', 'system', 'frame', 'group', 'replicate', 'seed',
+                *[name for name in KNOB_COLUMNS if name not in PROCESSING]]
+ 
+@@ -82,6 +89,52 @@ def history_metrics(history: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+     return pd.DataFrame(rows), pd.DataFrame(sectors)
+ 
+ 
++def score_statistics(history: pd.DataFrame) -> pd.DataFrame:
++    """Per round and per score (ROUND_SCORES; the rows that have one): count, exact zeros, mean, standard deviation over the
++    states (ddof = 1), minimum, quartiles, median and maximum."""
++    rows = []
++    for number, group in history.groupby('round', sort=True):
++        for column in ROUND_SCORES:
++            values = pd.to_numeric(group[column], errors='coerce').dropna() if column in group else pd.Series(dtype=float)
++            if values.empty:
++                continue
++            rows.append(dict(round=int(number), score=column, n=len(values), n_zero=int((values == 0).sum()), mean=values.mean(),
++                             std=values.std(ddof=1), min=values.min(), q25=values.quantile(.25), median=values.median(),
++                             q75=values.quantile(.75), max=values.max()))
++    return pd.DataFrame(rows)
++
++
++def score_histogram(history: pd.DataFrame) -> pd.DataFrame:
++    """Per round and score (ROUND_SCORES): the counts in SCORE_BIN_EDGES of log10 max(score, SCORE_FLOOR), non-empty bins only."""
++    rows = []
++    for number, group in history.groupby('round', sort=True):
++        for column in ROUND_SCORES:
++            values = pd.to_numeric(group[column], errors='coerce').dropna() if column in group else pd.Series(dtype=float)
++            if values.empty:
++                continue
++            counts, _ = np.histogram(np.log10(values.clip(lower=SCORE_FLOOR)), bins=SCORE_BIN_EDGES)
++            rows += [dict(round=int(number), score=column, log10_low=SCORE_BIN_EDGES[k], log10_high=SCORE_BIN_EDGES[k + 1], count=int(c))
++                     for k, c in enumerate(counts) if c]
++    return pd.DataFrame(rows)
++
++
++class RoundTables(NamedTuple):
++    metrics: pd.DataFrame
++    sectors: pd.DataFrame
++    links: pd.DataFrame
++    issues: pd.DataFrame
++    states: pd.DataFrame
++    score_statistics: pd.DataFrame
++    score_histogram: pd.DataFrame
++
++
++class MatchedHistory(NamedTuple):
++    """A round_history file and the one run (sample and its post-processings, ``found``) it belongs to."""
++    path: Path
++    found: pd.DataFrame
++    identity: dict
++
++
+ STATE_ID = ['system', 'condition', 'method', 'amp_access', 'angles', 'rounds', 'shots']
+ 
+ 
+@@ -90,16 +143,21 @@ def _selected(identity: dict, selection: dict) -> bool:
+     return all(pd.isna(identity[k]) or identity[k] in (v if isinstance(v, list) else [v]) for k, v in selection.items() if k in identity)
+ 
+ 
+-def load(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None, *, state_selection: dict | None = None
+-         ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
++def round_sources(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None) -> pd.DataFrame:
++    """The adaptive rows (diagonalized and sample-only) at or above the study's minimum shots, with the folder of their round files."""
+     source = runs.copy()
+     if samples is not None:
+         source = pd.concat([source, samples], ignore_index=True)
+     source = source[(source.method != 'uniform') & (source.shots >= study.min_shots)].copy()
+     source['round_parent'] = source.sample_jsonl.fillna(source.jsonl).map(lambda p: str(Path(p).parent))
+-    metrics, sectors, links, issues, states = [], [], [], [], []
++    return source
++
++
++def matched_histories(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None) -> tuple[list[MatchedHistory], list[dict]]:
++    """Every round_history file next to an adaptive run, matched to exactly one run; the others as issues (ambiguous or unmatched)."""
++    source = round_sources(study, runs, samples)
+     key_columns = [c for c in SAMPLE_KEYS if c in source]
+-    largest = select(source, {k: v for k, v in (state_selection or {}).items() if k in source}).groupby('system').shots.max()
++    matches, issues = [], []
+     for parent, candidates in source.groupby('round_parent', sort=False):
+         for path in sorted((REPO_ROOT / parent).glob('round_history_*.csv')):
+             found = match_file(path, candidates)
+@@ -112,38 +170,52 @@ def load(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None,
+             identity['history_file'] = display_path(path)
+             # the reference energy of the run's system, for the error of every round's intermediate diagonalization
+             identity['E_ref'] = found.E_ref.dropna().iloc[0] if 'E_ref' in found and found.E_ref.notna().any() else np.nan
+-            try:
+-                history = pd.read_csv(path)
+-                round_metrics, sector_metrics = history_metrics(history)
+-                summary_path = path.with_name(path.name.replace('round_history_', 'round_summary_', 1))
+-                if summary_path.exists():
+-                    summary = pd.read_csv(summary_path, dtype={'active_sectors': str})     # "0-2-4": a single "10" would read as a number
+-                    if 'round' not in summary or summary.duplicated('round').any():
+-                        raise ValueError('Missing/duplicate round in summary')
+-                    # Summary is authoritative for intermediate solve and determinant counts, and for the seniority sectors
+-                    # open in each round (sector growth) and the states admitted (sector admission).
+-                    fields = ['round', 'new_this_round', 'enriched_this_round', 'cumulative_unique_dets', 'E0', 'diag_tol',
+-                              'active_sectors', 'n_admitted', 'n_candidates', 'n_newly_admitted']
+-                    round_metrics = round_metrics.merge(summary[[c for c in fields if c in summary]], on='round', how='left', validate='one_to_one')
+-                else:
+-                    issues.append(dict(file=display_path(path), issue='missing_round_summary', candidates=1))
+-            except (ValueError, OSError, pd.errors.ParserError) as exc:
+-                issues.append(dict(file=display_path(path), issue=str(exc), candidates=1))
+-                continue
+-            if state_selection is not None and identity['shots'] == largest.get(identity['system']) and _selected(identity, state_selection):
+-                last = history[history['round'] == history['round'].max()]
+-                states.append(last[['uid', 'score', 'shots_cumulative']].assign(
+-                    replicate=identity['replicate'], **{k: identity[k] for k in STATE_ID if k in identity}))
+-            for row in round_metrics.to_dict('records'):
+-                metrics.append({**identity, **row})
+-            for row in sector_metrics.to_dict('records'):
+-                sectors.append({**identity, **row})
+-            for _, row in found[found.kind != 'sample'].drop_duplicates(['jsonl', 'line']).iterrows():
+-                links.append({**identity, **{c: row[c] for c in PROCESSING if c in row},
+-                              'jsonl': row.jsonl, 'line': row.line, 'final_error': row.err,
+-                              'chemical_accuracy': bool(row.err <= study.chem_acc_ha) if pd.notna(row.err) else None})
+-    return (pd.DataFrame(metrics), pd.DataFrame(sectors), pd.DataFrame(links),
+-            pd.DataFrame(issues, columns=['file', 'issue', 'candidates']), pd.concat(states, ignore_index=True) if states else pd.DataFrame())
++            matches.append(MatchedHistory(path, found, identity))
++    return matches, issues
++
++
++def load(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None, *, state_selection: dict | None = None) -> RoundTables:
++    source = round_sources(study, runs, samples)
++    metrics, sectors, links, states, statistics, histograms = [], [], [], [], [], []
++    largest = select(source, {k: v for k, v in (state_selection or {}).items() if k in source}).groupby('system').shots.max()
++    matches, issues = matched_histories(study, runs, samples)
++    for path, found, identity in matches:
++        try:
++            history = pd.read_csv(path)
++            round_metrics, sector_metrics = history_metrics(history)
++            summary_path = path.with_name(path.name.replace('round_history_', 'round_summary_', 1))
++            if summary_path.exists():
++                summary = pd.read_csv(summary_path, dtype={'active_sectors': str})     # "0-2-4": a single "10" would read as a number
++                if 'round' not in summary or summary.duplicated('round').any():
++                    raise ValueError('Missing/duplicate round in summary')
++                # Summary is authoritative for intermediate solve and determinant counts, and for the seniority sectors
++                # open in each round (sector growth) and the states admitted (sector admission).
++                fields = ['round', 'new_this_round', 'enriched_this_round', 'cumulative_unique_dets', 'E0', 'diag_tol',
++                          'active_sectors', 'n_admitted', 'n_candidates', 'n_newly_admitted']
++                round_metrics = round_metrics.merge(summary[[c for c in fields if c in summary]], on='round', how='left', validate='one_to_one')
++            else:
++                issues.append(dict(file=display_path(path), issue='missing_round_summary', candidates=1))
++        except (ValueError, OSError, pd.errors.ParserError) as exc:
++            issues.append(dict(file=display_path(path), issue=str(exc), candidates=1))
++            continue
++        if state_selection is not None and identity['shots'] == largest.get(identity['system']) and _selected(identity, state_selection):
++            last = history[history['round'] == history['round'].max()]
++            states.append(last[['uid', 'score', 'shots_cumulative']].assign(
++                replicate=identity['replicate'], **{k: identity[k] for k in STATE_ID if k in identity}))
++        for row in round_metrics.to_dict('records'):
++            metrics.append({**identity, **row})
++        for row in sector_metrics.to_dict('records'):
++            sectors.append({**identity, **row})
++        statistics += [{**identity, **row} for row in score_statistics(history).to_dict('records')]
++        histograms += [{**identity, **row} for row in score_histogram(history).to_dict('records')]
++        for _, row in found[found.kind != 'sample'].drop_duplicates(['jsonl', 'line']).iterrows():
++            links.append({**identity, **{c: row[c] for c in PROCESSING if c in row},
++                          'jsonl': row.jsonl, 'line': row.line, 'final_error': row.err,
++                          'chemical_accuracy': bool(row.err <= study.chem_acc_ha) if pd.notna(row.err) else None})
++    return RoundTables(pd.DataFrame(metrics), pd.DataFrame(sectors), pd.DataFrame(links),
++                       pd.DataFrame(issues, columns=['file', 'issue', 'candidates']),
++                       pd.concat(states, ignore_index=True) if states else pd.DataFrame(),
++                       pd.DataFrame(statistics), pd.DataFrame(histograms))
+ 
+ 
+ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None, output_dir: str | Path | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+@@ -153,8 +225,10 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
+     csv = output / 'csv'
+     csv.mkdir(parents=True, exist_ok=True)
+     headline = experiments_as_conditions(study, study.sections.get('benchmark', {}).get('qsense', {}))
+-    metrics, sectors, links, issues, states = load(study, runs, samples, state_selection=headline or None)
+-    for name, data in [('round_metrics', metrics), ('sector_shots', sectors), ('round_run_links', links), ('round_issues', issues)]:
++    tables = load(study, runs, samples, state_selection=headline or None)
++    metrics, sectors, links, issues, states = tables.metrics, tables.sectors, tables.links, tables.issues, tables.states
++    for name, data in [('round_metrics', metrics), ('sector_shots', sectors), ('round_run_links', links), ('round_issues', issues),
++                       ('round_score_statistics', tables.score_statistics), ('round_score_histogram', tables.score_histogram)]:
+         data.to_csv(csv / f'{name}.csv', index=False)
+     allocation = pd.DataFrame()
+     if len(states):
+@@ -184,5 +258,11 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
+         'they do not duplicate round observations. Ambiguous filename matches are excluded and listed in round_issues.csv. '
+         'Round-one missing scores are not counted as zeros. Older exports without new-determinant counts remain missing. '
+         'E0 is the recorded intermediate solve, not a final post-completion/rotation energy. diag_tol is read from each round summary. '
+-        'Curves average within replicate first and show descriptive means, without inferential error bars.\n')
++        'Curves average within replicate first and show descriptive means, without inferential error bars.\n\n'
++        'round_score_statistics.csv: per run (one cell, one seed) and round, the count, exact zeros, mean, standard deviation over the states '
++        '(ddof = 1), minimum, quartiles, median and maximum of each round score: the shot allocation score of every active state (rounds 2..R), '
++        'and the two sector admission scores of every candidate, D_res (Ha^2; the sum over the candidate\'s determinants d outside the bag of '
++        '<d|H|psi_0>^2, a quarter of the squared energy gradient over its support) and D_2state (two-state energy lowering, Ha), both against '
++        'psi_0 of the previous round. A candidate is scored again every round until admitted, so the rows of different rounds are not independent. '
++        'round_score_histogram.csv: the same three scores per run and round, counted in bins of log10 max(score, 1e-30) (exact zeros at -30).\n')
+     return metrics, sectors
+diff --git a/studies/fe2s2_10o_end_to_end.toml b/studies/fe2s2_10o_end_to_end.toml
+index 933c1faa..4eeac6f8 100644
+--- a/studies/fe2s2_10o_end_to_end.toml
++++ b/studies/fe2s2_10o_end_to_end.toml
+@@ -96,7 +96,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en", "uniform_sectors", "residual_norm"]
+-replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2): exact PT, R = 3 and 5
++replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2): exact PT, R = 3 and 5; the other allocations and 1e4 on 2026-10-25 (owner)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_admission_support_residual_norm_1e-6_angleref_fixed_reference"
+@@ -111,7 +111,7 @@ angles = "en-csf"
+ supplement_mp2 = false
+ theta_ref = "10"
+ orbene = "diag_h1"
+-shots = [100000, 1000000, 10000000]
++shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-25 (owner)
+ rounds = [3, 5]
+ window = 1
+ beta = 0.0
+@@ -157,7 +157,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en", "uniform_sectors", "residual_norm"]
+-replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2): exact PT, R = 3 and 5
++replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2): exact PT, R = 3 and 5; the other allocations and 1e4 on 2026-10-25 (owner)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"
+@@ -172,7 +172,7 @@ angles = "en-csf"
+ supplement_mp2 = false
+ theta_ref = "10"
+ orbene = "diag_h1"
+-shots = [100000, 1000000, 10000000]
++shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-25 (owner)
+ rounds = [3, 5]
+ window = 1
+ beta = 0.0
+@@ -219,7 +219,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en", "uniform_sectors"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every single-seed arm)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_admission_two_state_energy_lowering_1e-6_angleref_fixed_reference"
+@@ -234,7 +234,7 @@ angles = "en-csf"
+ supplement_mp2 = false
+ theta_ref = "10"
+ orbene = "diag_h1"
+-shots = [100000, 1000000, 10000000]
++shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-25 (owner)
+ rounds = [3]
+ window = 1
+ beta = 0.0
+@@ -277,7 +277,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en", "uniform_sectors"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every single-seed arm)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_admission_two_state_energy_lowering_1e-6_angleref_previous_round_psi0_donors_round_candidates"
+@@ -292,7 +292,7 @@ angles = "en-csf"
+ supplement_mp2 = false
+ theta_ref = "10"
+ orbene = "diag_h1"
+-shots = [100000, 1000000, 10000000]
++shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-25 (owner)
+ rounds = [3]
+ window = 1
+ beta = 0.0
+@@ -336,7 +336,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every single-seed arm)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_all_states_from_round1"
+@@ -351,7 +351,7 @@ angles = "en-csf"
+ supplement_mp2 = false
+ theta_ref = "10"
+ orbene = "diag_h1"
+-shots = [100000, 1000000, 10000000]
++shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-25 (owner)
+ rounds = [3]
+ window = 1
+ beta = 0.0
+@@ -388,7 +388,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["uniform"]
+-replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2)
++replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2): exact PT, R = 3 and 5; the other allocations and 1e4 on 2026-10-25 (owner)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "uniform_baseline_spin_targeted_final_solve"
+@@ -403,7 +403,7 @@ angles = "en-csf"
+ supplement_mp2 = false
+ theta_ref = "10"
+ orbene = "diag_h1"
+-shots = [100000, 1000000, 10000000]
++shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-25 (owner)
+ avo = false
+ mp2_thrsh = 0.0
+ tol = 1e-8
+@@ -430,7 +430,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every single-seed arm)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_admission_support_residual_norm_1e-7_angleref_fixed_reference"
+@@ -445,7 +445,7 @@ angles = "en-csf"
+ supplement_mp2 = false
+ theta_ref = "10"
+ orbene = "diag_h1"
+-shots = [100000, 1000000, 10000000]
++shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-25 (owner)
+ rounds = [3, 5]
+ window = 1
+ beta = 0.0
+@@ -488,7 +488,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every single-seed arm)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_admission_support_residual_norm_1e-7_angleref_previous_round_psi0_donors_round_candidates"
+@@ -503,7 +503,7 @@ angles = "en-csf"
+ supplement_mp2 = false
+ theta_ref = "10"
+ orbene = "diag_h1"
+-shots = [100000, 1000000, 10000000]
++shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-25 (owner)
+ rounds = [3, 5]
+ window = 1
+ beta = 0.0
+@@ -547,7 +547,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every single-seed arm)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_admission_support_residual_norm_1e-8_angleref_fixed_reference"
+@@ -562,7 +562,7 @@ angles = "en-csf"
+ supplement_mp2 = false
+ theta_ref = "10"
+ orbene = "diag_h1"
+-shots = [100000, 1000000, 10000000]
++shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-25 (owner)
+ rounds = [3, 5]
+ window = 1
+ beta = 0.0
+@@ -605,7 +605,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every single-seed arm)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_admission_support_residual_norm_1e-8_angleref_previous_round_psi0_donors_round_candidates"
+@@ -620,7 +620,7 @@ angles = "en-csf"
+ supplement_mp2 = false
+ theta_ref = "10"
+ orbene = "diag_h1"
+-shots = [100000, 1000000, 10000000]
++shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-25 (owner)
+ rounds = [3, 5]
+ window = 1
+ beta = 0.0
+@@ -664,7 +664,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every single-seed arm)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_admission_support_residual_norm_1e-10_angleref_fixed_reference"
+@@ -679,7 +679,7 @@ angles = "en-csf"
+ supplement_mp2 = false
+ theta_ref = "10"
+ orbene = "diag_h1"
+-shots = [100000, 1000000, 10000000]
++shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-25 (owner)
+ rounds = [3, 5]
+ window = 1
+ beta = 0.0
+@@ -722,7 +722,7 @@ default = 1
+ systems = ["fe2s2"]
+ frame = "CASSCF"
+ methods = ["en"]
+-replicates = 1
++replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every single-seed arm)
+ seed_salt = "fe2s2"
+ cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
+ suffix = "spin_admission_support_residual_norm_1e-10_angleref_previous_round_psi0_donors_round_candidates"
+@@ -737,7 +737,7 @@ angles = "en-csf"
+ supplement_mp2 = false
+ theta_ref = "10"
+ orbene = "diag_h1"
+-shots = [100000, 1000000, 10000000]
++shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-25 (owner)
+ rounds = [3, 5]
+ window = 1
+ beta = 0.0
+@@ -844,6 +844,11 @@ eps = [1e-3, 1e-4, 1e-5]
+ seeds = ["hf", "af"]
+ af_valid_frames = ["CASSCF"]
+ 
++# Per-round state analyses (owner, 2026-10-24; docs/handoff_2026-10-24_state_fidelity_and_round_plots.md): fidelity with the FCI ground state
++# and the first-order expected subspace energy of every round, from the states exported since 2026-10-24 (sqdlab.round_states, cached).
++[diagnostics]
++subspace_state_analyses = true
++
+ [[ablation]]
+ name = "sector_selection_exact_pt"
+ description = "Sector selection with exact PT allocation and fixed-reference angles: every state from round 1 (reference), D_res > 1e-6 and D_2state > 1e-6 admission from {10}."
+diff --git a/studies/n2_14o_window0-13_end_to_end.toml b/studies/n2_14o_window0-13_end_to_end.toml
+index 761b0de4..397a26b5 100644
+--- a/studies/n2_14o_window0-13_end_to_end.toml
++++ b/studies/n2_14o_window0-13_end_to_end.toml
+@@ -630,6 +630,13 @@ eps = [0.01, 0.003, 0.001, 0.0003, 0.0001]
+ seeds = ["hf"]
+ af_valid_frames = []
+ 
++# Per-round state analyses (owner, 2026-10-24; docs/handoff_2026-10-24_state_fidelity_and_round_plots.md): fidelity with the FCI ground state
++# and the first-order expected subspace energy of every round, from the states exported since 2026-10-24 (sqdlab.round_states, cached).
++# Replicate 1 at 1e7 was rerun with the export in its own sweep root (identical to the record); its states stand for the record's runs.
++[diagnostics]
++subspace_state_analyses = true
++subspace_state_roots = ["experiments/N2_14o_sweep_end_to_end_psi0_export_reruns_2026-10-24"]
++
+ [[ablation]]
+ name = "sector_selection_exact_pt"
+ description = "Sector selection with exact PT allocation and fixed-reference angles: every state from round 1 (reference), D_res > 1e-6 and D_2state > 1e-6 admission from {0}."

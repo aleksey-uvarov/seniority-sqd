@@ -1,8 +1,8 @@
 """Spin, log-normality, sample-size warnings and runtime diagnostics, as CSVs and a note.
 
-Writes ``csv/lognormality.csv``, ``normality_qq_values.csv``, ``runtime_summary.csv``, ``spin.csv``,
-``spin_fractions.csv`` (replicates in the target spin state per scorer and budget, the table of the wrong-spin heatmap) and
-``diagnostics.md``; ``figures.py`` draws them.
+Writes ``csv/normality_qq_values.csv``, ``runtime_summary.csv``, ``spin_fractions.csv`` (replicates in the target spin state per scorer and
+budget, the table of the wrong-spin heatmap) and ``diagnostics.md`` (with the per-cell log-normality result, the spin counts and the load
+issues); ``figures.py`` draws them.
 """
 from __future__ import annotations
 import argparse
@@ -36,14 +36,15 @@ def spin_fractions(spins: pd.DataFrame) -> pd.DataFrame:
     return table
 
 
-def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Path | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Path | None = None, issues: pd.DataFrame | None = None
+        ) -> tuple[pd.DataFrame, pd.DataFrame]:
     output = Path(output_dir or study.output_dir)
     csv = output / 'csv'
     csv.mkdir(parents=True, exist_ok=True)
     if runs is None:
         runs, _, report = load_runs(study)
         runs = attach_errors(runs, study_references(study))
-        report.frame().to_csv(csv / 'load_issues.csv', index=False)
+        issues = report.frame()
     runs = prepare(runs, study)
     cols = [c for c in CELL if c in runs]
     normal, runtime, qq_values = [], [], []
@@ -63,7 +64,6 @@ def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Pat
     normals, times = pd.DataFrame(normal), pd.DataFrame(runtime)
     if len(normals):
         normals['shapiro_log_q'] = bh_adjust(normals.shapiro_log_p)
-    normals.to_csv(csv / 'lognormality.csv', index=False)
     times.to_csv(csv / 'runtime_summary.csv', index=False)
     pd.DataFrame(qq_values, columns=[*cols, 'scale', 'standardized_value']).to_csv(csv / 'normality_qq_values.csv', index=False)
     spin_cols = [*CELL, 'scorer', 'replicate', 'seed', 'E_before', 'E_after', 'S2_before', 'S2_after', 'S2_headline']
@@ -71,7 +71,6 @@ def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Pat
     spins['spin_unknown'] = spins.S2_headline.isna()
     spins['spin_mismatch'] = [bool(abs(s2 - study.systems[system].spin * (study.systems[system].spin + 1)) > 1e-3)
                               if pd.notna(s2) else False for s2, system in zip(spins.S2_headline, spins.system)]
-    spins.to_csv(csv / 'spin.csv', index=False)
     subset = main_subset(study, spins)         # the rows of the benchmark figures (all rows when no [power] subset is declared)
     spin_fractions(subset if len(subset) else spins).to_csv(csv / 'spin_fractions.csv', index=False)
     messages, flagged = [], []
@@ -86,6 +85,9 @@ def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Pat
     messages.append(f'{int(spins.spin_unknown.sum())} reported energies have unknown spin; {int(spins.spin_mismatch.sum())} have a recorded spin mismatch.')
     messages.append('Runtime is per-cell subprocess wall time, not sweep makespan. End-to-end pp time includes the matched sampling invocation; unmatched samples remain missing. Shared cache warmup is not allocated across cells.')
     messages.append('Raw/log QQ panels pool values standardized separately within each complete experimental cell. They are descriptive displays; normality tests remain per cell and the pooled points are not treated as independent replicates.')
+    if issues is not None and len(issues):          # what the loader could not use (no CSV of its own: owner, 2026-10-26)
+        messages.append('Load issues (scope, event, count): ' + '; '.join(f'{scope}: {event} ({count})' for scope, event, count
+                                                                       in issues[['scope', 'event', 'count']].itertuples(index=False)) + '.')
     (output / 'diagnostics.md').write_text('\n\n'.join(messages) + '\n')
     for message in flagged:
         warnings.warn(message, stacklevel=2)

@@ -446,7 +446,7 @@ of reach. Improvement had slowed to about 0.5 mHa per iteration. A converged rep
 
 | option | what it represents | Fe2S2 behaviour | caveat |
 |---|---|---|---|
-| A. RHF-CCSD UCJ in the RHF basis (`reopt` + `input` = historical) | the literature recipe (Robledo-Moreno et al. used RHF-CCSD LUCJ) measured in the basis it was built in | 130-170 mHa at 10^4 dims; a strawman for this system | split-spin numbers need the Davidson fix (-4 to -9 mHa) |
+| A. RHF-CCSD UCJ in the RHF basis (`reopt` + `input` = historical) | RHF-CCSD UCJ, the full UCJ (Robledo-Moreno et al. used its local variant, LUCJ), measured in the basis it was built in | 130-170 mHa at 10^4 dims; a strawman for this system | split-spin numbers need the Davidson fix (-4 to -9 mHa) |
 | B. RHF-CCSD UCJ rotated to the localized basis (`hf`) | same circuit, measured in the QSENSE frame | "converges" only by covering the whole space; worse than uniform at equal dimension | split-spin curves are meaningless at 1e4 shots or more |
 | C. BS-UCCSD spin-unbalanced UCJ in the localized basis | the best single-reference circuit start for an AF dimer | 2-3 mHa at 10^3-10^4 dims; plateaus near 2 mHa at reps 1-3 | needs a new preparation path (UHF + UCCSD + `UCJOpSpinUnbalanced`) |
 | D. energy-optimized spin-balanced UCJ, reps = 2 | what the standard ansatz can do once optimized (VQE-style) | 22 mHa at 3,200, 6.5 mHa at 35,000 dims (40 iterations, not converged) | classical optimization cost; not the unoptimized hardware recipe |

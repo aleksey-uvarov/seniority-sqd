@@ -120,14 +120,14 @@ def test_dimension_lines_merge_a_sector_as_large_as_the_hilbert_space_and_colour
         ("Hilbert-space dimension", 100), *[(f"Seniority-sector dimension ($\\Omega$ = {s})", {"0-2": 100, "6-8": 40, "8": 7}[s]) for s in sensets]])
     frame = pd.DataFrame({"senset": ["0-2", "6-8", "8", "8"]})
     ax = plt.figure().subplots()
-    figures.dimension_lines(ax, None, "s", frame, horizontal=False, colors={"6-8": "#ff0000"})
-    lines = {line.get_label(): (line.get_xdata()[0], line.get_color()) for line in ax.lines}
+    figures.dimension_lines(ax, None, "s", frame, colors={"6-8": "#ff0000"})
+    lines = {line.reference_name: (line.get_xdata()[0], line.get_color()) for line in ax.lines}       # named on the line (2026-10-26)
+    assert all(line.get_label().startswith("_") for line in ax.lines)        # no legend entry
     assert len(lines) == 3                                          # the full set is folded into the Hilbert-space line
-    assert any(label.startswith("Hilbert-space dimension = seniority-sector dimension") and value == 100 and color == "black"
-               for label, (value, color) in lines.items())
-    assert lines["Seniority-sector dimension ($\\Omega$ = 6-8)"] == (40, "#ff0000")
-    assert lines["Seniority-sector dimension ($\\Omega$ = 8)"][0] == 7
-    assert lines["Seniority-sector dimension ($\\Omega$ = 8)"][1] in figures.DIMENSION_COLORS
+    assert lines["Hilbert space"] == (100, "black")
+    assert lines["$\\Omega \\in \\{6, 8\\}$ sectors"] == (40, "#ff0000")
+    assert lines["$\\Omega \\in \\{8\\}$ sectors"][0] == 7
+    assert lines["$\\Omega \\in \\{8\\}$ sectors"][1] in figures.DIMENSION_COLORS
     plt.close("all")
 
 

@@ -54,7 +54,9 @@ def test_scorer_names_apply_only_to_scorer_levels():
 
 def test_curve_label_states_angles_rounds_and_replicates():
     frame = pd.DataFrame({'angles': ['en-csf'] * 3, 'rounds': [3.] * 3, 'n': [5, 3, 5]})
-    assert plots.curve_label('MLE deflated PT', frame) == 'MLE deflated PT, EN-CSF angles, 3 rounds, 3-5 replicates'
+    assert plots.curve_label('MLE deflated PT', frame) == 'MLE deflated PT, EN-CSF angles, 3 rounds, 3 or 5 replicates'     # exact, never a range
+    frame['shots'] = [1e5, 1e6, 1e7]
+    assert plots.curve_label('MLE deflated PT', frame) == 'MLE deflated PT, EN-CSF angles, 3 rounds, 5 replicates (3 at 1e6)'
     assert plots.curve_label('Uniform sampling', pd.DataFrame({'angles': ['mp2'], 'rounds': [np.nan], 'n': [5]})) == 'Uniform sampling, MP2 angles, 5 replicates'
     assert plots.curve_label('UCJ-SQD', pd.DataFrame({'n': [5]}), angles='CCSD') == 'UCJ-SQD, CCSD angles, 5 replicates'
 
@@ -94,15 +96,15 @@ def test_every_figure_has_a_tex_with_provenance(tmp_path, monkeypatch):
     monkeypatch.setattr(benchmark, 'load_ucj', lambda s: ucj)
     benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
     index = figures.run(study, frame, output_dir=tmp_path, provenance=Provenance.build(study, {}))
-    assert {'diagnostics/error_vs_shots_all_scorers_en_csf', 'diagnostics/error_vs_dimension_all_scorers_en_csf'} <= set(index.figure)     # one per angle source
+    assert {'diagnostics/fe2s2_10o10e_fixedsectors_error_vs_shots_all_scorers_en_csf', 'diagnostics/fe2s2_10o10e_fixedsectors_error_vs_dimension_all_scorers_en_csf'} <= set(index.figure)     # one per angle source, named by the system and its fixed sectors (owner, 2026-10-25)
     assert not any('bars' in f or 'by_scorer' in f or f.startswith('convergence/') for f in index.figure)
     for name in index.figure:
         tex = (tmp_path / 'figures' / f'{name}.tex').read_text()
         assert (tmp_path / 'figures' / f'{name}.pdf').exists() and '\\includegraphics' in tex and '\\caption[' in tex
         assert 'Generated' in tex and 'git commit' in tex
-    tex = (tmp_path / 'figures' / 'benchmark' / 'error_vs_shots_headline_en_csf.tex').read_text()
-    assert 'synthetic' in tex and 'replicates n = 5' in tex and 'EN-CSF' in tex
-    assert '\\graphicspath{{benchmark/}}' in (tmp_path / 'figures' / 'all_figures.tex').read_text()
+    tex = (tmp_path / 'figures' / 'benchmark' / 'fe2s2_10o10e_fixedsectors_error_vs_shots_headline_en_csf.tex').read_text()
+    assert 'synthetic' in tex and '5 replicates' in tex and 'Replicates: 5.' in tex and 'EN-CSF' in tex
+    assert '\\graphicspath{{benchmark/}}' in (tmp_path / 'figures' / 'fe2s2_10o10e_fixedsectors_all_figures.tex').read_text()
 
 
 def test_figure_tex_escapes_and_names_the_pdf():
@@ -187,7 +189,7 @@ def test_figures_run_without_any_figure_and_captions_separate_ucj_from_qsense(tm
     study = study_with({})
     (tmp_path / 'csv').mkdir()
     assert figures.run(study, data()[0], output_dir=tmp_path).empty
-    assert (tmp_path / 'figures' / 'all_figures.tex').exists()
+    assert (tmp_path / 'figures' / 'fe2s2_10o10e_fixedsectors_all_figures.tex').exists()
     provenance = Provenance.build(study, {})
     rows = pd.DataFrame({'condition': ['x', None], 'n': [5, 3], 'pp_rot': ['analytical_max20', 'none'], 'reps': [np.nan, 2], 'source': [None, 'UCJ_SQD']})
     caption = provenance.caption(rows)
@@ -215,3 +217,52 @@ def test_fixed_conditions_box_lists_constants_and_per_system_constants():
     assert text.endswith('shots: $10^{4}$ to $10^{5}$')
     arms = frame.assign(round1_budget_share=[0.25, 0.25, 1 / 3, 1 / 9])
     assert 'R = 3: 0.25, 0.333' in ' | '.join(figures.fixed_conditions_lines(study, arms))
+
+
+def test_a_contrast_figure_with_too_many_panels_is_drawn_once_per_system(tmp_path, monkeypatch):
+    frame, _ = data()
+    systems = ['1.10', '1.50', '2.50']
+    frame = pd.concat([frame.assign(system=s, group=s, rounds=r, angles='en-csf') for s in systems for r in (3, 9)], ignore_index=True)
+    spec = {'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['system'], 'filter': {'method': ['en']}}
+    study = replace(load_study_or_skip('studies/n2.toml'), sections={'comparison': [spec]})
+    monkeypatch.setattr(figures, 'MAX_PANELS', 2)          # three systems x one block: 3 panels, more than 2
+    names = {m.name for m in figures.comparisons(study, prepare(frame, study), tmp_path)}
+    assert {n.replace('n2_10o10e_fixedsectors_', '') for n in names} >= {f'diagnostics/comparison_rounds_{s}_en_csf_vs_shots' for s in ('1_10', '1_50', '2_50')}
+    monkeypatch.setattr(figures, 'MAX_PANELS', 6)
+    assert len({m.name for m in figures.comparisons(study, prepare(frame, study), tmp_path)}) == 1
+
+
+def test_split_figures_name_their_experiment_by_what_tells_it_apart():
+    long = 'n2_14o_window0-13_end_to_end_HF_sen0-2-4-6-8_angles-en-csf_window1_enrichrounds_enrich_nosplitspins_pprot-analytical_max20_spin_'
+    tokens = figures.experiment_tokens([long + 'admission_support_residual_norm_1e-6_angleref_fixed_reference', long + 'all_states_from_round1'])
+    assert list(tokens.values()) == ['_admission_support_residual_norm_1e_6_angleref_fixed_reference', '_all_states_from_round1']
+    assert figures.experiment_tokens(['only']) == {'only': ''}
+
+
+def test_one_font_scale_sets_every_text_size_and_the_default_keeps_todays(tmp_path):
+    from matplotlib import pyplot as plt
+    from sqdlab.config import ConfigError, _check_analysis
+    for bad in ('big', True, 0, -1.):
+        with pytest.raises(ConfigError, match='font_scale'):
+            _check_analysis({'benchmark': {'figures': {'font_scale': bad}}}, set(), set())
+    _check_analysis({'benchmark': {'figures': {'font_scale': 1.4}}}, set(), set())
+    fig, _ = plots.grid(1, 1)
+    default = {key: plt.rcParams[key] for key in ('axes.labelsize', 'xtick.labelsize', 'legend.fontsize', 'legend.title_fontsize')}
+    plt.close(fig)
+    try:
+        plots.set_font_scale(1.4)
+        fig, _ = plots.grid(1, 1)
+        relative = 1.4 / plots.DEFAULT_FONT_SCALE
+        assert all(plt.rcParams[key] == pytest.approx(value * relative) for key, value in default.items())
+        assert plots.TITLE_SIZE == pytest.approx(14) and plots.REFERENCE_SIZE == pytest.approx(.75 * 9 * 1.4)
+        assert plots.text_size(7) == pytest.approx(7 * relative)
+        plt.close(fig)
+        for _ in range(5):                     # scaled from the default sizes, never from the current ones: no compounding
+            fig, _ = plots.grid(1, 1)
+            plt.close(fig)
+        assert all(plt.rcParams[key] == pytest.approx(value * relative) for key, value in default.items())
+    finally:
+        plots.set_font_scale()
+    fig, _ = plots.grid(1, 1)
+    assert {key: plt.rcParams[key] for key in default} == default and plots.text_size(7) == 7
+    plt.close(fig)

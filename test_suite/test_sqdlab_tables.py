@@ -9,7 +9,7 @@ from sqdlab import ablate, benchmark, logs, tables
 from sqdlab.analysis import prepare, select, shots_label
 from sqdlab.columns import RUN_COLUMNS, UCJ_COLUMNS
 from sqdlab.config import load_study
-from sqdlab.latex import escape, write_table
+from sqdlab.latex import escape, escape_outside_math, write_table
 from sqdlab.references import attach_errors
 
 
@@ -37,6 +37,11 @@ def test_cells_follow_the_manuscript_conventions():
     assert tables.dim_cell(16518, 335) == r'16\,518 $\pm$ 335' and tables.dim_cell(5376, np.nan) == '5376'
     assert shots_label(10 ** 6) == '$10^{6}$' and shots_label(5 * 10 ** 5) == '500,000'
     assert escape('a_b <S^2> 50%') == r'a\_b $\langle$S\^{}2$\rangle$ 50\%'
+    assert escape('D_res > 1e-6, n < 5') == r'D\_res \textgreater{} 1e-6, n \textless{} 5'      # a comparison, not an angle bracket
+    assert escape('5 for \u201cUCJ-SQD\u201d, [2Fe\u20132S]') == r"5 for ``UCJ-SQD'', [2Fe--2S]"      # the caption fonts lack curly quotes, dashes
+    # captions and table labels: matplotlib math kept as math; a lone dollar escaped with the rest
+    assert escape_outside_math('D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles') == r'D$_\mathrm{res}$ \textgreater{} 1e-6, $\psi_0$ angles'
+    assert escape_outside_math('costs $5 > $4 or $3') == r'costs \$5 \textgreater{} \$4 or \$3'
 
 
 def test_raw_tables_are_written_as_given_and_plain_ones_are_escaped(tmp_path):

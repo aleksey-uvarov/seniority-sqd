@@ -51,3 +51,36 @@ Total about 28-47 call-h. The range is seed 1's measured time ×1.0-1.7: seeds 2
 2.50 A) of seed 1. The 1e8 cells set the wall time: at 2 at once about 6-10 h, beside a 1e5-1e7 lane. Not in the owner's list but
 the same shape, if the psi_0-against-fixed-angles ratio is a main-text claim: N2 fixed-angle D_res > 1e-6, R = 3 and 5, 1e5-1e7
 (17-29 call-h) and 1e8 (12-21 call-h).
+
+## 3. Replicates for a spread band across seeds and a log-normality check (owner, 2026-10-24)
+
+The owner asked for a shaded band (the spread across seeds) on the per-round figures of the end-to-end reports: the round scores, the
+expected subspace energy and the infidelity by round (`sqdlab.figures`, `sqdlab.round_states`). Decision 2026-10-24: no band until there
+are enough replicates; the figures draw each seed as a point and the geometric mean over seeds as the line.
+
+Why not now. A band of one standard deviation only means what it seems to (about 68 % of seeds inside, a multiplicative band around the
+geometric mean) if the seed-to-seed distribution has a known shape, here presumably log-normal, and that cannot be checked with the seeds
+there are:
+
+| replicates per cell | 95 % interval of an estimated standard deviation | largest possible standardized value (no tail is visible below it) |
+|---|---|---|
+| 2 | 0.45× to 32× | 0.71 |
+| 3 | 0.52× to 6.3× | 1.15 |
+| 5 | 0.60× to 2.9× | 1.79 |
+| 10 | 0.69× to 1.8× | 2.85 |
+| 20 | 0.76× to 1.5× | 4.25 |
+
+Now: the round scores have 3 seeds per cell (N2 (10e,14o) psi_0 D_res > 1e-6 arm at 1e5-1e8, R = 3 and 5; Fe2S2 at 1e5-1e7); the saved
+subspace states have 2 seeds (1 at 1e7; seed 1 elsewhere and 2.50 A at 1e8 ran before the export). The report's per-cell log-normality
+tests (`sqdlab.diagnose`) reject in no cell, which with n = 3 says nothing (its own note: non-rejection with small n is inconclusive).
+
+Proposal (agent's, not yet the owner's): 10 seeds (7 more) in a few headline cells, with `--export_subspace_ground_states`, then pool the
+within-cell standardized log values over the cells (60 values for 6 cells) for a normal Q-Q and a Shapiro-Wilk test, and decide the band
+on that (the benchmark figures already use a geometric-SD band, which this would justify or replace).
+
+| cells (7 more seeds each, exact PT, spin-targeted) | runs | estimated cost (seed 1-3 medians of sample + processing) |
+|---|---|---|
+| N2 14o headline, R = 3, 1e6 and 1e7, 3 geometries | 42 | about 9 call-h (13-33 min a run); 5-6 at once: about 2 h wall |
+| the same at R = 5 | 42 | about 63 call-h (33 min to 3.1 h a run) |
+| Fe2S2 (10e,10o) psi_0 D_res > 1e-6, R = 3 and 5, 1e6 and 1e7 | 28 | about 1 call-h (cells of 1-3 min) |
+

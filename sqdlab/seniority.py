@@ -18,13 +18,20 @@ FCI = 'FCI'
 
 
 @lru_cache(maxsize=None)
+def active_space(fcidump: str) -> tuple[int, int]:
+    """(NORB, NELEC) of a repo-relative FCIDUMP, from its header."""
+    with (REPO_ROOT / fcidump).open() as handle:
+        header = handle.read(4096)
+    found = {key: re.search(rf'\b{key}\s*=\s*(\d+)', header, re.I) for key in ('NORB', 'NELEC')}
+    missing = [key for key, match in found.items() if match is None]
+    if missing:
+        raise ValueError(f'{fcidump}: no {" or ".join(missing)} in the header')
+    return int(found['NORB'][1]), int(found['NELEC'][1])
+
+
 def norbitals(fcidump: str) -> int:
     """NORB of a repo-relative FCIDUMP, from its header."""
-    with (REPO_ROOT / fcidump).open() as handle:
-        found = re.search(r'\bNORB\s*=\s*(\d+)', handle.read(4096), re.I)
-    if found is None:
-        raise ValueError(f'{fcidump}: no NORB in the header')
-    return int(found[1])
+    return active_space(fcidump)[0]
 
 
 def sector_dimension(norb: int, nelec: tuple[int, int], seniority: int) -> int:

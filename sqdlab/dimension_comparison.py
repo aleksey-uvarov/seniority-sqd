@@ -1,7 +1,7 @@
 """Bracketed log-log dimension comparisons; no extrapolated accuracy claims.
 
-Writes ``csv/dimension_at_accuracy.csv`` (dimension at chemical accuracy of every QSENSE, UCJ and HCI curve) and
-``hci_matched_dimension.csv`` (QSENSE error interpolated at each HCI dimension)."""
+Writes ``csv/dimension_at_accuracy.csv`` (dimension at chemical accuracy of every QSENSE, UCJ and HCI curve); :func:`compare` gives the
+QSENSE error interpolated at each HCI dimension, which ``tables.matched_dimension_table`` prints."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .benchmark import UCJ_VARIANT
+from .benchmark import UCJ_VARIANT, ucj_role
 from .config import Study
 from .analysis import separating_knobs
 from .plots import identity_name, knobs_text, level_label, scorer_style
@@ -55,11 +55,12 @@ def distinguishing(curves: pd.DataFrame) -> list[str]:
     return [c for c in separating_knobs(curves, list(LABELLED)) if curves.groupby('curve_id')[c].nunique(dropna=False).max() == 1]
 
 
-def run(study: Study, output: str | Path) -> pd.DataFrame:
+def compare(study: Study, output: str | Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(the dimension at chemical accuracy of every QSENSE, UCJ-SQD and HCI curve; each QSENSE curve against each HCI point at equal dimension)."""
     output = Path(output)
-    csv = output / 'csv'
-    q, u, h = read(output, 'cells'), read(output, 'ucj_variants'), read(output, 'hci')
-    hc = read(output, 'hci_trajectories') if (csv / 'hci_trajectories.csv').exists() else h
+    q, u, h = read(output, 'cells'), ucj_role(read(output, 'ucj_variants'), 'declared_frame'), read(output, 'hci')
+    hc = read(output, 'hci_trajectories')         # store.read: during the report and in a finished one
+    hc = hc if len(hc) else h
     if len(u):
         u.insert(0, 'curve_id', ['ucj_' + identity_name({c: row[c] for c in UCJ_VARIANT}) for _, row in u.iterrows()])
     curves = []
@@ -87,7 +88,11 @@ def run(study: Study, output: str | Path) -> pd.DataFrame:
             matched.append({**identity, 'hci_seed': baseline.seed, 'hci_eps': baseline.eps, 'dimension': baseline['dim'],
                             'qsense_error_interpolated': error, 'hci_error': baseline.err,
                             'error_ratio_hci_over_qsense': baseline.err / error if error > 0 else np.nan})
-    threshold_table = pd.DataFrame(thresholds)
-    threshold_table.to_csv(csv / 'dimension_at_accuracy.csv', index=False)
-    pd.DataFrame(matched).to_csv(csv / 'hci_matched_dimension.csv', index=False)
+    return pd.DataFrame(thresholds), pd.DataFrame(matched)
+
+
+def run(study: Study, output: str | Path) -> pd.DataFrame:
+    """Write csv/dimension_at_accuracy.csv (the tables read it); the matched-dimension comparison is a table (tables.matched_dimension_table)."""
+    threshold_table, _ = compare(study, output)
+    threshold_table.to_csv(Path(output) / 'csv' / 'dimension_at_accuracy.csv', index=False)
     return threshold_table

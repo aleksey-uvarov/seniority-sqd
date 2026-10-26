@@ -12,7 +12,7 @@ adaptive dimension / UCJ dimension (cost).
     diagnostics      FCI seniority weights, shot shares, spin, rotation runtime, rotation logs, software
 
 Tables that list configurations read the *main-analysis subset*: the rows the study's ``[power]`` filter selects (one
-frame, one seniority set, W=1, completion off, the preferred rotation). ``all_tables.tex`` collects them by family.
+frame, one seniority set, W=1, completion off, the preferred rotation). ``<prefix>_all_tables.tex`` collects them by family.
 """
 from __future__ import annotations
 import importlib.metadata
@@ -23,7 +23,8 @@ from pathlib import Path
 from typing import Any
 import numpy as np
 import pandas as pd
-from . import logs, plots
+from . import dimension_comparison, logs, plots
+from .benchmark import ucj_role
 from .ablate import clean_level
 from .analysis import (ablation_grid, contrast_rows, main_subset, panel_rows, prepare, shots_label, summarize,
                        summarize_cells, varying)
@@ -31,7 +32,7 @@ from .columns import CELL
 from .config import Study, contrast_name, contrast_specs
 from .provenance import Provenance, contrast_text
 from .store import read
-from .latex import escape, write_table
+from .latex import escape, escape_outside_math, write_table
 
 CONFIG = ['scorer', *(c for c in CELL if c not in ('condition', 'system', 'frame', 'group', 'shots', 'method', 'amp_access', 'senset'))]
 SCORER_ORDER = list(plots.SCORERS)
@@ -67,7 +68,7 @@ def dim_cell(mean: float, std: float) -> str:
 
 
 def scorer_name(scorer: str) -> str:
-    return escape(plots.scorer_style(scorer)[0])
+    return escape_outside_math(plots.scorer_style(scorer)[0])
 
 
 def system_label(study: Study, system: str) -> str:
@@ -89,23 +90,25 @@ def labelled(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
 
 @dataclass(frozen=True)
 class TableDir:
-    """Where the tables go (``path``) and what every caption states about its data (``provenance``)."""
+    """Where the tables go (``path``), what every caption states about its data (``provenance``) and how every file name starts
+    (``prefix``: the report's, ``plots.report_prefix``)."""
     path: Path
     provenance: Provenance | None = None
+    prefix: str = ''
 
 
 def write(out: TableDir, name: str, frame: pd.DataFrame, caption: str, *, long: bool = True, raw: bool = False,
           source: pd.DataFrame | None = None, result: bool = True) -> list[str]:
-    """Write ``tables/<name>.tex``, the name extended by the angle sources and bandit windows (``plots.tagged``) of ``source``, the rows the
-    table was built from (default: the table itself). The caption ends with the provenance of ``source`` (date, commit, experiments, data, code
+    """Write ``tables/<prefix>_<name>.tex``, the name extended by the angle sources and bandit windows (``plots.tagged``) of ``source``, the rows
+    the table was built from (default: the table itself). The caption ends with the provenance of ``source`` (date, commit, experiments, data, code
     regimes, reference energies), as a figure's does, and, with ``result`` (a table of errors), what the errors show."""
     source = frame if source is None else source
     if len(frame):
-        name = plots.tagged(name, source)          # a ``folder/name`` is written under tables/folder/
+        name = plots.prefixed(plots.tagged(name, source), out.prefix)          # a ``folder/name`` is written under tables/folder/
         origin = out.provenance.caption(source, result=result) if out.provenance else ''
-        write_table(frame, out.path / f'{name}.tex', f'{caption} {escape(origin) if raw else origin}'.rstrip(), long=long, raw=raw)
+        write_table(frame, out.path / f'{name}.tex', f'{caption} {escape_outside_math(origin) if raw else origin}'.rstrip(), long=long, raw=raw)
         return [name]
-    (out.path / f'{name}.tex').unlink(missing_ok=True)
+    (out.path / f'{plots.prefixed(name, out.prefix)}.tex').unlink(missing_ok=True)
     return []
 
 
@@ -120,25 +123,29 @@ def ordered(scorers: Iterable[str]) -> list[str]:
 # ── benchmark and configurations ─────────────────────────────────────────────────────────────
 
 def headline(comparison: pd.DataFrame, study: Study, out: TableDir) -> list[str]:
-    """Adaptive scorers against best-reps UCJ on both cost axes, with both folds."""
+    """Adaptive scorers against best-reps UCJ on both cost axes, with both folds; with the seniority set when the headline spans several."""
     if comparison.empty:
         return []
+    sets = list(dict.fromkeys(comparison['senset'].dropna().astype(str))) if 'senset' in comparison else []
     rows = []
     for _, r in comparison.iterrows():
-        rows.append({'System': system_label(study, r.system), 'Scorer': scorer_name(r.scorer),
+        rows.append({'System': system_label(study, r.system), **({r'$\Omega$ set': escape(str(r.senset))} if len(sets) > 1 else {}), 'Scorer': scorer_name(r.scorer),
                      'R': '--' if pd.isna(r.rounds) else plots.level_label(r.rounds), '$N$': shots_label(r.shots),
                      r'Adaptive $|\Delta E|$ (mHa)': error_cell(r.geom_mean_qsense, r.geom_sem_factor_qsense, study.chem_acc_ha),
                      'Adaptive $D$': dim_cell(r.mean_dim_qsense, r.std_dim_qsense),
                      r'UCJ $|\Delta E|$ (mHa)': error_cell(r.geom_mean_ucj, r.geom_sem_factor_ucj, study.chem_acc_ha),
                      'UCJ $D$': dim_cell(r.mean_dim_ucj, r.std_dim_ucj),
                      r'Fold$_E$': sig(r.error_ratio_ucj_over_qsense, 2), r'Fold$_D$': sig(r.dimension_ratio_qsense_over_ucj, 2),
-                     '_key': (list(study.systems).index(r.system), ordered_index(r.scorer),
+                     '_key': (list(study.systems).index(r.system), sets.index(str(r.senset)) if len(sets) > 1 else 0, ordered_index(r.scorer),
                               r.rounds if pd.notna(r.rounds) else 0, r.shots)})
     table = pd.DataFrame(rows).sort_values('_key').drop(columns='_key')
+    frames = comparison[['frame', 'frame_ucj']].dropna().drop_duplicates() if {'frame', 'frame_ucj'} <= set(comparison) else pd.DataFrame()
+    across = '; '.join(f'UCJ-SQD in the {escape(str(u))} frame, the adaptive runs in the {escape(str(f))} frame' for f, u in frames.itertuples(index=False) if f != u)
     return write(out, 'headline', table, source=comparison, caption='Declared headline scorers against the best-reps UCJ-SQD on both cost axes. Error: geometric mean in mHa '
                  'with the multiplicative SEM; underlined: at or below chemical accuracy. $D$: mean $\\pm$ standard deviation of the diagonalized '
                  'dimension. Fold$_E$ = UCJ error / adaptive error (above 1: adaptive more accurate); Fold$_D$ = adaptive $D$ / UCJ $D$ '
-                 '(above 1: adaptive diagonalizes more determinants). UCJ has no spin completion; -- means no matched baseline.',
+                 '(above 1: adaptive diagonalizes more determinants). UCJ has no spin completion; -- means no matched baseline.'
+                 + (f' Orbital frames differ ({across}): both are scored against the one FCI energy of the system.' if across else ''),
                  raw=True)
 
 
@@ -155,7 +162,7 @@ def scorer_comparison(subset: pd.DataFrame, best: pd.DataFrame, study: Study, ou
 
     def add(system, condition, rounds, shots, found):
         best_error = min((r.geom_mean for r in found.values() if pd.notna(r.geom_mean)), default=np.nan)
-        head = {'System': system_label(study, system), 'Experiment': escape(study.experiments[condition].label),
+        head = {'System': system_label(study, system), 'Experiment': escape_outside_math(study.experiments[condition].label),
                 'R': '--' if pd.isna(rounds) else plots.level_label(rounds), '$N$': shots_label(shots)}
         error_row = dict(head)
         for s in scorers:
@@ -198,9 +205,9 @@ def per_seniority_best(data: pd.DataFrame, best: pd.DataFrame, study: Study, out
     out_rows = []
     for r in winners.itertuples():
         u = best[(best.system == r.system) & (best.shots == r.shots)] if len(best) else best
-        config = ', '.join(f'{plots.knob_title(c)} {escape(plots.level_label(getattr(r, c), c))}' for c in config_keys(winners) if c != 'scorer')
+        config = ', '.join(f'{plots.knob_title(c)} {escape_outside_math(plots.level_label(getattr(r, c), c))}' for c in config_keys(winners) if c != 'scorer')
         out_rows.append({'System': system_label(study, r.system), r'$\Omega$ set': escape(r.senset), '$N$': shots_label(r.shots),
-                         'Experiment': escape(study.experiments[r.condition].label) if r.condition in study.experiments else escape(r.condition),
+                         'Experiment': escape_outside_math(study.experiments[r.condition].label) if r.condition in study.experiments else escape(r.condition),
                          'Best configuration': scorer_name(r.scorer) + (', ' + config if config else ''),
                          r'Adaptive $|\Delta E|$ (mHa)': error_cell(r.geom_mean, r.geom_sem_factor, study.chem_acc_ha, floor=getattr(r, 'err_floor', np.nan)),
                          'Adaptive $D$': dim_cell(r.mean_dim, r.std_dim),
@@ -247,7 +254,7 @@ def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, ou
     levels = [level for level in spec['levels'] if level in set(frame[factor])]
     if len(levels) < 2:
         return []
-    name = lambda level: escape(plots.level_label(level, factor))          # noqa: E731
+    name = lambda level: escape_outside_math(plots.level_label(level, factor))          # noqa: E731
     rows = []
     for system in [s for s in study.systems if s in set(frame.system)]:
         for combo in combos:
@@ -257,7 +264,7 @@ def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, ou
             summary = {level: summarize(panel[panel[factor] == level], ['shots']).set_index('shots') for level in levels}
             for shots in sorted(panel.shots.unique()):
                 row = {'System': system_label(study, system),
-                       **{plots.knob_title(c): escape(plots.level_label(v, c)) for c, v in combo.items()}, '$N$': shots_label(shots)}
+                       **{plots.knob_title(c): escape_outside_math(plots.level_label(v, c)) for c, v in combo.items()}, '$N$': shots_label(shots)}
                 base = summary[reference].loc[shots] if reference in summary and shots in summary[reference].index else None
                 for level in levels:
                     r = summary[level].loc[shots] if shots in summary[level].index else None
@@ -272,9 +279,9 @@ def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, ou
                     row[f'{name(level)} / {name(reference)}: $D$'] = sig(r.mean_dim / base.mean_dim, 2) if ok else '--'
                 rows.append(row)
     facts = contrast_text(study, spec, frame, contrast_rows(spec, data) if paired else None, effects, tests, warn=True)      # the figure stays quiet
-    caption = (f"{escape(spec.get('description', section.capitalize() + '.'))} {escape(facts)} Error: geometric mean in mHa with the multiplicative SEM (underlined: at or below chemical "
+    caption = (f"{escape_outside_math(spec.get('description', section.capitalize() + '.'))} {escape_outside_math(facts)} Error: geometric mean in mHa with the multiplicative SEM (underlined: at or below chemical "
                f"accuracy); $D$: mean $\\pm$ standard deviation of the diagonalized dimension. Ratio columns are the level over the reference "
-               f"({escape(plots.level_label(reference, factor))}); below 1 the level has the lower error or dimension.")
+               f"({escape_outside_math(plots.level_label(reference, factor))}); below 1 the level has the lower error or dimension.")
     name = contrast_name(section, spec)
     return write(out, f"{spec['folder']}/{name}" if 'folder' in spec else name, pd.DataFrame(rows), caption, raw=True, source=frame)
 
@@ -320,6 +327,34 @@ def baseline_tables(ucj: pd.DataFrame, accuracy: pd.DataFrame, study: Study, out
                       'UCJ-SQD and HCI: log-log interpolated between bracketing observations, an upper bound if already accurate at the '
                       'smallest dimension, never extrapolated.')
     return made
+
+
+def matched_dimension_table(study: Study, output: Path, cells: pd.DataFrame, out: TableDir) -> list[str]:
+    """HCI against the headline QSENSE curves at equal diagonalized dimension (dimension_comparison.compare): at each HCI point, the QSENSE error
+    log-log interpolated at that dimension and the ratio of the two errors (owner, 2026-10-26: a table, no CSV)."""
+    _, matched = dimension_comparison.compare(study, output)
+    headline = set(cells.loc[cells['headline'].astype(bool), 'curve_id']) if 'headline' in cells else set()
+    matched = matched[matched.curve_id.isin(headline)] if len(matched) else matched
+    if matched.empty:
+        return write(out, 'hci_matched_dimension', pd.DataFrame(), '')
+    mha = lambda v: '--' if pd.isna(v) else f'{1e3 * v:.3g}'
+    curves = cells.drop_duplicates('curve_id').set_index('curve_id')
+    several_sets = curves.loc[list(headline), 'senset'].nunique() > 1
+
+    def curve_name(curve_id: str) -> str:          # what tells the headline curves apart: the shot allocation scorer, R, the seniority set
+        row = curves.loc[curve_id]
+        parts = [plots.scorer_style(row.scorer)[0], *([f'R = {int(row.rounds)}'] if pd.notna(row.rounds) else []),
+                 *([f'$\\Omega$ = {row.senset}'] if several_sets else [])]
+        return escape_outside_math(', '.join(parts))
+    table = pd.DataFrame({'System': [system_label(study, s) for s in matched.system], 'QSENSE curve': [curve_name(c) for c in matched.curve_id],
+                          'HCI seed': [escape(str(s).upper()) for s in matched.hci_seed], '$\\epsilon$': [f'{e:g}' for e in matched.hci_eps],
+                          'Dimension': [f'{d:,.0f}' for d in matched.dimension], 'QSENSE (mHa)': [mha(v) for v in matched.qsense_error_interpolated],
+                          'HCI (mHa)': [mha(v) for v in matched.hci_error],
+                          'HCI / QSENSE': ['--' if pd.isna(v) else f'{v:.3g}' for v in matched.error_ratio_hci_over_qsense]})
+    return write(out, 'hci_matched_dimension', table, 'HCI against the headline QSENSE curves at equal diagonalized dimension: at each HCI '
+                 'selection threshold, the QSENSE error log-log interpolated at the HCI point\'s dimension (never extrapolated: -- outside the QSENSE '
+                 'range), and the ratio of the two errors (below 1: HCI more accurate). The other QSENSE curves: ' + escape('sqdlab.dimension_comparison.compare.'),
+                 raw=True, source=matched)
 
 
 def software(out: TableDir) -> list[str]:
@@ -378,16 +413,18 @@ def power_table(output: Path, out: TableDir) -> list[str]:
                  'paired t, Wilcoxon signed-rank, and the three-factor OLS contrast. `--`: not applicable or beyond the grid.')
 
 
-def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None, provenance: Provenance | None = None) -> dict[str, list[str]]:
-    """Write every table to ``tables/`` and ``tables/all_tables.tex``; returns the names written, by family. ``provenance`` (built by the
-    report) states the data's origin in every caption."""
+def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None, provenance: Provenance | None = None,
+        prefix: str | None = None) -> dict[str, list[str]]:
+    """Write every table to ``tables/`` and ``tables/<prefix>_all_tables.tex``; returns the names written, by family. ``provenance`` (built by
+    the report) states the data's origin in every caption; ``prefix``: the report's file prefix (``plots.report_prefix``, computed here when
+    not given)."""
     output = Path(output_dir or study.output_dir)
-    out = TableDir(output / 'tables', provenance or Provenance.build(study, {}))
-    out.path.mkdir(parents=True, exist_ok=True)
     data = prepare(runs, study)
+    out = TableDir(output / 'tables', provenance or Provenance.build(study, {}), prefix or plots.report_prefix(study, data, output))
+    out.path.mkdir(parents=True, exist_ok=True)
     subset = main_subset(study, data)
     cells = read(output, 'cells')
-    best = read(output, 'headline_ucj_best')
+    best = ucj_role(read(output, 'ucj_variants'), 'headline_best')
     accuracy = read(output, 'dimension_at_accuracy')
     if len(accuracy) and len(cells) and 'power' in study.sections:
         main_ids = set(main_subset(study, cells).curve_id)
@@ -398,16 +435,22 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
                            *per_seniority_best(data, best, study, out), *accuracy_tables(subset, study, out)],
         'ablations': ablation_tables(study, data, read(output, 'ablation_tests'), read(output, 'ablation_by_shots'), out),
         'comparisons': comparison_tables(study, data, out),
-        'baselines': baseline_tables(read(output, 'ucj_variants'), accuracy, study, out),
+        'baselines': [*baseline_tables(ucj_role(read(output, 'ucj_variants'), 'declared_frame'), accuracy, study, out),
+                      *matched_dimension_table(study, output, cells, out)],
         'diagnostics': [*diagnostic_tables(study, output, out), *software(out)],
         'power': power_table(output, out),
     }
-    (out.path / 'all_tables.tex').write_text(all_tables(made))
+    (out.path / f'{all_tables_name(out.prefix)}.tex').write_text(all_tables(made))
     return made
 
 
 TITLES = {'benchmark': 'Benchmark', 'configurations': 'Configurations (main-analysis subset)', 'ablations': 'Ablations', 'comparisons': 'Comparisons',
           'baselines': 'Baselines', 'diagnostics': 'Diagnostics', 'power': 'Pilot power analysis'}
+
+
+def all_tables_name(prefix: str) -> str:
+    """The LaTeX document that collects a report's tables, without its extension: ``<prefix>_all_tables`` (``plots.report_prefix``)."""
+    return plots.prefixed('all_tables', prefix)
 
 
 def all_tables(made: Mapping[str, list[str]]) -> str:

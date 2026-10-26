@@ -141,13 +141,15 @@ def test_stale_optional_headline_outputs_are_removed_when_the_declaration_goes(t
     study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={})
     monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
     (tmp_path / 'csv').mkdir()
-    stale = [tmp_path / 'csv' / f'{name}.csv' for name in ('headline_curves', 'headline_ucj_best', 'headline_comparison', 'ucj_variants')]
+    stale = [tmp_path / 'csv' / f'{name}.csv' for name in ('headline_comparison', 'ucj_variants', 'replicates')]
     for path in stale:
         path.write_text('old result')
     with pytest.warns(UserWarning, match='No benchmark.qsense'):
         benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
     assert not any(path.read_text() == 'old result' for path in stale if path.exists())
-    assert not (tmp_path / 'csv' / 'headline_curves.csv').exists()
+    assert not (tmp_path / 'csv' / 'headline_comparison.csv').exists()
+    cells = pd.read_csv(tmp_path / 'csv' / 'cells.csv')          # the headline curves are cells marked by role (2026-10-26): none without a headline
+    assert {'headline', 'uniform', 'variant'} <= set(cells) and not cells[['headline', 'uniform', 'variant']].any().any()
 
 
 def test_plot_helpers_handle_object_dtype_and_decimal_system_names(tmp_path):
@@ -192,7 +194,7 @@ def test_curated_report_is_a_few_named_files(tmp_path, monkeypatch):
         diagnose.run(study, frame, output_dir=tmp_path)
     index = figures.run(study, frame, output_dir=tmp_path)
     made = sorted(p.relative_to(tmp_path / 'figures').as_posix() for p in (tmp_path / 'figures').rglob('*.png'))
-    assert 'benchmark/error_vs_shots_headline.png' in made and 'ablations/ablation_rounds_vs_shots.png' in made
+    assert 'benchmark/fe2s2_10o10e_fixedsectors_error_vs_shots_headline.png' in made and 'ablations/fe2s2_10o10e_fixedsectors_ablation_rounds_vs_shots.png' in made
     assert len(made) == len(index) <= 20 and all(not re.search(r'[0-9a-f]{12}', name) for name in made)
     cells = pd.read_csv(tmp_path / 'csv' / 'cells.csv')
     assert len(cells) == 8 and cells.curve_id.nunique() == 4 and (cells['n'] == 5).all()
@@ -200,8 +202,8 @@ def test_curated_report_is_a_few_named_files(tmp_path, monkeypatch):
     variants = pd.read_csv(tmp_path / 'csv' / 'ucj_variants.csv')
     assert set(variants.reps) == {1, 3} and len(variants) == 4
     written = tables.run(study, frame, output_dir=tmp_path)
-    assert 'headline' in written['benchmark'] and 'ablation_tests' in written['ablations']
-    assert '\\input{headline.tex}' in (tmp_path / 'tables' / 'all_tables.tex').read_text()
+    assert 'fe2s2_10o10e_fixedsectors_headline' in written['benchmark'] and 'fe2s2_10o10e_fixedsectors_ablation_tests' in written['ablations']
+    assert '\\input{fe2s2_10o10e_fixedsectors_headline.tex}' in (tmp_path / 'tables' / 'fe2s2_10o10e_fixedsectors_all_tables.tex').read_text()
 
 
 def test_ablation_that_leaves_a_knob_varying_in_a_panel_is_an_error():
@@ -263,3 +265,25 @@ def test_hci_failure_cannot_publish_partial_cache(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         hci(study, settings, refs, tmp_path)
     assert not list((tmp_path / 'cache/hci').glob('*.csv'))
+
+
+def test_curve_roles_mark_one_cell_each_and_refuse_a_pooled_point():
+    """2026-10-26: the benchmark curves are rows of cells.csv marked by role, which must be the summarize(rows, CURVE + shots) points one to one."""
+    from sqdlab.benchmark import CURVE, SUMMARY_STATS, mark, role_curves
+    base = {c: 'x' for c in CURVE} | {'rounds': 3.0, 'shots': 1000}
+    cells = pd.DataFrame([{**base, 'group': g, **{k: 1.0 for k in SUMMARY_STATS}} for g in ('a', 'b')])
+    one = pd.DataFrame([base])
+    with pytest.raises(ValueError, match='pools several cells'):        # two cells (groups) behind one curve point
+        mark(cells, one, [*CURVE, 'shots'], 'headline')
+    single = mark(cells.iloc[:1], one, [*CURVE, 'shots'], 'headline')
+    assert single.headline.tolist() == [True] and list(role_curves(single, 'headline').columns) == [*CURVE, 'shots', *SUMMARY_STATS]
+
+
+def test_round_tables_join_their_runs_settings(tmp_path):
+    from sqdlab.store import read_rounds
+    (tmp_path / 'csv').mkdir()
+    pd.DataFrame({'run': [0, 1], 'system': ['1.10', '2.50'], 'history_file': ['a.csv', 'b.csv']}).to_csv(tmp_path / 'csv' / 'round_runs.csv', index=False)
+    pd.DataFrame({'run': [1, 1, 0], 'round': [1, 2, 1]}).to_csv(tmp_path / 'csv' / 'round_metrics.csv', index=False)
+    joined = read_rounds(tmp_path, 'round_metrics')
+    assert joined.system.tolist() == ['2.50', '2.50', '1.10'] and joined.history_file.tolist() == ['b.csv', 'b.csv', 'a.csv']
+    assert read_rounds(tmp_path, 'sector_shots').empty

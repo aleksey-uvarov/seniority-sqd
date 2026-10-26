@@ -253,6 +253,17 @@ class Psi0ReferencedUcsfBuilder:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         atomic_pickle({"uids": uids, "thetas": thetas, "energies": energies, "summary": summary}, path)
 
+    def cached_states(self, uids: Sequence[str], bag_occupations: np.ndarray, E0: float, psi0: np.ndarray) -> Optional[Dict[str, Any]]:
+        """The states a call with these inputs built, from the cache alone (None on a miss; nothing is computed or written):
+        sqdlab.ucsf_states rebuilds a run's sampled states from its exported bag (interleaved occupations) and psi_0."""
+        uids = list(uids)
+        if not uids or not self.cache_dir:
+            return None
+        loaded = self._load(self._fingerprint(uids, bag_occupations, np.asarray(psi0, dtype=float), E0), uids)
+        if loaded is None:
+            return None
+        return dict(zip(uids, self._states([self.index_of_uid[u] for u in uids], loaded[0])))
+
     def _states(self, candidate_indices: List[int], thetas: List[List[float]]) -> List[Any]:
         """The candidates' UCSFs with these angles (make_Uvec_full over the pair selection), in candidate order."""
         pair_ex_space = [self.pair_selection["pair_ex_space"][k] for k in candidate_indices]

@@ -434,9 +434,90 @@ force-added analysis scripts (`372902de`).
   no longer state the CCSD angles or convergence status, which the figure `.tex` caption carries (`provenance`, from `load.ccsd_status`: the
   preparation-metadata flag, else the `<FCIDUMP>_run.log` beside the FCIDUMP, else "not recorded"). Axis labels, panel titles and legends are
   15% above the matplotlib defaults (`plots.FONT_SCALE`).
+  Since 2026-10-25 (owner) every file a report writes starts with the study's system, `<molecule>_<orbitals>o<electrons>e` (`plots.file_prefix`:
+  the first word of the study name, NORB and NELEC from the FCIDUMP headers, `seniority.active_space`; e.g. `n2_10o10e`, `n2_14o10e`,
+  `fe2s2_10o10e`, `fe2s2_16o22e`), then the sector kind (`plots.name_prefix`, `analysis.sector_kinds`): `fixedsectors` (every sector of the
+  set from round 1), `expandingsectors` (sector growth or admission) or `fixed_and_expandingsectors`; a figure by the adaptive curves it draws
+  (uniform sampling alone: fixed; no QSENSE curve, e.g. UCJ reps or the seniority weights: no kind), every other file by the declared headline
+  (`plots.report_prefix`). Panel titles carry the same kind after the system name (`plots.mark_sector_kinds`). Figures and tables are named when
+  written (`figures.emit`, `tables.write`, `<prefix>_all_figures.tex`, `<prefix>_all_tables.tex`), `csv/*.csv` and the `.md` reports renamed by
+  `report.prefix_files` once the analysis modules have read them back (so the modules and their tests keep the bare names); `README.md`, the
+  fairness manifest and `raw/<experiment>.csv` keep theirs. Legends: the
+  study's headline angle source (`plots.UNNAMED_ANGLES`, EN-CSF) is never named, the box states it (or "unless a legend entry names another
+  source" in a figure that mixes sources); a curve names the states it could fund first (its admission experiment's label, or its seniority
+  sectors when the headline spans several sets) and then `shot allocation scorer: ...`, the headline figures writing exact PT as `PT` with the
+  box defining it (`plots.SHORT_SCORERS`); uniform sampling always names its sectors (`plots.uniform_label`). `[benchmark.qsense] senset` may
+  list several seniority sets (one configuration each; the Fe2S2 important reruns: every sector and 6-8-10), told apart by colour
+  (`plots.split_colors`; contrast panels whose factor is the set colour by set too) and by an $\Omega$-set column in the headline table. An
+  admission headline at several round counts (N2 (10e,14o): R = 3 and 5, owner 2026-10-26) colours the round counts apart the same way, since
+  its line style is the admission score.
+  Since 2026-10-25 (owner: a one-panel figure looked tiny in the paper) the legend below a figure is no wider than the figure
+  (`plots.legend_below`): when it would be, the reference curves (gid `plots.REFERENCE`: HCI; reference lines have no legend entry, see below)
+  move to a small legend inside the first panel if it hides no data there (`plots.covers_data`), then the
+  legend drops columns and breaks long entries at `;`/`,` (never inside `$...$`); the box at the top wraps to the figure width too. A log x
+  axis spanning less than a decade keeps matplotlib's minor-tick labels (`plots.loglog`).
+  Since 2026-10-26 (owner: less cluttered legends and figures) a reference line (`plots.reference_line`: chemical accuracy, the dimension
+  lines, the admission threshold, the number of UCSF states) has no legend entry: `figures.emit` names it on the line itself
+  (`plots.name_reference_lines`, once the figure is drawn: at the end or side where the name covers the fewest data points, no other name and no
+  other reference line; dimension lines are named `Hilbert space` and `$\Omega \in \{...\}$ sectors`). HCI is data and keeps its entry. A
+  legend names only what tells its curves apart (`plots.shared_legend_parts`, at legend time): a part of an entry (cut at top-level `, `/`; `)
+  goes to the box when every entry stating its kind states the same and no entry of the same family lacks it; the first part never moves,
+  and nothing moves when two entries would read the same (`figures.shared_lines` formats them, e.g. `UCJ-SQD: reps = 3`). Since 2026-10-26
+  (owner): the shot allocation scorer never moves (`plots.LEGEND_KEEPS`); replicate and seed counts always leave the legend
+  (`plots.REPLICATE_KINDS`, kept only when they alone tell two entries apart) and are stated exactly, never as a range, in both the box and
+  the caption (`figures.count_lines`, e.g. `Replicates: 3; 5 for “UCJ-SQD”`, curve names quoted; a count that changes with the budget as `3 (5 at 1e8)`,
+  `plots.replicates_text`). The round-state and round-score figures state their seeds per budget and panel (`figures.seed_lines`, e.g.
+  `Seeds: 10^8: 1 (N2 1.10 Å), 3 (N2 2.50 Å)`), passed to `emit(..., replicates=...)`; `Made.replicates` carries the lines to the `.tex`.
+  `[study] fixed_conditions_in_caption = true` (off by default) puts the box's lines in each figure's `.tex` caption ("Held fixed: ...", math
+  kept: `latex.escape_outside_math`) instead of on the figure; the counts are then in the caption once. Captions and table labels go through
+  `latex.escape_outside_math` (2026-10-26): labels are written for matplotlib, so their `$...$` stays math (before, 262 figure captions printed
+  `D$_\mathrm{res}$` literally); `latex.escape` stays strict, turns `>`/`<` into comparison signs (angle brackets only for `<S^2>`), and
+  replaces curly quotes and en/em dashes, which the caption fonts lack.
+  Text size (owner, 2026-10-26): `[benchmark.figures] font_scale` (default 1.15, today's look; the five report studies use 1.4) scales every
+  text element at once: `plots.set_font_scale` (called by `figures.run`, reset after it) recomputes TITLE_SIZE, LEGEND_SIZE and
+  REFERENCE_SIZE; `plots.grid` multiplies the sizes `notebooks/plot_style.apply_style` sets on every figure (axis and tick labels, legends
+  without a size) by `font_scale / 1.15`; fixed sizes (the box's 7 pt, small annotations) go through `plots.text_size`. Legends and the box
+  fit the figure width by measuring the rendered text, so larger text wraps.
+  Figures with too many panels (owner, 2026-10-26) are split along a natural factor: `figures.sector_rounds` draws one figure per
+  experiment (a column per system, a row per allocation scorer and separating knob); the three state figures one per EN-CSF angle reference when the panels hold
+  several (`figures.angle_reference_parts`, via `round_runs.csv`; Fe2S2 (10e,10o): R = 5 6 + 6 panels, R = 3 9 + 8); ablations and
+  comparisons one per system when systems x blocks exceed `figures.MAX_PANELS` (6); each split figure's file name carries the factor
+  (`_angleref_<reference>`, `_<system>`, or the experiment's `figures.experiment_tokens`: its name without the start every experiment of the
+  report shares, since full names exceed the 255-character file name limit). The 3 x 3 round-score grids stay. Geometric means over seeds
+  (`figures.geometric`) never drop a value: a point with a seed at or below zero has no mean (a gap in the line), those seeds are triangles
+  on the bottom axis (`figures.nonpositive_marks`), and the caption counts such points per panel (`figures.gap_text`).
+  Since 2026-10-26 (owner: no CSV that another one holds, nothing nobody reads) a report writes about 22 CSVs (N2 (10e,14o): 58 MB to 5 MB).
+  Gone: `figures_index` (the README lists the figures), `load_issues` (now in `diagnostics.md`), `round_issues` and `round_state_issues` (now in
+  `round_diagnostics.md`, when there are any), `lognormality` (its result is in `diagnostics.md`), `spin` (per run in `raw/`), `state_allocation`,
+  `ablation_pairs`, `hci_best` (the manifest keeps it), `hci_matched_dimension` (now the table `tables/<prefix>_hci_matched_dimension.tex`, headline
+  curves; `dimension_comparison.compare` gives every curve), `sector_shots_summary` (computed by its figure, `rounds.sector_share_summary`).
+  Merged: the benchmark curves are rows of `cells.csv` marked `headline`/`uniform`/`variant` (`benchmark.role_curves`; `benchmark.mark` refuses a
+  curve point that pools cells), the UCJ-SQD rows one `ucj_variants.csv` over every frame marked `declared_frame`/`headline_best`/`best_by_source`
+  (`benchmark.ucj_role`), and the replicate points one `replicates.csv` (column `curves`: uniform, variant, ucj; `benchmark.role_points`).
+  The round tables (`round_metrics`, `sector_shots`, `round_run_links`, `round_score_statistics`, `round_score_histogram`) carry a run id only;
+  `round_runs.csv` holds each run's history file and settings, and `store.read_rounds` joins them; `round_score_histogram` keeps only the
+  headline experiment's runs, the ones its figure draws.
   The wrong-spin heatmap reads `csv/spin_fractions.csv` (`diagnose.spin_fractions`); the theta-tier and state-allocation figures are gone
-  (the state-allocation CSV remains). The tables `top_configurations`, `theta_tiers` and `runtime_by_rotation` and their CSVs were removed
+  (the state-allocation CSV went too on 2026-10-26). The tables `top_configurations`, `theta_tiers` and `runtime_by_rotation` and their CSVs were removed
   2026-10-03 (the theta-tier counts stay in the raw run CSVs). The seniority-weight caption is built from `dmrg.describe`.
+  Since 2026-10-24 (owner: more figures, not more panels) every diagnostics family writes one figure per system, named
+  `diagnostics/<family>_<system slug>` (`spin_1_10`, `sector_shots_round_rounds3_2_50`). `rounds.py` also writes
+  `round_score_statistics.csv` (per run and round: count, exact zeros, mean, standard deviation, quartiles of the allocation score, D_res and
+  D_2state) and `round_score_histogram.csv` (quarter-decade bins of log10 of the same three), drawn for the headline experiment at every R
+  as `diagnostics/round_scores_rounds<R>` (mean solid, median dashed; the standard deviation is CSV only) and
+  `diagnostics/round_score_distribution_rounds<R>`: one figure per R, a row per system and a column per score.
+  The error against funded states draws the number of UCSF states of the system as a vertical dotted line.
+  `[diagnostics] subspace_state_analyses = true` (off by default) runs `round_states.py` on the exported subspace ground states:
+  fidelity with the FCI ground state of psi_0 of every round and of the final state before and after the rotation
+  (`round_state_fidelity.csv`, with the captured FCI weight), and the first-order expected subspace energy of every round from round 2
+  (`expected_subspace_energy.csv`; kernel `subspace_states.py`; the sampled UCSF states are rebuilt from the run's CSF/UCSF and
+  psi_0-rebuild caches by `ucsf_states.py`, which refuses any cache miss), drawn as `diagnostics/infidelity_by_round_rounds<R>`,
+  `expected_energy_by_round_rounds<R>` and `infidelity_vs_expected_energy_rounds<R>` (owner, 2026-10-24: one figure per R, a panel per
+  system on one scale; the final state after the rotation as stars). PyCI determinants go into PySCF's CI layout
+  without a sign change (checked by energy on every state; the exported rotation U maps rotated-orbital vectors back with
+  `ffsim.apply_orbital_rotation(v, U)`). Results are cached per state file in `<report output>/cache/subspace_states`.
+  `subspace_state_roots` names sweep roots of reruns with the export; a rerun's states stand for a record's run only when its
+  `round_history` file is byte-identical.
 - Notebooks (LEGACY for figures, per `docs/sqdlab_analysis_coverage.md`†): `notebooks/*.ipynb` with helpers
   `plot_fe2s2.py`, `plot_n2.py`, `plot_adaptive.py`, `plot_style.py`, `sweep_loading.py`, `fitting_models.py`,
   `adaptive_sampling_lib.py`, `latex_formating_utils.py`, `utils_comparing_prob_dist.py` (`FCIAnalyzer`, imported

@@ -181,6 +181,7 @@ class Study:
     labels: Mapping[str, str]
     sections: Mapping[str, Any]
     fixed_conditions: tuple[str, ...] = ()     # lines for the box every figure carries (what the data cannot tell: electrons, orbitals, basis, ...)
+    fixed_conditions_in_caption: bool = False     # the box's lines go to each figure's .tex caption instead of the figure (owner, 2026-10-26)
     held_fixed: Mapping[str, Any] = field(default_factory=dict)     # knob -> the value every figure holds it at unless the figure varies it
 
     def frame_index(self) -> dict[str, tuple[str, str]]:
@@ -527,9 +528,12 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         if "amp_access" in b.get("qsense", {}):
             raise ConfigError("benchmark.qsense.amp_access is set by benchmark.exact_pt_amplitude_access; declare it there")
         if "figures" in b:
-            f = _check_keys(b["figures"], "benchmark.figures", (), ("by_angles", "by_scorer", "filter", "drop_replicate_points"))
+            f = _check_keys(b["figures"], "benchmark.figures", (), ("by_angles", "by_scorer", "filter", "drop_replicate_points", "font_scale"))
             if not all(isinstance(f.get(key, True), bool) for key in ("by_angles", "by_scorer", "drop_replicate_points")):
                 raise ConfigError("benchmark.figures.by_angles, by_scorer and drop_replicate_points must be true or false")
+            scale = f.get("font_scale", 1.15)
+            if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0 < scale <= 5:
+                raise ConfigError("benchmark.figures.font_scale must be a number in (0, 5]: every text size of the figures, 1.15 by default")
             _check_columns(f.get("filter", {}), _RUN_COLUMNS | tags, "benchmark.figures.filter")
         if "variants" in b:
             v = _check_keys(b["variants"], "benchmark.variants", (), ("knobs_held_at_headline", "excluded_values"))
@@ -595,9 +599,16 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         _check_columns(p.get("filter", {}), _RUN_COLUMNS | tags, where + ".filter")
         _check_columns(p["keys"].values(), _RUN_COLUMNS | {"mean_dim", "geom_mean", "n"}, where + ".keys")
     if "diagnostics" in top:
-        d = _check_keys(top["diagnostics"], "diagnostics", (), ("dmrg_bond_dims", "statistical_and_sampling_figures"))
-        if not isinstance(d.get("statistical_and_sampling_figures", False), bool):
-            raise ConfigError("diagnostics.statistical_and_sampling_figures must be true or false")
+        d = _check_keys(top["diagnostics"], "diagnostics", (),
+                        ("dmrg_bond_dims", "statistical_and_sampling_figures", "subspace_state_analyses", "subspace_state_roots"))
+        for flag in ("statistical_and_sampling_figures", "subspace_state_analyses"):
+            if not isinstance(d.get(flag, False), bool):
+                raise ConfigError(f"diagnostics.{flag} must be true or false")
+        roots = d.get("subspace_state_roots", [])
+        if not isinstance(roots, list) or not all(isinstance(r, str) for r in roots):
+            raise ConfigError("diagnostics.subspace_state_roots must be a list of repo-relative directories")
+        for root in roots:
+            _existing(root, "diagnostics.subspace_state_roots")
         dims = d.get("dmrg_bond_dims", [])
         if not isinstance(dims, list) or any(isinstance(v, bool) or not isinstance(v, int) or v < 2 for v in dims):
             raise ConfigError("diagnostics.dmrg_bond_dims must be a list of bond dimensions (integers >= 2)")
@@ -624,7 +635,10 @@ def load_study(path: str | Path) -> Study:
     top = _check_keys(raw, path.name, ("study", "systems"), ("experiment", "labels") + ANALYSIS_SECTIONS)
     s = _check_keys(top["study"], "study", ("name", "label"),
                     ("chem_acc_ha", "min_shots", "timezone", "output_dir", "exclude_dirs", "stage_outputs",
-                     "export_subspace_ground_states", "sweep_root", "name_knobs", "fixed_conditions", "held_fixed"))
+                     "export_subspace_ground_states", "sweep_root", "name_knobs", "fixed_conditions", "held_fixed",
+                     "fixed_conditions_in_caption"))
+    if not isinstance(s.get("fixed_conditions_in_caption", False), bool):
+        raise ConfigError("study.fixed_conditions_in_caption must be true or false")
     if not isinstance(s.get("held_fixed", {}), dict) or set(s.get("held_fixed", {})) - set(KNOBS):
         raise ConfigError(f"study.held_fixed must map registry knobs to one value each, e.g. {{ rounds = 3, window = 1 }}; known {sorted(KNOBS)}")
     unknown = sorted(set(s.get("name_knobs", ())) - set(KNOBS))
@@ -664,6 +678,7 @@ def load_study(path: str | Path) -> Study:
         systems=_frozen(systems), experiments=_frozen(experiments), labels=_frozen(top.get("labels", {})),
         sections=_frozen({k: top[k] for k in ANALYSIS_SECTIONS if k in top}),
         fixed_conditions=tuple(str(line) for line in s.get("fixed_conditions", ())),
+        fixed_conditions_in_caption=bool(s.get("fixed_conditions_in_caption", False)),
         held_fixed=_frozen(dict(s.get("held_fixed", {}))),
     )
     named = study.sections.get("benchmark", {}).get("qsense", {}).get("experiment")

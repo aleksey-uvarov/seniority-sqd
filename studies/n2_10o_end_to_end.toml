@@ -575,6 +575,7 @@ split_spins = [true]
 knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds", "scorer"]
 
 [benchmark.figures]
+font_scale = 1.4          # every text size of the figures (owner, 2026-10-26; default 1.15)
 by_angles = true
 by_scorer = false
 drop_replicate_points = false

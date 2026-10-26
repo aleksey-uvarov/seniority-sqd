@@ -6,19 +6,26 @@ are reported and skipped, rather than inventing a seed or attaching the wrong ru
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 import warnings
 import numpy as np
 import pandas as pd
 from .columns import KNOB_COLUMNS
-from .analysis import select
+from .analysis import restrict
 from .benchmark import experiments_as_conditions
 from .config import Study
 from .layout import REPO_ROOT, ROUND_FILE, display_path, parse_round_file
 from .registry import KNOBS
 
 SCORE_FLOOR = 1e-30       # scores are often exactly 0 (the absorbing-state failure mode); their logs need a floor
-PROCESSING = {name for name, knob in KNOBS.items() if knob.stage == 'processing'}
+# The per-round scores of round_history ("gradients"): the shot allocation score of every active state (rounds 2..R) and the two
+# sector admission scores of every candidate (each scored against psi_0 of the previous round). D_res = sum over the candidate's
+# determinants d outside the bag of <d|H|psi_0>^2 (Ha^2), a quarter of the squared energy gradient over its support; D_2state is
+# the two-state energy lowering (Ha).
+ROUND_SCORES = {'score': 'shot allocation score', 'admission_support_residual_norm': 'D_res',
+                'admission_two_state_energy_lowering': 'D_2state'}
+SCORE_BIN_EDGES = np.arange(-30.5, 1.0 + 1e-9, 0.25)       # log10 bins of the round-score histograms (exact zeros at the floor)
+PROCESSING = tuple(name for name, knob in KNOBS.items() if knob.stage == 'processing')     # ordered: a set's order changes between processes (column order of round_run_links.csv)
 SAMPLE_KEYS = ['condition', 'system', 'frame', 'group', 'replicate', 'seed',
                *[name for name in KNOB_COLUMNS if name not in PROCESSING]]
 
@@ -82,24 +89,69 @@ def history_metrics(history: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     return pd.DataFrame(rows), pd.DataFrame(sectors)
 
 
-STATE_ID = ['system', 'condition', 'method', 'amp_access', 'angles', 'rounds', 'shots']
+def score_statistics(history: pd.DataFrame) -> pd.DataFrame:
+    """Per round and per score (ROUND_SCORES; the rows that have one): count, exact zeros, mean, standard deviation over the
+    states (ddof = 1), minimum, quartiles, median and maximum."""
+    rows = []
+    for number, group in history.groupby('round', sort=True):
+        for column in ROUND_SCORES:
+            values = pd.to_numeric(group[column], errors='coerce').dropna() if column in group else pd.Series(dtype=float)
+            if values.empty:
+                continue
+            rows.append(dict(round=int(number), score=column, n_states=len(values), n_zero=int((values == 0).sum()), mean=values.mean(),
+                             std=values.std(ddof=1), min=values.min(), q25=values.quantile(.25), median=values.median(),
+                             q75=values.quantile(.75), max=values.max()))
+    return pd.DataFrame(rows)
 
 
-def _selected(identity: dict, selection: dict) -> bool:
-    """Whether a run's identity matches a headline selection (keys the identity does not have are not checked)."""
-    return all(pd.isna(identity[k]) or identity[k] in (v if isinstance(v, list) else [v]) for k, v in selection.items() if k in identity)
+def score_histogram(history: pd.DataFrame) -> pd.DataFrame:
+    """Per round and score (ROUND_SCORES): the counts in SCORE_BIN_EDGES of log10 max(score, SCORE_FLOOR), non-empty bins only."""
+    rows = []
+    for number, group in history.groupby('round', sort=True):
+        for column in ROUND_SCORES:
+            values = pd.to_numeric(group[column], errors='coerce').dropna() if column in group else pd.Series(dtype=float)
+            if values.empty:
+                continue
+            counts, _ = np.histogram(np.log10(values.clip(lower=SCORE_FLOOR)), bins=SCORE_BIN_EDGES)
+            rows += [dict(round=int(number), score=column, log10_low=SCORE_BIN_EDGES[k], log10_high=SCORE_BIN_EDGES[k + 1], count=int(c))
+                     for k, c in enumerate(counts) if c]
+    return pd.DataFrame(rows)
 
 
-def load(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None, *, state_selection: dict | None = None
-         ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+class RoundTables(NamedTuple):
+    """The round tables of a report: one row per round history matched to a run (``runs``: its id ``run``, file and settings, written once as
+    csv/round_runs.csv) and tables that carry only that id and their own columns (owner, 2026-10-26: no settings repeated on every row)."""
+    runs: pd.DataFrame
+    metrics: pd.DataFrame
+    sectors: pd.DataFrame
+    links: pd.DataFrame
+    issues: pd.DataFrame
+    score_statistics: pd.DataFrame
+    score_histogram: pd.DataFrame
+
+
+class MatchedHistory(NamedTuple):
+    """A round_history file and the one run (sample and its post-processings, ``found``) it belongs to."""
+    path: Path
+    found: pd.DataFrame
+    identity: dict
+
+
+def round_sources(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The adaptive rows (diagonalized and sample-only) at or above the study's minimum shots, with the folder of their round files."""
     source = runs.copy()
     if samples is not None:
         source = pd.concat([source, samples], ignore_index=True)
     source = source[(source.method != 'uniform') & (source.shots >= study.min_shots)].copy()
     source['round_parent'] = source.sample_jsonl.fillna(source.jsonl).map(lambda p: str(Path(p).parent))
-    metrics, sectors, links, issues, states = [], [], [], [], []
+    return source
+
+
+def matched_histories(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None) -> tuple[list[MatchedHistory], list[dict]]:
+    """Every round_history file next to an adaptive run, matched to exactly one run; the others as issues (ambiguous or unmatched)."""
+    source = round_sources(study, runs, samples)
     key_columns = [c for c in SAMPLE_KEYS if c in source]
-    largest = select(source, {k: v for k, v in (state_selection or {}).items() if k in source}).groupby('system').shots.max()
+    matches, issues = [], []
     for parent, candidates in source.groupby('round_parent', sort=False):
         for path in sorted((REPO_ROOT / parent).glob('round_history_*.csv')):
             found = match_file(path, candidates)
@@ -112,77 +164,95 @@ def load(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None, 
             identity['history_file'] = display_path(path)
             # the reference energy of the run's system, for the error of every round's intermediate diagonalization
             identity['E_ref'] = found.E_ref.dropna().iloc[0] if 'E_ref' in found and found.E_ref.notna().any() else np.nan
-            try:
-                history = pd.read_csv(path)
-                round_metrics, sector_metrics = history_metrics(history)
-                summary_path = path.with_name(path.name.replace('round_history_', 'round_summary_', 1))
-                if summary_path.exists():
-                    summary = pd.read_csv(summary_path, dtype={'active_sectors': str})     # "0-2-4": a single "10" would read as a number
-                    if 'round' not in summary or summary.duplicated('round').any():
-                        raise ValueError('Missing/duplicate round in summary')
-                    # Summary is authoritative for intermediate solve and determinant counts, and for the seniority sectors
-                    # open in each round (sector growth) and the states admitted (sector admission).
-                    fields = ['round', 'new_this_round', 'enriched_this_round', 'cumulative_unique_dets', 'E0', 'diag_tol',
-                              'active_sectors', 'n_admitted', 'n_candidates', 'n_newly_admitted']
-                    round_metrics = round_metrics.merge(summary[[c for c in fields if c in summary]], on='round', how='left', validate='one_to_one')
-                else:
-                    issues.append(dict(file=display_path(path), issue='missing_round_summary', candidates=1))
-            except (ValueError, OSError, pd.errors.ParserError) as exc:
-                issues.append(dict(file=display_path(path), issue=str(exc), candidates=1))
-                continue
-            if state_selection is not None and identity['shots'] == largest.get(identity['system']) and _selected(identity, state_selection):
-                last = history[history['round'] == history['round'].max()]
-                states.append(last[['uid', 'score', 'shots_cumulative']].assign(
-                    replicate=identity['replicate'], **{k: identity[k] for k in STATE_ID if k in identity}))
-            for row in round_metrics.to_dict('records'):
-                metrics.append({**identity, **row})
-            for row in sector_metrics.to_dict('records'):
-                sectors.append({**identity, **row})
-            for _, row in found[found.kind != 'sample'].drop_duplicates(['jsonl', 'line']).iterrows():
-                links.append({**identity, **{c: row[c] for c in PROCESSING if c in row},
-                              'jsonl': row.jsonl, 'line': row.line, 'final_error': row.err,
-                              'chemical_accuracy': bool(row.err <= study.chem_acc_ha) if pd.notna(row.err) else None})
-    return (pd.DataFrame(metrics), pd.DataFrame(sectors), pd.DataFrame(links),
-            pd.DataFrame(issues, columns=['file', 'issue', 'candidates']), pd.concat(states, ignore_index=True) if states else pd.DataFrame())
+            matches.append(MatchedHistory(path, found, identity))
+    return matches, issues
 
 
-def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None, output_dir: str | Path | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Round diagnostics of every non-uniform sample: per-round metrics, seniority shot shares, the
-    history-to-run links, and the files that could not be matched to exactly one sample."""
+def load(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None) -> RoundTables:
+    rows, metrics, sectors, links, statistics, histograms = [], [], [], [], [], []
+    matches, issues = matched_histories(study, runs, samples)
+    for path, found, identity in matches:
+        try:
+            history = pd.read_csv(path)
+            round_metrics, sector_metrics = history_metrics(history)
+            summary_path = path.with_name(path.name.replace('round_history_', 'round_summary_', 1))
+            if summary_path.exists():
+                summary = pd.read_csv(summary_path, dtype={'active_sectors': str})     # "0-2-4": a single "10" would read as a number
+                if 'round' not in summary or summary.duplicated('round').any():
+                    raise ValueError('Missing/duplicate round in summary')
+                # Summary is authoritative for intermediate solve and determinant counts, and for the seniority sectors
+                # open in each round (sector growth) and the states admitted (sector admission).
+                fields = ['round', 'new_this_round', 'enriched_this_round', 'cumulative_unique_dets', 'E0', 'diag_tol',
+                          'active_sectors', 'n_admitted', 'n_candidates', 'n_newly_admitted']
+                round_metrics = round_metrics.merge(summary[[c for c in fields if c in summary]], on='round', how='left', validate='one_to_one')
+            else:
+                issues.append(dict(file=display_path(path), issue='missing_round_summary', candidates=1))
+        except (ValueError, OSError, pd.errors.ParserError) as exc:
+            issues.append(dict(file=display_path(path), issue=str(exc), candidates=1))
+            continue
+        run = len(rows)
+        rows.append({'run': run, **identity})
+        metrics += [{'run': run, **row} for row in round_metrics.to_dict('records')]
+        sectors += [{'run': run, **row} for row in sector_metrics.to_dict('records')]
+        statistics += [{'run': run, **row} for row in score_statistics(history).to_dict('records')]
+        histograms += [{'run': run, **row} for row in score_histogram(history).to_dict('records')]
+        for _, row in found[found.kind != 'sample'].drop_duplicates(['jsonl', 'line']).iterrows():
+            links.append({'run': run, **{c: row[c] for c in PROCESSING if c in row},
+                          'jsonl': row.jsonl, 'line': row.line, 'final_error': row.err,
+                          'chemical_accuracy': bool(row.err <= study.chem_acc_ha) if pd.notna(row.err) else None})
+    return RoundTables(pd.DataFrame(rows), pd.DataFrame(metrics), pd.DataFrame(sectors), pd.DataFrame(links),
+                       pd.DataFrame(issues, columns=['file', 'issue', 'candidates']), pd.DataFrame(statistics), pd.DataFrame(histograms))
+
+
+def sector_share_summary(sectors: pd.DataFrame) -> pd.DataFrame:
+    """Per setting (no seed) and seniority sector: the share of the final cumulative shots, against uniform-over-states, mean over replicates
+    (``sectors``: the sector_shots rows joined to their runs, store.read_rounds)."""
+    if sectors.empty:
+        return pd.DataFrame()
+    keys = [c for c in SAMPLE_KEYS if c not in ('replicate', 'seed', 'group') and c in sectors]
+    final = sectors[sectors['round'] == sectors['rounds']]
+    return final.groupby(keys + ['lead_sen'], dropna=False).agg(
+        cumulative_share=('cumulative_share', 'mean'), uniform_share=('uniform_share', 'mean'),
+        n_replicates=('replicate', 'nunique')).reset_index()
+
+
+def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None, output_dir: str | Path | None = None,
+        prefix: str = '') -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Round diagnostics of every non-uniform sample: the matched runs (csv/round_runs.csv), per-round metrics, seniority shot shares, the
+    history-to-run links and the round scores, each table with the run id only; the files that could not be matched to exactly one sample are
+    listed in round_diagnostics.md, which names the tables as the report leaves them (``prefix``: report.prefix_files)."""
     output = Path(output_dir or study.output_dir)
     csv = output / 'csv'
     csv.mkdir(parents=True, exist_ok=True)
-    headline = experiments_as_conditions(study, study.sections.get('benchmark', {}).get('qsense', {}))
-    metrics, sectors, links, issues, states = load(study, runs, samples, state_selection=headline or None)
-    for name, data in [('round_metrics', metrics), ('sector_shots', sectors), ('round_run_links', links), ('round_issues', issues)]:
+    tables = load(study, runs, samples)
+    # the score histogram is drawn for the headline experiment only (figures.round_score_distribution, every R): only its runs are kept
+    headline = {k: v for k, v in experiments_as_conditions(study, study.sections.get('benchmark', {}).get('qsense', {})).items() if k != 'rounds'}
+    drawn = set(restrict(tables.runs, headline).run) if headline and len(tables.runs) else set()
+    histogram = tables.score_histogram[tables.score_histogram.run.isin(drawn)] if len(tables.score_histogram) else tables.score_histogram
+    for name, data in [('round_runs', tables.runs), ('round_metrics', tables.metrics), ('sector_shots', tables.sectors),
+                       ('round_run_links', tables.links), ('round_score_statistics', tables.score_statistics),
+                       ('round_score_histogram', histogram)]:
         data.to_csv(csv / f'{name}.csv', index=False)
-    allocation = pd.DataFrame()
-    if len(states):
-        # Per state at the largest budget's final round: geometric mean score (floored: many scores are exactly 0)
-        # and mean cumulative shots over replicates, with the uniform expectation shots / number of states.
-        states['log_score'] = np.log10(pd.to_numeric(states['score'], errors='coerce').clip(lower=SCORE_FLOOR))
-        keys = [c for c in STATE_ID if c in states]
-        allocation = states.groupby([*keys, 'uid'], dropna=False).agg(
-            geometric_score=('log_score', lambda x: 10 ** x.mean()), mean_shots=('shots_cumulative', 'mean'),
-            std_shots=('shots_cumulative', 'std'), n_replicates=('replicate', 'nunique')).reset_index()
-        allocation['n_states'] = allocation.groupby(keys, dropna=False).uid.transform('size')
-        allocation['uniform_shots'] = allocation['shots'] / allocation['n_states']
-    allocation.to_csv(csv / 'state_allocation.csv', index=False)
+    issues = tables.issues
     if len(issues):
-        warnings.warn(f'{len(issues)} round-file issues; see round_issues.csv', stacklevel=2)
-    summary = pd.DataFrame()
-    if len(sectors):
-        keys = [c for c in SAMPLE_KEYS if c not in ('replicate', 'seed', 'group')]
-        final = sectors[sectors['round'] == sectors['rounds']]
-        summary = final.groupby(keys + ['lead_sen'], dropna=False).agg(
-            cumulative_share=('cumulative_share', 'mean'), uniform_share=('uniform_share', 'mean'),
-            n_replicates=('replicate', 'nunique')).reset_index()
-    summary.to_csv(csv / 'sector_shots_summary.csv', index=False)
+        warnings.warn(f'{len(issues)} round-file issues; see the report\'s round_diagnostics.md', stacklevel=2)
+    listed = ''.join(f'\n- `{row.file}`: {row.issue} ({row.candidates} candidate runs)' for row in issues.itertuples()) if len(issues) else ''
+    runs_csv, links_csv, statistics_csv, histogram_csv = (f'{prefix}_{name}.csv' if prefix else f'{name}.csv'
+                                                          for name in ('round_runs', 'round_run_links', 'round_score_statistics', 'round_score_histogram'))
     (output / 'round_diagnostics.md').write_text(
         '# Adaptive-round diagnostics\n\n'
-        'Each CSV preserves sampling settings and the originating history file. Processing variants are linked separately in round_run_links.csv; '
-        'they do not duplicate round observations. Ambiguous filename matches are excluded and listed in round_issues.csv. '
+        f'{runs_csv}: one row per round history matched to exactly one run (sample and processing): its id `run`, the history file and the run\'s '
+        f'sampling settings; every other round table carries only `run` and its own columns. Processing variants are linked in {links_csv}; '
+        'they do not duplicate round observations. '
         'Round-one missing scores are not counted as zeros. Older exports without new-determinant counts remain missing. '
         'E0 is the recorded intermediate solve, not a final post-completion/rotation energy. diag_tol is read from each round summary. '
-        'Curves average within replicate first and show descriptive means, without inferential error bars.\n')
-    return metrics, sectors
+        'Curves average within replicate first and show descriptive means, without inferential error bars.\n\n'
+        f'{statistics_csv}: per run (one cell, one seed) and round, the number of states (n_states), exact zeros, mean, standard deviation over the states '
+        '(ddof = 1), minimum, quartiles, median and maximum of each round score: the shot allocation score of every active state (rounds 2..R), '
+        'and the two sector admission scores of every candidate, D_res (Ha^2; the sum over the candidate\'s determinants d outside the bag of '
+        '<d|H|psi_0>^2, a quarter of the squared energy gradient over its support) and D_2state (two-state energy lowering, Ha), both against '
+        'psi_0 of the previous round. A candidate is scored again every round until admitted, so the rows of different rounds are not independent. '
+        f'{histogram_csv}: the same three scores per run and round of the headline experiment (the runs its distribution figure draws), '
+        'counted in bins of log10 max(score, 1e-30) (exact zeros at -30).\n'
+        + (f'\n## Round files not used ({len(issues)}: ambiguous or unmatched names, unreadable files)\n{listed}\n' if len(issues) else ''))
+    return tables.metrics, tables.sectors
