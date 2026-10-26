@@ -135,8 +135,9 @@ bounds on any singlet energy in those subspaces, so the comparison as tabulated 
   cells the stored value is the second root of the product space, in 11 the lowest root under-converged by 1e-8-1.1e-7 Ha.
   R-52's note that a converged one-root solve gives the same lowest root is false for these rows. Small against their 5-190 mHa
   errors, but the reported UCJ curve at 2.50 Å should be rerun (cheap). This study pairs against reruns at HEAD.
-- **Fe2S2 option A is labelled "Robledo-Moreno: RHF-CCSD LUCJ"** in `studies/fe2s2_10o_end_to_end.toml` and the UCJ report §9, but
-  it runs full UCJ at L = 3. The LUCJ recipe now exists (`--ucj_interaction_pairs_connectivity heavy_hex`, L = 1).
+- **Fe2S2 option A was described as "Robledo-Moreno: RHF-CCSD LUCJ"** in `studies/fe2s2_10o_end_to_end.toml` and the UCJ report §9,
+  but it runs full UCJ at L = 3. Fixed 2026-10-25 in the main checkout (uncommitted): both now say RHF-CCSD UCJ and note that
+  Robledo-Moreno et al. used LUCJ. The LUCJ recipe now exists (`--ucj_interaction_pairs_connectivity heavy_hex`, L = 1).
 - **LUCJ pairs index each layer's rotated modes** (ffsim orders them by the factorization's eigenvalues, in ± pairs), not the
   FCIDUMP orbitals; for N2 the middle mode carries J ≈ 0, so heavy-hex keeps effectively two α-β pairs.
 - **ffsim's compressed fit** fits one matrix on the union of the α-α and α-β pairs and then masks each channel, so the operator
