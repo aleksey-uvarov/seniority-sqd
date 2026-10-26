@@ -3,7 +3,7 @@
 Snapshot: written 2026-09-29 against the working tree, updated 2026-09-30 for `main` after the repository cleanup
 (fix commits below are `main` commits), and updated 2026-10-06 against the working tree of branch `sector-growth` (R-38 to R-43,
 O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21), and on 2026-10-15 against branch `sector-admission` at `36785f52`
-(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; on 2026-10-22 against `main` (O-33; status of O-2 and O-23); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
+(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; on 2026-10-22 against `main` (O-33; status of O-2 and O-23); on 2026-10-26 against `main` at `934a5f11` (O-34); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
 `sqdlab/legacy/history.py` (`CODE_CHANGES`). Paths marked † live on the tag `investigations-2026-09-30`
 (`docs/solved/README.md`).
 
@@ -413,6 +413,52 @@ wholly in or out of it; a donor row touching the bag has c1 or c2 exactly 0 and 
 - **Not affected.** Admission's D_res (`support_residual_norm`) scores the whole sector on purpose.
 - **Data impact.** Every run with `en` or `residual_norm` without amplitude access: the headline allocation of the important reruns
   and of the end-to-end studies. Size not measured.
+
+### O-34 Report plotting review items left open (2026-10-26) — OPEN (engineering, stretch goal)
+
+These are left over from the hostile review of the `sqdlab` plotting and reporting code; its fixes are in `934a5f11`. On 2026-10-26 the
+owner deferred them as nice-to-haves, not a priority before the paper figures. None of them changes a number.
+
+- **Legend entries are built as strings and then parsed back into parts.** `plots.curve_label`, `knobs_text` and `allocation_label` join
+  each entry into one string. `plots.legend_below` then cuts it apart again to move the parts every curve shares to the box above the
+  figure (`plots.shared_legend_parts`):
+  - `label_parts` cuts the string at top-level ", " and "; ". Scorer names that hold a comma need an exception list (`COMMA_NAMES`).
+  - `part_kind` guesses what a part states from its wording: a number and a noun is a count; a last word of angles / seed / frame /
+    sectors is that kind.
+  - The curve family is the entry's first word.
+  - `figures.count_lines` reads the replicate numbers back out of the text with a regex. `figures.shared_lines` checks with another
+    regex (`$R$: \d`) whether the box states R already.
+
+  Two of the review's bugs came from this guessing. One split "Exact PT, no amplitude access" at its comma; the other split a proxy
+  label. When the guess is wrong, nothing fails: a part that tells the curves apart moves to the box, and only someone reading the
+  figure would notice. Every new label format needs a new exception.
+
+  **Proposed redesign: entries carry their parts as data.**
+  1. An entry has a name, a declared family (adaptive, uniform, UCJ or HCI) and ordered parts. Each part is keyed by the column it comes
+     from (`angles`, `rounds`, `n`, `scorer`, `senset` or a knob). Counts stay numbers, with their budgets.
+  2. The label builders return entries instead of strings.
+  3. `plots.curve(..., entry=...)` sets the label to the rendered text and attaches the entry to the artist.
+  4. `shared_legend_parts` reads the entries off the legend handles. A part moves to the box when every entry that has its key has the
+     same value.
+  5. An artist without an entry (proxy handles, diagnostic labels) is one part and is never split.
+  6. `count_lines` formats from the numbers. `fixed_conditions_lines` returns keyed lines, so the R check becomes a key lookup.
+
+  This removes `_top_level`, `label_parts`, `part_kind`, `COMMA_NAMES`, the family heuristic and both regexes: about 100 lines out and 40
+  in. Width wrapping (`wrap_text`, `break_points`) stays as it is, because it only lays out the finished text. The change touches the
+  roughly 11 legend-label call sites in `figures.py`, and about 12 parser assertions in `test_sqdlab_names_and_legends.py` and
+  `test_sqdlab_plot_review.py`. Axis tick labels and panel titles stay strings.
+
+  **Acceptance check:** dump every figure's legend texts, box text and caption for the 7 reports before and after, and diff them. The
+  goal is zero differences; any difference is either a bug in the refactor or a parser mistake, and each one is reported.
+- **Module state.** `figures._STUDY`, `_SPIN_TARGETED`, `_SECTOR_KINDS`, `_REPORT_PREFIX` and `plots.UNNAMED_ANGLES` are module
+  globals. `figures.run` has set and reset them in `try`/`finally` since `934a5f11`. A context object passed down would remove them;
+  this matters less than the legend redesign.
+- **Replicate counts are formatted in three places, each with its own rules:** `plots.replicates_text`, `figures.count_lines` and
+  `figures.seed_lines`.
+- **One figure is too tall to read as a page.** The Fe2S2 important reruns' `error_vs_funded_ucsf_states` figure is 1944 × 22137 px
+  (`results/fe2s2/important_reruns/figures/diagnostics/`). The N2 figures of the same kind are about 7,400 px tall.
+- **A colour collision.** `uniform_sectors` ("Uniform, active sectors", `plots.SCORERS`) has the same colour, #CC79A7, as the
+  HF-seeded HCI curves (`style.CB_PURPLE`). In a panel that drew both, only marker and line style would tell them apart.
 
 ### O-14 Uncommitted fixes — RESOLVED (2026-09-30)
 
