@@ -340,7 +340,7 @@ replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every singl
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "spin_all_states_from_round1"
-label = "Every state from round 1 (no growth, no sector admission)"
+label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6, 8, 10\\}$"      # owner, 2026-10-26 (was "Every state from round 1 (no growth, no sector admission)"): every sector of the set, funded from round 1
 
 [experiment.knobs]
 per_state_seeding = true
@@ -812,6 +812,15 @@ label = "Headline: spin-targeted, sector admission scorer D$_\\mathrm{res}$ > 1e
 
 [benchmark.qsense]
 experiment = ["fe2s2_10o_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"]
+method = ["en"]
+rounds = [3]
+pp_rot = "analytical_max20"
+
+# Adaptive shot allocation over a fixed set of sectors (owner, 2026-10-26: "a fixed number of sectors and only adaptive sampling,
+# just keep one scorer"): every sector of the seniority set from round 1, no growth, no admission, exact PT, drawn in the two headline
+# figures. Absent: no such curve.
+[benchmark.fixed_sectors]
+experiment = ["fe2s2_10o_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_all_states_from_round1"]
 method = ["en"]
 rounds = [3]
 pp_rot = "analytical_max20"

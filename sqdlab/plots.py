@@ -27,6 +27,7 @@ FONT_SCALE = DEFAULT_FONT_SCALE
 TITLE_SIZE = 10 * FONT_SCALE
 LEGEND_SIZE = 9 * FONT_SCALE
 REFERENCE_SIZE = 0.75 * LEGEND_SIZE      # the names on reference lines and the reference curves' legend inside a panel
+ONE_PANEL_LEGEND_FACTOR = 0.8      # the legend under a one-panel figure (Fe2S2) is 20 % smaller (owner, 2026-10-27; two-line entries are fine)
 STYLE_SIZES = ('font.size', 'axes.titlesize', 'axes.labelsize', 'xtick.labelsize', 'ytick.labelsize', 'legend.fontsize', 'legend.title_fontsize')
 _STYLE_BASE: dict[str, float] = {}       # STYLE_SIZES at the default scale, from the first grid() (scaled from it, never from the current value)
 matplotlib.rcParams.update({'axes.labelsize': 10 * FONT_SCALE, 'axes.titlesize': 12 * FONT_SCALE,
@@ -59,6 +60,12 @@ LINESTYLES = ('-', '--', '-.')      # round counts ascending: solid, dashed, das
 # dashed for the support residual norm, dotted for the two-state energy lowering, solid for every other selection (growth, all states)
 ADMISSION_LINESTYLES = {'support_residual_norm': '--', 'two_state_energy_lowering': ':'}
 CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.CB_PURPLE, style.CB_SKY, '#7f7f7f', 'black')
+# The two headline figures (error against shots and against dimension): one colour and one marker per curve (owner, 2026-10-26). The
+# headline in electric blue (a further round count or experiment in navy), the fixed-sector curve ([benchmark.fixed_sectors]) in purple,
+# uniform sampling in red; UCJ-SQD stays black (UCJ_STYLES) and HCI is dark grey (HEADLINE_HCI_COLOR). A headline coloured by seniority
+# set (figures.colored_sets) keeps those colours.
+HEADLINE_STYLES = {'headline': (('#1F51FF', 'o'), ('#0A2472', 'D')), 'fixed_sectors': (('#7B2CBF', 's'),), 'uniform': (('#E3170A', '^'),)}
+HEADLINE_HCI_COLOR = '#4D4D4D'
 
 
 def file_prefix(study: Study) -> str:
@@ -673,7 +680,9 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, title: str 
         for handle, label in zip(*ax.get_legend_handles_labels()):
             if not label.startswith('_'):
                 entries.setdefault(label, handle)
-    options = dict(loc='upper center', bbox_to_anchor=(0.5, 0.0), fontsize=LEGEND_SIZE, frameon=False)
+    one_panel = sum(ax.get_visible() for ax in np.ravel(axes)) == 1
+    size = ONE_PANEL_LEGEND_FACTOR * LEGEND_SIZE if one_panel else LEGEND_SIZE
+    options = dict(loc='upper center', bbox_to_anchor=(0.5, 0.0), fontsize=size, frameon=False)
 
     def fitted(items: dict[str, Any]) -> tuple[Any, bool]:
         """The legend of ``items`` in as many columns as fit (at most ``columns``), and whether it fits; one column when none does."""
@@ -709,7 +718,7 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, title: str 
         return
     room = fig.bbox.width - (width_of(fig, legend) - max(width_of(fig, t) for t in [*legend.get_texts(), legend.get_title()]))   # less handles, padding
     legend.remove()
-    wrap = lambda text: wrap_text(fig, text, room, LEGEND_SIZE) if text else text
+    wrap = lambda text: wrap_text(fig, text, room, size) if text else text
     fig.legend(list(entries.values()), [wrap(label) for label in entries], ncol=1, title=wrap(title), **options)
 
 

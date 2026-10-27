@@ -8,6 +8,10 @@ rows, in which only the scorer (``method``, ``amp_access``) and ``rounds`` may s
 setting must be single-valued, so no curve is chosen after the fact. A headline may also list several
 seniority sets (``senset``, e.g. the full set and 6-8-10 of Fe2S2, owner 2026-10-25), from one experiment
 or one each: one configuration per set.
+
+``[benchmark.fixed_sectors]`` (optional, the same keys) declares the same way an adaptive curve over a fixed set of sectors: every
+sector of the seniority set from round 1, adaptive shot allocation only (owner, 2026-10-26); the headline figures draw it beside the
+headline. Absent: no such curve.
 """
 from __future__ import annotations
 import argparse
@@ -17,7 +21,7 @@ from pathlib import Path
 from typing import Any
 import warnings
 import pandas as pd
-from .analysis import add_scorer, exact_pt_filter, prepare, replicate_points, select, summarize, unpooled_knobs, unrotated_rows
+from .analysis import add_scorer, exact_pt_filter, prepare, replicate_points, sector_kinds, select, summarize, unpooled_knobs, unrotated_rows
 from .baselines import hci
 from .columns import CELL
 from .config import Study, load_study
@@ -34,8 +38,9 @@ UCJ_VARIANT = ['system', 'frame', 'source', 'reps', 'split_spins', 'pp_rot', 'to
 UCJ_SUMMARY = [*UCJ_VARIANT, 'shots']
 SUMMARY_STATS = ['n', 'geom_mean', 'geom_sem_factor', 'geom_sd_factor', 'mean_dim', 'std_dim', 'n_spin_unknown', 'err_floor']     # analysis.summarize
 # The QSENSE curves a benchmark figure draws are rows of csv/cells.csv marked by role (owner, 2026-10-26: no CSV that another one holds): the
-# declared headline, non-adaptive uniform sampling at its settings, and the [benchmark.variants]; their replicates are rows of csv/replicates.csv
-CURVE_ROLES = ('headline', 'uniform', 'variant')
+# declared headline, non-adaptive uniform sampling at its settings, the [benchmark.variants], and adaptive sampling over a fixed set of sectors
+# ([benchmark.fixed_sectors]); their replicates are rows of csv/replicates.csv
+CURVE_ROLES = ('headline', 'uniform', 'variant', 'fixed_sectors')
 # The UCJ-SQD rows are csv/ucj_variants.csv: every orbital frame, marked as in the declared frame ([benchmark.ucj] frame: the tables and the
 # dimension comparison), the headline's best reps at each budget, and each UCJ experiment's best (the benchmark figures)
 UCJ_ROLES = ('declared_frame', 'headline_best', 'best_by_source')
@@ -107,9 +112,10 @@ def experiments_as_conditions(study: Study, settings: Mapping[str, Any]) -> dict
     return selection
 
 
-def headline_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
+def headline_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame, *, what: str = 'Headline') -> tuple[pd.DataFrame, dict[str, Any]]:
     """The declared headline's rows, checked to differ only in the scorer and the rounds within each seniority set it lists. Exact PT is
-    limited to the variant that ``[benchmark] exact_pt_amplitude_access`` names; the returned selection records it."""
+    limited to the variant that ``[benchmark] exact_pt_amplitude_access`` names; the returned selection records it. ``what`` names the
+    declaration in the errors."""
     selection = experiments_as_conditions(study, settings)
     selection.update(exact_pt_filter(study))       # exact PT without (default) or with amplitude access, or both: [benchmark] exact_pt_amplitude_access
     q = select(data, selection)
@@ -123,10 +129,20 @@ def headline_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame)
         shared = [c for c in fixed if group[c].dropna().nunique() > 1]
         own = [c for c in fixed if any(g[c].nunique(dropna=False) > 1 for _, g in group.groupby('scorer'))]
         if shared or own or group['condition'].nunique() > 1:
-            raise ValueError(f'Headline for {system} selects multiple configurations ({sorted({*shared, *own})}); declare remaining knobs')
+            raise ValueError(f'{what} for {system} selects multiple configurations ({sorted({*shared, *own})}); declare remaining knobs')
     if (q['dE'] < -1e-8).any():
-        raise ValueError('Headline contains energies below the system reference by more than 1e-8 Ha')
+        raise ValueError(f'{what} contains energies below the system reference by more than 1e-8 Ha')
     return q, selection
+
+
+def fixed_sector_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """The rows of ``[benchmark.fixed_sectors]``: adaptive sampling over a fixed set of sectors (every sector of the seniority set from round 1,
+    no sector growth or admission), selected and checked as the headline is (:func:`headline_rows`)."""
+    rows, selection = headline_rows(study, settings, data, what='benchmark.fixed_sectors')
+    if len(rows) and sector_kinds(rows) != {'fixed'}:
+        raise ValueError(f'benchmark.fixed_sectors selects runs that grow or admit sectors ({sorted(rows.condition.unique())}); '
+                         'declare an experiment that funds every sector of its seniority set from round 1')
+    return rows, selection
 
 
 def uniform_rows(data: pd.DataFrame, q: pd.DataFrame) -> pd.DataFrame:
@@ -245,6 +261,12 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
                 rows, manifest['variants_selection'] = variant_rows(study, settings['variants'], data, q)
                 cells = mark(cells, summarize(rows, [*CURVE, 'shots']), [*CURVE, 'shots'], 'variant')
                 points.append(replicate_points(rows, [*CURVE, 'shots']).assign(curves='variant'))
+            if 'fixed_sectors' in settings:          # drawn in the headline figures beside the headline
+                rows, manifest['fixed_sectors_selection'] = fixed_sector_rows(study, settings['fixed_sectors'], data)
+                if rows.empty:
+                    manifest['warnings'].append('Declared benchmark.fixed_sectors curve has no processed results yet.')
+                cells = mark(cells, summarize(rows, [*CURVE, 'shots']), [*CURVE, 'shots'], 'fixed_sectors')
+                points.append(replicate_points(rows, [*CURVE, 'shots']).assign(curves='fixed_sectors'))
             # UCJ is not given the headline's rotation: its best ``reps`` at each budget, reported before rotation unless
             # ``[benchmark.ucj] rotated = true`` (then the rotation ``pp_rot`` pins); recorded in the comparison as ``pp_rot_ucj``.
             variants = with_ccsd_status(summarize(candidates[candidates.system.isin(q.system)], UCJ_SUMMARY), candidates)

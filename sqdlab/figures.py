@@ -2,7 +2,8 @@
 CSVs the analysis modules wrote, faceted only by the knobs that vary in the data.
 
     figures/benchmark/     the declared headline scorer (exact PT at the study's default R) against UCJ-SQD, HCI and non-adaptive uniform
-                           sampling over every sector (in every benchmark error figure), error against shots and
+                           sampling over every sector (in every benchmark error figure), with adaptive sampling over a fixed set of sectors
+                           when ``[benchmark.fixed_sectors]`` declares it, error against shots and
                            against dimension, one panel per system; the same against every QSENSE configuration [benchmark.variants] keeps
                            (the variants figures); UCJ reps, HCI seeds
     figures/ablations/     one figure per declared ``[[ablation]]`` (one knob switched on/off; ``curves_by`` draws e.g. the scorers as curves)
@@ -22,7 +23,8 @@ and what they share (rounds, angle source, replicate counts, ...) goes to the bo
 Every dimension plot draws a dotted line for the Hilbert-space dimension and a dashed one for the full seniority sectors of each set in use,
 named on the line. Line styles follow one convention: the smallest round count is solid, the next dashed (``line_styles``); in a figure of
 sector-admission runs the line style is the admission score instead, and the round count is told apart by colour (one scorer) or open
-markers (the variants figure); several uniform-sampling seniority sets differ by line style; UCJ-SQD is a solid black line, HCI dotted. Nothing
+markers (the variants figure); several uniform-sampling seniority sets differ by line style; UCJ-SQD is a solid black line, HCI dotted. The
+two headline figures give every curve its own colour and marker (``plots.HEADLINE_STYLES``, :func:`headline_curve_styles`). Nothing
 is pooled across settings: a setting that varies inside a panel is an error in the declaration, not something the figure averages over.
 """
 from __future__ import annotations
@@ -327,12 +329,14 @@ def selection_text(condition: Any, senset: Any, frame: pd.DataFrame, experiments
 
 def scorer_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, experiments: Mapping[str, str] | None = None,
                   styles: Mapping[Any, int] | None = None, points: pd.DataFrame | None = None, headline: bool = False,
-                  admission: Mapping[str, str] | None = None, colors_by_set: Mapping[str, str] | None = None) -> None:
+                  admission: Mapping[str, str] | None = None, colors_by_set: Mapping[str, str] | None = None,
+                  curve_styles: Mapping[tuple[Any, Any], tuple[str, str]] | None = None) -> None:
     """One curve per (experiment, seniority set, scorer, rounds, angle source): the scorer sets colour and marker, the round count the
     line style (:func:`line_styles`; the admission score instead when ``admission`` is given, :func:`curve_linestyle`). When one scorer's curves
     span several seniority sets (:func:`colored_sets`; the headline of a study that compares sets) the set sets the colour instead
     (``colors_by_set``: the whole figure's, so each set keeps its colour in every panel; owner, 2026-10-25); when the admission score holds the line style and one
-    scorer runs at several round counts, the round count sets the colour (owner, 2026-10-26). The legend entry names the states the
+    scorer runs at several round counts, the round count sets the colour (owner, 2026-10-26). ``curve_styles`` ((experiment, rounds) -> colour
+    and marker, :func:`headline_curve_styles`) overrides both for the curves it names (the headline figures). The legend entry names the states the
     curve could fund (:func:`selection_text`; ``experiments`` maps a condition to its label), then the shot allocation scorer (``headline``:
     exact PT as ``PT``), the rounds, replicates and any angle source but the study's own (``plots.curve_label``); uniform sampling names its
     seniority sectors. ``styles`` (from :func:`line_styles` of the whole figure) keeps a line style the same in every panel. Shaded bands: one
@@ -348,6 +352,7 @@ def scorer_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, experiments:
             color = colors_by_set.get(str(row['senset']), color)
         elif by_rounds and pd.notna(row.get('rounds')):
             color = plots.split_colors(sorted(styles), color).get(str(row['rounds']), color)
+        color, marker = (curve_styles or {}).get((row.get('condition'), row.get('rounds')), (color, marker))
         if row['scorer'] == 'uniform':
             text = plots.uniform_label(g.get('senset'))
         else:
@@ -376,12 +381,13 @@ def variant_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, colors: Map
         draw_points(ax, points, g, x, y, color=color, marker=marker)
 
 
-def uniform_curve(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, points: pd.DataFrame | None = None, sets: list[str] | None = None) -> None:
+def uniform_curve(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, points: pd.DataFrame | None = None, sets: list[str] | None = None,
+                  style: tuple[str, str] | None = None) -> None:
     """Non-adaptive uniform sampling over every sector of the seniority set (no rounds, no sector growth), at the headline's settings: the
     reference every benchmark error figure draws (the ``uniform`` rows of ``csv/cells.csv``), a curve per seniority set (a headline over
     several sets may have uniform runs of more than one; their line styles tell them apart, in the order ``sets`` gives: the whole figure's,
-    so a set keeps its style in every panel)."""
-    _, color, marker = plots.scorer_style('uniform')
+    so a set keeps its style in every panel). ``style``: colour and marker instead of the uniform scorer's (the headline figures)."""
+    color, marker = style or plots.scorer_style('uniform')[1:]
     order = sets or seniority_sets(frame)
     for senset, rows in frame.groupby('senset', sort=False) if 'senset' in frame else [(None, frame)]:
         k = order.index(str(senset)) if str(senset) in order else 0
@@ -441,13 +447,13 @@ def ucj_draw(ax: Axes, best: pd.DataFrame, x: str, y: str, names: Mapping[Any, s
         ucj_curve(ax, rows, x, y, label=names[source], index=list(names).index(source), points=mine)
 
 
-def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', label_eps: bool = False) -> None:
-    """One HCI curve per (seed, orbital frame): the seed sets the colour, the frame the marker; one point per declared threshold, which the
-    legend says (a reference curve, ``plots.REFERENCE``: inside the panel when the legend below would be too wide). ``label_eps``: each point
-    is also labelled with its threshold (the headline dimension figures; owner, 2026-10-22)."""
+def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', label_eps: bool = False, hf_color: str = plots.style.CB_PURPLE) -> None:
+    """One HCI curve per (seed, orbital frame): the seed sets the colour (``hf_color`` for the HF seed), the frame the marker; one point per
+    declared threshold, which the legend says (a reference curve, ``plots.REFERENCE``: inside the panel when the legend below would be too
+    wide). ``label_eps``: each point is also labelled with its threshold (the headline dimension figures; owner, 2026-10-22)."""
     frames = list(dict.fromkeys(frame['frame']))
     for (seed, name), g in frame.groupby(['seed', 'frame'], sort=False):
-        color = plots.style.CB_PURPLE if seed == 'hf' else 'gray'
+        color = hf_color if seed == 'hf' else 'gray'
         points = 'labelled by the selection threshold' if label_eps else 'points: selection threshold'
         plots.curve(ax, g['dim'], g['err'], label=f'HCI, {seed.upper()} seed, {name} frame ({points} $\\epsilon$)',
                     color=color, ls=ls, marker=HCI_MARKERS[frames.index(name) % len(HCI_MARKERS)], gid=plots.REFERENCE)
@@ -542,6 +548,18 @@ def figure_groups(cells: pd.DataFrame, *, by_angles: bool, by_scorer: bool) -> l
 
 
 
+def headline_curve_styles(q: pd.DataFrame, fixed: pd.DataFrame) -> dict[tuple[Any, Any], tuple[str, str]]:
+    """(experiment, rounds) -> colour and marker of each adaptive curve of the headline figures (``plots.HEADLINE_STYLES``; owner,
+    2026-10-26: one colour and one marker per curve): the headline's curves by round count, then the fixed-sector curves."""
+    styles = {}
+    for role, frame in (('headline', q), ('fixed_sectors', fixed)):
+        palette = plots.HEADLINE_STYLES[role]
+        curves = frame[['condition', 'rounds']].drop_duplicates().sort_values('rounds', kind='stable') if len(frame) else frame
+        for k, (condition, rounds) in enumerate(curves.itertuples(index=False)):
+            styles[(condition, rounds)] = palette[k % len(palette)]
+    return styles
+
+
 def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Headline scorers and every scorer of the main-analysis subset against UCJ-SQD (best reps) and HCI; nothing is drawn without a
     declared headline."""
@@ -561,6 +579,11 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     headline_points = replicate_points(restrict(data, headline_selection(output)), [*CURVE, 'shots']) if show else None
     ucj_points = role_points(replicates_table, 'ucj') if show else None
     uniform, uniform_points = role_curves(cells_table, 'uniform'), (role_points(replicates_table, 'uniform') if show else None)
+    # [benchmark.fixed_sectors]: adaptive sampling over a fixed set of sectors, drawn as one more scorer curve beside the headline (its
+    # experiment's label in the legend; line style: no admission)
+    fixed = role_curves(cells_table, 'fixed_sectors')
+    drawn = stacked(q, fixed)
+    drawn_points = stacked(headline_points, role_points(replicates_table, 'fixed_sectors')) if show else None
     labels = experiment_labels(study)
     headline = headline_text(headline_selection(output))
     subset = subset_selection(study)
@@ -587,24 +610,31 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
         styles = line_styles(frame)
         sets = colored_sets(frame, admission, styles)       # a colour each, the same in every panel and for the set's dimension line
         colors = plots.split_colors(sets, plots.scorer_style(frame['scorer'].iloc[0])[1]) if sets else None
+        headline_colors = with_uniform and not sets         # the headline figures: a colour and a marker per curve (plots.HEADLINE_STYLES)
+        curve_styles = headline_curve_styles(q, fixed) if headline_colors else None
 
         def draw(ax, system):
             scorer_curves(ax, sub(frame, system), x, 'geom_mean', experiments=labels, styles=styles, points=pts, headline=with_uniform,
-                          admission=admission, colors_by_set=colors)
+                          admission=admission, colors_by_set=colors, curve_styles=curve_styles)
             if with_uniform:
-                uniform_curve(ax, sub(uniform, system), x, 'geom_mean', points=uniform_points, sets=seniority_sets(uniform))
+                uniform_curve(ax, sub(uniform, system), x, 'geom_mean', points=uniform_points, sets=seniority_sets(uniform),
+                              style=plots.HEADLINE_STYLES['uniform'][0] if headline_colors else None)
             ucj_draw(ax, sub(best, system), x, 'geom_mean', ucj_label, ucj_points)
             if x == 'mean_dim':
-                hci_curves(ax, sub(hci, system), ls=':', label_eps=with_uniform)      # the headline figures label each HCI point with its threshold
+                hci_curves(ax, sub(hci, system), ls=':', label_eps=with_uniform,      # the headline figures label each HCI point with its threshold
+                           hf_color=plots.HEADLINE_HCI_COLOR if headline_colors else plots.style.CB_PURPLE)
                 dimension_lines(ax, study, system, sub(frame, system), colors=colors)
         return draw
 
     for x, axis, what in (('shots', SHOTS, 'shots'), ('mean_dim', DIMENSION, 'the diagonalized dimension')):
         one(f'benchmark/error_vs_{"shots" if x == "shots" else "dimension"}_headline', f'Error of the declared headline scorer and the UCJ-SQD baseline'
-            + (' and HCI' if x == 'mean_dim' else '') + f', and non-adaptive uniform sampling over every sector, against {what}. {band_note(study)}',
-            error_vs(x, q, headline_points, with_uniform=True), xlabel=axis, ylabel=ERROR,
-            source=stacked(q, uniform, best, *([hci] if x == 'mean_dim' else [])), selection=headline,
-            wide=q['condition'].nunique() > 1, notes=short_scorer_notes(q))      # a headline over several experiments names each one in the legend: longer entries
+            + (' and HCI' if x == 'mean_dim' else '') + ', and non-adaptive uniform sampling over every sector'
+            + (', and adaptive shot allocation over a fixed set of sectors (every sector from round 1, benchmark.fixed_sectors)' if len(fixed) else '')
+            + f', against {what}. {band_note(study)}',
+            error_vs(x, drawn, drawn_points, with_uniform=True), xlabel=axis, ylabel=ERROR,
+            source=stacked(drawn, uniform, best, *([hci] if x == 'mean_dim' else [])), selection=headline,
+            wide=q['condition'].nunique() > 1, notes=short_scorer_notes(drawn))      # a headline over several experiments names each one in the legend: longer
+            # entries; the fixed-sector curve does not widen the panels (owner, 2026-10-26: wider panels shrink the text on the page)
     split = dict(by_angles=options.get('by_angles', True), by_scorer=options.get('by_scorer', False))
     for suffix, title, group in (figure_groups(cells, **split) if len(cells) else []):
         of = f' ({title})' if title else ''

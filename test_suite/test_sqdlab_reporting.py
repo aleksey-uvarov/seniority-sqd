@@ -279,6 +279,45 @@ def test_curve_roles_mark_one_cell_each_and_refuse_a_pooled_point():
     assert single.headline.tolist() == [True] and list(role_curves(single, 'headline').columns) == [*CURVE, 'shots', *SUMMARY_STATS]
 
 
+def admission_and_every_state():
+    """data() as three experiments at R = 3: uniform sampling, exact PT with sector admission (the headline) and exact PT over every sector
+    from round 1."""
+    frame, refs = data()
+    en = frame[frame.method == 'en']
+    admission = en.assign(condition='admission', rounds=3., gradual_sector_growth=True, initial_sectors='0',
+                          sector_admission_scorer='support_residual_norm', sector_admission_threshold=1e-6)
+    every = en.assign(condition='every_state', rounds=3., gradual_sector_growth=False)
+    return pd.concat([frame[frame.method == 'uniform'], admission, every], ignore_index=True), refs
+
+
+def test_fixed_sector_curve_is_marked_only_when_declared(tmp_path, monkeypatch):
+    """2026-10-26 (owner): [benchmark.fixed_sectors] marks its experiment's cells as a curve role beside the headline; absent, nothing is marked."""
+    frame, refs = admission_and_every_state()
+    monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
+    headline = {'qsense': {'condition': 'admission', 'method': 'en', 'rounds': [3]}}
+    study = load_study_or_skip('studies/fe2s2.toml')
+    benchmark.run(replace(study, sections={'benchmark': headline}), runs=frame, refs=refs, output_dir=tmp_path)
+    assert not pd.read_csv(tmp_path / 'csv' / 'cells.csv').fixed_sectors.any()
+    declared = {**headline, 'fixed_sectors': {'condition': 'every_state', 'method': 'en', 'rounds': [3]}}
+    benchmark.run(replace(study, sections={'benchmark': declared}), runs=frame, refs=refs, output_dir=tmp_path)
+    cells = pd.read_csv(tmp_path / 'csv' / 'cells.csv')
+    assert set(cells[cells.fixed_sectors].condition) == {'every_state'} and cells.fixed_sectors.sum() == 2      # two budgets
+    assert set(cells[cells.headline].condition) == {'admission'}
+    points = pd.read_csv(tmp_path / 'csv' / 'replicates.csv')
+    assert len(points[points.curves == 'fixed_sectors']) == 10        # 5 replicates x 2 budgets
+    with pytest.raises(ValueError, match='grow or admit sectors'):      # the admission arm is not a fixed set of sectors
+        benchmark.fixed_sector_rows(study, {'condition': 'admission', 'method': 'en'}, benchmark.prepare(frame, study))
+
+
+def test_fixed_sector_declaration_needs_a_declared_experiment():
+    from sqdlab.config import ConfigError, _check_analysis
+    with pytest.raises(ConfigError, match='needs `experiment`'):
+        _check_analysis({'benchmark': {'fixed_sectors': {'method': ['en']}}}, set(), set(), {'every_state'})
+    with pytest.raises(ConfigError, match='names no declared experiment'):
+        _check_analysis({'benchmark': {'fixed_sectors': {'experiment': ['typo']}}}, set(), set(), {'every_state'})
+    _check_analysis({'benchmark': {'fixed_sectors': {'experiment': ['every_state'], 'method': ['en'], 'rounds': [3]}}}, set(), set(), {'every_state'})
+
+
 def test_round_tables_join_their_runs_settings(tmp_path):
     from sqdlab.store import read_rounds
     (tmp_path / 'csv').mkdir()

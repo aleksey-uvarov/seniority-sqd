@@ -520,7 +520,8 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
     unchecked, so a typo would otherwise be ignored. ``tags`` are the experiments' tag columns, which an
     ablation may use as a factor."""
     if "benchmark" in top:
-        b = _check_keys(top["benchmark"], "benchmark", (), ("label", "qsense", "ucj", "hci", "figures", "variants", "exact_pt_amplitude_access"))
+        b = _check_keys(top["benchmark"], "benchmark", (), ("label", "qsense", "ucj", "hci", "figures", "variants", "exact_pt_amplitude_access",
+                                                            "fixed_sectors"))
         variant = b.get("exact_pt_amplitude_access", False)
         if not (isinstance(variant, bool) or variant == "both"):
             raise ConfigError(f"benchmark.exact_pt_amplitude_access must be one of {list(EXACT_PT_VARIANTS)} (false: exact PT without amplitude access, "
@@ -542,6 +543,17 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
             _check_columns(v.get("knobs_held_at_headline", []), _RUN_COLUMNS | tags, "benchmark.variants.knobs_held_at_headline")
             _check_columns(v.get("excluded_values", {}), _RUN_COLUMNS | tags, "benchmark.variants.excluded_values")
         _check_columns(b.get("qsense", {}), _RUN_COLUMNS | {"experiment"}, "benchmark.qsense")
+        if "fixed_sectors" in b:      # adaptive sampling over a fixed set of sectors, drawn in the headline figures (owner, 2026-10-26)
+            f = b["fixed_sectors"]
+            if "experiment" not in f:
+                raise ConfigError("benchmark.fixed_sectors needs `experiment`: the experiment that funds every sector of its seniority set from round 1")
+            if "amp_access" in f:
+                raise ConfigError("benchmark.fixed_sectors.amp_access is set by benchmark.exact_pt_amplitude_access; declare it there")
+            _check_columns(f, _RUN_COLUMNS | {"experiment"}, "benchmark.fixed_sectors")
+            named = [f["experiment"]] if isinstance(f["experiment"], str) else list(f["experiment"])
+            unknown = [] if conditions is None else sorted(set(named) - conditions)
+            if unknown:
+                raise ConfigError(f"benchmark.fixed_sectors.experiment names no declared experiment: {unknown}")
         _check_columns(b.get("ucj", {}), _UCJ_COLUMNS | {"include_legacy", "rotated", "curve", "every_frame_in_figures"}, "benchmark.ucj")
         if not isinstance(b.get("ucj", {}).get("curve", {}), dict):
             raise ConfigError("benchmark.ucj.curve must be a table of UCJ columns (e.g. reps, split_spins) that fix the configuration of the benchmark curve")

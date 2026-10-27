@@ -107,6 +107,36 @@ def test_every_figure_has_a_tex_with_provenance(tmp_path, monkeypatch):
     assert '\\graphicspath{{benchmark/}}' in (tmp_path / 'figures' / 'fe2s2_10o10e_fixedsectors_all_figures.tex').read_text()
 
 
+def test_headline_figures_draw_the_declared_fixed_sector_curve(tmp_path, monkeypatch):
+    """2026-10-26 (owner): [benchmark.fixed_sectors] adds adaptive sampling over every sector from round 1 to the two headline figures, so they
+    draw a fixed and an expanding set of sectors (named so) and state its replicates."""
+    frame, refs = data()
+    en = frame[frame.method == 'en'].assign(rounds=3, angles='en-csf')
+    admission = en.assign(condition='admission', gradual_sector_growth=True, initial_sectors='0',
+                          sector_admission_scorer='support_residual_norm', sector_admission_threshold=1e-6)
+    every = en.assign(condition='every_state', gradual_sector_growth=False).query('replicate <= 3')
+    frame = attach_errors(pd.concat([frame[frame.method == 'uniform'].assign(angles='en-csf'), admission, every], ignore_index=True), refs)
+    study = study_with({'benchmark': {'qsense': {'condition': 'admission', 'method': 'en', 'rounds': [3]},
+                                      'fixed_sectors': {'condition': 'every_state', 'method': 'en', 'rounds': [3]}}})
+    monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
+    benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
+    index = figures.run(study, frame, output_dir=tmp_path, provenance=Provenance.build(study, {}))
+    headline = [f for f in index.figure if f.startswith('benchmark/') and '_headline' in f]
+    assert len(headline) == 2 and all('fixed_and_expandingsectors_error_vs_' in f for f in headline)
+    tex = (tmp_path / 'figures' / f'{headline[0]}.tex').read_text()
+    assert 'fixed set of sectors' in tex and 'Replicates: 5; 3 for' in tex
+
+
+def test_headline_curves_each_get_their_own_colour_and_marker():
+    """2026-10-26 (owner): one colour and one marker per curve in the headline figures, uniform sampling among them."""
+    q = pd.DataFrame({'condition': ['admission'] * 4, 'rounds': [5, 5, 3, 3]})
+    fixed = pd.DataFrame({'condition': ['every_state'] * 2, 'rounds': [3, 3]})
+    styles = figures.headline_curve_styles(q, fixed)
+    assert styles[('admission', 3)] == plots.HEADLINE_STYLES['headline'][0]         # the smallest round count first
+    drawn = [*styles.values(), plots.HEADLINE_STYLES['uniform'][0]]
+    assert len(styles) == 3 and len({c for c, _ in drawn}) == len({m for _, m in drawn}) == 4
+
+
 def test_figure_tex_escapes_and_names_the_pdf():
     tex = figure_tex('error_vs_shots', 'Error against shots. Second sentence.', 'Experiment a_b.')
     assert '{error\\_vs\\_shots.pdf}' not in tex and '{error_vs_shots.pdf}' in tex       # a file name is not escaped

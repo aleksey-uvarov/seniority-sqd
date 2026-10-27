@@ -454,7 +454,8 @@ force-added analysis scripts (`372902de`).
   Since 2026-10-25 (owner: a one-panel figure looked tiny in the paper) the legend below a figure is no wider than the figure
   (`plots.legend_below`): when it would be, the reference curves (gid `plots.REFERENCE`: HCI; reference lines have no legend entry, see below)
   move to a small legend inside the first panel if it hides no data there (`plots.covers_data`), then the
-  legend drops columns and breaks long entries at `;`/`,` (never inside `$...$`); the box at the top wraps to the figure width too. A log x
+  legend drops columns and breaks long entries at `;`/`,` (never inside `$...$`); the box at the top wraps to the figure width too. Under a
+  one-panel figure the legend text is 20 % smaller (`plots.ONE_PANEL_LEGEND_FACTOR`, owner 2026-10-27; two-line entries are fine). A log x
   axis spanning less than a decade keeps matplotlib's minor-tick labels (`plots.loglog`).
   Since 2026-10-26 (owner: less cluttered legends and figures) a reference line (`plots.reference_line`: chemical accuracy, the dimension
   lines, the admission threshold, the number of UCSF states) has no legend entry: `figures.emit` names it on the line itself
@@ -491,9 +492,17 @@ force-added analysis scripts (`372902de`).
   `round_diagnostics.md`, when there are any), `lognormality` (its result is in `diagnostics.md`), `spin` (per run in `raw/`), `state_allocation`,
   `ablation_pairs`, `hci_best` (the manifest keeps it), `hci_matched_dimension` (now the table `tables/<prefix>_hci_matched_dimension.tex`, headline
   curves; `dimension_comparison.compare` gives every curve), `sector_shots_summary` (computed by its figure, `rounds.sector_share_summary`).
-  Merged: the benchmark curves are rows of `cells.csv` marked `headline`/`uniform`/`variant` (`benchmark.role_curves`; `benchmark.mark` refuses a
+  Merged: the benchmark curves are rows of `cells.csv` marked `headline`/`uniform`/`variant`/`fixed_sectors` (`benchmark.role_curves`; `benchmark.mark` refuses a
   curve point that pools cells), the UCJ-SQD rows one `ucj_variants.csv` over every frame marked `declared_frame`/`headline_best`/`best_by_source`
-  (`benchmark.ucj_role`), and the replicate points one `replicates.csv` (column `curves`: uniform, variant, ucj; `benchmark.role_points`).
+  (`benchmark.ucj_role`), and the replicate points one `replicates.csv` (column `curves`: uniform, variant, fixed_sectors, ucj; `benchmark.role_points`).
+  `[benchmark.fixed_sectors]` (owner, 2026-10-26; off unless declared; the keys of `[benchmark.qsense]`) names an experiment that funds every
+  sector of its seniority set from round 1 with adaptive shot allocation (the end-to-end studies: `spin_all_states_from_round1`, exact PT,
+  R = 3); `benchmark.fixed_sector_rows` checks it like the headline and refuses an experiment that grows or admits sectors, and the two headline
+  figures draw it as one more scorer curve (its experiment's label, solid: no admission). Those two figures then hold a fixed and an expanding
+  set of sectors, so their files are named `<system>_fixed_and_expandingsectors_error_vs_{shots,dimension}_headline`.
+  The two headline figures give every curve its own colour and marker (owner, 2026-10-26; `plots.HEADLINE_STYLES`,
+  `figures.headline_curve_styles`): the headline electric blue (a further round count navy), the fixed-sector curve purple, uniform sampling
+  red, UCJ-SQD black, HCI dark grey; a headline coloured by seniority set keeps those colours. Every other figure keeps the scorer colours.
   The round tables (`round_metrics`, `sector_shots`, `round_run_links`, `round_score_statistics`, `round_score_histogram`) carry a run id only;
   `round_runs.csv` holds each run's history file and settings, and `store.read_rounds` joins them; `round_score_histogram` keeps only the
   headline experiment's runs, the ones its figure draws.

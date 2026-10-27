@@ -11,6 +11,10 @@
 # fixed and psi_0 angles (shot allocation: exact PT, residual norm, uniform over the admitted states); D_res > 1e-7 with fixed and
 # psi_0 angles (exact PT); D_2state > 1e-6 Ha with fixed and psi_0 angles (exact PT, uniform over the admitted states); every state
 # from round 1 (exact PT). Exact PT and the residual norm without amplitude access. UCJ-SQD of the important reruns read only.
+# Extended 2026-10-26 (owner, manuscript datapoints; experiments/manuscript_datapoints_queue_2026-10-26), same sweep root (sqdlab resumes
+# per cell): 1e4 shots and replicates 2 and 3 for the headline (D_res > 1e-6, psi_0 angles, exact PT, R = 3), the spin-targeted uniform
+# baseline and every state from round 1 (exact PT, R = 3), with the subspace-state export on. The other cells of those experiments keep
+# one replicate at 1e5-1e7.
 
 [study]
 name = "n2_10o_end_to_end"
@@ -91,7 +95,7 @@ default = 1
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 methods = ["uniform"]
-replicates = 1
+replicates = 3     # 2 and 3 added 2026-10-26 (owner, manuscript datapoints), 1e4-1e7
 seed_salt = "n2"
 cache_dir = "experiments/N2_sweep_end_to_end_2026-10-22/ucsf_cache"
 suffix = "uniform_baseline_spin_targeted_final_solve"
@@ -106,7 +110,7 @@ angles = "en-csf"
 supplement_mp2 = false
 theta_ref = "0"
 orbene = "sidecar"
-shots = [100000, 1000000, 10000000]
+shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-26 (owner)
 avo = false
 mp2_thrsh = 0.0
 tol = 1e-8
@@ -194,7 +198,7 @@ default = 1
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 methods = ["en", "uniform_sectors", "residual_norm"]
-replicates = 1
+replicates = 3     # replicates 2 and 3 added 2026-10-26 (owner, manuscript datapoints): exact PT only, R = 3 only, 1e4-1e7; every other cell keeps one
 seed_salt = "n2"
 cache_dir = "experiments/N2_sweep_end_to_end_2026-10-22/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"
@@ -209,7 +213,7 @@ angles = "en-csf"
 supplement_mp2 = false
 theta_ref = "0"
 orbene = "sidecar"
-shots = [100000, 1000000, 10000000]
+shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-26 (owner): exact PT at R = 3 only
 rounds = [3, 5]
 window = 1
 beta = 0.0
@@ -490,11 +494,11 @@ default = 1
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 methods = ["en"]
-replicates = 1
+replicates = 3     # replicates 2 and 3 added 2026-10-26 (owner, manuscript datapoints): exact PT only, R = 3 only, 1e4-1e7; every other cell keeps one
 seed_salt = "n2"
 cache_dir = "experiments/N2_sweep_end_to_end_2026-10-22/ucsf_cache"
 suffix = "spin_all_states_from_round1"
-label = "Every state from round 1 (no growth, no sector admission)"
+label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6\\}$"      # owner, 2026-10-26 (was "Every state from round 1 (no growth, no sector admission)"): every sector of the set, funded from round 1
 
 [experiment.knobs]
 per_state_seeding = true
@@ -505,7 +509,7 @@ angles = "en-csf"
 supplement_mp2 = false
 theta_ref = "0"
 orbene = "sidecar"
-shots = [100000, 1000000, 10000000]
+shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-26 (owner): R = 3 only
 rounds = [3, 5]
 window = 1
 beta = 0.0
@@ -548,7 +552,8 @@ frame = "HF"
 label = "UCJ-SQD, HF frame, split spins on (runs of the important reruns)"
 
 # ── analysis ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-# One replicate: every comparison is descriptive; ratios within 0.9-1.1 are not resolved.
+# Three replicates (2026-10-26) for the headline, the spin-targeted uniform baseline and every state from round 1 at R = 3; one for every
+# other arm: those comparisons are descriptive, and ratios within 0.9-1.1 are not resolved.
 
 [benchmark]
 exact_pt_amplitude_access = false
@@ -556,6 +561,15 @@ label = "Headline: spin-targeted, sector admission scorer D$_\\mathrm{res}$ > 1e
 
 [benchmark.qsense]
 experiment = ["n2_10o_end_to_end_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"]
+method = ["en"]
+rounds = [3]
+pp_rot = "analytical_max20"
+
+# Adaptive shot allocation over a fixed set of sectors (owner, 2026-10-26: "a fixed number of sectors and only adaptive sampling,
+# just keep one scorer"): every sector of the seniority set from round 1, no growth, no admission, exact PT, drawn in the two headline
+# figures. Absent: no such curve.
+[benchmark.fixed_sectors]
+experiment = ["n2_10o_end_to_end_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_spin_all_states_from_round1"]
 method = ["en"]
 rounds = [3]
 pp_rot = "analytical_max20"

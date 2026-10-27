@@ -22,7 +22,7 @@
 # allocation in both D_res > 1e-6 arms; 1e8 shots in both D_res > 1e-6 arms (all three allocations) and in the spin-targeted uniform
 # baseline (its bag, ~0.5-0.6M determinants, is the memory risk: one process); looser admission, D_res > 1e-7, with fixed and psi_0
 # angles (exact PT, R = 3, 1e5-1e7); the UCJ-SQD runs of the window 0-9 study join the benchmark figures (read only, as in
-# studies/old_adhoc_and_neg/n2_14o_window0-13_growth.toml; UCJ has no 1e8 points). At 1e7 the bag is 19-24 % of the admitted states' determinants, so 1e8
+# studies/old_adhoc_and_neg/n2_14o_window0-13_growth.toml; UCJ had no 1e8 points until 2026-10-26, see the UCJ entry below). At 1e7 the bag is 19-24 % of the admitted states' determinants, so 1e8
 # is not saturated.
 # Extended 2026-10-23 (owner; docs/unsolved/pending_experiments.md entry 2), same sweep root: R = 5 next to R = 3 in both D_res > 1e-6
 # arms, exact PT only (method_knobs.en), 1e5-1e8. Owner's hypothesis: five rounds bring the headline to chemical accuracy at 2.50 A
@@ -41,7 +41,7 @@
 name = "n2_14o_window0-13_end_to_end"
 label = "N$_2$ (cc-pVDZ, 10e,14o), window 0-13, adaptive sector selection and shot allocation, every EN-CSF angle capped at $\\pi/4$"
 chem_acc_ha = 0.0016
-min_shots = 10000
+min_shots = 100000      # owner, 2026-10-26: no QSENSE arm here runs 1e4, so the UCJ-SQD 1e4 runs (on disk) have no counterpart and are not drawn
 fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 14o) active space", "every EN-CSF angle capped at $\\pi/4$"]
 output_dir = "results/n2_14o/window0-13_end_to_end"
 sweep_root = "experiments/N2_14o_sweep_end_to_end_2026-10-21"
@@ -367,7 +367,7 @@ replicates = 1
 seed_salt = "n2_14o_window0-13_growth"
 cache_dir = "experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache"
 suffix = "spin_all_states_from_round1"
-label = "Every state from round 1 (no growth, no sector admission)"
+label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6, 8\\}$"      # owner, 2026-10-26 (was "Every state from round 1 (no growth, no sector admission)"): every sector of the set, funded from round 1
 
 [experiment.knobs]
 per_state_seeding = true
@@ -576,6 +576,10 @@ default = 1
 # The UCJ-SQD runs of studies/old_adhoc_and_neg/n2_14o_sector_growth.toml, as in studies/old_adhoc_and_neg/n2_14o_window0-13_growth.toml: UCJ works in the
 # full 14-orbital space on the same three FCIDUMPs, so it does not depend on the CSF window (CCSD-initialized, unoptimized, never rotated,
 # no spin completion; 5 replicates, reps 1-3, 1e4-1e7 shots; CCSD unconverged at 2.50 A, unstable RHF saddle at 1.50 and 2.50 A).
+# 1e8 added 2026-10-26 (owner): the split-spins-on experiment's recorded commands rerun with only the shots changed and the rows appended
+# to its results CSVs (experiments/manuscript_datapoints_queue_2026-10-26, provenance: stitched_1e8_2026-10-26.json in that folder). The
+# rerun uses the R-52 split-spin solve (lowest of 8 roots): at 2.50 A it lands up to 4.5e-8 Ha below the 10-07 one-root solve for the
+# same determinants (checked at 1e7), accepted by the owner.
 
 [[experiment]]
 dir = "experiments/N2_14o_sweep_sector_growth/n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_nosplitspins_pprot-none"
@@ -604,6 +608,15 @@ label = "Headline: spin-targeted, sector admission scorer D$_\\mathrm{res}$ > 1e
 experiment = ["n2_14o_window0-13_end_to_end_HF_sen0-2-4-6-8_angles-en-csf_window1_enrichrounds_enrich_nosplitspins_pprot-analytical_max20_spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"]
 method = ["en"]
 rounds = [3, 5]
+pp_rot = "analytical_max20"
+
+# Adaptive shot allocation over a fixed set of sectors (owner, 2026-10-26: "a fixed number of sectors and only adaptive sampling,
+# just keep one scorer"): every sector of the seniority set from round 1, no growth, no admission, exact PT, drawn in the two headline
+# figures; R = 3 only, as the arm ran (R = 5 pending), beside the headline's R = 3 and 5. Absent: no such curve.
+[benchmark.fixed_sectors]
+experiment = ["n2_14o_window0-13_end_to_end_HF_sen0-2-4-6-8_angles-en-csf_window1_enrichrounds_enrich_nosplitspins_pprot-analytical_max20_spin_all_states_from_round1"]
+method = ["en"]
+rounds = [3]
 pp_rot = "analytical_max20"
 
 [benchmark.ucj]
