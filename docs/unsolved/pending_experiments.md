@@ -83,16 +83,3 @@ on that (the benchmark figures already use a geometric-SD band, which this would
 | N2 14o headline, R = 3, 1e6 and 1e7, 3 geometries | 42 | about 9 call-h (13-33 min a run); 5-6 at once: about 2 h wall |
 | the same at R = 5 | 42 | about 63 call-h (33 min to 3.1 h a run) |
 | Fe2S2 (10e,10o) psi_0 D_res > 1e-6, R = 3 and 5, 1e6 and 1e7 | 28 | about 1 call-h (cells of 1-3 min) |
-
-
-## 4. N2 (10e,14o): every state from round 1 at R = 5 (owner, 2026-10-26: overnight, not now)
-
-The fixed-sector curve of the headline figures (`[benchmark.fixed_sectors]`, adaptive shot allocation over every sector from round 1,
-exact PT) has R = 3 only on N2 (10e,14o), where the headline is drawn at R = 3 and 5. The owner wants R = 5 too, as an overnight run.
-Study: `studies/n2_14o_window0-13_end_to_end.toml`, experiment `spin_all_states_from_round1` (`rounds = [3, 5]`, `--only en`; sqdlab
-resumes per cell), then `rounds = [3, 5]` in `[benchmark.fixed_sectors]`.
-
-Cost, from the R = 3 run of 2026-10-21 (one replicate, 1e5-1e7): sampling 3.4 h at 1.10 A and 5.0 h at 1.50 A (2.50 A not in the
-manifest), post-processing 0.4-0.6 h. Exact PT scores every state after each round, and R = 5 has four scoring rounds against two, so
-at least twice that: roughly 7-10 h per geometry, one night with the three geometries at once (the study allows 2 at once: then about
-15-20 h). For comparison, the headline (sector admission) took 0.2-0.4 h at R = 3 and 1.75-3.6 h at R = 5.
