@@ -15,7 +15,9 @@ CSVs the analysis modules wrote, faceted only by the knobs that vary in the data
                            distribution; with ``[diagnostics] statistical_and_sampling_figures = true`` also round shares, seniority shot share,
                            runtime, log-normality and residual Q-Q; with ``[diagnostics] subspace_state_analyses = true`` (sqdlab.round_states)
                            one figure per R (a panel per system on one scale) of the infidelity of psi_0 by round, the expected subspace energy by
-                           round and the infidelity against it, the final state after the rotation as stars
+                           round and the infidelity against it, the final state after the rotation as stars; with ``[diagnostics]
+                           baseline_state_analyses = true`` (sqdlab.baseline_states) the first two also draw the UCJ circuit state, the UCJ-SQD
+                           final states and the HCI state nearest each final subspace in size
 
 Most figures have systems as columns; each is written as PDF and PNG, with a ``.tex`` next to it (``sqdlab.provenance``). Curves are
 geometric means over independent replicates with a band of one geometric standard deviation; a legend names what tells its curves apart,
@@ -64,6 +66,7 @@ RUNTIME_CAVEAT = ('Wall times are subprocess times as recorded; the load of the 
                   'is not recorded, so compare levels measured together rather than read them as an absolute cost.')
 DIMENSION_COLORS = ('#cc79a7', '#8c564b', '#17becf', '#7f7f7f')      # one per seniority set (cycled) when the figure does not colour by set; the Hilbert space is black
 HCI_MARKERS = '.x+*'                                                  # one per orbital frame
+HCI_SEED_MARKERS = {'hf': 'o', 'af': 's'}                             # markers only ([benchmark.hci] lines = false): one per seed
 SUBSET_KEYS = [*CURVE, 'shots']
 HATCHES = (None, '//', 'xx', '..')
 POINT_COLUMN = {'shots': 'shots', 'mean_dim': 'dim', 'geom_mean': 'err'}      # the replicate-point column behind each summary axis
@@ -144,13 +147,14 @@ def fixed_conditions_lines(study: Study | None, data: pd.DataFrame | None) -> li
 
 
 def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFrame | None = None, selection: str = '', view: str = '',
-         result: bool = True, notes: tuple[str, ...] = (), replicates: tuple[str, ...] = ()) -> Made:
+         result: bool = True, notes: tuple[str, ...] = (), replicates: tuple[str, ...] = (), box: bool = True) -> Made:
     """Write ``figures/<name>.pdf`` and ``.png`` (``name`` is ``<family>/<figure>``, the figure prefixed with the study's system and the sector kinds
     of the adaptive curves ``data`` holds (``plots.name_prefix``, ``analysis.sector_kinds``), extended by the angle sources and bandit windows of
     ``data`` (``plots.tagged``) and then the ``view``, e.g. ``_vs_shots``) and return the record whose ``.tex`` and index entry use the same name.
     The panel titles get the sector kinds after the system name. ``notes``: lines the box adds to the fixed conditions. ``replicates``: the exact
     replicate or seed counts of a figure whose legend does not carry them as curve labels (seed_lines); the counts the legend gave up
-    (plots.shared_legend_parts, as count_lines formats them) join them, and both the box and the caption state them."""
+    (plots.shared_legend_parts, as count_lines formats them) join them, and both the box and the caption state them. ``box``: False leaves the
+    box out and puts its lines in the caption, as ``fixed_conditions_in_caption`` does for every figure."""
     study = _STUDY[-1] if _STUDY else None
     kinds = sector_kinds(data, _SECTOR_KINDS) if data is not None else set()
     name = plots.prefixed(plots.tagged(name, data) + view, plots.name_prefix(study, kinds) if study is not None else '')
@@ -161,7 +165,7 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
     counts = (*replicates, *count_lines(moved))
     lines = [*fixed, *notes, *shared_lines(moved, fixed)]
     conditions: tuple[str, ...] = ()
-    if study is not None and study.fixed_conditions_in_caption:        # the counts are in the caption already
+    if not box or (study is not None and study.fixed_conditions_in_caption):        # the counts are in the caption already
         conditions = tuple(lines)
     else:
         plots.fixed_box(fig, [*lines, *counts])
@@ -447,21 +451,37 @@ def ucj_draw(ax: Axes, best: pd.DataFrame, x: str, y: str, names: Mapping[Any, s
         ucj_curve(ax, rows, x, y, label=names[source], index=list(names).index(source), points=mine)
 
 
-def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', label_eps: bool = False, hf_color: str = plots.style.CB_PURPLE) -> None:
+def eps_text(eps: float) -> str:
+    """A selection threshold as a point label: ``1e-4``."""
+    mantissa, exponent = f'{eps:.0e}'.split('e')
+    return f'{mantissa}e{int(exponent)}'
+
+
+def hci_options(study: Study) -> dict[str, Any]:
+    """How the HCI points are drawn: ``[benchmark.hci] lines`` (false: markers only) and ``labelled_eps`` (the labelled thresholds)."""
+    hci = study.sections.get('benchmark', {}).get('hci', {})
+    return {'lines': hci.get('lines', True), 'labelled': hci.get('labelled_eps')}
+
+
+def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', label_eps: bool = False, hf_color: str = plots.style.CB_PURPLE,
+               lines: bool = True, labelled: list[float] | None = None) -> None:
     """One HCI curve per (seed, orbital frame): the seed sets the colour (``hf_color`` for the HF seed), the frame the marker; one point per
     declared threshold, which the legend says (a reference curve, ``plots.REFERENCE``: inside the panel when the legend below would be too
-    wide). ``label_eps``: each point is also labelled with its threshold (the headline dimension figures; owner, 2026-10-22)."""
+    wide). ``label_eps``: each point is also labelled with its threshold (the headline dimension figures; owner, 2026-10-22), or only the
+    thresholds in ``labelled``. ``lines = False``: markers only, the seed setting the marker (owner, 2026-10-27, the Fe2S2 dense grid: the
+    converged HCI dimension jumps with the threshold, and a line would bridge the jumps as if HCI had points there)."""
     frames = list(dict.fromkeys(frame['frame']))
     for (seed, name), g in frame.groupby(['seed', 'frame'], sort=False):
         color = hf_color if seed == 'hf' else 'gray'
-        points = 'labelled by the selection threshold' if label_eps else 'points: selection threshold'
-        plots.curve(ax, g['dim'], g['err'], label=f'HCI, {seed.upper()} seed, {name} frame ({points} $\\epsilon$)',
-                    color=color, ls=ls, marker=HCI_MARKERS[frames.index(name) % len(HCI_MARKERS)], gid=plots.REFERENCE)
+        points = ('points: selection threshold $\\epsilon$' if not label_eps else 'labelled by the selection threshold $\\epsilon$' if labelled is None
+                  else 'labelled: $\\epsilon$ = ' + ', '.join(eps_text(e) for e in labelled))
+        plots.curve(ax, g['dim'], g['err'], label=f'HCI, {seed.upper()} seed, {name} frame ({points})', color=color, ls=ls if lines else 'none',
+                    marker=HCI_MARKERS[frames.index(name) % len(HCI_MARKERS)] if lines else HCI_SEED_MARKERS[seed], gid=plots.REFERENCE)
         if label_eps:
             for dim, err, eps in zip(g['dim'], g['err'], g['eps']):
-                mantissa, exponent = f'{eps:.0e}'.split('e')
-                ax.annotate(f'{mantissa}e{int(exponent)}', (dim, err), xytext=(4, 3), textcoords='offset points', color=color,
-                            fontsize=0.7 * plots.LEGEND_SIZE)
+                if labelled is None or any(np.isclose(eps, e, rtol=1e-9, atol=0) for e in labelled):
+                    ax.annotate(eps_text(eps), (dim, err), xytext=(4, 3), textcoords='offset points', color=color, fontsize=0.7 * plots.LEGEND_SIZE,
+                                gid=plots.POINT_LABEL)      # its corner: plots.place_point_labels
 
 
 def dimension_lines(ax: Axes, study: Study, system: str, frame: pd.DataFrame, *, colors: Mapping[str, str] | None = None) -> None:
@@ -593,14 +613,15 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     ucj_label = ucj_names(best, labels)
     made = []
 
-    def one(name, description, draw, *, xlabel, ylabel, source, selection, chem=True, wide=False, title='', notes=()):
+    def one(name, description, draw, *, xlabel, ylabel, source, selection, chem=True, wide=False, title='', notes=(), min_columns=1):
         fig, axes = panels(study, systems, panel=(6.0, 5.0) if wide else (4.0, 3.3))
         if title:
             fig.suptitle(title, fontsize=plots.TITLE_SIZE)
         for j, system in enumerate(systems):
             draw(axes[0, j], system)
             plots.loglog(axes[0, j], xlabel, ylabel, chem=study.chem_acc_ha if chem else None)
-        plots.legend_below(fig, axes, columns=2 if wide else 3)
+        plots.place_point_labels(fig)
+        plots.legend_below(fig, axes, columns=2 if wide else 3, min_columns=min_columns)
         made.append(emit(fig, output, name, description, source, selection, notes=notes))
 
     def sub(frame, system):
@@ -622,7 +643,7 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
             ucj_draw(ax, sub(best, system), x, 'geom_mean', ucj_label, ucj_points)
             if x == 'mean_dim':
                 hci_curves(ax, sub(hci, system), ls=':', label_eps=with_uniform,      # the headline figures label each HCI point with its threshold
-                           hf_color=plots.HEADLINE_HCI_COLOR if headline_colors else plots.style.CB_PURPLE)
+                           **hci_options(study))
                 dimension_lines(ax, study, system, sub(frame, system), colors=colors)
         return draw
 
@@ -633,8 +654,9 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
             + f', against {what}. {band_note(study)}',
             error_vs(x, drawn, drawn_points, with_uniform=True), xlabel=axis, ylabel=ERROR,
             source=stacked(drawn, uniform, best, *([hci] if x == 'mean_dim' else [])), selection=headline,
-            wide=q['condition'].nunique() > 1, notes=short_scorer_notes(drawn))      # a headline over several experiments names each one in the legend: longer
+            wide=q['condition'].nunique() > 1, notes=short_scorer_notes(drawn),      # a headline over several experiments names each one in the legend: longer
             # entries; the fixed-sector curve does not widen the panels (owner, 2026-10-26: wider panels shrink the text on the page)
+            min_columns=2 if len(systems) > 1 else 1)      # several panels (N2): a two-column legend, its long entries broken (owner, 2026-10-27)
     split = dict(by_angles=options.get('by_angles', True), by_scorer=options.get('by_scorer', False))
     for suffix, title, group in (figure_groups(cells, **split) if len(cells) else []):
         of = f' ({title})' if title else ''
@@ -662,7 +684,7 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
                 uniform_curve(ax, sub(uniform, system), x, 'geom_mean', points=uniform_points, sets=seniority_sets(uniform))
                 ucj_draw(ax, sub(best, system), x, 'geom_mean', ucj_label, ucj_points)
                 if x == 'mean_dim':
-                    hci_curves(ax, sub(hci, system), ls=':')
+                    hci_curves(ax, sub(hci, system), ls=':', **hci_options(study))
                     dimension_lines(ax, study, system, sub(variants, system))
             return draw
 
@@ -707,7 +729,7 @@ def hci_seeds(study: Study, hci: pd.DataFrame, systems: list[str], output: Path)
         return []
     fig, axes = panels(study, systems)
     for j, system in enumerate(systems):
-        hci_curves(axes[0, j], hci[hci.system == system], ls='-')
+        hci_curves(axes[0, j], hci[hci.system == system], ls='-', **hci_options(study))
         plots.loglog(axes[0, j], DIMENSION, ERROR, chem=study.chem_acc_ha)
     plots.legend_below(fig, axes)
     return [emit(fig, output, 'benchmark/hci_seeds', 'HCI error against dimension for each seed and orbital frame; points are the declared thresholds.', hci,
@@ -1320,7 +1342,8 @@ def budget_legend(ax: Axes, frame: pd.DataFrame) -> None:
 
 def round_count_panels(study: Study, frame: pd.DataFrame, count: Any, *, sharex: bool = False) -> tuple[pd.DataFrame, list, Figure, np.ndarray]:
     """The rows of ``frame`` at ``count`` rounds and their panels, a panel per system (and experiment, when the figure holds several; at
-    most three a row), on one y scale (owner, 2026-10-24: the three N2 stretches side by side, a figure per number of rounds)."""
+    most three a row), on one y scale (owner, 2026-10-24: the three N2 stretches side by side, a figure per number of rounds). No title above
+    the panels (owner, 2026-10-28): a figure of one experiment names it in its caption (one_experiment_notes)."""
     at = frame[frame['rounds'] == count]
     several = at[[c for c in ('condition', 'scorer', 'senset') if c in at]].drop_duplicates().shape[0] > 1
     cells = [(system, key, textwrap.fill(plots.system_title(study, system) + (f': {title}' if several else ''), 60, break_on_hyphens=False), rows)
@@ -1328,9 +1351,13 @@ def round_count_panels(study: Study, frame: pd.DataFrame, count: Any, *, sharex:
     columns = min(3, len(cells))
     fig, axes = plots.grid(-(-len(cells) // columns), columns, panel=(4.6, 4.0), sharex=sharex, sharey=True)
     plots.hide_unused(axes, len(cells))
-    if not several:       # one experiment: its name once, above the panels
-        fig.suptitle(state_arms(study, at)[0][1], fontsize=plots.TITLE_SIZE * .8)
     return at, cells, fig, axes
+
+
+def one_experiment_notes(study: Study, at: pd.DataFrame) -> tuple[str, ...]:
+    """The experiment of a round_count_panels figure that holds one, as a caption line (its panel titles name only the system)."""
+    arms = state_arms(study, at)
+    return (' '.join(arms[0][1].split()),) if len(arms) == 1 else ()
 
 
 def rotated_finals(states: pd.DataFrame) -> pd.DataFrame:
@@ -1405,55 +1432,238 @@ def angle_reference_parts(output: Path, frame: pd.DataFrame) -> list[tuple[str, 
     return [(f'_angleref_{slug(r)}', f', {ANGLE_REFERENCE_TEXT.get(r, r)}', frame[reference == r]) for r in dict.fromkeys(reference)]
 
 
+def admission_parts(output: Path, frame: pd.DataFrame) -> list[tuple[str, str, pd.DataFrame]]:
+    """``frame`` split by the sector admission of its experiments, the admission scorer and its threshold (round_runs.csv), when it holds
+    several: a figure per admission instead of a panel each (owner, 2026-10-27: too many panels). The experiments without admission (fixed
+    sectors) are one part, without a token (their file name already says fixed sectors). Each part is (file name token, caption clause, rows)."""
+    runs = read(output, 'round_runs')
+    if frame.empty or 'condition' not in frame or not {'condition', 'sector_admission_scorer', 'sector_admission_threshold'} <= set(runs):
+        return [('', '', frame)]
+    threshold = runs.sector_admission_threshold.map(lambda v: re.sub(r'e([+-])0*(\d)', r'e\1\2', f'{v:g}'), na_action='ignore')
+    levels = (runs.sector_admission_scorer + '_' + threshold).groupby(runs.condition).unique()
+    if levels.map(len).max() > 1:
+        return [('', '', frame)]
+    level = frame.condition.map(levels.map(lambda v: v[0])).fillna('none')
+    if level.nunique() < 2:
+        return [('', '', frame)]
+    return [('', ', no sector admission', frame[level == v]) if v == 'none' else
+            (f'_admission_{v}', f', {plots.level_label(v, "sector_selection")}', frame[level == v]) for v in dict.fromkeys(level)]
+
+
+def state_figure_parts(output: Path, frame: pd.DataFrame) -> list[tuple[str, str, pd.DataFrame]]:
+    """``frame`` (one round count) split into the figures of a per-round state family: by angle reference, then by sector admission."""
+    return [(angle_token + token, angle_clause + clause, part)
+            for angle_token, angle_clause, angles in angle_reference_parts(output, frame)
+            for token, clause, part in admission_parts(output, angles)]
+
+
+def headline_arms(output: Path, frame: pd.DataFrame, selection: Mapping[str, Any]) -> pd.DataFrame:
+    """The rows of ``frame`` the per-round state figures draw: the headline's shot allocation scorer (its method and amplitude access) and
+    the EN-CSF angle reference of the headline experiment (round_runs.csv) (owner, 2026-10-27: uniform allocation gives nearly the same
+    states; no fixed-reference angles); every row without a declared headline."""
+    frame = restrict(frame, {k: selection[k] for k in ('method', 'amp_access') if k in selection})
+    runs = read(output, 'round_runs')
+    if 'condition' not in selection or frame.empty or not {'condition', 'en_csf_angle_reference'} <= set(runs):
+        return frame
+    references = runs.groupby('condition').en_csf_angle_reference.first()
+    headline = set(references.reindex(selection['condition']).dropna())
+    return frame[frame.condition.map(references).isin(headline)] if headline else frame
+
+
+def headline_arms_text(at: pd.DataFrame, selection: Mapping[str, Any], name: str) -> str:
+    """The caption sentence of the rows headline_arms kept (``at``: a figure's rows; ``name``: the csv with the others)."""
+    if not selection:
+        return ''
+    scorer = plots.allocation_label(at.scorer.iloc[0])
+    return f'{scorer[:1].upper()}{scorer[1:]} and the headline\'s angle reference only (the other scorers and angle references are in {csv_file(name)}). '
+
+
+HCI_STATE_MARKERS = {'hf': dict(marker='D'), 'af': dict(marker='D', mfc='none')}          # the HCI seed: the HF determinant, the AF pair
+
+
+def nearest_hci(states: pd.DataFrame, system: str, frame: Any, size: float) -> pd.DataFrame:
+    """For each HCI seed, the converged HCI state of ``system`` (csv/baseline_state_fidelity.csv) nearest ``size`` determinants, by the ratio of
+    the sizes (in the panel's ``frame`` when HCI ran in it)."""
+    hci = states[(states.state == 'hci') & (states.system == system)] if len(states) else states
+    if hci.empty:
+        return hci
+    if frame in set(hci.frame):
+        hci = hci[hci.frame == frame]
+    distance = np.abs(np.log(hci.bag_size / size))
+    return hci.assign(distance=distance).sort_values('distance', kind='stable').drop_duplicates('hci_seed').drop(columns='distance')
+
+
+def draw_baselines(ax: Axes, states: pd.DataFrame, system: str, rows: pd.DataFrame, count: Any, y: str) -> list[dict]:
+    """The baselines of one panel of a per-round state figure at ``count`` rounds (sqdlab.baseline_states): the UCJ circuit state as a line named
+    on it, the UCJ-SQD final state of each seed (squares around R + 0.5) and, for each shot budget of ``rows`` (the panel's runs), the converged
+    HCI state nearest in size to the subspace of round R (the median over the seeds; diamonds around R + 0.8, hollow from the AF seed), coloured
+    by the budget and side by side by budget (several budgets can match the same HCI state). ``y``: infidelity or energy_error. Returns the HCI
+    matches (budget, seed, HCI size over ours, <S^2>) for the caption."""
+    mine = states[states.system == system] if len(states) else states
+    if mine.empty:
+        return []
+    for _, circuit in mine[mine.state == 'ucj_circuit'].iterrows():
+        plots.reference_line(ax, circuit[y], f'UCJ circuit state (reps {int(circuit.reps)})', vertical=False, color='black', ls='-.')
+    ucj, matches = mine[mine.state == 'ucj_sqd'], []
+    frame = rows.frame.iloc[0] if 'frame' in rows else None
+    sizes = rows[rows['round'] == count].groupby('shots').bag_size.median()
+    for k, (shots, size) in enumerate(sizes.items()):
+        color, cell, shift = budget_color(shots), ucj[ucj.shots == shots], count + .05 * (k - (len(sizes) - 1) / 2)
+        ax.plot([shift + .5] * len(cell), cell[y].where(cell[y] > 0), ls='none', marker='s', markersize=6, color=color)
+        nonpositive_marks(ax, [shift + .5] * len(cell), cell[y], color)
+        found = nearest_hci(mine, system, frame, size)
+        for _, hci in found.sort_values('hci_seed', key=lambda seeds: seeds.map(list(HCI_STATE_MARKERS).index), kind='stable').iterrows():
+            ax.plot([shift + .8], [hci[y] if hci[y] > 0 else np.nan], ls='none', markersize=6, color=color, **HCI_STATE_MARKERS[hci.hci_seed])
+            nonpositive_marks(ax, [shift + .8], [hci[y]], color, hollow=hci.hci_seed == 'af')
+            matches.append(dict(shots=shots, seed=hci.hci_seed, ratio=hci.bag_size / size, spin=hci.spin_square))
+    return matches
+
+
+def baseline_legend(ax: Axes, states: pd.DataFrame, matches: Mapping[str, list[dict]]) -> None:
+    """The legend entries of the UCJ-SQD squares and the HCI diamonds (the UCJ circuit line is named on the line)."""
+    ucj = states[states.state == 'ucj_sqd'] if len(states) else states
+    if len(ucj):
+        config = ucj.iloc[0]
+        ax.plot([], [], ls='', marker='s', color='gray', label=f'UCJ-SQD final state (reps {int(config.reps)}'
+                f'{", split spins" if bool(config.split_spins) else ""}; each seed, around R + 0.5)')
+    for seed in dict.fromkeys(m['seed'] for found in matches.values() for m in found):
+        ax.plot([], [], ls='', color='gray', label=f'HCI state nearest our size ({seed.upper()} seed, around R + 0.8)', **HCI_STATE_MARKERS[seed])
+
+
+def baseline_seed_lines(study: Study, states: pd.DataFrame, systems: list[str]) -> list[str]:
+    """The exact UCJ-SQD seed count per system of every shot budget the figure's ``systems`` draw (the box and the caption), as seed_lines
+    gives the runs': ``UCJ-SQD seeds: 1e5: 5; 1e8: 5 (N2 1.10 Å), 4 (N2 2.50 Å)``."""
+    ucj = states[(states.state == 'ucj_sqd') & states.system.isin(systems)] if len(states) else states
+    if ucj.empty:
+        return []
+    texts = []
+    for shots, cell in ucj.groupby('shots'):
+        counts = cell.groupby('system').seed.nunique()
+        texts.append(f'{shots_label(shots)}: ' + (str(int(counts.iloc[0])) if counts.nunique() == 1 else
+                                                  ', '.join(f'{int(n)} ({plots.system_title(study, s)})' for s, n in counts.items())))
+    return ['UCJ-SQD seeds: ' + '; '.join(texts)]
+
+
+def baseline_text(study: Study, states: pd.DataFrame, systems: list[str], matches: Mapping[str, list[dict]]) -> str:
+    """The caption sentences of the baselines a per-round state figure of ``systems`` draws (``matches``: draw_baselines' HCI matches by panel
+    title)."""
+    states = states[states.system.isin(systems)] if len(states) else states
+    if states.empty:
+        return ''
+    ucj = states[states.state == 'ucj_sqd']
+    spins = '; '.join(f'{plots.system_title(study, system)}: {g.spin_square.min():.2g} to {g.spin_square.max():.2g}' for system, g in ucj.groupby('system'))
+    circuits = '; '.join(f'{plots.system_title(study, c.system)}: 1 - F = {c.infidelity:.2g}, E - E_FCI = {c.energy_error:.2g} Ha, <S^2> = {abs(c.spin_square):.2g}'
+                         for c in states[states.state == 'ucj_circuit'].itertuples())
+    hci = '; '.join(f'{name}: ' + ', '.join(f'{shots_label(m["shots"])} {m["seed"].upper()} x{m["ratio"]:.2g} ({m["spin"]:.2g})' for m in found)
+                    for name, found in matches.items() if found)
+    return (f'Baselines ({csv_file("baseline_state_fidelity")}; no baseline run saved its state, so each is rebuilt from its record and checked '
+            'against it): dash-dotted line, the UCJ circuit state UCJ-SQD samples (CCSD-initialized, not optimized'
+            + (f'; {circuits}' if circuits else '') + '); squares (around R + 0.5, the '
+            'budgets side by side), the UCJ-SQD final state of each seed at the panel\'s budgets, the lowest root of any spin of its subspace, as UCJ-SQD solves it'
+            + (f' (<S^2> per system, lowest and highest: {spins}; a state of another spin than the singlet has F = 0 with the FCI ground state)' if spins else '')
+            + '; diamonds (around R + 0.8, side by side), at each budget the converged HCI state of the benchmark grid nearest in size to the subspace of round R (the median over '
+            'the seeds), filled from the HF determinant, hollow from the AF pair. HCI size over ours and the HCI state\'s <S^2>, per panel and '
+            f'budget: {hci or "no HCI state"}.')
+
+
+PREPARATION_TEXT = ('Dashed lines, open circles: the QSENSE states the round drew its shots from, 1 - F_prep with the preparation fidelity '
+                    'F_prep = <Psi_FCI|rho|Psi_FCI> = sum_j w_j |<Psi_FCI|phi_j>|^2, rho = sum_j w_j |phi_j><phi_j|, over the UCSF states phi_j the round funded (as the run sampled them, rebuilt from its '
+                    'caches), w_j their shares of the round\'s shots: a shot-weighted mixture, never a coherent sum (geometric mean over the same '
+                    'seeds as psi_0). Open pentagons (at R + 0.25, the budgets side by side): the QSENSE states of the whole run, 1 - F_prep over '
+                    'the shots of rounds 1..R together (each seed), the counterpart of the UCJ circuit state, which draws every shot from one state.')
+
+
+def draw_preparations(ax: Axes, preparations: pd.DataFrame, rows: pd.DataFrame, count: Any) -> None:
+    """1 - F_prep (csv/preparation_state_fidelity.csv) of the runs ``rows`` draws psi_0 of: of each round's shots (scope ``round``), the
+    geometric mean over their seeds per shot budget as a dashed line, a point with a seed whose F_prep is not reported having none; and of the
+    shots of the whole run (scope ``through_round`` at round ``count``), each seed as an open pentagon at R + 0.25, side by side by budget."""
+    if preparations.empty:
+        return
+    these = preparations[preparations.history_file.isin(set(rows.history_file))]
+    these = these.assign(preparation_infidelity=1 - these.preparation_fidelity)
+    for shots, cell in these[these.scope == 'round'].groupby('shots'):
+        mean = cell.groupby('round').preparation_infidelity.agg(lambda v: geometric(v) if v.notna().all() else np.nan)
+        ax.plot(mean.index, mean.values, ls='--', marker='o', mfc='none', markersize=5, color=budget_color(shots))
+    whole = these[(these.scope == 'through_round') & (these['round'] == count)]
+    budgets = sorted(whole.shots.unique())
+    for k, shots in enumerate(budgets):
+        cell = whole[whole.shots == shots].preparation_infidelity
+        ax.plot([count + .25 + .05 * (k - (len(budgets) - 1) / 2)] * len(cell), cell.where(cell > 0), ls='none', marker='p', mfc='none',
+                markersize=8, color=budget_color(shots))
+
+
 def infidelity_by_round(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """1 - F of psi_0 against the round and of the rotated final state, one figure per number of rounds R, a panel per system."""
+    """1 - F of psi_0 against the round and of the rotated final state, the headline's scorer and angle reference only (headline_arms), one
+    figure per number of rounds R and sector admission (state_figure_parts), a panel per system; with the baselines (draw_baselines) and
+    1 - F_prep of the QSENSE states each round and the whole run drew from (draw_preparations), when computed."""
     states = read(output, 'round_state_fidelity')
     if states.empty:
         return []
     states = add_scorer(states)
-    rounds, final = states[states.state == 'round_psi0'], rotated_finals(states)
+    rounds, final, baselines = states[states.state == 'round_psi0'], rotated_finals(states), read(output, 'baseline_state_fidelity')
+    rounds = headline_arms(output, rounds, selection)
+    preparations = read(output, 'preparation_state_fidelity')
     made = []
     for count in sorted(rounds['rounds'].dropna().unique()):
-        for token, clause, part in angle_reference_parts(output, rounds[rounds['rounds'] == count]):
+        for token, clause, part in state_figure_parts(output, rounds[rounds['rounds'] == count]):
             at, cells, fig, axes = round_count_panels(study, part, count)
-            gaps = {}
+            gaps, matches = {}, {}
             for ax, (system, key, title, rows) in zip(np.ravel(axes), cells):
                 gaps[' '.join(title.split())] = per_seed_lines(ax, rows, 'round', 'infidelity')
+                draw_preparations(ax, preparations, rows, count)
+                matches[' '.join(title.split())] = draw_baselines(ax, baselines, system, rows, count, 'infidelity')
                 after = finals_of(final, system, key, count)
                 for shots, cell in after.groupby('shots'):
                     ax.plot([count + .25] * len(cell), cell.infidelity.where(cell.infidelity > 0), ls='none', marker='*', markersize=10,
                             color=budget_color(shots))
                     nonpositive_marks(ax, [count + .25] * len(cell), cell.infidelity, budget_color(shots))
-                ax.set(yscale='log', xlabel='Adaptive round', ylabel=r'Infidelity $1 - F$ with the FCI ground state' if ax is axes[0, 0] else '')
-                ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+                ax.set(yscale='log', xlabel='Adaptive round', ylabel=r'Infidelity $1 - F$, $F = |\langle\Psi_\mathrm{FCI}|\psi\rangle|^2$' if ax is axes[0, 0] else '')
+                ax.set_xticks(range(int(rows['round'].min()), int(count) + 1))         # the rounds only: the markers right of R are not a round
                 ax.set_title(title, fontsize=plots.TITLE_SIZE * .8)
             budget_legend(axes[0, 0], at)
             axes[0, 0].plot([], [], ls='', marker='*', markersize=10, color='gray', label='final state after the orbital rotation (at R + 0.25)')
+            if not preparations.empty:
+                axes[0, 0].plot([], [], ls='--', marker='o', mfc='none', color='gray', label=r'QSENSE states the round drew from: $1 - F_\mathrm{prep}$ with $F_\mathrm{prep} = \langle\Psi_\mathrm{FCI}|\rho|\Psi_\mathrm{FCI}\rangle$ '
+                                      r"and $\rho = \sum_j w_j |\phi_j\rangle\langle\phi_j|$ ($w_j$: the share of the round's shots drawn from state $\phi_j$)")
+                axes[0, 0].plot([], [], ls='', marker='p', mfc='none', markersize=8, color='gray',
+                                label=r'QSENSE states of the whole run ($1 - F_\mathrm{prep}$ with $w_j$ the share of all its shots; each seed at R + 0.25)')
+            baseline_legend(axes[0, 0], baselines, matches)
             plots.legend_below(fig, axes, columns=2)
+            drawn = systems_of(study, at)
             made.append(emit(fig, output, f'diagnostics/infidelity_by_round_rounds{int(count)}{token}',
                              f'Infidelity with the FCI ground state of psi_0 of every adaptive round, at R = {int(count)} rounds{clause}: a panel per system and '
-                             f'configuration, on one scale. {STATE_TERMS} Colour: the shot budget; small points: each seed, line: their geometric mean. {gap_text(gaps)} '
+                             f'configuration, on one scale. {headline_arms_text(at, selection, "round_state_fidelity")}{STATE_TERMS} Colour: the shot budget; small points: each seed, line: their geometric mean. {gap_text(gaps)} '
                              'Stars: the final state after the orbital rotation (each seed), compared in the FCIDUMP orbitals; the final state before the rotation '
-                             f'is psi_0 of round R. {NO_STATES_NOTE} Values per run in {csv_file("round_state_fidelity")} (with the captured FCI weight, an upper '
-                             'bound on F).', at, 'every run that exported its subspace ground states', result=False, replicates=tuple(seed_lines(cells))))
+                             f'is psi_0 of round R. {PREPARATION_TEXT + " " if not preparations.empty else ""}'
+                             f'{baseline_text(study, baselines, drawn, matches)} {NO_STATES_NOTE} Values per run in '
+                             f'{csv_file("round_state_fidelity")} (with the captured FCI weight, an upper bound on F)'
+                             + (f'; F_prep of the shots of rounds 1..r together for every r, the distribution fidelity F_dist of the raw preparation distribution '
+                                f'and every run whose states were not exported in {csv_file("preparation_state_fidelity")}' if not preparations.empty else '')
+                             + '.', at,
+                             'every run that exported its subspace ground states', result=False,
+                             replicates=(*seed_lines(cells), *baseline_seed_lines(study, baselines, drawn)),
+                             notes=one_experiment_notes(study, at), box=False))
     return made
 
 
 def expected_energy_by_round(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """E_alloc[E_0] - E_FCI against the round, one figure per number of rounds R with a panel per system on one y scale; the realized
-    E_0 - E_FCI as open markers and the final energy after the orbital rotation as stars at R + 0.25."""
+    """E_alloc[E_0] - E_FCI against the round, the headline's scorer and angle reference only (headline_arms), one figure per number of
+    rounds R and sector admission (state_figure_parts) with a panel per system on one y scale; the realized E_0 - E_FCI as open markers
+    and the final energy after the orbital rotation as stars at R + 0.25."""
     expected = read(output, 'expected_subspace_energy')
     if expected.empty:
         return []
     expected, states = add_scorer(expected), add_scorer(read(output, 'round_state_fidelity'))
-    final = rotated_finals(states)
+    expected = headline_arms(output, expected, selection)
+    final, baselines = rotated_finals(states), read(output, 'baseline_state_fidelity')
     made = []
     for count in sorted(expected['rounds'].dropna().unique()):
-        for token, clause, part in angle_reference_parts(output, expected[expected['rounds'] == count]):
+        for token, clause, part in state_figure_parts(output, expected[expected['rounds'] == count]):
             at, cells, fig, axes = round_count_panels(study, part, count)
-            gaps = {}
+            gaps, matches = {}, {}
             for ax, (system, key, title, rows) in zip(np.ravel(axes), cells):
                 gaps[' '.join(title.split())] = per_seed_lines(ax, rows, 'round', 'expected_error')
+                matches[' '.join(title.split())] = draw_baselines(ax, baselines, system, rows, count, 'energy_error')
                 after = finals_of(final, system, key, count)
                 for shots, cell in rows.groupby('shots'):
                     color = budget_color(shots)
@@ -1463,34 +1673,38 @@ def expected_energy_by_round(study: Study, output: Path, selection: Mapping[str,
                     nonpositive_marks(ax, [count + .25] * len(error), error, color)
                 plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=False)
                 ax.set(yscale='log', xlabel='Adaptive round', ylabel=EXPECTED_ERROR if ax is axes[0, 0] else '')
-                ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+                ax.set_xticks(range(int(rows['round'].min()), int(count) + 1))
                 ax.set_title(title, fontsize=plots.TITLE_SIZE * .8)
             budget_legend(axes[0, 0], at)
             axes[0, 0].plot([], [], ls='', marker='o', mfc='none', color='gray', label=r'realized $E_0 - E_\mathrm{FCI}$ (shifted right by 0.08)')
             axes[0, 0].plot([], [], ls='', marker='*', markersize=10, color='gray', label=r'final energy after the orbital rotation ($E - E_\mathrm{FCI}$, at R + 0.25)')
+            baseline_legend(axes[0, 0], baselines, matches)
             plots.legend_below(fig, axes, columns=2)
+            drawn = systems_of(study, at)
             these = states[states.condition.isin(set(part.condition))] if 'condition' in states else states
             made.append(emit(fig, output, f'diagnostics/expected_energy_by_round_rounds{int(count)}{token}',
                              f'Expected subspace energy of every adaptive round from round 2, error to FCI, at R = {int(count)} rounds{clause}: a panel per system '
-                             f'and configuration, on one scale. {EXPECTED_TERMS} Colour: the shot budget; small points: each seed, line: their geometric mean '
+                             f'and configuration, on one scale. {headline_arms_text(at, selection, "expected_subspace_energy")}{EXPECTED_TERMS} Colour: the shot budget; small points: each seed, line: their geometric mean '
                              f'(the expected error can fall below zero: the first-order estimate can lie below FCI). {gap_text(gaps)} Open markers: the realized '
                              'E_0 - E_FCI of the same runs; stars: the final energy after the orbital rotation (each seed), the reported energy '
                              f'({rotation_gain_text(study, these, count) or "no rotated final state saved"}; a log axis shows it as a short step). '
-                             f'{estimate_check_text(cells)} {NO_STATES_NOTE}',
-                             at, 'every run that exported its subspace ground states', result=False, replicates=tuple(seed_lines(cells))))
+                             f'{estimate_check_text(cells)} {baseline_text(study, baselines, drawn, matches)} Baseline energies: E - E_FCI of the rebuilt '
+                             f'state. {NO_STATES_NOTE}', at, 'every run that exported its subspace ground states', result=False,
+                             replicates=(*seed_lines(cells), *baseline_seed_lines(study, baselines, drawn)),
+                             notes=one_experiment_notes(study, at), box=False))
     return made
 
 
 def infidelity_vs_expected_energy(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """1 - F of psi_0 against E_alloc[E_0] - E_FCI, every round from round 2 of every run; one figure per number of rounds R, a panel per
-    system on one scale (both axes)."""
+    """1 - F of psi_0 against E_alloc[E_0] - E_FCI, every round from round 2 of every run of the headline's scorer and angle reference
+    (headline_arms); one figure per number of rounds R and sector admission (state_figure_parts), a panel per system on one scale (both axes)."""
     expected = read(output, 'expected_subspace_energy')
     if expected.empty:
         return []
-    expected = add_scorer(expected)
+    expected = headline_arms(output, add_scorer(expected), selection)
     made = []
     for count in sorted(expected['rounds'].dropna().unique()):
-        for token, clause, part in angle_reference_parts(output, expected[expected['rounds'] == count]):
+        for token, clause, part in state_figure_parts(output, expected[expected['rounds'] == count]):
             at, cells, fig, axes = round_count_panels(study, part, count, sharex=True)
             for ax, (system, _, title, rows) in zip(np.ravel(axes), cells):
                 for shots, cell in rows.groupby('shots'):
@@ -1499,15 +1713,15 @@ def infidelity_vs_expected_energy(study: Study, output: Path, selection: Mapping
                         run = run.sort_values('round')
                         ax.plot(run.expected_error, run.infidelity, ls='-', lw=.6, alpha=.5, color=color, marker='o', markersize=4)
                 plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=True)
-                plots.loglog(ax, EXPECTED_ERROR, r'Infidelity $1 - F$ of $\psi_0$' if ax is axes[0, 0] else '')
+                plots.loglog(ax, EXPECTED_ERROR, r'Infidelity $1 - F$, $F = |\langle\Psi_\mathrm{FCI}|\psi_0\rangle|^2$' if ax is axes[0, 0] else '')
                 ax.set_title(title, fontsize=plots.TITLE_SIZE * .8)
             budget_legend(axes[0, 0], at)
             plots.legend_below(fig, axes, columns=3)
             made.append(emit(fig, output, f'diagnostics/infidelity_vs_expected_energy_rounds{int(count)}{token}',
                              f'Infidelity of psi_0 against the expected subspace energy, every adaptive round from round 2 of every run at R = {int(count)} '
                              f'rounds{clause} (one point each; a thin line joins the rounds of one run): a panel per system and configuration, on one scale. '
-                             f'{STATE_TERMS} {EXPECTED_TERMS} Colour: the shot budget. {NO_STATES_NOTE}', at, 'every run that exported its subspace ground states',
-                             result=False, replicates=tuple(seed_lines(cells))))
+                             f'{headline_arms_text(at, selection, "expected_subspace_energy")}{STATE_TERMS} {EXPECTED_TERMS} Colour: the shot budget. {NO_STATES_NOTE}', at, 'every run that exported its subspace ground states',
+                             result=False, replicates=tuple(seed_lines(cells)), notes=one_experiment_notes(study, at), box=False))
     return made
 
 

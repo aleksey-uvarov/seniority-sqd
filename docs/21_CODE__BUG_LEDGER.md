@@ -3,7 +3,7 @@
 Snapshot: written 2026-09-29 against the working tree, updated 2026-09-30 for `main` after the repository cleanup
 (fix commits below are `main` commits), and updated 2026-10-06 against the working tree of branch `sector-growth` (R-38 to R-43,
 O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21), and on 2026-10-15 against branch `sector-admission` at `36785f52`
-(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; on 2026-10-22 against `main` (O-33; status of O-2 and O-23); on 2026-10-26 against `main` at `934a5f11` (O-34); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
+(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; on 2026-10-22 against `main` (O-33; status of O-2 and O-23); on 2026-10-26 against `main` at `934a5f11` (O-34); on 2026-10-28 against `main` at `66fec44c` with uncommitted report changes (O-35); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
 `sqdlab/legacy/history.py` (`CODE_CHANGES`). Paths marked † live on the tag `investigations-2026-09-30`
 (`docs/solved/README.md`).
 
@@ -459,8 +459,28 @@ owner deferred them as nice-to-haves, not a priority before the paper figures. N
   (`results/fe2s2/important_reruns/figures/diagnostics/`). The N2 figures of the same kind are about 7,400 px tall.
 - **A colour collision.** `uniform_sectors` ("Uniform, active sectors", `plots.SCORERS`) has the same colour, #CC79A7, as the
   HF-seeded HCI curves (`style.CB_PURPLE`). In a panel that drew both, only marker and line style would tell them apart. Since 2026-10-26
-  the two headline figures have their own palette, with HCI in dark grey (`plots.HEADLINE_STYLES`, `HEADLINE_HCI_COLOR`), so the clash
-  remains only in the other figures.
+  the two headline figures have their own palette (`plots.HEADLINE_STYLES`, uniform red), so the clash remains only in the other figures;
+  HCI is pink (HF seed) and grey (AF seed) everywhere again since 2026-10-27 (owner; `HEADLINE_HCI_COLOR`, dark grey, removed).
+- **A log axis can show a single tick label.** `loglog` puts a `NullFormatter` on the minor ticks when an axis spans more than a decade,
+  so an axis with one decade tick inside it is labelled once: the Fe2S2 dimension headline (about 1.8k-70k determinants since the
+  2026-10-27 HCI grid) shows only "10^4". A fix would label some minor ticks (2, 5) when fewer than two decade ticks fall inside the
+  axis; it would change every log axis of that kind, so it waits for the owner (offered 2026-10-27).
+
+### O-35 Ablation "Result" sentences pool rows that differ only in a panel-row knob — OPEN (report text, 2026-10-28)
+
+- **Evidence.** The N2 (10e,14o) `rounds` ablation got `sector_selection` as a panel row on 2026-10-27 (`blocks = ["system",
+  "sector_selection", "angle_method"]`, `studies/n2_14o_window0-13_end_to_end.toml`), so fixed-reference angles now appear in two arms:
+  every state from round 1 (1e5-1e7) and D_res > 1e-6 admission (1e5-1e8). The table splits them; the caption's sentence for
+  fixed-reference angles does not. It reads "at each panel's largest budget the paired fold is 0.9 to 0.93, below 1 in 3 of 3 panels;
+  over all budgets 0.92 (Wilcoxon p = 0.25, ...)". 0.90-0.93 are the admission rows at 1e8 alone: the fixed-sector rows' largest budget
+  (1e7: ×0.95 / 0.98 / 0.97) is missing, and there are 3 panels, not 6. 0.92 mixes both arms: from the table's rounded ratios the 12
+  admission rows give a geometric mean of 0.905 and the 21 rows of both arms 0.923.
+- **Where.** `provenance.paired_result_text` writes one sentence per `curves_by` value. Its panels are `system` plus the non-effect
+  columns of the effects table, and it takes the Wilcoxon row per `curves_by` value from the tests table. Why `sector_selection` does
+  not separate the panels (absent from the effects table, or dropped earlier) was not traced.
+- **Not affected.** The table rows and the figures. Other ablations whose `blocks` hold a knob besides `system` were not checked.
+- **Data impact.** None (caption text). The owner was told on 2026-10-27 not to quote that sentence in the manuscript.
+- **Fix.** Group the effects and the paired test by every panel-row knob as well as `curves_by`, one sentence per combination.
 
 ### O-14 Uncommitted fixes — RESOLVED (2026-09-30)
 

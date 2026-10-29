@@ -370,7 +370,10 @@ With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_s
   split spins on since 2026-10-20 (owner), from the experiment `studies/n2_important_reruns.toml` declares (run 2026-10-20, reps 1-3,
   5 replicates, the CCSD sidecars next to each FCIDUMP, no CCSD bundle); the legacy split-spins-off data stays as a variant.
 - HCI: `experiments/fe2s2_hci_seed_comparison.py` (HF vs antiferromagnetic Néel seeds, PyCI and PySCF);
-  `sqdlab/baselines.py` caches HCI curves.
+  `sqdlab/baselines.py` caches HCI curves. `[benchmark.hci] eps` is one threshold list for every seed or a table of one list per seed
+  (`baselines.seed_thresholds`; a single list keeps its cache identity; owner, 2026-10-27: the Fe2S2 grid of about ten points per seed
+  around the headline dimension); `labelled_eps` names the labelled thresholds of the headline dimension figures, and `lines = false` draws
+  HCI as markers only (seed: marker; no study uses it: the owner kept the line across the jumps of the converged dimension).
 
 ### 3.13 Sweep orchestration — ACTIVE
 
@@ -410,7 +413,7 @@ force-added analysis scripts (`372902de`).
   `references.py` (FCI per FCIDUMP, frame identity by integrals; PyCI below `MATRIX_FREE_MIN_DETS = 1_000_000` determinants, PySCF
   matrix-free `direct_spin1` above, convergence checked, bug ledger R-42), `analysis.py`, `stats.py`, `benchmark.py`,
   `ablate.py`, `diagnose.py`, `rounds.py`, `power.py`, `figures.py`, `tables.py`, `parity.py`, `report.py`
-  (`python -m sqdlab.report studies/<s>.toml`), `inventory.py`. Output (not tracked): `results/<s>/previous_data/` (the original runs, `studies/<s>.toml`) and `results/<s>/important_reruns/` (the re-runs, `studies/<s>_important_reruns.toml`), whose `unrotated/` subfolder is the `--energy before` view.
+  (`python -m sqdlab.report studies/<s>.toml`), `inventory.py`. Output (not tracked): `results/<s>/previous_data/` (the original runs, `studies/<s>.toml`) and `results/<s>/important_reruns/` (the re-runs, `studies/<s>_important_reruns.toml`), whose `unrotated/` subfolder is the `--energy before` view. A copy with the figure boxes in the captions (`fixed_conditions_in_caption`) is `results/<s>/important_reruns_fixed_conditions_in_caption/` (2026-10-27; made by `experiments/manuscript_datapoints_queue_2026-10-26/report_fixed_conditions_in_caption.py studies/<s>_important_reruns.toml` after the report, from its cache; `unrotated/` has none).
   `sqdlab/legacy/` (`history.py` `CODE_CHANGES`, `windows.py`, `probes.py`) tags legacy data by code epoch and is
   declared temporary.
   Report conventions (`studies/*_important_reruns.toml`): the energy of a rotated run is `err_after`, and every rotated run also
@@ -460,7 +463,9 @@ force-added analysis scripts (`372902de`).
   Since 2026-10-26 (owner: less cluttered legends and figures) a reference line (`plots.reference_line`: chemical accuracy, the dimension
   lines, the admission threshold, the number of UCSF states) has no legend entry: `figures.emit` names it on the line itself
   (`plots.name_reference_lines`, once the figure is drawn: at the end or side where the name covers the fewest data points, no other name and no
-  other reference line; dimension lines are named `Hilbert space` and `$\Omega \in \{...\}$ sectors`). HCI is data and keeps its entry. A
+  other reference line; dimension lines are named `Hilbert space` and `$\Omega \in \{...\}$ sectors`). The HCI threshold labels go the same
+  way, before the legends (`plots.place_point_labels`, 2026-10-27: a corner or side of the point covering the fewest markers, no other text,
+  inside the panel). HCI is data and keeps its entry. A
   legend names only what tells its curves apart (`plots.shared_legend_parts`, at legend time): a part of an entry (cut at top-level `, `/`; `)
   goes to the box when every entry stating its kind states the same and no entry of the same family lacks it; the first part never moves,
   and nothing moves when two entries would read the same (`figures.shared_lines` formats them, e.g. `UCJ-SQD: reps = 3`). Since 2026-10-26
@@ -502,7 +507,7 @@ force-added analysis scripts (`372902de`).
   set of sectors, so their files are named `<system>_fixed_and_expandingsectors_error_vs_{shots,dimension}_headline`.
   The two headline figures give every curve its own colour and marker (owner, 2026-10-26; `plots.HEADLINE_STYLES`,
   `figures.headline_curve_styles`): the headline electric blue (a further round count navy), the fixed-sector curve purple, uniform sampling
-  red, UCJ-SQD black, HCI dark grey; a headline coloured by seniority set keeps those colours. Every other figure keeps the scorer colours.
+  red, UCJ-SQD black, HCI pink (HF seed) and grey (AF seed); a headline coloured by seniority set keeps those colours. Every other figure keeps the scorer colours.
   The round tables (`round_metrics`, `sector_shots`, `round_run_links`, `round_score_statistics`, `round_score_histogram`) carry a run id only;
   `round_runs.csv` holds each run's history file and settings, and `store.read_rounds` joins them; `round_score_histogram` keeps only the
   headline experiment's runs, the ones its figure draws.
@@ -527,6 +532,32 @@ force-added analysis scripts (`372902de`).
   `ffsim.apply_orbital_rotation(v, U)`). Results are cached per state file in `<report output>/cache/subspace_states`.
   `subspace_state_roots` names sweep roots of reruns with the export; a rerun's states stand for a record's run only when its
   `round_history` file is byte-identical.
+  `[diagnostics] baseline_state_analyses = true` (off by default, owner 2026-10-27) runs `baseline_states.py`, which puts the baselines into
+  `infidelity_by_round` and `expected_energy_by_round`: the UCJ circuit state (a line), the UCJ-SQD final state of every replicate of the UCJ
+  curves the benchmark figures draw (squares around R + 0.5) and, per shot budget, the converged HCI state of the `[benchmark.hci]` grid
+  nearest in size to the round-R subspace (diamonds around R + 0.8) (`baseline_state_fidelity.csv`, with <S^2>). No baseline run saved a
+  state, so each is rebuilt: the UCJ state and the UCJ-SQD draws, subspace and solve as `standard_sqd.py` does them from the run's seed and
+  CCSD amplitudes (it must give the recorded drawn and subspace dimensions), the HCI state by rerunning
+  `experiments/fe2s2_hci_seed_comparison.grow_pyci_hci` at the threshold (it must give `hci.csv`'s dimension and energy). Cached in the
+  same folder. The split-spin UCJ-SQD solve takes the lowest root of any spin, so a UCJ-SQD state can be of another spin (F = 0).
+  `[diagnostics] preparation_state_analyses = true` (off by default, owner 2026-10-27) runs `preparation_states.py`: for every round of
+  every matched run, from the round's shots and from every shot through it, the preparation fidelity F_prep = sum_j w_j |<Psi_FCI|phi_j>|^2
+  and the distribution fidelity F_dist of the raw preparation distribution q (before spin completion), over the UCSF states the round
+  funded (`preparation_state_fidelity.csv`, with the psi_0 fidelity before and after the round from `round_state_fidelity.csv`; kernel
+  `subspace_states.ucsf_vector` / `preparation_quality`); `infidelity_by_round` draws 1 - F_prep of each round's shots as a dashed
+  line per budget and of the whole run's shots as open pentagons at R + 0.25, for the runs it draws psi_0 of (owner, 2026-10-27: one
+  figure, no separate families). The three per-round state families (`infidelity_by_round`, `expected_energy_by_round`,
+  `infidelity_vs_expected_energy`) draw only the headline's shot allocation scorer and angle reference (`figures.headline_arms`) and
+  are one figure per R and sector admission scorer and threshold (`figures.state_figure_parts`; owner, 2026-10-27: too many panels,
+  uniform allocation gives nearly the same states, no fixed-reference angles), with no box and no title above the panels (2026-10-28):
+  `emit(box=False)` puts the box's lines and the experiment (`figures.one_experiment_notes`) in the caption. `tables.final_state_table`
+  (`final_state_fidelity.tex`) gives the final 1 - F of each state of that figure at R for the headline experiment. Shots come from `round_history`; the states
+  from `ucsf_states.RunStates.round_preparations`, which keeps each state as the round sampled it and lists a state it cannot rebuild
+  (a psi_0-referenced state of a run without an export, a cache miss) with the reason, so its shots are counted missing and no F is
+  reported for that scope; runs without an export are covered where no psi_0 is needed (fixed-reference angles, round 1). A recorded path
+  of a removed worktree is read at its place in this checkout (`ucsf_states.run_arguments`; the caches are keyed by contents). The UCSF
+  amplitudes are interleaved-phase and get the per-determinant sign in `ucsf_vector`; every exported run checks it against the capture
+  fractions it recorded. Coverage and cost are appended to `round_diagnostics.md`; cached in `<report output>/cache/preparation_states`.
 - Notebooks (LEGACY for figures, per `docs/sqdlab_analysis_coverage.md`†): `notebooks/*.ipynb` with helpers
   `plot_fe2s2.py`, `plot_n2.py`, `plot_adaptive.py`, `plot_style.py`, `sweep_loading.py`, `fitting_models.py`,
   `adaptive_sampling_lib.py`, `latex_formating_utils.py`, `utils_comparing_prob_dist.py` (`FCIAnalyzer`, imported

@@ -185,6 +185,24 @@ def test_hci_curves_are_one_per_seed_and_frame():
     assert all(np.all(np.diff(line.get_xdata()) > 0) for line in lines)
 
 
+def test_a_point_label_moves_off_the_points_of_another_curve():
+    """2026-10-27 (owner): the AF seed's 1e-4 label sat on HF points above and to the right of it; it takes a free corner instead."""
+    fig, axes = plots.grid(1, 1)
+    ax = axes[0, 0]
+    hci = pd.DataFrame({'dim': [1000., 1e4, 1e5], 'err': [1e-2, 1e-3, 1e-4], 'eps': [1e-3, 1e-4, 1e-5], 'seed': 'af', 'frame': 'CASSCF'})
+    figures.hci_curves(ax, hci, label_eps=True, lines=False, labelled=[1e-4])
+    ax.set(xscale='log', yscale='log', xlim=(500, 2e5), ylim=(5e-5, 2e-2))
+    label, = ax.texts
+    fig.draw_without_rendering()
+    box = label.get_window_extent(fig.canvas.get_renderer())
+    ax.plot(*ax.transData.inverted().transform([(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2]), 'rs')     # a point under the label, above right
+    plots.place_point_labels(fig)
+    assert label.get_gid() == plots.POINT_LABEL and label.xyann != (4, 3)
+    points = plots._data_points(ax)
+    box = label.get_window_extent(fig.canvas.get_renderer())
+    assert not ((points[:, 0] >= box.x0) & (points[:, 0] <= box.x1) & (points[:, 1] >= box.y0) & (points[:, 1] <= box.y1)).any()
+
+
 def test_line_styles_follow_the_round_count_not_the_order_of_appearance():
     """R ascending: the smallest round count is solid, the next dashed, wherever it first appears; a missing one (uniform sampling) is solid."""
     frame = pd.DataFrame({'condition': ['a', 'a', 'b', 'b'], 'rounds': [9., 3., np.nan, 9.]})

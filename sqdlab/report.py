@@ -23,7 +23,8 @@ from .references import study_references, attach_errors
 from .layout import report_lock
 from .provenance import Provenance
 from .store import MANIFEST, manifest as headline_manifest
-from . import ablate, benchmark, diagnose, dimension_comparison, figures, parity, plots, power, raw, round_states, rounds, seniority, tables
+from . import (ablate, baseline_states, benchmark, diagnose, dimension_comparison, figures, parity, plots, power, preparation_states, raw, round_states,
+               rounds, seniority, tables)
 
 GENERATED = ('csv', 'figures', 'tables', 'raw')
 NOTES = ('diagnostics.md', 'round_diagnostics.md', 'parity_report.md')      # the text reports the analysis modules write; prefixed by prefix_files
@@ -77,6 +78,8 @@ def _run(study: Study, *, output_dir: str | Path | None, force: bool, dry_run: b
     diagnose.run(study, runs, output_dir=output, issues=issues.frame())
     rounds.run(study, runs, samples=samples, output_dir=output, prefix=prefix)
     round_states.run(study, runs, samples=samples, output_dir=output)
+    baseline_states.run(study, output_dir=output)
+    preparation_states.run(study, runs, samples=samples, output_dir=output)
     seniority.run(study, refs, output_dir=output)
     dimension_comparison.run(study, output)
     provenance = Provenance.build(study, refs, runs, issues)

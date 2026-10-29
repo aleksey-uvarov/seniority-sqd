@@ -216,9 +216,18 @@ def test_analysis_sections_are_validated(tmp_path: Path) -> None:
     load_study(write_study(tmp_path, ANALYSIS + hci))
     for old, new, message in (('frames = ["canonical"]', 'frames = ["nope"]', "not frames of any system"),
                               ('eps = [0.1]', 'epss = [0.1]', "missing key"),
-                              ('eps = [0.1]', 'eps = [0.1]\nseeds = ["xx"]', "seeds")):
+                              ('eps = [0.1]', 'eps = [0.1]\nseeds = ["xx"]', "seeds"),
+                              ('eps = [0.1]', 'eps = { hf = [0.1], xx = [0.2] }', "one such list per seed"),
+                              ('eps = [0.1]', 'eps = { hf = [] }', "one such list per seed"),
+                              ('eps = [0.1]', 'eps = [0.1]\nlines = "no"', "lines")):
         with pytest.raises(ConfigError, match=message):
             load_study(write_study(tmp_path, ANALYSIS + hci.replace(old, new)))
+    # 2026-10-27 (owner, the Fe2S2 dense grid): one threshold list per seed; a single list still serves every seed (same cache identity)
+    from sqdlab.baselines import seed_thresholds
+    per_seed = load_study(write_study(tmp_path, ANALYSIS + hci.replace('eps = [0.1]', 'lines = false\neps = { hf = [0.1, 0.05], af = [0.2] }')))
+    settings = per_seed.sections["benchmark"]["hci"]
+    assert seed_thresholds(settings, "hf") == [0.1, 0.05] and seed_thresholds(settings, "af") == [0.2]
+    assert seed_thresholds({"eps": [0.1]}, "af") == [0.1] and seed_thresholds({"eps": {"hf": [0.1]}}, "af") == []
 
 
 def test_power_section_is_validated(tmp_path: Path) -> None:

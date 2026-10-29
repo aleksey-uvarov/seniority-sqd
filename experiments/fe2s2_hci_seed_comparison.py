@@ -109,6 +109,13 @@ def run_pyci_hci(fcidump_path, occs, eps, seed="hf", fe1_orbs=DEFAULT_FE1_ORBS,
     Returns a DataFrame with the (num_dets, energy) trajectory, one row per
     growth iteration (row 0 = the seed space, before any HCI selection).
     """
+    return grow_pyci_hci(fcidump_path, occs, eps, seed, fe1_orbs, fe2_orbs, tol)[0]
+
+
+def grow_pyci_hci(fcidump_path, occs, eps, seed="hf", fe1_orbs=DEFAULT_FE1_ORBS,
+                  fe2_orbs=DEFAULT_FE2_ORBS, tol=1.0e-9):
+    """run_pyci_hci's trajectory, with the converged wavefunction (its
+    determinants) and ground-state vector."""
     ham = pyci.hamiltonian(str(fcidump_path))
     wfn = pyci.fullci_wfn(ham.nbasis, *occs)
 
@@ -136,7 +143,7 @@ def run_pyci_hci(fcidump_path, occs, eps, seed="hf", fe1_orbs=DEFAULT_FE1_ORBS,
         sizes.append(len(wfn))
         energies.append(e_vals[0])
 
-    return pd.DataFrame({"num_dets": sizes, "energy": energies})
+    return pd.DataFrame({"num_dets": sizes, "energy": energies}), wfn, e_vecs[0]
 
 
 def run_pyci_hci_convergence_curve(fcidump_path, occs, eps_list, seed="hf",

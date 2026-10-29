@@ -16,7 +16,16 @@ Terms:
 - expected subspace energy of round r: the mean of the round's subspace ground-state energy E_0(S_r) over the shot noise of
   round r's draws, given everything before them (the bag S_{r-1} and psi_0 of round r - 1, round r's states and shots). Its
   first-order estimate (``expected_round_energy``) corrects the realized E_0(S_r) by the difference between the expected and
-  the realized first-order lowering of the round's new determinants.
+  the realized first-order lowering of the round's new determinants;
+- preparation phi_j: a UCSF state a round drew shots from, normalized, as the run sampled it (``ucsf_vector`` puts its
+  interleaved-phase amplitudes into this layout); w_j = shots_j / total shots of the batches considered (one round, or every
+  round through r);
+- preparation fidelity F_prep = sum_j w_j |<Psi_FCI|phi_j>|^2: the FCI fidelity of the shot-weighted mixture of preparations
+  (never a coherent sum of them);
+- raw preparation distribution q_d = sum_j w_j |<d|phi_j>|^2: the distribution the draws come from, before spin completion
+  (not the distribution of the collected space);
+- distribution fidelity F_dist = (sum_d sqrt(q_d |<d|Psi_FCI>|^2))^2: the classical fidelity (Bhattacharyya coefficient
+  squared) of q with the FCI determinant distribution; 1 when q is the FCI distribution, whatever the phases.
 """
 from __future__ import annotations
 
@@ -82,9 +91,12 @@ class FullSpaceHamiltonian:
         return int(np.prod(self.shape))
 
     def apply(self, vector: np.ndarray) -> np.ndarray:
-        """H vector without the core energy (flat)."""
+        """H vector without the core energy (flat; a complex vector's real and imaginary parts go through separately, H being real)."""
         from pyscf.fci import direct_spin1
-        return direct_spin1.contract_2e(self.h2e, np.asarray(vector).reshape(self.shape), self.norb, self.nelec).ravel()
+        vector = np.asarray(vector)
+        if np.iscomplexobj(vector):
+            return self.apply(vector.real) + 1j * self.apply(vector.imag)
+        return direct_spin1.contract_2e(self.h2e, vector.reshape(self.shape), self.norb, self.nelec).ravel()
 
     def energy(self, vector: np.ndarray) -> float:
         """<v|H|v> / <v|v>."""
@@ -104,6 +116,46 @@ def fidelity(state: np.ndarray, reference: np.ndarray) -> float:
 def captured_weight(addresses: np.ndarray, reference: np.ndarray) -> float:
     """The reference's weight on the determinants at ``addresses``: an upper bound on the fidelity of any state on them."""
     return float(np.sum(np.abs(reference[addresses]) ** 2) / np.vdot(reference, reference).real)
+
+
+def ucsf_vector(occupations: np.ndarray, amplitudes: np.ndarray, norb: int, nelec: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+    """(flat PySCF addresses, normalized amplitudes in PySCF's phase) of a UCSF state: interleaved occupation vectors (alpha_0, beta_0,
+    alpha_1, ...) and amplitudes in their interleaved phase convention (utilcsf's, a0 b0 a1 b1 ...). Moving a determinant's creation
+    operators to alpha-then-beta order costs the sign ``utils_sample_reallocation_optimized.pyci_to_interleaved_phase`` (PyCI's
+    convention is PySCF's); the order of the determinants is kept."""
+    from utils_sample_reallocation_optimized import pyci_to_interleaved_phase
+    occupations = np.asarray(occupations)
+    alpha, beta = occupation_strings(occupations)
+    amplitudes = pyci_to_interleaved_phase(occupations) * np.asarray(amplitudes, dtype=float)
+    return string_addresses(alpha, beta, norb, nelec), amplitudes / np.linalg.norm(amplitudes)
+
+
+def preparation_quality(preparations: list[tuple[np.ndarray, np.ndarray, int]], reference: np.ndarray) -> dict[str, float]:
+    """F_prep and F_dist of shot batches, each (addresses, amplitudes, shots): a preparation over the determinants at ``addresses``
+    (normalized here) drawn ``shots`` > 0 times; ``reference`` the FCI vector (flat). Sparse: only the preparations' determinants are
+    read; a determinant of several batches (one state in several rounds, or overlapping supports) gets their summed weights. Also the
+    number of determinants with q_d > 0 and the FCI weight on them (an upper bound on F_dist)."""
+    shots = np.array([n for _, _, n in preparations], dtype=float)
+    if not len(shots) or (shots <= 0).any():
+        raise ValueError('every preparation must have shots')
+    weights = shots / shots.sum()
+    norm = np.vdot(reference, reference).real
+    amplitudes = [np.asarray(c) / np.linalg.norm(c) for _, c, _ in preparations]
+    fidelity = sum(w * abs(np.vdot(reference[a], c)) ** 2 for w, (a, _, _), c in zip(weights, preparations, amplitudes)) / norm
+    support, position = np.unique(np.concatenate([a for a, _, _ in preparations]), return_inverse=True)
+    q = np.bincount(position, weights=np.concatenate([w * np.abs(c) ** 2 for w, c in zip(weights, amplitudes)]))
+    p = np.abs(reference[support]) ** 2 / norm
+    return dict(preparation_fidelity=float(fidelity), distribution_fidelity=float(np.sum(np.sqrt(q * p)) ** 2),
+                distribution_support=len(support), fci_weight_on_support=float(p.sum()))
+
+
+def capture_fraction(addresses: np.ndarray, amplitudes: np.ndarray, sigma: np.ndarray) -> float:
+    """v^2 / ||r||^2 of a state outside the bag of psi_0: v = <phi|H|psi_0> and r = <d|H|psi_0> on phi's support, from sigma = H psi_0
+    (FullSpaceHamiltonian.apply; the core energy drops out off the bag). The capture fraction the run records for every scored candidate
+    (utils_sample_reallocation_optimized.capture_fraction, computed in the interleaved phase): equal only when phi's phases are right."""
+    residual = sigma[addresses]
+    norm = float(residual @ residual)
+    return float(np.dot(amplitudes, residual) ** 2 / (np.dot(amplitudes, amplitudes) * norm)) if norm > 0 else float('nan')
 
 
 def orbital_rotation(vector: np.ndarray, rotation: np.ndarray, norb: int, nelec: tuple[int, int]) -> np.ndarray:

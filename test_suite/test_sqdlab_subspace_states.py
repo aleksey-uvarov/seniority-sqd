@@ -294,6 +294,26 @@ def test_state_figures_split_by_the_angle_reference_of_their_experiments(tmp_pat
     assert [token for token, _, _ in figures.angle_reference_parts(tmp_path, frame[frame.condition != 'b'])] == ['']       # one reference: no split
 
 
+def test_the_state_figures_split_by_sector_admission_and_keep_the_headline_scorer_and_angle_reference(tmp_path):
+    from sqdlab import figures
+    (tmp_path / 'csv').mkdir()
+    pd.DataFrame({'condition': ['a', 'b', 'c', 'd'],
+                  'sector_admission_scorer': ['support_residual_norm', 'support_residual_norm', 'two_state_energy_lowering', np.nan],
+                  'sector_admission_threshold': [1e-6, 1e-10, 1e-6, np.nan],
+                  'en_csf_angle_reference': ['previous_round_psi0', 'previous_round_psi0', 'fixed_reference', 'fixed_reference']}).to_csv(
+        tmp_path / 'csv' / 'round_runs.csv', index=False)
+    frame = pd.DataFrame({'condition': ['a', 'b', 'c', 'd', 'a']})
+    parts = figures.admission_parts(tmp_path, frame)
+    assert [(token, len(rows)) for token, _, rows in parts] == [('_admission_support_residual_norm_1e-6', 2), ('_admission_support_residual_norm_1e-10', 1),
+                                                                ('_admission_two_state_energy_lowering_1e-6', 1), ('', 1)]   # fixed sectors: no token
+    assert 'D_res > 1e-6' in parts[0][1] and parts[3][1] == ', no sector admission'
+    assert [token for token, _, _ in figures.admission_parts(tmp_path, frame[frame.condition == 'a'])] == ['']           # one admission: no split
+    rows = pd.DataFrame({'condition': ['a', 'a', 'b', 'c', 'd'], 'method': ['en', 'uniform_sectors', 'en', 'en', 'en'], 'amp_access': False})
+    kept = figures.headline_arms(tmp_path, rows, {'condition': ['a'], 'method': ['en'], 'amp_access': [False], 'rounds': [3]})
+    assert kept[['condition', 'method']].values.tolist() == [['a', 'en'], ['b', 'en']]        # psi_0 angles, exact PT: no uniform, no fixed reference
+    assert figures.headline_arms(tmp_path, rows, {}).equals(rows)                              # no headline: every row
+
+
 def test_the_round_score_legend_names_every_budget(monkeypatch):
     from pathlib import Path
     from sqdlab import config, figures

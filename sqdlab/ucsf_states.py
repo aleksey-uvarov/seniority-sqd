@@ -1,5 +1,6 @@
 """The UCSF states an adaptive run drew from in each round, rebuilt from main.py's caches and its exported subspace ground
-states (``round_psi0_*.npz``), for the expected subspace energy (``sqdlab.round_states``).
+states (``round_psi0_*.npz``), for the expected subspace energy (``sqdlab.round_states``) and the preparation diagnostics
+(``sqdlab.preparation_states``).
 
 A state's sampling distribution is |amplitude|^2 over its determinants (adaptive_sample). Round-1 states, and every state of a
 run with fixed-reference angles, are the UCSF cache entry's. With psi_0-referenced angles (main.py --en_csf_angle_reference
@@ -8,8 +9,9 @@ angles; it is read back from the rebuild cache (psi0_referenced_ucsfs/) under th
 the export holds bit for bit: the bag of round t - 1, psi_0 and E_0 of round t - 1, and the candidates H connects to psi_0
 (the round's rows of round_history with an admission score, in UCSF order).
 
-Nothing is computed that the run did not cache: a CSF or UCSF cache miss, or a rebuild cache miss, raises StateCacheMiss (a
-miss means the inputs differ from the run's, so the states could not be the ones it sampled). The cache keys mirror main.py's
+Nothing is computed that the run did not cache: a CSF or UCSF cache miss raises StateCacheMiss, and so does a rebuild cache
+miss for ``round_states``, while ``round_preparations`` lists the states it could not rebuild (a miss means the inputs differ
+from the run's, so the states could not be the ones it sampled). The cache keys mirror main.py's
 (the block after "Cache setup" in its ``__main__``); a change there shows up here as a miss, never as other states.
 """
 from __future__ import annotations
@@ -26,14 +28,25 @@ class StateCacheMiss(LookupError):
     """A cache the run wrote is missing or does not match: its states cannot be rebuilt without recomputing them."""
 
 
+RECORDED_PATHS = ('input', 'cache_dir', 'mo_energy_file')         # main.py arguments that name files of the machine and checkout the run ran in
+
+
 def run_arguments(config: dict[str, Any]) -> argparse.Namespace:
-    """main.py's arguments of a run, from its record's ``config`` (main.py's parser defaults for everything it does not hold)."""
+    """main.py's arguments of a run, from its record's ``config`` (main.py's parser defaults for everything it does not hold). A recorded
+    path that does not exist is replaced by its place in this checkout (``layout.repo_relative``) when that exists: a run of a sibling worktree
+    whose data moved here after the worktree was removed. The caches are keyed by file contents, never by paths, so a moved cache still
+    hits only for the run's own inputs."""
     import main
+    from .layout import REPO_ROOT, repo_relative
     args = main.make_parser().parse_args([config['input_molecule'], *(str(config[k]) for k in
                                           ('lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf'))])
     for key, value in config.items():
         if hasattr(args, key):
             setattr(args, key, value)
+    for key in RECORDED_PATHS:
+        path = getattr(args, key, None)
+        if path and not os.path.exists(path) and (REPO_ROOT / repo_relative(path)).exists():
+            setattr(args, key, str(REPO_ROOT / repo_relative(path)))
     return args
 
 
@@ -107,30 +120,58 @@ class RunStates:
     def round_states(self, exported: Any, history: pd.DataFrame) -> dict[int, dict[str, Any]]:
         """{round: {uid: state}} of the states each round drew from (the round's active states; a state is (determinant
         occupations, decimals, amplitudes) as main.py builds it). ``exported``: the run's round_psi0 file (np.load), whose
-        rounds must be 1..R without a gap (a round whose diagonalization failed admits nothing and breaks the chain)."""
+        rounds must be 1..R without a gap (a round whose diagonalization failed admits nothing and breaks the chain); any state
+        that cannot be rebuilt raises StateCacheMiss."""
         rounds = [int(r) for r in exported['round']]
         if rounds != list(range(1, len(rounds) + 1)):
             raise StateCacheMiss(f'the exported rounds {rounds} have a gap')
-        current = dict(zip(self.uids, self.ucsfs))
-        occupations = interleaved_occupations(exported['alpha_strings'], exported['beta_strings'], int(exported['norb']))
-        result = {}
+        active = {r: [str(u) for u in exported[f'active_uids_round{r}']] for r in rounds}
+        states, missing = self.round_preparations(active, history, exported)
         for r in rounds:
-            active = [str(u) for u in exported[f'active_uids_round{r}']]
+            if missing[r]:
+                raise StateCacheMiss(next(iter(missing[r].values())))
+        return states
+
+    def round_preparations(self, active: dict[int, list[str]], history: pd.DataFrame, exported: Any = None
+                           ) -> tuple[dict[int, dict[str, Any]], dict[int, dict[str, str]]]:
+        """({round: {uid: state}}, {round: {uid: why}}): the states of ``active`` ({round: its active uids}, rounds 1..R) as each round
+        drew from them, and those that cannot be rebuilt, with the reason. A state admitted in round t >= 2 under psi_0-referenced angles
+        is the rebuild of round t, from psi_0 of round t - 1, and stays so in every later round (adaptive_sample never rebuilds a state
+        it has drawn from); it cannot be rebuilt without ``exported`` (the run's round_psi0 file, np.load: the rebuild cache is keyed by
+        the bag and psi_0 of round t - 1) or on a rebuild cache miss, and is then missing in round t and after, never replaced by its
+        fixed-reference state."""
+        current, gone = dict(zip(self.uids, self.ucsfs)), {}
+        exported_rounds = [int(r) for r in exported['round']] if exported is not None else []
+        occupations = (interleaved_occupations(exported['alpha_strings'], exported['beta_strings'], int(exported['norb']))
+                       if exported is not None and self.builder is not None else None)
+        states, missing = {}, {}
+        for r in sorted(active):
             if r > 1 and self.builder is not None:
-                previous = {str(u) for u in exported[f'active_uids_round{r - 1}']}
-                newly = sorted({u for u in active if u not in previous}, key=self.index_of_uid.__getitem__)
+                previous = set(active.get(r - 1, ()))
+                newly = sorted({u for u in active[r] if u not in previous}, key=self.index_of_uid.__getitem__)
                 candidates = history.loc[(history['round'] == r) & history['admission_score'].notna(), 'uid'].astype(str)
                 rebuilt_uids = newly if self.rebuild_admitted_only else sorted(candidates, key=self.index_of_uid.__getitem__)
-                if rebuilt_uids:
-                    rebuilt = self.builder.cached_states(rebuilt_uids, occupations[:int(exported['bag_size'][r - 2])],
-                                                         float(exported['energy'][r - 2]), exported[f'coefficients_round{r - 1}'])
+                why = None
+                if rebuilt_uids and exported is None:
+                    why = (f'round {r}: admitted under psi_0-referenced angles, and the run did not export psi_0 '
+                           '(main.py --export_subspace_ground_states), which keys its rebuild cache')
+                elif rebuilt_uids and r - 1 not in exported_rounds:
+                    why = f'round {r}: psi_0 of round {r - 1} was not exported (its diagonalization failed), which keys the rebuild cache'
+                elif rebuilt_uids:
+                    k = exported_rounds.index(r - 1)
+                    rebuilt = self.builder.cached_states(rebuilt_uids, occupations[:int(exported['bag_size'][k])],
+                                                         float(exported['energy'][k]), exported[f'coefficients_round{r - 1}'])
                     if rebuilt is None:
-                        raise StateCacheMiss(f'round {r}: no cached rebuild of its {len(rebuilt_uids)} candidates for this psi_0')
-                    if set(newly) - set(rebuilt):
+                        why = f'round {r}: no cached rebuild of its {len(rebuilt_uids)} candidates for this psi_0'
+                    elif set(newly) - set(rebuilt):
                         raise ValueError(f'round {r}: admitted states that were not candidates: {sorted(set(newly) - set(rebuilt))[:3]}')
-                    current.update({u: rebuilt[u] for u in newly})
-            result[r] = {u: current[u] for u in active}
-        return result
+                    else:
+                        current.update({u: rebuilt[u] for u in newly})
+                if why is not None:
+                    gone.update(dict.fromkeys(newly, why))
+            states[r] = {u: current[u] for u in active[r] if u not in gone}
+            missing[r] = {u: gone[u] for u in active[r] if u in gone}
+        return states, missing
 
 
 def interleaved_occupations(alpha: np.ndarray, beta: np.ndarray, norb: int) -> np.ndarray:

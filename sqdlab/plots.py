@@ -62,10 +62,9 @@ ADMISSION_LINESTYLES = {'support_residual_norm': '--', 'two_state_energy_lowerin
 CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.CB_PURPLE, style.CB_SKY, '#7f7f7f', 'black')
 # The two headline figures (error against shots and against dimension): one colour and one marker per curve (owner, 2026-10-26). The
 # headline in electric blue (a further round count or experiment in navy), the fixed-sector curve ([benchmark.fixed_sectors]) in purple,
-# uniform sampling in red; UCJ-SQD stays black (UCJ_STYLES) and HCI is dark grey (HEADLINE_HCI_COLOR). A headline coloured by seniority
-# set (figures.colored_sets) keeps those colours.
+# uniform sampling in red; UCJ-SQD stays black (UCJ_STYLES) and HCI keeps pink (HF seed) and grey (AF seed; owner, 2026-10-27). A headline
+# coloured by seniority set (figures.colored_sets) keeps those colours.
 HEADLINE_STYLES = {'headline': (('#1F51FF', 'o'), ('#0A2472', 'D')), 'fixed_sectors': (('#7B2CBF', 's'), ('#3C096C', 'P')), 'uniform': (('#E3170A', '^'),)}
-HEADLINE_HCI_COLOR = '#4D4D4D'
 
 
 def file_prefix(study: Study) -> str:
@@ -499,6 +498,48 @@ def name_reference_lines(fig: Figure) -> None:
             blocked.append(best[2])
 
 
+# A point label (gid POINT_LABEL: the HCI thresholds of the headline dimension figures) goes to one side of its point, above right first:
+# (dx, dy) in points, and the alignment that keeps the text on that side (place_point_labels); the four corners, then the four sides
+POINT_LABEL = 'point_label'
+POINT_LABEL_PLACES = ((4, 3, 'left', 'bottom'), (4, -3, 'left', 'top'), (-4, 3, 'right', 'bottom'), (-4, -3, 'right', 'top'),
+                      (5, 0, 'left', 'center'), (-5, 0, 'right', 'center'), (0, 5, 'center', 'bottom'), (0, -5, 'center', 'top'))
+
+
+def place_point_labels(fig: Figure) -> None:
+    """Move every point label (an annotation with gid :data:`POINT_LABEL`) to the place by its point (:data:`POINT_LABEL_PLACES`) where it
+    covers the fewest data points (markers at their full size; a reference line it crosses counts two), no other text and stays inside its
+    panel (owner, 2026-10-27: a threshold label of one HCI seed sat on the points of the other). Call once every curve is drawn and before
+    the legends, which then avoid the labels."""
+    fig.draw_without_rendering()
+    renderer = fig.canvas.get_renderer()
+    for ax in fig.axes:
+        labels = [text for text in ax.texts if text.get_gid() == POINT_LABEL]
+        if not ax.get_visible() or not labels:
+            continue
+        points = _data_points(ax)
+        frame = ax.get_window_extent(renderer)
+        blocked = [text.get_window_extent(renderer) for text in ax.texts if text.get_visible() and text.get_gid() != POINT_LABEL]
+        references = [(line.reference_vertical, ax.transData.transform((line.reference_value, line.reference_value)))
+                      for line in ax.get_lines() if getattr(line, 'reference_name', None) and line.get_visible()]
+        for text in labels:
+            best = None
+            for rank, (dx, dy, ha, va) in enumerate(POINT_LABEL_PLACES):
+                text.set(ha=ha, va=va)
+                text.xyann = (dx, dy)
+                box = text.get_window_extent(renderer)
+                near = box.padded(2 * fig.dpi / 72)      # a marker centre within half a marker (curve: 4 pt) of the text covers it
+                inside = (points[:, 0] >= near.x0) & (points[:, 0] <= near.x1) & (points[:, 1] >= near.y0) & (points[:, 1] <= near.y1)
+                crossings = sum(box.x0 <= x <= box.x1 if vertical else box.y0 <= y <= box.y1 for vertical, (x, y) in references)
+                outside = not (frame.x0 <= box.x0 and box.x1 <= frame.x1 and frame.y0 <= box.y0 and box.y1 <= frame.y1)
+                score = int(inside.sum()) + 2 * crossings + 1000 * sum(box.overlaps(b) for b in blocked) + 500 * outside + .01 * rank
+                if best is None or score < best[0]:
+                    best = (score, (dx, dy, ha, va), box)
+            dx, dy, ha, va = best[1]
+            text.set(ha=ha, va=va)
+            text.xyann = (dx, dy)
+            blocked.append(best[2])
+
+
 def loglog(ax: Axes, xlabel: str, ylabel: str, *, chem: float | None = None) -> None:
     """Log axes on the curves drawn so far. The x axis labels its decades; one that spans less than a decade (e.g. dimensions 2e4 to 6e4)
     keeps matplotlib's labels of the minor ticks, or it would have none."""
@@ -668,13 +709,13 @@ def shared_legend_parts(labels: list[str]) -> tuple[list[str], list[tuple[str, s
     return shortened, moved
 
 
-def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, title: str | None = None) -> None:
+def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, min_columns: int = 1, title: str | None = None) -> None:
     """One legend under the whole figure, from the labelled artists of every axes, without repeats, naming only what tells its curves apart
     (:func:`shared_legend_parts`: the rest goes to the box; owner, 2026-10-26). It is no wider than the figure (owner,
     2026-10-25: the panel of a one-panel figure looked tiny in the paper). When it would be wider, the reference curves (:data:`REFERENCE`:
     HCI; reference lines have no legend entry) move to a small legend inside the first panel, if one fits there without hiding data
-    (:func:`covers_data`); then the legend takes fewer columns and, in one column, breaks its long entries (and the title) at their ``;``
-    and ``,``."""
+    (:func:`covers_data`); then the legend takes fewer columns, down to ``min_columns`` (owner, 2026-10-27: two under the N2 headline
+    figures), and at the fewest breaks its long entries (in one column also the title) at their ``;`` and ``,``."""
     entries: dict[str, Any] = {}
     for ax in np.ravel(axes):
         for handle, label in zip(*ax.get_legend_handles_labels()):
@@ -684,12 +725,14 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, title: str 
     size = ONE_PANEL_LEGEND_FACTOR * LEGEND_SIZE if one_panel else LEGEND_SIZE
     options = dict(loc='upper center', bbox_to_anchor=(0.5, 0.0), fontsize=size, frameon=False)
 
-    def fitted(items: dict[str, Any]) -> tuple[Any, bool]:
-        """The legend of ``items`` in as many columns as fit (at most ``columns``), and whether it fits; one column when none does."""
-        for ncol in range(min(columns, len(items)), 0, -1):
+    def fitted(items: dict[str, Any]) -> tuple[Any, bool, int]:
+        """The legend of ``items`` in as many columns as fit (at most ``columns``), whether it fits, and its column count; the fewest
+        (``min_columns``) when none does."""
+        fewest = max(1, min(min_columns, len(items)))
+        for ncol in range(max(min(columns, len(items)), fewest), 0, -1):
             legend = fig.legend(list(items.values()), list(items), ncol=ncol, title=title, **options)
-            if width_of(fig, legend) <= fig.bbox.width or ncol == 1:
-                return legend, width_of(fig, legend) <= fig.bbox.width
+            if width_of(fig, legend) <= fig.bbox.width or ncol == fewest:
+                return legend, width_of(fig, legend) <= fig.bbox.width, ncol
             legend.remove()
 
     if not entries:
@@ -697,7 +740,7 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, title: str 
     labels, moved = shared_legend_parts(list(entries))      # what every curve shares goes to the box (figures.emit reads it from the figure)
     entries = dict(zip(labels, entries.values()))
     fig.shared_legend_parts = [*getattr(fig, 'shared_legend_parts', []), *moved]
-    legend, fits = fitted(entries)
+    legend, fits, _ = fitted(entries)
     if fits:
         return
     legend.remove()
@@ -713,9 +756,17 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, title: str 
             entries = {label: handle for label, handle in entries.items() if label not in references}
     if not entries:
         return
-    legend, fits = fitted(entries)
+    legend, fits, ncol = fitted(entries)
     if fits:
         return
+    legend.remove()
+    for k in range(1, 11) if ncol > 1 else ():      # min_columns: break the entries to fit that many columns, narrower until the legend fits
+        room = .9 ** k * fig.bbox.width / ncol
+        legend = fig.legend(list(entries.values()), [wrap_text(fig, label, room, size) for label in entries], ncol=ncol, title=title, **options)
+        if width_of(fig, legend) <= fig.bbox.width:
+            return
+        legend.remove()
+    legend = fig.legend(list(entries.values()), list(entries), ncol=1, title=title, **options)
     room = fig.bbox.width - (width_of(fig, legend) - max(width_of(fig, t) for t in [*legend.get_texts(), legend.get_title()]))   # less handles, padding
     legend.remove()
     wrap = lambda text: wrap_text(fig, text, room, size) if text else text

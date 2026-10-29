@@ -26,12 +26,12 @@ import pandas as pd
 from . import dimension_comparison, logs, plots
 from .benchmark import ucj_role
 from .ablate import clean_level
-from .analysis import (ablation_grid, contrast_rows, main_subset, panel_rows, prepare, shots_label, summarize,
+from .analysis import (ablation_grid, contrast_rows, main_subset, panel_rows, prepare, restrict, shots_label, summarize,
                        summarize_cells, varying)
 from .columns import CELL
 from .config import Study, contrast_name, contrast_specs
 from .provenance import Provenance, contrast_text
-from .store import read
+from .store import headline_selection, read
 from .latex import escape, escape_outside_math, write_table
 
 CONFIG = ['scorer', *(c for c in CELL if c not in ('condition', 'system', 'frame', 'group', 'shots', 'method', 'amp_access', 'senset'))]
@@ -357,6 +357,68 @@ def matched_dimension_table(study: Study, output: Path, cells: pd.DataFrame, out
                  raw=True, source=matched)
 
 
+def infidelity_cell(value: float) -> str:
+    """An infidelity 1 - F to two significant figures, below 0.01 as $m\\times10^{e}$."""
+    if pd.isna(value):
+        return '--'
+    if value >= .01:
+        return f'{value:.2g}'
+    mantissa, exponent = f'{value:.1e}'.split('e')
+    return rf'${mantissa}\times10^{{{int(exponent)}}}$'
+
+
+def final_state_table(study: Study, output: Path, out: TableDir) -> list[str]:
+    """1 - F with the FCI ground state of the final states of the headline experiment (every R it ran) and of the baselines, a row per
+    system, R and shot budget: the states the per-round infidelity figure draws at R (owner, 2026-10-27), each the geometric mean over its
+    seeds; from csv round_state_fidelity, preparation_state_fidelity and baseline_state_fidelity."""
+    from .figures import baseline_seed_lines, geometric, nearest_hci        # the figure's matching and means, so table and figure agree
+    selection = {k: v for k, v in headline_selection(output).items() if k != 'rounds'}
+    states = read(output, 'round_state_fidelity')
+    if 'condition' not in selection or states.empty:
+        return write(out, 'final_state_fidelity', pd.DataFrame(), '')
+    states = restrict(states, selection)
+    preparations, baselines = read(output, 'preparation_state_fidelity'), read(output, 'baseline_state_fidelity')
+    mine = lambda state, system: baselines[(baselines.state == state) & (baselines.system == system)] if len(baselines) else baselines   # noqa: E731
+    seeds = [s for s in ('hf', 'af') if len(baselines) and s in set(baselines.hci_seed.dropna())]
+    rows = []
+    for (system, rounds, shots), runs in states.groupby(['system', 'rounds', 'shots']):
+        final = runs[runs['round'].isna()]
+        last = runs[(runs.state == 'round_psi0') & (runs['round'] == rounds)]
+        whole = preparations[(preparations.scope == 'through_round') & (preparations['round'] == rounds)
+                             & preparations.history_file.isin(set(last.history_file))] if len(preparations) else preparations
+        circuit, ucj = mine('ucj_circuit', system), mine('ucj_sqd', system)
+        ucj = ucj[ucj.shots == shots] if len(ucj) else ucj
+        hci = nearest_hci(baselines, system, last.frame.iloc[0], last.bag_size.median()) if len(baselines) else baselines
+        row = {'System': system_label(study, system), '$R$': f'{int(rounds)}', '$N$': escape_outside_math(shots_label(shots)), 'Seeds': f'{last.seed.nunique()}',
+               'UCJ circuit': infidelity_cell(circuit.infidelity.iloc[0]) if len(circuit) else '--',
+               'QSENSE preparations, whole run': infidelity_cell(geometric(1 - whole.preparation_fidelity)
+                                                                 if len(whole) == len(last) and whole.preparation_fidelity.notna().all() else np.nan),
+               r'$\psi_0$ of round $R$': infidelity_cell(geometric(final[final.state == 'final_before_rotation'].infidelity)),
+               'After the rotation': infidelity_cell(geometric(final[final.state == 'final_after_rotation'].infidelity)),
+               'UCJ-SQD final': infidelity_cell(geometric(ucj.infidelity)) if len(ucj) else '--'}
+        for seed in seeds:
+            match = hci[hci.hci_seed == seed] if len(hci) else hci
+            row[f'HCI, {seed.upper()} seed'] = (rf'{infidelity_cell(match.infidelity.iloc[0])} ($\times${match.bag_size.iloc[0] / last.bag_size.median():.2g})'
+                                                if len(match) else '--')
+        row['_key'] = (list(study.systems).index(system), rounds, shots)
+        rows.append(row)
+    table = pd.DataFrame(rows).sort_values('_key', kind='stable').drop(columns='_key')
+    condition = selection['condition'][0]
+    label = study.experiments[condition].label if condition in study.experiments else condition
+    ucj_seeds = ''.join(f' {line.removeprefix("UCJ-SQD seeds: ")}' for line in baseline_seed_lines(study, baselines, list(states.system.unique())))
+    caption = (f'Infidelity 1 - F with the FCI ground state of the final states, per system, number of rounds $R$ and shot budget $N$: the headline '
+               f'experiment ({label}) against the baselines; each entry the geometric mean over the seeds (Seeds: ours; UCJ-SQD{ucj_seeds}). '
+               'UCJ circuit: the UCJ state UCJ-SQD samples (CCSD-initialized, not optimized), one per system. QSENSE preparations, whole run: '
+               r'1 - F$_\mathrm{prep}$ with F$_\mathrm{prep} = \sum_j w_j |\langle\Psi_\mathrm{FCI}|\phi_j\rangle|^2$ over the UCSF states $\phi_j$ '
+               'the run funded, $w_j$ their shares of all its shots (the average fidelity of one shot\'s prepared state; -- where a state could not be '
+               r'rebuilt). $\psi_0$ of round $R$: the final subspace ground state before the orbital rotation; after the rotation: the reported state, '
+               'compared in the FCIDUMP orbitals. UCJ-SQD final: the lowest root of any spin of its subspace at the same $N$ (a state of another spin '
+               'than the singlet has F = 0). HCI: the converged state of the benchmark grid nearest in size to our round-$R$ subspace (the median '
+               'over the seeds), its size over ours in brackets. Values per run in csv round_state_fidelity, preparation_state_fidelity and '
+               'baseline_state_fidelity.')
+    return write(out, 'final_state_fidelity', table, escape_outside_math(caption), long=False, raw=True, source=states, result=False)
+
+
 def software(out: TableDir) -> list[str]:
     """Versions of the packages on the computational path, in the environment that generated the report."""
     def version(*names):
@@ -437,7 +499,7 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
         'comparisons': comparison_tables(study, data, out),
         'baselines': [*baseline_tables(ucj_role(read(output, 'ucj_variants'), 'declared_frame'), accuracy, study, out),
                       *matched_dimension_table(study, output, cells, out)],
-        'diagnostics': [*diagnostic_tables(study, output, out), *software(out)],
+        'diagnostics': [*diagnostic_tables(study, output, out), *final_state_table(study, output, out), *software(out)],
         'power': power_table(output, out),
     }
     (out.path / f'{all_tables_name(out.prefix)}.tex').write_text(all_tables(made))

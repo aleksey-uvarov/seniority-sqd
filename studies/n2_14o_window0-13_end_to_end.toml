@@ -379,7 +379,7 @@ supplement_mp2 = false
 theta_ref = "0"
 orbene = "sidecar"
 shots = [100000, 1000000, 10000000]
-rounds = [3]
+rounds = [3, 5]     # R = 5 added 2026-10-27 (pending_experiments entry 4, overnight), exact PT
 window = 1
 beta = 0.0
 avo = false
@@ -401,7 +401,7 @@ split_spins = false
 pp_rot = ["analytical_max20"]
 
 [experiment.resources]
-max_concurrent = 2     # owner: at most 2 expensive (N2 14o) processes at once
+max_concurrent = 3     # owner, 2026-10-27: 3 for the R = 5 overnight (memory guard on); other N2 14o experiments stay at 2
 cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
 
 [experiment.resources.jobs.sampling]
@@ -612,11 +612,11 @@ pp_rot = "analytical_max20"
 
 # Adaptive shot allocation over a fixed set of sectors (owner, 2026-10-26: "a fixed number of sectors and only adaptive sampling,
 # just keep one scorer"): every sector of the seniority set from round 1, no growth, no admission, exact PT, drawn in the two headline
-# figures; R = 3 only, as the arm ran (R = 5 pending), beside the headline's R = 3 and 5. Absent: no such curve.
+# figures; R = 3 and 5 (R = 5 run 2026-10-27, inventory row 40), beside the headline's R = 3 and 5. Absent: no such curve.
 [benchmark.fixed_sectors]
 experiment = ["n2_14o_window0-13_end_to_end_HF_sen0-2-4-6-8_angles-en-csf_window1_enrichrounds_enrich_nosplitspins_pprot-analytical_max20_spin_all_states_from_round1"]
 method = ["en"]
-rounds = [3]
+rounds = [3, 5]
 pp_rot = "analytical_max20"
 
 [benchmark.ucj]
@@ -652,6 +652,12 @@ af_valid_frames = []
 [diagnostics]
 subspace_state_analyses = true
 subspace_state_roots = ["experiments/N2_14o_sweep_end_to_end_psi0_export_reruns_2026-10-24"]
+# The baselines in the same figures (owner, 2026-10-27; sqdlab.baseline_states): the UCJ circuit state, the UCJ-SQD final state of every
+# replicate of the UCJ curve and the converged HCI state of every [benchmark.hci] threshold, rebuilt and checked against their records.
+baseline_state_analyses = true
+# Preparation quality next to them (owner, 2026-10-27; sqdlab.preparation_states): F_prep and F_dist of the UCSF states every round drew
+# its shots from, per round and through each round, with the cache coverage of every funded shot.
+preparation_state_analyses = true
 
 [[ablation]]
 name = "sector_selection_exact_pt"
@@ -735,12 +741,12 @@ dimension = true
 
 [[ablation]]
 name = "rounds"
-description = "R = 3 (reference) against R = 5 in both D_res > 1e-6 arms, exact PT without amplitude access, per angle reference (added 2026-10-23; R = 5 has no residual norm or uniform_sectors cells)."
+description = "R = 3 (reference) against R = 5 in both D_res > 1e-6 arms, per angle reference, and with fixed sectors (every state from round 1, fixed-reference angles; added 2026-10-27), exact PT without amplitude access (added 2026-10-23; R = 5 has no residual norm or uniform_sectors cells)."
 factor = "rounds"
 reference = 3
 levels = [3, 5]
-filter = { sector_selection = ["support_residual_norm_1e-06"], shots = [100000, 1000000, 10000000, 100000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false] }
-blocks = ["system", "angle_method"]
+filter = { sector_selection = ["all_states", "support_residual_norm_1e-06"], shots = [100000, 1000000, 10000000, 100000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false] }
+blocks = ["system", "sector_selection", "angle_method"]     # sector_selection: a panel row each (fixed sectors apart from admission)
 curves_by = "angle_method"
 dimension = true
 

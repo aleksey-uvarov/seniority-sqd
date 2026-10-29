@@ -850,14 +850,28 @@ drop_replicate_points = false
 [benchmark.hci]
 tol = 1e-8
 frames = ["CASSCF"]
-eps = [1e-3, 1e-4, 1e-5]
 seeds = ["hf", "af"]
 af_valid_frames = ["CASSCF"]
+# About ten points per seed, most of them around the headline (10-13k determinants) (owner, 2026-10-27; no AF 1e-3, no 1e-5): thresholds
+# of converged runs in experiments/fe2s2_hci_threshold_gap_2026-10-22. No threshold converges inside a jump of the converged dimension
+# (HF 16.0-19.9k, AF 8.2-15.0k determinants; bisected to a relative width of 1e-5 in eps): both sides of each are drawn (HF 1.0177665e-4
+# and 1e-4, AF 8.069768e-5 and 8.069719e-5); the dotted line joins them across the jump (owner: keep the line). Only 1e-3 and 1e-4 are labelled.
+labelled_eps = [1e-3, 1e-4]
+
+[benchmark.hci.eps]
+hf = [0.001, 0.0002, 0.0001779609281282, 0.0001573940331691, 0.00015, 0.0001324701300313, 0.00012, 0.0001147608381262, 0.00010177665412714506, 0.0001]
+af = [0.00012, 0.0001, 9e-05, 8.069768403005823e-05, 8.069719410696352e-05, 7e-05, 5e-05, 3e-05]
 
 # Per-round state analyses (owner, 2026-10-24; docs/handoff_2026-10-24_state_fidelity_and_round_plots.md): fidelity with the FCI ground state
 # and the first-order expected subspace energy of every round, from the states exported since 2026-10-24 (sqdlab.round_states, cached).
 [diagnostics]
 subspace_state_analyses = true
+# The baselines in the same figures (owner, 2026-10-27; sqdlab.baseline_states): the UCJ circuit state, the UCJ-SQD final state of every
+# replicate of the UCJ curve and the converged HCI state of every [benchmark.hci] threshold, rebuilt and checked against their records.
+baseline_state_analyses = true
+# Preparation quality next to them (owner, 2026-10-27; sqdlab.preparation_states): F_prep and F_dist of the UCSF states every round drew
+# its shots from, per round and through each round, with the cache coverage of every funded shot.
+preparation_state_analyses = true
 
 [[ablation]]
 name = "sector_selection_exact_pt"

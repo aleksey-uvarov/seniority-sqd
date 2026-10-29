@@ -567,7 +567,16 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         if not isinstance(b.get("ucj", {}).get("every_frame_in_figures", False), bool):
             raise ConfigError("benchmark.ucj.every_frame_in_figures must be true or false")
         if "hci" in b:
-            h = _check_keys(b["hci"], "benchmark.hci", ("frames", "eps"), ("seeds", "af_valid_frames", "tol"))
+            h = _check_keys(b["hci"], "benchmark.hci", ("frames", "eps"), ("seeds", "af_valid_frames", "tol", "lines", "labelled_eps"))
+            eps = h["eps"]
+            lists = list(eps.values()) if isinstance(eps, dict) else [eps]
+            if (isinstance(eps, dict) and set(eps) - {"hf", "af"}) or not all(
+                    isinstance(v, list) and v and all(isinstance(e, (int, float)) and not isinstance(e, bool) and e > 0 for e in v) for v in lists):
+                raise ConfigError("benchmark.hci.eps: a list of positive thresholds, or a table of one such list per seed (hf, af)")
+            if not isinstance(h.get("lines", True), bool):
+                raise ConfigError("benchmark.hci.lines must be true or false (false: markers only, no line through the HCI points)")
+            if not (isinstance(h.get("labelled_eps", []), list) and all(isinstance(e, (int, float)) and e > 0 for e in h.get("labelled_eps", []))):
+                raise ConfigError("benchmark.hci.labelled_eps: the thresholds whose HCI points carry a label in the headline dimension figures")
             for key in ("frames", "af_valid_frames"):
                 unknown = sorted(set(h.get(key, ())) - frames)
                 if unknown:
@@ -612,8 +621,9 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         _check_columns(p["keys"].values(), _RUN_COLUMNS | {"mean_dim", "geom_mean", "n"}, where + ".keys")
     if "diagnostics" in top:
         d = _check_keys(top["diagnostics"], "diagnostics", (),
-                        ("dmrg_bond_dims", "statistical_and_sampling_figures", "subspace_state_analyses", "subspace_state_roots"))
-        for flag in ("statistical_and_sampling_figures", "subspace_state_analyses"):
+                        ("baseline_state_analyses", "dmrg_bond_dims", "preparation_state_analyses", "statistical_and_sampling_figures", "subspace_state_analyses",
+                         "subspace_state_roots"))
+        for flag in ("baseline_state_analyses", "preparation_state_analyses", "statistical_and_sampling_figures", "subspace_state_analyses"):
             if not isinstance(d.get(flag, False), bool):
                 raise ConfigError(f"diagnostics.{flag} must be true or false")
         roots = d.get("subspace_state_roots", [])

@@ -116,3 +116,41 @@ def test_software_table_lists_the_running_environment(tmp_path):
     assert tables.software(tables.TableDir(tmp_path)) == ['software']
     text = (tmp_path / 'software.tex').read_text()
     assert platform.python_version() in text and 'PySCF' in text
+
+
+def test_final_state_table_gives_each_state_of_the_round_figure_at_R(tmp_path, monkeypatch):
+    """One headline cell (two seeds, R = 3): psi_0 of round R, the state after the rotation and the whole-run preparations as geometric means
+    over the seeds, the UCJ circuit, the UCJ-SQD final states at the same budget and the HCI state nearest in size with its size ratio; a seed
+    whose whole-run F_prep is missing leaves the preparation entry empty; no headline, no table."""
+    import json
+    study = load_study_or_skip('studies/n2_14o_window0-13_end_to_end.toml')
+    condition = next(iter(study.experiments))
+    (tmp_path / 'csv').mkdir()
+    (tmp_path / 'fairness_manifest.json').write_text(json.dumps({'qsense_selection': {'condition': [condition], 'method': ['en'], 'rounds': [3]}}))
+    cell = dict(system='1.10', frame='HF', condition=condition, method='en', amp_access=False, rounds=3, shots=100000)
+    states = pd.DataFrame([{**cell, 'seed': seed, 'history_file': f'h{seed}', 'state': state, 'round': r, 'infidelity': value, 'bag_size': 1000}
+                           for seed, scale in ((1, 1.0), (2, 4.0))
+                           for state, r, value in (('round_psi0', 3, 1e-3 * scale), ('final_before_rotation', np.nan, 1e-3 * scale),
+                                                   ('final_after_rotation', np.nan, 1e-4 * scale))])
+    states.to_csv(tmp_path / 'csv' / 'round_state_fidelity.csv', index=False)
+    pd.DataFrame({'history_file': ['h1', 'h2'], 'scope': 'through_round', 'round': 3, 'preparation_fidelity': [.5, .875]}).to_csv(
+        tmp_path / 'csv' / 'preparation_state_fidelity.csv', index=False)
+    pd.DataFrame([dict(system='1.10', frame='HF', state='ucj_circuit', infidelity=.03, reps=3),
+                  dict(system='1.10', frame='HF', state='ucj_sqd', shots=100000, seed=1, infidelity=.01),
+                  dict(system='1.10', frame='HF', state='ucj_sqd', shots=100000, seed=2, infidelity=.04),
+                  dict(system='1.10', frame='HF', state='ucj_sqd', shots=1000000, seed=1, infidelity=.5),
+                  dict(system='1.10', frame='HF', state='hci', hci_seed='hf', bag_size=500, infidelity=2e-3),
+                  dict(system='1.10', frame='HF', state='hci', hci_seed='hf', bag_size=4000, infidelity=1e-5)]).to_csv(
+        tmp_path / 'csv' / 'baseline_state_fidelity.csv', index=False)
+    out = tables.TableDir(tmp_path / 'tables')
+    [name] = tables.final_state_table(study, tmp_path, out)
+    text = (tmp_path / 'tables' / f'{name}.tex').read_text()
+    row = next(line for line in text.splitlines() if line.startswith('{N'))
+    cells = [c.strip() for c in row.rstrip('\\ ').split('&')]
+    assert cells[1:] == ['3', '$10^{5}$', '2', '0.03', '0.25', r'$2.0\times10^{-3}$', r'$2.0\times10^{-4}$', '0.02', r'$2.0\times10^{-3}$ ($\times$0.5)']
+    pd.DataFrame({'history_file': ['h1', 'h2'], 'scope': 'through_round', 'round': 3, 'preparation_fidelity': [.5, np.nan]}).to_csv(
+        tmp_path / 'csv' / 'preparation_state_fidelity.csv', index=False)
+    tables.final_state_table(study, tmp_path, out)
+    assert [c.strip() for c in next(line for line in (tmp_path / 'tables' / f'{name}.tex').read_text().splitlines() if line.startswith('{N')).split('&')][5] == '--'
+    (tmp_path / 'fairness_manifest.json').write_text(json.dumps({}))
+    assert tables.final_state_table(study, tmp_path, out) == []
