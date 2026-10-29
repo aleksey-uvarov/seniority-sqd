@@ -64,7 +64,7 @@ CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.
 # headline in electric blue (a further round count or experiment in navy), the fixed-sector curve ([benchmark.fixed_sectors]) in purple,
 # uniform sampling in red; UCJ-SQD stays black (UCJ_STYLES) and HCI is dark grey (HEADLINE_HCI_COLOR). A headline coloured by seniority
 # set (figures.colored_sets) keeps those colours.
-HEADLINE_STYLES = {'headline': (('#1F51FF', 'o'), ('#0A2472', 'D')), 'fixed_sectors': (('#7B2CBF', 's'),), 'uniform': (('#E3170A', '^'),)}
+HEADLINE_STYLES = {'headline': (('#1F51FF', 'o'), ('#0A2472', 'D')), 'fixed_sectors': (('#7B2CBF', 's'), ('#3C096C', 'P')), 'uniform': (('#E3170A', '^'),)}
 HEADLINE_HCI_COLOR = '#4D4D4D'
 
 
