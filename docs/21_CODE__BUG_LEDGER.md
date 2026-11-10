@@ -3,7 +3,7 @@
 Snapshot: written 2026-09-29 against the working tree, updated 2026-09-30 for `main` after the repository cleanup
 (fix commits below are `main` commits), and updated 2026-10-06 against the working tree of branch `sector-growth` (R-38 to R-43,
 O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21), and on 2026-10-15 against branch `sector-admission` at `36785f52`
-(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; on 2026-10-22 against `main` (O-33; status of O-2 and O-23); on 2026-10-26 against `main` at `934a5f11` (O-34); on 2026-10-28 against `main` at `66fec44c` with uncommitted report changes (O-35); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
+(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; on 2026-10-22 against `main` (O-33; status of O-2 and O-23); on 2026-10-26 against `main` at `934a5f11` (O-34); on 2026-10-28 against `main` at `66fec44c` with uncommitted report changes (O-35); on 2026-10-30 against `main` at `ba3a2037` with uncommitted analysis (O-36); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
 `sqdlab/legacy/history.py` (`CODE_CHANGES`). Paths marked † live on the tag `investigations-2026-09-30`
 (`docs/solved/README.md`).
 
@@ -195,6 +195,14 @@ the enlarged matrix's lowest eigenvalue from one base diagonalization plus a sec
 order against the three window 0-13 UCSF caches. It probably also removes O-19 (same worker pool). Until then the Trillium script
 (`experiments/ref_scripts/run_n2_14o_window0-13_growth_trillium.sh`) warms the caches in a separate job, three at once at 9 workers.
 
+2026-10-29 (`notebooks/but_why.ipynb`): this cost also blocks changing the CSF-span screen. At N2 14o the 1e-12 screen drops 5,555 / 5,479
+CSFs (1.50 / 2.50 A), mostly symmetry-forbidden, but 237 / 152 of them hold real FCI weight (7.6e-6 / 5.3e-5 in all). A 1e-16 screen keeps those
+(229 / 169 more CSFs, none symmetry-forbidden), but any new screen re-runs this pair ordering over the whole kept list: about 1,780 CSFs per
+geometry, an estimated ~3 h each at 6 workers (scaled from the timings above, not measured; the build was stopped). Only the pair order
+depends on the CSF list; a CSF's angles do not. The post-hoc rule R3b (each pair's two-state lowering against the pool's CSF-space ground
+state; branch `candidate-proposals`, `docs/unsolved/2026-10-26_ucsf_pair_order_rules_for_on_demand_sectors.md`) reproduced today's order for
+99.6-100 % of CSFs in 2-117 s. It is an alternative to the fix above, untested end to end and under main's angle conventions.
+
 ### O-22 EN-family scorers assume E0 is the lowest root; `--enforce_spin_symmetry` breaks that — OPEN (owner decision)
 
 - **Evidence.** Hostile review, 2026-10-15. With a singlet-targeted ψ0 that is not the bag's lowest root, E0 is an excited root of
@@ -366,6 +374,7 @@ wholly in or out of it; a donor row touching the bag has c1 or c2 exactly 0 and 
   keys runs of different rules apart and refuses a results directory of another rule; sqdlab reads the rule as the read-only knob
   `en_csf_angle_cap` (`psi_ref_own_rows` for records without it). Old studies are readable, not reproducible from the default.
   `docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 4.1.
+- **Consequence found 2026-10-30.** Exact zeros on Fe2S2: O-36.
 
 ### O-30 psi_0-referenced angles: review items left open (2026-10-19) — mostly FIXED (2026-10-20, `5a9e7f66`); two items OPEN
 
@@ -488,6 +497,15 @@ Everything the shared working tree held is committed: the fixes on `main` (`0926
 investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py` records `970c2eaa` for
 `ucsf_order_deterministic`, keeping 2026-09-25 as the time the fix took effect in the working tree.
 
+### O-36 The π/4 cap makes whole configurations unreachable by exact cancellation — OPEN (owner's decision, 2026-10-30)
+
+- **Mechanism.** One rotation at π/4 keeps both branches at 1/√2. A state with two or more pairs is a sequence of rotations, and one pair configuration can be reached along several routes whose amplitudes add. The cap puts many angles on exactly one size, so a sum can vanish: with every angle ±φ, for example −sin φ (cos²φ − sin²φ) = −sin φ cos 2φ, zero at φ = π/4 up to roundoff (p near 1e-34). Which configuration dies depends on the rotation order and on the signs: `ucsf_263`'s own four angles give no zero in 8 of the 24 orders (2026-10-31). Every SD of the configuration goes, so spin completion cannot bring them back. Seniority 8 has one rotation and cannot do this. Worked example, `ucsf_263`: `docs/unsolved/2026-10-30_why_hci_is_smaller.md` § 5.5.
+- **Evidence.** Fe2S2 (10e,10o), D_res > 1e-6, psi_0 angles, R = 3, 1e7, replicate 2: 220 of 713 candidate states (counted per round) have a zero-amplitude configuration, 197 of them with every angle at π/4; 67.6 % of angles sit at the cap, against 1.8 % and 5.9 % at N2 10o 1.50 and 2.50 Å. Scaling only the capped angles by 0.99 takes 399 unreachable configurations to 33; scaling the others leaves 399. Those 33 (of 399 cases per round and candidate, 323 distinct) stay at every common scaling tried, 0.3 to 0.99 of the cap, consistent with routes of equal size and opposite sign (shown on `ucsf_429`). No fixed cap at or below π/4 removes them, all stay up to 1.05 × π/4 and 20 at 1.4; per-angle randomness removes them; at frozen allocation all zeros together cost at most about 0.003 mHa (2026-10-31, `experiments/but_why_2026-10-29/interpretation_2026-10-30/fixed_cap_classes.py`). Path sums checked against the code's own U (`experiments/but_why_2026-10-29/followup_2026-10-30/followup_tables.py`).
+- **Data impact.** Every Fe2S2 en-csf run since the cap (2026-10-20). 1,460 SDs, 1.04e-3 of the FCI weight, 0.245 of the 0.247 mHa between the solve space and all admitted sectors at R = 3; 1,864 SDs and 0.276 mHa at R = 5. N2 10o headline: 40 and 4 SDs, negligible. Shots do not help: R = 5 is 0.42 mHa at 1e4, 0.38 mHa at 1e7. Legacy runs capped only on psi_ref's rows reach all 8,953 configurations, at 0.014-0.029 mHa at 1e7 against 0.281 mHa capped (R = 9, no targeting; `docs/unsolved/2026-10-30_why_hci_is_smaller_than_qsense_report.md` § 6; quoted, not rechecked).
+- **Screened with energies, 2026-10-30, not a run.** Replicate 2's own sectors, shots and psi_0, only the cap on rebuilt states changed, round 1 as run: every cap off exact π/4 takes Fe2S2 from 0.459-0.460 to 0.212-0.237 mHa at 1e7 (floor on all admitted sectors 0.212), and N2 10o without the seniority cap at 2.50 Å from a bimodal 0.269-0.436 to 0.202-0.304 mHa. Fixed 0.9 × π/4 matches random; no cap is worse (0.283-0.287 mHa, and 0.671-0.694 mHa at N2 1.50 Å). `docs/unsolved/pending_experiments.md` entry 5, which also proposes the arms.
+- **Not tested.** Any other cap in a real run; another rotation order; noise (exact cancellation needs exact rotations). States only: a random per-angle cap in 0.9-1 × π/4 leaves no exact zeros, a fixed 0.9 × π/4 leaves 40, and a 1 % jitter leaves them too small to draw (`followup_2026-10-30/cap_variants.py`).
+- **Status.** The cap has no CLI option (O-31), so changing it needs a code change, a new cache key and fresh sweep roots, and repeats the no-cap reruns (`docs/handoff_2026-10-30_n2_no_seniority_cap_reruns.md`; they ran 2026-10-31 to 11-03 with exact π/4, inventory rows 43-46). Owner's decision; on 2026-11-10 the owner left it pending, and nothing is launched.
+
 ---
 
 ## 2. Fixed (most important first)
@@ -574,6 +592,7 @@ cleanup passed the full suite in a clean checkout. The earlier handoffs recorded
 These are documented modelling choices or approximations; the repo shows no evidence that the code does something
 other than intended.
 
+- N2 (10e,10o) studies build seniorities 0-6 only (`senset = "0-2-4-6"`), which sets a floor of 0.340 and 0.163 mHa at 1.50 and 2.50 Å; N2 (10e,14o) builds seniorities 0-8, with a floor of at most 0.011 and 0.034 mHa (negative results D8).
 - MP2 amplitude used directly as a rotation angle, degenerate pairs hard-coded to π/4 (`utilcsf.prepare_mp2_amplitudes_actmo`).
 - Multi-pair over-rotation, ∏cos θ (`per_csf_thetas.py` docstring, "Known limitation").
 - `en` oracle skips intruder candidates with Δ_i < `DIV_GUARD`; the 2×2 formula is documented and deliberately not

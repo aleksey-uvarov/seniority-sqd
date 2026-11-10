@@ -1,0 +1,85 @@
+# headline without a seniority cap (owner question 2026-10-30)
+# Written by write_followup_studies.py: the headline experiment of studies/n2_10o_end_to_end.toml, only the keys named there differ. Not a report study.
+
+[study]
+export_subspace_ground_states = true
+name = "n2_10o_no_seniority_cap"
+label = "N$_2$ (cc-pVDZ, 10e,10o), headline without a seniority cap (owner question 2026-10-30)"
+chem_acc_ha = 0.0016
+min_shots = 10000
+fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 10o) active space", "every EN-CSF angle capped at $\\pi/4$"]
+output_dir = "experiments/but_why_2026-10-29/followup_2026-10-30/n2_10o_no_seniority_cap/report"
+sweep_root = "experiments/but_why_2026-10-29/followup_2026-10-30/n2_10o_no_seniority_cap"
+name_knobs = ["senset", "angles", "pp_rot"]
+held_fixed = { rounds = 3, window = 1 }
+
+[systems."1.50"]
+geometry = "1.50"
+label = "N$_2$ 1.50 \\AA"
+nelec = [5, 5]
+[systems."1.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_10o10e_FCIDUMP"
+
+[systems."2.50"]
+geometry = "2.50"
+label = "N$_2$ 2.50 \\AA"
+nelec = [5, 5]
+[systems."2.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_10o10e_FCIDUMP"
+
+[[experiment]]
+systems = ["1.50", "2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 3
+seed_salt = "n2"
+cache_dir = "experiments/but_why_2026-10-29/followup_2026-10-30/n2_10o_no_seniority_cap/ucsf_cache"
+suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"
+label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles, donors: the round's candidates"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [10000000]
+rounds = [3, 5]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 10
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "previous_round_psi0"
+en_csf_angle_donor_source = "round_candidates"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 3
+cores = 6     # the warm-up's --nparal, as at 14o (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1

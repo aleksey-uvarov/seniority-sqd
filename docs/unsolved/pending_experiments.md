@@ -83,3 +83,56 @@ on that (the benchmark figures already use a geometric-SD band, which this would
 | N2 14o headline, R = 3, 1e6 and 1e7, 3 geometries | 42 | about 9 call-h (13-33 min a run); 5-6 at once: about 2 h wall |
 | the same at R = 5 | 42 | about 63 call-h (33 min to 3.1 h a run) |
 | Fe2S2 (10e,10o) psi_0 D_res > 1e-6, R = 3 and 5, 1e6 and 1e7 | 28 | about 1 call-h (cells of 1-3 min) |
+
+## 5. A probabilistic angle cap (owner, 2026-10-30)
+
+**Status 2026-11-10 (owner): pending decision.** Nothing is launched and the π/4 rule is unchanged.
+
+Owner's hypothesis: Fe2S2 loses determinants because amplitudes cancel, they cancel because many angles share one magnitude, and they share it because they are all capped at exactly pi/4; so cap each angle at a random value instead. Owner's range was "3pi/5 to 7pi/5 or something like that", read here as pi/4 x (3/5 to 7/5), because a cap above pi/2 never binds on rebuilt angles (arctan). The cap is O-31's rule, with no option today, so this needs an off-by-default flag, the cap seed in the UCSF cache key and the rebuild fingerprint, and fresh sweep roots.
+
+**Added 2026-10-31 (hostile review).** Two inputs for this decision, on the states only (`docs/unsolved/2026-10-30_why_hci_is_smaller.md` §10). Of Fe2S2's 399 unreachable cases, 366 vanish only at exactly π/4 and 33 at any common magnitude, so a fixed cap at or below π/4 cannot remove those 33, though at frozen allocation all zeros together cost at most about 0.003 mHa (`interpretation_2026-10-30/fixed_cap_classes.csv`). And rotation order is a second variable: `ucsf_263`'s own four angles give no zero in 8 of the 24 orders. A count of zeros per order needs no sampling and could come before any cap sweep.
+
+Screen, not a run (`experiments/but_why_2026-10-29/interpretation_2026-10-30/random_cap_screen.py`, `random_cap_seeds.py`, `random_cap_modes.py`): replicate 2 of the D_res > 1e-6 psi_0 arm, Fe2S2 (it never had a seniority cap) and N2 without the seniority cap, R = 3; its own sectors, per-state shots and psi_0; only the cap on rebuilt states changes, round 1 left as run; ten draws of the cap (two for no cap). The as-run rule reproduces the real runs at 1e7. Error in mHa before rotation:
+
+| Rule | Fe2S2, 1e7 | Fe2S2, 1e5 shots (allocation scaled) | N2 1.50 A, 1e7 | N2 2.50 A, 1e7 | Fe2S2 configurations of 9,850 with p = 0 / p < 1e-4 |
+|---|---|---|---|---|---|
+| pi/4, as run | 0.459-0.460 | 0.483-0.521 | 0.122-0.173 | 0.269-0.436 | 399 / 994 |
+| Random 0.6-1.4 x pi/4 | 0.218-0.234 | 0.305-0.421 | 0.103-0.178, one earlier draw 0.688 | 0.239-0.283 | 0 / 764 |
+| Random 0.6-1.0 x pi/4 | 0.212-0.228 | 0.247-0.371 | 0.108-0.155 | 0.244-0.286 | 0 / 406 |
+| Random 0.9-1.0 x pi/4 | 0.213-0.237 | 0.356-0.449 | 0.121-0.194, one draw 2.76 | 0.202-0.298 | 0 / 559 |
+| Fixed 0.9 x pi/4 | 0.214-0.215 | 0.267-0.335 | 0.114-0.155 | 0.246-0.304 | 40 / 460 |
+| No cap | 0.283-0.287 | 0.483-0.510 | 0.671-0.694 | 0.333-0.352 | 565 / 4,602 |
+
+Fe2S2's floor on all of A is 0.212 mHa, so every rule off exact pi/4 reaches about the floor at 1e7, at about 14.5k SDs against 13.1k. The N2 extremes each trace to one configuration: at 1.50 A a seniority-2 configuration (2 SDs, |c| = 0.027, FCI weight 1.5e-3) falls from 17 to 0.12 expected shots in the 2.76 mHa draw, and adding it back gives 0.125 mHa; at 2.50 A, under the as-run rule, a seniority-2 configuration (2 SDs, |c| = 0.0075, FCI weight 1.1e-4) has 0.32 expected shots and decides 0.39 against 0.26 mHa.
+
+Figures, in `experiments/but_why_2026-10-29/interpretation_2026-10-30/figures/`: `angle_cap_screen_error_by_rule.png` and `raw_angle_cumulative_distribution.png`. The first also draws the first pass's two draws per rule (`random_cap_screen.csv`); they fall inside the ranges above, except 0.445 and 0.448 mHa for pi/4 at N2 2.50 A, the 0.688 mHa above, and five others that extend a range by at most 0.005 mHa.
+
+Agent's assessment, not the owner's: moving off exact pi/4 does the work, and randomness adds little beyond clearing the last exact zeros, which cost at most about 0.003 mHa here. A random draw can land near a cancellation on a heavy configuration, and a fixed value is simpler to reproduce. Above pi/4 adds nothing here and risks the reference: five rotations at 1.4 x pi/4 leave amplitude 0.019 on the reference, against 0.177 at pi/4. The screen freezes psi_0, admission and allocation and leaves round 1 as run, so a real run is needed.
+
+Proposed arms: fixed 0.9 x pi/4, random 0.6-1.0 x pi/4, and the owner's random 0.6-1.4 x pi/4, each on Fe2S2 and N2 (10e,10o) uncapped at 1.10, 1.50 and 2.50 A, D_res > 1e-6 psi_0 angles and exact PT, R = 3, 1e4-1e7, 3 replicates with a separate cap seed per replicate for the random arms. Estimated about 2 h wall (Fe2S2 cells 1-3 min, N2 10o minutes), not measured. The N2 reruns of `docs/handoff_2026-10-30_n2_no_seniority_cap_reruns.md` ran first, 2026-10-31 to 11-03, with exact pi/4 (inventory rows 43-46); at 2.50 A every rule off pi/4 changes the error, so a change of rule repeats them.
+
+## 7. Sector-selected CI with no sampling (proposed by the agent, 2026-10-30; not yet the owner's decision)
+
+Listed at the owner's request; the owner has not decided to run it. The question is what sampling adds at this size, which a referee could ask directly: admission scores whole sectors classically, and all of A can be diagonalized here. From `docs/unsolved/2026-10-30_why_hci_is_smaller.md`, § 7.1, at R = 3 (S lies inside A, so A is lower by construction):
+
+| Case | Size of S (SDs) | Error of S (mHa) | Size of A (SDs) | Error on all of A (mHa) |
+|---|---|---|---|---|
+| Fe2S2 | 13,134 | 0.459 | 14,652 | 0.212 |
+| N2 1.50 A, capped | 8,782 | 0.451 | 13,852 | 0.341 |
+| N2 2.50 A, capped | 7,763 | 0.555 | 13,992 | 0.164 |
+| N2 1.50 A, no cap (mean) | 10,148 | 0.129 | 15,579 | 0.001 |
+| N2 2.50 A, no cap (mean) | 8,253 | 0.420 | 14,665 | 0.004 |
+
+These A come from runs whose admission used a psi_0 built from samples, so a fully classical loop is untested. Proposed loop: start from the headline arm's seed sectors, solve on every SD of the admitted sectors, score the other sectors with the same D_res > 1e-6 and spin targeting, admit, repeat, with no shots and every seniority allowed. Record size and energy at every step, against QSENSE's S and A and the fine HCI grid at the same size. No state is prepared, so the loop does not depend on the pi/4 rule, although the QSENSE curve it is compared with does.
+
+Limit: sampling can only earn its place where A is too large to diagonalize, which 10o cannot show. A loss for sampling at 10o does not settle larger systems.
+
+| step | count | estimated cost |
+|---|---|---|
+| Fe2S2 and N2 (10e,10o) at 1.10, 1.50 and 2.50 A | 4 systems | minutes each, not measured; a small script, no sweep |
+
+## Open: a request that was cut off (not an experiment)
+
+Entries 4 and 6 ran 2026-10-31 to 11-03 (inventory rows 43-46) and are no longer listed here.
+
+The owner's request of 2026-10-30 stopped at "add the uncapped N2 (14o,10e) to the pending experiments doc, together with". Entry 4 (N2 14o without the seniority cap) was added alone. What was meant to go with it is not known; entry 6 (N2 10o without it) was a guess, not an answer. Owner to say, then delete this section.

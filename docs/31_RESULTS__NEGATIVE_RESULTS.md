@@ -3,7 +3,7 @@
 Snapshot: written 2026-09-29, updated 2026-09-30 for `main` (B5, B13 and the caveats), updated 2026-10-06 with the re-runs
 (2026-10-01 to 03) and the investigations of 2026-10-02 to 06 (A1, A5, A7, A8, A10, A14, A15, B4, B14, C6, D3, D5, E, F), updated
 2026-10-22 with the sector-admission, spin-targeting and psi_0-angle work of 2026-10-09 to 21 (A16-A19, B15, B16, D6, D7; caveats 3
-and 6, B14 and C2). Sources: `docs/`,
+and 6, B14 and C2), updated 2026-10-30 with the HCI comparison (B17, D8, D9). Sources: `docs/`,
 `docs/current_rough_draft.tex`, notebooks, `experiments/`, `results/` (sqdlab report regenerated from existing data),
 code comments and git history. Every number is quoted from the file named next to it; nothing was re-run for this
 document. Paths marked † live on the tag `investigations-2026-09-30`; solved investigations have one page each in
@@ -392,6 +392,13 @@ en-csf angle is capped, as an empirical regularizer rather than a first-order bo
   unconverged remainder (§ 7.5). On Fe2S2 no end-to-end arm separates from another (A16).
 - **Reopen with.** Replicates, 1e8, a matched-dimension comparison and a converged rotation (psi_0 page § 8).
 
+### B17. Exact π/4 on every EN-CSF angle, on Fe2S2 — INCONCLUSIVE (states and a frozen-allocation screen only for any other cap)
+
+- **Found.** Fe2S2 states have whole configurations of zero amplitude, from exact cancellation between routes through several rotations (bug ledger O-36). They hold 1.04e-3 of the FCI weight and 0.245 of the 0.459 mHa at R = 3, 1e7; adding them gives 14,594 SDs at 0.213 mHa (`docs/unsolved/2026-10-30_why_hci_is_smaller.md` § 3.6, § 5.5).
+- **Tried, states only.** Configurations with p < 1e-20 / p < 1e-4 per shot, of 9,850: as run 399 / 994; fixed 0.99 × π/4 33 / 939; fixed 0.9 × π/4 40 / 460; random per angle in 0.99-1 × π/4 0 / 969; in 0.9-1 × π/4 0 / 553 (`experiments/but_why_2026-10-29/followup_2026-10-30/cap_variants.py`, one replicate, angles clipped after the fact).
+- **Tried, frozen-allocation screen, energies.** Replicate 2's own sectors, shots and psi_0, round 1 as run, 1e7 (`docs/unsolved/pending_experiments.md` entry 5): Fe2S2 0.459-0.460 mHa as run, 0.212-0.237 for random caps in 0.6-1.4, 0.6-1.0 and 0.9-1.0 × π/4, 0.214-0.215 for fixed 0.9 × π/4, 0.283-0.287 with no cap. The floor on all admitted sectors is 0.212. Raw angles: 67.6 % above π/4, 55.4 % above 1.4 × π/4. Random draws can land near a cancellation on a heavy configuration: one draw reached 2.76 mHa at N2 1.50 Å.
+- **Reopen with.** A real run of fixed 0.9 × π/4, random 0.6-1.0 × π/4 and random 0.6-1.4 × π/4, on Fe2S2 and N2 10o without the seniority cap (pending entry 5). O-31's gains are from N2 14o; legacy Fe2S2 runs with the cap on psi_ref's rows only are lower at 1e7 and higher at 1e4 (`docs/unsolved/2026-10-30_why_hci_is_smaller_than_qsense_report.md` § 6). It needs a code change and the owner's decision.
+
 ---
 
 ## C. Orbital energies, orbitals and frames
@@ -525,6 +532,14 @@ Without targeting, every admission arm at every threshold and budget stays on th
 the S = 5 state, an exact eigenstate of H that couples to no configuration with a pair (`docs/unsolved/2026-10-14_sector_admission_pilot.md`
 § 5). With `--enforce_spin_symmetry`, admission leaves the seed: 15.78 → 0.22 mHa
 (`experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`, "Reading"). Every untargeted Fe2S2 admission number is trapped.
+
+### D8. N2 (10e,10o) with a global seniority cap at 6 — FAILED (it set the energy floor); headline tested without it on 2026-10-30
+
+No N2 10o run had gone above seniority 6. The lowest root on every SD of seniority ≤ 6 is 0.340 and 0.163 mHa at 1.50 and 2.50 Å, a floor no capped run can pass before the final rotation; adding seniority 8 and 10 to the admitted sectors takes it to 0.0004 and 0.0005 mHa. Headline without the cap (1e7, 3 paired replicates; before rotation): R = 3 0.451-0.465 to 0.118-0.142 mHa and 0.555-0.609 to 0.401-0.454 mHa, with 8-17 % more SDs; R = 5 0.414-0.425 to 0.070-0.080 mHa and 0.323-0.532 to 0.156-0.374 mHa. Admission takes at most 13 of the 46 added sectors. It sets the floor; its share of the size gap is not measured at equal error (3.89-4.13× to 2.64-2.75× at 1.50 Å on one scan, each at its own error and mostly HCI growing at the lower one, about 5-10 % by extrapolation; 2.50 Å 3.6× to 3.6-3.7×): HCI stays smaller at R = 3 (`docs/unsolved/2026-10-30_why_hci_is_smaller.md` § 5.1; `experiments/but_why_2026-10-29/followup_2026-10-30/`). **Scope:** headline only, 1.50 and 2.50 Å, 1e7. Uncapped fixed-sector and uniform arms would keep a fixed-reference floor of 0.229 and 0.549 mHa. At 14o the same cap can cost at most 0.002, 0.011 and 0.034 mHa (`docs/unsolved/2026-10-30_why_hci_is_smaller_than_qsense_report.md` § 5.8). Reruns: `docs/handoff_2026-10-30_n2_no_seniority_cap_reruns.md`.
+
+### D9. "Better determinants than HCI at matched dimension" — FAILED in the tested scope
+
+Tested on all 70 headline cells of N2 and Fe2S2 (10e,10o), 1e4-1e7, R = 3 and 5, against rivals at each cell's own dimension (`experiments/but_why_2026-10-29/followup_2026-10-30/matched_dimension_deep.py`; report § 5.9). The solve space beats spin-closed HCI in 0 of 70 cells and anything in N2 in 0 of 46; N2's error is 3.8-92× plain HCI's capped, 15-58× uncapped. Fe2S2 keeps wins only against HCI that is not pruned, spin-closed or post hoc closed: converged AF runs in 15 of 24 cells, all below that scan's jump to 15,023 SDs, where they are spin-broken (⟨S²⟩ ≈ 1.5) and half even, half odd under spin flip, so at least 0.491 mHa whichever determinants they hold; against runs grown with spin-flip-closed selection the wins are 12 of 24, all of R = 3 and below that run's jump, against post hoc closures 0 or 1 (2026-10-31); growth iterates in 6 of 24; runs seeded from the aufbau determinant in FCIDUMP order (labelled HF, 11.2 Ha above FCI) in 24 of 24, not like for like because QSENSE seeds seniority 10. 28 of the 34 capped N2 cells are decided by the cap's floor alone. **Limits:** pruned and spin-closed rivals come from HCI runs up to 2× larger, so this compares final sets, not cost; 10o only; every state noiseless. **Reopen with:** a run that beats every rival row in every replicate, including spin-closed HCI.
 
 ---
 

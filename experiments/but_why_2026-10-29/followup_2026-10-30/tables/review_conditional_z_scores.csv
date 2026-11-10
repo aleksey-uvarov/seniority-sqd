@@ -1,0 +1,13 @@
+source,level,rounds,comparisons,largest_weight_z,largest_count_z
+"R = 3 and 5, tables_2026-10-30",all,every round,155,2.88013758501433,2.471984827501953
+"R = 3 and 5, tables_2026-10-30",all,after the first,102,2.88013758501433,2.471984827501953
+"R = 3 and 5, tables_2026-10-30",spin completed,every round,93,2.5862588437314264,2.471984827501953
+"R = 3 and 5, tables_2026-10-30",spin completed,after the first,58,2.5862588437314264,2.471984827501953
+"R = 3 and 5, tables_2026-10-30",direct draws,every round,62,2.88013758501433,1.919601570922371
+"R = 3 and 5, tables_2026-10-30",direct draws,after the first,44,2.88013758501433,1.8683316686920004
+"N2 R = 5, followup",all,every round,60,2.325023327302343,2.5976562683512747
+"N2 R = 5, followup",all,after the first,48,2.325023327302343,2.5976562683512747
+"N2 R = 5, followup",spin completed,every round,30,2.325023327302343,2.31923910833683
+"N2 R = 5, followup",spin completed,after the first,24,2.325023327302343,2.31923910833683
+"N2 R = 5, followup",direct draws,every round,30,2.2380510254645194,2.5976562683512747
+"N2 R = 5, followup",direct draws,after the first,24,2.2380510254645194,2.5976562683512747
