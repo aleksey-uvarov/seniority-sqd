@@ -500,12 +500,12 @@ Even with every out-of-reach SD added, S is at 0.213 mHa, with 0.212 mHa remaini
 - Random-cap numbers clip existing angles after the fact. A real run would change ψ0 and everything downstream.
 - 20 of the N2 HCI grid states are energy-checked only (see the README). N2 uncapped data exist only at 1e7 for 1.50 and 2.50 Å.
 - `experiments/but_why_2026-10-29/export/` is stale; `notebooks/but_why.html` was regenerated on 2026-10-30 from the notebook as it stands and, like the version before it, shows no Plotly figures. `but_why_lib.py` is 1,301 lines, against the owner's preference for short.
-- Nothing is committed, including about 155 MB of follow-up runs.
+- Nothing is committed, including about 155 MB of follow-up runs. (2026-11-10: the scripts, notebooks, docs and every CSV under 150 KB are committed in `7c809f0b`; runs, caches and sidecars stay on disk.)
 
 ## 8. Decisions for the owner
 
-1. **Angle cap (O-31).** Whether to test random 0.9-1 × π/4 against fixed 0.9 × π/4. It needs a code change, since the cap has no option today. Recommendation: look at raw angles first (§7.3), then test both on Fe2S2, then rerun.
-2. **Order of the no-cap rerun against the angle cap** (§7.7). The scope is set (N2 10o, then 14o), and whether the 14o rerun is worth its cost is decided at the handoff's checkpoint.
+1. **Angle cap (O-31).** Whether to test random 0.9-1 × π/4 against fixed 0.9 × π/4. It needs a code change, since the cap has no option today. Recommendation: look at raw angles first (§7.3), then test both on Fe2S2, then rerun. **Status 2026-11-10 (owner): pending decision**; nothing launched.
+2. **Order of the no-cap rerun against the angle cap** (§7.7). The scope is set (N2 10o, then 14o), and whether the 14o rerun is worth its cost is decided at the handoff's checkpoint. Overtaken: the N2 10o and 14o no-cap reruns ran 2026-10-31 to 11-03 with exact π/4 (inventory rows 43-46), so a change of rule repeats them.
 3. **What the paper claims against HCI.** Recommendation: do not state "better determinants at matched dimension". The supported statements are in §5.9, and §7.1 suggests adding a no-sampling baseline.
 4. **Dimension unit:** SDs, configurations, CSFs or all three; solve space or pruned (§7.5, §7.6).
 

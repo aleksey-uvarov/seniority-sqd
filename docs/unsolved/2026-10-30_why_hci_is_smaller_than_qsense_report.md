@@ -366,8 +366,8 @@ Limits: ψ0, admission and allocation are frozen although they would respond to 
 
 ## 7. Points not yet addressed
 
-1. **The π/4 rule should be decided before the N2 reruns (screen in §5.9).** It applies to every EN-CSF angle, so changing it later repeats them. It is the largest open Fe2S2 issue, and O-31 was decided on N2 14o evidence only. Proposed test: pending experiments entry 5, about 2 h, not started, and it needs a flag. The legacy runs also show the trade-off: the cap helps at 1e4 (uniform 0.386 vs 0.737 mHa).
-2. **The 14o rerun may not be worth its cost.** The cap bound is 0.002-0.034 mHa, and the rerun costs about 2-3 days on the laptop. If the aim is a lower 14o floor, the screen is the lever. If the aim is one consistent method statement, say so in the manuscript.
+1. **The π/4 rule should be decided before the N2 reruns (screen in §5.9).** It applies to every EN-CSF angle, so changing it later repeats them. It is the largest open Fe2S2 issue, and O-31 was decided on N2 14o evidence only. Proposed test: pending experiments entry 5, about 2 h, not started, and it needs a flag. The legacy runs also show the trade-off: the cap helps at 1e4 (uniform 0.386 vs 0.737 mHa). Status 2026-11-10: the N2 10o and 14o no-cap reruns ran 2026-10-31 to 11-03 with exact π/4 (inventory rows 43-46), and the owner left the rule a pending decision.
+2. **The 14o rerun may not be worth its cost.** The cap bound is 0.002-0.034 mHa, and the rerun costs about 2-3 days on the laptop. If the aim is a lower 14o floor, the screen is the lever. If the aim is one consistent method statement, say so in the manuscript. Status 2026-11-10: it ran (inventory rows 45-46).
 3. **Fixed-against-expanding will change meaning after uncapping.** Fixed and uniform arms keep a θ = 0 floor that the headline does not have, so the ratio will partly measure the angle reference, not sector choice. The D_res fixed-reference arm isolates this, so it should stay in the 10o rerun.
 4. **Manuscript text to revisit** (`docs/manuscript_numerics_2026-10-27/numerics_revised.tex`):
    - "allowed global seniorities are {0,2,4,6}", and every N2 10o number.

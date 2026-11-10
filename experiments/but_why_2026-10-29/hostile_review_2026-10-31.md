@@ -80,7 +80,7 @@ Severities are for impact and reachability. None changed a current table. "Test"
 | Many numbers printed only, in no CSV | Listed under Verification. `*.log` and `*.txt` stay gitignored |
 | The π/4 rule | Owner, 2026-11-10: pending decision (bug ledger O-36, pending experiments entry 5) |
 
-Committed 2026-11-10 (owner): the scripts, the two generated study files, the notebooks with their library, views and tests, the docs, and every CSV under 150 KB, force-added past the `*.csv` ignore rule. Left on disk: the eight per-SD and per-sector tables of 0.4-3.2 MB (`capped_angle_control`, `composition`, `conditional_next_batch`, `fixed_batch`, `fixed_reference_preparations`, `sector_composition`, `sector_projection`, `sector_projection_by_round`), every sidecar and cache, the run folders, figures, logs, the HTML exports and both snapshots. A clone without the sidecars recomputes the notebook tables.
+Committed 2026-11-10 in `7c809f0b` (owner): the scripts, the two generated study files, the notebooks with their library, views and tests, the docs, and every CSV under 150 KB, force-added past the `*.csv` ignore rule. Left on disk: the eight per-SD and per-sector tables of 0.4-3.2 MB (`capped_angle_control`, `composition`, `conditional_next_batch`, `fixed_batch`, `fixed_reference_preparations`, `sector_composition`, `sector_projection`, `sector_projection_by_round`), every sidecar and cache, the run folders, figures, logs, the HTML exports and both snapshots. A clone without the sidecars recomputes the notebook tables.
 
 Not done on purpose: `fewest_sds_for_error(strict=)` stays, because a recorded earlier correction made that boundary explicit.
 
