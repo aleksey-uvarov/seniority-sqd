@@ -479,6 +479,57 @@ def test_uncapped_self_row_would_have_exceeded_the_cap(sen0_self_row):
     assert any(abs(r[6]) > abs(t) + 1e-9 for r, t in zip(rows, thetas))
 
 
+# --------------------------------------------------------------------------
+# 5b. angle_cap (main.py --en_csf_angle_cap_magnitude)
+# --------------------------------------------------------------------------
+
+def test_clip_angle():
+    assert pct.clip_angle(0.3, np.pi / 6) == 0.3
+    assert pct.clip_angle(-1.37, np.pi / 6) == -np.pi / 6
+    assert pct.clip_angle(1.37, pct.THETA_CAP) == pct.clip_to_quarter_pi(1.37)
+
+
+def _computed_with_cap(h6, psi_ref, computed, angle_cap):
+    state, info = psi_ref
+    list_CSF, list_list_ia, _, _, _ = computed
+    return pct.compute_per_csf_thetas(
+        list_CSF=list_CSF, list_list_ia=list_list_ia, psi_ref=state, ref_info=info,
+        Enuc=h6["Enuc"], obt=h6["obt"], tbt=h6["tbt"], n_spatialmo=h6["norb"], nelec=h6["nelec"], actmo_start=0,
+        actmo_end=h6["norb"] - 1, pool_lookup={(i, a): 0.05 for i in range(h6["norb"]) for a in range(i + 1, h6["norb"])},
+        nparal=1, verbose=False, angle_cap=angle_cap)
+
+
+def test_default_angle_cap_is_theta_cap_exactly(h6, psi_ref, computed):
+    _, _, thetas, summary, _ = computed
+    explicit, explicit_summary, _ = _computed_with_cap(h6, psi_ref, computed, pct.THETA_CAP)
+    assert explicit == thetas and explicit_summary == summary
+
+
+def test_angle_cap_clips_every_returned_angle_after_the_donor_mean(h6, psi_ref, computed):
+    """psi_ref at Omega_max seeds no donor entry, so at pi/6 every angle is the pi/4 run's clipped at pi/6, and the summary
+    counts the angles above pi/6."""
+    _, _, thetas, _, _ = computed
+    capped, capped_summary, _ = _computed_with_cap(h6, psi_ref, computed, np.pi / 6)
+    assert capped == [[pct.clip_angle(t, np.pi / 6) for t in row] for row in thetas]
+    assert capped_summary["capped"] == sum(abs(t) > np.pi / 6 for row in thetas for t in row) > 0
+
+
+@pytest.mark.parametrize("cap", [np.pi / 6, np.pi / 3])
+def test_self_row_and_seeded_donor_entries_take_the_given_cap(sen0_self_row, cap):
+    """psi_ref's own row is clip_angle(c2, cap), and its seeded donor entries carry the same value (cap above pi/4 too)."""
+    psi, info, CSF, pool, _, rows, h = sen0_self_row
+    thetas, summary, _ = pct.compute_per_csf_thetas(
+        [CSF], [[[[r[1], r[2]]] for r in rows]], psi, info, h["Enuc"], h["obt"], h["tbt"], h["norb"], h["nelec"],
+        0, h["norb"] - 1, pool, nparal=1, verbose=False, angle_cap=cap)
+    c2s = [r[6] for r in rows]
+    assert thetas[0] == [pct.clip_angle(c2, cap) for c2 in c2s]
+    assert summary["capped"] == sum(abs(c2) > cap for c2 in c2s)
+    table = {}
+    pct._seed_donor_table_with_psi_ref(table, psi, sorted(pool), angle_cap=cap)
+    for (i, a), th in zip([(r[1], r[2]) for r in rows], thetas[0]):
+        assert pct.donor_theta(table, i, a) == pytest.approx(th)
+
+
 def test_intruder_coefficients_read_the_denominator_sign():
     E_ref, h = -1.0, 0.1
     below, above = -1.5, -0.5                                   # E_x below E_ref is the intruder (E_ref - E_x > 0)

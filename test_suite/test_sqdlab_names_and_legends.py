@@ -46,7 +46,9 @@ def test_legends_leave_the_study_angle_source_unnamed(monkeypatch):
 def test_scorer_and_uniform_labels():
     assert plots.allocation_label('en_noamp', short=True) == 'shot allocation scorer: PT'
     assert plots.allocation_label('en_noamp') == 'shot allocation scorer: Exact PT, no amplitude access'
-    assert plots.uniform_label(['0-2-4-6']) == r'Uniform sampling over the seniority sectors $\Omega \in \{0, 2, 4, 6\}$ (non-adaptive)'
+    # named for the allocation across states, not the draws within one (owner, 2026-11-10)
+    assert plots.uniform_label(['0-2-4-6']) == r'Uniform shot allocation over the states of $\Omega \in \{0, 2, 4, 6\}$ (non-adaptive)'
+    assert plots.allocation_label('uniform_sectors') == 'shot allocation scorer: Uniform over the active states'
     assert figures.short_scorer_notes(pd.DataFrame({'scorer': ['en_noamp']}))[0].endswith('without amplitude access')
     assert figures.short_scorer_notes(pd.DataFrame({'scorer': ['en_bandit_loo']})) == ()
 
@@ -69,6 +71,9 @@ def test_headline_spans_the_seniority_sets_it_declares():
     q, _ = benchmark.headline_rows(study, {**settings, 'senset': ['0-2-4-6-8-10', '6-8-10']}, data_)
     assert set(zip(q.condition, q.senset)) == {('synthetic', '0-2-4-6-8-10'), ('restricted', '6-8-10')}
     assert set(benchmark.uniform_rows(data_, q).senset) == {'0-2-4-6-8-10'}
+    only_restricted, _ = benchmark.headline_rows(study, {**settings, 'senset': '6-8-10'}, data_)
+    assert benchmark.uniform_rows(data_, only_restricted).empty      # no uniform runs at the headline's set, and none declared
+    assert set(benchmark.uniform_rows(data_, only_restricted, '0-2-4-6-8-10').senset) == {'0-2-4-6-8-10'}      # [benchmark] uniform_senset
 
 
 def test_headline_legend_names_the_set_then_the_allocation_scorer(monkeypatch):
@@ -212,20 +217,20 @@ def test_a_legend_too_wide_fits_the_figure_and_the_box_fits():
 
 def test_a_legend_keeps_what_tells_its_curves_apart_and_the_box_gets_the_rest():
     headline = ["Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles, donors: the round's candidates; shot allocation scorer: PT, 3 rounds, "
-                "3 replicates", "Uniform sampling over the seniority sectors $\\Omega \\in \\{0, 2, 4\\}$ (non-adaptive), 3 replicates",
+                "3 replicates", "Uniform shot allocation over the states of $\\Omega \\in \\{0, 2, 4\\}$ (non-adaptive), 3 replicates",
                 "UCJ-SQD, reps = 3, split spins on, 5 replicates", "HCI, HF seed, CASSCF frame", "HCI, AF seed, CASSCF frame"]
     shortened, moved = plots.shared_legend_parts(headline)
     # the shot allocation scorer stays (owner, 2026-10-26); the replicate counts leave every entry, also when they differ (3 against 5)
     assert shortened == ["Sector admission scorer: D$_\\mathrm{res}$ > 1e-6; shot allocation scorer: PT",
-                         "Uniform sampling over the seniority sectors $\\Omega \\in \\{0, 2, 4\\}$ (non-adaptive)", "UCJ-SQD", "HCI, HF seed", "HCI, AF seed"]
+                         "Uniform shot allocation over the states of $\\Omega \\in \\{0, 2, 4\\}$ (non-adaptive)", "UCJ-SQD", "HCI, HF seed", "HCI, AF seed"]
     assert ('UCJ-SQD', 'reps', 'reps = 3') in moved and ('HCI', 'frame', 'CASSCF frame') in moved
     assert figures.shared_lines(moved, ['$R$: 3']) == ["Sector admission scorer: D$_\\mathrm{res}$ > 1e-6 ($\\psi_0$ angles, donors: the round's "
                                                        "candidates)", 'UCJ-SQD: reps = 3, split spins on', 'HCI: CASSCF frame']
     assert figures.count_lines(moved) == ['Replicates: 3; 5 for “UCJ-SQD”']        # exact, in the box and the caption
-    mixed = ['PT, 5 replicates', 'Uniform sampling, 5 replicates', 'HCI, HF seed']
+    mixed = ['PT, 5 replicates', 'Uniform shot allocation, 5 replicates', 'HCI, HF seed']
     # the one HCI curve's seed: after HCI; the replicates: each with its curve
-    assert plots.shared_legend_parts(mixed) == (['PT', 'Uniform sampling', 'HCI'], [('HCI', 'seed', 'HF seed'), ('PT', '# replicate', '5 replicates'),
-                                                                                     ('Uniform sampling', '# replicate', '5 replicates')])
+    assert plots.shared_legend_parts(mixed) == (['PT', 'Uniform shot allocation', 'HCI'], [('HCI', 'seed', 'HF seed'), ('PT', '# replicate', '5 replicates'),
+                                                                                            ('Uniform shot allocation', '# replicate', '5 replicates')])
     by_budget = plots.shared_legend_parts(['PT, 3 replicates (5 at 1e8)', 'UCJ-SQD, 1 replicate'])[1]
     assert figures.count_lines(by_budget) == ['Replicates: 3 (5 at 1e8) for “PT”; 1 for “UCJ-SQD”']
     comparison = ['Sector admission scorer: D_res > 1e-6, fixed-reference angles; shot allocation scorer: PT, 3 rounds',
@@ -235,6 +240,13 @@ def test_a_legend_keeps_what_tells_its_curves_apart_and_the_box_gets_the_rest():
                          "Sector admission scorer: D_res > 1e-6, $\\psi_0$ angles, donors: the round's candidates; shot allocation scorer: PT"]
     assert {kind for _, kind, _ in moved} == {'# round'} and all(curves == '' for curves, _, _ in moved)     # donors: only the psi_0 curve
     assert plots.shared_legend_parts(['PT, 3 rounds', 'PT']) == (['PT, 3 rounds', 'PT'], [])        # moving would make two entries read the same
+    flat = ["Sector admission scorer: D_res > 1e-6, $\\psi_0$ angles, donors: the round's candidates; shot allocation scorer: PT, 3 rounds",
+            "Sector admission scorer: D_res > 1e-6, $\\psi_0$ angles, donors: the round's candidates, flat draws within each state; "
+            "shot allocation scorer: PT, 3 rounds", "Uniform shot allocation over the states of $\\Omega \\in \\{0, 2\\}$ (non-adaptive)"]
+    shortened, moved = plots.shared_legend_parts(flat)      # 2026-11-10: only the flat curve names its draws; |c|^2 is the box's default
+    assert shortened[:2] == ['Sector admission scorer: D_res > 1e-6; shot allocation scorer: PT',
+                             'Sector admission scorer: D_res > 1e-6, flat draws within each state; shot allocation scorer: PT']
+    assert {kind for _, kind, _ in moved} == {'angles', 'donors', '# round'}
     assert plots.shared_legend_parts(['PT, 3 replicates', 'PT, 5 replicates']) == (['PT, 3 replicates', 'PT, 5 replicates'], [])
 
 

@@ -13,7 +13,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.ticker import NullFormatter
 from matplotlib.transforms import blended_transform_factory, offset_copy
-from en_csf_angle_options import (EN_CSF_ANGLE_CAP_RULES, EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES,
+from en_csf_angle_options import (EN_CSF_ANGLE_CAP_MAGNITUDES, EN_CSF_ANGLE_CAP_RULES, EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES,
                                   en_csf_angle_method)
 from notebooks import plot_style as style
 from .analysis import restrict, sector_kind_by_condition, sector_kinds
@@ -40,13 +40,13 @@ UNNAMED_ANGLES: str | None = None
 
 # colour, marker and label of each scorer (Wong palette); every figure draws a scorer the same way
 SCORERS = {
-    'uniform': ('Uniform sampling', '#7f7f7f', 'o'),
+    'uniform': ('Uniform shot allocation', '#7f7f7f', 'o'),
     'en': ('Exact PT, amplitude access', style.CB_BLUE, 's'),
     'en_noamp': ('Exact PT, no amplitude access', style.CB_SKY, 'D'),
     'en_bandit_loo': ('MLE deflated PT', style.CB_GREEN, '^'),
     'en_bandit_loo_goodturing': ('Good-Turing deflated PT', style.CB_ORANGE, 'v'),
     'en_bandit_block': ('Block leave-out', style.CB_VERMIL, 'P'),
-    'uniform_sectors': ('Uniform, active sectors', '#CC79A7', 'X'),
+    'uniform_sectors': ('Uniform over the active states', '#CC79A7', 'X'),
     'residual_norm': ('Residual norm, amplitude access', style.CB_YELLOW, '<'),
     'residual_norm_noamp': ('Residual norm, no amplitude access', style.CB_YELLOW, '>'),
 }
@@ -62,9 +62,11 @@ ADMISSION_LINESTYLES = {'support_residual_norm': '--', 'two_state_energy_lowerin
 CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.CB_PURPLE, style.CB_SKY, '#7f7f7f', 'black')
 # The two headline figures (error against shots and against dimension): one colour and one marker per curve (owner, 2026-10-26). The
 # headline in electric blue (a further round count or experiment in navy), the fixed-sector curve ([benchmark.fixed_sectors]) in purple,
-# uniform sampling in red; UCJ-SQD stays black (UCJ_STYLES) and HCI keeps pink (HF seed) and grey (AF seed; owner, 2026-10-27). A headline
-# coloured by seniority set (figures.colored_sets) keeps those colours.
-HEADLINE_STYLES = {'headline': (('#1F51FF', 'o'), ('#0A2472', 'D')), 'fixed_sectors': (('#7B2CBF', 's'), ('#3C096C', 'P')), 'uniform': (('#E3170A', '^'),)}
+# the headline with flat draws within each state ([benchmark.flat_draws_within_each_state]; owner, 2026-11-10) in green and dark green,
+# uniform shot allocation in red; UCJ-SQD stays black (UCJ_STYLES) and HCI keeps pink (HF seed) and grey (AF seed; owner, 2026-10-27). A
+# headline coloured by seniority set (figures.colored_sets) keeps those colours.
+HEADLINE_STYLES = {'headline': (('#1F51FF', 'o'), ('#0A2472', 'D')), 'fixed_sectors': (('#7B2CBF', 's'), ('#3C096C', 'P')),
+                   'flat_draws_within_each_state': (('#00A651', 'v'), ('#00563F', 'p')), 'uniform': (('#E3170A', '^'),)}
 
 
 def file_prefix(study: Study) -> str:
@@ -179,6 +181,11 @@ def scorer_style(scorer: str) -> tuple[str, str, str]:
 # Exact PT as the headline figures name it (owner, 2026-10-25: "exact PT, no amplitude access" is too long there); the box says what it is
 SHORT_SCORERS = {'en_noamp': 'PT', 'en': 'PT, amplitude access'}
 SHORT_SCORER_NOTE = 'PT: exact PT shot allocation (Epstein-Nesbet score over each state\'s unseen determinants)'
+# The two axes a headline figure's QSENSE curves differ in, defined once in its box (owner, 2026-11-10): how the shots are split over the
+# states, and which determinants a state's shots land on
+UNIFORM_ALLOCATION_NOTE = 'Uniform shot allocation: equal shots for every state, no rounds'
+DRAW_LAW_NOTE = ('Draws within each state: $|c|^2$ (the state\'s own probabilities), or flat where the legend says so (probability 1/n for each '
+                 'of the n determinants the state lists, whatever its amplitude)')
 
 
 # The second, third, ... seniority set or round count of a figure that tells the curves of one scorer apart by it (owner, 2026-10-25 and 26: one colour
@@ -205,9 +212,10 @@ def allocation_label(scorer: str, *, short: bool = False) -> str:
 
 
 def uniform_label(sensets: Any) -> str:
-    """Non-adaptive uniform sampling as legend text, naming the seniority sectors it spreads its shots over (owner, 2026-10-22)."""
+    """Non-adaptive uniform shot allocation (method ``uniform``: equal shots for every state) as legend text, naming the seniority sectors whose
+    states it spreads its shots over (owner, 2026-10-22). Named for the allocation, not the draws within a state (owner, 2026-11-10)."""
     omega = seniority_set_text(sensets)
-    return f'Uniform sampling over the seniority sectors {omega} (non-adaptive)' if omega else 'Uniform sampling over every sector (non-adaptive)'
+    return f'Uniform shot allocation over the states of {omega} (non-adaptive)' if omega else 'Uniform shot allocation over every state (non-adaptive)'
 
 
 def admission_linestyle(admission_scorer: Any) -> str:
@@ -236,6 +244,7 @@ DERIVED_FACTORS = {
     'angle_method': ('en-csf angles', {en_csf_angle_method(name, rule): f'{option.label}, {rule_label}'
                                        for name, option in EN_CSF_ANGLE_REFERENCES.items()
                                        for rule, rule_label in EN_CSF_ANGLE_CAP_RULES.items()}),
+    'en_csf_angle_cap_magnitude': ('EN-CSF angle cap', {name: magnitude.label for name, magnitude in EN_CSF_ANGLE_CAP_MAGNITUDES.items()}),
 }
 
 

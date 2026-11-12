@@ -70,7 +70,8 @@ are keyed by that module's source). They read the exact ground state and are dia
  (i,a) pair pool + angles                utilcsf.prepare_grouped_ia_pair_amplitudes
    │                                     mp2 | en | uniform  → one angle per (i,a)
    │                                     en-csf              → per_csf_thetas.compute_per_csf_thetas (per (CSF,i,a); every
-   │                                                           angle capped at pi/4 after the donor mean, bug ledger O-31)
+   │                                                           angle capped at pi/4 after the donor mean, bug ledger O-31;
+   │                                                           --en_csf_angle_cap_magnitude: pi/5, pi/6 or pi/3, O-36)
    │                                     (--en_csf_angle_reference previous_round_psi0: candidates rebuilt each admission round
    │                                      from psi_0, psi0_referenced_angles.Psi0ReferencedUcsfBuilder, from the pair selection
    │                                      kept in the UCSF cache entry; --en_csf_angle_donor_source picks the donor rows; the
@@ -150,7 +151,7 @@ was a real bug (see `21_CODE__BUG_LEDGER.md`).
 | `mp2` (default) | `utilcsf.prepare_mp2_amplitudes_actmo` (`utilcsf.py`) | `<aa|ii>/(ε_i−ε_a)` used **directly** as the angle; exactly degenerate pairs get π/4; `0<|Δε|<1e-5` clipped to ±π/4 by `_clip_near_degenerate_amplitude` (`utilcsf.py`) |
 | `en` | `utilcsf.prepare_en_amplitudes_actmo` (`utilcsf.py`) | Epstein–Nesbet ratio against the closed-shell Aufbau determinant (`build_closed_shell_onvec`); only pairs occupied→empty in that determinant |
 | `uniform` | `utilcsf.prepare_grouped_ia_pair_amplitudes` (`utilcsf.py`, branch `"uniform"`) | every pair π/4, pool taken from the MP2 pair list (commit `85592734`) |
-| `en-csf` | pool from MP2 (unpruned, `utilcsf.py`); angles from `per_csf_thetas.compute_per_csf_thetas` | per (CSF,i,a): `arctan(c2/c1)` from EN coefficients relative to a reference `psi_ref`, every angle capped at π/4 (since 2026-10-20, bug ledger O-31) |
+| `en-csf` | pool from MP2 (unpruned, `utilcsf.py`); angles from `per_csf_thetas.compute_per_csf_thetas` | per (CSF,i,a): `arctan(c2/c1)` from EN coefficients relative to a reference `psi_ref`, every angle capped at π/4 (since 2026-10-20, bug ledger O-31), or at π/5, π/6 or π/3 with `--en_csf_angle_cap_magnitude` (2026-11-11, O-36) |
 
 `per_csf_thetas.py` (ACTIVE):
 
@@ -160,7 +161,7 @@ was a real bug (see `21_CODE__BUG_LEDGER.md`).
 | `build_hf_reference_state` | DEPRECATED (`--theta_ref_hf`; emits a deprecation warning, `per_csf_thetas.py`) |
 | `build_donor_theta_table`, `_seed_donor_table_with_psi_ref`, `donor_theta`, `connected_donor_seniorities` | "donor" tier: borrow the |c1|-weighted mean angle from CSFs connected to `psi_ref`; `psi_ref`'s own angles seeded and clipped to ±π/4 |
 | `_eval_one_csf`, `_zero_reason`, `theta_from_coefs` | per-row c1/c2, reason strings for exported CSVs |
-| `clip_to_quarter_pi` | sign(x)·min(\|x\|, π/4): forms psi_ref's own row and the donor entries seeded from it (`d599f783`), and since 2026-10-20 caps every returned angle after the donor mean (`theta_summary["capped"]`, bug ledger O-31) |
+| `clip_to_quarter_pi`, `clip_angle` | sign(x)·min(\|x\|, π/4): forms psi_ref's own row and the donor entries seeded from it (`d599f783`), and since 2026-10-20 caps every returned angle after the donor mean (`theta_summary["capped"]`, bug ledger O-31; its exact zeros on Fe2S2: O-36). Since 2026-11-11 `compute_per_csf_thetas` clips with `clip_angle(x, cap)` at its `angle_cap` (default `THETA_CAP` = π/4), the same cap in all three places |
 | `format_theta_summary`, `print_theta_summary` | the `[THETA] direct=… donor=… pool=… discarded=…` stderr line, cached in the UCSF manifest; since 2026-10-15 (branch `sector-admission`) it ends with `intruders_direct=… intruders_donor=…`, since 2026-10-20 with `capped=…` (`unrecorded` for older cache entries) |
 | `intruder_coefficients` | which of a row's c1/c2 has a state below E_ref (positive denominator; sign-only, bug ledger O-26); the `intruder` column of `csf_pair_selection.csv` |
 
@@ -168,8 +169,10 @@ Tiers: `direct`, `donor`, `pool` (only with `--supplement_en_by_mp2`, kept "only
 `main.py`), `discarded` (θ=0).
 
 `en_csf_angle_options.py` (ACTIVE, standard library): the values of `--en_csf_angle_reference {fixed_reference,
-previous_round_psi0}` and `--en_csf_angle_donor_source`, one table row per value (`EnCsfAngleReference`, `EnCsfAngleDonorSource`:
-what it does, its file token), the legacy values and tokens of runs before 2026-10-20 and the cap rules they ran under
+previous_round_psi0}`, `--en_csf_angle_donor_source` and `--en_csf_angle_cap_magnitude {quarter_pi, fifth_pi, sixth_pi, third_pi}`
+(2026-11-11; `EN_CSF_ANGLE_CAP_MAGNITUDES`, no file token, so one value per output directory, which the sweep driver enforces; sqdlab
+knob `en_csf_angle_cap_magnitude`, a UCSF-key knob; a non-default value is part of the `angle_method` level), one table row per value
+(`EnCsfAngleReference`, `EnCsfAngleDonorSource`: what it does, its file token), the legacy values and tokens of runs before 2026-10-20 and the cap rules they ran under
 (`EN_CSF_ANGLE_CAP_RULES`, `recorded_en_csf_angle_cap`), and `en_csf_angle_option_errors`, the one rule set that
 `main.validate_arguments`, the sweep driver's `validate_config` and sqdlab's study loading call. main.py's adaptive file-name
 infix (`en_csf_angle_file_infix`), the sqdlab knobs, the round-file regex and the plot labels derive from it.
@@ -210,7 +213,8 @@ manuscript draft says preliminary tests found no noticeable difference and it is
 `CACHE_VERSION = 2` (`970c2eaa`; v1 entries hold the old random pair order). The key does **not** include the
 implementation of the angle code, so a code change in `per_csf_thetas.py` does not invalidate entries; such changes
 add a key field instead (`en_csf_selfrow_clip`, bug ledger O-8; since 2026-10-20 `en_csf_angle_cap`, O-31, with
-`experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py` to rebuild older entries from their kept pair selection). `csf_span_weight_threshold` is a UCSF key field only when set
+`experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py` to rebuild older entries from their kept pair selection;
+since 2026-11-11 `en_csf_angle_cap_magnitude`, only when not π/4, and the psi_0 rebuild fingerprint's `angle_cap` likewise, O-36). `csf_span_weight_threshold` is a UCSF key field only when set
 (the CSF entry always holds every CSF), so unscreened entries keep their keys.
 
 ### 3.6 Shot allocation without adaptation — ACTIVE (uniform) / LEGACY (priors)
@@ -449,7 +453,9 @@ force-added analysis scripts (`372902de`).
   study's headline angle source (`plots.UNNAMED_ANGLES`, EN-CSF) is never named, the box states it (or "unless a legend entry names another
   source" in a figure that mixes sources); a curve names the states it could fund first (its admission experiment's label, or its seniority
   sectors when the headline spans several sets) and then `shot allocation scorer: ...`, the headline figures writing exact PT as `PT` with the
-  box defining it (`plots.SHORT_SCORERS`); uniform sampling always names its sectors (`plots.uniform_label`). `[benchmark.qsense] senset` may
+  box defining it (`plots.SHORT_SCORERS`); uniform shot allocation always names its sectors (`plots.uniform_label`; owner, 2026-11-10: "Uniform shot allocation over the states of Ω ∈ {…}
+  (non-adaptive)", named for the allocation across states, not the draws within one; `method = "uniform"`, `uniform_sectors`, suffixes and keys
+  keep their names). `[benchmark.qsense] senset` may
   list several seniority sets (one configuration each; the Fe2S2 important reruns: every sector and 6-8-10), told apart by colour
   (`plots.split_colors`; contrast panels whose factor is the set colour by set too) and by an $\Omega$-set column in the headline table. An
   admission headline at several round counts (N2 (10e,14o): R = 3 and 5, owner 2026-10-26) colours the round counts apart the same way, since
@@ -497,17 +503,26 @@ force-added analysis scripts (`372902de`).
   `round_diagnostics.md`, when there are any), `lognormality` (its result is in `diagnostics.md`), `spin` (per run in `raw/`), `state_allocation`,
   `ablation_pairs`, `hci_best` (the manifest keeps it), `hci_matched_dimension` (now the table `tables/<prefix>_hci_matched_dimension.tex`, headline
   curves; `dimension_comparison.compare` gives every curve), `sector_shots_summary` (computed by its figure, `rounds.sector_share_summary`).
-  Merged: the benchmark curves are rows of `cells.csv` marked `headline`/`uniform`/`variant`/`fixed_sectors` (`benchmark.role_curves`; `benchmark.mark` refuses a
+  Merged: the benchmark curves are rows of `cells.csv` marked `headline`/`uniform`/`variant`/`fixed_sectors`/`flat_draws_within_each_state` (`benchmark.role_curves`; `benchmark.mark` refuses a
   curve point that pools cells), the UCJ-SQD rows one `ucj_variants.csv` over every frame marked `declared_frame`/`headline_best`/`best_by_source`
-  (`benchmark.ucj_role`), and the replicate points one `replicates.csv` (column `curves`: uniform, variant, fixed_sectors, ucj; `benchmark.role_points`).
+  (`benchmark.ucj_role`), and the replicate points one `replicates.csv` (column `curves`: uniform, variant, fixed_sectors, flat_draws_within_each_state, ucj;
+  `benchmark.role_points`).
   `[benchmark.fixed_sectors]` (owner, 2026-10-26; off unless declared; the keys of `[benchmark.qsense]`) names an experiment that funds every
   sector of its seniority set from round 1 with adaptive shot allocation (the end-to-end studies: `spin_all_states_from_round1`, exact PT,
   R = 3); `benchmark.fixed_sector_rows` checks it like the headline and refuses an experiment that grows or admits sectors, and the two headline
   figures draw it as one more scorer curve (its experiment's label, solid: no admission). Those two figures then hold a fixed and an expanding
   set of sectors, so their files are named `<system>_fixed_and_expandingsectors_error_vs_{shots,dimension}_headline`.
+  `[benchmark.flat_draws_within_each_state]` (owner, 2026-11-10; off unless declared; the keys of `[benchmark.qsense]`) names the headline's
+  experiment run with flat draws within each state (`main.py --flat_sampling_within_each_state`: each state's shots drawn with probability 1/n
+  over the determinants it lists instead of |c|^2; the end-to-end studies: `spin_admission_Dres_1e-6_psi0_angles_flat_draws_within_each_state` at the
+  headline's rounds); `benchmark.flat_draw_rows` checks it like the headline and refuses runs that drew |c|^2, and the two headline figures draw it
+  beside the headline (its experiment's label, which names the draws; the box defines both draw laws, `plots.DRAW_LAW_NOTE`). The uniform curve keeps the
+  headline's |c|^2 draws (`benchmark.uniform_rows` holds the knob at the headline's value).
+  `[benchmark] headline_caption_note` (2026-11-10; a string, off unless declared) ends both headline captions, for what the curves cannot show
+  (Fe2S2: why the uniform curve is flat, bug ledger O-36).
   The two headline figures give every curve its own colour and marker (owner, 2026-10-26; `plots.HEADLINE_STYLES`,
-  `figures.headline_curve_styles`): the headline electric blue (a further round count navy), the fixed-sector curve purple, uniform sampling
-  red, UCJ-SQD black, HCI pink (HF seed) and grey (AF seed); a headline coloured by seniority set keeps those colours. Every other figure keeps the scorer colours.
+  `figures.headline_curve_styles`): the headline electric blue (a further round count navy), the fixed-sector curve purple, the flat-draw
+  headline green (a further round count dark green), uniform shot allocation red, UCJ-SQD black, HCI pink (HF seed) and grey (AF seed); a headline coloured by seniority set keeps those colours. Every other figure keeps the scorer colours.
   The round tables (`round_metrics`, `sector_shots`, `round_run_links`, `round_score_statistics`, `round_score_histogram`) carry a run id only;
   `round_runs.csv` holds each run's history file and settings, and `store.read_rounds` joins them; `round_score_histogram` keeps only the
   headline experiment's runs, the ones its figure draws.

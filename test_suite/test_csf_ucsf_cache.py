@@ -124,3 +124,13 @@ def test_en_csf_key_encodes_the_angle_cap_but_other_sources_do_not():
     assert "en_csf_selfrow_clip" not in en_csf
     for source in ("mp2", "en", "uniform"):
         assert "en_csf_angle_cap" not in _ucsf_key(source)[1]
+
+
+def test_en_csf_key_encodes_a_cap_magnitude_only_when_it_is_not_the_default():
+    default = _ucsf_key("en-csf", theta_ref_seniority=0)
+    for magnitude in (None, "quarter_pi"):
+        assert _ucsf_key("en-csf", theta_ref_seniority=0, en_csf_angle_cap_magnitude=magnitude) == default
+    sixth = _ucsf_key("en-csf", theta_ref_seniority=0, en_csf_angle_cap_magnitude="sixth_pi")
+    assert sixth[1]["en_csf_angle_cap_magnitude"] == "sixth_pi" and sixth[0] != default[0]
+    assert sixth[0] != _ucsf_key("en-csf", theta_ref_seniority=0, en_csf_angle_cap_magnitude="third_pi")[0]
+    assert "en_csf_angle_cap_magnitude" not in _ucsf_key("mp2", en_csf_angle_cap_magnitude="sixth_pi")[1]

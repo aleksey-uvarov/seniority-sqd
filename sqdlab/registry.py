@@ -22,9 +22,11 @@ from typing import Any, Literal
 
 import numpy as np
 
-from en_csf_angle_options import (DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE, DEFAULT_EN_CSF_ANGLE_REFERENCE, EN_CSF_ANGLE_CAP_RULES,
-                                  EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES, current_en_csf_angle_donor_source,
-                                  current_en_csf_angle_reference, recorded_en_csf_angle_cap)
+from en_csf_angle_options import (DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE, DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
+                                  DEFAULT_EN_CSF_ANGLE_REFERENCE, EN_CSF_ANGLE_CAP_MAGNITUDES, EN_CSF_ANGLE_CAP_RULES,
+                                  EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES, current_en_csf_angle_cap_magnitude,
+                                  current_en_csf_angle_donor_source, current_en_csf_angle_reference,
+                                  recorded_en_csf_angle_cap)
 
 Config = Mapping[str, Any]
 Row = Mapping[str, Any]
@@ -54,14 +56,14 @@ class Method:
 
 
 METHODS: dict[str, Method] = {m.key: m for m in (
-    Method("uniform", "Uniform", "baseline"),
+    Method("uniform", "Uniform shot allocation", "baseline"),
     Method("en", "Exact PT", "oracle", amp_access=True, gauge_sensitive=True),
     Method("residual_norm", "Residual norm", "oracle", amp_access=True),
     Method("en_bandit_loo", "Deflated PT (MLE)", "bandit", gauge_sensitive=True),
     Method("en_bandit_loo_goodturing", "Deflated PT (Good--Turing)", "bandit", gauge_sensitive=True),
     Method("en_bandit_block", "Full-batch leave-out", "bandit"),
     # Constant score: every round spreads its budget evenly over the ACTIVE states (the sector-growth arm without a scorer).
-    Method("uniform_sectors", "Uniform over active sectors", "adaptive_uniform"),
+    Method("uniform_sectors", "Uniform over the active states", "adaptive_uniform"),
 )}
 BASELINE = next(m.key for m in METHODS.values() if not m.adaptive)
 
@@ -601,11 +603,25 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     Knob(name="en_csf_angle_cap", label=r"$\pi/4$ cap", read=_read_en_csf_angle_cap, encode=None, applies=_en_csf,
          depends_on=("angles",), default=Default.OMIT, listable=False, choices=frozenset(EN_CSF_ANGLE_CAP_RULES),
          config_key="en_csf_angle_cap"),
+    # The cap's magnitude (main.py --en_csf_angle_cap_magnitude, en_csf_angle_options.EN_CSF_ANGLE_CAP_MAGNITUDES; owner,
+    # 2026-11-11): pi/4 unless set, and records without it ran at pi/4. Feeds the UCSF key. No file token: an experiment
+    # directory holds one value (the driver refuses a second).
+    _simple("en_csf_angle_cap_magnitude", "en_csf_angle_cap_magnitude", "--en-csf-angle-cap-magnitude",
+            cast=_en_csf_angle_option(current_en_csf_angle_cap_magnitude), label="EN-CSF angle cap",
+            missing=DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE, applies=_en_csf, depends_on=("angles",), default=Default.OMIT,
+            listable=False, pp_forward=False, choices=frozenset(EN_CSF_ANGLE_CAP_MAGNITUDES), token="anglecap",
+            ucsf_key=True),
     # Per-state RNG streams (main.py --per_state_seeding, docs/per_state_seeding.tex): same law per run, common
     # random numbers across runs that share a seed. Records written before the flag existed used the shared stream.
     _simple("per_state_seeding", "per_state_seeding", "--per-state-seeding", cast=parse_bool,
             label="per-state seeding", missing=False, default=(False,), listable=False, pp_forward=False,
             token="perstateseed"),
+    # Flat draws (main.py --flat_sampling_within_each_state, utils_sample_reallocation_optimized.adaptive_sample): each state's shots with
+    # probability 1/n over the n determinants it lists instead of |c|^2, a classical control (owner, 2026-11-04). No file token: an
+    # experiment directory holds one value. Records written before it drew |c|^2.
+    _simple("flat_sampling_within_each_state", "flat_sampling_within_each_state", "--flat-sampling-within-each-state",
+            cast=parse_bool, label="flat draws within each state", missing=False, default=(False,), listable=False,
+            pp_forward=False, token="flatwithinstate"),
     _simple("tol", "eigensolver_tol", "--eigensolver-tol", cast=parse_float, label="eigensolver tol",
             default=Default.OMIT, pp_forward=False, stem=Stem("tol", adaptive_only=True)),
     # post-processing (read_only diagonalization of stored samples)

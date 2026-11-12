@@ -1,0 +1,112 @@
+# The EN-CSF angle cap in the [2Fe-2S] (10e,10o) headline (owner, 2026-11-11: pi/5, pi/6 and pi/3; headline curve only; no random cap):
+# the headline experiment of studies/fe2s2_10o_end_to_end.toml (D_res > 1e-6 from {10}, psi_0 angles, donors: the round's candidates,
+# spin-targeted, exact PT without amplitude access, R = 3 and 5, 1e3-1e7, replicates 1-3, the same seed salt and so the same seeds) with
+# every EN-CSF angle capped at pi/5, pi/6 or pi/3 instead of pi/4 (main.py --en_csf_angle_cap_magnitude; the fixed-reference round-1
+# states and the psi_0-rebuilt ones alike). At pi/4 cos = sin, so the routes of a UCSF's pair-gate expansion that reach one pair
+# configuration with as many gates acting have equal magnitudes and cancel exactly when their signs are opposite (bug ledger O-36: 1,460
+# out-of-reach determinants in replicate 2 at R = 3, 1e7). The frozen-run screen of 2026-11-11 (that replicate, its sectors, shots and
+# psi_0, round 1 as run, before the rotation) gave 0.216 / 0.212 / 0.212-0.218 mHa at pi/6 / pi/5 / pi/3 against 0.458-0.461 at pi/4
+# (1e7), and 0.249-0.256 / 0.243-0.313 / 0.254-0.287 against 0.483-0.513 (1e5); random caps per angle were worse at 1e5 and dropped.
+# Not a frozen run: admission, allocation and psi_0 respond to the new states here. The pi/4 cells are the end-to-end study's, read in
+# place (generate = false). Fresh sweep root and UCSF cache: each magnitude has its own UCSF cache entry, built by the warm-up. Every
+# round's psi_0 exported, so the out-of-reach determinants can be counted as for pi/4.
+
+[study]
+name = "fe2s2_10o_angle_cap_magnitudes"
+label = "[2Fe--2S] (10e,10o), headline with every EN-CSF angle capped at $\\pi/5$, $\\pi/6$, $\\pi/4$ or $\\pi/3$"
+chem_acc_ha = 0.0016
+min_shots = 1000
+fixed_conditions = ["[Fe$_2$S$_2$(SCH$_3$)$_4$]$^{2-}$, (30e,20o) model of Li and Chan (2017): TZP-DKH basis, sf-X2C Hamiltonian", "(10e,10o) CASSCF active space within it", "D$_\\mathrm{res}$ > 1e-6 from $\\{10\\}$, $\\psi_0$ angles, exact PT without amplitude access"]
+output_dir = "results/fe2s2/angle_cap_magnitudes"
+sweep_root = "experiments/Fe2S2_sweep_angle_cap_magnitudes_2026-11-11"
+name_knobs = ["senset", "angles", "pp_rot"]
+held_fixed = { rounds = 3, window = 1 }
+export_subspace_ground_states = true
+
+[systems."fe2s2"]
+geometry = "fe2s2"
+label = "[2Fe--2S]"
+nelec = [5, 5]
+af_blocks = [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]
+[systems."fe2s2".frames]
+CASSCF = "hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805"
+
+# ── pi/4: the end-to-end study's headline experiment, read in place (it also holds uniform_sectors and the residual norm) ─────────────
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/fe2s2_10o_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"
+generate = false
+frame = "CASSCF"
+label = "EN-CSF angle cap $\\pi/4$"
+
+# ── pi/5, pi/6, pi/3: one group (directory) per magnitude ──────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+methods = ["en"]
+replicates = 3
+seed_salt = "fe2s2"
+cache_dir = "experiments/Fe2S2_sweep_angle_cap_magnitudes_2026-11-11/ucsf_cache"
+suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"     # "_angle_cap_magnitudes" dropped 2026-11-11: the study name says it, and the report's file names hit 255 bytes
+label = "EN-CSF angle cap $\\pi/5$, $\\pi/6$, $\\pi/3$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+shots = [1000, 10000, 100000, 1000000, 10000000]
+rounds = [3, 5]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "10"
+sector_step = 10
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "previous_round_psi0"
+en_csf_angle_donor_source = "round_candidates"
+en_csf_angle_cap_magnitude = ["fifth_pi", "sixth_pi", "third_pi"]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 3
+cores = 6     # the warm-up's --nparal, as in the end-to-end study
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+[[ablation]]
+name = "angle_cap_magnitude_exact_pt"
+description = "The EN-CSF angle cap of the headline (D_res > 1e-6 from {10}, psi_0 angles, exact PT without amplitude access) at R = 3 and 5 in one figure (owner, 2026-11-11): pi/4 (reference, the end-to-end study's cells) against pi/5, pi/6 and pi/3, each R tested on its own."
+factor = "en_csf_angle_cap_magnitude"
+reference = "quarter_pi"
+levels = ["quarter_pi", "fifth_pi", "sixth_pi", "third_pi"]
+filter = { pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3, 5] }
+blocks = ["system", "rounds"]
+curves_by = "rounds"     # one colour per cap, R = 3 solid and R = 5 dashed
+defined_by = ["en_csf_angle_cap_magnitude"]
+dimension = true

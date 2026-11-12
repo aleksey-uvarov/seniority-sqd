@@ -117,7 +117,8 @@ def test_headline_figures_draw_the_declared_fixed_sector_curve(tmp_path, monkeyp
     every = en.assign(condition='every_state', gradual_sector_growth=False).query('replicate <= 3')
     frame = attach_errors(pd.concat([frame[frame.method == 'uniform'].assign(angles='en-csf'), admission, every], ignore_index=True), refs)
     study = study_with({'benchmark': {'qsense': {'condition': 'admission', 'method': 'en', 'rounds': [3]},
-                                      'fixed_sectors': {'condition': 'every_state', 'method': 'en', 'rounds': [3]}}})
+                                      'fixed_sectors': {'condition': 'every_state', 'method': 'en', 'rounds': [3]},
+                                      'headline_caption_note': 'Uniform curve: a floor the shots cannot pass.'}})
     monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
     benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
     index = figures.run(study, frame, output_dir=tmp_path, provenance=Provenance.build(study, {}))
@@ -125,6 +126,28 @@ def test_headline_figures_draw_the_declared_fixed_sector_curve(tmp_path, monkeyp
     assert len(headline) == 2 and all('fixed_and_expandingsectors_error_vs_' in f for f in headline)
     tex = (tmp_path / 'figures' / f'{headline[0]}.tex').read_text()
     assert 'fixed set of sectors' in tex and 'Replicates: 5; 3 for' in tex
+    assert all('Uniform curve: a floor the shots cannot pass.' in (tmp_path / 'figures' / f'{f}.tex').read_text() for f in headline)     # headline_caption_note
+
+
+def test_headline_figures_draw_the_declared_flat_draw_curve(tmp_path, monkeypatch):
+    """2026-11-10 (owner): [benchmark.flat_draws_within_each_state] adds the headline with flat draws within each state to the two headline
+    figures; their captions say what the draws are and name uniform sampling for its shot allocation."""
+    frame, refs = data()
+    frame = frame.assign(angles='en-csf', flat_sampling_within_each_state=False)
+    admission = frame[frame.method == 'en'].assign(rounds=3, condition='admission', gradual_sector_growth=True, initial_sectors='0',
+                                                   sector_admission_scorer='support_residual_norm', sector_admission_threshold=1e-6)
+    flat = admission.assign(condition='admission_flat', flat_sampling_within_each_state=True)
+    frame = attach_errors(pd.concat([frame[frame.method == 'uniform'], admission, flat], ignore_index=True), refs)
+    study = study_with({'benchmark': {'qsense': {'condition': 'admission', 'method': 'en', 'rounds': [3]},
+                                      'flat_draws_within_each_state': {'condition': 'admission_flat', 'method': 'en', 'rounds': [3]}}})
+    monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
+    benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
+    index = figures.run(study, frame, output_dir=tmp_path, provenance=Provenance.build(study, {}))
+    headline = [f for f in index.figure if f.startswith('benchmark/') and '_headline' in f]
+    assert len(headline) == 2
+    for name in headline:
+        tex = (tmp_path / 'figures' / f'{name}.tex').read_text()
+        assert 'flat draws within each state' in tex and 'uniform shot allocation' in tex and 'uniform sampling' not in tex
 
 
 def test_headline_curves_each_get_their_own_colour_and_marker():
@@ -135,6 +158,31 @@ def test_headline_curves_each_get_their_own_colour_and_marker():
     assert styles[('admission', 3)] == plots.HEADLINE_STYLES['headline'][0]         # the smallest round count first
     drawn = [*styles.values(), plots.HEADLINE_STYLES['uniform'][0]]
     assert len(styles) == 3 and len({c for c, _ in drawn}) == len({m for _, m in drawn}) == 4
+    # 2026-11-10: the headline with flat draws within each state, R = 3 and 5, gets two more (none of them UCJ-SQD's)
+    flat = pd.DataFrame({'condition': ['admission_flat'] * 2, 'rounds': [5, 3]})
+    styles = figures.headline_curve_styles(q, fixed, flat)
+    assert styles[('admission_flat', 3)] == plots.HEADLINE_STYLES['flat_draws_within_each_state'][0]
+    drawn = [*styles.values(), plots.HEADLINE_STYLES['uniform'][0], plots.UCJ_STYLES[0]]
+    assert len(styles) == 5 and len({c for c, _ in drawn}) == len({m for _, m in drawn}) == 7
+
+
+def test_rounds_as_curves_keep_one_colour_per_level_and_draw_r_as_line_style():
+    """2026-11-11 (owner): R = 3 and 5 overlaid in one ablation panel: the level is the colour, R the line style (solid, dashed), the
+    legend names both."""
+    import matplotlib.pyplot as plt
+    frame, _ = data()
+    frame = frame[frame.method == 'en']
+    frame = pd.concat([frame.assign(rounds=r, cap=c, condition=f'{c}_{r}') for r in (5., 3.) for c in ('quarter_pi', 'sixth_pi')],
+                      ignore_index=True)
+    spec = {'factor': 'cap', 'levels': ['quarter_pi', 'sixth_pi'], 'curves_by': 'rounds'}
+    fig, ax = plt.subplots()
+    figures.contrast_panel(ax, frame, spec, SimpleNamespace(sections={}, chem_acc_ha=1.6e-3), as_bars=False)
+    drawn = {line.get_label().removesuffix(', 5 replicates'): (line.get_color(), line.get_linestyle())
+             for line in ax.lines if not line.get_label().startswith('_')}
+    plt.close(fig)
+    assert drawn['quarter_pi, 3 rounds'][1] == drawn['sixth_pi, 3 rounds'][1] == '-'
+    assert drawn['quarter_pi, 5 rounds'][1] == drawn['sixth_pi, 5 rounds'][1] == '--'
+    assert drawn['quarter_pi, 3 rounds'][0] == drawn['quarter_pi, 5 rounds'][0] != drawn['sixth_pi, 3 rounds'][0]
 
 
 def test_figure_tex_escapes_and_names_the_pdf():

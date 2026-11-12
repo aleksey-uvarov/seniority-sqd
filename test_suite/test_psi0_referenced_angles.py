@@ -180,14 +180,40 @@ def test_every_rebuilt_angle_is_capped_at_quarter_pi_after_the_donor_mean(h6, mo
         return real(list_list_ia, thetas, *args, **kwargs)
     monkeypatch.setattr(psi0_referenced_angles, "make_Uvec_full", spy)
     _, _, capped_summary = _builder(h6)(candidates, bag, E0, psi0)
-    real_clip = per_csf_thetas.clip_to_quarter_pi
-    monkeypatch.setattr(per_csf_thetas, "clip_to_quarter_pi", lambda t: t)
+    monkeypatch.setattr(per_csf_thetas, "THETA_CAP", np.inf)
     _builder(h6)(candidates, bag, E0, psi0)
+    monkeypatch.undo()
     capped_thetas, uncapped_thetas = seen
-    assert capped_thetas == [[real_clip(t) for t in row] for row in uncapped_thetas]
+    assert capped_thetas == [[per_csf_thetas.clip_to_quarter_pi(t) for t in row] for row in uncapped_thetas]
     assert capped_summary["capped"] == sum(abs(t) > per_csf_thetas.THETA_CAP for row in uncapped_thetas for t in row) > 0
     assert max(abs(t) for row in capped_thetas for t in row) <= per_csf_thetas.THETA_CAP
     assert set(capped_summary) == set(psi0_referenced_angles.Psi0ReferencedUcsfBuilder.SUMMARY_FIELDS)
+
+
+def test_a_builder_with_an_angle_cap_rebuilds_at_that_cap_and_keys_its_cache_apart(h6, tmp_path, monkeypatch):
+    """angle_cap = pi/6 (main.py --en_csf_angle_cap_magnitude sixth_pi): every rebuilt angle is the uncapped one clipped at
+    pi/6; the fingerprint differs from the default builder's only when a cap is given."""
+    bag, E0, psi0, candidates = _seed0_round(h6)
+    seen = []
+    real = psi0_referenced_angles.make_Uvec_full
+
+    def spy(list_list_ia, thetas, *args, **kwargs):
+        seen.append([list(t) for t in thetas])
+        return real(list_list_ia, thetas, *args, **kwargs)
+    monkeypatch.setattr(psi0_referenced_angles, "make_Uvec_full", spy)
+    sixth = _builder(h6, cache_dir=str(tmp_path), ucsf_cache_key="h6", angle_cap=np.pi / 6)
+    _, _, summary = sixth(candidates, bag, E0, psi0)
+    monkeypatch.setattr(per_csf_thetas, "THETA_CAP", np.inf)
+    _builder(h6)(candidates, bag, E0, psi0)
+    monkeypatch.setattr(per_csf_thetas, "THETA_CAP", 0.25 * np.pi)
+    capped, uncapped = seen
+    assert capped == [[per_csf_thetas.clip_angle(t, np.pi / 6) for t in row] for row in uncapped]
+    assert summary["capped"] == sum(abs(t) > np.pi / 6 for row in uncapped for t in row) > 0
+    bag_occupations = np.array([sd[0][0] for sd in bag], dtype=float)
+    fingerprints = [b._fingerprint(candidates, bag_occupations, psi0, E0) for b in (
+        _builder(h6, ucsf_cache_key="h6"), _builder(h6, ucsf_cache_key="h6", angle_cap=None), sixth,
+        _builder(h6, ucsf_cache_key="h6", angle_cap=np.pi / 3))]
+    assert fingerprints[0] == fingerprints[1] and len(set(fingerprints)) == 3
 
 
 def _h4_command(out, cache, *extra, spin=True):
@@ -251,6 +277,27 @@ def test_main_with_the_fixed_reference_keeps_the_pair_selection_and_writes_no_an
     [entry] = glob.glob(str(tmp_path / "cache" / "ucsf__*"))
     assert os.path.exists(os.path.join(entry, psi0_referenced_angles.PAIR_SELECTION_FILE))
     assert "[THETA_REBUILD]" not in run.stderr and re.search(r"\[THETA\] .* source=computed .* capped=\d+", run.stderr)
+
+
+@pytest.mark.skipif(not os.path.exists(BENCH_H4), reason="H4 benchmark FCIDUMP not present")
+def test_main_with_an_angle_cap_magnitude_builds_its_own_ucsf_entry(tmp_path):
+    """--en_csf_angle_cap_magnitude sixth_pi beside the default, into one cache: a second UCSF entry (only it records the
+    magnitude) and its own rebuild cache. No H4 angle reaches pi/6 (capped=0 in every [THETA] line), so the energy is the
+    default's: the cap is the only difference."""
+    def run(out, *extra):
+        return subprocess.run(_h4_command(out, tmp_path / "cache", "--en_csf_angle_reference", "previous_round_psi0", *extra),
+                              cwd=_ROOT, capture_output=True, text=True, timeout=600)
+    default, sixth = run(tmp_path / "default"), run(tmp_path / "sixth", "--en_csf_angle_cap_magnitude", "sixth_pi")
+    assert default.returncode == 0, default.stderr[-3000:]
+    assert sixth.returncode == 0, sixth.stderr[-3000:]
+    import json
+    fields = [json.load(open(os.path.join(entry, "manifest.json")))["key_fields"]
+              for entry in sorted(glob.glob(str(tmp_path / "cache" / "ucsf__*")))]
+    assert sorted(f.get("en_csf_angle_cap_magnitude", "-") for f in fields) == ["-", "sixth_pi"]
+    assert re.search(r"\[THETA_REBUILD\] round=2 .* cache=miss", sixth.stderr)
+    assert set(re.findall(r"capped=(\d+)", default.stderr + sixth.stderr)) == {"0"}
+    energy = lambda r: float(r.stdout.strip().splitlines()[-1])
+    assert energy(sixth) == energy(default)
 
 
 @pytest.mark.skipif(not os.path.exists(BENCH_H4), reason="H4 benchmark FCIDUMP not present")
@@ -451,6 +498,11 @@ def _sweep_config(**overrides):
     ({"enforce_spin_symmetry": False, "enrich_between_rounds": False}, False),   # O-28
     ({"en_csf_angle_donor_source": "round_admitted_candidates", "sector_admission_scorer": "two_state_energy_lowering"}, False),
     ({"en_csf_angle_reference": None}, False),                                   # a donor source without psi_0 angles
+    ({"en_csf_angle_cap_magnitude": "sixth_pi"}, True),
+    ({"en_csf_angle_cap_magnitude": "quarter_pi"}, True),
+    ({"en_csf_angle_cap_magnitude": "pi_over_seven"}, False),
+    ({"en_csf_angle_cap_magnitude": "sixth_pi", "avo": True, "en_csf_angle_reference": None,
+      "en_csf_angle_donor_source": None}, False),                                # caps en-csf angles only
 ])
 def test_the_sweep_driver_refuses_what_main_refuses(overrides, valid):
     sys.path.insert(0, os.path.join(_ROOT, "experiments"))
@@ -494,6 +546,32 @@ def test_the_sweep_driver_keys_runs_of_different_cap_rules_apart():
     assert sweep.config_to_key(fixed) == sweep.config_to_key({**fixed, "en_csf_angle_reference": None})
     assert (sweep.config_to_key({**fixed, "en_csf_angle_reference": "closed_shell_reference"})
             == sweep.config_to_key({**fixed, "en_csf_angle_reference": None}))
+
+
+def test_the_sweep_driver_keys_runs_of_different_cap_magnitudes_apart_and_forwards_the_flag():
+    sys.path.insert(0, os.path.join(_ROOT, "experiments"))
+    import parameter_sweep_naive_grid_search as sweep
+    default = sweep.config_to_key(_sweep_config())
+    assert sweep.config_to_key(_sweep_config(en_csf_angle_cap_magnitude="quarter_pi")) == default
+    assert sweep.config_to_key(_sweep_config(en_csf_angle_cap_magnitude=None)) == default
+    assert sweep.config_to_key(_sweep_config(en_csf_angle_cap_magnitude="sixth_pi")) not in (
+        default, sweep.config_to_key(_sweep_config(en_csf_angle_cap_magnitude="third_pi")))
+    ranges = {k: [v] for k, v in _sweep_config(highest_mo_csf=3, highest_mo_ucsf=3, en_csf_angle_cap_magnitude="sixth_pi").items()}
+    [config] = sweep.generate_parameter_grid(Path(BENCH_H4), ranges)
+    assert config["en_csf_angle_cap_magnitude"] == "sixth_pi"
+    mp2 = {**ranges, "pair_amplitude_source": ["mp2"], "en_csf_angle_reference": [None], "en_csf_angle_donor_source": [None]}
+    assert all(c.get("en_csf_angle_cap_magnitude") is None for c in sweep.generate_parameter_grid(Path(BENCH_H4), mp2))
+
+
+def test_the_sweep_driver_reads_the_cap_magnitudes_of_a_results_directory(tmp_path):
+    sys.path.insert(0, os.path.join(_ROOT, "experiments"))
+    import json
+    import parameter_sweep_naive_grid_search as sweep
+    (tmp_path / "old.jsonl").write_text(
+        json.dumps({"config": _sweep_config(), "status": "success"}) + "\n"
+        + json.dumps({"config": _sweep_config(en_csf_angle_cap_magnitude="third_pi"), "status": "success"}) + "\n")
+    of = lambda c: en_csf_angle_options.current_en_csf_angle_cap_magnitude(c.get("en_csf_angle_cap_magnitude"))
+    assert sweep.en_csf_angle_cap_rules_of_sampling_records(str(tmp_path / "new.jsonl"), of=of) == {"quarter_pi", "third_pi"}
 
 
 def test_the_sweep_driver_refuses_a_results_directory_of_another_cap_rule(tmp_path):
@@ -668,3 +746,16 @@ def test_multideterminant_multiseniority_psi0_couplings_match_an_independent_rou
     _, _, summary = _builder(h6)(candidates, bag, E0, psi0)
     assert summary["reference_seniorities"] == "0-2" and summary["direct"] > 0
     assert len(checked) > 50 and sum(checked) > 20
+
+
+def test_a_cap_magnitude_reads_as_pi_over_4_when_absent_and_is_its_own_angle_method_level():
+    from sqdlab.registry import KNOBS
+    knob = KNOBS["en_csf_angle_cap_magnitude"]
+    assert knob.read({}) == knob.read({"en_csf_angle_cap_magnitude": None}) == "quarter_pi"
+    assert knob.read({"en_csf_angle_cap_magnitude": "third_pi"}) == "third_pi"
+    assert knob.argv(["sixth_pi"]) == ["--en-csf-angle-cap-magnitude", "sixth_pi"]
+    method = en_csf_angle_options.en_csf_angle_method
+    assert (method("previous_round_psi0", "every_angle") == method("previous_round_psi0", "every_angle", "quarter_pi")
+            == "previous_round_psi0__cap_every_angle")
+    assert method("previous_round_psi0", "every_angle", "sixth_pi") == "previous_round_psi0__cap_every_angle_sixth_pi"
+    assert en_csf_angle_options.EN_CSF_ANGLE_CAP_MAGNITUDES["quarter_pi"].radians == per_csf_thetas.THETA_CAP

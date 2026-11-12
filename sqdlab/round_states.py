@@ -34,6 +34,7 @@ from . import subspace_states as kernel
 from .config import Study
 from .layout import REPO_ROOT, display_path, fci_cache_dir, repo_relative
 from .references import fci_reference
+from .registry import KNOBS
 from .rounds import matched_histories
 from .ucsf_states import RunStates, StateCacheMiss
 
@@ -147,6 +148,7 @@ def expected_rows(exported: Any, reference: Reference, history: pd.DataFrame, co
     hamiltonian = reference.hamiltonian
     norb, nelec = hamiltonian.norb, hamiltonian.nelec
     configurations = reference.configurations if run_states.enrich_between_rounds else None
+    flat = KNOBS['flat_sampling_within_each_state'].read(config)          # the run drew 1/n per listed determinant, not |c|^2
     support = {}           # each state's PySCF addresses (supports do not change when a state is rebuilt)
     rows = []
     for k, r in enumerate(int(x) for x in exported['round']):
@@ -165,7 +167,7 @@ def expected_rows(exported: Any, reference: Reference, history: pd.DataFrame, co
             if uid not in support:
                 alpha, beta = kernel.occupation_strings(np.array([np.asarray(o) for o in state[0]]))
                 support[uid] = kernel.string_addresses(alpha, beta, norb, nelec)
-            probabilities = np.abs(np.asarray(state[2], dtype=float)) ** 2
+            probabilities = np.ones(len(state[2])) if flat else np.abs(np.asarray(state[2], dtype=float)) ** 2
             funded.append((support[uid], probabilities / probabilities.sum(), shots[uid]))
         inclusion = kernel.inclusion_probabilities(funded, hamiltonian.size, configurations)
         result = kernel.expected_round_energy(

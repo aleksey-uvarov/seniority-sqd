@@ -32,7 +32,10 @@ bounded, a vanishing denominator cannot blow the angle up (no near-degeneracy
 clipping in that sense).
 
 Every angle compute_per_csf_thetas returns, whatever its tier, is capped at
-pi/4 (clip_to_quarter_pi; owner, 2026-10-20, bug ledger O-31).  The cap is
+pi/4 (clip_to_quarter_pi; owner, 2026-10-20, bug ledger O-31), or at
+``angle_cap`` when given (main.py --en_csf_angle_cap_magnitude, 2026-11-11:
+at exactly pi/4, cos = sin makes routes of a UCSF's gate expansion cancel,
+bug ledger O-36).  The cap is
 an empirical regularizer, not a validity condition of the theory: projected
 onto span{Phi, Phi^(ia)}, the first-order wavefunction psi_ref + c1 Phi +
 c2 Phi^(ia) gives exactly tan(theta) = c2/c1, so theta > pi/4 is the
@@ -339,6 +342,11 @@ def theta_from_coefs(c1, c2):
     return float(np.arctan(c2 / c1))
 
 
+def clip_angle(theta, cap):
+    """sign(theta) * min(|theta|, cap)."""
+    return float(np.sign(theta)) * min(abs(theta), cap)
+
+
 def clip_to_quarter_pi(c2):
     """sign(c2) * min(|c2|, pi/4): a raw first-order ratio used as an angle, hard-capped.
 
@@ -352,8 +360,9 @@ def clip_to_quarter_pi(c2):
     of +0.089 Ha but a coupling of 0.122 Ha, so c2 = 1.37 rad; used raw, five such
     angles leave an amplitude of ~9e-4 on the reference determinant, which
     carries ~12% of the FCI weight.
+    compute_per_csf_thetas clips with clip_angle at its ``angle_cap`` (THETA_CAP by default).
     """
-    return float(np.sign(c2)) * min(abs(c2), THETA_CAP)
+    return clip_angle(c2, THETA_CAP)
 
 
 def csf_pair_excitation(CSF, i, a):
@@ -902,7 +911,7 @@ def add_direct_rows_to_donor_table(table, evaluated, intruder_entries=None):
     return n_direct
 
 
-def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_entries=None):
+def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_entries=None, angle_cap=None):
     """Add psi_ref's own directly-resolved (i,a) thetas as donors, in place.
 
     psi_ref's own c1 is always the self-reference singularity (E_ref - E_csf
@@ -955,9 +964,12 @@ def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_en
     self-reference bug this whole mechanism works around provably cannot
     occur there either (see build_seniority_reference_state).
 
+    ``angle_cap`` (None: THETA_CAP) is compute_per_csf_thetas' cap, so the seeded entries are capped as the own row is.
+
     Mutates donor_table in place (and ``intruder_entries``, as build_donor_theta_table does); returns the number of
     (i,a) entries added.
     """
+    cap = THETA_CAP if angle_cap is None else float(angle_cap)
     _, _, _, _, recs = _eval_one_csf((None, psi_ref, pool_pairs))
     n_seeded = 0
     for rec in recs:
@@ -966,7 +978,7 @@ def _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_en
         c2 = rec["c2"]
         if abs(c2) <= THETA_COEF_THRSH:
             continue
-        theta = clip_to_quarter_pi(c2)
+        theta = clip_angle(c2, cap)
         donor_table.setdefault((rec["i"], rec["a"]), []).append((theta, abs(c2)))
         n_seeded += 1
         if intruder_entries is not None and intruder_coefficients(None, None, c2, rec["H_ref_csf_ia"]):
@@ -1003,11 +1015,16 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
                            Enuc, obt, tbt, n_spatialmo, nelec,
                            actmo_start, actmo_end, pool_lookup,
                            nparal=1, want_rows=False, verbose=True,
-                           supplement_en_by_mp2=False, reference_residual=None, donors_from_these_csfs=False):
+                           supplement_en_by_mp2=False, reference_residual=None, donors_from_these_csfs=False,
+                           angle_cap=None):
     """Per-(CSF, i, a) rotation angles, shaped for utilcsf.make_Uvec_full.
 
     Parameters
     ----------
+    angle_cap : float, optional
+        The largest |theta| returned (radians), every tier, after the donor mean; also the cap of psi_ref's own row and of
+        the donor entries seeded from it. None (default): THETA_CAP, pi/4 (main.py --en_csf_angle_cap_magnitude,
+        en_csf_angle_options.EN_CSF_ANGLE_CAP_MAGNITUDES).
     donors_from_these_csfs : bool, default False
         Needs ``reference_residual`` and ``psi_ref=None``. Two passes: c1/c2 for every row of ``list_CSF`` first, then the
         donor table from the rows of ``list_CSF`` that qualify for the direct tier (not from the canonical CSFs of the donor
@@ -1060,6 +1077,7 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
             f"list_list_ia has {len(list_list_ia)} entries but list_CSF has "
             f"{len(list_CSF)}; expected one selected-pair group list per CSF")
 
+    cap = THETA_CAP if angle_cap is None else float(angle_cap)
     E_ref = float(ref_info["E_ref"])
     # psi_ref spans one seniority sector, so its seniority is well defined even
     # though its occupation pattern is not (see seniority_coupling_possible).
@@ -1090,7 +1108,7 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
                                         pool_pairs, nparal=nparal, verbose=verbose,
                                         intruder_entries=intruder_donor_entries)
     n_seeded = (0 if psi_ref is None
-                else _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_donor_entries))
+                else _seed_donor_table_with_psi_ref(donor_table, psi_ref, pool_pairs, intruder_donor_entries, cap))
     if verbose:
         print(f"  psi_ref itself seeded {n_seeded} additional (i,a) donors "
               f"(bypasses the c1 self-reference guard; see "
@@ -1138,7 +1156,7 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
             if is_ref_csf:
                 # Phi IS psi_ref here, so c1 is a self-reference (RSPT
                 # doesn't apply). Use c2 as the angle, like MP2's amplitude; the
-                # pi/4 cap below clips it (clip_to_quarter_pi): raw, it can be far
+                # cap below clips it (clip_angle, pi/4 by default): raw, it can be far
                 # above pi/4 and rotates psi_ref's own weight away. The exported
                 # c2 column keeps the raw ratio; theta is its clip. Same value
                 # _seed_donor_table_with_psi_ref stores for this pair.
@@ -1177,11 +1195,11 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
                     theta = 0.0
                     tier = TIER_DISCARDED
 
-            # every angle, of every tier, capped at pi/4 (module docstring): after the donor mean, so the donor table
-            # keeps the uncapped direct angles
-            if abs(theta) > THETA_CAP:
+            # every angle, of every tier, capped (module docstring; pi/4 unless angle_cap): after the donor mean, so the
+            # donor table keeps the uncapped direct angles
+            if abs(theta) > cap:
                 counts["capped"] += 1
-                theta = clip_to_quarter_pi(theta)
+                theta = clip_angle(theta, cap)
             counts[tier] += 1
             thetas.append(theta)
             if want_rows:
@@ -1209,7 +1227,7 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
         # c1/c2, donor ones averaged over at least one such donor entry
         "intruders_direct": counts["intruders_direct"],
         "intruders_donor": counts["intruders_donor"],
-        # angles above pi/4 before the cap, of every tier
+        # angles above the cap (pi/4 unless angle_cap) before it, of every tier
         "capped": counts["capped"],
     }
     if reference_residual is not None:

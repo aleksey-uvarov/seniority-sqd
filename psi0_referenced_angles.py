@@ -135,6 +135,8 @@ class Psi0ReferencedUcsfBuilder:
     donors_from_rebuilt_candidates : the donor tier borrows from the direct rows of the candidates rebuilt in the same call
         (compute_per_csf_thetas(donors_from_these_csfs=True)) instead of the canonical CSFs of the donor seniority sectors,
         whose couplings are then not computed (main.py --en_csf_angle_donor_source; bug ledger O-29).
+    angle_cap : the largest |theta| of the rebuilt angles, radians (compute_per_csf_thetas(angle_cap=...); main.py
+        --en_csf_angle_cap_magnitude). None (default): per_csf_thetas.THETA_CAP, pi/4.
     Every call checks that no determinant of a candidate CSF or of its pair excitations lies in the bag (each UCSF is one
     open-shell pattern and the bag holds only admitted patterns), so every rebuilt row's EN coefficients are proper ones.
     """
@@ -147,7 +149,8 @@ class Psi0ReferencedUcsfBuilder:
     def __init__(self, *, pair_selection: Dict[str, Any], uids: Sequence[str], Enuc: float, obt: np.ndarray,
                  tbt: np.ndarray, n_spatialmo: int, nelec: int, actmo_start: int, actmo_end: int, fcidump_path: str,
                  nparal: int = 1, cache_dir: Optional[str] = None, ucsf_cache_key: Optional[str] = None,
-                 verbose: bool = True, supplement_en_by_mp2: bool = False, donors_from_rebuilt_candidates: bool = False):
+                 verbose: bool = True, supplement_en_by_mp2: bool = False, donors_from_rebuilt_candidates: bool = False,
+                 angle_cap: Optional[float] = None):
         if len(uids) != len(pair_selection["list_CSF"]):
             raise ValueError(f"{len(uids)} uids for {len(pair_selection['list_CSF'])} CSFs in the pair selection")
         self.pair_selection = pair_selection
@@ -163,6 +166,7 @@ class Psi0ReferencedUcsfBuilder:
         self.verbose = verbose
         self.supplement_en_by_mp2 = supplement_en_by_mp2
         self.donors_from_rebuilt_candidates = donors_from_rebuilt_candidates
+        self.angle_cap = None if angle_cap is None else float(angle_cap)
 
     # -- inputs of the angles -------------------------------------------------------------------------------------------
     @staticmethod
@@ -231,7 +235,8 @@ class Psi0ReferencedUcsfBuilder:
                              "supplement_en_by_mp2": self.supplement_en_by_mp2,
                              "theta_coef_thrsh": per_csf_thetas.THETA_COEF_THRSH, "version": REBUILD_CACHE_VERSION,
                              # only when set, so the default's fingerprints (and cached rebuilds) are unchanged
-                             **({"donors_from_rebuilt_candidates": True} if self.donors_from_rebuilt_candidates else {})}
+                             **({"donors_from_rebuilt_candidates": True} if self.donors_from_rebuilt_candidates else {}),
+                             **({"angle_cap": repr(self.angle_cap)} if self.angle_cap is not None else {})}
                             ).encode())
         h.update(np.ascontiguousarray(bag_occupations, dtype=np.int8).tobytes())
         h.update(np.ascontiguousarray(psi0, dtype=float).tobytes())
@@ -320,7 +325,8 @@ class Psi0ReferencedUcsfBuilder:
             psi_ref=None, ref_info=ref_info, Enuc=self.Enuc, obt=self.obt, tbt=self.tbt,
             n_spatialmo=self.n_spatialmo, nelec=self.nelec, actmo_start=self.actmo_start, actmo_end=self.actmo_end,
             pool_lookup=self.pool_lookup, nparal=self.nparal, verbose=False, reference_residual=residual,
-            supplement_en_by_mp2=self.supplement_en_by_mp2, donors_from_these_csfs=self.donors_from_rebuilt_candidates)
+            supplement_en_by_mp2=self.supplement_en_by_mp2, donors_from_these_csfs=self.donors_from_rebuilt_candidates,
+            angle_cap=self.angle_cap)
         t3 = time.perf_counter()
 
         new_states = self._states(candidate_indices, thetas)

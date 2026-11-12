@@ -293,7 +293,7 @@ def comparison_tables(study: Study, data: pd.DataFrame, out: TableDir) -> list[s
 def ablation_tables(study: Study, data: pd.DataFrame, tests: pd.DataFrame, by_shots: pd.DataFrame, out: TableDir) -> list[str]:
     made = [name for spec in contrast_specs(study, 'ablation') for name in ablation_table(study, spec, data, out, 'ablation', by_shots, tests)]
     if len(tests):
-        tested_apart = [c for c in ('scorer', 'angles') if c in tests and tests[c].notna().any()]       # curves_by values, each tested on its own
+        tested_apart = [c for c in ('scorer', 'angles', 'rounds') if c in tests and tests[c].notna().any()]       # curves_by values, each tested on its own
         shown = tests.reindex(columns=['ablation', *tested_apart, 'test', 'level', 'fold', 'ci_low', 'ci_high', 'n', 'p', 'q', 'r_squared'])
         shown['level'] = shown.level.map(clean_level)
         made += write(out, 'ablation_tests', shown, 'Declared ablations. fold = exp(gamma). Paired: the geometric-mean error of the level over '

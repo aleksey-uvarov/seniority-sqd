@@ -185,3 +185,19 @@ def test_dry_run_summary_has_no_fe2s2_estimate(capsys):
     execute(study, exp, plan(study, exp, replicates=[1]), dry_run=True)
     summary = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert set(summary) == {'calls'}
+
+
+def test_a_declared_angle_cap_magnitude_keys_the_warmup_and_reaches_every_driver_call(tmp_path):
+    """en_csf_angle_cap_magnitude (main.py --en_csf_angle_cap_magnitude): its own UCSF cache key and warm-up directory, and
+    the flag in every warm-up and sampling call; undeclared, none of it (the default pi/4 keeps every key)."""
+    study = load_study_or_skip('studies/fe2s2_10o_end_to_end.toml')
+    exp = next(e for e in study.experiments.values() if e.name.endswith('_angleref_previous_round_psi0_donors_round_candidates'))
+    default = plan(study, replace(exp, cache_dir=str(tmp_path)), replicates=[1])
+    sixth = plan(study, replace(exp, knobs={**exp.knobs, 'en_csf_angle_cap_magnitude': ('sixth_pi',)}, cache_dir=str(tmp_path)),
+                 replicates=[1])
+    [w0], [w6] = ([c for c in calls if c.stage == 'warmup'] for calls in (default, sixth))
+    assert w6.cache_key != w0.cache_key
+    assert 'anglecap-sixth_pi' in w6.output.name and 'anglecap' not in w0.output.name
+    for call in (c for c in sixth if c.stage in ('warmup', 'sample')):
+        assert call.argv[call.argv.index('--en-csf-angle-cap-magnitude') + 1] == 'sixth_pi'
+    assert not any('--en-csf-angle-cap-magnitude' in c.argv for c in default)

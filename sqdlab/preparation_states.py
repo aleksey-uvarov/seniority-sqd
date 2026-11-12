@@ -13,7 +13,8 @@ shots with them): for every round of every run, from that round's draws alone an
 
 Terms are defined in ``sqdlab.subspace_states``: a preparation phi_j is a UCSF state a round funded (shots > 0), as the run sampled it, with
 w_j = shots_j / total shots; F_prep = sum_j w_j |<Psi_FCI|phi_j>|^2 (a mixture, never a coherent sum), q_d = sum_j w_j |<d|phi_j>|^2 and
-F_dist = (sum_d sqrt(q_d |<d|Psi_FCI>|^2))^2, both over the preparations' determinants only (no density matrix).
+F_dist = (sum_d sqrt(q_d |<d|Psi_FCI>|^2))^2, both over the preparations' determinants only (no density matrix). A run with flat draws
+(``flat_sampling_within_each_state``) drew 1/n per listed determinant: its q_d is that law's, and it has no F_prep (no state was prepared).
 
 Shots come from the run's round_history (shots_round_total of every state and round; the export's active shots must agree). The states are
 rebuilt from main.py's caches (sqdlab.ucsf_states.RunStates.round_preparations), each as the round sampled it: a state admitted in round
@@ -48,6 +49,7 @@ import pandas as pd
 from . import subspace_states as kernel
 from .config import Study
 from .layout import REPO_ROOT, display_path, repo_relative
+from .registry import KNOBS
 from .round_states import CELL_COLUMNS, Reference, References, _cached, _sample_config, exported_fcidump, file_hash, rerun_folder, rerun_record
 from .rounds import matched_histories
 from .store import read
@@ -142,6 +144,9 @@ def run_rows(history: pd.DataFrame, config: dict | None, exported: Any, referenc
         states, missing = {r: {} for r in active}, {r: dict.fromkeys(uids, why_all) for r, uids in active.items()}
     vectors, rows, phase = {}, [], dict(states=0, max_difference=0.0)
     hamiltonian = reference().hamiltonian if why_all is None else None
+    # Flat draws (1/n per listed determinant): F_dist of that law; no state was prepared, so no F_prep. The phase check keeps the UCSF
+    # amplitudes, which admission's capture fraction still reads.
+    flat = config is not None and KNOBS['flat_sampling_within_each_state'].read(config)
 
     def vector(uid: str, state: Any) -> tuple[tuple[str, str], tuple[np.ndarray, np.ndarray]]:
         """The preparation version of a state (its uid and amplitudes) and its PySCF vector (subspace_states.ucsf_vector), made once."""
@@ -157,7 +162,7 @@ def run_rows(history: pd.DataFrame, config: dict | None, exported: Any, referenc
         for uid, shots in funded.get(r, {}).items():
             if uid in states[r]:
                 version, (addresses, amplitudes) = vector(uid, states[r][uid])
-                entries.append((addresses, amplitudes, shots))
+                entries.append((addresses, np.ones(len(addresses)) if flat else amplitudes, shots))
                 versions.add(version)
             elif uid in missing[r]:
                 shots_missing += shots
@@ -175,6 +180,8 @@ def run_rows(history: pd.DataFrame, config: dict | None, exported: Any, referenc
         for scope, (batch, total, lost, _, _) in scopes.items():
             quality[scope] = (kernel.preparation_quality(batch, reference().vector) if batch and lost == 0
                               else dict.fromkeys(QUALITY, np.nan))
+            if flat:
+                quality[scope]['preparation_fidelity'] = np.nan
         seconds['quality'] += time.perf_counter() - start
         round_phase = dict(states=0, max_difference=np.nan)
         if exported is not None and r > 1 and hamiltonian is not None:

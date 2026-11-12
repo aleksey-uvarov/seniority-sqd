@@ -256,7 +256,8 @@ def _split_budget(total: int, n: int) -> List[int]:
 
 def _replace_state(state_info: Dict[str, Any], new_state: Any, uid: str) -> None:
     """Swap a state's coefficients for a rebuilt state's (rebuild_candidates_fn): same support in the same order, new
-    sampling probabilities. Only for a state that has not been sampled yet (a candidate)."""
+    sampling probabilities (unchanged under flat draws, which read only the support). Only for a state that has not been
+    sampled yet (a candidate)."""
     old_decimals = state_info["det_decimals"]
     new_decimals = np.fromiter((int(d) for d in new_state[1]), dtype=np.int64, count=len(new_state[1]))
     if not np.array_equal(old_decimals, new_decimals):
@@ -267,7 +268,7 @@ def _replace_state(state_info: Dict[str, Any], new_state: Any, uid: str) -> None
     if not np.isclose(probs.sum(), 1.0, atol=1e-8):
         raise ValueError(f"the rebuilt state {uid} is not normalized (sum of probabilities {probs.sum():.10f})")
     state_info["state"] = new_state
-    state_info["probs"] = probs / probs.sum()
+    state_info["probs"] = np.full(len(probs), 1.0 / len(probs)) if state_info["flat"] else probs / probs.sum()
     state_info["det_arrays"] = new_state[0]
 
 
@@ -451,12 +452,18 @@ def adaptive_sample(
                                              Tuple[Dict[str, Any], Dict[str, float], Dict[str, Any]]]] = None,
     rebuild_admitted_only: bool = False,
     on_round_ground_state: Optional[Callable[..., None]] = None,
+    flat_sampling_within_each_state: bool = False,
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
 
     Parameters
     ----------
+    flat_sampling_within_each_state : bool, default False
+        Draw each state's shots with probability 1/n over the n determinants it lists, whatever their amplitudes,
+        instead of |c_d|^2 (main.py --flat_sampling_within_each_state: a classical control, no prepared state). Scorers
+        with amplitude access then weight by the flat probabilities; the ones without it (every determinant alike)
+        and D_res admission (support only) are unchanged.
     first_round_uniform_frac : decimal or fraction in (0, 1), optional
         Round 1 is ONE uniform pool of ceil(u*N) shots over the round-1 active states (no score exists yet),
         converted through its text (0.1 is exactly 1/10; "1/3" is accepted); rounds 2..R split the rest evenly,
@@ -623,6 +630,8 @@ def adaptive_sample(
             f"Probabilities for state {uid} do not sum to 1 (sum={prob_sum:.10f})"
         )
         probs = probs / prob_sum  # renormalise so rng.choice never gets a dusty sum
+        if flat_sampling_within_each_state:
+            probs = np.full(len(probs), 1.0 / len(probs))
         # Pre-convert det_decimals to a numpy array.  The vectorized novelty
         # check in the sampling phase needs array indexing (`arr[unique_idx]`),
         # and doing the list->array conversion once here saves it being redone
@@ -631,7 +640,7 @@ def adaptive_sample(
             (int(d) for d in state[1]), dtype=np.int64, count=len(state[1])
         )
         info[uid] = dict(
-            state=state, probs=probs,
+            state=state, probs=probs, flat=flat_sampling_within_each_state,
             det_arrays=state[0],
             det_decimals=det_decimals_arr,
             seen=set(), k=0, draw_counts={},

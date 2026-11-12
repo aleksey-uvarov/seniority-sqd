@@ -541,6 +541,31 @@ No N2 10o run had gone above seniority 6. The lowest root on every SD of seniori
 
 Tested on all 70 headline cells of N2 and Fe2S2 (10e,10o), 1e4-1e7, R = 3 and 5, against rivals at each cell's own dimension (`experiments/but_why_2026-10-29/followup_2026-10-30/matched_dimension_deep.py`; report § 5.9). The solve space beats spin-closed HCI in 0 of 70 cells and anything in N2 in 0 of 46; N2's error is 3.8-92× plain HCI's capped, 15-58× uncapped. Fe2S2 keeps wins only against HCI that is not pruned, spin-closed or post hoc closed: converged AF runs in 15 of 24 cells, all below that scan's jump to 15,023 SDs, where they are spin-broken (⟨S²⟩ ≈ 1.5) and half even, half odd under spin flip, so at least 0.491 mHa whichever determinants they hold; against runs grown with spin-flip-closed selection the wins are 12 of 24, all of R = 3 and below that run's jump, against post hoc closures 0 or 1 (2026-10-31); growth iterates in 6 of 24; runs seeded from the aufbau determinant in FCIDUMP order (labelled HF, 11.2 Ha above FCI) in 24 of 24, not like for like because QSENSE seeds seniority 10. 28 of the 34 capped N2 cells are decided by the cap's floor alone. **Limits:** pruned and spin-closed rivals come from HCI runs up to 2× larger, so this compares final sets, not cost; 10o only; every state noiseless. **Reopen with:** a run that beats every rival row in every replicate, including spin-closed HCI.
 
+### D10. Sampling from the FCI state, or from FCI projected on the QSENSE sectors — FAILED to beat spin-closed HCI (an upper-bound experiment: every arm knows FCI)
+
+Tested 2026-10-30 to 11-02 on N2 (10e,10o) at 1.50 and 2.50 Å without the seniority cap and on Fe2S2 (10e,10o): R = 3 and 5, 3 replicates, before and after the final orbital rotation, against the recorded QSENSE runs, uniform and adaptive (`experiments/sampling_from_fci_and_sector_projected_fci_2026-10-30/README.md`). The arms draw shots from the FCI state, or from FCI projected on each sector (P_s|FCI⟩ / ‖P_s|FCI⟩‖), either with uniform shots or inside the adaptive pipeline (admission plus exact-PT allocation). The values below are at R = 3, before rotation, ordered N2 1.50 / N2 2.50 / Fe2S2.
+
+- **Better states lower the energy a lot.** Error at 1e7 shots, adaptive QSENSE / adaptive projected FCI = 4.0 / 16 / 2.2.
+- **They barely lower the size.** At adaptive QSENSE's own 1e7 error:
+  - SDs, adaptive QSENSE / adaptive projected FCI = 1.04 / 1.27 / 1.34;
+  - SDs, adaptive QSENSE / FCI state = 1.97 / 2.57 / 1.28.
+- **HCI is not beaten**, at the same error:
+  - SDs, FCI state / spin-closed HCI = 1.06 and 1.14 in N2. After rotation it is 0.96 at 2.50 Å, so the two are level.
+  - SDs, adaptive projected FCI / spin-closed HCI = 2.0–2.3.
+  - Fe2S2 gives no claim either way: plain HCI there is spin-broken, and the closed-HCI grid does not reach these sizes.
+- **The rotation changes no ordering.**
+- **What limits each system.**
+  - In N2 it is the shot allocation. Sampling the FCI state is the same law inside each sector, with shots proportional to sector weight.
+  - In Fe2S2 it is the admitted sectors. Projected FCI sits on their floor E(A).
+- **Only a law chosen with FCI gets below N2 HCI**, at chemical accuracy: 889 and 898 SDs, against 1,023 and 1,502 for plain HCI (`experiments/optimizing_sampling_wave_functions_with_fci_2026-10-31/`). That law is water-filling on e_C/|C| (one value per spatial configuration C), or angles and shots trained together. It is selection by another name: SDs, water-filling / taking configurations outright by e_C/|C| = 0.99–1.003.
+- **Limits.**
+  - The arms bound what better states could do in this pipeline; none is a method.
+  - 10o only, and noiseless.
+  - The N2 uniform arms cover Ω ∈ {0,2,4,6} only.
+  - Replicates do not pair across arms.
+  - Exact PT with amplitude access was not tested.
+- **Reopen with:** a preparation that needs no FCI and gives the water-filling law's nearly flat shot shares over the configurations it keeps.
+
 ---
 
 ## E. Tooling approaches abandoned

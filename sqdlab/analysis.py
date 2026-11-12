@@ -14,7 +14,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from en_csf_angle_options import EN_CSF_ANGLE_REFERENCES, en_csf_angle_method
+from en_csf_angle_options import (DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE, EN_CSF_ANGLE_REFERENCES, current_en_csf_angle_cap_magnitude,
+                                  en_csf_angle_method)
 
 from .columns import CELL, KNOB_COLUMNS
 from .config import Study
@@ -78,9 +79,13 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
         rebuilds = out["angle_reference"].map(
             lambda v: EN_CSF_ANGLE_REFERENCES[v].rebuilds_candidates_each_admission_round if v in EN_CSF_ANGLE_REFERENCES else False)
         out["angle_donor_source"] = _column(out, "en_csf_angle_donor_source").where(rebuilds.astype(bool), "none").where(en_csf)
-        # reference and pi/4 cap rule together (en_csf_angle_method): runs before 2026-10-20 capped only psi_ref's own rows
-        out["angle_method"] = pd.Series([en_csf_angle_method(str(reference), str(cap)) for reference, cap
-                                         in zip(out["angle_reference"], _column(out, "en_csf_angle_cap"))],
+        # reference, pi/4 cap rule and cap magnitude together (en_csf_angle_method): runs before 2026-10-20 capped only psi_ref's own
+        # rows; a magnitude other than pi/4 (2026-11-11) is a level of its own
+        magnitude = _column(out, "en_csf_angle_cap_magnitude").map(current_en_csf_angle_cap_magnitude, na_action="ignore")
+        out["angle_method"] = pd.Series([en_csf_angle_method(str(reference), str(cap), str(m) if isinstance(m, str) else
+                                                             DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE)
+                                         for reference, cap, m in zip(out["angle_reference"], _column(out, "en_csf_angle_cap"),
+                                                                      magnitude)],
                                         index=out.index).where(en_csf)
     if "t_sample_total" in out:
         out["t_end_to_end"] = out["t_total"].where(out["kind"] != "pp", out["t_total"] + out["t_sample_total"])

@@ -56,9 +56,12 @@ class RunStates:
 
     def __init__(self, config: dict[str, Any]):
         import main
-        from en_csf_angle_options import EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES
+        from en_csf_angle_options import (DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE, EN_CSF_ANGLE_CAP_MAGNITUDES,
+                                          EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES,
+                                          current_en_csf_angle_cap_magnitude)
         from psi0_referenced_angles import Psi0ReferencedUcsfBuilder, read_pair_selection
         args = run_arguments(config)
+        cap_magnitude = current_en_csf_angle_cap_magnitude(args.en_csf_angle_cap_magnitude)   # None in a record: the default
         for path in (args.input, args.cache_dir):
             if path and not os.path.exists(path):
                 raise StateCacheMiss(f'the run\'s {path} does not exist (a removed worktree?)')
@@ -95,7 +98,8 @@ class RunStates:
             mo_energy_fingerprint=main.cache_file_fingerprint(mo_energy_path) if mo_energy_path else None,
             lowest_mo_ucsf=args.lowest_mo_ucsf, highest_mo_ucsf=args.highest_mo_ucsf, mp2_ampld_thrsh=args.mp2_ampld_thrsh,
             avo=args.avo, pair_amplitude_source=args.pair_amplitude_source, theta_ref_seniority=theta_ref_seniority,
-            supplement_en_by_mp2=args.supplement_en_by_mp2, mol_stem=stem, csf_span_weight_threshold=args.csf_span_weight_threshold)
+            supplement_en_by_mp2=args.supplement_en_by_mp2, mol_stem=stem, csf_span_weight_threshold=args.csf_span_weight_threshold,
+            en_csf_angle_cap_magnitude=cap_magnitude)
         loaded = main.cache_load_entries(args.cache_dir, ucsf_key)
         if loaded is None:
             raise StateCacheMiss(f'no UCSF cache entry {ucsf_key} in {args.cache_dir}')
@@ -114,7 +118,9 @@ class RunStates:
                 pair_selection=pair_selection, uids=self.uids, Enuc=Enuc, obt=obt, tbt=tbt, n_spatialmo=obt_spatial.shape[0],
                 nelec=nelec, actmo_start=args.lowest_mo_csf, actmo_end=args.highest_mo_csf, fcidump_path=args.input, nparal=1,
                 cache_dir=args.cache_dir, ucsf_cache_key=ucsf_key, supplement_en_by_mp2=args.supplement_en_by_mp2,
-                donors_from_rebuilt_candidates=donors.donors_from_rebuilt_candidates, verbose=False)
+                donors_from_rebuilt_candidates=donors.donors_from_rebuilt_candidates, verbose=False,
+                angle_cap=(None if cap_magnitude == DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE
+                           else EN_CSF_ANGLE_CAP_MAGNITUDES[cap_magnitude].radians))
             self.rebuild_admitted_only = donors.rebuild_admitted_candidates_only
 
     def round_states(self, exported: Any, history: pd.DataFrame) -> dict[int, dict[str, Any]]:

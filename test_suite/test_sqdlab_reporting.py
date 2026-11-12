@@ -318,6 +318,41 @@ def test_fixed_sector_declaration_needs_a_declared_experiment():
     _check_analysis({'benchmark': {'fixed_sectors': {'experiment': ['every_state'], 'method': ['en'], 'rounds': [3]}}}, set(), set(), {'every_state'})
 
 
+def test_flat_draw_curve_is_marked_only_when_declared_and_only_for_flat_draws(tmp_path, monkeypatch):
+    """2026-11-10 (owner): [benchmark.flat_draws_within_each_state] marks the headline with flat draws within each state as a curve role beside
+    the headline; absent, nothing is marked; an experiment that drew |c|^2 is refused, and the uniform curve keeps the headline's |c|^2 draws."""
+    frame, refs = admission_and_every_state()
+    frame = frame.assign(flat_sampling_within_each_state=False)
+    flat = frame[frame.condition == 'admission'].assign(condition='admission_flat', flat_sampling_within_each_state=True)
+    uniform_flat = frame[frame.method == 'uniform'].assign(condition='uniform_flat', flat_sampling_within_each_state=True)
+    frame = pd.concat([frame, flat, uniform_flat], ignore_index=True)
+    monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
+    headline = {'qsense': {'condition': 'admission', 'method': 'en', 'rounds': [3]}}
+    study = load_study_or_skip('studies/fe2s2.toml')
+    benchmark.run(replace(study, sections={'benchmark': headline}), runs=frame, refs=refs, output_dir=tmp_path)
+    assert not pd.read_csv(tmp_path / 'csv' / 'cells.csv').flat_draws_within_each_state.any()
+    declared = {**headline, 'flat_draws_within_each_state': {'condition': 'admission_flat', 'method': 'en', 'rounds': [3]}}
+    benchmark.run(replace(study, sections={'benchmark': declared}), runs=frame, refs=refs, output_dir=tmp_path)
+    cells = pd.read_csv(tmp_path / 'csv' / 'cells.csv')
+    assert set(cells[cells.flat_draws_within_each_state].condition) == {'admission_flat'} and cells.flat_draws_within_each_state.sum() == 2
+    assert set(cells[cells.headline].condition) == {'admission'} and not cells[cells.uniform].flat_sampling_within_each_state.any()
+    points = pd.read_csv(tmp_path / 'csv' / 'replicates.csv')
+    assert len(points[points.curves == 'flat_draws_within_each_state']) == 10        # 5 replicates x 2 budgets
+    with pytest.raises(ValueError, match='with \\|c\\|\\^2 draws'):
+        benchmark.flat_draw_rows(study, {'condition': 'admission', 'method': 'en'}, benchmark.prepare(frame, study))
+
+
+def test_flat_draw_declaration_needs_a_declared_experiment():
+    from sqdlab.config import ConfigError, _check_analysis
+    with pytest.raises(ConfigError, match='flat_draws_within_each_state needs `experiment`'):
+        _check_analysis({'benchmark': {'flat_draws_within_each_state': {'method': ['en']}}}, set(), set(), {'flat'})
+    with pytest.raises(ConfigError, match='flat_draws_within_each_state.experiment names no declared experiment'):
+        _check_analysis({'benchmark': {'flat_draws_within_each_state': {'experiment': ['typo']}}}, set(), set(), {'flat'})
+    with pytest.raises(ConfigError, match='amp_access is set by'):
+        _check_analysis({'benchmark': {'flat_draws_within_each_state': {'experiment': ['flat'], 'amp_access': [False]}}}, set(), set(), {'flat'})
+    _check_analysis({'benchmark': {'flat_draws_within_each_state': {'experiment': ['flat'], 'method': ['en'], 'rounds': [3, 5]}}}, set(), set(), {'flat'})
+
+
 def test_round_tables_join_their_runs_settings(tmp_path):
     from sqdlab.store import read_rounds
     (tmp_path / 'csv').mkdir()

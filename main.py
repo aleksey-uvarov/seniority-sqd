@@ -32,8 +32,10 @@ from csf_ucsf_cache import (
 import per_csf_thetas
 from psi0_referenced_angles import Psi0ReferencedUcsfBuilder, read_pair_selection, stamped_pair_selection, write_pair_selection
 from en_csf_angle_options import (
+    DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE,
     DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
     DEFAULT_EN_CSF_ANGLE_REFERENCE,
+    EN_CSF_ANGLE_CAP_MAGNITUDES,
     EN_CSF_ANGLE_DONOR_SOURCES,
     EN_CSF_ANGLE_REFERENCES,
     en_csf_angle_file_infix,
@@ -290,10 +292,12 @@ def UCSFs_from_pair_amplitudes(list_CSF,
                                n_spatialmo=None, nelec=None,
                                supplement_en_by_mp2=False,
                                pair_selection_out=None,
-                               pair_selection=None):
+                               pair_selection=None,
+                               angle_cap=None):
     """``pair_selection_out``: a dict to receive compute_pair_selection's result (the reference-independent half; main
     keeps it in the UCSF cache entry for en-csf). ``pair_selection``: that result, computed before for the same
-    ``list_CSF`` (e.g. kept in an older cache entry), used instead of computing it."""
+    ``list_CSF`` (e.g. kept in an older cache entry), used instead of computing it. ``angle_cap``: the en-csf angle cap,
+    radians (per_csf_thetas.compute_per_csf_thetas; None: pi/4)."""
     if pair_selection is None:
         pair_selection = compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc, obt, tbt, orbene,
                                                 mp2_ampld_thrsh, nparal, excluded_mo=excluded_mo,
@@ -337,7 +341,7 @@ def UCSFs_from_pair_amplitudes(list_CSF,
                 actmo_start=actmo_start, actmo_end=actmo_end,
                 pool_lookup=pool_lookup, nparal=nparal,
                 want_rows=return_pair_diagnostics,
-                supplement_en_by_mp2=supplement_en_by_mp2)
+                supplement_en_by_mp2=supplement_en_by_mp2, angle_cap=angle_cap)
         for iref in range(len(list_list_ia)):
             assert len(list_list_mp2_ampld_for_Uext[iref]) == len(list_list_genmat[iref])
     else:
@@ -474,14 +478,17 @@ def ucsfs_from_avo(list_CSF,
     return outputs[0] if len(outputs) == 1 else tuple(outputs)
 
 
-def sample_from_csf(csf: List[Any], n_shots: int = 1, method: str = "honest", rng: Optional[np.random.Generator] = None) -> List[List[Any]]:
+def sample_from_csf(csf: List[Any], n_shots: int = 1, method: str = "honest", rng: Optional[np.random.Generator] = None,
+                    flat: bool = False) -> List[List[Any]]:
     """
     Take a CSF and produce samples.
 
     :param csf:
-    :param n_shots: 
+    :param n_shots:
     :param method: "honest" to actually sample, "pick_top" to calculate the expected
     unique count and take that many of the top values
+    :param flat: draw every determinant of the state with probability 1/n instead of |c|^2
+    (--flat_sampling_within_each_state)
 
     Return samples in the same format as the CSFs, i.e. a triplet of
     (SD in binary, SD in decimal, [1])
@@ -495,6 +502,10 @@ def sample_from_csf(csf: List[Any], n_shots: int = 1, method: str = "honest", rn
 
     probabilities = abs(np.array(csf[2]))**2
     assert np.isclose(np.sum(probabilities), 1)
+    if flat:
+        if method != "honest":
+            raise ValueError("flat sampling draws honestly: pick_top has no flat form")
+        probabilities = np.full(len(probabilities), 1.0 / len(probabilities))
 
     if method == "honest":
         if rng is None:
@@ -663,7 +674,7 @@ def validate_arguments(args: Any) -> None:
             reference=args.en_csf_angle_reference, donor_source=args.en_csf_angle_donor_source,
             pair_amplitude_source=args.pair_amplitude_source, avo=args.avo, no_pairs=args.no_pairs,
             adaptive_sampling=args.adaptive_sampling, enforce_spin_symmetry=args.enforce_spin_symmetry,
-            sector_admission_scorer=args.sector_admission_scorer)
+            sector_admission_scorer=args.sector_admission_scorer, cap_magnitude=args.en_csf_angle_cap_magnitude)
         if errors:
             raise ValueError("; ".join(f"--{e}" for e in errors))
         if (EN_CSF_ANGLE_REFERENCES[args.en_csf_angle_reference].rebuilds_candidates_each_admission_round
@@ -1297,7 +1308,15 @@ def make_parser():
                              "previous round's ground state psi_0 (psi_ref := psi_0, E_ref := E_0) before it is scored; an "
                              "admitted state keeps those angles, a candidate that is not admitted is rebuilt again at the next "
                              "admission round, and the round-1 states keep the fixed reference's angles "
-                             "(psi0_referenced_angles.py). Every en-csf angle is capped at pi/4 either way (bug ledger O-31).")
+                             "(psi0_referenced_angles.py). Every en-csf angle is capped either way (bug ledger O-31; "
+                             "--en_csf_angle_cap_magnitude).")
+    parser.add_argument("--en_csf_angle_cap_magnitude", choices=sorted(EN_CSF_ANGLE_CAP_MAGNITUDES),
+                        default=DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE,
+                        help="The largest |theta| of every en-csf angle, after the donor mean (en_csf_angle_options.py): "
+                             "quarter_pi (default), fifth_pi, sixth_pi or third_pi. At pi/4 cos = sin, and routes of a UCSF's "
+                             "pair-gate expansion that reach one pair configuration cancel exactly (bug ledger O-36). Applies to "
+                             "the fixed-reference UCSFs and to the psi_0-rebuilt ones; a non-default value has its own UCSF "
+                             "cache entry. Output file names carry no token for it: one value per output directory.")
     parser.add_argument("--en_csf_angle_donor_source", choices=sorted(EN_CSF_ANGLE_DONOR_SOURCES),
                         default=DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
                         help="With --en_csf_angle_reference previous_round_psi0: where a rebuilt row whose c1 or c2 vanishes "
@@ -1313,6 +1332,11 @@ def make_parser():
                              "stream shared by all states, so a state's random numbers no longer depend on the "
                              "shot counts of the states before it. Makes different arms (different angles/"
                              "allocations) paired comparisons at equal seed. Off = the historical shared stream.")
+    parser.add_argument("--flat_sampling_within_each_state", action="store_true",
+                        help="Draw each state's shots with probability 1/n over the n determinants it lists, whatever "
+                             "their amplitudes, instead of |c|^2 (a classical control: no prepared state). The states, "
+                             "the shot allocation and sector admission are unchanged; scorers with amplitude access "
+                             "weight by the flat probabilities. Uniform baseline and adaptive sampling alike.")
     parser.add_argument("--eigensolver_tol",
                         help="PyCI op.solve tol= for every diagonalization this run performs: the "
                              "adaptive-sampling round-loop's every-round solve, en_bandit_block's own "
@@ -1778,6 +1802,9 @@ if __name__=="__main__":
         # rebuild the angles (previous_round_psi0; a new cap rule: experiments/rebuild_en_csf_ucsf_cache_entries_*.py)
         pair_selection_of_run = {} if args.pair_amplitude_source == "en-csf" and not args.avo else None
         rebuilds_candidates = EN_CSF_ANGLE_REFERENCES[args.en_csf_angle_reference].rebuilds_candidates_each_admission_round
+        # None at the default, so the angle code's own pi/4 (per_csf_thetas.THETA_CAP) applies
+        en_csf_angle_cap = (None if args.en_csf_angle_cap_magnitude == DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE
+                            else EN_CSF_ANGLE_CAP_MAGNITUDES[args.en_csf_angle_cap_magnitude].radians)
         if args.no_pairs:
             if args.shots / len(filtered_CSFs) < 1:
                 raise ValueError("Fewer shots than CSFs to sample from")
@@ -1840,6 +1867,7 @@ if __name__=="__main__":
                     supplement_en_by_mp2=args.supplement_en_by_mp2,
                     mol_stem=_mol_stem,
                     csf_span_weight_threshold=args.csf_span_weight_threshold,
+                    en_csf_angle_cap_magnitude=args.en_csf_angle_cap_magnitude,
                 )
                 loaded = cache_load_entries(cache_dir, ucsf_key)
                 if loaded is not None:
@@ -1890,7 +1918,8 @@ if __name__=="__main__":
                                                         psi_ref=psi_ref, psi_ref_info=psi_ref_info,
                                                         n_spatialmo=obt_spatial.shape[0], nelec=nelec,
                                                         supplement_en_by_mp2=args.supplement_en_by_mp2,
-                                                        pair_selection_out=pair_selection_of_run)
+                                                        pair_selection_out=pair_selection_of_run,
+                                                        angle_cap=en_csf_angle_cap)
                 # Flat-tuple opt-ins, in declaration order: summary then diagnostics.
                 _rest = list(_ucsf_result[1:]) if isinstance(_ucsf_result, tuple) else []
                 ucsfs = _ucsf_result[0] if isinstance(_ucsf_result, tuple) else _ucsf_result
@@ -1975,7 +2004,7 @@ if __name__=="__main__":
                     fcidump_path=args.input, nparal=nparal, cache_dir=cache_dir,
                     ucsf_cache_key=ucsf_key if cache_dir else None, supplement_en_by_mp2=args.supplement_en_by_mp2,
                     donors_from_rebuilt_candidates=EN_CSF_ANGLE_DONOR_SOURCES[
-                        args.en_csf_angle_donor_source].donors_from_rebuilt_candidates)
+                        args.en_csf_angle_donor_source].donors_from_rebuilt_candidates, angle_cap=en_csf_angle_cap)
 
         if args.no_pairs:
             _ucsf_ckpt_label = "no_pairs_skip"
@@ -2020,7 +2049,8 @@ if __name__=="__main__":
                 n_shots = shot_allocator.get(uid, 0)
                 sampled_sds = sample_from_csf(
                     state, n_shots=n_shots, method="honest",
-                    rng=np.random.default_rng([args.seed, 0, i_state]) if args.per_state_seeding else rng)
+                    rng=np.random.default_rng([args.seed, 0, i_state]) if args.per_state_seeding else rng,
+                    flat=args.flat_sampling_within_each_state)
 
                 # Deduplicate immediately — only keep novel SDs. Enrichment
                 # (check_and_enrich_ucsf) is applied later, once, on this
@@ -2145,6 +2175,7 @@ if __name__=="__main__":
                 rebuild_admitted_only=EN_CSF_ANGLE_DONOR_SOURCES[
                     args.en_csf_angle_donor_source].rebuild_admitted_candidates_only,
                 on_round_ground_state=keep_round_ground_state if args.export_subspace_ground_states else None,
+                flat_sampling_within_each_state=args.flat_sampling_within_each_state,
                 **schedule_options,
             )
             if rebuild_candidates_fn is not None:

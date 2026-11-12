@@ -217,7 +217,7 @@ def _existing(path: str, where: str) -> str:
     return rel
 
 
-_EN_CSF_ANGLE_OPTION_KNOBS = ("en_csf_angle_reference", "en_csf_angle_donor_source")
+_EN_CSF_ANGLE_OPTION_KNOBS = ("en_csf_angle_reference", "en_csf_angle_donor_source", "en_csf_angle_cap_magnitude")
 
 
 _EN_CSF_ANGLE_RULE_KNOBS = ("angles", "avo", "enforce_spin_symmetry", "sector_admission_scorer", *_EN_CSF_ANGLE_OPTION_KNOBS)
@@ -242,7 +242,8 @@ def _en_csf_angle_option_errors(exp: "Experiment") -> list[str]:
                     pair_amplitude_source=combination["angles"], avo=bool(combination["avo"]), no_pairs=False,
                     adaptive_sampling=METHODS[method].adaptive,
                     enforce_spin_symmetry=bool(combination["enforce_spin_symmetry"]),
-                    sector_admission_scorer=combination["sector_admission_scorer"])
+                    sector_admission_scorer=combination["sector_admission_scorer"],
+                    cap_magnitude=combination["en_csf_angle_cap_magnitude"])
                 for name in _EN_CSF_ANGLE_OPTION_KNOBS:
                     key = (name, combination[name])
                     if key in usable:
@@ -521,7 +522,12 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
     ablation may use as a factor."""
     if "benchmark" in top:
         b = _check_keys(top["benchmark"], "benchmark", (), ("label", "qsense", "ucj", "hci", "figures", "variants", "exact_pt_amplitude_access",
-                                                            "fixed_sectors"))
+                                                            "fixed_sectors", "flat_draws_within_each_state", "uniform_senset",
+                                                            "headline_caption_note"))
+        if not isinstance(b.get("uniform_senset", ""), str):
+            raise ConfigError("benchmark.uniform_senset must be a seniority set such as \"0-2-4-6\": the uniform curve's, when it is not the headline's")
+        if not isinstance(b.get("headline_caption_note", ""), str):
+            raise ConfigError("benchmark.headline_caption_note must be a string: sentences the two headline figures' captions end with")
         variant = b.get("exact_pt_amplitude_access", False)
         if not (isinstance(variant, bool) or variant == "both"):
             raise ConfigError(f"benchmark.exact_pt_amplitude_access must be one of {list(EXACT_PT_VARIANTS)} (false: exact PT without amplitude access, "
@@ -543,17 +549,22 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
             _check_columns(v.get("knobs_held_at_headline", []), _RUN_COLUMNS | tags, "benchmark.variants.knobs_held_at_headline")
             _check_columns(v.get("excluded_values", {}), _RUN_COLUMNS | tags, "benchmark.variants.excluded_values")
         _check_columns(b.get("qsense", {}), _RUN_COLUMNS | {"experiment"}, "benchmark.qsense")
-        if "fixed_sectors" in b:      # adaptive sampling over a fixed set of sectors, drawn in the headline figures (owner, 2026-10-26)
-            f = b["fixed_sectors"]
+        # curves the headline figures draw beside the headline: adaptive sampling over a fixed set of sectors (owner, 2026-10-26) and the
+        # headline with flat draws within each state (owner, 2026-11-10)
+        for curve, needs in (("fixed_sectors", "the experiment that funds every sector of its seniority set from round 1"),
+                             ("flat_draws_within_each_state", "the experiment run with flat draws within each state")):
+            if curve not in b:
+                continue
+            f = b[curve]
             if "experiment" not in f:
-                raise ConfigError("benchmark.fixed_sectors needs `experiment`: the experiment that funds every sector of its seniority set from round 1")
+                raise ConfigError(f"benchmark.{curve} needs `experiment`: {needs}")
             if "amp_access" in f:
-                raise ConfigError("benchmark.fixed_sectors.amp_access is set by benchmark.exact_pt_amplitude_access; declare it there")
-            _check_columns(f, _RUN_COLUMNS | {"experiment"}, "benchmark.fixed_sectors")
+                raise ConfigError(f"benchmark.{curve}.amp_access is set by benchmark.exact_pt_amplitude_access; declare it there")
+            _check_columns(f, _RUN_COLUMNS | {"experiment"}, f"benchmark.{curve}")
             named = [f["experiment"]] if isinstance(f["experiment"], str) else list(f["experiment"])
             unknown = [] if conditions is None else sorted(set(named) - conditions)
             if unknown:
-                raise ConfigError(f"benchmark.fixed_sectors.experiment names no declared experiment: {unknown}")
+                raise ConfigError(f"benchmark.{curve}.experiment names no declared experiment: {unknown}")
         _check_columns(b.get("ucj", {}), _UCJ_COLUMNS | {"include_legacy", "rotated", "curve", "every_frame_in_figures"}, "benchmark.ucj")
         if not isinstance(b.get("ucj", {}).get("curve", {}), dict):
             raise ConfigError("benchmark.ucj.curve must be a table of UCJ columns (e.g. reps, split_spins) that fix the configuration of the benchmark curve")

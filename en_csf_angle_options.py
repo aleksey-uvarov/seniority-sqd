@@ -1,13 +1,14 @@
-"""The EN-CSF angle options of main.py (--en_csf_angle_reference, --en_csf_angle_donor_source): their allowed values, what
+"""The EN-CSF angle options of main.py (--en_csf_angle_reference, --en_csf_angle_donor_source, --en_csf_angle_cap_magnitude): their allowed values, what
 each value does, the file-name tokens main.py writes for them, the one validation rule set, and the legacy values that old
 run files and records carry. Standard library only, so main.py, the sweep driver and sqdlab all derive from it.
 
-The pi/4 cap is not an option: every EN-CSF angle is capped at pi/4 (per_csf_thetas.compute_per_csf_thetas, after the donor
-mean; owner, 2026-10-20). Runs made before that capped only psi_ref's own pair rows; their records are told apart by
-``en_csf_angle_cap`` (EN_CSF_ANGLE_CAP_RULES).
+Every EN-CSF angle is capped (per_csf_thetas.compute_per_csf_thetas, after the donor mean; owner, 2026-10-20), at pi/4 unless
+--en_csf_angle_cap_magnitude says otherwise (EN_CSF_ANGLE_CAP_MAGNITUDES, 2026-11-11). Runs made before 2026-10-20 capped only
+psi_ref's own pair rows; their records are told apart by ``en_csf_angle_cap`` (EN_CSF_ANGLE_CAP_RULES).
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -67,6 +68,26 @@ EN_CSF_ANGLE_CAP_RULES: Dict[str, str] = {
     "rebuilt_angles": "rebuilt angles capped at pi/4, round 1 psi_ref's own rows (before 2026-10-20)",
 }
 
+
+@dataclass(frozen=True)
+class EnCsfAngleCapMagnitude:
+    """One value of --en_csf_angle_cap_magnitude: the largest |theta| of every en-csf angle (the cap of EN_CSF_ANGLE_CAP)."""
+    radians: float
+    label: str
+
+
+# At pi/4, cos = sin: the routes of a UCSF's pair-gate expansion that reach one pair configuration with as many gates acting have
+# equal magnitudes, and with opposite signs they cancel exactly (bug ledger O-36). Any other cap leaves only the routes with the
+# same numbers of no-move and move gates equal (owner, 2026-11-11: pi/5, pi/6 and pi/3 as arms). Records without the field ran at
+# pi/4. No file token: an experiment directory holds one value.
+EN_CSF_ANGLE_CAP_MAGNITUDES: Dict[str, EnCsfAngleCapMagnitude] = {
+    "quarter_pi": EnCsfAngleCapMagnitude(radians=math.pi / 4, label=r"$\pi/4$"),
+    "fifth_pi": EnCsfAngleCapMagnitude(radians=math.pi / 5, label=r"$\pi/5$"),
+    "sixth_pi": EnCsfAngleCapMagnitude(radians=math.pi / 6, label=r"$\pi/6$"),
+    "third_pi": EnCsfAngleCapMagnitude(radians=math.pi / 3, label=r"$\pi/3$"),
+}
+DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE = "quarter_pi"
+
 # --en_csf_angle_reference values written before 2026-10-20 (records, study declarations) -> (value, cap rule)
 LEGACY_EN_CSF_ANGLE_REFERENCES: Dict[str, Tuple[str, str]] = {
     "closed_shell_reference": ("fixed_reference", "psi_ref_own_rows"),
@@ -95,9 +116,11 @@ def en_csf_angle_file_infix(reference: str, donor_source: str) -> str:
     return (f"_angleref{reference_token}" if reference_token else "") + (f"_donors{donor_token}" if donor_token else "")
 
 
-def en_csf_angle_method(reference: str, cap_rule: str) -> str:
-    """The analysis level of a reference and the cap rule it ran under (sqdlab's angle_method factor)."""
-    return f"{reference}__cap_{cap_rule}"
+def en_csf_angle_method(reference: str, cap_rule: str, cap_magnitude: str = DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE) -> str:
+    """The analysis level of a reference and the cap rule it ran under (sqdlab's angle_method factor), with the cap magnitude
+    when it is not the default pi/4 (so the levels of every earlier run are unchanged)."""
+    suffix = "" if cap_magnitude == DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE else f"_{cap_magnitude}"
+    return f"{reference}__cap_{cap_rule}{suffix}"
 
 
 def current_en_csf_angle_reference(value: Any) -> str:
@@ -124,6 +147,15 @@ def current_en_csf_angle_donor_source(value: Any) -> str:
     return value
 
 
+def current_en_csf_angle_cap_magnitude(value: Any) -> str:
+    """The --en_csf_angle_cap_magnitude value of a recorded one (None: the default, pi/4). Raises ValueError on anything else."""
+    if value is None:
+        return DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE
+    if str(value) not in EN_CSF_ANGLE_CAP_MAGNITUDES:
+        raise ValueError(f"unknown en-csf angle cap magnitude {value!r}; known: {sorted(EN_CSF_ANGLE_CAP_MAGNITUDES)}")
+    return str(value)
+
+
 def recorded_en_csf_angle_cap(recorded_cap: Any, recorded_reference: Any) -> str:
     """The cap rule an en-csf run was made under: ``recorded_cap`` (the config's en_csf_angle_cap) when present, else the
     rule its legacy angle-reference value implies, else LEGACY_EN_CSF_ANGLE_CAP."""
@@ -137,11 +169,17 @@ def recorded_en_csf_angle_cap(recorded_cap: Any, recorded_reference: Any) -> str
 
 def en_csf_angle_option_errors(*, reference: str, donor_source: str, pair_amplitude_source: str, avo: bool, no_pairs: bool,
                                adaptive_sampling: bool, enforce_spin_symmetry: bool,
-                               sector_admission_scorer: Optional[str]) -> List[str]:
-    """Every rule the two options break, as messages (empty: valid). ``reference`` and ``donor_source`` must be current
-    values (current_en_csf_angle_reference maps recorded ones). main.validate_arguments, the sweep driver's
+                               sector_admission_scorer: Optional[str],
+                               cap_magnitude: str = DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE) -> List[str]:
+    """Every rule the options break, as messages (empty: valid). ``reference``, ``donor_source`` and ``cap_magnitude`` must be
+    current values (current_en_csf_angle_reference maps recorded ones). main.validate_arguments, the sweep driver's
     validate_config and sqdlab's study loading all call this; a --read_only run builds no UCSFs, so its callers skip it."""
     errors = []
+    if cap_magnitude not in EN_CSF_ANGLE_CAP_MAGNITUDES:
+        return [f"unknown en-csf angle cap magnitude {cap_magnitude!r}; known: {sorted(EN_CSF_ANGLE_CAP_MAGNITUDES)}"]
+    if cap_magnitude != DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE and (pair_amplitude_source != "en-csf" or avo or no_pairs):
+        errors.append(f"en_csf_angle_cap_magnitude {cap_magnitude} caps en-csf angles: it needs pair_amplitude_source en-csf, "
+                      "without avo or no_pairs")
     if reference not in EN_CSF_ANGLE_REFERENCES:
         return [f"unknown en-csf angle reference {reference!r}; known: {sorted(EN_CSF_ANGLE_REFERENCES)}"]
     if donor_source not in EN_CSF_ANGLE_DONOR_SOURCES:

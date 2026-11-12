@@ -25,11 +25,14 @@ from joblib.externals.loky import get_reusable_executor
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from rotation_stderr_format import parse_rotation_info_from_stderr  # noqa: E402
 from en_csf_angle_options import (  # noqa: E402
+    DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE,
     DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
     DEFAULT_EN_CSF_ANGLE_REFERENCE,
     EN_CSF_ANGLE_CAP,
+    EN_CSF_ANGLE_CAP_MAGNITUDES,
     EN_CSF_ANGLE_DONOR_SOURCES,
     EN_CSF_ANGLE_REFERENCES,
+    current_en_csf_angle_cap_magnitude,
     current_en_csf_angle_donor_source,
     current_en_csf_angle_reference,
     en_csf_angle_option_errors,
@@ -204,6 +207,7 @@ def en_csf_angle_option_errors_of_config(config):
     try:
         reference = current_en_csf_angle_reference(config.get('en_csf_angle_reference'))
         donor_source = current_en_csf_angle_donor_source(config.get('en_csf_angle_donor_source'))
+        cap_magnitude = current_en_csf_angle_cap_magnitude(config.get('en_csf_angle_cap_magnitude'))
     except ValueError as error:
         return [str(error)]
     return en_csf_angle_option_errors(
@@ -211,7 +215,7 @@ def en_csf_angle_option_errors_of_config(config):
         pair_amplitude_source=config.get('pair_amplitude_source', 'mp2'), avo=bool(config.get('avo')),
         no_pairs=bool(config.get('no_pairs')), adaptive_sampling=bool(config.get('adaptive_sampling')),
         enforce_spin_symmetry=bool(config.get('enforce_spin_symmetry')),
-        sector_admission_scorer=config.get('sector_admission_scorer'))
+        sector_admission_scorer=config.get('sector_admission_scorer'), cap_magnitude=cap_magnitude)
 
 
 def validate_config(config, n_orbitals, n_electrons):
@@ -384,6 +388,7 @@ _ENCSF_ONLY_PARAMS = frozenset({
     'theta_ref_seniority',
     'theta_ref_hf',
     'supplement_en_by_mp2',
+    'en_csf_angle_cap_magnitude',
 })
 
 
@@ -831,9 +836,14 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         ('theta_ref_hf', '--theta_ref_hf'),
         ('supplement_en_by_mp2', '--supplement_en_by_mp2'),
         ('per_state_seeding', '--per_state_seeding'),
+        ('flat_sampling_within_each_state', '--flat_sampling_within_each_state'),
         ('enforce_spin_symmetry', '--enforce_spin_symmetry'),
     ]
     cmd.extend([flag for key, flag in flag_map if config.get(key)])
+    # not for read_only, which builds no UCSFs (post-processing records carry the sample record's value)
+    cap_magnitude = current_en_csf_angle_cap_magnitude(config.get('en_csf_angle_cap_magnitude'))
+    if not config.get('read_only') and cap_magnitude != DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE:
+        cmd.extend(['--en_csf_angle_cap_magnitude', cap_magnitude])
 
     if config.get('adaptive_sampling'):
         if config.get('adaptive_sampling_scorer') is not None:
@@ -1137,11 +1147,12 @@ def config_to_key(config, include_seed=False):
                   'en_bandit_window', 'en_bandit_beta', 'en_bandit_skip_unfunded',
                   'explicit_access_to_qsense_amplitudes', "sen_greater_than",
                   'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro',
-                  'eigensolver_tol', 'enrich_between_rounds', 'enforce_spin_symmetry', 'per_state_seeding', 'exploration_first_round',
+                  'eigensolver_tol', 'enrich_between_rounds', 'enforce_spin_symmetry', 'per_state_seeding',
+                  'flat_sampling_within_each_state', 'exploration_first_round',
                   'initial_sectors', 'sector_expansions', 'sector_step', 'first_round_share',
                   'first_round_uniform_frac', 'gradual_sector_growth', 'csf_span_weight_threshold',
                   'sector_admission_scorer', 'sector_admission_threshold', 'en_csf_angle_reference',
-                  'en_csf_angle_donor_source', 'en_csf_angle_cap']
+                  'en_csf_angle_donor_source', 'en_csf_angle_cap', 'en_csf_angle_cap_magnitude']
     if include_seed:
         key_params.append('seed')
     # The sample UUID distinguishes independent post-processing inputs. The molecule by its file name: records keep the absolute
@@ -1159,7 +1170,8 @@ def config_to_key(config, include_seed=False):
     # Keys added after results already exist: False and absent (rows written
     # before the key existed) mean the same run, so both map to None --
     # otherwise every pre-existing row would look pending.
-    falsy_as_none = {'enrich_between_rounds', 'enforce_spin_symmetry', 'per_state_seeding', 'exploration_first_round', 'gradual_sector_growth'}
+    falsy_as_none = {'enrich_between_rounds', 'enforce_spin_symmetry', 'per_state_seeding', 'flat_sampling_within_each_state',
+                     'exploration_first_round', 'gradual_sector_growth'}
     # en-csf angle options (en_csf_angle_options): legacy values map to the current ones, and the default and absent (rows
     # written before the option) are one run. The cap rule (en_csf_angle_cap, 2026-10-20) of an en-csf row: recorded, or
     # the legacy one its reference value implies; rows of different rules are different runs.
@@ -1173,6 +1185,11 @@ def config_to_key(config, include_seed=False):
         donor_source = current_en_csf_angle_donor_source(config['en_csf_angle_donor_source'])
         config = {**config, 'en_csf_angle_donor_source': None if donor_source == DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE
                   else donor_source}
+    # the cap magnitude (2026-11-11): pi/4 and absent (rows written before the option) are one run
+    if config.get('en_csf_angle_cap_magnitude') is not None:
+        cap_magnitude = current_en_csf_angle_cap_magnitude(config['en_csf_angle_cap_magnitude'])
+        config = {**config, 'en_csf_angle_cap_magnitude': None if cap_magnitude == DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE
+                  else cap_magnitude}
     def _hashable(v):
         # 'seniorities' is a tuple in freshly-generated configs but comes back
         # as an unhashable JSON list when a config is round-tripped through a
@@ -1191,9 +1208,11 @@ def _results_files_next_to(results_file):
     return [f for f in candidate_files if f.exists()]
 
 
-def en_csf_angle_cap_rules_of_sampling_records(results_file):
+def en_csf_angle_cap_rules_of_sampling_records(results_file, of=lambda config: recorded_en_csf_angle_cap(
+        config.get('en_csf_angle_cap'), config.get('en_csf_angle_reference'))):
     """The pi/4 cap rules (en_csf_angle_options.recorded_en_csf_angle_cap) of the en-csf records that sampled (not
-    read_only) in ``results_file``'s directory."""
+    read_only) in ``results_file``'s directory; with ``of``, that value of each such record instead (e.g. its cap
+    magnitude)."""
     rules = set()
     for path in _results_files_next_to(results_file):
         with open(path) as f:
@@ -1201,8 +1220,7 @@ def en_csf_angle_cap_rules_of_sampling_records(results_file):
                 try:
                     config = json.loads(line)['config'] if line.strip() else None
                     if config and config.get('pair_amplitude_source') == 'en-csf' and not config.get('read_only'):
-                        rules.add(recorded_en_csf_angle_cap(config.get('en_csf_angle_cap'),
-                                                            config.get('en_csf_angle_reference')))
+                        rules.add(of(config))
                 except (json.JSONDecodeError, KeyError, TypeError, ValueError):
                     continue
     return rules
@@ -1827,6 +1845,10 @@ Examples:
     parser.add_argument('--en-csf-angle-donor-source', type=str, default=None,
                        help='Comma-separated donor sources of psi_0-referenced angles (main.py --en_csf_angle_donor_source: '
                             f'{", ".join(sorted(EN_CSF_ANGLE_DONOR_SOURCES))})')
+    parser.add_argument('--en-csf-angle-cap-magnitude', type=str, default=None,
+                       help='Comma-separated en-csf angle caps (main.py --en_csf_angle_cap_magnitude: '
+                            f'{", ".join(sorted(EN_CSF_ANGLE_CAP_MAGNITUDES))}; default: quarter_pi). One value per results '
+                            'directory: main.py writes no file token for it')
     parser.add_argument('--per-state-seeding', type=str, default='false',
                        help='Comma-separated true/false values: draw each state\'s shots (per round) '
                             'from its own RNG stream default_rng([seed, round, state]) instead of one '
@@ -1835,6 +1857,10 @@ Examples:
                             'allow, which makes comparisons across scorers/budgets paired; the law of each '
                             'run is unchanged (docs/per_state_seeding.tex). Needs --seed or --replicates '
                             '(default: "false")')
+    parser.add_argument('--flat-sampling-within-each-state', type=str, default='false',
+                       help='Comma-separated true/false values: draw each state\'s shots with probability 1/n over the n '
+                            'determinants it lists instead of |c|^2 (forwarded to main.py as '
+                            '--flat_sampling_within_each_state when true; default: "false")')
     parser.add_argument('--explicit-access-to-qsense-amplitudes', type=str, default='true',
                        help='Comma-separated true/false values controlling whether the "en", "en_config" and "residual_norm" scorers '
                             'weights each unseen determinant\'s EN correction by its true sampling '
@@ -2033,8 +2059,14 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     )
     theta_ref_hf_list = parse_bool_list(getattr(args, 'theta_ref_hf', 'false'))
     supplement_en_by_mp2_list = parse_bool_list(getattr(args, 'supplement_en_by_mp2', 'false'))
+    en_csf_angle_cap_magnitude_list = _split_or_none(getattr(args, 'en_csf_angle_cap_magnitude', None), str)
+    if en_csf_angle_cap_magnitude_list is not None:
+        unknown = sorted(set(en_csf_angle_cap_magnitude_list) - set(EN_CSF_ANGLE_CAP_MAGNITUDES))
+        if unknown:
+            raise ValueError(f"unknown --en-csf-angle-cap-magnitude {unknown}; known: {sorted(EN_CSF_ANGLE_CAP_MAGNITUDES)}")
     seed_list = [None] if args.seed is None else parse_int_list(args.seed)
     per_state_seeding_list = parse_bool_list(getattr(args, 'per_state_seeding', 'false'))
+    flat_sampling_within_each_state_list = parse_bool_list(getattr(args, 'flat_sampling_within_each_state', 'false'))
     if True in per_state_seeding_list and seed_list == [None] and getattr(args, 'replicates', 1) <= 1:
         raise ValueError("--per-state-seeding true needs --seed (or --replicates, which assigns seeds)")
     eigensolver_tol_list = (
@@ -2132,6 +2164,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'split_spins': split_spins,
             'seed': seed_list,
             'per_state_seeding': per_state_seeding_list,
+            'flat_sampling_within_each_state': flat_sampling_within_each_state_list,
             'nparal': [args.nparal if args.nparal is not None else 1],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
@@ -2152,6 +2185,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['theta_ref_seniority'] = theta_ref_seniority_list
             param_ranges['theta_ref_hf'] = theta_ref_hf_list
             param_ranges['supplement_en_by_mp2'] = supplement_en_by_mp2_list
+            if en_csf_angle_cap_magnitude_list is not None:
+                param_ranges['en_csf_angle_cap_magnitude'] = en_csf_angle_cap_magnitude_list
         param_ranges['adaptive_sampling'] = adaptive_sampling_list
         if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
@@ -2194,6 +2229,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             'pair_amplitude_source': pair_amplitude_source_list,
             'seed': seed_list,
             'per_state_seeding': per_state_seeding_list,
+            'flat_sampling_within_each_state': flat_sampling_within_each_state_list,
             'nparal': [args.nparal if args.nparal is not None else 1],
             'allocation_mode': allocation_modes,
             'export_allocation': [export_allocation],
@@ -2215,6 +2251,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['theta_ref_seniority'] = theta_ref_seniority_list
             param_ranges['theta_ref_hf'] = theta_ref_hf_list
             param_ranges['supplement_en_by_mp2'] = supplement_en_by_mp2_list
+            if en_csf_angle_cap_magnitude_list is not None:
+                param_ranges['en_csf_angle_cap_magnitude'] = en_csf_angle_cap_magnitude_list
         param_ranges['adaptive_sampling'] = adaptive_sampling_list
         if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
@@ -2669,6 +2707,14 @@ if __name__ == "__main__":
                 sys.exit(f"{results_dir} holds en-csf runs made under the pi/4 cap rule(s) {sorted(other_cap_rules)}; "
                          f"runs under the current rule ({EN_CSF_ANGLE_CAP}) would overwrite their files. Use a fresh "
                          "output directory (sweep root).")
+            # likewise one cap magnitude per directory (main.py's file names carry no token for it)
+            magnitude_of = lambda c: current_en_csf_angle_cap_magnitude(c.get('en_csf_angle_cap_magnitude'))
+            magnitudes = (en_csf_angle_cap_rules_of_sampling_records(str(results_file), of=magnitude_of)
+                          | {magnitude_of(c) for c in distance_configs
+                             if c.get('pair_amplitude_source') == 'en-csf' and not c.get('read_only')})
+            if len(magnitudes) > 1:
+                sys.exit(f"{results_dir} would hold en-csf runs of several angle cap magnitudes {sorted(magnitudes)}, whose "
+                         "files have the same names. One magnitude per output directory.")
 
             if completed_configs or failed_configs:
 

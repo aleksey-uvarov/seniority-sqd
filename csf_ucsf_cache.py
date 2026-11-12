@@ -30,7 +30,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from en_csf_angle_options import EN_CSF_ANGLE_CAP
+from en_csf_angle_options import DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE, EN_CSF_ANGLE_CAP
 
 # 2: UCSF pair order made deterministic (select_ia_pairs_parallel.lowest_eigenpair /
 #    order_by_improvement); version-1 entries hold one random draw of that order.
@@ -110,6 +110,7 @@ def ucsf_cache_key(
     theta_ref_seniority: Optional[int] = None,
     supplement_en_by_mp2: bool = False,
     csf_span_weight_threshold: Optional[float] = None,
+    en_csf_angle_cap_magnitude: Optional[str] = None,
 ) -> Tuple[str, Dict[str, Any]]:
     """Cache key for `UCSFs_from_pair_amplitudes()`/`ucsfs_from_avo()` output.
 
@@ -155,6 +156,10 @@ def ucsf_cache_key(
         # entries stay valid. experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py
         # builds the new entries from an old entry's pair_selection.pkl.
         fields["en_csf_angle_cap"] = EN_CSF_ANGLE_CAP
+        # main.py --en_csf_angle_cap_magnitude (en_csf_angle_options.EN_CSF_ANGLE_CAP_MAGNITUDES, 2026-11-11): only when not
+        # the default pi/4, so every entry built before keeps its key
+        if en_csf_angle_cap_magnitude not in (None, DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE):
+            fields["en_csf_angle_cap_magnitude"] = str(en_csf_angle_cap_magnitude)
     if csf_span_weight_threshold is not None:
         # main.py --csf_span_weight_threshold drops CSFs before the UCSFs are built. Only present when set, so every
         # unscreened entry keeps its key.

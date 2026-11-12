@@ -12,6 +12,10 @@ or one each: one configuration per set.
 ``[benchmark.fixed_sectors]`` (optional, the same keys) declares the same way an adaptive curve over a fixed set of sectors: every
 sector of the seniority set from round 1, adaptive shot allocation only (owner, 2026-10-26); the headline figures draw it beside the
 headline. Absent: no such curve.
+
+``[benchmark.flat_draws_within_each_state]`` (optional, the same keys) declares the same way the headline with flat draws within each state:
+each state's shots drawn with probability 1/n over the n determinants it lists instead of |c|^2 (``main.py --flat_sampling_within_each_state``),
+drawn in the headline figures beside the headline (owner, 2026-11-10). Absent: no such curve.
 """
 from __future__ import annotations
 import argparse
@@ -38,9 +42,10 @@ UCJ_VARIANT = ['system', 'frame', 'source', 'reps', 'split_spins', 'pp_rot', 'to
 UCJ_SUMMARY = [*UCJ_VARIANT, 'shots']
 SUMMARY_STATS = ['n', 'geom_mean', 'geom_sem_factor', 'geom_sd_factor', 'mean_dim', 'std_dim', 'n_spin_unknown', 'err_floor']     # analysis.summarize
 # The QSENSE curves a benchmark figure draws are rows of csv/cells.csv marked by role (owner, 2026-10-26: no CSV that another one holds): the
-# declared headline, non-adaptive uniform sampling at its settings, the [benchmark.variants], and adaptive sampling over a fixed set of sectors
-# ([benchmark.fixed_sectors]); their replicates are rows of csv/replicates.csv
-CURVE_ROLES = ('headline', 'uniform', 'variant', 'fixed_sectors')
+# declared headline, non-adaptive uniform shot allocation at its settings, the [benchmark.variants], adaptive sampling over a fixed set of
+# sectors ([benchmark.fixed_sectors]) and the headline with flat draws within each state ([benchmark.flat_draws_within_each_state]); their
+# replicates are rows of csv/replicates.csv
+CURVE_ROLES = ('headline', 'uniform', 'variant', 'fixed_sectors', 'flat_draws_within_each_state')
 # The UCJ-SQD rows are csv/ucj_variants.csv: every orbital frame, marked as in the declared frame ([benchmark.ucj] frame: the tables and the
 # dimension comparison), the headline's best reps at each budget, and each UCJ experiment's best (the benchmark figures)
 UCJ_ROLES = ('declared_frame', 'headline_best', 'best_by_source')
@@ -145,11 +150,22 @@ def fixed_sector_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFr
     return rows, selection
 
 
-def uniform_rows(data: pd.DataFrame, q: pd.DataFrame) -> pd.DataFrame:
+def flat_draw_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """The rows of ``[benchmark.flat_draws_within_each_state]``: runs whose states drew each listed determinant with probability 1/n instead
+    of |c|^2 (``flat_sampling_within_each_state``), selected and checked as the headline is (:func:`headline_rows`)."""
+    rows, selection = headline_rows(study, settings, data, what='benchmark.flat_draws_within_each_state')
+    if len(rows) and not rows.get('flat_sampling_within_each_state', pd.Series(False, index=rows.index)).eq(True).all():
+        raise ValueError(f'benchmark.flat_draws_within_each_state selects runs with |c|^2 draws ({sorted(rows.condition.unique())}); '
+                         'declare an experiment run with flat_sampling_within_each_state = true')
+    return rows, selection
+
+
+def uniform_rows(data: pd.DataFrame, q: pd.DataFrame, senset: str | None = None) -> pd.DataFrame:
     """Non-adaptive uniform sampling (method ``uniform``: every state of the seniority set, no rounds, no sector growth) at each headline system's
     settings: every knob the headline fixes takes the headline's value, or does not apply to uniform sampling (the registry says so: rounds, window,
     sector growth; or the value is missing), so a sector-growth headline gets the uniform runs of its no-growth experiment. The headline's own experiment
-    is preferred when several experiments ran it; a system without such rows has no uniform curve."""
+    is preferred when several experiments ran it; a system without such rows has no uniform curve. ``senset`` (``[benchmark] uniform_senset``; owner, 2026-10-31):
+    the uniform curve's seniority set, when it is not the headline's."""
     uniform = data[data['method'].eq('uniform') & data['system'].isin(q['system'])]
     fixed = [c for c in CELL if c not in ('shots', 'system', 'condition', 'group', *HEADLINE_VARIES) and c in data
              and (c not in KNOBS or KNOBS[c].applies({'method': 'uniform'}))]
@@ -157,7 +173,7 @@ def uniform_rows(data: pd.DataFrame, q: pd.DataFrame) -> pd.DataFrame:
     for system, headline in q.groupby('system'):
         rows = uniform[uniform['system'] == system]
         for c in fixed:
-            values = headline[c].dropna().unique()      # several only for the seniority sets a headline lists
+            values = [senset] if c == 'senset' and senset else headline[c].dropna().unique()      # several only for the seniority sets a headline lists
             if len(values):
                 rows = rows[rows[c].isna() | rows[c].isin(values)]
         if rows['condition'].nunique() > 1:
@@ -253,7 +269,7 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
         else:
             qs = summarize(q, [*CURVE, 'shots'])
             cells = mark(cells, qs, [*CURVE, 'shots'], 'headline')
-            uniform = uniform_rows(data, q)      # drawn in every benchmark error figure
+            uniform = uniform_rows(data, q, settings.get('uniform_senset'))      # drawn in every benchmark error figure
             cells = mark(cells, summarize(uniform, [*CURVE, 'shots']), [*CURVE, 'shots'], 'uniform')
             points.append(replicate_points(uniform, [*CURVE, 'shots']).assign(curves='uniform'))
             manifest['uniform_conditions'] = sorted(uniform['condition'].unique())
@@ -267,6 +283,12 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
                     manifest['warnings'].append('Declared benchmark.fixed_sectors curve has no processed results yet.')
                 cells = mark(cells, summarize(rows, [*CURVE, 'shots']), [*CURVE, 'shots'], 'fixed_sectors')
                 points.append(replicate_points(rows, [*CURVE, 'shots']).assign(curves='fixed_sectors'))
+            if 'flat_draws_within_each_state' in settings:          # drawn in the headline figures beside the headline
+                rows, manifest['flat_draws_within_each_state_selection'] = flat_draw_rows(study, settings['flat_draws_within_each_state'], data)
+                if rows.empty:
+                    manifest['warnings'].append('Declared benchmark.flat_draws_within_each_state curve has no processed results yet.')
+                cells = mark(cells, summarize(rows, [*CURVE, 'shots']), [*CURVE, 'shots'], 'flat_draws_within_each_state')
+                points.append(replicate_points(rows, [*CURVE, 'shots']).assign(curves='flat_draws_within_each_state'))
             # UCJ is not given the headline's rotation: its best ``reps`` at each budget, reported before rotation unless
             # ``[benchmark.ucj] rotated = true`` (then the rotation ``pp_rot`` pins); recorded in the comparison as ``pp_rot_ucj``.
             variants = with_ccsd_status(summarize(candidates[candidates.system.isin(q.system)], UCJ_SUMMARY), candidates)
