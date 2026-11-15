@@ -137,6 +137,12 @@ class Psi0ReferencedUcsfBuilder:
         whose couplings are then not computed (main.py --en_csf_angle_donor_source; bug ledger O-29).
     angle_cap : the largest |theta| of the rebuilt angles, radians (compute_per_csf_thetas(angle_cap=...); main.py
         --en_csf_angle_cap_magnitude). None (default): per_csf_thetas.THETA_CAP, pi/4.
+    reorder_pairs_against_psi0 : main.py --ucsf_pair_excitation_order two_state_lowering_vs_angle_reference. Each rebuilt
+        state's pair rotations are applied in decreasing two-state lowering of their pair-excited CSF x against psi_0,
+        E_0 - lowest root of [[E_0, <x|H|psi_0>], [<x|H|psi_0>, <x|H|x>]] (the angle rows' H_ref_csf_ia and E_csf_ia; x lies
+        outside the bag, so it is orthogonal to psi_0), ties by pair index. Only the (angle, generator) pairs are permuted:
+        the excitation-space basis, hence the support and its order, stays the pair selection's. False (default): the pair
+        selection's order.
     Every call checks that no determinant of a candidate CSF or of its pair excitations lies in the bag (each UCSF is one
     open-shell pattern and the bag holds only admitted patterns), so every rebuilt row's EN coefficients are proper ones.
     """
@@ -150,7 +156,7 @@ class Psi0ReferencedUcsfBuilder:
                  tbt: np.ndarray, n_spatialmo: int, nelec: int, actmo_start: int, actmo_end: int, fcidump_path: str,
                  nparal: int = 1, cache_dir: Optional[str] = None, ucsf_cache_key: Optional[str] = None,
                  verbose: bool = True, supplement_en_by_mp2: bool = False, donors_from_rebuilt_candidates: bool = False,
-                 angle_cap: Optional[float] = None):
+                 angle_cap: Optional[float] = None, reorder_pairs_against_psi0: bool = False):
         if len(uids) != len(pair_selection["list_CSF"]):
             raise ValueError(f"{len(uids)} uids for {len(pair_selection['list_CSF'])} CSFs in the pair selection")
         self.pair_selection = pair_selection
@@ -167,6 +173,7 @@ class Psi0ReferencedUcsfBuilder:
         self.supplement_en_by_mp2 = supplement_en_by_mp2
         self.donors_from_rebuilt_candidates = donors_from_rebuilt_candidates
         self.angle_cap = None if angle_cap is None else float(angle_cap)
+        self.reorder_pairs_against_psi0 = bool(reorder_pairs_against_psi0)
 
     # -- inputs of the angles -------------------------------------------------------------------------------------------
     @staticmethod
@@ -236,7 +243,8 @@ class Psi0ReferencedUcsfBuilder:
                              "theta_coef_thrsh": per_csf_thetas.THETA_COEF_THRSH, "version": REBUILD_CACHE_VERSION,
                              # only when set, so the default's fingerprints (and cached rebuilds) are unchanged
                              **({"donors_from_rebuilt_candidates": True} if self.donors_from_rebuilt_candidates else {}),
-                             **({"angle_cap": repr(self.angle_cap)} if self.angle_cap is not None else {})}
+                             **({"angle_cap": repr(self.angle_cap)} if self.angle_cap is not None else {}),
+                             **({"reorder_pairs_against_psi0": True} if self.reorder_pairs_against_psi0 else {})}
                             ).encode())
         h.update(np.ascontiguousarray(bag_occupations, dtype=np.int8).tobytes())
         h.update(np.ascontiguousarray(psi0, dtype=float).tobytes())
@@ -250,13 +258,16 @@ class Psi0ReferencedUcsfBuilder:
         entry = read_pickle(self._cache_path(fingerprint))
         if entry is None or entry.get("uids") != uids:
             return None
-        return entry["thetas"], entry["energies"], {**entry["summary"], "cache": "hit"}
+        return entry["thetas"], entry["energies"], {**entry["summary"], "cache": "hit"}, entry.get("orders")
 
     def _save(self, fingerprint: str, uids: List[str], thetas: List[List[float]], energies: Dict[str, float],
-              summary: Dict[str, Any]) -> None:
+              summary: Dict[str, Any], orders: Optional[List[List[int]]] = None) -> None:
         path = self._cache_path(fingerprint)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        atomic_pickle({"uids": uids, "thetas": thetas, "energies": energies, "summary": summary}, path)
+        entry = {"uids": uids, "thetas": thetas, "energies": energies, "summary": summary}
+        if orders is not None:      # reorder_pairs_against_psi0 only, so default entries are unchanged
+            entry["orders"] = orders
+        atomic_pickle(entry, path)
 
     def cached_states(self, uids: Sequence[str], bag_occupations: np.ndarray, E0: float, psi0: np.ndarray) -> Optional[Dict[str, Any]]:
         """The states a call with these inputs built, from the cache alone (None on a miss; nothing is computed or written):
@@ -267,23 +278,58 @@ class Psi0ReferencedUcsfBuilder:
         loaded = self._load(self._fingerprint(uids, bag_occupations, np.asarray(psi0, dtype=float), E0), uids)
         if loaded is None:
             return None
-        return dict(zip(uids, self._states([self.index_of_uid[u] for u in uids], loaded[0])))
+        return dict(zip(uids, self._states([self.index_of_uid[u] for u in uids], loaded[0], loaded[3])))
 
-    def _states(self, candidate_indices: List[int], thetas: List[List[float]]) -> List[Any]:
-        """The candidates' UCSFs with these angles (make_Uvec_full over the pair selection), in candidate order."""
+    def _states(self, candidate_indices: List[int], thetas: List[List[float]],
+                orders: Optional[List[List[int]]] = None) -> List[Any]:
+        """The candidates' UCSFs with these angles (make_Uvec_full over the pair selection), in candidate order. ``orders``
+        (reorder_pairs_against_psi0): per candidate the positions, in the pair selection's order, of its pairs in the order
+        their rotations are applied; ``thetas`` are then in that order too."""
         pair_ex_space = [self.pair_selection["pair_ex_space"][k] for k in candidate_indices]
         start_end, s = [], 0
         for group in pair_ex_space:
             start_end.append([s, s + len(group)])
             s += len(group)
+        pairs = [self.pair_selection["list_list_ia"][k] for k in candidate_indices]
+        genmats = [self.pair_selection["list_list_genmat"][k] for k in candidate_indices]
+        if orders is not None:
+            pairs = [[groups[j] for j in order] for groups, order in zip(pairs, orders)]
+            genmats = [[mats[j] for j in order] for mats, order in zip(genmats, orders)]
         list_list_U = make_Uvec_full(
-            [self.pair_selection["list_list_ia"][k] for k in candidate_indices], thetas, False,
-            [self.pair_selection["list_list_genmat"][k] for k in candidate_indices], start_end,
+            pairs, thetas, False, genmats, start_end,
             [[self.pair_selection["sym_CSF_vec"][k]] for k in candidate_indices], pair_ex_space, debug=False)[3]
         states = [u for item in list_list_U for u in item]
         if len(states) != len(candidate_indices):
             raise RuntimeError(f"rebuilt {len(states)} UCSFs for {len(candidate_indices)} candidates")
         return states
+
+    def _orders_against_psi0(self, candidate_indices: List[int], thetas: List[List[float]], theta_rows: List[tuple],
+                             E0: float) -> Tuple[List[List[int]], List[List[float]]]:
+        """(per candidate the positions of its pairs in decreasing two-state lowering against psi_0, ties by pair index;
+        the angles in that order). The rows come candidate by candidate, each in the pair selection's pair order, with
+        E_csf_ia at index 10 and H_ref_csf_ia (<x|H|psi_0>) at index 12; a row without them has no coupling: lowering 0."""
+        from select_ia_pairs_parallel import order_by_improvement
+        from ucsf_pair_excitation_orders import two_state_lowerings
+
+        orders, reordered, start = [], [], 0
+        for k, angles in zip(candidate_indices, thetas):
+            rows = theta_rows[start:start + len(angles)]
+            start += len(angles)
+            pairs = self.pair_selection["list_list_ia"][k]
+            if [(int(r[1]), int(r[2])) for r in rows] != [(int(g[0][0]), int(g[0][1])) for g in pairs]:
+                raise RuntimeError(f"candidate {k}: the angle rows are not in the pair selection's order")
+            couplings = np.array([0.0 if r[12] is None or r[10] is None else float(r[12]) for r in rows])
+            energies = np.array([np.inf if r[12] is None or r[10] is None else float(r[10]) for r in rows])
+            with np.errstate(invalid="ignore"):
+                lowerings = np.where(np.isfinite(energies), two_state_lowerings(E0, couplings, np.where(
+                    np.isfinite(energies), energies, E0 + 1.0)), 0.0)
+            tagged = [(list(map(list, g)), j) for j, g in enumerate(pairs)]
+            order = [j for _, j in order_by_improvement(tagged, list(-lowerings))]
+            orders.append(order)
+            reordered.append([angles[j] for j in order])
+        if start != len(theta_rows):
+            raise RuntimeError(f"{len(theta_rows)} angle rows for {start} pairs")
+        return orders, reordered
 
     # -- the rebuild ----------------------------------------------------------------------------------------------------
     def __call__(self, uids: Sequence[str], bag: List[Any], E0: float, psi0: np.ndarray):
@@ -300,8 +346,8 @@ class Psi0ReferencedUcsfBuilder:
         if fingerprint is not None:
             loaded = self._load(fingerprint, uids)
             if loaded is not None:
-                thetas, energies, summary = loaded
-                return dict(zip(uids, self._states(candidate_indices, thetas))), energies, summary
+                thetas, energies, summary, orders = loaded
+                return dict(zip(uids, self._states(candidate_indices, thetas, orders))), energies, summary
 
         kept = np.abs(psi0) >= COEFF_CUTOFF
         if not kept.any():
@@ -319,17 +365,20 @@ class Psi0ReferencedUcsfBuilder:
 
         ref_info = {"ref_sen": min(reference_seniorities), "ref_ncsf": 0, "ref_ndets": int(kept.sum()), "E_ref": float(E0),
                     "reference_seniorities": reference_seniorities}
-        thetas, theta_summary, _ = per_csf_thetas.compute_per_csf_thetas(
+        thetas, theta_summary, theta_rows = per_csf_thetas.compute_per_csf_thetas(
             list_CSF=[self.pair_selection["list_CSF"][k] for k in candidate_indices],
             list_list_ia=[self.pair_selection["list_list_ia"][k] for k in candidate_indices],
             psi_ref=None, ref_info=ref_info, Enuc=self.Enuc, obt=self.obt, tbt=self.tbt,
             n_spatialmo=self.n_spatialmo, nelec=self.nelec, actmo_start=self.actmo_start, actmo_end=self.actmo_end,
             pool_lookup=self.pool_lookup, nparal=self.nparal, verbose=False, reference_residual=residual,
             supplement_en_by_mp2=self.supplement_en_by_mp2, donors_from_these_csfs=self.donors_from_rebuilt_candidates,
-            angle_cap=self.angle_cap)
+            angle_cap=self.angle_cap, want_rows=self.reorder_pairs_against_psi0)
+        orders = None
+        if self.reorder_pairs_against_psi0:
+            orders, thetas = self._orders_against_psi0(candidate_indices, thetas, theta_rows, float(E0))
         t3 = time.perf_counter()
 
-        new_states = self._states(candidate_indices, thetas)
+        new_states = self._states(candidate_indices, thetas, orders)
         energies_list = ucsf_diagonal_energies(new_states, self.fcidump_path, self.nelec, None)
         t4 = time.perf_counter()
 
@@ -349,7 +398,7 @@ class Psi0ReferencedUcsfBuilder:
                   f"{summary['donor']} discarded {summary['discarded']} ({summary['seconds_total']:.1f} s)", end="")
         if fingerprint is not None:
             try:
-                self._save(fingerprint, uids, thetas, energies, summary)
+                self._save(fingerprint, uids, thetas, energies, summary, orders)
             except OSError as error:      # a full or read-only cache must not end a run that has been sampling for hours
                 print(f"\n     | [cache] rebuild not cached ({error!r})", end="", flush=True)
         return states, energies, summary

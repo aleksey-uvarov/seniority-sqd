@@ -38,6 +38,7 @@ from en_csf_angle_options import (  # noqa: E402
     en_csf_angle_option_errors,
     recorded_en_csf_angle_cap,
 )
+from ucsf_pair_excitation_orders import DEFAULT_UCSF_PAIR_EXCITATION_ORDER, UCSF_PAIR_EXCITATION_ORDERS
 
 # The adaptive scorers main.py's --no_explicit_access_to_qsense_amplitudes applies to (main.py's help lists the same three)
 SCORERS_READING_QSENSE_AMPLITUDE_ACCESS = ('en', 'en_config', 'residual_norm')
@@ -844,6 +845,11 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
     cap_magnitude = current_en_csf_angle_cap_magnitude(config.get('en_csf_angle_cap_magnitude'))
     if not config.get('read_only') and cap_magnitude != DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE:
         cmd.extend(['--en_csf_angle_cap_magnitude', cap_magnitude])
+    # likewise the pair order and its seed (read_only builds no UCSFs)
+    if not config.get('read_only') and config.get('ucsf_pair_excitation_order') not in (None, DEFAULT_UCSF_PAIR_EXCITATION_ORDER):
+        cmd.extend(['--ucsf_pair_excitation_order', str(config['ucsf_pair_excitation_order'])])
+        if config.get('ucsf_pair_excitation_order_seed') is not None:
+            cmd.extend(['--ucsf_pair_excitation_order_seed', str(config['ucsf_pair_excitation_order_seed'])])
 
     if config.get('adaptive_sampling'):
         if config.get('adaptive_sampling_scorer') is not None:
@@ -1152,7 +1158,8 @@ def config_to_key(config, include_seed=False):
                   'initial_sectors', 'sector_expansions', 'sector_step', 'first_round_share',
                   'first_round_uniform_frac', 'gradual_sector_growth', 'csf_span_weight_threshold',
                   'sector_admission_scorer', 'sector_admission_threshold', 'en_csf_angle_reference',
-                  'en_csf_angle_donor_source', 'en_csf_angle_cap', 'en_csf_angle_cap_magnitude']
+                  'en_csf_angle_donor_source', 'en_csf_angle_cap', 'en_csf_angle_cap_magnitude',
+                  'ucsf_pair_excitation_order', 'ucsf_pair_excitation_order_seed']
     if include_seed:
         key_params.append('seed')
     # The sample UUID distinguishes independent post-processing inputs. The molecule by its file name: records keep the absolute
@@ -1190,6 +1197,9 @@ def config_to_key(config, include_seed=False):
         cap_magnitude = current_en_csf_angle_cap_magnitude(config['en_csf_angle_cap_magnitude'])
         config = {**config, 'en_csf_angle_cap_magnitude': None if cap_magnitude == DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE
                   else cap_magnitude}
+    # the pair order (2026-11-15): the default and absent (rows written before the option) are one run
+    if config.get('ucsf_pair_excitation_order') == DEFAULT_UCSF_PAIR_EXCITATION_ORDER:
+        config = {**config, 'ucsf_pair_excitation_order': None}
     def _hashable(v):
         # 'seniorities' is a tuple in freshly-generated configs but comes back
         # as an unhashable JSON list when a config is round-tripped through a
@@ -1849,6 +1859,13 @@ Examples:
                        help='Comma-separated en-csf angle caps (main.py --en_csf_angle_cap_magnitude: '
                             f'{", ".join(sorted(EN_CSF_ANGLE_CAP_MAGNITUDES))}; default: quarter_pi). One value per results '
                             'directory: main.py writes no file token for it')
+    parser.add_argument('--ucsf-pair-excitation-order', type=str, default=None,
+                       help='Comma-separated orders of each UCSF\'s pair rotations (main.py --ucsf_pair_excitation_order: '
+                            f'{", ".join(UCSF_PAIR_EXCITATION_ORDERS)}; default: {DEFAULT_UCSF_PAIR_EXCITATION_ORDER}). One '
+                            'value per results directory: main.py writes no file token for it')
+    parser.add_argument('--ucsf-pair-excitation-order-seed', type=str, default=None,
+                       help='Comma-separated seeds of --ucsf-pair-excitation-order uniform_random (main.py '
+                            '--ucsf_pair_excitation_order_seed). One value per results directory')
     parser.add_argument('--per-state-seeding', type=str, default='false',
                        help='Comma-separated true/false values: draw each state\'s shots (per round) '
                             'from its own RNG stream default_rng([seed, round, state]) instead of one '
@@ -2064,6 +2081,19 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         unknown = sorted(set(en_csf_angle_cap_magnitude_list) - set(EN_CSF_ANGLE_CAP_MAGNITUDES))
         if unknown:
             raise ValueError(f"unknown --en-csf-angle-cap-magnitude {unknown}; known: {sorted(EN_CSF_ANGLE_CAP_MAGNITUDES)}")
+    ucsf_pair_excitation_order_list = _split_or_none(getattr(args, 'ucsf_pair_excitation_order', None), str)
+    if ucsf_pair_excitation_order_list is not None:
+        unknown = sorted(set(ucsf_pair_excitation_order_list) - set(UCSF_PAIR_EXCITATION_ORDERS))
+        if unknown:
+            raise ValueError(f"unknown --ucsf-pair-excitation-order {unknown}; known: {list(UCSF_PAIR_EXCITATION_ORDERS)}")
+        if len(ucsf_pair_excitation_order_list) > 1:
+            raise ValueError("--ucsf-pair-excitation-order: one order per results directory (main.py's file names carry no token)")
+    ucsf_pair_excitation_order_seed_list = _split_or_none(getattr(args, 'ucsf_pair_excitation_order_seed', None), int)
+    if ucsf_pair_excitation_order_seed_list is not None:
+        if len(ucsf_pair_excitation_order_seed_list) > 1:
+            raise ValueError("--ucsf-pair-excitation-order-seed: one seed per results directory")
+        if ucsf_pair_excitation_order_list != ['uniform_random']:
+            raise ValueError("--ucsf-pair-excitation-order-seed only goes with --ucsf-pair-excitation-order uniform_random")
     seed_list = [None] if args.seed is None else parse_int_list(args.seed)
     per_state_seeding_list = parse_bool_list(getattr(args, 'per_state_seeding', 'false'))
     flat_sampling_within_each_state_list = parse_bool_list(getattr(args, 'flat_sampling_within_each_state', 'false'))
@@ -2187,6 +2217,10 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['supplement_en_by_mp2'] = supplement_en_by_mp2_list
             if en_csf_angle_cap_magnitude_list is not None:
                 param_ranges['en_csf_angle_cap_magnitude'] = en_csf_angle_cap_magnitude_list
+        if ucsf_pair_excitation_order_list is not None:
+            param_ranges['ucsf_pair_excitation_order'] = ucsf_pair_excitation_order_list
+        if ucsf_pair_excitation_order_seed_list is not None:
+            param_ranges['ucsf_pair_excitation_order_seed'] = ucsf_pair_excitation_order_seed_list
         param_ranges['adaptive_sampling'] = adaptive_sampling_list
         if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
@@ -2253,6 +2287,10 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['supplement_en_by_mp2'] = supplement_en_by_mp2_list
             if en_csf_angle_cap_magnitude_list is not None:
                 param_ranges['en_csf_angle_cap_magnitude'] = en_csf_angle_cap_magnitude_list
+        if ucsf_pair_excitation_order_list is not None:
+            param_ranges['ucsf_pair_excitation_order'] = ucsf_pair_excitation_order_list
+        if ucsf_pair_excitation_order_seed_list is not None:
+            param_ranges['ucsf_pair_excitation_order_seed'] = ucsf_pair_excitation_order_seed_list
         param_ranges['adaptive_sampling'] = adaptive_sampling_list
         if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
@@ -2715,6 +2753,14 @@ if __name__ == "__main__":
             if len(magnitudes) > 1:
                 sys.exit(f"{results_dir} would hold en-csf runs of several angle cap magnitudes {sorted(magnitudes)}, whose "
                          "files have the same names. One magnitude per output directory.")
+            # likewise one pair order (and seed) per directory (main.py's file names carry no token for it either)
+            order_of = lambda c: (c.get('ucsf_pair_excitation_order') or DEFAULT_UCSF_PAIR_EXCITATION_ORDER,
+                                  c.get('ucsf_pair_excitation_order_seed'))
+            pair_orders = (en_csf_angle_cap_rules_of_sampling_records(str(results_file), of=order_of)
+                           | {order_of(c) for c in distance_configs if not c.get('read_only')})
+            if len(pair_orders) > 1:
+                sys.exit(f"{results_dir} would hold runs of several UCSF pair orders {sorted(map(str, pair_orders))}, whose "
+                         "files have the same names. One pair order per output directory.")
 
             if completed_configs or failed_configs:
 
