@@ -47,6 +47,35 @@ def system_of(family: str) -> str:
     return "n2_14o" if family.startswith("n2_14o") else family
 
 
+def _int_or_none(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+_PATTERNS = {}
+
+
+def label_patterns(family: str, cap: str, rule: str, seed: str, geometry: str) -> list:
+    """The open-shell pattern of every UCSF of the run's cache entry, by UCSF index (uids are "ucsf_<index>|..."), so that
+    admitted labels compare across pools of different size (screened against unscreened)."""
+    key = (family, cap, rule, seed, geometry)
+    if key not in _PATTERNS:
+        from compare_cheap_pair_excitation_orders_offline import find_entry
+        from run_cheap_pair_excitation_orders import FAMILIES
+        entry = find_entry(DATA / FAMILIES[family]["cache"], geometry, cap, rule, int(seed[4:]) if seed else None,
+                           family == "n2_14o_screened")
+        manifest = json.loads((entry / "manifest.json").read_text())
+        dets = np.load(entry / "dets.npy", mmap_mode="r")
+        patterns = []
+        for start in manifest["offsets"][:-1]:
+            occupation = np.asarray(dets[start])
+            patterns.append("-".join(map(str, np.flatnonzero(occupation[0::2] + occupation[1::2] == 1))))
+        _PATTERNS[key] = patterns
+    return _PATTERNS[key]
+
+
 def runs_in(run_dir: Path) -> list:
     """One row per post-processed (shots, R = 3) cell of one replicate directory (…/replicate_<r>/en)."""
     rows = []
@@ -74,10 +103,10 @@ def runs_in(run_dir: Path) -> list:
             if history:
                 frame = pd.read_csv(history[0])
                 last = frame[frame["round"] == frame["round"].max()]
-                labels = frozenset(str(u).split("|")[0] for u in last.loc[last["active"] == 1, "uid"])
+                labels = frozenset(str(u).split("|")[0] for u in last.loc[last["active"] == 1, "uid"])      # "ucsf_<index>"
             rows.append(dict(shots=int(c["shots"]), E_after=rotation.get("E_after", record.get("calculated_ground_state_energy")),
                              E_before=rotation.get("E_before"), S2_after=rotation.get("S2_after"),
-                             dimension=record.get("Total SDs (post-split-spins)") or record.get("Total SDs (pre-split-spins)"),
+                             dimension=_int_or_none(record.get("Total SDs (pre-split-spins)")),      # split spins off
                              admitted_labels=labels, sampling_s=sample.get("execution_time"),
                              postprocessing_s=record.get("execution_time")))
     return rows
@@ -104,6 +133,10 @@ def collect() -> pd.DataFrame:
             for row in runs_in(run_dir):
                 rows.append(dict(source="stored", family=family, cap=cap, rule="global_energy_lowering", seed="",
                                  geometry=group, replicate=replicate, **row))
+    for row in rows:
+        if row["admitted_labels"] is not None:
+            patterns = label_patterns(row["family"], row["cap"], row["rule"], row["seed"], row["geometry"])
+            row["admitted_labels"] = frozenset(patterns[int(u.split("_")[1])] for u in row["admitted_labels"])
     frame = pd.DataFrame(rows)
     frame["E_FCI"] = [FCI_HA[(system_of(f), g)] for f, g in zip(frame["family"], frame["geometry"])]
     frame["error_after_mHa"] = 1e3 * (frame["E_after"] - frame["E_FCI"])

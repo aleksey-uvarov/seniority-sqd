@@ -58,15 +58,16 @@ FAMILIES = {
     "fe2s2_10o": dict(groups=["fe2s2"], shots=[1000, 10000, 100000, 1000000, 10000000], cache="ucsf_cache_fe2s2_10o",
                       memory_gb=1.5),
     "n2_14o_screened": dict(groups=["1.10", "1.50", "2.50"], shots=[100000, 1000000, 10000000, 100000000],
-                            cache="ucsf_cache_n2_14o", memory_gb=5.0, memory_gb_1e8=11.0),
+                            cache="ucsf_cache_n2_14o", memory_gb=4.5, memory_gb_1e8=11.0, memory_gb_pp=2.0),
     "n2_14o_unscreened": dict(groups=["1.10", "1.50", "2.50"], shots=[100000, 1000000, 10000000, 100000000],
-                              cache="ucsf_cache_n2_14o", memory_gb=8.0, memory_gb_1e8=12.0, template="n2_14o_screened",
+                              cache="ucsf_cache_n2_14o", memory_gb=6.0, memory_gb_1e8=12.0, memory_gb_pp=2.0,
+                              template="n2_14o_screened",
                               drop_flags=["--csf-span-weight-threshold"],
                               set_flags={"--en-csf-angle-donor-source": "round_admitted_candidates"}),
 }
 DEFAULT_ORDER = "global_energy_lowering"
 RAMP_S = 600        # a job's memory estimate stays reserved this long after its launch (or until it holds that much)
-ORPHAN_S = 1800     # a log written to more recently than this, without an exit line, belongs to a job still running
+ORPHAN_S = 7200     # a log written to more recently than this, without an exit line or complete outputs, belongs to a running job
 CAP_FLAG = "--en-csf-angle-cap-magnitude"
 # flags a warm-up copies from the sampling template (sqdlab.sweep.plan's warm-up call)
 WARMUP_FLAGS = ["--molecule-input", "--csf-active-spaces", "--lowest-mo-ucsf", "--highest-mo-ucsf", "--max-seniority",
@@ -234,8 +235,9 @@ def jobs_for_arm(family: str, cap: str, rule: str, seed: Optional[int], replicat
                 pp = set_flag(pp, "--seed", seed_of_run)
                 if "--export-subspace-ground-states" not in pp:
                     pp.append("--export-subspace-ground-states")
+                pp_memory = spec.get("memory_gb_pp", memory) if max(shots) < 100000000 else memory
                 out.append(Job(f"pp::{arm}::{group}::{replicate}{tag}", ["/usr/bin/time", "-l"] + pp,
-                               DATA / "logs" / "end_to_end" / f"{arm}__{group}__replicate_{replicate}{tag}__pp.log", memory,
+                               DATA / "logs" / "end_to_end" / f"{arm}__{group}__replicate_{replicate}{tag}__pp.log", pp_memory,
                                after=[sample_name] if "sample" in stages else []))
     return out
 
@@ -279,11 +281,33 @@ def running_elsewhere(job: Job) -> bool:
     return job.log.is_file() and not finished(job) and time.time() - job.log.stat().st_mtime < ORPHAN_S
 
 
-def finished(job: Job) -> bool:
-    if not job.log.is_file():
+def outputs_complete(job: Job) -> bool:
+    """Every budget of a sampling or post-processing call recorded as a success in its results file (a job a killed runner left
+    running has no exit line in its log, but its outputs say it finished)."""
+    argv = job.argv
+    if "--output-dir" not in argv or "--shots" not in argv or job.name.startswith("warmup::"):
         return False
-    tail = job.log.read_text(errors="replace")[-4000:]
-    return "\n[runner] exit 0 " in tail
+    out = Path(argv[argv.index("--output-dir") + 1])
+    shots = {int(s) for s in argv[argv.index("--shots") + 1].split(",")}
+    read_only = job.name.startswith("pp::")
+    files = list(out.glob("param_sweep_results*.jsonl")) + list(out.glob("Results_*/param_sweep_results*.jsonl"))
+    done = set()
+    for path in files:
+        for line in path.read_text(errors="replace").splitlines():
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            config = record.get("config", {})
+            if record.get("status") == "success" and bool(config.get("read_only")) == read_only:
+                done.add(int(config.get("shots")))
+    return shots <= done
+
+
+def finished(job: Job) -> bool:
+    if job.log.is_file() and "\n[runner] exit 0 " in job.log.read_text(errors="replace")[-4000:]:
+        return True
+    return outputs_complete(job)
 
 
 def run_jobs(jobs: List[Job], max_parallel: int, reserve_gb: float, ledger: Path) -> int:
@@ -361,13 +385,14 @@ def run_jobs(jobs: List[Job], max_parallel: int, reserve_gb: float, ledger: Path
                 failed_dep = any(state.get(dep) == "failed" for dep in job.after if dep in by_name)
                 if failed_dep:
                     state[job.name] = "failed"; continue
-                if blocked or len(running) >= max_parallel:
+                n_elsewhere_now = sum(st == "elsewhere" for st in state.values())      # orphans of a killed runner count too
+                if blocked or len(running) + n_elsewhere_now >= max_parallel:
                     continue
             # jobs launched in the last RAMP_S have not grown yet: their estimates (less what they already hold) are reserved
             with lock:
                 ramping = sum(max(0.0, by_name[name].memory_gb - peak_tree_memory.get(name, 0.0) / 2 ** 30)
                               for name, started in launched_at.items() if name in running and time.time() - started < RAMP_S)
-            if available_memory_gb() - ramping < job.memory_gb + reserve_gb and running:
+            if available_memory_gb() - ramping < job.memory_gb + reserve_gb and (running or n_elsewhere_now):
                 continue
             if finished(job) or running_elsewhere(job):      # another runner got to it since this one started
                 with lock:

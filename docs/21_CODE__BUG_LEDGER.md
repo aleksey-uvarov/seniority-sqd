@@ -205,6 +205,14 @@ depends on the CSF list; a CSF's angles do not. The post-hoc rule R3b (each pair
 state; branch `candidate-proposals`, `docs/unsolved/2026-10-26_ucsf_pair_order_rules_for_on_demand_sectors.md`) reproduced today's order for
 99.6-100 % of CSFs in 2-117 s. It is an alternative to the fix above, untested end to end and under main's angle conventions.
 
+2026-11-15 (branch `cheap-pair-excitation-orders`, `docs/unsolved/2026-11-15_cheap_pair_excitation_orders.md`): the fix above is
+implemented as `--ucsf_pair_excitation_order global_energy_lowering_from_secular_equation` (C^T H C through PyCI in row blocks, one `eigh`
+of H_P, a secular-equation root per pair). It gives R0's order in every CSF except near-ties within R0's 1e-10 Ha tie band (Fe2S2 10o
+2/512, N2 14o screened 2-5 per geometry), and identical end-to-end energies on Fe2S2 10o (15 cells × 2 caps). Pair ordering: 2-3 s per
+10o pool, 35-51 s per screened 14o pool, 740 s for the unscreened 14o pool at 2.50 A (8,100 CSFs, 75,029 pairs). The default is still
+the Python loop. What remains of the warm-up is the pair-excitation spaces, angles and UCSF assembly (Python; 1,300-1,700 s per screened
+14o pool, 2,100-3,250 s unscreened, both on a loaded machine).
+
 ### O-22 EN-family scorers assume E0 is the lowest root; `--enforce_spin_symmetry` breaks that — OPEN (owner decision)
 
 - **Evidence.** Hostile review, 2026-10-15. With a singlet-targeted ψ0 that is not the bag's lowest root, E0 is an excited root of
