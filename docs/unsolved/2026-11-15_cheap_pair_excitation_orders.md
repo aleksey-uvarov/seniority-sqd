@@ -1,6 +1,6 @@
 # Cheap orders for a UCSF's pair excitations, and dropping the CSF-span screen (2026-11-15)
 
-**Status (08:30):** 10o done (offline and end to end); 14o done at π/4, 1e5-1e7 for R3b (screened) and R0-exact-fast (unscreened);
+**Status (08:30; 11:50: Fermi and diagonal gap end to end at 10o added, §4):** 10o done (offline and end to end); 14o done at π/4, 1e5-1e7 for R3b (screened) and R0-exact-fast (unscreened);
 the 14o random null still running; 1e8 and π/5 at 14o not run (§8); decisions in §9. Branch
 `cheap-pair-excitation-orders` (worktree `../seniority-sqd-cheap-pair-excitation-orders`), code `01c68f49` (not pushed). Data,
 logs and the design declared before any comparison: main folder `experiments/cheap_pair_excitation_orders_2026-11-15/`
@@ -32,6 +32,11 @@ logs and the design declared before any comparison: main folder `experiments/che
   random order does (§3). The random null itself fails end to end. On Fe2S2 at π/4 the order matters at every budget: three of
   five random seeds are worse than R0 in every cell (median ratios ×1.37-3.02, still ×1.51-1.70 at 1e7), one is better in three
   cells (×0.88-0.94). That fits bug ledger O-36 (which configurations the π/4 cap cancels depends on the rotation order).
+- **Run end to end anyway (owner, 11:15), Fermi distance (N2 10o) and diagonal energy gap (N2 10o, Fe2S2) fail rule (a) as
+  well.** On N2 10o they land inside the random seeds' spread. **On Fe2S2 at π/4 the diagonal-gap order halves R0's error**
+  (0.24 against 0.45 mHa at 1e6 and 1e7, all 3 replicates, below every random seed) and reaches 11 % more determinants (14,596
+  against 13,094 at 1e7). At π/5 it equals R0 (0.203 mHa). So R0's energy-greedy order is not the best order under the π/4 cap
+  on Fe2S2 (§4).
 
 ## 2. What was run
 
@@ -89,6 +94,33 @@ error_R0 after the rotation; k/3 is the number of replicates where the rule's er
 | random, seeds 1-5 | N2 10o | π/5 | 4-8/12 | 1.08-1.49 | no | 0.967-0.983 | fail |
 | random, seeds 1-5 | Fe2S2 | π/4 | 0-3/5 | 0.88-3.02 | 3 of 5 seeds | 0.876-0.946 | fail |
 | random, seeds 1-5 | Fe2S2 | π/5 | 2-4/5 | 1.16-1.37 | no | 0.911-0.938 | fail |
+| Fermi distance | N2 10o | π/4 | 8/12 | 0.846 | no | 0.975 | fail |
+| Fermi distance | N2 10o | π/5 | 6/12 | 1.091 | no | 0.975 | fail |
+| diagonal energy gap | N2 10o | π/4 | 6/12 | 1.823 | no | 0.950 | fail |
+| diagonal energy gap | N2 10o | π/5 | 6/12 | 1.123 | no | 0.983 | fail |
+| diagonal energy gap | Fe2S2 | π/4 | 0/5 | 0.531 | yes (all below R0) | 0.929 | fail (better) |
+| diagonal energy gap | Fe2S2 | π/5 | 3/5 | 0.936 | no | 0.938 | fail |
+
+The Fermi and diagonal-gap rows were run after the night (11:15-11:50) on owner request, although both failed offline (the
+declared design ran end to end only rules that passed offline). Median errors after the rotation at the largest budget (1e7):
+
+| pool | cap | R0 error (mHa) | Fermi error (mHa) | diagonal-gap error (mHa) | random seeds 1-5, range of medians (mHa) |
+|---|---|---|---|---|---|
+| N2 1.10 Å | π/4 | 0.049 | 0.048 | 0.052 | 0.046-0.052 |
+| N2 1.50 Å | π/4 | 0.125 | 0.127 | 0.121 | 0.119-0.125 |
+| N2 2.50 Å | π/4 | 0.280 | 0.279 | 0.268 | 0.210-0.268 |
+| N2 1.10 Å | π/5 | 0.046 | 0.045 | 0.051 | 0.045-0.049 |
+| N2 1.50 Å | π/5 | 0.116 | 0.113 | 0.119 | 0.110-0.156 |
+| N2 2.50 Å | π/5 | 0.227 | 0.233 | 0.271 | 0.208-0.238 |
+| Fe2S2 | π/4 | 0.448 | — | 0.239 | 0.422-0.769 |
+| Fe2S2 | π/5 | 0.203 | — | 0.203 | 0.203-0.206 |
+
+**Fe2S2 at π/4 under the diagonal-gap order** (diagonal-gap error / R0 error per replicate): 0.72-0.77 at 1e4, 0.64-0.73 at
+1e5, 0.53-0.54 at 1e6 and 1e7. The determinant count has saturated at 1e6-1e7 (14,522-14,616 against R0's 12,930-13,134; π/5
+gives 14,956-14,994 under both orders), so the difference is in the states, not in sampling. Every order lists the same
+determinants per state (§3), so the ~1,500 extra determinants come either from amplitudes R0's order cancels exactly under the
+π/4 cap (O-36) or from the admitted labels that differ (Jaccard 0.966 at 1e7); §9 item 4 (a) separates the two. It does not
+reach the π/5 result (0.239 against 0.203 mHa). Every run has ⟨S²⟩ = 0.
 
 Per cell (`end_to_end_analysis/table_10o_r3b_vs_r0.md`): R3b is identical to R0 at N2 1.10 Å (its one differing CSF changes no
 energy). R3b misses the band in four cells, all below R0: N2 1.50 Å 1e4 (π/4 0.942, π/5 0.940), 1.50 Å 1e7 (π/4: 0.916 /
@@ -174,15 +206,19 @@ Wall times were measured while 15-20 other processes shared the 15 cores (load a
 - Pairing by seed is not common random numbers once an order changes a state's determinant order (§4).
 - A pair-excited CSF below the reference energy gets a lowering even without coupling, in R3b exactly as in R0's bordered
   definition; none occurs in the 10o round-1 pools (checked by the review).
-- The fermi rule is meaningful only in energy-ordered frames; main.py refuses it otherwise (Fe2S2 not run).
+- The fermi rule is meaningful only in energy-ordered frames; main.py refuses it otherwise (Fe2S2 not run; the diagonal energy
+  gap is its frame-independent counterpart and gives nearly the same states on N2, §3).
+- A literal bit-string distance between Φ_b^{ia} and Φ_b cannot order pairs: it is 4 spin orbitals for every pair.
 - One replicate set (3 seeds) per cell; R = 3 only; 1e8 and π/5 at 14o not run (§8).
 
 ## 8. What ran, what did not, what is still running (2026-11-15 08:30)
 
 - **Done:** every 10o arm (§4); 14o screened π/4 R3b (9 cells) and unscreened π/4 R0-exact-fast (9 cells) at 1e5-1e7; one 14o R0
   rerun cell (bit-identical); offline: 10o all rules, 14o screened R0-exact-fast / R3b / random ×5, 14o unscreened R0-exact-fast
-  (three geometries, built as warm-ups).
-- **Still running (left on purpose, one job at a time):** the 14o random null, seed 1 onward (`logs/runner_end_to_end_14o_screened_5.log`).
+  (three geometries, built as warm-ups). Added 11:15-11:50 on owner request: Fermi distance (N2 10o) and diagonal energy gap
+  (N2 10o, Fe2S2) end to end, both caps, 3 replicates (`logs/runner_end_to_end_10o_fermi_and_diagonal_gap.log`, 84 jobs, 0 failed).
+- **Still running (11:50, 4 jobs at a time):** the 14o random null, seeds 1-2 done, seed 3 partway
+  (`logs/runner_end_to_end_14o_screened_6.log`).
   Rerun `experiments/analyze_cheap_pair_excitation_orders_end_to_end.py` to fold in whatever finishes.
 - **Not run (trimmed, in the declared order: the night ended first):** 14o at 1e8; 14o at π/5 (screened and unscreened); 14o
   diagonal gap and Fermi offline (both failed decisively at 10o); unscreened R3b and random offline; the random null beyond
@@ -202,6 +238,10 @@ Wall times were measured while 15-20 other processes shared the 15 cores (load a
    yours; they used admitted-only donors.
 3. **R3b:** passes at 14o and Fe2S2, misses on N2 10o within seed noise. Needed only where H_P cannot be diagonalized (Fe2S2
    22e16o).
-4. **Inventory:** this study is not yet a row in `docs/unsolved/2026-10-21_experiment_inventory.md` (the main checkout has
+4. **Fe2S2 at π/4: the diagonal-gap order halves R0's error (§4).** Options, each a testable arm: (a) offline, per order, count
+   the determinants with zero amplitude in every UCSF and compare the admitted labels (R0 against diagonal gap, both caps), to
+   separate cancellation from admission; (b) the diagonal-gap order on Fe2S2 22e16o at π/4; (c) take it as one more reason for
+   π/5, where the order does not matter on Fe2S2 (0.203 mHa for every order).
+5. **Inventory:** this study is not yet a row in `docs/unsolved/2026-10-21_experiment_inventory.md` (the main checkout has
    uncommitted edits to it); suggested row: "2026-11-15, branch `cheap-pair-excitation-orders`: pair orders and the CSF-span screen;
    R0-exact-fast = R0, R3b passes at 14o and Fe2S2 / misses N2 10o in noise, screen can go".
