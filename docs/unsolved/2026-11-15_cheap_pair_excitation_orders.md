@@ -143,7 +143,13 @@ through the same driver is bit-identical to them, rotation included). Ratios are
 | random seed 1 / R0 | 1.10 Å | 1e5 | 1.064 / 0.961 / 0.962 | 0.962 | 2/3 | | |
 | random seed 1 / R0 | 1.10 Å | 1e6 | 1.037 / 1.037 / 1.056 | 1.037 | 0/3 | | |
 | random seed 1 / R0 | 1.10 Å | 1e7 | 0.974 / 0.983 / 0.993 | 0.983 | 3/3 | | |
-| random seed 1 / R0 | 1.50 Å | 1e5-1e7 | replicate 1: 0.897 / 1.064 / 1.040 | | | | |
+| random seed 1 / R0 | 1.50 Å | 1e5 | 0.897 / 0.997 / 0.884 | 0.897 | 3/3 | | |
+| random seed 1 / R0 | 1.50 Å | 1e6 | 1.064 / 1.122 / 1.010 | 1.064 | 0/3 | | |
+| random seed 1 / R0 | 1.50 Å | 1e7 | 1.040 / 0.996 / 0.944 | 0.996 | 2/3 | | |
+
+Random null at 14o so far (09:00): seed 1 complete at 1.10 and 1.50 Å, seed 2 at one replicate of 1.50 and 2.50 Å (0.89-1.10).
+Its per-replicate ratios span 0.88-1.12, against 0.997-1.014 for R3b: at 14o the order moves results by up to about 10 %, and R3b
+keeps R0's results.
 
 - **R3b passes rule (a) at 14o**: 9/9 cells in band (worst median 1.007), no pool-wide systematic sign, Jaccard ≥ 0.999. At 2.50 Å
   it is 0-1.4 % above R0 in every replicate (k = 0/3 in all three cells), a small but one-signed difference at that geometry.
