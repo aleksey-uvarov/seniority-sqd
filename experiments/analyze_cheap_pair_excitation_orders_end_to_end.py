@@ -8,9 +8,10 @@ with the stored screened R0 (the screen question). Per run, from the post-proces
 (and before it), E - E_FCI in mHa against the FCI energies of sqdlab's reference caches; the final dimension; <S^2> after the
 rotation; the labels active in the last round (round_history); the sampling and post-processing wall times.
 
-Per cell (arm, geometry, shots): the paired ratios error_rule / error_R0 of the 3 replicates and their median; k/3, the replicates
-where the rule's error is below R0's; the smallest admitted-label Jaccard against R0. G3 for an arm and pool: every cell's median
-ratio in [0.95, 1.05], k/3 not 0/3 in every cell nor 3/3 in every cell, every Jaccard >= 0.9.
+Per cell (arm, geometry, shots): the paired ratios error_rule / error_R0 of the n replicates (design_replicates) and their median;
+k/n, the replicates where the rule's error is below R0's; the smallest admitted-label Jaccard against R0. G3 for an arm and pool:
+every cell complete, every cell's median ratio in [0.95, 1.05], k/n not 0/n in every cell nor n/n in every cell, every Jaccard
+>= 0.9.
 
 Outputs (data directory, end_to_end_analysis/): runs.csv (one row per run), cells.csv, gates.csv, null_distribution.csv (per cell
 the five random seeds' median ratios).
@@ -199,6 +200,14 @@ def compare(frame: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
+def design_replicates(family: str, rule: str, reference: str) -> int:
+    """Replicates per cell by design: 5 for the 10o orders against the R0 rerun (owner, 2026-11-15 afternoon: the N2 10o seed
+    noise is too large for 3), 3 for the random seeds, for the stored R0 records (replicates 1-3 only) and at 14o."""
+    if family.endswith("_10o") and rule != "uniform_random" and reference == "R0 rerun":
+        return 5
+    return 3
+
+
 def cells_and_gates(pairs: pd.DataFrame) -> tuple:
     cells = []
     for keys, part in pairs.groupby(["family", "cap", "rule", "seed", "reference", "geometry", "shots"]):
@@ -212,9 +221,9 @@ def cells_and_gates(pairs: pd.DataFrame) -> tuple:
     gates = []
     for keys, part in cells.groupby(["family", "cap", "rule", "seed", "reference"]):
         in_band = part["median_ratio_after"].between(*RATIO_BAND)
-        complete = part["n_replicates"] == 3
+        complete = part["n_replicates"] == design_replicates(keys[0], keys[2], keys[4])
         # identical energies give k = 0 everywhere without any sign: not systematic
-        systematic = bool(((part["k_below_reference"] == 0).all() or (part["k_below_reference"] == 3).all())
+        systematic = bool(((part["k_below_reference"] == 0).all() or (part["k_below_reference"] == part["n_replicates"]).all())
                           and not part["all_energies_identical"].all())
         gates.append(dict(zip(["family", "cap", "rule", "seed", "reference"], keys), n_cells=len(part),
                           n_cells_complete=int(complete.sum()), n_cells_in_band=int(in_band.sum()),
@@ -225,16 +234,18 @@ def cells_and_gates(pairs: pd.DataFrame) -> tuple:
 
 
 def seed_noise(frame: pd.DataFrame) -> pd.DataFrame:
-    """R0 against itself at other seeds, per cell: the ratios error(replicate a) / error(replicate b) for the three ordered pairs
-    (1/2, 2/3, 3/1) and their median. That is the spread of a paired ratio between independent runs, which a rule's ratios
-    approach when its order changes a heavily drawn state's determinant order (the same seed then draws other determinants)."""
+    """R0 against itself at other seeds, per cell: the ratios error(replicate a) / error(replicate b) for the cyclic pairs of the
+    replicates present (1/2, 2/3, ..., n/1) and their median. That is the spread of a paired ratio between independent runs, which
+    a rule's ratios approach when its order changes a heavily drawn state's determinant order (the same seed then draws other
+    determinants)."""
     ours = frame[(frame["source"] == "this study") & (frame["rule"] == "global_energy_lowering")]
     rows = []
     for keys, part in ours.groupby(["family", "cap", "geometry", "shots"]):
         err = dict(zip(part["replicate"], part["error_after_mHa"]))
-        if not all(r in err for r in (1, 2, 3)):
+        replicates = sorted(err)
+        if replicates[:3] != [1, 2, 3]:
             continue
-        ratios = [err[1] / err[2], err[2] / err[3], err[3] / err[1]]
+        ratios = [err[a] / err[b] for a, b in zip(replicates, replicates[1:] + replicates[:1])]
         rows.append(dict(zip(["family", "cap", "geometry", "shots"], keys), ratios=" / ".join(f"{x:.3f}" for x in ratios),
                          median_ratio=float(np.median(ratios)), max_abs_log_ratio=float(np.max(np.abs(np.log(ratios))))))
     return pd.DataFrame(rows)

@@ -32,6 +32,8 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from sqdlab.sweep import seed_for  # noqa: E402
 DATA = ROOT / "experiments" / "cheap_pair_excitation_orders_2026-11-15"
 MAIN_FOLDER_EXPERIMENTS = DATA.resolve().parent
 PYTHON = str(ROOT / ".venv" / "bin" / "python")
@@ -53,10 +55,11 @@ STORED = {
                                         f"nosplitspins_pprot-analytical_max20_{HEADLINE}"),
 }
 FAMILIES = {
+    # seed_salt: the studies' sqdlab seed_salt, for replicates beyond the stored ones (sqdlab.sweep.seed_for(salt, group, r))
     "n2_10o": dict(groups=["1.10", "1.50", "2.50"], shots=[10000, 100000, 1000000, 10000000], cache="ucsf_cache_n2_10o",
-                   memory_gb=1.5),
+                   memory_gb=1.5, seed_salt="n2"),
     "fe2s2_10o": dict(groups=["fe2s2"], shots=[1000, 10000, 100000, 1000000, 10000000], cache="ucsf_cache_fe2s2_10o",
-                      memory_gb=1.5),
+                      memory_gb=1.5, seed_salt="fe2s2"),
     "n2_14o_screened": dict(groups=["1.10", "1.50", "2.50"], shots=[100000, 1000000, 10000000, 100000000],
                             cache="ucsf_cache_n2_14o", memory_gb=4.5, memory_gb_1e8=11.0, memory_gb_pp=2.0),
     "n2_14o_unscreened": dict(groups=["1.10", "1.50", "2.50"], shots=[100000, 1000000, 10000000, 100000000],
@@ -157,7 +160,24 @@ def templates(family: str, cap: str) -> Dict[str, dict]:
         if entry.setdefault(f"kept_{row['stage']}", kept) != kept:
             raise RuntimeError(f"{family} {cap} {group}: stored {row['stage']} records disagree on flags the runner keeps: "
                                f"{sorted(set(kept) ^ set(entry['kept_' + row['stage']]))}")
+    salt = FAMILIES[family].get("seed_salt")
+    if salt is not None:
+        for group, entry in out.items():
+            for replicate, seed in entry["seeds"].items():
+                if seed_for(salt, group, replicate) != seed:
+                    raise RuntimeError(f"{family} {group} replicate {replicate}: stored seed {seed} is not "
+                                       f"seed_for({salt!r}, {group!r}, {replicate})")
     return out
+
+
+def replicate_seed(family: str, template: dict, group: str, replicate: int) -> int:
+    """The stored seed, else sqdlab's seed for that replicate (templates() checks the salt against every stored seed)."""
+    if replicate in template["seeds"]:
+        return template["seeds"][replicate]
+    salt = FAMILIES[family].get("seed_salt")
+    if salt is None:
+        raise RuntimeError(f"{family} {group}: no stored seed for replicate {replicate} and no seed_salt to derive one")
+    return seed_for(salt, group, replicate)
 
 
 @dataclass
@@ -212,7 +232,7 @@ def jobs_for_arm(family: str, cap: str, rule: str, seed: Optional[int], replicat
                            spec["memory_gb"]))
         for replicate in replicates:
             run_dir = DATA / "end_to_end" / arm / group / f"replicate_{replicate}" / "en"
-            seed_of_run = str(template["seeds"][replicate])
+            seed_of_run = str(replicate_seed(family, template, group, replicate))
             shots = spec["shots"] if shots_override is None else shots_override
             argv = set_flag(sample, "--shots", ",".join(str(s) for s in shots))
             argv = set_flag(argv, "--adaptive-n-rounds", "3")
