@@ -179,42 +179,31 @@ relative eigenvalue tolerance: tighter than the notebook's Davidson, but not mea
 study at epsilon_1 = 1e-12 may depend on it. The owner is testing epsilon_1 and the eigensolver tolerance on the cluster (2026-10-08). Fix: pass `tol_residual` well below sqrt(epsilon_1) (or solve to 1e-14 and check), then recompute.
 Since 2026-10-08 the production screen keeps its weights in the CSF cache entry (`csf_span_weights_tol1e-10.npy`, `screen_csfs(..., cache_entry_dir)`), so a tolerance change gets a new file instead of reading old weights; the 1e-11 floors of 2026-10-09 (`experiments/seniority_weights_by_frame_2026-10-09/n2_14o_cutoff_floors.csv`) carry the same caveat.
 
-### O-32 The UCSF warm-up spends hours on Python CSF matrix elements — OPEN (performance, 2026-10-09; fix implemented 2026-11-15; TODO: make it the default, owner 2026-11-16)
+### O-32 R0's pair ordering makes the UCSF warm-up take hours — OPEN (fix implemented 2026-11-15; TODO: make it the default, owner 2026-11-16)
 
 Numbered O-22 on `main` until the 2026-10-21 merge of `sector-admission`, whose O-22 (EN denominators under spin targeting) is cited
 far more widely; this item was renumbered instead.
 
-The UCSF generation of the window 0-13 study took 6,600-9,440 s per geometry (6 workers; everything else in the warm-up under 35 s). The
-pair selection (`select_ia_pairs_parallel._process_one_csf`) builds, for every CSF and every candidate pair, the pair-excited CSF's
-matrix elements with all nCSF CSFs through `utilcsf.Helm_between_CSFs` (a Python loop over both CSFs' determinants: 8.6 ms between two
-seniority-8 CSFs, 0.09 ms against a seniority-0 one), then diagonalizes the enlarged matrix (0.03 s at 1,545), only to order the pairs
-(`Ethrsh = 0` keeps every pair): about nCSF^2 x pairs calls, ~5e7 at N2 1.50 A. Fe2S2 (22e,16o) (30,827 states, up to 252 determinants
-per CSF) would be far worse. Measured 2026-10-09 (single-call timings; a cProfile of the seniority <= 4 case was stopped after 35 min).
-Proposed fix, same numbers: all CSF-CSF elements as C^T H C with the PyCI sparse determinant Hamiltonian (as `csf_span_screen.py`), and
-the enlarged matrix's lowest eigenvalue from one base diagonalization plus a secular equation per added CSF; verify bit-for-bit pair
-order against the three window 0-13 UCSF caches. It probably also removes O-19 (same worker pool). Until then the Trillium script
-(`experiments/ref_scripts/run_n2_14o_window0-13_growth_trillium.sh`) warms the caches in a separate job, three at once at 9 workers.
+The default pair order (R0, `select_ia_pairs_parallel._process_one_csf`) solves, for every CSF and every pair, a pool-sized
+eigenproblem whose new row comes from Python `utilcsf.Helm_between_CSFs` calls, only to order the pairs (`Ethrsh = 0` keeps every
+pair). Measured warm-ups: 575-581 s (N2 10o) and 667 s (Fe2S2 10o) on one core; 11,697-20,267 s per screened N2 (10e,14o) geometry
+on 5 cores; days without the screen; an estimated ~1,700 core-days at Fe2S2 (22e,16o). It also blocks changing the CSF-span screen
+(2026-10-29: the 1e-12 screen drops 237 / 152 CSFs with real FCI weight at N2 14o 1.50 / 2.50 Å; a 1e-16 screen keeps them but needs
+a new ordering). It probably also removes O-19 (same worker pool).
 
-2026-10-31: at N2 (10e,14o) the CSF-span solve before the pair ordering (PyCI operator over about 4M SDs) peaks at 15-21 GB per geometry, so never run these warm-ups all at once on the 24 GB laptop; three together took 49 GB and 47 GB of swap. It is quick (about 3 min) and its weights stay in the CSF cache entry, so solve one at a time and run the pair ordering in parallel (`experiments/n2_no_seniority_cap_reruns_2026-10-31/warm_up_n2_14o_in_parallel.py`).
+**Fix (2026-11-15, branch `cheap-pair-excitation-orders`):** `--ucsf_pair_excitation_order
+global_energy_lowering_from_secular_equation` computes the same lowering from one `eigh` of the pool Hamiltonian and a
+secular-equation root per pair, with PyCI matrix elements: R0's order up to near-ties inside R0's 1e-10 Ha band, identical energies in
+all 170 (10e,10o) runs, 2-3 s / 35-51 s / 740 s of pair ordering (10o / screened 14o / unscreened 14o). What remains of the warm-up is
+the pair-excitation spaces, angles and UCSF assembly (Python). The whole question (alternatives, caps, scaling, orders for on-demand
+building): `docs/unsolved/2026-11-16_order_of_pair_excitations_in_ucsfs.md`.
 
-2026-10-29 (`notebooks/but_why.ipynb`): this cost also blocks changing the CSF-span screen. At N2 14o the 1e-12 screen drops 5,555 / 5,479
-CSFs (1.50 / 2.50 A), mostly symmetry-forbidden, but 237 / 152 of them hold real FCI weight (7.6e-6 / 5.3e-5 in all). A 1e-16 screen keeps those
-(229 / 169 more CSFs, none symmetry-forbidden), but any new screen re-runs this pair ordering over the whole kept list: about 1,780 CSFs per
-geometry, an estimated ~3 h each at 6 workers (scaled from the timings above, not measured; the build was stopped). Only the pair order
-depends on the CSF list; a CSF's angles do not. The post-hoc rule R3b (each pair's two-state lowering against the pool's CSF-space ground
-state; branch `candidate-proposals`, `docs/unsolved/2026-10-26_ucsf_pair_order_rules_for_on_demand_sectors.md`) reproduced today's order for
-99.6-100 % of CSFs in 2-117 s. It is an alternative to the fix above, untested end to end and under main's angle conventions.
+Gotcha (2026-10-31): at N2 (10e,14o) the CSF-span solve before the ordering (PyCI operator over about 4M SDs) peaks at 15-21 GB per
+geometry; never run these warm-ups all at once on the 24 GB laptop (three together took 49 GB and 47 GB of swap). Solve one at a time
+(the weights stay in the CSF cache entry), then order in parallel (`experiments/n2_no_seniority_cap_reruns_2026-10-31/warm_up_n2_14o_in_parallel.py`).
 
-2026-11-15 (branch `cheap-pair-excitation-orders`, `docs/unsolved/2026-11-15_cheap_pair_excitation_orders.md`): the fix above is
-implemented as `--ucsf_pair_excitation_order global_energy_lowering_from_secular_equation` (C^T H C through PyCI in row blocks, one `eigh`
-of H_P, a secular-equation root per pair). It gives R0's order in every CSF except near-ties within R0's 1e-10 Ha tie band (Fe2S2 10o
-2/512, N2 14o screened 2-5 per geometry), and identical end-to-end energies on Fe2S2 10o (15 cells × 2 caps). Pair ordering: 2-3 s per
-10o pool, 35-51 s per screened 14o pool, 740 s for the unscreened 14o pool at 2.50 A (8,100 CSFs, 75,029 pairs). The default is still
-the Python loop. What remains of the warm-up is the pair-excitation spaces, angles and UCSF assembly (Python; 1,300-1,700 s per screened
-14o pool, 2,100-3,250 s unscreened, both on a loaded machine).
-
-**TODO (owner, 2026-11-16; not done in that session): make `global_energy_lowering_from_secular_equation` the default order** (report
-§9 decision 1, option (a)), so every future run uses it. Points to handle when doing it:
+**TODO (owner, 2026-11-16; not done in that session): make `global_energy_lowering_from_secular_equation` the default order** (pair-order page
+§10), so every future run uses it. Points to handle when doing it:
 - Cache keys. Today the order enters the UCSF cache key only when it is not the default (`csf_ucsf_cache.ucsf_cache_key`), so a plain
   swap of `DEFAULT_UCSF_PAIR_EXCITATION_ORDER` would let the new default load every stored R0 entry under R0's key. The two differ in
   near-tie CSFs (Fe2S2 10o 2/512, N2 14o screened 2-5 per geometry). Keep R0's key as it is (old entries stay R0's) and give the new
