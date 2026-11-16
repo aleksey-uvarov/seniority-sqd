@@ -179,7 +179,7 @@ relative eigenvalue tolerance: tighter than the notebook's Davidson, but not mea
 study at epsilon_1 = 1e-12 may depend on it. The owner is testing epsilon_1 and the eigensolver tolerance on the cluster (2026-10-08). Fix: pass `tol_residual` well below sqrt(epsilon_1) (or solve to 1e-14 and check), then recompute.
 Since 2026-10-08 the production screen keeps its weights in the CSF cache entry (`csf_span_weights_tol1e-10.npy`, `screen_csfs(..., cache_entry_dir)`), so a tolerance change gets a new file instead of reading old weights; the 1e-11 floors of 2026-10-09 (`experiments/seniority_weights_by_frame_2026-10-09/n2_14o_cutoff_floors.csv`) carry the same caveat.
 
-### O-32 The UCSF warm-up spends hours on Python CSF matrix elements — OPEN (performance, 2026-10-09)
+### O-32 The UCSF warm-up spends hours on Python CSF matrix elements — OPEN (performance, 2026-10-09; fix implemented 2026-11-15; TODO: make it the default, owner 2026-11-16)
 
 Numbered O-22 on `main` until the 2026-10-21 merge of `sector-admission`, whose O-22 (EN denominators under spin targeting) is cited
 far more widely; this item was renumbered instead.
@@ -212,6 +212,18 @@ of H_P, a secular-equation root per pair). It gives R0's order in every CSF exce
 10o pool, 35-51 s per screened 14o pool, 740 s for the unscreened 14o pool at 2.50 A (8,100 CSFs, 75,029 pairs). The default is still
 the Python loop. What remains of the warm-up is the pair-excitation spaces, angles and UCSF assembly (Python; 1,300-1,700 s per screened
 14o pool, 2,100-3,250 s unscreened, both on a loaded machine).
+
+**TODO (owner, 2026-11-16; not done in that session): make `global_energy_lowering_from_secular_equation` the default order** (report
+§9 decision 1, option (a)), so every future run uses it. Points to handle when doing it:
+- Cache keys. Today the order enters the UCSF cache key only when it is not the default (`csf_ucsf_cache.ucsf_cache_key`), so a plain
+  swap of `DEFAULT_UCSF_PAIR_EXCITATION_ORDER` would let the new default load every stored R0 entry under R0's key. The two differ in
+  near-tie CSFs (Fe2S2 10o 2/512, N2 14o screened 2-5 per geometry). Keep R0's key as it is (old entries stay R0's) and give the new
+  default an explicit key field, or bump the cache version; `test_default_and_orders_cache_keys` pins the current behaviour.
+- R0 stays available by name (`global_energy_lowering`) for bit-identical reruns of stored records; stored results stay R0's.
+- `select_ia_pairs_parallel` still computes R0's per-pair bordered solves; with the new default the pair-excitation spaces and angles
+  must still be built for every pair (`pairs_with_pair_excited_csfs`), but no bordered eigenproblem.
+- Measured R0 cost for reference (2026-11-16): N2 10o 575-581 s and Fe2S2 10o 667 s per warm-up at 512 labels (1 worker); screened
+  N2 14o 11,697 / 15,315 / 20,267 s (2026-10-31 builds, 5 workers each); R0-exact-fast 2-3 s / 35-51 s of pair ordering there.
 
 ### O-22 EN-family scorers assume E0 is the lowest root; `--enforce_spin_symmetry` breaks that — OPEN (owner decision)
 

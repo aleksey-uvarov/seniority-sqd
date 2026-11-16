@@ -170,6 +170,30 @@ def test_static_orders_are_what_they_declare(h6, selections):
             == orders.uniform_random_order([[[2, 3]], [[1, 4]], [[0, 5]]], 3, [6, 7]))
 
 
+def test_own_csf_coupling_is_the_pair_transfer_exchange_integral(h6, selections):
+    """|<Phi_b|H|Phi_b^ia>| from the determinant Hamiltonian equals |(ia|ia)| for every pair of every CSF (every seniority)."""
+    pairs, extras = pairs_with_pair_excited_csfs(h6["list_CSF"], [[list(p)] for p in selections[DEFAULT]["sorted_ia"]], 0,
+                                                 h6["norb"] - 1)
+    flat = [x[0] for xs in extras for x in xs]
+    owner = np.repeat(np.arange(len(extras)), [len(xs) for xs in extras])
+    couplings, _ = orders.state_couplings(flat, h6["list_CSF"], h6["path"], h6["nelec"])
+    own = np.abs(couplings.toarray()[np.arange(len(flat)), owner])
+    integrals = np.abs(orders.pair_transfer_couplings([g for groups in pairs for g in groups], h6["path"]))
+    assert len(flat) > 50 and integrals.min() > 1e-6
+    assert np.abs(own - integrals).max() < 1e-12
+
+
+def test_own_csf_rule_sorts_by_its_two_state_lowering(h6, selections):
+    selection = selections["two_state_lowering_vs_own_csf"]
+    for k, pairs in enumerate(selection["list_list_ia"]):
+        kept = set(_key(pairs))
+        pool = [((int(i), int(a)),) for i, a in selection["sorted_ia"] if ((int(i), int(a)),) in kept]
+        key = dict(zip(pool, selection["pair_order_record"]["pair_keys"][k]))
+        values = [key[g] for g in _key(pairs)]
+        assert all(v <= 0.0 for v in values)
+        assert all(b - a > -1e-10 for a, b in zip(values, values[1:]))
+
+
 def test_fermi_order_needs_an_energy_ordered_frame(h6):
     with pytest.raises(ValueError, match="ascend"):
         _selection(h6, "fermi_level_distance", orbene=np.asarray(h6["orbene"])[::-1].copy())

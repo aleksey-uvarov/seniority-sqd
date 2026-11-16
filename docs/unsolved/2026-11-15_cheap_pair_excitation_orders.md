@@ -8,6 +8,9 @@ and the random null. The diagonal gap at 14o ran at 1.10 Å (3 replicates) and 1
 before any comparison (with the owner's later amendments, its §8): main folder `experiments/cheap_pair_excitation_orders_2026-11-15/`
 (`DECLARED_DESIGN.md`). Handoff: `docs/handoff_2026-11-15_cheap_pair_excitation_orders.md` (main folder, git-ignored). Every
 table below: `end_to_end_analysis/table_all_orders.md` (`experiments/tabulate_cheap_pair_excitation_orders_all_orders.py`).
+**2026-11-16 (§10):** owner's follow-ups: a one-sided rule (better than R0 is never a miss), error against wall time for every order,
+the on-demand setting (only label-local orders qualify), a new local order (two-state lowering against the label's own CSF) and the
+diagonal gap at 14o, both at the π/5 cap, now the cap for every further test; those runs started 02:09-02:16 and are not in §1-§9.
 
 ## 1. Answer first
 
@@ -15,8 +18,9 @@ table below: `end_to_end_analysis/table_all_orders.md` (`experiments/tabulate_ch
   the same lowering from one `eigh` of the pool Hamiltonian and a secular-equation root per pair, with PyCI elements, and gives
   R0's order except near-ties that R0's own eigensolver decides (lowerings within 1e-10 Ha). End to end it gives R0's energies
   bit for bit in every 10o cell (N2 and Fe2S2, both caps, 5 replicates: 170 runs) and per-replicate ratios 0.991-1.001 at 14o
-  (9 cells, 3 replicates). Pair ordering: 2-3 s per 10o pool (R0: 313-604 s on one core), 35-51 s per screened 14o pool (R0:
-  6,600-9,440 s on 6 workers), 740 s for the unscreened 14o pool at 2.50 Å (R0 there: days by the handoff's estimate). This
+  (9 cells, 3 replicates). Pair ordering: 2-3 s per 10o pool (R0's whole warm-up: 575-581 s for N2, 667 s for Fe2S2, one core),
+  35-51 s per screened 14o pool (R0's warm-up of these pools: 11,697 / 15,315 / 20,267 s on 5 workers each; corrected
+  2026-11-16, §6), 740 s for the unscreened 14o pool at 2.50 Å (R0 there: days by the handoff's estimate). This
   removes bug ledger O-32's pair-ordering cost, and with it the reason to keep the CSF-span screen; the rest of the warm-up is
   Python and now dominates (§6).
 - **R3b (two-state lowering against the pool ground state) passes the declared rule at N2 14o and on Fe2S2 10o, and fails it on
@@ -216,6 +220,15 @@ At 1e7, median error after the rotation (mHa) / median determinant count:
 
 Wall times were measured while other processes shared the 15 cores (load average 10-60 overnight), so they are upper bounds.
 
+**Correction (2026-11-16): R0's costs above are understated.** The 10o values (313-319 s) are the 2026-10-26 branch's builds of
+466-label pools (seniority ≤ 6); at this study's 512 labels R0's warm-up takes 575 / 576 / 581 s (N2 1.10 / 1.50 / 2.50 Å) and 667 s
+(Fe2S2), timed 2026-11-16 into an empty scratch cache on an idle machine, one worker (logs: data directory
+`logs/r0_warmup_timing_2026-11-16/`; the N2 caches equal the stored ones bit for bit, Fe2S2 to the last bit). The 14o values
+(6,599-9,442 s, also in §5's table) are the 2026-10-08 builds of the seniority ≤ 8 pools (1,432-1,620 CSFs); the R0 entries this
+study cloned were built 2026-10-31 in 11,697 / 15,315 / 20,267 s (main.py's total; 5 workers each, three geometries at once under
+memory pressure; main folder `experiments/n2_no_seniority_cap_reruns_2026-10-31/logs/warmup_*.log`, tied to the cache keys by its
+`chain.log`).
+
 ## 7. Caveats
 
 - Pairing by seed is not common random numbers once an order changes a state's determinant order (§4).
@@ -252,7 +265,7 @@ Wall times were measured while other processes shared the 15 cores (load average
    non-default cache key stays separate. Options: (a) switch the default (new cache entries for every pool; stored results stay
    R0's); (b) keep R0 as default and use R0-exact-fast only where R0 is too slow (unscreened 14o, new pools); (c) make R0's own
    tie handling exact first (compute R0's Δ with the secular equation inside `select_ia_pairs_parallel`, so both are one code
-   path).
+   path). **Owner, 2026-11-16: (a), in a later session** (TODO with the cache-key caveat in bug ledger O-32).
 2. **The CSF-span screen at 14o:** the declared rule says it can go (§1). Whether the unscreened 14o runs become the 14o headline is
    yours; they used admitted-only donors.
 3. **R3b:** passes at 14o and Fe2S2, misses on N2 10o in 4 cells, all below R0, where R0 against itself misses in 4 of 12 cells
@@ -267,3 +280,50 @@ Wall times were measured while other processes shared the 15 cores (load average
    uncommitted edits to it); suggested row: "2026-11-15, branch `cheap-pair-excitation-orders`: pair orders and the CSF-span screen;
    R0-exact-fast = R0 (seconds), R3b passes at 14o and Fe2S2 / misses N2 10o in noise, screen can go, under π/4 R0's order is not
    the best (Fe2S2 diagonal gap ×0.53)".
+
+## 10. Follow-ups (owner, 2026-11-16)
+
+**One-sided rule.** Owner: an order that is better than R0 must not count as a miss. Re-scored from `pairs.csv` (a cell is worse if
+its median ratio exceeds 1.05; a pool fails if any cell is worse or every replicate of every cell is above R0; not part of §4's
+declared rule):
+
+| order | N2 10o, cells worse (π/4, π/5) | Fe2S2 10o (π/4, π/5) | N2 14o screened π/4 | one-sided |
+|---|---|---|---|---|
+| R0-exact-fast | 0, 0 | 0, 0 | 0 | pass |
+| R3b | 0, 0 (its §4 misses are all below R0) | 0, 0 | 0 | pass |
+| diagonal energy gap | 1 (×1.82), 2 (×1.05, ×1.12) | 0, 0 (×0.53-0.94 at π/4) | 0 (1.10 Å; 1.50 Å one replicate) | fails N2 10o |
+| Fermi distance | 1, 2 | not run | 2 (×1.10 at 2.50 Å) | fail |
+| R3b-ψ₀ | 6, 2 | 5, 2 | not run | fail |
+| random, seeds 1-5 | 1-6, 1-5 per seed | 0-5, 1-3 per seed | 0-2 per seed | fail (seed 4 passes at 14o) |
+
+R0 against itself (next replicate's seed) is worse than 1.05 in 4 / 3 of 12 N2 10o cells (π/4 / π/5), so one-sided ±5 % still
+reads noise as misses there. The diagonal gap's ×1.82 is not noise: N2 10o 2.50 Å, π/4, 1e4, all five replicates ×1.76-2.06
+(3.0 against 1.6 mHa, 13-28 % fewer determinants per replicate); at π/5 the same geometry is ×1.04-1.24 at 1e7, again five of five. The gap
+ranks a pair by its diagonal energy alone; in stretched N2 the near-degenerate π → π* pair moves matter through their coupling.
+
+**On-demand building.** If labels are built on demand and each UCSF is prepared on hardware, the order must come from polynomial
+classical work local to the label. R0, R0-exact-fast and R3b need the pool Hamiltonian (all K labels; K ≈ 2^(n-1) at half filling
+without a seniority cap), so they do not qualify. Of the local orders tested, only the diagonal gap comes close (above).
+
+**New local order (b): `two_state_lowering_vs_own_csf`.** The two-state lowering of Φ_b^{ia} against the label's own CSF Φ_b: the
+diagonal gap plus the coupling ⟨Φ_b|H|Φ_b^{ia}⟩, which for a closed pair moved i → a is the exchange integral (ia|ia) up to a sign
+(`ucsf_pair_excitation_orders.pair_transfer_couplings`; test `test_own_csf_coupling_is_the_pair_transfer_exchange_integral` checks it
+against the determinant Hamiltonian for every pair of an H6 pool, every seniority). Cost per pair: the gap's diagonal energies plus
+one integral; 20 s warm-up at N2 10o.
+
+**Runs started 02:09-02:16 (π/5, the owner's cap for every further test; DECLARED_DESIGN.md §9, written before any result):**
+(b) at 10o (N2 ×3, Fe2S2), 5 replicates, against the π/5 R0 reruns; (a) the diagonal gap and (b) at screened 14o, 1e5-1e7, 3
+replicates, against R0-exact-fast at π/5 (no R0 exists at 14o π/5; its warm-up is 3-5.6 h per geometry). Table:
+`experiments/tabulate_cheap_pair_excitation_orders_fifth_pi_one_sided.py` → `end_to_end_analysis/table_fifth_pi_one_sided.md`.
+Results: not yet.
+
+**Error against wall time.** `experiments/plot_cheap_pair_excitation_orders_error_against_wall_time.py` → data directory
+`end_to_end_analysis/figures/{n2_10o10e,fe2s2_10o10e,n2_14o10e}_error_against_wall_time_by_pair_order.{png,pdf}`. Wall time of one
+result = the order's UCSF warm-up (main.py's total, less the CSF-span screen solve, which only R0's 14o build ran) + that budget's
+sampling + post-processing; only the warm-up's pair ordering depends on the order, the rest on the machine's load when each batch
+ran. At the largest budget R0 takes ×8-13 the other orders' time at N2 10o, ×4 at Fe2S2 10o and ×5-12 at N2 14o.
+
+**Why R0-exact-fast is fast.** Every bordered matrix of R0 shares the pool block H_P. One `eigh` of H_P turns each into an
+arrowhead matrix whose lowest eigenvalue is the root of the scalar secular equation λ − ε = Σ_m g_m² / (λ − E_m), found by
+bisection; and every matrix element comes from one PyCI sparse operator instead of a Python Slater-Condon loop. Same number, exact:
+O(K³ + K²·P̄) instead of O(K³·P̄).

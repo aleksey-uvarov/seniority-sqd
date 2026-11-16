@@ -13,6 +13,9 @@ Slater-Condon elements (bug ledger O-32). The rules below (docs/handoff_2026-11-
   determinant Hamiltonian (C^T H C). Same order as R0 up to near-ties that R0's own eigensolver noise decides.
 - two_state_lowering_vs_pool_ground_state (R3b): the m = 0 term alone, the lowering of [[E_0, g_0], [g_0, eps]].
 - diagonal_energy_gap: ascending eps - <Phi_b|H|Phi_b> (R3b's denominator without its coupling).
+- two_state_lowering_vs_own_csf: the two-state lowering of Phi_b^ia against the label's own CSF Phi_b (owner, 2026-11-16):
+  diagonal_energy_gap plus the coupling <Phi_b|H|Phi_b^ia>, which for a closed pair moved i -> a is the exchange integral (ia|ia)
+  up to a sign (pair_transfer_couplings). Sector-local: it needs nothing beyond the label, so it can order a label built on demand.
 - fermi_level_distance: ascending (i_F - i) + (a - a_F) in orbital index, i_F the highest pair orbital and a_F the lowest empty
   orbital of Phi_b. Meaningful only when the orbital index is an energy order (the N2 HF frame), so main.py refuses it unless the
   run's orbital energies ascend over the window.
@@ -41,6 +44,7 @@ UCSF_PAIR_EXCITATION_ORDERS = {
     "global_energy_lowering_from_secular_equation": "R0's lowering from one eigendecomposition of H_P and a secular root per pair",
     "two_state_lowering_vs_pool_ground_state": "R3b: two-state lowering against the pool CSF-space ground state",
     "diagonal_energy_gap": "ascending <Phi_b^ia|H|Phi_b^ia> - <Phi_b|H|Phi_b>",
+    "two_state_lowering_vs_own_csf": "two-state lowering of Phi_b^ia against the label's own CSF Phi_b (coupling (ia|ia))",
     "fermi_level_distance": "ascending (i_F - i) + (a - a_F) in orbital index (energy-ordered frames only)",
     "uniform_random": "seeded uniform random order per open-shell label",
     "two_state_lowering_vs_angle_reference": "R3b-psi_0: two-state lowering against psi_ref (round 1) or the round's psi_0 (rebuilds)",
@@ -187,9 +191,9 @@ def secular_equation_lowerings(pool_energies: np.ndarray, pool_vectors: np.ndarr
     return lowerings
 
 
-def two_state_lowerings(reference_energy: float, couplings_to_reference: np.ndarray, pair_energies: np.ndarray) -> np.ndarray:
+def two_state_lowerings(reference_energy: Any, couplings_to_reference: np.ndarray, pair_energies: np.ndarray) -> np.ndarray:
     """E_ref - lowest root of [[E_ref, v], [v, eps]] (>= 0) per pair, cancellation-free (r3_pair_orders.two_state_lowering's
-    closed form for one extra CSF)."""
+    closed form for one extra CSF). ``reference_energy``: one energy, or one per pair."""
     gap = pair_energies - reference_energy
     root = np.hypot(gap, 2.0 * couplings_to_reference)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -200,6 +204,21 @@ def two_state_lowerings(reference_energy: float, couplings_to_reference: np.ndar
 # --------------------------------------------------------------------------
 # Orders
 # --------------------------------------------------------------------------
+
+def pair_transfer_couplings(pair_groups: Sequence[Any], fcidump_path: str) -> np.ndarray:
+    """(ia|ia) for each pair group [[i, a]] (chemists' notation, the FCIDUMP's orbital indices): <Phi_b|H|Phi_b^ia> up to a sign.
+    Moving the closed pair i -> a is the double excitation i(alpha) i(beta) -> a(alpha) a(beta) in every determinant of Phi_b,
+    with the open shells and their spin coupling unchanged, so each determinant contributes <i i||a a> = (ia|ia) and determinants
+    with different open-shell spins do not couple; the sign is the same for every determinant of the label. Only its square
+    enters the two-state lowering."""
+    from pyscf import ao2mo, tools
+
+    data = tools.fcidump.read(fcidump_path, verbose=False)
+    eri = ao2mo.restore(1, data["H2"], data["NORB"])
+    if any(len(group) != 1 for group in pair_groups):
+        raise NotImplementedError("pair_transfer_couplings: one pair per group")
+    return np.array([eri[int(group[0][0]), int(group[0][1]), int(group[0][0]), int(group[0][1])] for group in pair_groups])
+
 
 def label_bitmask(somo: Sequence[int]) -> int:
     """The open-shell label of a CSF as an integer (bit p set for each singly occupied orbital p)."""
@@ -311,6 +330,12 @@ def ordered_pairs(order: str, list_CSF: Sequence[Any], list_SOMO_DMO: Sequence[A
         _, csf_energies = state_couplings(list(list_CSF), [], fcidump_path, nelec)
         keys_flat = pair_energies - np.repeat(csf_energies, np.diff(offsets))
         timings["diagonal_energies"] = time.time() - tic
+    elif order == "two_state_lowering_vs_own_csf":
+        _, pair_energies = state_couplings(flat_extras, [], fcidump_path, nelec)
+        _, csf_energies = state_couplings(list(list_CSF), [], fcidump_path, nelec)
+        couplings = pair_transfer_couplings([group for groups in list_list_ia for group in groups], fcidump_path)
+        keys_flat = -two_state_lowerings(np.repeat(csf_energies, np.diff(offsets)), couplings, pair_energies)
+        timings["two_state_lowerings_vs_own_csf"] = time.time() - tic
     elif order == "two_state_lowering_vs_angle_reference":
         if psi_ref is None:
             raise ValueError("two_state_lowering_vs_angle_reference orders the round-1 states against psi_ref: pass it")
