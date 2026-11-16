@@ -10,11 +10,11 @@ for c in cells:
     k = (c['family'], c['cap'], c['geometry'], c['shots'])
     if c['rule'] == 'uniform_random': null[k].append(float(c['median_ratio_after']))
     if c['rule'] == 'two_state_lowering_vs_pool_ground_state': r3b[k] = c
-out = ['| pool | cap | shots | R3b / R0, replicates 1 / 2 / 3 | median R3b / R0 | k/3 (R3b below R0) | R0 / R0 at another seed, 1/2 / 2/3 / 3/1 (median) | random / R0, median of each of 5 seeds: min-max |', '|---|---|---|---|---|---|---|---|']
+out = ['| pool | cap | shots | R3b / R0, replicates 1 / 2 / ... | median R3b / R0 | k/n (R3b below R0) | R0 / R0 at the next replicate\'s seed, 1/2 / 2/3 / ... / n/1 (median) | random / R0, median of each of 5 seeds |', '|---|---|---|---|---|---|---|---|']
 for k in sorted(r3b, key=lambda k: (k[0], k[1], k[2], int(k[3]))):
     c = r3b[k]; n = noise.get(k)
     same = ' (identical energies)' if c['all_energies_identical'] == 'True' else ''
     pool = 'Fe2S2' if k[0] == 'fe2s2_10o' else f'N2 {k[2]} Å'
-    out.append(f"| {pool} | π/{4 if k[1]=='quarter_pi' else 5} | {int(k[3]):.0e} | {c['ratios_after']}{same} | {float(c['median_ratio_after']):.3f} | {c['k_below_reference']}/3 | {n['ratios'] if n else ''} ({float(n['median_ratio']):.3f}) | {min(null[k]):.3f}-{max(null[k]):.3f} |")
+    out.append(f"| {pool} | π/{4 if k[1]=='quarter_pi' else 5} | {int(k[3]):.0e} | {c['ratios_after']}{same} | {float(c['median_ratio_after']):.3f} | {c['k_below_reference']}/{c['n_replicates']} | {n['ratios'] if n else ''} ({float(n['median_ratio']):.3f}) | {' / '.join(f'{m:.3f}' for m in null[k])} |")
 open(f'{D}/end_to_end_analysis/table_10o_r3b_vs_r0.md', 'w').write('\n'.join(out) + '\n')
 print(len(out))
