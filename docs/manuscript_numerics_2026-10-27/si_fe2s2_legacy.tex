@@ -1,0 +1,25 @@
+% =====================================================================================================
+% SI 9.1 "Comparison of shot-allocation rules": the earlier fixed-family [2Fe--2S] study, moved from the
+% main text (old Fig. 4). Figure files: results/fe2s2/important_reruns_fixed_conditions_in_caption/
+% figures/benchmark/fe2s2_10o10e_fixedsectors_error_vs_{shots,dimension}_headline_en_csf.pdf
+% =====================================================================================================
+
+% Under \subsection{Comparison of shot-allocation rules}:
+
+Figure~\ref{fig:si-fe2s2-legacy} shows an earlier fixed-family [2Fe--2S] study that predates the $\pi/4$ cap on every EN-CSF angle. In it, only the reference's own pair rows (and donor entries seeded from them) are capped (Appendix~\ref{app:state_construction}); other direct angles can approach $\pi/2$, and the states reach every configuration of the full family. It uses $R=9$, ten independent replicates, no singlet targeting and no spin completion between rounds; all its final states are nonetheless singlets ($\langle\hat{S}^2\rangle<10^{-11}$). With this construction, PT allocation over the full family lowers the uniform error 1.9-, 1.8-, 3.0- and 2.0-fold at $10^4$, $10^5$, $10^6$ and $10^7$ shots, reaching $0.014~\mathrm{m}E_{\mathrm{h}}$, with 0.61 to 0.97 times the uniform dimension. Restricting the family to $\Omega\in\{6,8,10\}$ matches the full family at $10^4$ shots (0.40 versus $0.39~\mathrm{m}E_{\mathrm{h}}$) and uses 0.52 to 0.96 times its dimension, but levels off at $0.17~\mathrm{m}E_{\mathrm{h}}$, close to the lowest singlet energy of $\hat{H}$ restricted to those sectors in the CASSCF frame ($0.16~\mathrm{m}E_{\mathrm{h}}$ above FCI). The restriction buys a smaller space with a sector floor; allocation then sets how quickly that floor is approached. With every angle capped (Fig.~\ref{fig:fe2s2}), the same full family instead levels off at $0.28~\mathrm{m}E_{\mathrm{h}}$ for adaptive and uniform sampling alike, the floor of the span its states can reach (Sec.~\ref{sec:numerics-fe2s2}).
+
+\begin{figure}[htbp]
+\centering
+\begin{minipage}[t]{0.49\textwidth}
+\centering
+\textbf{(a)}\\[2pt]
+\includegraphics[width=\linewidth]{fe2s2_10o10e_fixedsectors_error_vs_shots_headline_en_csf.pdf}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}
+\centering
+\textbf{(b)}\\[2pt]
+\includegraphics[width=\linewidth]{fe2s2_10o10e_fixedsectors_error_vs_dimension_headline_en_csf.pdf}
+\end{minipage}
+\caption{Earlier fixed-family sampling for [2Fe--2S] $(10o,10e)$ in the CASSCF frame, with only the reference's own pair rows capped at $\pi/4$: absolute FCI energy error versus (a) total shots and (b) final diagonalized dimension. PT allocation without amplitude access over $R=9$ rounds, for all even seniorities $\Omega\in\{0,\dots,10\}$ or the restricted set $\{6,8,10\}$; uniform sampling of the full family. No singlet targeting and no spin completion between rounds; final spin completion and final orbital optimization (at most 20 macro-iterations) as in the main text. UCJ-SQD as in Fig.~\ref{fig:fe2s2}. Panel (b) adds AF-seeded variational HCI in the CASSCF frame and marks the dimensions of the $\{6,8,10\}$ family and of the full determinant space. Q-SENSE: ten independent replicates per curve; UCJ-SQD: five; $10^4$--$10^7$ shots. Markers show geometric-mean errors and arithmetic-mean dimensions; bands show one standard deviation of the log error and of the dimension; the horizontal line marks $1.6~\mathrm{m}E_{\mathrm{h}}$. Angle rule, round count and spin treatment all differ from Fig.~\ref{fig:fe2s2}, so the two figures are not a controlled comparison.}
+\label{fig:si-fe2s2-legacy}
+\end{figure}
