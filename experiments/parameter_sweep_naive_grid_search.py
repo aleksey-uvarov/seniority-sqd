@@ -825,9 +825,6 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         ('split_spins', '--split_spins'),
         ('enrich_samples', '--enrich_samples'),
         ('avo', '--avo'),
-        ('clairvoyant', '--clairvoyant'),
-        ('approx_clairvoyance_exp', '--approx_clairvoyance_exp'),
-        ('approx_clairvoyance_boltzmann', '--approx_clairvoyance_boltzmann'),
         ('export_allocation', '--export_allocation'),
         ('export_round_history', '--export_round_history'),
         ('export_pair_amplitudes', '--export_pair_amplitudes'),
@@ -906,17 +903,6 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
     if (config.get('export_allocation') or config.get('export_round_history')
             or config.get('export_pair_amplitudes') or config.get('export_subspace_ground_states')) and results_dir:
         cmd.extend(['--output_dir', str(results_dir)])
-
-    if config.get('clairvoyant') and config.get('clairvoyant_cutoff') is not None:
-        cmd.extend(['--clairvoyant_cutoff', str(config['clairvoyant_cutoff'])])
-
-    if config.get('approx_clairvoyance_exp'):
-        if config.get('exp_gamma') is not None:
-            cmd.extend(['--exp_gamma', str(config['exp_gamma'])])
-
-    if config.get('approx_clairvoyance_boltzmann'):
-        if config.get('boltzmann_beta') is not None:
-            cmd.extend(['--boltzmann_beta', str(config['boltzmann_beta'])])
 
     if config.get('sample_only'):
         if results_dir:
@@ -1730,18 +1716,6 @@ Examples:
                             '--pair-amplitude-source.')
     
     # Allocation modes (mutually exclusive; each creates separate grid entries)
-    parser.add_argument('--clairvoyant', action='store_true',
-                       help='Include clairvoyant (exact FCI) allocation mode in the sweep')
-    parser.add_argument('--clairvoyant-cutoff', type=str, default='1e-4',
-                       help='Comma-separated cutoff(s) for clairvoyant allocation (default: "1e-4")')
-    parser.add_argument('--approx-clairvoyance-exp', action='store_true',
-                       help='Include exponential energy model allocation using dimensionless gamma parameter in the sweep')
-    parser.add_argument('--exp-gamma', type=str, default='-11.1',
-                       help='Comma-separated gamma value(s) for exponential model (dimensionless parameter γ = a·ΔE, default: "-11.1")')
-    parser.add_argument('--approx-clairvoyance-boltzmann', action='store_true',
-                       help='Include Boltzmann energy model allocation (pi ~ exp(-beta*(E-Emin))) in the sweep')
-    parser.add_argument('--boltzmann-beta', type=str, default='4.638282',
-                       help='Comma-separated beta value(s) for Boltzmann model (default: "4.638282")')
     
     # Output options
     parser.add_argument('--export-allocation', action='store_true',
@@ -1972,42 +1946,10 @@ def parse_seniorities_sets(s: str) -> List[Tuple[int, ...]]:
     return [tuple(int(x) for x in group) for group in parsed]
 
 
-def build_allocation_mode_list(clairvoyant=False, clairvoyant_cutoff_list=None,
-                               approx_exp=False, exp_gamma_list=None,
-                               approx_boltz=False, boltzmann_beta_list=None):
-    """Build a list of mutually exclusive allocation mode tuples.
-
-    Each tuple represents one allocation strategy and is used as a single
-    dimension in the parameter grid product, guaranteeing that clairvoyant,
-    approx_exp, and approx_boltzmann never co-occur.
-
-    Tuple formats:
-        ('uniform',)
-        ('clairvoyant', cutoff)
-        ('approx_exp', gamma)
-        ('approx_boltzmann', beta)
-    """
-    modes = []
-
-    # Uniform allocation (always included as the baseline)
-    modes.append(('uniform',))
-
-    # Clairvoyant (exact FCI-based)
-    if clairvoyant:
-        for cutoff in (clairvoyant_cutoff_list or [1e-4]):
-            modes.append(('clairvoyant', cutoff))
-
-    # Free-exponential energy model
-    if approx_exp:
-        for gamma in (exp_gamma_list or [-11.1]):
-            modes.append(('approx_exp', gamma))
-
-    # Boltzmann energy model
-    if approx_boltz:
-        for beta in (boltzmann_beta_list or [4.638282]):
-            modes.append(('approx_boltzmann', beta))
-
-    return modes
+def build_allocation_mode_list():
+    """The allocation modes of a sweep, one dimension of the parameter grid: only the uniform one since 2026-11-18, when the
+    allocations fitted to the exact FCI state (clairvoyant, exponential and Boltzmann models; main.py flags) were removed."""
+    return [('uniform',)]
 
 
 def expand_allocation_mode(config):
@@ -2020,24 +1962,13 @@ def expand_allocation_mode(config):
     if mode is None:
         return config  # already has individual keys (e.g. loaded from JSONL)
 
-    # Reset all allocation flags
+    if mode[0] != 'uniform':
+        raise ValueError(f"Unknown allocation mode: {mode[0]}")
+    # The keys of the removed allocation modes stay in every record, False: records written before 2026-11-18 hold them, and
+    # the resume key (config_to_key) and sqdlab's prior knob read them.
     config['clairvoyant'] = False
     config['approx_clairvoyance_exp'] = False
     config['approx_clairvoyance_boltzmann'] = False
-
-    if mode[0] == 'uniform':
-        pass  # all False — uniform allocation
-    elif mode[0] == 'clairvoyant':
-        config['clairvoyant'] = True
-        config['clairvoyant_cutoff'] = mode[1]
-    elif mode[0] == 'approx_exp':
-        config['approx_clairvoyance_exp'] = True
-        config['exp_gamma'] = mode[1]
-    elif mode[0] == 'approx_boltzmann':
-        config['approx_clairvoyance_boltzmann'] = True
-        config['boltzmann_beta'] = mode[1]
-    else:
-        raise ValueError(f"Unknown allocation mode: {mode[0]}")
 
     return config
 
@@ -2110,19 +2041,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         else parse_float_list(args.eigensolver_tol)
     )
 
-    # Build mutually exclusive allocation modes
-    clairvoyant_cutoff_list = parse_float_list(args.clairvoyant_cutoff) if hasattr(args, 'clairvoyant_cutoff') else [1e-10]
-    exp_gamma_list = parse_float_list(args.exp_gamma) if hasattr(args, 'exp_gamma') else [-11.1]
-    boltzmann_beta_list = parse_float_list(args.boltzmann_beta) if hasattr(args, 'boltzmann_beta') else [4.638282]
-
-    allocation_modes = build_allocation_mode_list(
-        clairvoyant=getattr(args, 'clairvoyant', False),
-        clairvoyant_cutoff_list=clairvoyant_cutoff_list,
-        approx_exp=getattr(args, 'approx_clairvoyance_exp', False),
-        exp_gamma_list=exp_gamma_list,
-        approx_boltz=getattr(args, 'approx_clairvoyance_boltzmann', False),
-        boltzmann_beta_list=boltzmann_beta_list,
-    )
+    allocation_modes = build_allocation_mode_list()
 
     export_allocation = getattr(args, 'export_allocation', False)
     export_round_history = getattr(args, 'export_round_history', False)
@@ -2472,12 +2391,7 @@ if __name__ == "__main__":
             'sample_only': [False],
             'seed': [42],
             'nparal': [8],
-            'allocation_mode': build_allocation_mode_list(
-                clairvoyant=False, clairvoyant_cutoff_list=[1e-10],
-                approx_exp=False, exp_gamma_list=[-5],
-                approx_boltz=False,
-                boltzmann_beta_list=[17.5507],
-            ),
+            'allocation_mode': build_allocation_mode_list(),
             'export_allocation': [True],
             'output_dir': [output_base_dir],
             'adaptive_sampling': [False, True],
@@ -2493,11 +2407,8 @@ if __name__ == "__main__":
     # VALIDATE ADAPTIVE SAMPLING PREREQUISITES
     # ============================================
     if True in param_ranges.get('adaptive_sampling', [False]):
-        _has_prior = any(m[0] != 'uniform' for m in param_ranges.get('allocation_mode', [('uniform',)]))
-        if not _has_prior and (param_ranges.get('exploration', [0.0])[0] + param_ranges.get('adaptation', [1.0])[0] != 1.0):
-            print("ERROR: --adaptive-sampling requires a non-uniform prior (--clairvoyant / "
-                  "--approx-clairvoyance-exp / --approx-clairvoyance-boltzmann), "
-                  "or exploration + adaptation == 1.0")
+        if param_ranges.get('exploration', [0.0])[0] + param_ranges.get('adaptation', [1.0])[0] != 1.0:
+            print("ERROR: --adaptive-sampling requires exploration + adaptation == 1.0 (the only prior is the uniform one)")
             sys.exit(1)
         if any(s in ('en_bandit_loo', 'en_bandit_block', 'en_bandit_loo_goodturing') for s in param_ranges.get('adaptive_sampling_scorer', [])):
             bad_rounds = [n for n in param_ranges.get('adaptive_n_rounds', [4]) if n < 2]

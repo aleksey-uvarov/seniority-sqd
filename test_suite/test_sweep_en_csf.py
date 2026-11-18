@@ -52,7 +52,6 @@ class _Args:
             enrich_samples="false", split_spins="false", avo="false",
             pair_amplitude_source="mp2", theta_ref_seniority=None, seed=None,
             no_pairs=False, nparal=1, sample_only=False,
-            clairvoyant_cutoff="1e-4", exp_gamma="-11.1", boltzmann_beta="4.6",
             adaptive_sampling="false", rotate_orbitals="false",
         )
         defaults.update(kw)
