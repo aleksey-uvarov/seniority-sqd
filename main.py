@@ -234,6 +234,17 @@ def _pad_selection_rows(list_CSF, list_list_ia, list_list_theta, tier):
     return rows
 
 
+def refuse_fermi_level_distance_outside_the_hf_frame(orbene, actmo_start, actmo_end, fermi_level_distance_in_any_frame):
+    """--ucsf_pair_excitation_order fermi_level_distance: an orbital-index distance is an energy distance only where the index
+    is an energy order (the HF frame). main() calls this before it reads the UCSF cache: a cache hit skips
+    compute_pair_selection, and --fermi_level_distance_in_any_frame is not in the cache key, so a check made only there
+    would depend on what the cache holds (bug ledger O-42, finding 1)."""
+    window_energies = np.asarray(orbene, dtype=float)[actmo_start:actmo_end + 1]
+    if not fermi_level_distance_in_any_frame and not np.all(np.diff(window_energies) >= 0):
+        raise ValueError("--ucsf_pair_excitation_order fermi_level_distance needs orbital energies that ascend over the "
+                         f"CSF window [{actmo_start}, {actmo_end}] (the HF frame); got {window_energies}")
+
+
 def compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc, obt, tbt, orbene, mp2_ampld_thrsh,
                            nparal, excluded_mo=(), l_include_ia_in_CAS=True, pair_amplitude_source="mp2",
                            onvec_ref=None, ucsf_pair_excitation_order=DEFAULT_UCSF_PAIR_EXCITATION_ORDER,
@@ -274,11 +285,7 @@ def compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc
                                                     debug=False)
     else:
         if ucsf_pair_excitation_order == "fermi_level_distance":
-            # an orbital-index distance is an energy distance only where the index is an energy order (the HF frame)
-            window_energies = np.asarray(orbene, dtype=float)[actmo_start:actmo_end + 1]
-            if not fermi_level_distance_in_any_frame and not np.all(np.diff(window_energies) >= 0):
-                raise ValueError("--ucsf_pair_excitation_order fermi_level_distance needs orbital energies that ascend over the "
-                                 f"CSF window [{actmo_start}, {actmo_end}] (the HF frame); got {window_energies}")
+            refuse_fermi_level_distance_outside_the_hf_frame(orbene, actmo_start, actmo_end, fermi_level_distance_in_any_frame)
         list_list_ia, list_list_extra_CSF = pairs_with_pair_excited_csfs(
             list_CSF, group_mp2_iapair, actmo_start, actmo_end, list_mo_exclud=excluded_mo, nparal=nparal)
         list_list_ia, pair_order_record = ordered_pairs(
@@ -1633,6 +1640,9 @@ if __name__=="__main__":
 
     if not args.read_only:
         rng = np.random.default_rng(args.seed)
+        if args.ucsf_pair_excitation_order == "fermi_level_distance":
+            refuse_fermi_level_distance_outside_the_hf_frame(orbene, lowest_mo_csf, highest_mo_csf,
+                                                             args.fermi_level_distance_in_any_frame)
 
         target_seniorities = (
             [int(s) for s in args.seniorities.split(",")] if args.seniorities is not None else None

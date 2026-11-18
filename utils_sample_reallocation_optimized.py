@@ -724,6 +724,15 @@ def adaptive_sample(
         admission_scores: Dict[str, Dict[str, float]] = {}
         n_newly_admitted = 0
         rebuild_summary: Dict[str, Any] = {}
+        round_shots = budgets["uniform"] + budgets["prior"] + budgets["scorer"]
+
+        def refuse_fewer_shots_than_states(n_states: int) -> None:
+            # under sector admission the count exists only in the round; every other case was refused by _round_schedule
+            if round_shots < n_states:
+                raise ValueError(f"round {r + 1} has {round_shots} shots for {n_states} active states; a round with fewer "
+                                 "shots than active states is refused: raise --shots, lower the rounds or raise the admission "
+                                 "threshold")
+
         if admits_without_pool:
             if r > 0 and '_vec' in diag_cache:
                 # D_res of every sector H connects to psi_0, from the determinants generated out of the bag
@@ -735,6 +744,7 @@ def adaptive_sample(
                 newly = sorted((mask for mask, (_, _, value) in scored.items() if value > sector_admission_threshold),
                                key=lambda mask: scored[mask][1])
                 if newly:
+                    refuse_fewer_shots_than_states(S + len(newly))      # before the admitted sectors' states are built
                     new_states, rebuild_summary = sector_states_fn(newly, unique_sds, diag_cache['_E0'], diag_cache['_vec'])
                     for mask in newly:
                         uid, rank[uid] = scored[mask][0], scored[mask][1]
@@ -769,12 +779,7 @@ def adaptive_sample(
             act_idx = [i for i in act_idx if all_uids[i] in admitted]
             print(f"| admitted {len(act_idx)} (+{n_newly_admitted} of {len(admission_scores)} connected) ", end="")
         act_uids = [all_uids[i] for i in act_idx]
-        round_shots = budgets["uniform"] + budgets["prior"] + budgets["scorer"]
-        if round_shots < len(act_uids):
-            # under sector admission the count exists only now; every other case was refused by _round_schedule
-            raise ValueError(f"round {r + 1} has {round_shots} shots for {len(act_uids)} active states; a round with fewer "
-                             "shots than active states is refused: raise --shots, lower the rounds or raise the admission "
-                             "threshold")
+        refuse_fewer_shots_than_states(len(act_uids))
         w_act = raw_w[act_idx]
         w_act = w_act / w_act.sum() if w_act.sum() > 0 else np.ones(len(act_idx)) / len(act_idx)
 
@@ -1218,8 +1223,9 @@ def sector_residual_norms(outside: ResidualOutsideBag) -> Dict[int, float]:
 
 
 def round_residual_outside_bag(args: ReoptScorerArgs, bag: List[Any], E0: float, psi0: np.ndarray) -> ResidualOutsideBag:
-    """residual_outside_bag for this bag and psi_0, computed once: a round's admission and its allocation scorer (and the
-    scorer's call for every active state) read the same result, kept in ``args.residual_of_round``."""
+    """residual_outside_bag for this bag and psi_0, computed once: a round's admission and the exact PT allocation scorer (its
+    call for every active state) read the same result, kept in ``args.residual_of_round``. The residual_norm and en_config
+    scorers do not read it (ucsf_support_residuals)."""
     key = (len(bag), float(E0), np.asarray(psi0, dtype=float).tobytes())
     if args.residual_of_round.get("key") != key:
         args.residual_of_round.update(key=key, value=residual_outside_bag(bag, psi0, args.fcidump_path, args.nelec,
@@ -1494,7 +1500,9 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
 #                  denominator (the note's D_res on the unseen support). Sign- and spin-safe, blind to the gap.
 # With explicit amplitude access both weight by sampling probability (en_config: a configuration's summed probability, since
 # one draw brings it all in), else uniformly. r for every active state is computed once per round in one PyCI operator
-# (ucsf_support_residuals, as admission does). One diagnostics row per scored state: scorer.diagnostics.
+# (ucsf_support_residuals): their own pass over the bag and every active state's unseen determinants, not the round's
+# residual_outside_bag that admission and exact PT read (same numbers, a second H|psi_0> per round; bug ledger O-42,
+# finding 4). One diagnostics row per scored state: scorer.diagnostics.
 
 COUPLING2_FLOOR = 1e-16   # Ha^2: |r_P|^2 below this is treated as no coupling by make_en_config_scorer
 
