@@ -8,7 +8,9 @@
 # without amplitude access; R = 5; spin targeting with spin completion between rounds; analytical rotation (20) after sampling.
 # No pool of states and no list of every sector exist in these runs (main.py since afa5079b).
 #
-# Arms (owner unless marked), every one at R = 5, 3 replicates, the stored seeds (seed_salt as the earlier end-to-end studies):
+# Arms (owner unless marked), every one at R = 5, 5 replicates (declared with 3 and run so on 2026-11-18 10:47-11:34; replicates 4
+# and 5 added the same day after the owner said he expected 5: same commands, the next two seeds of the same seed_salt, which
+# are the seeds of the UCJ-SQD baseline's replicates 4 and 5), the stored seeds (seed_salt as the earlier end-to-end studies):
 #   headline                          admission, exact PT without amplitude access
 #   headline with the other scorer    admission, residual norm (the admission score) without amplitude access
 #   fixed sectors, adaptive shots     every state of the fixed set from round 1 (N2: seniorities 0-2-4-6), exact PT without amplitude access
@@ -20,7 +22,7 @@
 # (experiments/final_policy_convergence_2026-11-16/phase_b_acceptance_runs/states_built_at_admission, the same commands) and copied
 # here (owner: "just copy the results to the new folder and don't rerun everything"); that check also ran R = 3, which is on disk
 # beside R = 5 and not declared. gradual_sector_growth / sector_step are still declared for the admission arm: main.py accepts them
-# when they open every sector at round 2 and ignores them otherwise (their removal is pending; the copied records carry them).
+# when they open every sector at round 2 and refuses them otherwise (their removal is pending; the copied records carry them).
 # Baselines are read from earlier studies, not rerun.
 
 [study]
@@ -29,7 +31,7 @@ name = "n2_10o_final_improved_supercharged_end_to_end"
 label = "N$_2$ (cc-pVDZ, 10e,10o), final configuration: sectors admitted each round and built at admission, exact PT shot allocation; fixed sectors $\\Omega \\in \\{0, 2, 4, 6\\}$ with adaptive and with uniform shot allocation; every EN-CSF angle capped at $\\pi/5$"
 chem_acc_ha = 0.0016
 min_shots = 10000
-fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 10o) active space", "sector admission over every seniority; fixed sectors and uniform shot allocation over $\\Omega \\in \\{0, 2, 4, 6\\}$", "every EN-CSF angle capped at $\\pi/5$, pair rotations ordered by Fermi-level distance"]
+fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 10o) active space", "sector admission over every seniority, starting from the closed-shell sector; fixed sectors and uniform shot allocation over $\\Omega \\in \\{0, 2, 4, 6\\}$, with fixed-reference angles", "every EN-CSF angle capped at $\\pi/5$, pair rotations ordered by Fermi-level distance", "QSENSE energies: after the orbital rotation", "UCJ-SQD: no orbital rotation, no spin targeting"]
 output_dir = "results/n2/final_improved_supercharged_end_to_end"
 sweep_root = "experiments/N2_sweep_final_improved_supercharged_end_to_end_2026-11-18"
 name_knobs = ["senset", "angles", "pp_rot"]
@@ -64,10 +66,10 @@ systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 seed_salt = "n2"
 cache_dir = "experiments/N2_sweep_final_improved_supercharged_end_to_end_2026-11-18/ucsf_cache"
-replicates = 3
+replicates = 5     # 4 and 5 added 2026-11-18 12:00 (the owner expected 5 replicates, as the UCJ-SQD baseline has)
 methods = ["en", "residual_norm", "uniform_sectors"]
 suffix = "spin_admission_Dres_1e-6_states_built_at_admission"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, states built at admission, $\\psi_0$ angles"
+label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6 Ha$^2$, states built at admission, $\\psi_0$ angles"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -128,7 +130,7 @@ systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 seed_salt = "n2"
 cache_dir = "experiments/N2_sweep_final_improved_supercharged_end_to_end_2026-11-18/ucsf_cache"
-replicates = 3
+replicates = 5     # 4 and 5 added 2026-11-18 12:00 (the owner expected 5 replicates, as the UCJ-SQD baseline has)
 methods = ["en"]
 suffix = "spin_fixed_sectors"
 label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6\\}$"
@@ -182,7 +184,7 @@ systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 seed_salt = "n2"
 cache_dir = "experiments/N2_sweep_final_improved_supercharged_end_to_end_2026-11-18/ucsf_cache"
-replicates = 3
+replicates = 5     # 4 and 5 added 2026-11-18 12:00 (the owner expected 5 replicates, as the UCJ-SQD baseline has)
 methods = ["uniform"]
 suffix = "uniform_spin_targeted_final_solve"
 label = "Uniform shot allocation over every state of $\\Omega \\in \\{0, 2, 4, 6\\}$ (non-adaptive), spin-targeted final solve"
