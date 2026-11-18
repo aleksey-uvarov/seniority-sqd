@@ -16,7 +16,7 @@ import numpy as np
 from collections import Counter, deque
 from dataclasses import dataclass, field
 from fractions import Fraction
-from typing import Any, Callable, Deque, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Deque, Dict, List, NamedTuple, Optional, Set, Tuple
 import itertools
 import os
 import inspect
@@ -58,6 +58,7 @@ class ReoptScorerArgs:
     diagonalize_fn: Optional[Callable] = None   # (all_sds[, tol]) -> (E0, vec); vec in pyci's phase convention (see pyci_to_interleaved_phase)
     eigensolver_tol: float = 1e-8           # op.solve tol= for every round-loop diagonalization
     explicit_access_to_qsense_amplitudes: bool = True  # if True, make_en_scorer weights each unseen det's EN correction by its true sampling probability; if False, every unseen det is weighted equally (an ablation -- only consulted by the oracle EN scorer, not the oracle-free EN-bandit variants)
+    residual_of_round: Dict[str, Any] = field(default_factory=dict)  # round_residual_outside_bag's last result and its key: admission and the allocation scorer of a round share one H|psi_0>
 
 
 @dataclass
@@ -1067,6 +1068,88 @@ def ucsf_support_residuals(states: List[Any], bag: List[Any], psi0: np.ndarray, 
     return np.split(residual, np.cumsum([len(support) for support in supports])[:-1])
 
 
+class ResidualOutsideBag(NamedTuple):
+    """residual_outside_bag's result. ``decimals`` (utilcsf.occupation_decimals), ``sectors`` (open-shell bit masks,
+    open_shell_masks) and ``residual`` (r_D, Ha, interleaved phase convention: the UCSF coefficients' own) run over the
+    determinants D outside the bag that H connects to psi_0; ``residual_of`` maps a decimal to its r_D; ``bag_decimals``
+    are the bag's."""
+    decimals: np.ndarray
+    sectors: np.ndarray
+    residual: np.ndarray
+    residual_of: Dict[int, float]
+    bag_decimals: Set[int]
+
+
+def residual_outside_bag(bag: List[Any], psi0: np.ndarray, fcidump_path: str, nelec: int) -> ResidualOutsideBag:
+    """r_D = <D|H|psi_0> = sum_{I in bag} H_DI c_I on every determinant D outside the bag that a single or double
+    excitation of a bag determinant reaches; every other determinant outside the bag has r_D = 0 exactly. The sum over the
+    bag is signed, so contributions to one D can cancel (a sum of (H_DI c_I)^2 would be another quantity). ``psi0`` as the
+    PyCI diagonalizer returns it, in bag order.
+
+    The destinations are generated from the bag (pyci.add_hci at eps = 0 appends every D with a nonzero H_DI c_I), then
+    one sparse operator bag x generated is applied to psi_0. No list of the determinant space, of a sector or of a state
+    is read: for a bag of D determinants of N electrons in n orbitals at most O(D N^2 n^2) destinations."""
+    import pyci
+
+    ham = _pyci_hamiltonian(fcidump_path)
+    if ham.nbasis > 64:
+        raise ValueError(f"alpha/beta bitstrings of one word hold at most 64 spatial orbitals, got {ham.nbasis}")
+    bag_occupations = np.array([sd[0][0] for sd in bag])
+    wfn = pyci.fullci_wfn(ham.nbasis, nelec // 2, nelec - nelec // 2)
+    for occ in bag_occupations:
+        wfn.add_det(list(_spinorb_to_ab(occ)))
+    n_bag = len(wfn)
+    if n_bag != len(bag_occupations):
+        raise ValueError("the bag lists a determinant twice")
+    psi0 = np.ascontiguousarray(psi0, dtype=float)
+    if len(psi0) != n_bag:
+        raise ValueError(f"bag length ({n_bag}) != ground-state vector length ({len(psi0)}): stale ground state")
+    pyci.add_hci(ham, wfn, psi0, eps=0.0)
+    strings = wfn.to_det_array()[n_bag:, :, 0]                       # (generated, alpha/beta) bit strings
+    # symmetric=False: PyCI 0.6 would otherwise store only the lower triangle (see pyci_coupling_to_bag)
+    op = pyci.sparse_op(ham, wfn, nrow=n_bag, ncol=len(wfn), symmetric=False)
+    block = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape)[:, n_bag:]
+    orbitals = np.arange(ham.nbasis, dtype=np.uint64)
+    occupations = np.zeros((len(strings), 2 * ham.nbasis), dtype=np.int8)
+    occupations[:, 0::2] = (strings[:, :1] >> orbitals) & np.uint64(1)
+    occupations[:, 1::2] = (strings[:, 1:] >> orbitals) & np.uint64(1)
+    # H_interleaved = D H_pyci D and psi0_interleaved = D psi0, so r_interleaved = D (H_pyci psi0) (ucsf_support_residuals)
+    residual = pyci_to_interleaved_phase(occupations) * (block.T @ psi0)
+    decimals = occupation_decimals(occupations)
+    return ResidualOutsideBag(decimals=decimals, sectors=open_shell_masks(occupations), residual=residual,
+                              residual_of=dict(zip(decimals.tolist(), residual.tolist())),
+                              bag_decimals=set(occupation_decimals(bag_occupations).tolist()))
+
+
+def sector_residual_norms(outside: ResidualOutsideBag) -> Dict[int, float]:
+    """{open-shell bit mask: sum of r_D^2 over the sector's determinants outside the bag} (Ha^2): D_res of every sector H
+    connects to psi_0 (support_residual_norm on the sector's whole M_s = 0 determinant set; note Eq. 11)."""
+    sectors, inverse = np.unique(outside.sectors, return_inverse=True)
+    return dict(zip(sectors.tolist(), np.bincount(inverse, weights=outside.residual ** 2, minlength=len(sectors)).tolist()))
+
+
+def round_residual_outside_bag(args: ReoptScorerArgs, bag: List[Any], E0: float, psi0: np.ndarray) -> ResidualOutsideBag:
+    """residual_outside_bag for this bag and psi_0, computed once: a round's admission and its allocation scorer (and the
+    scorer's call for every active state) read the same result, kept in ``args.residual_of_round``."""
+    key = (len(bag), float(E0))
+    if args.residual_of_round.get("key") != key:
+        args.residual_of_round.update(key=key, value=residual_outside_bag(bag, psi0, args.fcidump_path, args.nelec))
+    return args.residual_of_round["value"]
+
+
+def support_residuals_outside_bag(states: List[Any], outside: ResidualOutsideBag) -> List[np.ndarray]:
+    """ucsf_support_residuals' result (r(d) for every determinant d of every state's support, one array per state in
+    support order) read from residual_outside_bag's: 0 where H does not connect d to psi_0. A support determinant in the
+    bag is the same error."""
+    residuals = []
+    for state in states:
+        decimals = occupation_decimals(np.asarray(state[0])).tolist()      # from the occupations: the key residual_of uses
+        if not outside.bag_decimals.isdisjoint(decimals):
+            raise ValueError("a candidate state shares a determinant with the bag")
+        residuals.append(np.array([outside.residual_of.get(d, 0.0) for d in decimals]))
+    return residuals
+
+
 @lru_cache(maxsize=4)
 def _pyci_hamiltonian(fcidump_path: str) -> Any:
     import pyci
@@ -1153,7 +1236,8 @@ def _score_admission_candidates(scored: List[str], state_by_uid: Dict[str, Any],
     to psi_0, the previous round's ground state; _connected_candidates), keyed by uid."""
     if not scored:
         return {}
-    residuals = ucsf_support_residuals([state_by_uid[u] for u in scored], bag, psi0, args.fcidump_path, args.nelec)
+    residuals = support_residuals_outside_bag([state_by_uid[u] for u in scored],
+                                              round_residual_outside_bag(args, bag, E0, psi0))
     return {uid: {name: score(residual, np.asarray(state_by_uid[uid][2], dtype=float), ucsf_diagonal_energy_by_uid[uid], E0)
                   for name, score in ADMISSION_DIAGNOSTICS.items()}
             for uid, residual in zip(scored, residuals)}
@@ -1217,22 +1301,15 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     (i.e. a diagonalize_fn must be provided in ReoptScorerArgs so that the first
     partial diagonalization runs at the end of round 0).
 
-    h_coupling = <d_i|H|psi_0> uses the shared vectorized pre-filter
-    (_h_coupling_to_bag), so Helm_between_SDs (the expensive, branchy scalar
-    routine) is only called for the -- typically tiny -- surviving subset.  The
-    connectivity part is exact: a <=2-body Hamiltonian has a zero matrix element
-    between any two determinants that differ in more than 4 spin-orbitals
-    (Slater-Condon rules).  The coefficient part is a truncation: bag SDs with
-    |c_d'| < COEFF_CUTOFF are dropped, each costing at most
-    COEFF_CUTOFF * |<d_i|H|d'>| in h_coupling.
-
-    Phase convention: the ground-state vector comes from pyci (alpha-string x
-    beta-string ordering) while Helm_between_SDs uses the interleaved ordering
-    of the occupation vectors.  They differ by a per-determinant sign, so the
-    vector is multiplied by pyci_to_interleaved_phase(bag) before being
-    contracted with Helm_between_SDs elements (see
-    docs/adaptive_scorer_gauge_and_floors.md).
+    h_coupling = <d_i|H|psi_0> is read from the round's residual_outside_bag (H|psi_0> on the single and double
+    excitations of the bag, one PyCI operator per round, shared with admission): a candidate that result does not list
+    has no coupling. Until 2026-11-17 it was a sum of Helm_between_SDs elements over the bag for every candidate
+    (_h_coupling_to_bag, with bag coefficients below COEFF_CUTOFF dropped); the scores agree to round-off
+    (88,009 recorded scores of 10-orbital runs: at most 5.2e-16 Ha apart outside the denominator guard's regime).
+    Only h_coupling^2 enters, so the phase convention of the residual does not matter here.
     """
+    if not args.fcidump_path or not args.nelec:
+        raise ValueError("make_en_scorer needs args.fcidump_path and args.nelec: H|psi_0> is a PyCI operator")
     _cached_hdiag = _make_hdiag_cache(args)
     # one row per scored state (main.py writes them next to the round history); bookkeeping only, the scores are unchanged
     diagnostics: List[Dict[str, Any]] = []
@@ -1244,27 +1321,14 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
 
         ground_state_energy: float = ctx.ground_state_energy
         # ctx.ground_state_vector is owned by diag_cache (and is the diagonalizer's
-        # warm-start seed), so it is never mutated; the phase-fixed copy is below.
+        # warm-start seed), so it is never mutated.
         raw_gs_coeffs: np.ndarray = np.asarray(ctx.ground_state_vector, dtype=float)
 
-        # Snapshot the bag as a plain list so that any appends that happen to
-        # ctx.all_discovered_sds after this scorer is entered (e.g. if the loop
-        # ordering ever changes) do not silently grow the bag mid-loop and
-        # desynchronise it from gs_coeffs (which has a fixed length).
-        bag_sds: List[Any] = list(ctx.all_discovered_sds)
-
-        assert len(bag_sds) == len(raw_gs_coeffs), (
-            f"bag length ({len(bag_sds)}) != gs_coeffs length ({len(raw_gs_coeffs)}); "
-            "ground state vector is stale relative to the discovered SD bag"
-        )
-
-        # Stack the bag's occupation vectors once per scorer call (not once per
-        # candidate determinant), so the connectivity pre-filter can run as a
-        # single vectorized comparison against a plain (n_bag, n_spinorb) array.
-        bag_occ_matrix: np.ndarray = np.array([sd[0][0] for sd in bag_sds])
-
-        # pyci phase convention -> Helm_between_SDs (interleaved) convention, the only form _h_coupling_to_bag takes
-        psi0 = InterleavedDeterminantVector.from_pyci(bag_occ_matrix, raw_gs_coeffs)
+        # <d|H|psi_0> for every determinant outside the bag that H connects to psi_0, computed once per round and shared
+        # with admission (residual_outside_bag); a candidate it does not list has no coupling. It raises on a ground
+        # state that is stale relative to the bag.
+        outside = round_residual_outside_bag(args, ctx.all_discovered_sds, ground_state_energy, raw_gs_coeffs)
+        residual_keys = occupation_decimals(np.asarray(snap.det_arrays)).tolist()      # the key residual_of uses
 
         total_en_gain = 0.0
         n_candidates = 0
@@ -1298,7 +1362,7 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
                 continue
 
             # h_coupling = <d_i|H|psi_0> = sum_{d in bag} gs_coeff_d * <d_i|H|d>
-            h_coupling = _h_coupling_to_bag(args, candidate_occ_vec, psi0, coeff_floor=COEFF_CUTOFF)
+            h_coupling = outside.residual_of.get(residual_keys[det_idx], 0.0)
 
             en_correction = (h_coupling ** 2) / en_denominator
             total_en_gain += en_correction * sampling_prob

@@ -369,6 +369,85 @@ def test_the_residuals_split_over_several_states_on_a_wider_system(h6, monkeypat
     assert sampler.ucsf_support_residuals([], [_sd(o) for o in bag], psi0, h6["path"], h6["nelec"]) == []
 
 
+def _decimal(occ):
+    return int("".join(map(str, occ)), 2)
+
+
+def test_the_residual_outside_the_bag_is_the_signed_sum_over_the_bag_on_every_determinant_h_connects(h6):
+    """residual_outside_bag against explicit Helm sums over every determinant of H6 outside the bag: the listed ones match,
+    the others have no coupling; grouped by open-shell pattern it gives each sector's D_res; read per state it gives
+    ucsf_support_residuals' arrays."""
+    norb, n = h6["norb"], h6["nelec"] // 2
+    dets = [_det(norb, a, b) for a, b in itertools.product(itertools.combinations(range(norb), n), repeat=2)]
+    bag = dets[::7]
+    rest = [d for d in dets if _decimal(d) not in {_decimal(b) for b in bag}]
+    args = _args(h6)
+    _, psi0 = args.diagonalize_fn([_sd(o) for o in bag], tol=1e-12)
+    helm_psi0 = sampler.pyci_to_interleaved_phase(np.array(bag)) * psi0
+    outside = sampler.residual_outside_bag([_sd(o) for o in bag], psi0, h6["path"], h6["nelec"])
+    explicit = {_decimal(d): sum(c * _helm(h6, d, b) for c, b in zip(helm_psi0, bag)) for d in rest}
+    assert outside.bag_decimals == {_decimal(b) for b in bag} and set(outside.residual_of) <= set(explicit)
+    assert len(outside.residual_of) == len(outside.decimals) == len(outside.sectors) == len(outside.residual)
+    assert all(outside.residual_of.get(d, 0.0) == pytest.approx(r, abs=1e-12) for d, r in explicit.items())
+    assert max(map(abs, explicit.values())) > 1e-3
+    # from one determinant H reaches its single and double excitations only: the others are not listed and have no coupling
+    single = sampler.residual_outside_bag([_sd(dets[0])], np.array([1.0]), h6["path"], h6["nelec"])
+    unlisted = [d for d in dets[1:] if _decimal(d) not in single.residual_of]
+    assert unlisted and all(abs(_helm(h6, d, dets[0])) < 1e-12 for d in unlisted)
+
+    by_sector = {}
+    for d, mask in zip(rest, sampler.open_shell_masks(np.array(rest)).tolist()):
+        by_sector[mask] = by_sector.get(mask, 0.0) + explicit[_decimal(d)] ** 2
+    norms = sampler.sector_residual_norms(outside)
+    assert set(norms) <= set(by_sector) and all(norms.get(m, 0.0) == pytest.approx(v, abs=1e-12) for m, v in by_sector.items())
+
+    states = [[group, [_decimal(d) for d in group], None] for group in (rest[:7], rest[7:60], rest[60:61])]
+    listed = sampler.ucsf_support_residuals(states, [_sd(o) for o in bag], psi0, h6["path"], h6["nelec"])
+    read = sampler.support_residuals_outside_bag(states, outside)
+    assert all(a.shape == b.shape and np.allclose(a, b, atol=1e-12) for a, b in zip(read, listed))
+    with pytest.raises(ValueError, match="shares a determinant with the bag"):
+        sampler.support_residuals_outside_bag([[bag[:1], [_decimal(bag[0])], None]], outside)
+
+
+def test_contributions_from_two_bag_determinants_cancel_in_the_residual(h6):
+    """The residual of a determinant is the signed sum over the bag: with c_2 = -c_1 H_D1 / H_D2 it vanishes on D, while the
+    sum of the squared contributions (which would admit D's sector on its own) does not."""
+    norb, n = h6["norb"], h6["nelec"] // 2
+    dets = [_det(norb, a, b) for a, b in itertools.product(itertools.combinations(range(norb), n), repeat=2)]
+    first = dets[0]
+    second, target, h1, h2 = next((s, d, _helm(h6, d, first), _helm(h6, d, s)) for s in dets[1:] for d in dets[1:]
+                                  if d is not s and abs(_helm(h6, d, first)) > 1e-3 and abs(_helm(h6, d, s)) > 1e-3)
+    in_bag = {_decimal(first), _decimal(second)}
+    helm_psi0 = np.array([1.0, -h1 / h2]) / np.hypot(1.0, h1 / h2)
+    bag = [first, second]
+    psi0 = sampler.pyci_to_interleaved_phase(np.array(bag)) * helm_psi0
+    outside = sampler.residual_outside_bag([_sd(o) for o in bag], psi0, h6["path"], h6["nelec"])
+    assert (h1 * helm_psi0[0]) ** 2 + (h2 * helm_psi0[1]) ** 2 > 1e-7
+    assert abs(outside.residual_of.get(_decimal(target), 0.0)) < 1e-12
+    # the sector still gets the other determinants' residuals, each a signed sum too
+    mask = int(sampler.open_shell_masks(np.array([target]))[0])
+    expected = sum(sum(c * _helm(h6, d, b) for c, b in zip(helm_psi0, bag)) ** 2 for d in dets
+                   if _decimal(d) not in in_bag and int(sampler.open_shell_masks(np.array([d]))[0]) == mask)
+    assert sampler.sector_residual_norms(outside).get(mask, 0.0) == pytest.approx(expected, abs=1e-12)
+
+
+def test_admission_and_the_exact_pt_scorer_of_a_round_share_one_residual(h6, h6_states, monkeypatch):
+    calls = []
+    residual_outside_bag = sampler.residual_outside_bag
+    monkeypatch.setattr(sampler, "residual_outside_bag", lambda *a, **k: calls.append(len(a[0])) or residual_outside_bag(*a, **k))
+    tagged, sector_of = h6_states
+    args = _args(h6)
+    energies = ucsf_diagonal_energies([state for state, _ in tagged], h6["path"], h6["nelec"])
+    _, _, _, summary = sampler.adaptive_sample(
+        tagged_states=tagged, total_shots=SHOTS, wisdom={uid: 1.0 for _, uid in tagged}, scorer=sampler.make_en_scorer(args),
+        rng=np.random.default_rng(0), scorer_args=args, adaptation=1.0, n_rounds=3, per_state_seed=5,
+        sector_of=sector_of, gradual_sector_growth=True, initial_sectors=[0], sector_step=6,
+        sector_admission_scorer="support_residual_norm", sector_admission_threshold=1e-12,
+        ucsf_diagonal_energy_by_uid={uid: float(e) for (_, uid), e in zip(tagged, energies)})
+    # one residual per round with a ground state (rounds 2 and 3), on that round's bag
+    assert calls == [row["cumulative_unique_dets"] for row in summary[:2]]
+
+
 def test_bitstrings_are_exact_beyond_53_orbitals_and_main_agrees():
     from main import spinorb_to_ab_bitstrings
     occ = np.zeros(120)

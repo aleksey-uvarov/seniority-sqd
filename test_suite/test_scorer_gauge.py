@@ -137,7 +137,7 @@ def test_en_scorer_matches_pyci_only_reference(h4):
         round_number=1, total_rounds=2,
         ground_state_energy=E0, ground_state_vector=c,
     )
-    args = ReoptScorerArgs(Enuc=h4["Enuc"], obt=h4["obt"], tbt=h4["tbt"])
+    args = ReoptScorerArgs(Enuc=h4["Enuc"], obt=h4["obt"], tbt=h4["tbt"], fcidump_path=h4["path"], nelec=h4["nelec"])
     score = make_en_scorer(args)(snap, ctx)
 
     # Reference built from pyci's own matrix and vector only (one convention,
@@ -206,7 +206,8 @@ def test_adaptive_sample_survives_a_failed_round_diagonalization(h4):
             raise RuntimeError("simulated eigensolver failure")
         return real(all_sds, tol=tol)
 
-    args = ReoptScorerArgs(Enuc=h4["Enuc"], obt=h4["obt"], tbt=h4["tbt"], diagonalize_fn=flaky)
+    args = ReoptScorerArgs(Enuc=h4["Enuc"], obt=h4["obt"], tbt=h4["tbt"], fcidump_path=h4["path"], nelec=h4["nelec"],
+                           diagonalize_fn=flaky)
     _, _, _, round_summary = adaptive_sample(
         tagged, 40, {"s0": 0.5, "s1": 0.5}, make_en_scorer(args),
         np.random.default_rng(0), args, n_rounds=4)

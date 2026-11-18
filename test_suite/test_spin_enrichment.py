@@ -237,13 +237,11 @@ def test_en_scorer_skips_enrichment_only_candidates(h4):
     norb = h4["norb"]
     hf, cand = _occ([0, 1], [0, 1], norb), _occ([0, 2], [0, 3], norb)
     state = _state([hf, cand], [0.8, 0.6])
-    bag = [_sd(hf), _sd(cand)]
-    E0, vec = make_pyci_diagonalizer(h4["path"], h4["nelec"])(bag, 1e-10)
-    args = ReoptScorerArgs(Enuc=h4["Enuc"], obt=h4["obt"], tbt=h4["tbt"],
-                           fcidump_path=h4["path"], nelec=h4["nelec"])
-    scorer = make_en_scorer(args)
 
-    def score(enrichment_only):
+    def score(bag, enrichment_only):
+        E0, vec = make_pyci_diagonalizer(h4["path"], h4["nelec"])(bag, 1e-10)
+        scorer = make_en_scorer(ReoptScorerArgs(Enuc=h4["Enuc"], obt=h4["obt"], tbt=h4["tbt"],
+                                                fcidump_path=h4["path"], nelec=h4["nelec"]))
         snap = StateSnapshot(
             uid="s", state=state, seen_indices={_decimal(hf)}, unseen_probs={},
             samples_drawn=10, prior_weight=1.0, probabilities=state[2] ** 2,
@@ -254,10 +252,11 @@ def test_en_scorer_skips_enrichment_only_candidates(h4):
                             obt=h4["obt"], tbt=h4["tbt"],
                             extra={'enrichment_only_decimals': enrichment_only})
         ctx.ground_state_energy, ctx.ground_state_vector = E0, vec
-        return scorer(snap, ctx)
+        score = scorer(snap, ctx)
+        return score, scorer.diagnostics[-1]["candidates"]
 
-    assert score(set()) > 0.0                    # unchanged behavior without enrichment
-    assert score({_decimal(cand)}) == 0.0        # the only candidate is already in the bag
+    assert score([_sd(hf)], set())[0] > 0.0                                       # outside the bag: a candidate with a coupling
+    assert score([_sd(hf), _sd(cand)], {_decimal(cand)}) == (0.0, 0)              # in the bag through enrichment: not a candidate
 
 
 # --------------------------------------------------------------------------
