@@ -1171,6 +1171,52 @@ second-order energy of the left-out sectors added (not variational: 0.098 − 0.
   regenerated 12:56-12:58 with 5 replicates, with and without boxes (`final_runs_launch_2026-11-18/boxes_updated/`).
 
 
+### 5.14 The final study at N2 (10e,14o) (owner, 2026-11-18 13:25: "Run 14o")
+
+**Read as:** the final study of §5.8 at 14 orbitals, window 0-13: `studies/n2_14o_window0-13_final_improved_supercharged_end_to_end.toml`
+(`219b9ba5`), the 10-orbital study file with the 14-orbital Hamiltonians and nothing else changed in the method. Declared
+before any run of it. Session's choices, open to the owner: 1e5-1e7 shots (no 1e4 arm at 14 orbitals, as the earlier
+study; 1e8 not declared), replicates 1-3 (4-5 not declared: cost) with the seeds of the earlier 14-orbital study
+(`seed_salt = "n2_14o_window0-13_growth"`), fixed sectors = seniorities 0-2-4-6 (4,096 states, built before round 1 with
+fixed-reference angles), 3 processes at a time, the admission experiment first. Baselines read, not rerun: UCJ-SQD (split
+spins on, 5 replicates) and HCI at the earlier study's thresholds.
+
+**Memory fix before the launch (bug ledger O-43, `3943c7d7`).** `residual_outside_bag` held one PyCI operator over the
+whole bag: 9.7 GB peak for the 64,093 determinants of the cost cell. It now builds the operator for 4,096 bag determinants
+at a time and expands the generated determinants' occupations 262,144 at a time. The determinants are still generated in
+one pass, so their order is unchanged (PyCI appends them in the iteration order of a hash map, which blocks of their own
+could not reproduce), and each block is accumulated into r by SciPy's own column loop, one bag determinant after another,
+so every r_D is the same to the last bit for any block size. Checks: the previous kernel against the new one on two stored
+10-orbital subspaces (18,652 and 8,929 determinants; blocks of 37 to 8,192 rows): same determinants, same order,
+bit-identical residuals and sector norms; the cost cell rerun: byte-identical sampled determinants and round history;
+11 sampled-determinant files of the final study byte for byte the same. Kernel alone on the 14-orbital bag: peak
+footprint 5.9 GB with one operator, 2.3 GB with blocks of 4,096, 27 s either way. The whole cost cell: 9.7 → 5.5 GB peak
+footprint with blocks of 8,192 and no slicing of the occupations (not measured again with the final settings), rounds
+414 → 298 s (the first run shared the laptop with a sweep). Full suite: 958 passed, 3 skipped, 2 failed; both failures read
+`studies/fe2s2_22e16o_growth.toml`, which was moved to `studies/old_adhoc_and_neg/` in the working tree at 13:47 together
+with the two `…_10o_angle_cap_magnitudes.toml` studies (not by this session; left as found).
+
+**Launch.** 2026-11-18 14:32:04, code `219b9ba5`, `experiments/final_policy_convergence_2026-11-16/final_runs_launch_2026-11-18/n2_14o/`
+(`run_n2_14o_final_study.sh`: admission sweep → report → fixed-sector sweeps → report with and without boxes; `status.txt`;
+`memory_guard.sh`: pauses the youngest `main.py` below 15 % free memory, resumes above 30 %; `caffeinate -is` on the chain).
+Sweep root `experiments/N2_14o_sweep_final_improved_supercharged_end_to_end_2026-11-18/`; report
+`results/n2_14o/final_improved_supercharged_end_to_end/`. The 1.50 Å seed state was copied from the cost run's cache (the
+same code built it); the FCI and HCI caches from the earlier study's report. On AC power, 56 % memory free at launch. A
+closed lid pauses the runs.
+
+**1e8 shots added (owner, 14:36: "include 1e8"; read as 1e8 shots for the study, after my note that 1e8 was not declared;
+before any result of the 1e5-1e7 cells).** The earlier 14-orbital study ran 1e8 in its admission arms and its uniform
+baseline and kept fixed sectors with exact PT at 1e5-1e7; here 1e8 is declared for all five arms, with the fixed-sector
+arms last and one process at a time (their subspaces are the largest: 0.5-0.6 million determinants at 1e7 in the earlier
+study), so that every curve of the headline figure has the same budgets if they fit the laptop. The running chain was
+stopped at its first step (SIGSTOP; its sweep, the admission experiment at 1e5-1e7, keeps running) and
+`run_n2_14o_final_study_with_1e8.sh` took over at 14:40. Order: admission 1e5-1e7 (3 processes) → report → the headline
+(exact PT) at 1e8 (2 processes) → report → fixed sectors with exact PT and uniform at 1e5-1e7 (3 processes) → report → the
+other admission scorers at 1e8 (2) → uniform over the fixed sectors at 1e8 (1) → fixed sectors with exact PT at 1e8 (1) →
+report with and without boxes. The 1e8 passes use `n2_14o/study_with_1e8.toml` (the study with shots to 1e8 and those
+process counts; the driver resumes per cell, so they run only the 1e8 cells); it replaces the committed study file when the
+1e5-1e7 sweeps are done.
+
 ## 6. Additional further experiments (omitted for now; owner, 2026-11-17)
 
 Not part of the final configuration, of Phase B's acceptance, or of the Phase C grid unless the owner brings them back.
