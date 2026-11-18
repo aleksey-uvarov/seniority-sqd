@@ -3,6 +3,7 @@ import numpy as np
 import pyscf
 import pyscf.ao2mo
 import ffsim
+import sys
 import time
 import scipy.sparse.linalg as spla
 from itertools import chain
@@ -60,6 +61,23 @@ def bitstring_to_array(s: str) -> np.ndarray:
     return np.array([int(c) for c in s])
 
 
+def ucj_interaction_pairs(connectivity: str, norb: int) -> Optional[tuple]:
+    """(alpha-alpha, alpha-beta) diagonal-Coulomb pairs of the LUCJ ansatz; None (all-to-all) is the UCJ ansatz. The indices are
+    each layer's rotated modes (ffsim applies a layer's diagonal Coulomb in the basis of its orbital rotation, modes ordered by
+    the factorization's eigenvalues), not the FCIDUMP orbitals. Same lists as ffsim 0.0.83 variational/util.py
+    interaction_pairs_spin_balanced ('square', 'heavy-hex');
+    heavy-hex puts alpha-beta pairs on every fourth orbital, the default of ffsim/qiskit/lucj_pass_manager.py and the layout of
+    Robledo-Moreno et al. 2025."""
+    if connectivity == "all_to_all":
+        return None
+    pairs_aa = [(p, p + 1) for p in range(norb - 1)]
+    if connectivity == "square_lattice":
+        return pairs_aa, [(p, p) for p in range(norb)]
+    if connectivity == "heavy_hex":
+        return pairs_aa, [(p, p) for p in range(norb) if p % 4 == 0]
+    raise ValueError(f"unknown connectivity {connectivity}")
+
+
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("fcidump", help="Path to the FCIDUMP file")
@@ -68,6 +86,12 @@ if __name__=="__main__":
     parser.add_argument("--ccsd_preparation", help="CCSD bundle with reference-to-input basis rotation")
     parser.add_argument("--allow_nonconverged_ccsd", action="store_true")
     parser.add_argument("--reps", help="Size of the UCJ ansatz", type=int, default=1)
+    parser.add_argument("--ucj_interaction_pairs_connectivity", choices=["all_to_all", "square_lattice", "heavy_hex"],
+                        default="all_to_all",
+                        help="Diagonal-Coulomb pairs kept (LUCJ); all_to_all is the UCJ ansatz. Without "
+                             "--ucj_compressed_double_factorization the other entries are zeroed after the exact factorization")
+    parser.add_argument("--ucj_compressed_double_factorization", action="store_true",
+                        help="Refit the n_reps-term factorization of t2 (ffsim optimize=True, default optimizer settings)")
     parser.add_argument("--shots", help="Number of measurements", type=int, default=1000)
     parser.add_argument("--seed", help="RNG seed", type=int, default=None)
     parser.add_argument("--eigensolver_tol", type=float, default=None,
@@ -158,7 +182,14 @@ if __name__=="__main__":
 
     rotations = [np.eye(norb)]
     k = len(rotations)
-    operator = ffsim.UCJOpSpinBalanced.from_t_amplitudes(t2, n_reps=args.reps, t1=t1)
+    # Both defaults (None, False) are ffsim's own defaults: the UCJ operator of the stored runs, bit for bit.
+    interaction_pairs = ucj_interaction_pairs(args.ucj_interaction_pairs_connectivity, norb)
+    t_operator = time.perf_counter()
+    operator = ffsim.UCJOpSpinBalanced.from_t_amplitudes(t2, n_reps=args.reps, t1=t1, interaction_pairs=interaction_pairs,
+                                                          optimize=args.ucj_compressed_double_factorization)
+    print(f"UCJ operator: connectivity {args.ucj_interaction_pairs_connectivity}, interaction_pairs (aa, ab) {interaction_pairs}, "
+          f"optimize {args.ucj_compressed_double_factorization}, built in {time.perf_counter() - t_operator:.2f} s",
+          file=sys.stderr)
     reference_state = ffsim.hartree_fock_state(norb, nelec)
     ansatz_state = ffsim.apply_unitary(reference_state, operator, norb=norb, nelec=nelec)
     # CCSD may use an internal HF basis; measurement and every solve use the
