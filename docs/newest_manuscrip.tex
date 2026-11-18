@@ -1,0 +1,519 @@
+\documentclass{article}
+
+\usepackage{PRIMEarxiv}
+
+\usepackage[utf8]{inputenc}   % allow utf-8 input
+\usepackage[T1]{fontenc}      % use 8-bit T1 fonts
+\usepackage{hyperref}         % hyperlinks
+\usepackage{url}              % simple URL typesetting
+\usepackage{booktabs}         % professional-quality tables
+\usepackage{amsfonts}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+\usepackage{bm}
+\usepackage{longtable}
+\DeclareMathOperator{\spn}{span}
+\usepackage{verbatim}
+\usepackage{microtype}
+\usepackage{graphicx}
+\graphicspath{{media/}}       % put all figures under media/
+\usepackage{multirow}
+\usepackage{subcaption}
+\usepackage{cancel}
+\usepackage{xcolor}
+\usepackage{placeins}
+\usepackage[english]{babel}
+\usepackage{braket}           % \ket, \bra, \braket
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{positioning,shapes,arrows.meta,calc,fit,backgrounds,%
+                decorations.pathmorphing,patterns}
+\usepackage{quantikz}
+
+\title{Adaptive Sampling from Quasisymmetry-Adapted Ansätze for Improved\\ Sample-Based Quantum Diagonalization}
+
+
+
+\author{
+Rodrigo A. Reyes Feregrino \\
+  Chemical Physics Theory Group, Department of Chemistry,\\
+  University of Toronto, Toronto, Ontario M5S 3H6, Canada
+  \And
+  Alexey Uvarov \\
+  Chemical Physics Theory Group, Department of Chemistry,\\
+  University of Toronto, Toronto, Ontario M5S 3H6, Canada\\
+  Department of Physical and Environmental Sciences,\\
+  University of Toronto Scarborough, Toronto, Ontario M1C 1A4, Canada
+  \And
+  Tao Zeng \\
+  Department of Chemistry, York University,\\
+  Toronto, Ontario M3J 1P3, Canada
+  \And
+  Artur F. Izmaylov \\
+  Chemical Physics Theory Group, Department of Chemistry,\\
+  University of Toronto, Toronto, Ontario M5S 3H6, Canada\\
+  \texttt{artur.izmaylov@utoronto.ca}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+    Sample-Based Quantum Diagonalization (SQD) has recently emerged as a leading hybrid quantum-classical algorithm to solve electronic structure problems in the era of Noisy Intermediate-Scale Quantum Computers (NISQ). In SQD, we repeatedly prepare an ansatz state in a quantum device, and then measure it in the computational basis. The span of the set of sampled determinants defines a subspace onto which we project and diagonalize a Hamiltonian. This has shown promising results, but suffers from two problems: sample repetition and insufficient effective support alignment between the sampling ansatz and the target ground state (which creates bloated subspaces). We address and greatly mitigate these problems by changing the ansatz state, and sampling strategy: rather than sampling from one (Local) Unitary Cluster Jastrow state, we sample from several support-disjoint states, coming from the basis of the Quantum Seniority-based Subspace Expansion algorithm. Using SQD's classical wavefunction at different sampling stages, we can adaptively change the number of measurements allocated to each state, and even the set of circuits we sample from. This effectively reformulates SQD as a sector discovery and online shot allocation problem, and leaves the door open to many further improvements of the framework. \\
+
+    
+    
+\end{abstract}
+
+\section{Introduction}
+
+The Hilbert space is a big place. To explore big places, it is useful to make maps. In particular, any collection of mutually commuting hermitian operators $\{S_i\}$ can partition that space into orthogonal \textit{sectors}, labeled by the corresponding set of eigenvalues.  Exact symmetries, such as particle number and total spin, provide a familiar example, but commutation with the Hamiltonian is not required to draw the map - we refer to those who don't obey exact commutation as \textit{quasisymmetries}. The useful question is whether more general partitions into sectors - maps - can help optimize the search for a target state.
+
+
+Selected Configuration Interaction (SCI) already navigates such maps: it explores the exponentially large Hilbert space and selects a manageably small number of electronic configurations, to construct a variational wavefunction. Sample-based Quantum Diagonalization (SQD), is a type of SCI, which obtains candidate determinants from quantum measurements and determines their coefficients by classical diagonalization. Its effectiveness therefore depends on both the sampling distributions and the measurement budget - ignoring quantum hardware implementation nuances - which makes any possibility to change the probability distribution, or choose from several options very consequential. 
+
+Classical counterparts to SQD, such as Heat-bath Configuration Interaction (HCI) \cite{holmesHeatBath2016}, and its semistochastic extension (SHCI); and Configuration Interaction using Perturbative Selection made Iteratively (CIPSI) already have shown great progress. In the language of our map, individual determinants are the finest sectors: their labels are the joint eigenvalues of the spin-orbital occupation-number operators. They iteratively construct a variational wavefunction in a small subspace, and then select new determinants to add, based on the information provided by that last diagonalization.
+
+
+At the same time, allocating a finite budget to explore a space with uncertain rewards has been extensively studied in discrete optimization and online learning. Choosing where to start, which sectors to explore next, and how many samples to allocate to each becomes a sequential decision problem: we must use the information collected so far to decide where the next measurements are most valuable.
+
+Thus, in this paper we try to bring all these perspectives together. We generalize the concept exact symmetries of the Hamiltonian as a way to introduce structure to the Hilbert space, to any $\{S_i\}$ as defined above; we take from CIPSI and HCI the iterative growth of variational subspace sectors using energy gradient heuristics; and we take from online allocation literature the idea of adaptive budget distribution strategies for approximating optimal sector discovery and optimal expected variational subspace energy. 
+
+\section{Theory}
+
+\subsection{Electronic Structure problem}
+The main object of study in electronic structure theory is the second quantized electronic Hamiltonian $\hat{H}$. Formally, $\hat{H}$ is a hermitian operator acting on a many-body Fock space,
+\begin{align}
+  \hat H = \sum_{pq} h_{pq}\, a^\dagger_p a_q
+         + \tfrac12 \sum_{pqrs} g_{pqrs}\, a^\dagger_p a^\dagger_q a_s a_r
+         + h_{\mathrm{nuc}},
+  \label{eq:h}
+\end{align}
+where $a^\dagger_p, a_p$ are fermionic creation/annihilation operators on spin-orbital $p$.  $h_{pq}$ and $g_{pqrs}$ are the one- and two-electron molecular integrals. The scalar $h_{\mathrm{nuc}}$ is the nuclear repulsion energy, multiplying the identity. Practically, the eigenvalues of $\hat H$ tell us the energy levels of the modeled system. We seek the lowest eigenvalue in a specified particle-number and spin sector, with normalized eigenstate $\ket{\psi_0}$; all energies are in atomic units.
+
+\subsection{SQD}
+...Jordan-Wigner, UCJ, LUCJ, we ignore noise and configuration recovery...
+
+\subsection{Symmetry and Quasisymmetry sectors}
+Let $\mathcal{H}$ be a finite-dimensional Hilbert space (the Fock space is a special case) with  dimension $D$. Let $\hat S_0,\ldots,\hat S_{k-1}$ be mutually commuting Hermitian operators on $\mathcal H$. It is a well-established linear algebra fact that these operators admit a common orthogonal eigenbasis. %\footnote{Hermiticity guarantees complete orthogonal eigenbasis for each $\hat S_i$, by spectral theorem, so vectors in eigenspaces with different eigenvalues are orthogonal. Mutual commutativity guarantees that each operator's eigenspaces are invariant under each other's action. Combining both properties gives us a way to construct a common eigenbasis}
+ Each basis ket therefore has a definite eigenvalue under every $\hat S_i$, although several basis kets may share the same combination of eigenvalues.
+
+For each operator $\hat S_i$, let $\Lambda_i$ denote its set of distinct
+eigenvalues. For $\lambda\in\Lambda_i$, let $\hat P^{(i)}_\lambda$
+be the orthogonal projector onto the corresponding eigenspace.
+A joint label is an ordered tuple
+$\boldsymbol\lambda=(\lambda_0,\ldots,\lambda_{k-1})
+\in\Lambda_0\times\cdots\times\Lambda_{k-1}$.
+It labels the simultaneous eigenspace
+\begin{align}
+    \mathcal H_{\boldsymbol\lambda}
+    =
+    \bigl\{
+        \ket{\psi}\in\mathcal H :
+        \hat S_i\ket{\psi}=\lambda_i\ket{\psi}
+        \text{ for every } i=0,\ldots,k-1
+    \bigr\}.
+    \label{eq:joint-sector}
+\end{align}
+We call each nonzero simultaneous eigenspace a \emph{sector}.
+Not every combination of individual eigenvalues need occur; let
+$\mathcal L$ denote the set of joint labels for which
+$\dim\mathcal H_{\boldsymbol\lambda}>0$. In general, it can grow exponentially with the number of qubits.
+
+In the common eigenbasis, each $\hat P^{(i)}_{\lambda_i}$ retains
+exactly the basis kets with eigenvalue $\lambda_i$ under $\hat S_i$.
+Their product therefore retains exactly those with the full joint
+label $\boldsymbol\lambda$. Thus, the orthogonal projector onto
+$\mathcal H_{\boldsymbol\lambda}$ is
+\begin{align}
+    \hat\Pi_{\boldsymbol\lambda}
+    =
+    \prod_{i=0}^{k-1}\hat P^{(i)}_{\lambda_i}.
+    \label{eq:joint-sector-projector}
+\end{align}
+Distinct sectors are mutually orthogonal and together span the full
+space:
+\begin{align}
+    \mathcal H
+    &=
+    \bigoplus_{\boldsymbol\lambda\in\mathcal L}
+    \mathcal H_{\boldsymbol\lambda},
+    &
+    \ket{\psi}
+    &=
+    \sum_{\boldsymbol\lambda\in\mathcal L}
+    \hat\Pi_{\boldsymbol\lambda}\ket{\psi}.
+    \label{eq:sector-decomposition}
+\end{align}
+This construction does not require the label operators to commute with the Hamiltonian.
+
+\begin{comment}
+    If $\hat{H}$  happens to commute with all the symmetries, then it preserves each sector and is block diagonal with respect to Eq.~\eqref{eq:sector-decomposition}. The labels are then conserved
+quantum numbers, and the sectors are \emph{exact symmetry sectors}. Otherwise, the same
+orthogonal decomposition remains valid, but the Hamiltonian can
+couple different sectors. Approximate commutation can motivate
+interpreting the label operators as \emph{quasisymmetries}. However, small commutators alone do not
+guarantee that the ground state is concentrated in a few sectors.
+The sector construction itself requires neither exact nor approximate
+conservation.
+\end{comment}
+
+
+For sampling, a further property matters: orthogonality of sectors
+does not by itself imply disjoint support in the measurement basis.
+If the label operators are diagonal in that basis, every measurement
+basis ket belongs to exactly one sector. States confined to different
+sectors then have disjoint measurement supports. This is the property
+used below to organize sampling with local-seniority labels.
+
+
+
+
+\subsection{QSENSE states: orthogonal, support-disjointed, and chemically meaningful}
+\label{sec:qsense-states}
+Q-SENSE instantiates the preceding sector construction using local
+seniority~\cite{Patel_Jayakumar_Huang_Zeng_Izmaylov_2026}. For a fixed
+frame of $M$ spatial orbitals, let
+\begin{align}
+    \hat\Omega_i
+    &=\hat n_{i\uparrow}+\hat n_{i\downarrow}
+      -2\hat n_{i\uparrow}\hat n_{i\downarrow},
+    &\hat\Omega&=\sum_{i=0}^{M-1}\hat\Omega_i,
+    &\hat n_{i\sigma}&=a_{i\sigma}^{\dagger}a_{i\sigma}.
+    \label{eq:qsense-local-seniority}
+\end{align}
+The local eigenvalue is one for a singly occupied orbital and zero otherwise. We write its eigenvalue as $\omega_i\in\{0,1\}$ and use $\alpha=(\omega_0,\ldots,\omega_{M-1})\in\mathcal L$ for a sector label; $\Omega_\alpha=\sum_i\omega_i$ is its global seniority. Thus, $\alpha$
+specifies the pattern of unpaired electrons. These diagonal labels give the disjoint-support partition described above.
+
+For distinct spatial orbitals $i$ and $a$, define the anti-Hermitian pair-excitation generator
+\begin{align}
+    \hat T_{ia}
+    &=a_{a\uparrow}^{\dagger}a_{a\downarrow}^{\dagger}
+      a_{i\downarrow}a_{i\uparrow}
+      -a_{i\uparrow}^{\dagger}a_{i\downarrow}^{\dagger}
+       a_{a\downarrow}a_{a\uparrow}.
+    \label{eq:qsense-pair-generator}
+\end{align}
+Its first term transfers a singlet pair from a doubly occupied orbital
+$i$ to an empty orbital $a$; the second reverses the transfer.
+A Q-SENSE state dresses a normalized configuration state function
+(CSF) $\ket{\Phi_\alpha}\in\mathcal H_\alpha$, with the target particle number,
+total spin and spin projection, using these pair rotations,
+\begin{align}
+    \ket{\phi_\alpha}
+    &=\hat W_\alpha(\bm\theta_\alpha)\ket{\Phi_\alpha},
+    \label{eq:implementation-sampling-state}\\
+    \hat W_\alpha(\bm\theta_\alpha)
+    &=e^{\theta_{\alpha,m_\alpha}\hat T_{\alpha,m_\alpha}}
+      \cdots e^{\theta_{\alpha,1}\hat T_{\alpha,1}}.
+    \label{eq:qsense-pair-product}
+\end{align}
+Here $m_\alpha$ is the number of rotations,
+$\bm\theta_\alpha\in\mathbb R^{m_\alpha}$ is their angle vector, and
+each $\hat T_{\alpha,k}$ is a selected generator $\hat T_{ia}$,
+with the factor labeled 1 acting first. These rotations preserve every
+local seniority and the seed's particle number, total spin, and spin
+projection. Rotations sharing an orbital generally do not commute.
+Seed selection, angles, and gate ordering are specified in
+Implementation Details. Here these states supply the samples used by SQD.
+
+After each sampling round, each new Slater determinant (SD) is used to
+generate all spin reassignments of its singly occupied orbitals at fixed
+spin projection $M_S$, the eigenvalue of $\hat S_z$. This \emph{spin completion}
+enriches the determinant pool and makes it closed under $\hat S^2$.
+Selecting the target total-spin root remains a separate requirement.
+
+\section{Methods}
+
+First, draw the map. We choose an orbital frame, a set of mutually commuting operators that label its sectors, and a recipe\footnote{The recipe need only
+construct states as their sectors are admitted; neither all sectors nor
+all circuits need be enumerated in advance.} for constructing sampling states within each sector. The labels organize the search space; the states give us something to sample do we can run SQD. Imposed exact quantum numbers (e.g., particle number, total spin) are specified separately. In this paper, we instantiate the framework using local seniority sectors and Q-SENSE sampling states throughout. Other choices are possible extensions and are not investigated here. 
+
+
+A map alone does not tell us where to go or how to get there. A \emph{policy} $\varphi$ is a rule for choosing the next action using the information available so far (e.g. current determinant pool current variational vector, current set of sectors). A sector-discovery policy proposes and admits additional sampling states, while an allocation policy distributes shots among the available states. Measurements enlarge the determinant pool, and classical
+diagonalization supplies an updated reference for the next round. This is
+a batched online decision process: later choices respond to earlier
+observations. Our objective is to minimize the expected final variational
+energy at a fixed measurement budget.
+
+Throughout, $\mathcal S$ denotes the full determinant pool used for
+diagonalization, including spin-completion partners, and
+$V(\mathcal S)=\spn\{\ket d:d\in\mathcal S\}$. We write
+$E_0(\mathcal S)$ for the lowest Ritz energy in the target symmetry
+subspace of $V(\mathcal S)$, and $\ket{\psi_{\rm ref}}$ for its normalized
+Ritz eigenvector, with $E_{\rm ref}=E_0(\mathcal S)$.
+The policies must produce a nonempty target subspace before diagonalization.
+
+
+It does not escape us that there exists an obvious analogy to formal online learning and reinforcement learning theory. After $N$ shots, the final determinant pool $\mathcal S_N$
+is random. Our ideal objective is
+\begin{align}
+    \min_{\varphi\in\mathcal P_N}
+    \mathbb E_\varphi[E_0(\mathcal S_N)],
+    \label{eq:policy-main-objective}
+\end{align}
+where $\mathcal P_N$ denotes admissible policies under the shot budget and the specified rules for generating candidates, accessing information, and computing scores. The expectation includes measurement outcomes and any
+randomization in the policy. This perspective connects the iterative selection used in selected CI methods~\cite{huronIterative1973,holmesHeatBath2016,sharmaSemistochastic2017} with online learning and resource allocation~\cite{shalevShwartzOnline2012} theory. This framing guided some of the chosen heuristics and can be used to interpret the results.  However, the tested exploration bonuses and sliding window averages did not provide a consistent benefit; this does not establish a limitation of bandit methods generally. We leave the formal policy interpretation and the limits of the bandit analogy to Appendix~\ref{app:allocation-scorers}.
+
+
+
+\subsection{Adaptive Shot Allocation versus Adaptive Sector Discovery}
+
+Should you try a new restaurant, or instead maybe try a new dish at your favourite restaurant? Sector selection determines which regions of the Hilbert space we sample, while allocation determines how many shots their sampling states receive. We can keep the sector set fixed and adapt only the allocation, or expand the set as the calculation proceeds. The two policies can be chosen separately, although both respond to the evolving determinant pool and its current ground state. 
+
+Energy guides both scores. For sector admission, a projected wavefunction gradient measures the opportunity for first-order energy descent into a candidate sector. For shot allocation, perturbative scores quantify the
+energetic importance of determinants that remain to be recovered. To keep successive rounds tied to the same target problem, reference updates must retain the prescribed exact quantum numbers.
+
+\subsection{Adaptive sampling with Fixed Sector Set}
+
+Start with a pre-defined set of sectors  $\xi\subseteq\mathcal L$.  A global-seniority restriction gives one coarse choice. bounding the maximum allowed seniority independently of $M$ reduces the number of local-seniority patterns from exponential to polynomial in $M$.  A preliminary CSF diagonalization gives another coarse choice:  we build a candidate CSF pool, diagonalize the Hamiltonian in its span, and retain representatives whose squared ground-state coefficients exceed a threshold $\epsilon$. With one representative per local seniority pattern, this also selects the sectors. We can combine coarse metrics: first select global seniorities, then diagonalize in the span of a reduced CSF basis.
+
+Now spend the shots. We divide the budget into rounds, collect determinants, and diagonalize the Hamiltonian in their span. The resulting  ground state supplies the reference for rescoring the sampling states. The scores guide the next round's allocation. Sample, update, repeat. Hyperparameters to tune include which scorer to choose, how many rounds run the algorithm for, and how much sampling budget to devote to an initial uniform sampling across all sectors exploration. We explore and recommend some default choices. Once that is decided, we just sample, update, repeat. 
+
+
+\begin{algorithm}[H]
+\caption{Adaptive Sample Reallocation}
+\label{alg:adaptive}
+\begin{algorithmic}[1]
+\Require States $\{\ket{\phi_\alpha}\}_{\alpha=1}^k$, budget $N$, rounds $R$,
+         scorer $G$.
+\Ensure Pooled set of unique Slater determinants $\mathcal S$
+\State $\mathcal S \gets \emptyset$,\; $\mathcal S_\alpha \gets \emptyset\;\forall\alpha$,\
+\State $n_\alpha^{(1)} \gets \lfloor \frac{N}{R}\rfloor\;\forall\alpha$ \Comment{round 1: uniform first look}
+\State Draw $n_\alpha^{(1)}$ from $\ket{\phi_\alpha}\;\forall\alpha$; update $\mathcal S_\alpha,\mathcal S$;\;
+\Comment{We can increase $n_\alpha^{(1)}$ beyond $\lfloor \frac{N}{R}\rfloor $ to add more "exploration" budget}
+\State Diagonalize $\hat H$ on $\mathcal S \to \ket{\psi_{\text{ref}}^{(1)}}, E_{\text{ref}}^{(1)}$
+\For{$r = 2, \dots, R$}
+    \For{$\alpha = 1, \dots, k$}
+        \State $\hat G_\alpha^{(r)} \gets G\big(\alpha;\, \mathcal S^{(r-1)},\, \ket{\psi_{\text{ref}}^{(r-1)}},\, E_{\text{ref}}^{(r-1)}\big)$
+    \EndFor
+    \State $n_\alpha^{(r)} \gets \big\lfloor \tfrac{N}{R}\cdot \hat G_\alpha^{(r)}/ \sum_\gamma \hat G_\gamma^{(r)}\big\rfloor\;\forall\alpha$ 
+    \State Draw $n_\alpha^{(r)}$ from $\ket{\phi_\alpha}\;\forall\alpha$; update $\mathcal S_\alpha,\mathcal S$
+    \State Diagonalize $\hat H$ on $\mathcal S \to \ket{\phi_0^{(r)}}, E_0^{(r)}$
+\EndFor
+\State \Return $\mathcal S$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Adaptive Sampling with Expanding Sector Set}
+Assume the quasisymmetry labels are fixed. Choose a sector-admission scorer $G^{\rm sect}$, a shot-allocation scorer $G^{\rm shot}$, and a candidate-proposal rule $\varphi^{\rm prop}$, all components of the overall policy $\varphi$.
+
+
+
+0. Let $\mathcal{S}$ be the set of all sampled SDs. At the very beginning $\mathcal{S} = \emptyset$\\
+
+1. Pick a reference state $\ket{\psi_{ref}}$.  This also defines a nonempty initial sector set $\xi^{(0)}$ such that $\ket{\psi_{ref}} \in \bigoplus_{\alpha\in\xi^{(0)}}\mathcal H_\alpha$; this defines which sectors we start sampling from.
+
+For example, the reference can be the Hartree-Fock state, or one can use a low bond-dimension DMRG state to identify the most important symmetry sectors under some threshold (for example, we can look at the global seniority sector with highest weight in $\ket{\psi_{\text{DMRG}}}$, diagonalize over it, and take that as our reference). $\ket{\psi_{ref}}$ is also used, through PT, to define the angles of pair excitations in Q-SENSE states built for each sector in this initial screen.\\
+
+
+2. For each round $r=1,\ldots,R$:
+\begin{enumerate}
+    \item Let $\xi_{\rm curr}=\xi^{(r-1)}$ be the set of already retained sectors at the beginning of $r$. 
+    \item Propose candidates sectors to expand search space, according to $\varphi^{\rm prop}$. If $r=1$ then this step is trivial. 
+    \item Score each candidate according to $G^{\text{sect}}$. Depending on the scorer, it may be necessary to construct a vector in each candidate sector in order to score it.
+    \item Allow sectors according to some threshold $\epsilon_1$. Let $\xi_{\rm new}$ be the set of newly added sectors. 
+    \item Set $\xi^{(r)}=\xi_{\rm curr}\cup\xi_{\rm new}$ and construct any newly needed sampling states.
+    \item Now we allocate SQD samples. See \ref{alg:adaptive}. This enlarges the current set of determinants $\mathcal{S}^{(r)}$. Depending on $G^{\text{shot}}$, it may be necessary to take some i.i.d. samples to each $\ket{\phi_{\alpha}}$ to have a "prior" for that sector. More than one iteration of sampling allocation could occur here, but default is 1. 
+    \item Spin-complete the cumulative pool $\mathcal S^{(r)}$ and rediagonalize at the target spin to update $\ket{\psi_{\rm ref}^{(r)}}$ and $E_{\rm ref}^{(r)}$
+    
+\end{enumerate}
+
+3. Diagonalize $\hat{H}$ classically, in the span $\mathcal{S}$. \\
+
+4. Since the quasisymmetry sectors could be basis-dependent, and finding optimal orbital rotations for the full $\hat{H}$ can get prohibitively expensive really quickly, we propose optimizing the spatial orbitals used by the retained determinant expansion. We minimize the electronic energy itself:
+\begin{align}
+    \min_{\bm\kappa}\quad
+    h_{\rm nuc}
+    +\sum_{pq}h_{pq}(U(\bm\kappa))\,\gamma_{pq}
+    +\tfrac12\sum_{pqrs}g_{pqrs}(U(\bm\kappa))\,\Gamma_{pqrs},
+    \label{eq:orbital-step}
+\end{align}
+where, for the current normalized CI state $\ket\psi$, $\gamma_{pq}=\bra\psi a_p^\dagger a_q\ket\psi$ and $\Gamma_{pqrs}=\bra\psi a_p^\dagger a_q^\dagger a_s a_r\ket\psi$ are the one- and two-particle reduced density matrices in the convention of Eq.~\eqref{eq:h}. $U(\bm\kappa)=e^{\bm\kappa}$ with $\bm\kappa^{\mathsf T}=-\bm\kappa$ on the allowed spatial-orbital pairs; the same rotation acts on both spin components. The density matrices are
+held fixed during this orbital step; a subsequent diagonalization in the rotated determinant basis updates the CI coefficients. This can be done iteratively until some convergence threshold. Note that these RDMs are constructed in the small sampled subspace, so this stays computationally tractable. 
+
+
+
+\section{Implementation Details}
+
+\subsection{Constructing Q-SENSE states}
+For the states of Sec.~\ref{sec:qsense-states}, we use one seed CSF per local-seniority pattern, with the lowest-index available orbitals doubly occupied and one genealogical coupling having nonzero coefficients on all compatible spin assignments of that spatial occupation. For a selected sector set $\xi$, these representatives form a \emph{reduced CSF basis} for $\mathcal B_\xi=\operatorname{span}\{\ket{\Phi_\alpha}:\alpha\in\xi\}$, not for the full sectors. The construction window is the full orbital set of the chosen Hamiltonian, without an additional near-Fermi restriction.
+
+For the circuit in Eq.~\ref{eq:qsense-pair-product}, we use perturbative angles without variational circuit optimization: The original QSENSE paper uses second-order M\o ller--Plesset (MP2)
+amplitudes, but those have two problems for our purposes: first, their formulations assumes closed-shell RHF reference and orbital frame. The closed-shell description fails even qualitatively for some of our systems, like stretched N2 and [2Fe-2S] clusters, and the RHF orbital frame assumption imposes an unnecessary restriction on future orbital optimization extensions, and on cases where a Hamiltonian in some other frame (e.g., CASSCF from a larger space) is provided. Second, using an evolving multiconfigurational reference requires a different perturbative partition from conventional MP2.
+
+Therefore, our angles come from Epstein--Nesbet-type perturbative energy: Let $V=\spn\{\ket d:d\in\mathcal S\}$, and let $\ket{\psi_{\rm ref}}$ be its normalized Ritz reference, with
+$E_{\rm ref}=\bra{\psi_{\rm ref}}\hat H\ket{\psi_{\rm ref}}$. Choose an orthonormal basis $\{\ket{\varphi_i}\}_i$ of $V^\perp$ compatible with the imposed exact quantum numbers (for our construction the computational basis works). The zeroth-order
+operator is
+\begin{align}
+  \hat H_0 \;&=\;
+  \underbrace{\sum_{d,d'\in\mathcal S}
+    \bra{d}\hat H\ket{d'}\,\ket{d}\bra{d'}}
+    _{\text{exact on }V}
+  \;+\;
+  \underbrace{\sum_{\varphi_i\in V^\perp}
+    \bra{\varphi_i}\hat H\ket{\varphi_i}\,
+    \ket{\varphi_i}\bra{\varphi_i}}
+    _{\text{diagonal on }V^\perp},
+  \qquad \hat V = \hat H - \hat H_0.
+  \label{eq:h0-split}
+\end{align}
+
+For a CSF $\ket\Phi$ with orbital $i$ doubly occupied and orbital $a$ empty, let $\ket{\Phi^{(ia)}}=\hat T_{ia}\ket\Phi$. When both CSFs belong to the chosen orthonormal external basis, their first-order coefficients are
+\begin{align}
+    c_1&=\frac{\bra\Phi\hat H\ket{\psi_{\rm ref}}}
+                   {E_{\rm ref}-\bra\Phi\hat H\ket\Phi},
+    &c_2&=\frac{\bra{\Phi^{(ia)}}\hat H\ket{\psi_{\rm ref}}}
+                   {E_{\rm ref}-\bra{\Phi^{(ia)}}\hat H\ket{\Phi^{(ia)}}}.
+    \label{eq:pt-pair-coefficients}
+\end{align}
+This requires nonzero denominators; small gaps can invalidate the perturbative approximation. The unnormalized first-order wavefunction estimate is
+\begin{align}
+    \ket{\psi_{\rm ref}}+c_1\ket\Phi+c_2\ket{\Phi^{(ia)}}+\cdots.
+    \nonumber
+\end{align}
+A CSF in a sector absent from $V$, together with its pair-excited partner, is external because pair rotations preserve local seniorities.
+
+Restricted to $\spn\{\ket\Phi,\ket{\Phi^{(ia)}}\}$, the pair rotation is
+\begin{align}
+    e^{\theta\hat T_{ia}}\ket\Phi
+    =\cos\theta\ket\Phi+\sin\theta\ket{\Phi^{(ia)}}.
+\end{align}
+It moves one electron pair without rotating the orbital frame or changing
+the singly occupied pattern. For real wavefunctions, we aim to match the
+signed coefficient ratio in the ground state:
+\begin{align}
+    \tan\theta=\frac{C_{\Phi^{(ia)}}}{C_\Phi},
+    \qquad C_X=\braket{X|\psi_0},
+\end{align}
+when $C_\Phi\ne0$. Replacing the unknown coefficients by $c_1,c_2$ gives,
+for real $c_1\ne0$,
+\begin{align}
+    \theta_{\alpha,ia}
+    =\operatorname{arctan2}\bigl(c_2,c_1\bigr),
+    \qquad \ket\Phi=\ket{\Phi_\alpha}.
+    \label{eq:pt-pair-angle}
+\end{align}
+The approximation $\theta_{\alpha,ia}\approx c_2/c_1$ requires
+$|c_2/c_1|\ll1$, not merely small individual coefficients. This treats each pair in isolation and neglects interference between rotations sharing orbitals. Matching coefficients pair by pair is a design choice, not something shown to be optimal for SQD.\footnote{A zero first-order coefficient does not generally imply negligible ground-state weight: indirect couplings can contribute at higher order. When the direct estimates provide no usable sampling angle, we use heuristic donor angles; the self-reference case has a separate rule capped at $\pm\pi/4$. If either CSF overlaps the reference model space, its existing amplitude must be accounted for rather than applying Eq.~\eqref{eq:pt-pair-coefficients} as an external-only formula. These cases are deferred to
+Appendix~\ref{app:state_construction}.}
+
+Finally, pair rotations sharing an orbital generally do not commute, so we must pick an order. We order retained rotations by their individual
+lowering of a fixed reduced-CSF-space energy, with the largest lowering
+acting first; the precise comparison is deferred to
+Appendix~\ref{app:state_construction}.
+
+For the scoring formulas, define
+\begin{align}
+    p_\alpha(d)&=|\braket{d|\phi_\alpha}|^2,
+    &\mathcal D_\alpha&=\{d:p_\alpha(d)>0\},
+    &\mathcal U_\alpha&=\mathcal D_\alpha\setminus\mathcal S.
+    \label{eq:sampling-supports}
+\end{align}
+Thus $\mathcal D_\alpha$ is the state's accessible determinant support, which can be smaller than the full sector, and $\mathcal U_\alpha$ contains its determinants outside the current diagonalization pool. All of these quantities refer to the current round.\\
+
+* An acceptable policy for state prep could also be to just decide the angles using the $\ket{\psi_{\text{ref}}}$ from the first round, and never re-computing them. In that case, MP2 or some other heuristic could plausibly work. Again, no claims of optimality. This is what the version with a fixed number of sectors does. \\
+
+\subsection{Scoring Sectors}
+For a candidate $\alpha\notin\xi$, let $\hat\Pi_\alpha$ be its sector projector from Eq.~\eqref{eq:joint-sector-projector}. Assume the current reference is supported within the retained sectors, so $\hat\Pi_\alpha\ket{\psi_{\rm ref}}=0$. For normalized $\ket\delta\in\mathcal H_\alpha$, the normalized variation $\ket{\psi(t)}=(\ket{\psi_{\rm ref}}+t\ket\delta)/\sqrt{1+t^2}$ has
+energy derivative $2\operatorname{Re}\bra\delta\hat H\ket{\psi_{\rm ref}}$
+at $t=0$. Minimizing over $\ket\delta$ gives $-2\sqrt{R_\alpha^{\rm sect}}$,
+where the squared projected residual norm is
+\begin{align}
+    R_\alpha^{\rm sect}
+    &=\bra{\psi_{\rm ref}}\hat H\hat\Pi_\alpha\hat H\ket{\psi_{\rm ref}}.
+    \label{eq:sector-residual}
+\end{align}
+It needs no trial state or perturbative denominator, has units of Ha$^2$, and ranks first-order descent opportunities rather than estimating a finite energy decrease. With $G^{\rm sect}=R^{\rm sect}$, sectors with
+$R_\alpha^{\rm sect}>\epsilon_1$ are admitted while the reference is held
+fixed. Here $\epsilon_1$ also has units of Ha$^2$. This formula scores the
+whole candidate sector; restricting it to accessible external sampling
+support gives the residual score below. Other scorers are deferred to
+Appendix~\ref{app:sector-scorers}.
+
+\subsection{Scoring Marginal Shot Gains}
+
+\label{sec:implementation-shot-scores}
+
+We use energetic importance as a surrogate for the benefit of further sampling. The unweighted exact-PT score is \begin{align}
+    G_\alpha^{\rm PT}
+    &=\sum_{\substack{d\in\mathcal U_\alpha\\
+                      h_{dd}-E_{\rm ref}>\varepsilon_{\rm den}}}
+       \frac{|\bra d\hat H\ket{\psi_{\rm ref}}|^2}
+            {h_{dd}-E_{\rm ref}},
+    &h_{dd}&=\bra d\hat H\ket d.
+    \label{eq:implementation-unweighted-pt}
+\end{align}
+Here $\varepsilon_{\rm den}>0$ is an energy-valued denominator cutoff; terms failing the cutoff are omitted. This score requires access to sampling support and external Hamiltonian couplings, but not the magnitudes of the sampling-state amplitudes. The score has units of energy, and the allocation policy converts it into shot counts.
+
+A denominator-free allocation alternative is
+\begin{align}
+    R_\alpha^{\rm shot}
+    &=\sum_{d\in\mathcal U_\alpha}
+        |\bra d\hat H\ket{\psi_{\rm ref}}|^2
+      =\|\hat Q_\alpha(\hat H-E_{\rm ref})\ket{\psi_{\rm ref}}\|^2,
+    &\hat Q_\alpha&=\sum_{d\in\mathcal U_\alpha}\ket d\bra d.
+    \label{eq:shot-residual}
+\end{align}
+Because $\ket{\psi_{\rm ref}}\in V(\mathcal S)$,
+$\hat Q_\alpha\ket{\psi_{\rm ref}}=0$. This applies equally to partially
+explored sectors: already included determinants are excluded regardless
+of their current coefficient. The same descent interpretation holds on
+this external support, and the score can also guide admission. In general,
+$R_\alpha^{\rm shot}$ differs from the full-sector score
+$R_\alpha^{\rm sect}$. Either $G_\alpha^{\rm PT}$ or $R_\alpha^{\rm shot}$
+can supply $G^{\rm shot}$ in Algorithm~\ref{alg:adaptive}. We also
+consider probability-weighted exact PT, which requires
+$p_\alpha(d)$, and maximum-likelihood estimation (MLE) and Good--Turing variants based on observed
+determinants. Their formulas, the projection-based deletion cost used by the
+sample-based variants, and the distinction between one-shot weighting
+and finite-batch coverage are deferred to
+Appendix~\ref{app:allocation-scorers}.
+
+\section{Computational Details}
+orbital frames, Hamiltonians, reference-model sizes, the exact spin policy, shot budgets, rounding, completion, denominator guards, how we enforce singlets, and classical screening costs.
+\section{Numerics}
+\subsection{Fixed Number of Sectors}
+\subsubsection{Small Systems}
+\subsubsection{Big Systems}
+\subsection{Expanding Number of Sectors}
+\subsubsection{Small Systems}
+\subsubsection{Big Systems}
+
+
+
+\subsection{Statistical treatment}
+\label{se:statistical_treatement}
+Energy errors are approximately log-normal across replicates at fixed $N$, as verified by Q-Q test, so we report geometric means with geometric-SEM error bars in log-space throughout; energy folds are ratios of geometric means and dimension folds are ratios of arithmetic means of $D$. The OLS model used to test window-size ($W$) significance
+is in Appendix~\ref{app:stats}.
+
+
+
+\section{Discussion}
+Why are we better that UCJ?
+
+Are we better than QSE?
+
+Why are we not better than HCI?
+
+What about circuit depth?
+
+Note: some knobs and switches are incompatible with each other in theory but not necessarily in practice. For example, spin symmetry enforcement
+
+
+\section{Conclusions}
+\bibliographystyle{unsrt}
+\bibliography{references}
+\section{Appendix}
+[coming soon]
+\subsection{More details on state construction}
+\label{app:state_construction}
+\subsection{Other Algorithms to propose sectors}
+\label{app:sector-scorers}
+\subsection{Other scorers for shot allocation considered}
+\label{app:allocation-scorers}
+\subsection{On the formal online allocation framing}
+\label{app:online-policy}
+\subsection{Code Implementation and Availability}
+\end{document}

@@ -521,6 +521,13 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 - **Data impact.** At most about 0.003 mHa on any after-rotation energy. That is far below every reported comparison. Energies before rotation are unaffected (9e-14 Ha).
 - **Status.** Not fixed. A check that compares after-rotation energies across codes needs a tolerance of 1e-5 Ha, or the same SD order on both sides. Not tested: whether more macro-iterations remove the spread.
 
+### O-38 The UCSF emulation builds a dense U from dense matrix exponentials — OPEN (engineering, stretch goal, 2026-11-16)
+
+- **What the code does.** `utilcsf.make_and_apply_U_matrix` forms U = Π_k exp(θ_k G_k) as a dense M × M matrix over a label's M determinants. Each factor is a dense `scipy.linalg.expm` of G_k, and each product is a dense matrix multiply, so the cost is O(P·M³) for P pairs. This is the emulation of the quantum state preparation, which the tractability rule allows to be exponential. It is still the laptop's cost: seniority-0 labels dominate the 14o warm-up (`experiments/cost_anatomy_2026-10-25/`).
+- **Hypothesis (not checked).** A pair excitation moves a hard-core boson (a doubly occupied orbital), so G_k may pair up the determinants into 2×2 blocks. In that case exp(θ_k G_k) is a set of Givens rotations, or follows the Rodrigues form I + sin θ G + (1 − cos θ) G² when G³ = −G. Applying each factor to the state vector instead of building U would then cost O(P·M). The same function holds commented-out code that tested G³ = sG, and `utilcsf.py` near line 440 builds exp from a decomposition of G.
+- **Test, if taken up.** Reproduce today's UCSF caches to round-off on the 10o pools, and on one 14o seniority-0 label. Bug ledger O-8 applies: a code change does not invalidate stored caches.
+- **Status.** On 2026-11-16 the owner deferred it to a future branch. It is outside the final-orchestrator session (`docs/handoff_2026-11-16_final_orchestrator_proposal_and_construction_policies.md`).
+
 ---
 
 ## 2. Fixed (most important first)

@@ -8,11 +8,11 @@ is §11; pasting it approves the worktree in §8.
 | item | value |
 |---|---|
 | Start | main `ee3f0f52`. The main checkout holds another session's uncommitted `sqdlab/` and `studies/` edits; a worktree from HEAD does not see them, which is fine here. |
-| Branch / worktree | proposed `cheap-pair-excitation-orders` / `../seniority-sqd-cheap-pair-excitation-orders` |
-| Data | main folder `experiments/cheap_pair_excitation_orders_2026-11-15/`, symlinked into the worktree |
-| Phase 1 (port, references) | not started |
-| Phase 2 (offline orders) | not started |
-| Phase 3 (end to end) | not started |
+| Branch / worktree | created 2026-11-15 02:15: `cheap-pair-excitation-orders` / `../seniority-sqd-cheap-pair-excitation-orders` |
+| Data | main folder `experiments/cheap_pair_excitation_orders_2026-11-15/` (DECLARED_DESIGN.md there, with the owner's §9 answers), symlinked into the worktree |
+| Phase 1 (port, references) | done 02:50: knob ported into main's `compute_pair_selection`; every §4 rule implemented (`ucsf_pair_excitation_orders.py`); R0 bit-identical on 4 stored cells; R0-exact-fast = R0's order on N2 10o (512/512 ×3 geometries ×2 caps), Fe2S2 510/512 (two near-ties R0's own solver decides) |
+| Phase 2 (offline orders) | 10o all rules; 14o screened R0-exact-fast / R3b / random ×5; 14o unscreened R0-exact-fast. R3b passes, diag gap / Fermi / random / R3b-ψ₀ fail. Not run: 14o diag / Fermi, unscreened R3b / random |
+| Phase 3 (end to end) | 10o done (both caps); 14o π/4 1e5-1e7 done for R3b (screened, passes) and R0-exact-fast (unscreened, screen can go); 14o random null still running 08:30; 14o 1e8 and π/5 not run. Report: worktree `docs/unsolved/2026-11-15_cheap_pair_excitation_orders.md` (`403a30df`, branch, not pushed) |
 
 ## 1. Goal
 
