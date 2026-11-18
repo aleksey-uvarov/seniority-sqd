@@ -522,7 +522,8 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
     ablation may use as a factor."""
     if "benchmark" in top:
         b = _check_keys(top["benchmark"], "benchmark", (), ("label", "qsense", "ucj", "hci", "figures", "variants", "exact_pt_amplitude_access",
-                                                            "fixed_sectors", "flat_draws_within_each_state", "uniform_senset",
+                                                            "fixed_sectors", "flat_draws_within_each_state",
+                                                            "uniform_shots_over_active_states", "uniform_senset",
                                                             "headline_caption_note"))
         if not isinstance(b.get("uniform_senset", ""), str):
             raise ConfigError("benchmark.uniform_senset must be a seniority set such as \"0-2-4-6\": the uniform curve's, when it is not the headline's")
@@ -549,10 +550,12 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
             _check_columns(v.get("knobs_held_at_headline", []), _RUN_COLUMNS | tags, "benchmark.variants.knobs_held_at_headline")
             _check_columns(v.get("excluded_values", {}), _RUN_COLUMNS | tags, "benchmark.variants.excluded_values")
         _check_columns(b.get("qsense", {}), _RUN_COLUMNS | {"experiment"}, "benchmark.qsense")
-        # curves the headline figures draw beside the headline: adaptive sampling over a fixed set of sectors (owner, 2026-10-26) and the
-        # headline with flat draws within each state (owner, 2026-11-10)
+        # curves the headline figures draw beside the headline: adaptive sampling over a fixed set of sectors (owner, 2026-10-26), the
+        # headline with flat draws within each state (owner, 2026-11-10) and the headline's sector admission with shots uniform over the
+        # active states (owner, 2026-11-12)
         for curve, needs in (("fixed_sectors", "the experiment that funds every sector of its seniority set from round 1"),
-                             ("flat_draws_within_each_state", "the experiment run with flat draws within each state")):
+                             ("flat_draws_within_each_state", "the experiment run with flat draws within each state"),
+                             ("uniform_shots_over_active_states", "the experiment whose uniform_sectors runs it draws")):
             if curve not in b:
                 continue
             f = b[curve]

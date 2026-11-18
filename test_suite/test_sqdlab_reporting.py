@@ -353,6 +353,39 @@ def test_flat_draw_declaration_needs_a_declared_experiment():
     _check_analysis({'benchmark': {'flat_draws_within_each_state': {'experiment': ['flat'], 'method': ['en'], 'rounds': [3, 5]}}}, set(), set(), {'flat'})
 
 
+def test_uniform_over_active_states_curve_is_marked_only_when_declared_and_only_for_uniform_sectors(tmp_path, monkeypatch):
+    """2026-11-12 (owner): [benchmark.uniform_shots_over_active_states] marks the headline experiment's uniform_sectors runs as a curve role
+    beside the headline (same experiment, so the headline keeps its exact PT cells); absent, nothing is marked; selecting exact PT is refused."""
+    frame, refs = admission_and_every_state()
+    active = frame[(frame.condition == 'admission') & (frame.method == 'en')].assign(method='uniform_sectors', amp_access=None)
+    frame = pd.concat([frame, active], ignore_index=True)
+    monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
+    headline = {'qsense': {'condition': 'admission', 'method': 'en', 'rounds': [3]}}
+    study = load_study_or_skip('studies/fe2s2.toml')
+    benchmark.run(replace(study, sections={'benchmark': headline}), runs=frame, refs=refs, output_dir=tmp_path)
+    assert not pd.read_csv(tmp_path / 'csv' / 'cells.csv').uniform_shots_over_active_states.any()
+    declared = {**headline, 'uniform_shots_over_active_states': {'condition': 'admission', 'method': 'uniform_sectors', 'rounds': [3]}}
+    benchmark.run(replace(study, sections={'benchmark': declared}), runs=frame, refs=refs, output_dir=tmp_path)
+    cells = pd.read_csv(tmp_path / 'csv' / 'cells.csv')
+    marked = cells[cells.uniform_shots_over_active_states]
+    assert set(marked.scorer) == {'uniform_sectors'} and set(marked.condition) == {'admission'} and len(marked) == 2
+    assert set(cells[cells.headline].scorer) <= {'en', 'en_noamp'}
+    points = pd.read_csv(tmp_path / 'csv' / 'replicates.csv')
+    assert len(points[points.curves == 'uniform_shots_over_active_states']) == 10        # 5 replicates x 2 budgets
+    with pytest.raises(ValueError, match='declare method = \\["uniform_sectors"\\]'):
+        benchmark.uniform_over_active_state_rows(study, {'condition': 'admission', 'method': 'en'}, benchmark.prepare(frame, study))
+
+
+def test_uniform_over_active_states_declaration_needs_a_declared_experiment():
+    from sqdlab.config import ConfigError, _check_analysis
+    with pytest.raises(ConfigError, match='uniform_shots_over_active_states needs `experiment`'):
+        _check_analysis({'benchmark': {'uniform_shots_over_active_states': {'method': ['uniform_sectors']}}}, set(), set(), {'admission'})
+    with pytest.raises(ConfigError, match='uniform_shots_over_active_states.experiment names no declared experiment'):
+        _check_analysis({'benchmark': {'uniform_shots_over_active_states': {'experiment': ['typo']}}}, set(), set(), {'admission'})
+    _check_analysis({'benchmark': {'uniform_shots_over_active_states': {'experiment': ['admission'], 'method': ['uniform_sectors'], 'rounds': [5]}}},
+                    set(), set(), {'admission'})
+
+
 def test_round_tables_join_their_runs_settings(tmp_path):
     from sqdlab.store import read_rounds
     (tmp_path / 'csv').mkdir()

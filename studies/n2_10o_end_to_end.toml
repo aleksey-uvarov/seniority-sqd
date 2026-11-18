@@ -36,6 +36,11 @@
 # Same sweep root and UCSF cache (the states are the same). held_fixed keeps every other figure on |c|^2 draws; the two sampling-law ablations compare them.
 # Launcher: experiments/flat_sampling_within_each_state_2026-11-04. Report in a new folder.
 
+# Extended 2026-11-12 (owner: "adaptive sector selection, but uniform shot allocation"; "run with this cap for now"): uniform_sectors (each round's shots
+# split equally over the admitted states, admission unchanged) in the headline experiment, replicates 1-3, R = 3 and 5, 1e4-1e7 (1e4 and replicates 2-3 new);
+# drawn beside the headline at R = 5 ([benchmark.uniform_shots_over_active_states]). Same sweep root, UCSF cache and seeds. Launcher:
+# experiments/uniform_sectors_headline_curve_2026-11-12 (inventory row 51).
+
 [study]
 export_subspace_ground_states = true
 name = "n2_10o_end_to_end"
@@ -43,7 +48,7 @@ label = "N$_2$ (cc-pVDZ, 10e,10o), adaptive sector selection (every seniority) a
 chem_acc_ha = 0.0016
 min_shots = 10000
 fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 10o) active space", "sector admission over every seniority; fixed sectors and uniform shot allocation over $\\Omega \\in \\{0, 2, 4, 6\\}$", "every EN-CSF angle capped at $\\pi/4$"]
-output_dir = "results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws_in_headline_rounds_3_and_5_for_headline_only"     # fixed sectors and flat draws also at R = 3: results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws_in_headline, kept; flat draws in the ablations only, "uniform" not yet relabelled: results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws, kept; without the flat draws: results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6, kept; results/n2/end_to_end_no_seniority_cap: the same study before the 11:50 correction, kept
+output_dir = "results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws_in_headline_rounds_3_and_5_for_headline_only_with_uniform_over_active_states"     # without the uniform-over-the-active-states curve: results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws_in_headline_rounds_3_and_5_for_headline_only, kept; fixed sectors and flat draws also at R = 3: results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws_in_headline, kept; flat draws in the ablations only, "uniform" not yet relabelled: results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws, kept; without the flat draws: results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6, kept; results/n2/end_to_end_no_seniority_cap: the same study before the 11:50 correction, kept
 sweep_root = "experiments/N2_sweep_end_to_end_no_seniority_cap_2026-10-31"
 name_knobs = ["senset", "angles", "pp_rot"]
 held_fixed = { rounds = 3, window = 1, flat_sampling_within_each_state = false }
@@ -178,7 +183,7 @@ default = 1
 systems = ["1.10", "1.50", "2.50"]
 frame = "HF"
 methods = ["en", "uniform_sectors", "residual_norm"]
-replicates = 3     # 2 and 3: exact PT only (chain: --only en), R = 3 and 5, every budget; every other method keeps one replicate (2026-10-31)
+replicates = 3     # 2 and 3: exact PT only (chain: --only en), R = 3 and 5, every budget; every other method keeps one replicate (2026-10-31); uniform_sectors 2-3 and 1e4 added 2026-11-12 (owner)
 seed_salt = "n2"
 cache_dir = "experiments/N2_sweep_end_to_end_no_seniority_cap_2026-10-31/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"
@@ -215,7 +220,10 @@ en_csf_angle_donor_source = "round_candidates"
 
 [experiment.method_knobs.en]
 amp_access = [false]
-shots = [10000, 100000, 1000000, 10000000]     # 1e4: exact PT only
+shots = [10000, 100000, 1000000, 10000000]     # 1e4: exact PT and (2026-11-12) uniform_sectors
+
+[experiment.method_knobs.uniform_sectors]
+shots = [10000, 100000, 1000000, 10000000]     # 2026-11-12 (owner): the uniform-over-the-admitted-states curve of the headline figures, replicates 1-3
 
 [experiment.method_knobs.residual_norm]
 amp_access = [false]
@@ -715,6 +723,15 @@ pp_rot = "analytical_max20"
 [benchmark.flat_draws_within_each_state]
 experiment = ["n2_10o_end_to_end_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dres_1e-6_psi0_angles_flat_draws_within_each_state"]
 method = ["en"]
+rounds = [5]
+pp_rot = "analytical_max20"
+
+# The headline's sector admission with the shots of every round split equally over the active states (owner, 2026-11-12: "adaptive
+# sector selection, but uniform shot allocation"): the headline experiment's uniform_sectors runs, drawn beside the headline in the two
+# headline figures, R = 5 only (as every curve but the headline; R = 3 also ran). Absent: no such curve.
+[benchmark.uniform_shots_over_active_states]
+experiment = ["n2_10o_end_to_end_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"]
+method = ["uniform_sectors"]
 rounds = [5]
 pp_rot = "analytical_max20"
 

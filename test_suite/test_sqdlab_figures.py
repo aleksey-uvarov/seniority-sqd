@@ -150,20 +150,48 @@ def test_headline_figures_draw_the_declared_flat_draw_curve(tmp_path, monkeypatc
         assert 'flat draws within each state' in tex and 'uniform shot allocation' in tex and 'uniform sampling' not in tex
 
 
+def test_headline_figures_draw_the_declared_uniform_over_active_states_curve(tmp_path, monkeypatch):
+    """2026-11-12 (owner): [benchmark.uniform_shots_over_active_states] adds the headline experiment's uniform_sectors runs to the two headline
+    figures; their captions and boxes say how its shots are split."""
+    frame, refs = data()
+    frame = frame.assign(angles='en-csf')
+    admission = frame[frame.method == 'en'].assign(rounds=3, condition='admission', gradual_sector_growth=True, initial_sectors='0',
+                                                   sector_admission_scorer='support_residual_norm', sector_admission_threshold=1e-6)
+    active = admission.assign(method='uniform_sectors', amp_access=None)
+    frame = attach_errors(pd.concat([frame[frame.method == 'uniform'], admission, active], ignore_index=True), refs)
+    study = study_with({'benchmark': {'qsense': {'condition': 'admission', 'method': 'en', 'rounds': [3]},
+                                      'uniform_shots_over_active_states': {'condition': 'admission', 'method': 'uniform_sectors', 'rounds': [3]}}})
+    monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
+    benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
+    index = figures.run(study, frame, output_dir=tmp_path, provenance=Provenance.build(study, {}))
+    headline = [f for f in index.figure if f.startswith('benchmark/') and '_headline' in f]
+    assert len(headline) == 2
+    for name in headline:
+        tex = (tmp_path / 'figures' / f'{name}.tex').read_text()
+        assert 'split equally over the active states' in tex and 'uniform shot allocation' in tex
+
+
 def test_headline_curves_each_get_their_own_colour_and_marker():
     """2026-10-26 (owner): one colour and one marker per curve in the headline figures, uniform sampling among them."""
-    q = pd.DataFrame({'condition': ['admission'] * 4, 'rounds': [5, 5, 3, 3]})
-    fixed = pd.DataFrame({'condition': ['every_state'] * 2, 'rounds': [3, 3]})
+    q = pd.DataFrame({'condition': ['admission'] * 4, 'scorer': 'en_noamp', 'rounds': [5, 5, 3, 3]})
+    fixed = pd.DataFrame({'condition': ['every_state'] * 2, 'scorer': 'en_noamp', 'rounds': [3, 3]})
     styles = figures.headline_curve_styles(q, fixed)
-    assert styles[('admission', 3)] == plots.HEADLINE_STYLES['headline'][0]         # the smallest round count first
+    assert styles[('admission', 'en_noamp', 3)] == plots.HEADLINE_STYLES['headline'][0]         # the smallest round count first
     drawn = [*styles.values(), plots.HEADLINE_STYLES['uniform'][0]]
     assert len(styles) == 3 and len({c for c, _ in drawn}) == len({m for _, m in drawn}) == 4
     # 2026-11-10: the headline with flat draws within each state, R = 3 and 5, gets two more (none of them UCJ-SQD's)
-    flat = pd.DataFrame({'condition': ['admission_flat'] * 2, 'rounds': [5, 3]})
+    flat = pd.DataFrame({'condition': ['admission_flat'] * 2, 'scorer': 'en_noamp', 'rounds': [5, 3]})
     styles = figures.headline_curve_styles(q, fixed, flat)
-    assert styles[('admission_flat', 3)] == plots.HEADLINE_STYLES['flat_draws_within_each_state'][0]
+    assert styles[('admission_flat', 'en_noamp', 3)] == plots.HEADLINE_STYLES['flat_draws_within_each_state'][0]
     drawn = [*styles.values(), plots.HEADLINE_STYLES['uniform'][0], plots.UCJ_STYLES[0]]
     assert len(styles) == 5 and len({c for c, _ in drawn}) == len({m for _, m in drawn}) == 7
+    # 2026-11-12: uniform over the active states in the headline's own experiment at R = 5: its own colour and marker, the headline's R = 5 kept
+    active = pd.DataFrame({'condition': ['admission'], 'scorer': 'uniform_sectors', 'rounds': [5]})
+    styles = figures.headline_curve_styles(q, fixed, flat, active)
+    assert styles[('admission', 'uniform_sectors', 5)] == plots.HEADLINE_STYLES['uniform_shots_over_active_states'][0]
+    assert styles[('admission', 'en_noamp', 5)] == plots.HEADLINE_STYLES['headline'][1]
+    drawn = [*styles.values(), plots.HEADLINE_STYLES['uniform'][0], plots.UCJ_STYLES[0]]
+    assert len(styles) == 6 and len({c for c, _ in drawn}) == len({m for _, m in drawn}) == 8
 
 
 def test_rounds_as_curves_keep_one_colour_per_level_and_draw_r_as_line_style():

@@ -63,10 +63,12 @@ CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.
 # The two headline figures (error against shots and against dimension): one colour and one marker per curve (owner, 2026-10-26). The
 # headline in electric blue (a further round count or experiment in navy), the fixed-sector curve ([benchmark.fixed_sectors]) in purple,
 # the headline with flat draws within each state ([benchmark.flat_draws_within_each_state]; owner, 2026-11-10) in green and dark green,
-# uniform shot allocation in red; UCJ-SQD stays black (UCJ_STYLES) and HCI keeps pink (HF seed) and grey (AF seed; owner, 2026-10-27). A
-# headline coloured by seniority set (figures.colored_sets) keeps those colours.
+# the headline's sector admission with shots uniform over the active states ([benchmark.uniform_shots_over_active_states]; owner, 2026-11-12)
+# in orange and brown, uniform shot allocation in red; UCJ-SQD stays black (UCJ_STYLES) and HCI keeps pink (HF seed) and grey (AF seed;
+# owner, 2026-10-27). A headline coloured by seniority set (figures.colored_sets) keeps those colours.
 HEADLINE_STYLES = {'headline': (('#1F51FF', 'o'), ('#0A2472', 'D')), 'fixed_sectors': (('#7B2CBF', 's'), ('#3C096C', 'P')),
-                   'flat_draws_within_each_state': (('#00A651', 'v'), ('#00563F', 'p')), 'uniform': (('#E3170A', '^'),)}
+                   'flat_draws_within_each_state': (('#00A651', 'v'), ('#00563F', 'p')),
+                   'uniform_shots_over_active_states': (('#FF8C00', '>'), ('#8B4513', 'h')), 'uniform': (('#E3170A', '^'),)}
 
 
 def file_prefix(study: Study) -> str:
@@ -184,6 +186,8 @@ SHORT_SCORER_NOTE = 'PT: exact PT shot allocation (Epstein-Nesbet score over eac
 # The two axes a headline figure's QSENSE curves differ in, defined once in its box (owner, 2026-11-10): how the shots are split over the
 # states, and which determinants a state's shots land on
 UNIFORM_ALLOCATION_NOTE = 'Uniform shot allocation: equal shots for every state, no rounds'
+UNIFORM_OVER_ACTIVE_STATES_NOTE = ('Uniform over the active states: equal shots in each round for every state admitted so far, the '
+                                   'sector admission as in the headline')
 DRAW_LAW_NOTE = ('Draws within each state: $|c|^2$ (the state\'s own probabilities), or flat where the legend says so (probability 1/n for each '
                  'of the n determinants the state lists, whatever its amplitude)')
 

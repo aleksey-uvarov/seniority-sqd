@@ -3,8 +3,9 @@ CSVs the analysis modules wrote, faceted only by the knobs that vary in the data
 
     figures/benchmark/     the declared headline scorer (exact PT at the study's default R) against UCJ-SQD, HCI and non-adaptive uniform
                            shot allocation over every state (in every benchmark error figure), with adaptive sampling over a fixed set of
-                           sectors when ``[benchmark.fixed_sectors]`` declares it and the headline with flat draws within each state when
-                           ``[benchmark.flat_draws_within_each_state]`` declares it, error against shots and
+                           sectors when ``[benchmark.fixed_sectors]`` declares it, the headline with flat draws within each state when
+                           ``[benchmark.flat_draws_within_each_state]`` declares it and the headline's sector admission with shots uniform
+                           over the active states when ``[benchmark.uniform_shots_over_active_states]`` declares it, error against shots and
                            against dimension, one panel per system; the same against every QSENSE configuration [benchmark.variants] keeps
                            (the variants figures); UCJ reps, HCI seeds
     figures/ablations/     one figure per declared ``[[ablation]]`` (one knob switched on/off; ``curves_by`` draws e.g. the scorers as curves)
@@ -309,10 +310,13 @@ def short_scorer_notes(frame: pd.DataFrame) -> tuple[str, ...]:
     return (plots.SHORT_SCORER_NOTE + (', without amplitude access' if scorers == {'en_noamp'} else ''),)
 
 
-def allocation_and_draw_notes(uniform: pd.DataFrame, flat: pd.DataFrame) -> tuple[str, ...]:
+def allocation_and_draw_notes(uniform: pd.DataFrame, flat: pd.DataFrame, uniform_active: pd.DataFrame | None = None) -> tuple[str, ...]:
     """The box lines of a headline figure that define its two axes once (owner, 2026-11-10): the shot allocation across states, when the
-    figure draws uniform shot allocation, and the draws within each state, when it draws flat draws beside |c|^2."""
-    return ((plots.UNIFORM_ALLOCATION_NOTE,) if len(uniform) else ()) + ((plots.DRAW_LAW_NOTE,) if len(flat) else ())
+    figure draws uniform shot allocation (and uniform over the active states, ``uniform_active``; 2026-11-12), and the draws within each
+    state, when it draws flat draws beside |c|^2."""
+    return (((plots.UNIFORM_ALLOCATION_NOTE,) if len(uniform) else ())
+            + ((plots.UNIFORM_OVER_ACTIVE_STATES_NOTE,) if uniform_active is not None and len(uniform_active) else ())
+            + ((plots.DRAW_LAW_NOTE,) if len(flat) else ()))
 
 
 def seniority_sets(frame: pd.DataFrame) -> list[str]:
@@ -346,7 +350,7 @@ def scorer_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, experiments:
     line style (:func:`line_styles`; the admission score instead when ``admission`` is given, :func:`curve_linestyle`). When one scorer's curves
     span several seniority sets (:func:`colored_sets`; the headline of a study that compares sets) the set sets the colour instead
     (``colors_by_set``: the whole figure's, so each set keeps its colour in every panel; owner, 2026-10-25); when the admission score holds the line style and one
-    scorer runs at several round counts, the round count sets the colour (owner, 2026-10-26). ``curve_styles`` ((experiment, rounds) -> colour
+    scorer runs at several round counts, the round count sets the colour (owner, 2026-10-26). ``curve_styles`` ((experiment, scorer, rounds) -> colour
     and marker, :func:`headline_curve_styles`) overrides both for the curves it names (the headline figures). The legend entry names the states the
     curve could fund (:func:`selection_text`; ``experiments`` maps a condition to its label), then the shot allocation scorer (``headline``:
     exact PT as ``PT``), the rounds, replicates and any angle source but the study's own (``plots.curve_label``); uniform sampling names its
@@ -363,7 +367,7 @@ def scorer_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, experiments:
             color = colors_by_set.get(str(row['senset']), color)
         elif by_rounds and pd.notna(row.get('rounds')):
             color = plots.split_colors(sorted(styles), color).get(str(row['rounds']), color)
-        color, marker = (curve_styles or {}).get((row.get('condition'), row.get('rounds')), (color, marker))
+        color, marker = (curve_styles or {}).get((row.get('condition'), row['scorer'], row.get('rounds')), (color, marker))
         if row['scorer'] == 'uniform':
             text = plots.uniform_label(g.get('senset'))
         else:
@@ -575,17 +579,21 @@ def figure_groups(cells: pd.DataFrame, *, by_angles: bool, by_scorer: bool) -> l
 
 
 
-def headline_curve_styles(q: pd.DataFrame, fixed: pd.DataFrame, flat: pd.DataFrame | None = None) -> dict[tuple[Any, Any], tuple[str, str]]:
-    """(experiment, rounds) -> colour and marker of each adaptive curve of the headline figures (``plots.HEADLINE_STYLES``; owner,
+def headline_curve_styles(q: pd.DataFrame, fixed: pd.DataFrame, flat: pd.DataFrame | None = None,
+                          uniform_active: pd.DataFrame | None = None) -> dict[tuple[Any, Any, Any], tuple[str, str]]:
+    """(experiment, scorer, rounds) -> colour and marker of each adaptive curve of the headline figures (``plots.HEADLINE_STYLES``; owner,
     2026-10-26: one colour and one marker per curve): the headline's curves by round count, then the fixed-sector curves, then the headline's
-    with flat draws within each state (``flat``)."""
+    with flat draws within each state (``flat``), then the headline's sector admission with shots uniform over the active states
+    (``uniform_active``: the headline's experiment, so the scorer is in the key)."""
     styles = {}
-    flat = flat if flat is not None else q.iloc[0:0]
-    for role, frame in (('headline', q), ('fixed_sectors', fixed), ('flat_draws_within_each_state', flat)):
+    for role, frame in (('headline', q), ('fixed_sectors', fixed), ('flat_draws_within_each_state', flat),
+                        ('uniform_shots_over_active_states', uniform_active)):
+        if frame is None or frame.empty:
+            continue
         palette = plots.HEADLINE_STYLES[role]
-        curves = frame[['condition', 'rounds']].drop_duplicates().sort_values('rounds', kind='stable') if len(frame) else frame
-        for k, (condition, rounds) in enumerate(curves.itertuples(index=False)):
-            styles[(condition, rounds)] = palette[k % len(palette)]
+        curves = frame[['condition', 'scorer', 'rounds']].drop_duplicates().sort_values('rounds', kind='stable')
+        for k, curve in enumerate(curves.itertuples(index=False)):
+            styles[tuple(curve)] = palette[k % len(palette)]
     return styles
 
 
@@ -614,9 +622,13 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     # [benchmark.flat_draws_within_each_state]: the headline with flat draws within each state, beside it (owner, 2026-11-10; legend: its
     # experiment's label, which names the draws)
     flat = role_curves(cells_table, 'flat_draws_within_each_state')
-    drawn = stacked(q, fixed, flat)
+    # [benchmark.uniform_shots_over_active_states]: the headline's sector admission, shots uniform over the active states each round
+    # (owner, 2026-11-12; legend: the headline's selection and "Uniform over the active states")
+    uniform_active = role_curves(cells_table, 'uniform_shots_over_active_states')
+    drawn = stacked(q, fixed, flat, uniform_active)
     drawn_points = stacked(headline_points, role_points(replicates_table, 'fixed_sectors'),
-                           role_points(replicates_table, 'flat_draws_within_each_state')) if show else None
+                           role_points(replicates_table, 'flat_draws_within_each_state'),
+                           role_points(replicates_table, 'uniform_shots_over_active_states')) if show else None
     labels = experiment_labels(study)
     headline = headline_text(headline_selection(output))
     subset = subset_selection(study)
@@ -645,7 +657,7 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
         sets = colored_sets(frame, admission, styles)       # a colour each, the same in every panel and for the set's dimension line
         colors = plots.split_colors(sets, plots.scorer_style(frame['scorer'].iloc[0])[1]) if sets else None
         headline_colors = with_uniform and not sets         # the headline figures: a colour and a marker per curve (plots.HEADLINE_STYLES)
-        curve_styles = headline_curve_styles(q, fixed, flat) if headline_colors else None
+        curve_styles = headline_curve_styles(q, fixed, flat, uniform_active) if headline_colors else None
 
         def draw(ax, system):
             scorer_curves(ax, sub(frame, system), x, 'geom_mean', experiments=labels, styles=styles, points=pts, headline=with_uniform,
@@ -667,10 +679,12 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
             + (', and adaptive shot allocation over a fixed set of sectors (every sector from round 1, benchmark.fixed_sectors)' if len(fixed) else '')
             + (', and the headline with flat draws within each state (probability 1/n for each determinant a state lists, instead of $|c|^2$; '
                'benchmark.flat_draws_within_each_state)' if len(flat) else '')
+            + (', and the headline\'s sector admission with the shots of every round split equally over the active states '
+               '(benchmark.uniform_shots_over_active_states)' if len(uniform_active) else '')
             + f', against {what}. {band_note(study)}' + (f' {caption_note}' if caption_note else ''),
             error_vs(x, drawn, drawn_points, with_uniform=True), xlabel=axis, ylabel=ERROR,
             source=stacked(drawn, uniform, best, *([hci] if x == 'mean_dim' else [])), selection=headline,
-            wide=q['condition'].nunique() > 1, notes=(*short_scorer_notes(drawn), *allocation_and_draw_notes(uniform, flat)),      # a headline over several experiments names each one in the legend: longer
+            wide=q['condition'].nunique() > 1, notes=(*short_scorer_notes(drawn), *allocation_and_draw_notes(uniform, flat, uniform_active)),      # a headline over several experiments names each one in the legend: longer
             # entries; the fixed-sector curve does not widen the panels (owner, 2026-10-26: wider panels shrink the text on the page)
             min_columns=2 if len(systems) > 1 else 1)      # several panels (N2): a two-column legend, its long entries broken (owner, 2026-10-27)
     split = dict(by_angles=options.get('by_angles', True), by_scorer=options.get('by_scorer', False))
