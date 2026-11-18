@@ -226,6 +226,14 @@ class Stem:
     absent: Any = None                # the knob value when its (value) token is missing: main.py's default writes none
 
 
+# main.py --ucsf_pair_excitation_order values (ucsf_pair_excitation_orders.UCSF_PAIR_EXCITATION_ORDERS, kept here by name so this
+# module does not import the numerical code; test_sqdlab_registry checks the two agree)
+DEFAULT_PAIR_ORDER = "global_energy_lowering"
+PAIR_ORDERS = ("global_energy_lowering", "global_energy_lowering_from_secular_equation", "two_state_lowering_vs_pool_ground_state",
+               "diagonal_energy_gap", "two_state_lowering_vs_own_csf", "fermi_level_distance", "uniform_random",
+               "two_state_lowering_vs_angle_reference", "three_state_lowering_vs_own_csf_and_angle_reference")
+
+
 class Default(Enum):
     REQUIRED = "required"   # the sweep must set the knob
     OMIT = "omit"           # leave the flag off: the driver's own default is the intended value
@@ -611,6 +619,20 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
             missing=DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE, applies=_en_csf, depends_on=("angles",), default=Default.OMIT,
             listable=False, pp_forward=False, choices=frozenset(EN_CSF_ANGLE_CAP_MAGNITUDES), token="anglecap",
             ucsf_key=True),
+    # The order of a UCSF's pair rotations (main.py --ucsf_pair_excitation_order, ucsf_pair_excitation_orders.py; 2026-11-15). The
+    # rotations do not commute, so the order defines the state and feeds the UCSF key. Records written before it, and undeclared: the
+    # default order. Sector admission needs an order computed from the sector alone (main.validate_arguments).
+    _simple("pair_order", "ucsf_pair_excitation_order", "--ucsf-pair-excitation-order", cast=str, label="pair order",
+            missing=DEFAULT_PAIR_ORDER, default=Default.OMIT, listable=False, pp_forward=False,
+            choices=frozenset(PAIR_ORDERS), token="pairorder", ucsf_key=True),
+    # main.py --fermi_level_distance_in_any_frame: lets the Fermi-distance order run where the orbital energies do not ascend over the
+    # window (Fe2S2's CASSCF frame), as an orbital-index distance. A bare driver flag. It is with the UCSF-key knobs so that a warm-up
+    # gets it; it is not a field of the key (the order computed is the same index distance either way).
+    Knob(name="fermi_level_distance_in_any_frame", label="Fermi distance in any frame",
+         read=lambda cfg: parse_bool(cfg.get("fermi_level_distance_in_any_frame"), missing=False),
+         encode=_single(lambda value: ["--fermi-level-distance-in-any-frame"] if value else []), canonical=parse_bool,
+         default=Default.OMIT, listable=False, pp_forward=False, config_key="fermi_level_distance_in_any_frame",
+         flag="--fermi-level-distance-in-any-frame", token="fermianyframe", ucsf_key=True),
     # Per-state RNG streams (main.py --per_state_seeding, docs/per_state_seeding.tex): same law per run, common
     # random numbers across runs that share a seed. Records written before the flag existed used the shared stream.
     _simple("per_state_seeding", "per_state_seeding", "--per-state-seeding", cast=parse_bool,

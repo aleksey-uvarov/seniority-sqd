@@ -191,7 +191,7 @@ def test_a_declared_angle_cap_magnitude_keys_the_warmup_and_reaches_every_driver
     """en_csf_angle_cap_magnitude (main.py --en_csf_angle_cap_magnitude): its own UCSF cache key and warm-up directory, and
     the flag in every warm-up and sampling call; undeclared, none of it (the default pi/4 keeps every key)."""
     study = load_study_or_skip('studies/fe2s2_10o_end_to_end.toml')
-    exp = next(e for e in study.experiments.values() if e.name.endswith('_angleref_previous_round_psi0_donors_round_candidates'))
+    exp = next(e for e in study.experiments.values() if e.name.endswith('_spin_all_states_from_round1'))     # a fixed set of sectors
     default = plan(study, replace(exp, cache_dir=str(tmp_path)), replicates=[1])
     sixth = plan(study, replace(exp, knobs={**exp.knobs, 'en_csf_angle_cap_magnitude': ('sixth_pi',)}, cache_dir=str(tmp_path)),
                  replicates=[1])
@@ -201,3 +201,33 @@ def test_a_declared_angle_cap_magnitude_keys_the_warmup_and_reaches_every_driver
     for call in (c for c in sixth if c.stage in ('warmup', 'sample')):
         assert call.argv[call.argv.index('--en-csf-angle-cap-magnitude') + 1] == 'sixth_pi'
     assert not any('--en-csf-angle-cap-magnitude' in c.argv for c in default)
+
+
+def test_a_declared_pair_order_keys_the_warmup_and_reaches_the_driver_calls_that_build_states(tmp_path):
+    """pair_order (main.py --ucsf_pair_excitation_order): its own UCSF cache key and warm-up directory, the flag in every warm-up
+    and sampling call and in no post-processing call; with fermi_level_distance_in_any_frame the bare driver flag beside it."""
+    from sqdlab.registry import DEFAULT_PAIR_ORDER, PAIR_ORDERS
+    from ucsf_pair_excitation_orders import DEFAULT_UCSF_PAIR_EXCITATION_ORDER, UCSF_PAIR_EXCITATION_ORDERS
+    assert PAIR_ORDERS == tuple(UCSF_PAIR_EXCITATION_ORDERS) and DEFAULT_PAIR_ORDER == DEFAULT_UCSF_PAIR_EXCITATION_ORDER
+    study = load_study_or_skip('studies/fe2s2_10o_end_to_end.toml')
+    exp = next(e for e in study.experiments.values() if e.name.endswith('_spin_all_states_from_round1'))
+    default = plan(study, replace(exp, cache_dir=str(tmp_path)), replicates=[1])
+    fermi = plan(study, replace(exp, knobs={**exp.knobs, 'pair_order': ('fermi_level_distance',),
+                                            'fermi_level_distance_in_any_frame': (True,)}, cache_dir=str(tmp_path)), replicates=[1])
+    [w0], [wf] = ([c for c in calls if c.stage == 'warmup'] for calls in (default, fermi))
+    assert wf.cache_key != w0.cache_key and 'pairorder-fermi_level_distance' in wf.output.name and 'pairorder' not in w0.output.name
+    for call in (c for c in fermi if c.stage in ('warmup', 'sample')):
+        assert call.argv[call.argv.index('--ucsf-pair-excitation-order') + 1] == 'fermi_level_distance'
+        assert '--fermi-level-distance-in-any-frame' in call.argv
+    assert not any('--ucsf-pair-excitation-order' in c.argv for c in fermi if c.stage == 'pp')
+    assert not any('--ucsf-pair-excitation-order' in c.argv or '--fermi-level-distance-in-any-frame' in c.argv for c in default)
+
+
+def test_sector_admission_has_no_warmup(tmp_path):
+    """A run with sector admission builds the seed sectors' states itself and every other state when its sector is admitted, so the
+    planner makes no warm-up for it (there is no pool of states to build first)."""
+    study = load_study_or_skip('studies/fe2s2_10o_end_to_end.toml')
+    exp = next(e for e in study.experiments.values() if e.name.endswith('_angleref_previous_round_psi0_donors_round_candidates')
+               and '_1e-6_' in e.name)
+    calls = plan(study, replace(exp, cache_dir=str(tmp_path)), replicates=[1])
+    assert {c.stage for c in calls} == {'sample', 'pp'}

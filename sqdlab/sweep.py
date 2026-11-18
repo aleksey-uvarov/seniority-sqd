@@ -25,7 +25,7 @@ import uuid
 
 from .config import Experiment, Study, load_study
 from .layout import REPO_ROOT, DRIVER, UCJ_DRIVER, method_dir, samples_dir, pp_dir, ucj_replicate_dir
-from .registry import KNOBS, applicable_knobs, driver_args, ucj_driver_args, parse_space, parse_senset, is_contiguous
+from .registry import DEFAULT_PAIR_ORDER, KNOBS, applicable_knobs, driver_args, ucj_driver_args, parse_space, parse_senset, is_contiguous
 
 THREAD_VARS = ('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS','VECLIB_MAXIMUM_THREADS',
                'NUMEXPR_NUM_THREADS','PYCI_NUM_THREADS')
@@ -72,7 +72,8 @@ def cache_key(fcidump: Path, values: dict) -> str:
         if sidecar is not None:validate_sidecar_source(sidecar)
     return cache.ucsf_cache_key(fields,orbene,cache.file_fingerprint(sidecar) if sidecar else None,ulo,uhi,
         values.get('mp2_thrsh',0.),values.get('avo',False),fcidump.stem,angle,theta,values.get('supplement_mp2',False),
-        values.get('csf_span_weight_threshold'),en_csf_angle_cap_magnitude=values.get('en_csf_angle_cap_magnitude'))[0]
+        values.get('csf_span_weight_threshold'),en_csf_angle_cap_magnitude=values.get('en_csf_angle_cap_magnitude'),
+        ucsf_pair_excitation_order=values.get('pair_order',DEFAULT_PAIR_ORDER))[0]
 
 
 def plan(study: Study, exp: Experiment, *, replicates=None, only=None) -> list[Call]:
@@ -88,7 +89,9 @@ def plan(study: Study, exp: Experiment, *, replicates=None, only=None) -> list[C
         for method in exp.methods if exp.driver=='qsense' else ('ucj',):
             if only and not any(token in group.name or token==method for token in only):continue
             knobs=applicable_knobs(exp.cell_knobs(group,method),method) if exp.driver=='qsense' else exp.knobs
-            if exp.driver=='qsense':
+            # no warm-up under sector admission: its runs build the seed sectors' states themselves and every other state when its
+            # sector is admitted (sector_states_at_admission.py), so there is no pool of states to build first
+            if exp.driver=='qsense' and not knobs.get('sector_admission_scorer'):
                 cache_knobs={name:knobs.get(name,k.defaults()) for name,k in KNOBS.items() if k.ucsf_key}
                 cache_knobs={k:v for k,v in cache_knobs.items() if v}
                 for vals in product(*cache_knobs.values()):
