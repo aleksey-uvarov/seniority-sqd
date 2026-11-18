@@ -540,12 +540,12 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 - **Test, if taken up.** Reproduce today's UCSF caches to round-off on the 10o pools, and on one 14o seniority-0 label. Bug ledger O-8 applies: a code change does not invalidate stored caches.
 - **Status.** On 2026-11-16 the owner deferred it to a future branch. It is outside the final-orchestrator session (`docs/handoff_2026-11-16_final_orchestrator_proposal_and_construction_policies.md`).
 
-### O-39 sqdlab rebuilds the states of a run with a non-default pair order from R0's cache entry — OPEN (latent, 2026-11-17; numbered O-38 on branch `cheap-pair-excitation-orders` until its merge)
+### O-39 sqdlab rebuilds the states of a run with a non-default pair order from R0's cache entry — FIXED (2026-11-17; numbered O-38 on branch `cheap-pair-excitation-orders` until its merge)
 
 - **Mechanism.** `sqdlab/ucsf_states.py` rebuilds a run's sampled states from the UCSF cache (state export, round figures). Its `main.ucsf_cache_key(...)` call omits `ucsf_pair_excitation_order` and its seed. For a run with `--ucsf_pair_excitation_order` other than `global_energy_lowering` it therefore computes R0's key. Its `Psi0ReferencedUcsfBuilder` also gets neither reorder flag (`reorder_pairs_against_psi0`, `reorder_pairs_by_three_state_lowering_against_psi0`).
 - **Consequence.** Where the cache directory also holds R0's entry (every clone in `experiments/cheap_pair_excitation_orders_2026-11-15/ucsf_cache_*`), the round-1 states come back as R0's UCSFs, with no error: same determinant lists, different amplitudes. The ψ₀-rebuilt states miss the rebuild cache (their fingerprint carries the run's key and flag) and raise `StateCacheMiss`. Without R0's entry, the whole rebuild raises.
 - **Data impact.** None recorded. The pair-order analyses read the post-processing records, never sqdlab's rebuilt states. A state figure (infidelity, |c|² overlap, F_prep) of a pair-order run made through sqdlab would be wrong in round 1.
-- **Fix (not done).** Pass the run's order and seed into the key and the matching reorder flag into the builder. Add a test that a non-default order's rebuilt round-1 states differ from R0's.
+- **Fix (2026-11-17, `sqdlab/ucsf_states.py`).** The run's order and seed go into the key and the matching reorder flag into the builder. Test: `test_rebuilt_states_of_a_run_with_another_pair_order_are_that_orders_states` rebuilds every state of a stored Fermi-order run (N2 10o 2.50 Å, 1e5 shots, R = 3) and checks that the same run read as the default order is a cache miss. `sqdlab/sweep.py` has no pair-order knob yet, so a study cannot declare another order; that comes with the studies of the final configuration.
 
 ---
 

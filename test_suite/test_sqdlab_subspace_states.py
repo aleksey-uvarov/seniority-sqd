@@ -223,6 +223,37 @@ def test_rebuilt_states_of_a_real_run_give_its_new_determinants():
         assert abs(result['realized_new_determinants'] - result['expected_new_determinants']) < 3 * result['new_determinants_sd']
 
 
+FERMI_ORDER_CELL = os.path.join(ROOT, 'experiments', 'final_policy_convergence_2026-11-16', 'iteration1_runs', 'end_to_end',
+                                'tractable__fermi_level_distance', 'n2_10o', '2.50', 'replicate_1', 'en', 'Results_2.50A_stretch')
+
+
+def test_rebuilt_states_of_a_run_with_another_pair_order_are_that_orders_states():
+    """N2 (10e,10o) 2.50 A, 1e5 shots, R = 3, --ucsf_pair_excitation_order fermi_level_distance (bug ledger O-39): the cache key and
+    the rebuild fingerprint carry the run's order, so every state is found and every drawn determinant has a nonzero amplitude in it.
+    Without the order in the key the round-1 state is the default order's and the rebuilt ones are cache misses."""
+    files = glob.glob(os.path.join(FERMI_ORDER_CELL, 'round_psi0_*_shots100000_*rounds3_*.npz'))
+    records = [r for path in glob.glob(os.path.join(FERMI_ORDER_CELL, 'param_sweep_results*sampleonly*.jsonl')) for r in map(json.loads, open(path))
+               if r['config']['adaptive_n_rounds'] == 3 and r['config']['shots'] == 100_000]
+    if len(files) != 1 or len(records) != 1:
+        pytest.skip('the 2026-11-17 Fermi-order run is not on disk')
+    from sqdlab.ucsf_states import RunStates, StateCacheMiss, interleaved_occupations
+    from utilcsf import occupation_decimals
+    config = records[0]['config']
+    assert config['ucsf_pair_excitation_order'] == 'fermi_level_distance'
+    if not os.path.isdir(config['cache_dir']):
+        pytest.skip('the run\'s UCSF cache is not on disk')
+    exported = np.load(files[0])
+    history = pd.read_csv(os.path.join(FERMI_ORDER_CELL, os.path.basename(files[0]).replace('round_psi0_', 'round_history_', 1).replace('.npz', '.csv')))
+    states = RunStates(config).round_states(exported, history)    # raises on any cache miss
+    decimals = occupation_decimals(interleaved_occupations(exported['alpha_strings'], exported['beta_strings'], int(exported['norb'])))
+    for k, r in enumerate(int(r) for r in exported['round']):
+        drawable = {int(d) for state in states[r].values() for d, c in zip(state[1], state[2]) if c != 0}
+        new = decimals[int(exported['bag_size'][k - 1]) if k else 0:int(exported['bag_size'][k])]
+        assert len(states[r]) == len(exported[f'active_uids_round{r}']) and all(int(d) in drawable for d in new)
+    with pytest.raises(StateCacheMiss):       # the same run read as the default order: its rebuilt states are another entry's
+        RunStates({**config, 'ucsf_pair_excitation_order': None}).round_states(exported, history)
+
+
 def test_state_and_score_figures_are_one_per_round_count_with_every_stretch(tmp_path, monkeypatch):
     from test_suite.study_data import load_study_or_skip
     from sqdlab import figures

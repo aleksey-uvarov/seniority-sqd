@@ -99,7 +99,8 @@ class RunStates:
             lowest_mo_ucsf=args.lowest_mo_ucsf, highest_mo_ucsf=args.highest_mo_ucsf, mp2_ampld_thrsh=args.mp2_ampld_thrsh,
             avo=args.avo, pair_amplitude_source=args.pair_amplitude_source, theta_ref_seniority=theta_ref_seniority,
             supplement_en_by_mp2=args.supplement_en_by_mp2, mol_stem=stem, csf_span_weight_threshold=args.csf_span_weight_threshold,
-            en_csf_angle_cap_magnitude=cap_magnitude)
+            en_csf_angle_cap_magnitude=cap_magnitude, ucsf_pair_excitation_order=args.ucsf_pair_excitation_order,
+            ucsf_pair_excitation_order_seed=args.ucsf_pair_excitation_order_seed)
         loaded = main.cache_load_entries(args.cache_dir, ucsf_key)
         if loaded is None:
             raise StateCacheMiss(f'no UCSF cache entry {ucsf_key} in {args.cache_dir}')
@@ -120,7 +121,10 @@ class RunStates:
                 cache_dir=args.cache_dir, ucsf_cache_key=ucsf_key, supplement_en_by_mp2=args.supplement_en_by_mp2,
                 donors_from_rebuilt_candidates=donors.donors_from_rebuilt_candidates, verbose=False,
                 angle_cap=(None if cap_magnitude == DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE
-                           else EN_CSF_ANGLE_CAP_MAGNITUDES[cap_magnitude].radians))
+                           else EN_CSF_ANGLE_CAP_MAGNITUDES[cap_magnitude].radians),
+                reorder_pairs_against_psi0=args.ucsf_pair_excitation_order == "two_state_lowering_vs_angle_reference",
+                reorder_pairs_by_three_state_lowering_against_psi0=(
+                    args.ucsf_pair_excitation_order == "three_state_lowering_vs_own_csf_and_angle_reference"))
             self.rebuild_admitted_only = donors.rebuild_admitted_candidates_only
 
     def round_states(self, exported: Any, history: pd.DataFrame) -> dict[int, dict[str, Any]]:
