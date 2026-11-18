@@ -81,7 +81,7 @@ are keyed by that module's source). They read the exact ground state and are dia
    │                                     utilcsf.make_Uvec_full                       [cache: csf_ucsf_cache]
    │                                     (AVO alternative: main.ucsfs_from_avo)
    ▼
- shot allocation                         uniform | clairvoyant | exp/Boltzmann prior (main.py)
+ shot allocation                         uniform (main.py)
    │                                     | adaptive rounds (utils_sample_reallocation_optimized.adaptive_sample)
    ▼
  sampling + dedup                        main.sample_from_csf ("honest" multinomial draws)
@@ -219,14 +219,13 @@ since 2026-11-11 `en_csf_angle_cap_magnitude`, only when not π/4, and the psi_0
 (the CSF entry always holds every CSF), so unscreened entries keep their keys. A non-default `ucsf_pair_excitation_order` (and
 `uniform_random`'s seed) is a UCSF key field only when set, with a `__pairorder-<order>` suffix (branch `cheap-pair-excitation-orders`).
 
-### 3.6 Shot allocation without adaptation — ACTIVE (uniform) / LEGACY (priors)
+### 3.6 Shot allocation without adaptation — ACTIVE (uniform only)
 
-In `main.py`: uniform `shots // n_states` (`main.py`); `calculate_optimal_sample_allocation` (`--clairvoyant`,
-uses exact FCI; `main.py`); `estimate_optimal_sample_allocation_exp` (`--approx_clairvoyance_exp`, `--exp_gamma`)
-and `estimate_optimal_sample_allocation_boltzmann` (`--approx_clairvoyance_boltzmann`, `--boltzmann_beta`), whose
-defaults come from fits in `notebooks/gamma_universality_N2_stretch_v3.ipynb` / `notebooks/fitting_models.py`.
-The clairvoyant branch carries the bare comment `# didn't work` (`main.py`, added in `447ad428`); what did not
-work is not stated (UNKNOWN). The priors are not used in the current study TOMLs.
+In `main.py`: uniform, `shots // n_states` for every state; it is also the prior of the adaptive rounds. The three allocations
+fitted to the exact FCI state (`--clairvoyant`, `--approx_clairvoyance_exp`, `--approx_clairvoyance_boltzmann` with their
+cutoff, gamma and beta) were removed on 2026-11-18 at the owner's request: no study used them, and the clairvoyant branch
+carried the comment `# didn't work`. Records keep their three keys (always false in new ones); file names written before
+carry `clairvoyant_cut*`, `exp_g*` or `boltz_b*` where new ones say `uniform`, and sqdlab still reads those.
 
 ### 3.7 Sampling — ACTIVE
 
@@ -234,6 +233,34 @@ work is not stated (UNKNOWN). The priors are not used in the current study TOMLs
 are deduplicated on the fly by their integer key `sd[1][0]` (`main.py`).
 
 ### 3.8 Adaptive sampling — ACTIVE
+
+**Sector admission without a pool (since 2026-11-18, `f15a2c67`, `afa5079b`, `b26c1d51`; this is the path `main.py` runs).**
+With `--sector_admission_scorer`, `main.py` builds the states of the seed sectors only (`--initial_sectors`). No list of
+every sector and no state of a sector that is not admitted exists. Each round after the first:
+
+| step | where | cost |
+|---|---|---|
+| H ψ₀ on the determinants outside the sampled ones ("the bag") | `residual_outside_bag`: `pyci.add_hci` at ε = 0 lists the single and double excitations of the bag, one sparse operator bag × generated gives r_D = Σ_I H_DI c_I (signed); computed once per round (`round_residual_outside_bag`) | polynomial: at most O(D N² n²) determinants for a bag of D |
+| score of every sector H reaches | `sector_residual_norms`: Σ r_D² per open-shell pattern, over the determinants of the CSF window only (`ReoptScorerArgs.orbital_window`) | linear in the generated determinants |
+| admission | `adaptive_sample(sector_states_fn=…)`: every sector not yet admitted with score above the threshold; `sector_tag_fn` gives a sector's uid and rank or refuses it (outside the run's seniorities or window) | — |
+| the admitted sectors' states | `sector_states_at_admission.SectorStatesAtAdmission` (the ψ₀-referenced builder with a pair selection that grows): CSF, pairs and pair-excitation space from the open-shell pattern alone (`open_shell_sectors.py`, `main.compute_pair_selection` on the admitted batch), angles referenced to ψ₀, donors among the sectors built in the same call | emulation of the preparation: exponential in a sector's seniority only |
+| shot allocation | `make_en_scorer` reads ⟨d\|H\|ψ₀⟩ of each listed determinant from the same residual | a lookup per listed determinant |
+
+A sector's uid and rank are those it has in the list of every sector of the run's seniorities
+(`open_shell_sectors.sector_uid`, `sector_rank`: computed, never listed), and the rank indexes the state's random stream, so
+a run draws what the same run over a pre-built pool drew (checked on 204 stored cells, ledger
+`docs/unsolved/2026-11-16_final_policy_convergence.md` §5.7 and §5.9). Required under admission (`main.validate_arguments`):
+`--pair_amplitude_source en-csf`, `--en_csf_angle_reference previous_round_psi0`, `--en_csf_angle_donor_source
+round_admitted_candidates`, a pair order of `ORDERS_FROM_THE_SECTOR_ALONE`, the pair window equal to the CSF window, no
+CSF-span screen. Not available there: the D_2state admission score and the diagnostics that read a candidate's amplitudes.
+The Fermi-distance order is refused where the orbital energies do not ascend over the CSF window unless
+`--fermi_level_distance_in_any_frame` is given; `main()` checks this before it reads the UCSF cache
+(`refuse_fermi_level_distance_outside_the_hf_frame`), so the refusal does not depend on what the cache holds. A round with
+fewer shots than admitted states is refused before that round's states are built. Measured cost at 14 orbitals and its
+memory: bug ledger O-43.
+Still in the code and no longer reached from `main.py`: admission from a pool of states (`_admit_candidates`,
+`rebuild_candidates_fn`, growth as the envelope); it is the reference of `test_sector_admission_without_a_pool.py` and is
+due for removal. The paragraphs and table below describe the code before this change where they mention the pool.
 
 `utils_sample_reallocation_optimized.py`:
 
