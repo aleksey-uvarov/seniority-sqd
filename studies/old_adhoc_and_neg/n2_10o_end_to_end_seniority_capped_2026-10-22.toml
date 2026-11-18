@@ -1,0 +1,693 @@
+# End-to-end comparison of adaptive sector selection and adaptive shot allocation on N2 (10e,10o) (declared 2026-10-22, before any run;
+# owner: "run things on the smaller N2, every arm, and also 3 and 5 rounds"). Every arm of studies/n2_14o_window0-13_end_to_end.toml
+# (including the 2026-10-22 additions: the residual norm allocation and D_res > 1e-7), with every adaptive arm at R = 3 and R = 5,
+# 1e5-1e7 shots, one replicate. Every EN-CSF angle capped at pi/4 (bug ledger O-31), so a fresh sweep root and its own UCSF cache.
+# The N2 10o settings of studies/old_adhoc_and_neg/n2_10o_sector_admission.toml and the important reruns: the full 10-orbital window, seniority set
+# 0-2-4-6, theta_ref 0, orbital energies from the sidecar, no CSF-span screen; seed_salt "n2", so replicate 1 pairs with theirs.
+# Seed {0} at every geometry (as the 14o end-to-end study; the 10o pilot seeded 2.50 A with {0, 2, 4}); sector_step = 6 spans the
+# seniority set, so every sector is open from round 2 and the admission score alone decides. Every adaptive arm:
+# --enforce_spin_symmetry with between-round spin completion, per-state seeding, no split spins, final analytical rotation (20).
+# Arms: uniform baseline (non-adaptive), with and without a spin-targeted final solve; sector admission D_res > 1e-6 Ha^2 with
+# fixed and psi_0 angles (shot allocation: exact PT, residual norm, uniform over the admitted states); D_res > 1e-7 with fixed and
+# psi_0 angles (exact PT); D_2state > 1e-6 Ha with fixed and psi_0 angles (exact PT, uniform over the admitted states); every state
+# from round 1 (exact PT). Exact PT and the residual norm without amplitude access. UCJ-SQD of the important reruns read only.
+# Extended 2026-10-26 (owner, manuscript datapoints; experiments/manuscript_datapoints_queue_2026-10-26), same sweep root (sqdlab resumes
+# per cell): 1e4 shots and replicates 2 and 3 for the headline (D_res > 1e-6, psi_0 angles, exact PT, R = 3), the spin-targeted uniform
+# baseline and every state from round 1 (exact PT, R = 3), with the subspace-state export on. The other cells of those experiments keep
+# one replicate at 1e5-1e7.
+
+[study]
+name = "n2_10o_end_to_end"
+label = "N$_2$ (cc-pVDZ, 10e,10o), adaptive sector selection and shot allocation, every EN-CSF angle capped at $\\pi/4$"
+chem_acc_ha = 0.0016
+min_shots = 10000
+fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 10o) active space", "every EN-CSF angle capped at $\\pi/4$"]
+output_dir = "results/n2/end_to_end"
+sweep_root = "experiments/N2_sweep_end_to_end_2026-10-22"
+name_knobs = ["senset", "angles", "pp_rot"]
+held_fixed = { rounds = 3, window = 1 }
+
+[systems."1.10"]
+geometry = "1.10"
+label = "N$_2$ 1.10 \\AA"
+nelec = [5, 5]
+[systems."1.10".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_10o10e_FCIDUMP"
+
+[systems."1.50"]
+geometry = "1.50"
+label = "N$_2$ 1.50 \\AA"
+nelec = [5, 5]
+[systems."1.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_10o10e_FCIDUMP"
+
+[systems."2.50"]
+geometry = "2.50"
+label = "N$_2$ 2.50 \\AA"
+nelec = [5, 5]
+[systems."2.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_10o10e_FCIDUMP"
+
+# ── baseline: uniform over every state, no rounds ──────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["uniform"]
+replicates = 1
+seed_salt = "n2"
+cache_dir = "experiments/N2_sweep_end_to_end_2026-10-22/ucsf_cache"
+suffix = "uniform_baseline_all_states"
+label = "Uniform over every state (non-adaptive)"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6     # owner, 2026-10-22: up to 6 main.py at 1e5-1e7 (N2 10o cells are small)
+cores = 6     # the warm-up's --nparal, as at 14o (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── baseline with a spin-targeted final solve ──────────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["uniform"]
+replicates = 3     # 2 and 3 added 2026-10-26 (owner, manuscript datapoints), 1e4-1e7
+seed_salt = "n2"
+cache_dir = "experiments/N2_sweep_end_to_end_2026-10-22/ucsf_cache"
+suffix = "uniform_baseline_spin_targeted_final_solve"
+label = "Uniform over every state (non-adaptive), spin-targeted final solve"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-26 (owner)
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6     # owner, 2026-10-22: up to 6 main.py at 1e5-1e7 (N2 10o cells are small)
+cores = 6     # the warm-up's --nparal, as at 14o (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── sector admission D_res > 1e-6 Ha^2, fixed-reference angles ─────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors", "residual_norm"]
+replicates = 1
+seed_salt = "n2"
+cache_dir = "experiments/N2_sweep_end_to_end_2026-10-22/ucsf_cache"
+suffix = "spin_admission_support_residual_norm_1e-6_angleref_fixed_reference"
+label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, fixed-reference angles"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 5]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 6
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "fixed_reference"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.method_knobs.residual_norm]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6     # owner, 2026-10-22: up to 6 main.py at 1e5-1e7 (N2 10o cells are small)
+cores = 6     # the warm-up's --nparal, as at 14o (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── sector admission D_res > 1e-6 Ha^2, psi_0 angles, donors from the round's candidates ───────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors", "residual_norm"]
+replicates = 3     # replicates 2 and 3 added 2026-10-26 (owner, manuscript datapoints): exact PT only, R = 3 only, 1e4-1e7; every other cell keeps one
+seed_salt = "n2"
+cache_dir = "experiments/N2_sweep_end_to_end_2026-10-22/ucsf_cache"
+suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"
+label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles, donors: the round's candidates"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-26 (owner): exact PT at R = 3 only
+rounds = [3, 5]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 6
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "previous_round_psi0"
+en_csf_angle_donor_source = "round_candidates"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.method_knobs.residual_norm]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6     # owner, 2026-10-22: up to 6 main.py at 1e5-1e7 (N2 10o cells are small)
+cores = 6     # the warm-up's --nparal, as at 14o (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── sector admission D_res > 1e-7 Ha^2, fixed-reference angles ─────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+seed_salt = "n2"
+cache_dir = "experiments/N2_sweep_end_to_end_2026-10-22/ucsf_cache"
+suffix = "spin_admission_support_residual_norm_1e-7_angleref_fixed_reference"
+label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-7, fixed-reference angles"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 5]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 6
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-7
+en_csf_angle_reference = "fixed_reference"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6     # owner, 2026-10-22: up to 6 main.py at 1e5-1e7 (N2 10o cells are small)
+cores = 6     # the warm-up's --nparal, as at 14o (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── sector admission D_res > 1e-7 Ha^2, psi_0 angles, donors from the round's candidates ───────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 1
+seed_salt = "n2"
+cache_dir = "experiments/N2_sweep_end_to_end_2026-10-22/ucsf_cache"
+suffix = "spin_admission_support_residual_norm_1e-7_angleref_previous_round_psi0_donors_round_candidates"
+label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-7, $\\psi_0$ angles, donors: the round's candidates"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 5]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 6
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = 1e-7
+en_csf_angle_reference = "previous_round_psi0"
+en_csf_angle_donor_source = "round_candidates"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6     # owner, 2026-10-22: up to 6 main.py at 1e5-1e7 (N2 10o cells are small)
+cores = 6     # the warm-up's --nparal, as at 14o (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── sector admission D_2state > 1e-6 Ha, fixed-reference angles ────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]
+replicates = 1
+seed_salt = "n2"
+cache_dir = "experiments/N2_sweep_end_to_end_2026-10-22/ucsf_cache"
+suffix = "spin_admission_two_state_energy_lowering_1e-6_angleref_fixed_reference"
+label = "Sector admission scorer: D$_\\mathrm{2state}$ > 1e-6, fixed-reference angles"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 5]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 6
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "fixed_reference"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6     # owner, 2026-10-22: up to 6 main.py at 1e5-1e7 (N2 10o cells are small)
+cores = 6     # the warm-up's --nparal, as at 14o (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── sector admission D_2state > 1e-6 Ha, psi_0 angles, donors from the round's candidates ──────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en", "uniform_sectors"]
+replicates = 1
+seed_salt = "n2"
+cache_dir = "experiments/N2_sweep_end_to_end_2026-10-22/ucsf_cache"
+suffix = "spin_admission_two_state_energy_lowering_1e-6_angleref_previous_round_psi0_donors_round_candidates"
+label = "Sector admission scorer: D$_\\mathrm{2state}$ > 1e-6, $\\psi_0$ angles, donors: the round's candidates"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000, 1000000, 10000000]
+rounds = [3, 5]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+gradual_sector_growth = true
+initial_sectors = "0"
+sector_step = 6
+sector_admission_scorer = "two_state_energy_lowering"
+sector_admission_threshold = 1e-6
+en_csf_angle_reference = "previous_round_psi0"
+en_csf_angle_donor_source = "round_candidates"
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6     # owner, 2026-10-22: up to 6 main.py at 1e5-1e7 (N2 10o cells are small)
+cores = 6     # the warm-up's --nparal, as at 14o (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── fixed sectors: every state from round 1 ────────────────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+methods = ["en"]
+replicates = 3     # replicates 2 and 3 added 2026-10-26 (owner, manuscript datapoints): exact PT only, R = 3 only, 1e4-1e7; every other cell keeps one
+seed_salt = "n2"
+cache_dir = "experiments/N2_sweep_end_to_end_2026-10-22/ucsf_cache"
+suffix = "spin_all_states_from_round1"
+label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6\\}$"      # owner, 2026-10-26 (was "Every state from round 1 (no growth, no sector admission)"): every sector of the set, funded from round 1
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [10000, 100000, 1000000, 10000000]     # 1e4 added 2026-10-26 (owner): R = 3 only
+rounds = [3, 5]
+window = 1
+beta = 0.0
+avo = false
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+mp2_thrsh = 0.0
+tol = 1e-8
+enrich_between_rounds = true
+enforce_spin_symmetry = true
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6     # owner, 2026-10-22: up to 6 main.py at 1e5-1e7 (N2 10o cells are small)
+cores = 6     # the warm-up's --nparal, as at 14o (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# ── UCJ-SQD benchmark (read only) ──────────────────────────────────────────────────────────────────────────────────────────────────
+# The split-spins-on UCJ-SQD runs of studies/n2_important_reruns.toml (2026-10-20) on the same three FCIDUMPs: CCSD-initialized,
+# unoptimized, never rotated, no spin completion; 5 replicates, reps 1-3, 1e4-1e7 shots (CCSD did not converge at 2.50 A).
+
+[[experiment]]
+dir = "experiments/N2_sweep_important_reruns/n2_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none"
+generate = false
+driver = "ucj"
+frame = "HF"
+label = "UCJ-SQD, HF frame, split spins on (runs of the important reruns)"
+
+# ── analysis ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Three replicates (2026-10-26) for the headline, the spin-targeted uniform baseline and every state from round 1 at R = 3; one for every
+# other arm: those comparisons are descriptive, and ratios within 0.9-1.1 are not resolved.
+
+[benchmark]
+exact_pt_amplitude_access = false
+label = "Headline: spin-targeted, sector admission scorer D$_\\mathrm{res}$ > 1e-6 Ha$^2$ from {0}, EN-CSF angles referenced to the previous round's $\\psi_0$, donors from the round's candidates, every angle capped at $\\pi/4$, shot allocation scorer exact PT without amplitude access, W = 1, R = 3, final analytical rotation (20)."
+
+[benchmark.qsense]
+experiment = ["n2_10o_end_to_end_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"]
+method = ["en"]
+rounds = [3]
+pp_rot = "analytical_max20"
+
+# Adaptive shot allocation over a fixed set of sectors (owner, 2026-10-26: "a fixed number of sectors and only adaptive sampling,
+# just keep one scorer"): every sector of the seniority set from round 1, no growth, no admission, exact PT, drawn in the two headline
+# figures. Absent: no such curve.
+[benchmark.fixed_sectors]
+experiment = ["n2_10o_end_to_end_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_spin_all_states_from_round1"]
+method = ["en"]
+rounds = [3]
+pp_rot = "analytical_max20"
+
+[benchmark.ucj]
+reps = [1, 2, 3]
+include_legacy = true      # the UCJ runs are existing data (the dir entry above)
+frame = "HF"
+rotated = false            # UCJ-SQD energy before any rotation
+
+# The benchmark curve is ONE fixed configuration: reps 3, split spins on (owner, 2026-10-20). Every variant stays in csv/ucj_variants.csv.
+[benchmark.ucj.curve]
+reps = [3]
+split_spins = [true]
+
+[benchmark.variants]
+knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds", "scorer"]
+
+[benchmark.figures]
+font_scale = 1.4          # every text size of the figures (owner, 2026-10-26; default 1.15)
+by_angles = true
+by_scorer = false
+drop_replicate_points = false
+
+[benchmark.hci]
+tol = 1e-8
+frames = ["HF"]
+eps = [0.01, 0.003, 0.001, 0.0003, 0.0001]
+seeds = ["hf"]
+af_valid_frames = []
+
+[[ablation]]
+name = "sector_selection_exact_pt"
+description = "Sector selection with exact PT allocation and fixed-reference angles: every state from round 1 (reference), D_res > 1e-6, D_res > 1e-7 and D_2state > 1e-6 admission from {0}."
+factor = "sector_selection"
+reference = "all_states"
+levels = ["all_states", "support_residual_norm_1e-06", "support_residual_norm_1e-07", "two_state_energy_lowering_1e-06"]
+filter = { angle_method = ["fixed_reference__cap_every_angle"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3] }
+blocks = ["system"]
+defined_by = ["gradual_sector_growth", "initial_sectors", "sector_step", "sector_admission_scorer", "sector_admission_threshold"]
+dimension = true
+
+[[ablation]]
+name = "allocation_within_selection"
+description = "Inside each sector admission arm and angle reference, shots uniform over the admitted states (uniform_sectors, reference) against exact PT and the residual norm, both without amplitude access (the residual norm in the D_res > 1e-6 arm only)."
+factor = "scorer"
+reference = "uniform_sectors"
+levels = ["uniform_sectors", "en_noamp", "residual_norm_noamp"]
+filter = { sector_selection = ["support_residual_norm_1e-06", "two_state_energy_lowering_1e-06"], pp_rot = ["analytical_max20"], gradual_sector_growth = [true], rounds = [3] }
+blocks = ["system", "sector_selection", "angle_method"]
+curves_by = "sector_selection"
+defined_by = ["method", "amp_access"]
+dimension = true
+
+[[ablation]]
+name = "angle_reference_exact_pt"
+description = "Fixed-reference angles (reference) against psi_0 angles with candidate donors, both capped at pi/4, inside each sector admission arm, exact PT without amplitude access."
+factor = "angle_method"
+reference = "fixed_reference__cap_every_angle"
+levels = ["fixed_reference__cap_every_angle", "previous_round_psi0__cap_every_angle"]
+filter = { angle_donor_source = ["round_candidates", "none"], gradual_sector_growth = [true], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3] }
+blocks = ["system", "sector_selection"]
+curves_by = "sector_selection"
+defined_by = ["en_csf_angle_reference", "en_csf_angle_cap", "en_csf_angle_donor_source"]
+dimension = true
+
+[[ablation]]
+name = "angle_reference_uniform_sectors"
+description = "Fixed-reference angles (reference) against psi_0 angles with candidate donors, both capped at pi/4, inside each sector admission arm, shots uniform over the admitted states."
+factor = "angle_method"
+reference = "fixed_reference__cap_every_angle"
+levels = ["fixed_reference__cap_every_angle", "previous_round_psi0__cap_every_angle"]
+filter = { angle_donor_source = ["round_candidates", "none"], gradual_sector_growth = [true], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["uniform_sectors"], rounds = [3] }
+blocks = ["system", "sector_selection"]
+curves_by = "sector_selection"
+defined_by = ["en_csf_angle_reference", "en_csf_angle_cap", "en_csf_angle_donor_source"]
+dimension = true
+
+[[ablation]]
+name = "admission_threshold_exact_pt"
+description = "Looser sector admission from {0}: D_res > 1e-6 Ha^2 (reference) against 1e-7, exact PT without amplitude access, fixed-reference angles, R = 3."
+factor = "sector_selection"
+reference = "support_residual_norm_1e-06"
+levels = ["support_residual_norm_1e-06", "support_residual_norm_1e-07"]
+filter = { angle_method = ["fixed_reference__cap_every_angle"], shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"], method = ["en"], amp_access = [false], rounds = [3] }
+blocks = ["system"]
+defined_by = ["gradual_sector_growth", "initial_sectors", "sector_step", "sector_admission_scorer", "sector_admission_threshold"]
+dimension = true
+
+[[ablation]]
+name = "rounds"
+description = "R = 3 (reference) against R = 5 in every adaptive arm, per shot allocation scorer and angle reference."
+factor = "rounds"
+reference = 3
+levels = [3, 5]
+filter = { shots = [100000, 1000000, 10000000], pp_rot = ["analytical_max20"] }
+blocks = ["system", "sector_selection", "scorer", "angle_method"]
+curves_by = "sector_selection"
+dimension = true
+
+[[ablation]]
+name = "exact_pt_vs_uniform"
+description = "Exact PT without amplitude access, every state from round 1, R = 3 (spin-targeted) against non-adaptive uniform sampling over every state (reference, final solve not spin-targeted)."
+factor = "scorer"
+reference = "uniform"
+levels = ["uniform", "en_noamp"]
+filter = { condition = ["n2_10o_end_to_end_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_uniform_baseline_all_states", "n2_10o_end_to_end_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_spin_all_states_from_round1"], pp_rot = ["analytical_max20"], rounds = [3] }
+blocks = ["system"]
+defined_by = ["method", "amp_access", "rounds", "adaptation", "exploration", "exploration_first_round", "enrich_between_rounds", "enforce_spin_symmetry", "en_csf_angle_reference", "en_csf_angle_donor_source", "window", "beta", "skip_unfunded", "first_round_uniform_frac", "first_round_share", "round1_share"]
+dimension = true
+
+[[ablation]]
+name = "baseline_spin_targeting"
+description = "The uniform baseline's final solve without (reference) and with spin targeting."
+factor = "enforce_spin_symmetry"
+reference = false
+levels = [false, true]
+filter = { method = ["uniform"], pp_rot = ["analytical_max20"] }
+blocks = ["system"]
+defined_by = ["enforce_spin_symmetry"]
+dimension = true
