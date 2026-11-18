@@ -9,7 +9,7 @@ where R0 exists):
 - summary: overlap min / median / count below 0.99, TV max / median, and whether the determinant lists are identical;
 - the warm-up's wall time (s) and peak memory footprint (GB) from /usr/bin/time -l in its log.
 
-Outputs (data directory, offline/): per_label/<family>__<cap>__<geometry>__<rule>.csv, summary.csv (one row per pool and rule),
+Outputs (--out, default the data directory's offline/): per_label/<family>__<cap>__<geometry>__<rule>.csv, summary.csv (one row per pool and rule),
 order_agreement.csv, near_ties.csv (CSFs whose order differs from R0's while R0's own lowerings at the first difference are
 within NEAR_TIE_HA of each other).
 
@@ -166,8 +166,10 @@ def main() -> None:
                                                         "diagonal_energy_gap", "fermi_level_distance", "uniform_random",
                                                         "two_state_lowering_vs_angle_reference"])
     parser.add_argument("--random-seeds", nargs="*", type=int, default=[1, 2, 3, 4, 5])
+    parser.add_argument("--out", type=Path, default=DATA / "offline",
+                        help="output directory (default: the data directory's offline/); a later round of orders writes its own")
     args = parser.parse_args()
-    out = DATA / "offline"
+    out = args.out
     summary, agreements, ties = [], [], []
     for family in args.families:
         spec = FAMILIES[family]

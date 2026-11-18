@@ -13,8 +13,9 @@ CAP = "fifth_pi"
 WORSE, BETTER = 1.05, 0.95
 REFERENCE = {"n2_10o": "R0 rerun", "fe2s2_10o": "R0 rerun", "n2_14o_screened": "R0-exact-fast"}
 ORDERS = {"global_energy_lowering_from_secular_equation": "R0-exact-fast", "two_state_lowering_vs_pool_ground_state": "R3b",
-          "diagonal_energy_gap": "diagonal energy gap", "two_state_lowering_vs_own_csf": "two-state lowering vs own CSF",
-          "fermi_level_distance": "Fermi distance", "two_state_lowering_vs_angle_reference": "R3b-ψ₀", "uniform_random": "random"}
+          "diagonal_energy_gap": "diagonal energy gap", "two_state_lowering_vs_own_csf": "two-dimensional subspace eigenvalue",
+          "fermi_level_distance": "Fermi distance", "two_state_lowering_vs_angle_reference": "R3b-ψ₀", "uniform_random": "random",
+          "three_state_lowering_vs_own_csf_and_angle_reference": "three-dimensional subspace eigenvalue"}
 POOL = {"n2_10o": "N2 10o", "fe2s2_10o": "Fe2S2 10o", "n2_14o_screened": "N2 14o (screened)"}
 
 
@@ -48,9 +49,20 @@ for (family, rule, seed), part in cells.groupby(["family", "rule", "seed"], sort
                  f"{int((part['median'] > WORSE).sum())} / {len(part)}", f"{int((part['median'] < BETTER).sum())} / {len(part)}",
                  f"{part['median'].max():.3f}", f"{part['median'].min():.3f}", "yes" if all_above else "no", verdict])
 noise = read("r0_seed_noise")
-noise = noise[noise["cap"] == CAP]
+noise = noise[noise["cap"] == CAP].assign(n=5)
+# Where the reference is R0-exact-fast (no R0 at π/5), its own noise, as seed_noise in the analysis script defines it:
+# error(replicate a) / error(replicate b) over the cyclic pairs 1/2, 2/3, ..., n/1.
+reference_errors = pairs[pairs["reference"] == "R0-exact-fast"].drop_duplicates(["family", "geometry", "shots", "replicate"])
+extra = []
+for (family, geometry, shots), part in reference_errors.groupby(["family", "geometry", "shots"]):
+    err = dict(zip(part["replicate"], part["error_after_ref_mHa"]))
+    replicates = sorted(err)
+    ratios = [err[a] / err[b] for a, b in zip(replicates, replicates[1:] + replicates[:1])]
+    extra.append(dict(family=family, median_ratio=float(pd.Series(ratios).median()), n=len(replicates)))
+noise = pd.concat([noise, pd.DataFrame(extra)], ignore_index=True)
 for family, part in noise.groupby("family"):
-    rows.append([POOL[family], "R0 against itself (next replicate's seed)", "5", f"{int((part['median_ratio'] > WORSE).sum())} / "
+    rows.append([POOL[family], f"{REFERENCE[family].replace(' rerun', '')} against itself (next replicate's seed)",
+                 str(int(part["n"].iloc[0])), f"{int((part['median_ratio'] > WORSE).sum())} / "
                  f"{len(part)}", f"{int((part['median_ratio'] < BETTER).sum())} / {len(part)}", f"{part['median_ratio'].max():.3f}",
                  f"{part['median_ratio'].min():.3f}", "", "(noise)"])
 out += table(["pool", "order", "replicates", "cells worse (> 1.05)", "cells better (< 0.95)", "worst median ratio",

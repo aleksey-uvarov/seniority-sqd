@@ -213,6 +213,9 @@ geometry; never run these warm-ups all at once on the 24 GB laptop (three togeth
   must still be built for every pair (`pairs_with_pair_excited_csfs`), but no bordered eigenproblem.
 - Measured R0 cost for reference (2026-11-16): N2 10o 575-581 s and Fe2S2 10o 667 s per warm-up at 512 labels (1 worker); screened
   N2 14o 11,697 / 15,315 / 20,267 s (2026-10-31 builds, 5 workers each); R0-exact-fast 2-3 s / 35-51 s of pair ordering there.
+- 2026-11-17 (owner): the pair-order experiments are wrapped up; the owner's top two orders are Fermi distance and the
+  2D-subspace order (both local, within noise of the reference at 1e6-1e7). Whether the default switch targets one of them
+  instead of R0-exact-fast is not decided; ask before doing this TODO.
 
 ### O-22 EN-family scorers assume E0 is the lowest root; `--enforce_spin_symmetry` breaks that — OPEN (owner decision)
 
@@ -529,6 +532,13 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
   - One of them, capped N2 1.50 Å, R = 3, 1e5 shots, replicate 2, was traced: in the record's own SD order the rotation lands 2.9e-8 Ha from the record, in sorted order 1.5e-6 Ha from it.
 - **Data impact.** At most about 0.003 mHa on any after-rotation energy. That is far below every reported comparison. Energies before rotation are unaffected (9e-14 Ha).
 - **Status.** Not fixed. A check that compares after-rotation energies across codes needs a tolerance of 1e-5 Ha, or the same SD order on both sides. Not tested: whether more macro-iterations remove the spread.
+
+### O-38 sqdlab rebuilds the states of a run with a non-default pair order from R0's cache entry — OPEN (latent, 2026-11-17, branch `cheap-pair-excitation-orders`)
+
+- **Mechanism.** `sqdlab/ucsf_states.py` rebuilds a run's sampled states from the UCSF cache (state export, round figures). Its `main.ucsf_cache_key(...)` call omits `ucsf_pair_excitation_order` and its seed. For a run with `--ucsf_pair_excitation_order` other than `global_energy_lowering` it therefore computes R0's key. Its `Psi0ReferencedUcsfBuilder` also gets neither reorder flag (`reorder_pairs_against_psi0`, `reorder_pairs_by_three_state_lowering_against_psi0`).
+- **Consequence.** Where the cache directory also holds R0's entry (every clone in `experiments/cheap_pair_excitation_orders_2026-11-15/ucsf_cache_*`), the round-1 states come back as R0's UCSFs, with no error: same determinant lists, different amplitudes. The ψ₀-rebuilt states miss the rebuild cache (their fingerprint carries the run's key and flag) and raise `StateCacheMiss`. Without R0's entry, the whole rebuild raises.
+- **Data impact.** None recorded. The pair-order analyses read the post-processing records, never sqdlab's rebuilt states. A state figure (infidelity, |c|² overlap, F_prep) of a pair-order run made through sqdlab would be wrong in round 1.
+- **Fix (not done).** Pass the run's order and seed into the key and the matching reorder flag into the builder. Add a test that a non-default order's rebuilt round-1 states differ from R0's.
 
 ---
 

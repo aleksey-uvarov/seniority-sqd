@@ -78,7 +78,7 @@ accuracy is the smallest k for which the lowest singlet of H projected onto the 
 | [2026-10-08_orbital_rotation_objective](2026-10-08_orbital_rotation_objective.md) | investigation | open (#6) |
 | [2026-10-30_why_hci_is_smaller](2026-10-30_why_hci_is_smaller.md), [2026-10-30_why_hci_is_smaller_than_qsense_report](2026-10-30_why_hci_is_smaller_than_qsense_report.md) | investigation (two reports of one day) | analysis done, corrected by a hostile review on 2026-10-31 (first report §10), decisions open (#11) |
 | [handoff_2026-10-30_n2_no_seniority_cap_reruns](../handoff_2026-10-30_n2_no_seniority_cap_reruns.md) | handoff | ran 2026-10-31 to 11-03 (inventory rows 43-46; #11) |
-| [2026-11-16_order_of_pair_excitations_in_ucsfs](2026-11-16_order_of_pair_excitations_in_ucsfs.md) | investigation (one page for the pair-order rounds of 2026-10-26, 11-15 and 11-16) | open: R0-exact-fast to become the default (bug ledger O-32 TODO), N2 (10e,14o) π/5 runs pending, local orders for on-demand building; branch `cheap-pair-excitation-orders`, not merged; not ranked |
+| [2026-11-16_order_of_pair_excitations_in_ucsfs](2026-11-16_order_of_pair_excitations_in_ucsfs.md) | investigation (one page for the pair-order rounds of 2026-10-26, 11-15 and 11-16) | open: R0-exact-fast to become the default (bug ledger O-32 TODO); at 1e6-1e7 every cheap order is within a few per cent of the reference; experiments wrapped up 2026-11-17: owner's top two orders are Fermi distance and the 2D-subspace order (Fermi passes N2 (10e,14o) π/5; the three-dimensional subspace order fails Fe2S2, not pursued); branch `cheap-pair-excitation-orders`, not merged; not ranked |
 
 ### Proposed next experiment: compare orbital objectives on the 10e,10o exact-FCI testbed
 
