@@ -22,6 +22,7 @@ from select_ia_pairs_avo_parallel import select_ia_pairs_AVO_1by1_parallel as se
 from select_ia_pairs_parallel import pair_excitation_spaces_in_order, pairs_with_pair_excited_csfs
 from ucsf_pair_excitation_orders import (
     DEFAULT_UCSF_PAIR_EXCITATION_ORDER,
+    ORDERS_FROM_THE_SECTOR_ALONE,
     ORDERS_NEEDING_ANGLE_REFERENCE,
     ORDERS_NEEDING_SEED,
     UCSF_PAIR_EXCITATION_ORDERS,
@@ -38,8 +39,11 @@ from csf_ucsf_cache import (
     file_fingerprint as cache_file_fingerprint,
 )
 import per_csf_thetas
-from psi0_referenced_angles import Psi0ReferencedUcsfBuilder, read_pair_selection, stamped_pair_selection, write_pair_selection
+import open_shell_sectors
+from psi0_referenced_angles import read_pair_selection, stamped_pair_selection, write_pair_selection
+from sector_states_at_admission import SectorStatesAtAdmission
 from en_csf_angle_options import (
+    ADMISSION_SCORER_INDEPENDENT_OF_ANGLES,
     DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE,
     DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
     DEFAULT_EN_CSF_ANGLE_REFERENCE,
@@ -49,7 +53,7 @@ from en_csf_angle_options import (
     en_csf_angle_file_infix,
     en_csf_angle_option_errors,
 )
-from csf_span_screen import screen_csfs, ucsf_diagonal_energies
+from csf_span_screen import screen_csfs
 from utils_sample_reallocation_optimized import (
     adaptive_sample,
     _round_schedule,
@@ -63,9 +67,12 @@ from utils_sample_reallocation_optimized import (
     make_residual_norm_scorer,
     make_pyci_diagonalizer,
     ground_state,
+    SCORERS_BLIND_TO_NEVER_SAMPLED_STATES,
     SECTOR_ADMISSION_SCORERS,
     SECTOR_ADMISSION_FILE_TOKENS,
     _spinorb_to_ab,
+    active_sectors_by_round,
+    open_shell_masks,
 )
 from orbital_rotation_utils import run_rotation_and_report
 
@@ -705,10 +712,37 @@ def validate_arguments(args: Any) -> None:
     if (args.sector_admission_scorer is None) != (args.sector_admission_threshold is None):
         raise ValueError("--sector_admission_scorer and --sector_admission_threshold go together")
     if args.sector_admission_scorer is not None:
-        if not args.gradual_sector_growth:
-            raise ValueError("--sector_admission_scorer needs --gradual_sector_growth (its schedule is the envelope admission draws from)")
         if not args.sector_admission_threshold > 0:
             raise ValueError(f"--sector_admission_threshold must be > 0, got {args.sector_admission_threshold}")
+        if not args.read_only:
+            # A sector's state is built when the sector is admitted (sector_states_at_admission.py), from its open-shell pattern
+            # alone: nothing that needs the states, or the CSFs, of sectors not admitted yet can be combined with it.
+            if args.initial_sectors is None:
+                raise ValueError("--sector_admission_scorer needs --initial_sectors: the seniority sectors whose states are built "
+                                 "before round 1")
+            if args.sector_admission_scorer != ADMISSION_SCORER_INDEPENDENT_OF_ANGLES:
+                raise ValueError(f"--sector_admission_scorer {args.sector_admission_scorer} scores a sector's state, which does "
+                                 f"not exist before the sector is admitted; use {ADMISSION_SCORER_INDEPENDENT_OF_ANGLES}")
+            if args.no_pairs or args.avo or args.pair_amplitude_source != "en-csf":
+                raise ValueError("--sector_admission_scorer builds the admitted sectors' UCSFs with en-csf angles: it needs "
+                                 "--pair_amplitude_source en-csf, without --no_pairs and --avo")
+            if not EN_CSF_ANGLE_REFERENCES[args.en_csf_angle_reference].rebuilds_candidates_each_admission_round:
+                raise ValueError("--sector_admission_scorer references an admitted sector's angles to the round's psi_0: it needs "
+                                 "--en_csf_angle_reference previous_round_psi0 (fixed-reference angles are for runs over a fixed "
+                                 "set of sectors)")
+            if not EN_CSF_ANGLE_DONOR_SOURCES[args.en_csf_angle_donor_source].rebuild_admitted_candidates_only:
+                raise ValueError("--sector_admission_scorer needs --en_csf_angle_donor_source round_admitted_candidates: the "
+                                 "admitted sectors' states are the only ones that exist")
+            if args.ucsf_pair_excitation_order not in ORDERS_FROM_THE_SECTOR_ALONE:
+                raise ValueError(f"--sector_admission_scorer needs a pair order computed from the sector alone "
+                                 f"(--ucsf_pair_excitation_order, one of {', '.join(ORDERS_FROM_THE_SECTOR_ALONE)}); "
+                                 f"{args.ucsf_pair_excitation_order} needs the CSFs of other sectors or a reference state")
+            if args.csf_span_weight_threshold is not None:
+                raise ValueError("--csf_span_weight_threshold screens a list of every sector's CSF; with "
+                                 "--sector_admission_scorer there is no such list")
+            if args.adaptive_sampling_scorer in SCORERS_BLIND_TO_NEVER_SAMPLED_STATES:
+                raise ValueError(f"scorer {args.adaptive_sampling_scorer} scores never-sampled states 0, so it would never fund "
+                                 "an admitted sector; it is refused with --sector_admission_scorer")
     if args.adaptive_sampling and not args.read_only and args.adaptive_sampling_scorer not in ADAPTIVE_SAMPLING_SCORERS:
         # refused here, not after the UCSFs are built (hours at 14 orbitals)
         raise ValueError(f"--adaptive_sampling needs --adaptive_sampling_scorer, one of {list(ADAPTIVE_SAMPLING_SCORERS)}; "
@@ -790,12 +824,27 @@ def round_schedule_options(args, target_seniorities: Optional[List[int]], nelec:
     sector_universe = [s for s in (target_seniorities if target_seniorities is not None
                                    else range(0, args.max_seniority + 1, 2)) if s <= sen_window_max]
     initial_sectors = [int(x) for x in args.initial_sectors.split("-")] if args.initial_sectors is not None else None
+    if args.sector_admission_scorer is not None:
+        # Round 1's active states are the seed sectors'; from round 2 on every sector H connects to psi_0 is a candidate.
+        phantom = sorted(set(initial_sectors) - set(sector_universe))
+        if phantom:
+            raise ValueError(f"initial sectors {phantom} are not among the run's seniorities {sector_universe}")
+        if args.gradual_sector_growth or args.sector_step is not None:
+            # accepted from commands written for the pool of states (until 2026-11-17), where growth set the envelope
+            if not args.gradual_sector_growth or args.sector_step is None or active_sectors_by_round(
+                    sector_universe, initial_sectors, args.sector_step, 2)[1] != frozenset(sector_universe):
+                raise ValueError("with --sector_admission_scorer every sector is a candidate from round 2: a growth schedule "
+                                 "that opens sectors later (--gradual_sector_growth with a --sector_step that does not reach "
+                                 "every seniority in one step) is not available")
+        schedule_options = dict(adaptation=args.adaptation, scorer_name=args.adaptive_sampling_scorer)
+        _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac,
+                        {s: 1 for s in initial_sectors}, sector_admission=True, **schedule_options)
+        return schedule_options
     schedule_options = dict(adaptation=args.adaptation, gradual_sector_growth=args.gradual_sector_growth,
                             initial_sectors=initial_sectors, sector_step=args.sector_step,
                             scorer_name=args.adaptive_sampling_scorer)
     _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac,
-                    {s: 1 for s in sector_universe}, sector_admission=args.sector_admission_scorer is not None,
-                    **schedule_options)
+                    {s: 1 for s in sector_universe}, **schedule_options)
     return schedule_options
 
 
@@ -1556,8 +1605,8 @@ def write_round_summary(round_summary: List[Dict[str, Any]], output_dir: str, fi
                   "cumulative_unique_dets", "E0", "diag_tol", "active_sectors",
                   "n_admitted", "n_candidates", "n_newly_admitted"]
     # --en_csf_angle_reference previous_round_psi0 adds the rebuild_* columns (absent otherwise: the file is unchanged)
-    rebuild_fields = ([f"rebuild_{k}" for k in Psi0ReferencedUcsfBuilder.SUMMARY_FIELDS]
-                      if any(f"rebuild_{k}" in row for row in round_summary for k in Psi0ReferencedUcsfBuilder.SUMMARY_FIELDS)
+    rebuild_fields = ([f"rebuild_{k}" for k in SectorStatesAtAdmission.SUMMARY_FIELDS]
+                      if any(f"rebuild_{k}" in row for row in round_summary for k in SectorStatesAtAdmission.SUMMARY_FIELDS)
                       else [])
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
@@ -1593,10 +1642,21 @@ def write_scorer_diagnostics(rows: List[Dict[str, Any]], output_dir: str, filena
     print(f"Scorer diagnostics written to {filepath}")
 
 
-def write_ucsf_states(tagged_states: List[Tuple[Any, str]], round_history: List[Dict[str, Any]], output_dir: str,
+def ucsf_state_rows(tagged_states: List[Tuple[Any, str]]) -> List[Tuple[str, List[int], int]]:
+    """(uid, open-shell orbitals, determinant count) of every state, for write_ucsf_states."""
+    rows = []
+    for state, uid in tagged_states:
+        occupation = np.asarray(state[0][0]).astype(int)
+        rows.append((uid, np.flatnonzero(occupation[0::2] != occupation[1::2]).tolist(), len(state[0])))
+    return rows
+
+
+def write_ucsf_states(states: List[Tuple[str, List[int], int]], round_history: List[Dict[str, Any]], output_dir: str,
                       filename: str = "ucsf_states.csv") -> None:
-    """One row per state: its uid, open-shell orbitals (dash separated), determinant count, the first round it was in the
-    active set (blank if never), its total shots and the distinct determinants drawn from it."""
+    """One row per state (uid, open-shell orbitals, determinant count): its uid, open-shell orbitals (dash separated),
+    determinant count, the first round it was in the active set (blank if never), its total shots and the distinct
+    determinants drawn from it. Under sector admission a row may be a sector that was scored and never admitted: it has no
+    state."""
     os.makedirs(output_dir, exist_ok=True)
     filepath = os.path.join(output_dir, filename)
     first_active, last = {}, {}
@@ -1607,10 +1667,8 @@ def write_ucsf_states(tagged_states: List[Tuple[Any, str]], round_history: List[
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["uid", "lead_sen", "open_shell_orbitals", "ndets", "first_active_round", "shots_total", "dets_seen"])
-        for state, uid in tagged_states:
-            occupation = np.asarray(state[0][0]).astype(int)
-            open_shells = np.flatnonzero(occupation[0::2] != occupation[1::2])
-            writer.writerow((uid, len(open_shells), "-".join(str(p) for p in open_shells), len(state[0]),
+        for uid, open_shells, n_determinants in states:
+            writer.writerow((uid, len(open_shells), "-".join(str(p) for p in open_shells), n_determinants,
                              first_active.get(uid, ""), last[uid]["shots_cumulative"], last[uid]["seen_count"]))
     print(f"UCSF states written to {filepath}")
 
@@ -1796,6 +1854,10 @@ if __name__=="__main__":
         target_seniorities = (
             [int(s) for s in args.seniorities.split(",")] if args.seniorities is not None else None
         )
+        # Sector admission builds a sector's state when it admits the sector (sector_states_at_admission.py): only the seed
+        # sectors' CSFs and UCSFs are built here, and no list of the run's other sectors is ever made.
+        admits_sectors = bool(args.adaptive_sampling and args.sector_admission_scorer is not None)
+        seniorities_built_here = ([int(x) for x in args.initial_sectors.split("-")] if admits_sectors else target_seniorities)
 
         if args.adaptive_sampling:
             schedule_options = round_schedule_options(args, target_seniorities, nelec)
@@ -1816,7 +1878,7 @@ if __name__=="__main__":
                 n_spatialmo=obt_spatial.shape[0],
                 lowest_mo_csf=lowest_mo_csf,
                 highest_mo_csf=highest_mo_csf,
-                seniorities=target_seniorities,
+                seniorities=seniorities_built_here,
                 max_seniority=args.max_seniority,
                 mol_stem=_mol_stem,
             )
@@ -1838,7 +1900,7 @@ if __name__=="__main__":
                                             args.max_seniority,
                                             l_pair_ex=False,
                                             l_single_spin_coupling=True,
-                                            seniorities=target_seniorities)
+                                            seniorities=seniorities_built_here)
             print(f"Generated {len(filtered_CSFs)} CSFs")
             _checkpoint("csf_generation" + (" (cache miss)" if cache_dir else ""))
             if cache_dir:
@@ -1862,7 +1924,7 @@ if __name__=="__main__":
             # a configuration whose round 1 cannot fund every active state fails here, before the UCSFs are built.
             _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac,
                             Counter(seniority(csf[0][0]) for csf in filtered_CSFs),
-                            sector_admission=args.sector_admission_scorer is not None, **schedule_options)
+                            sector_admission=admits_sectors, **schedule_options)
 
         if args.clairvoyant:
             # didn't work
@@ -1879,12 +1941,10 @@ if __name__=="__main__":
             _checkpoint("clairvoyant_fci_solve")
 
         cached_ucsfs = None
-        ucsf_diagonal_energy_by_uid = None
-        rebuild_candidates_fn = None
+        sector_states = sector_tag = None      # sector admission: the builder of admitted sectors' states, a sector's (uid, rank)
         # en-csf: compute_pair_selection's result when this run builds the UCSFs, kept in the cache entry for runs that
         # rebuild the angles (previous_round_psi0; a new cap rule: experiments/rebuild_en_csf_ucsf_cache_entries_*.py)
         pair_selection_of_run = {} if args.pair_amplitude_source == "en-csf" and not args.avo else None
-        rebuilds_candidates = EN_CSF_ANGLE_REFERENCES[args.en_csf_angle_reference].rebuilds_candidates_each_admission_round
         # None at the default, so the angle code's own pi/4 (per_csf_thetas.THETA_CAP) applies
         en_csf_angle_cap = (None if args.en_csf_angle_cap_magnitude == DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE
                             else EN_CSF_ANGLE_CAP_MAGNITUDES[args.en_csf_angle_cap_magnitude].radians)
@@ -2059,44 +2119,63 @@ if __name__=="__main__":
 
             ucsf_cache_entry_dir = os.path.join(cache_dir, ucsf_key) if cache_dir else None
             pair_selection = None
-            if rebuilds_candidates:
-                # built by this run, else kept in the cache entry (every en-csf entry built since 2026-10-20 has it); never
-                # computed here, where it would take hours with the sampling run's --nparal
+            if admits_sectors:
+                # the seed sectors' pair selection: built by this run, else kept in the cache entry
                 pair_selection = pair_selection_of_run or read_pair_selection(ucsf_cache_entry_dir, filtered_CSFs)
                 if pair_selection is None:
                     raise RuntimeError(f"the UCSF cache entry {ucsf_cache_entry_dir} holds no pair selection for this run's "
-                                       "CSFs; rebuild it (experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py) "
-                                       "or remove it so the warm-up builds it again")
-            pair_selection_of_run = None      # not kept alive through sampling unless the rebuild needs it
+                                       "seed CSFs; remove it so it is built again")
+            pair_selection_of_run = None      # not kept alive through sampling unless the admitted sectors' builder needs it
 
             print("Qty of UCSFs", len(ucsfs))
             if args.shots / len(ucsfs) < 1:
                 raise ValueError("Fewer shots than UCSFs")
 
-            tagged_states = [
-                (ucsf,
-                 f"ucsf_{i}"
-                 f"|ndets={len(ucsf[0])}"
-                 f"|lead_sen={seniority(ucsf[0][np.argmax(np.abs(ucsf[2]))])}")
-                for i, ucsf in enumerate(ucsfs)
-            ]
             _ucsf_infix = f"_ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}"
-            if args.sector_admission_scorer is not None:
-                # <U|H|U> does not depend on psi_0, so it lives in the UCSF cache entry and every sweep reuses it
-                energies = ucsf_diagonal_energies(ucsfs, args.input, nelec, ucsf_cache_entry_dir)
-                ucsf_diagonal_energy_by_uid = {uid: float(e) for (_, uid), e in zip(tagged_states, energies)}
-                _checkpoint("ucsf_diagonal_energies")
-            if rebuilds_candidates:
-                rebuild_candidates_fn = Psi0ReferencedUcsfBuilder(
-                    pair_selection=pair_selection, uids=[uid for _, uid in tagged_states], Enuc=Enuc, obt=obt, tbt=tbt,
-                    n_spatialmo=obt_spatial.shape[0], nelec=nelec, actmo_start=lowest_mo_csf, actmo_end=highest_mo_csf,
-                    fcidump_path=args.input, nparal=nparal, cache_dir=cache_dir,
+            if not admits_sectors:
+                tagged_states = [
+                    (ucsf,
+                     f"ucsf_{i}"
+                     f"|ndets={len(ucsf[0])}"
+                     f"|lead_sen={seniority(ucsf[0][np.argmax(np.abs(ucsf[2]))])}")
+                    for i, ucsf in enumerate(ucsfs)
+                ]
+            else:
+                # A sector's uid and rank are those it has in the list of every sector of the run's seniorities
+                # (open_shell_sectors: the i of ucsf_<i> and of the state's random stream), computed from its open-shell
+                # pattern, so the run draws what a run over that whole list would draw.
+                sector_space = (obt_spatial.shape[0], nelec, lowest_mo_csf, highest_mo_csf)
+                run_seniorities = [s for s in (target_seniorities if target_seniorities is not None
+                                               else range(0, args.max_seniority + 1, 2))
+                                   if s <= per_csf_thetas.max_attainable_seniority(highest_mo_csf - lowest_mo_csf + 1,
+                                                                                   nelec - 2 * lowest_mo_csf)]
+
+                def sector_tag(mask):
+                    open_shells = open_shell_sectors.sector_orbitals(mask)
+                    if len(open_shells) not in run_seniorities or not all(lowest_mo_csf <= p <= highest_mo_csf for p in open_shells):
+                        return None      # outside the run's seniorities or its CSF window: never admitted
+                    return (open_shell_sectors.sector_uid(mask, *sector_space, run_seniorities),
+                            open_shell_sectors.sector_rank(mask, *sector_space, run_seniorities))
+
+                seed_tags = [sector_tag(int(mask)) for mask in open_shell_masks(np.array([ucsf[0][0] for ucsf in ucsfs]))]
+                for ucsf, (uid, _) in zip(ucsfs, seed_tags):
+                    if f"|ndets={len(ucsf[0])}|" not in uid:
+                        raise RuntimeError(f"seed state {uid} lists {len(ucsf[0])} determinants: not its sector's whole set")
+                tagged_states = sorted(((ucsf, uid) for ucsf, (uid, _) in zip(ucsfs, seed_tags)),
+                                       key=lambda entry: dict(seed_tags)[entry[1]])
+                sector_states = SectorStatesAtAdmission(
+                    pair_selection=pair_selection, uids=[uid for uid, _ in seed_tags], sector_tag=sector_tag,
+                    sector_csf=lambda mask: open_shell_sectors.sector_csf(mask, *sector_space),
+                    pair_selection_of=lambda csfs, somo_dmo: compute_pair_selection(
+                        csfs, somo_dmo, lowest_mo_csf, highest_mo_csf, Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal,
+                        excluded_mo=excluded_mo, pair_amplitude_source=args.pair_amplitude_source, onvec_ref=onvec_ref,
+                        ucsf_pair_excitation_order=args.ucsf_pair_excitation_order,
+                        ucsf_pair_excitation_order_seed=args.ucsf_pair_excitation_order_seed, fcidump_path=args.input,
+                        nelec=nelec, fermi_level_distance_in_any_frame=args.fermi_level_distance_in_any_frame),
+                    Enuc=Enuc, obt=obt, tbt=tbt, n_spatialmo=obt_spatial.shape[0], nelec=nelec, actmo_start=lowest_mo_csf,
+                    actmo_end=highest_mo_csf, fcidump_path=args.input, nparal=nparal, cache_dir=cache_dir,
                     ucsf_cache_key=ucsf_key if cache_dir else None, supplement_en_by_mp2=args.supplement_en_by_mp2,
-                    donors_from_rebuilt_candidates=EN_CSF_ANGLE_DONOR_SOURCES[
-                        args.en_csf_angle_donor_source].donors_from_rebuilt_candidates, angle_cap=en_csf_angle_cap,
-                    reorder_pairs_against_psi0=args.ucsf_pair_excitation_order == "two_state_lowering_vs_angle_reference",
-                    reorder_pairs_by_three_state_lowering_against_psi0=(
-                        args.ucsf_pair_excitation_order == "three_state_lowering_vs_own_csf_and_angle_reference"))
+                    angle_cap=en_csf_angle_cap)
 
         if args.no_pairs:
             _ucsf_ckpt_label = "no_pairs_skip"
@@ -2259,18 +2338,17 @@ if __name__=="__main__":
                 per_state_seed=args.seed if args.per_state_seeding else None,
                 first_round_uniform_frac=args.first_round_uniform_frac,
                 sector_of=({uid: int(uid.rsplit("lead_sen=", 1)[1]) for _, uid in tagged_states}
-                           if args.gradual_sector_growth else None),
+                           if args.gradual_sector_growth and not admits_sectors else None),
                 sector_admission_scorer=args.sector_admission_scorer,
                 sector_admission_threshold=args.sector_admission_threshold,
-                ucsf_diagonal_energy_by_uid=ucsf_diagonal_energy_by_uid,
-                rebuild_candidates_fn=rebuild_candidates_fn,
-                rebuild_admitted_only=EN_CSF_ANGLE_DONOR_SOURCES[
-                    args.en_csf_angle_donor_source].rebuild_admitted_candidates_only,
                 on_round_ground_state=keep_round_ground_state if args.export_subspace_ground_states else None,
                 flat_sampling_within_each_state=args.flat_sampling_within_each_state,
+                rank_of_uid=dict(seed_tags) if admits_sectors else None,
+                sector_tag_fn=sector_tag,
+                sector_states_fn=sector_states.states_of_sectors if admits_sectors else None,
                 **schedule_options,
             )
-            if rebuild_candidates_fn is not None:
+            if admits_sectors:
                 # the rebuilt angles' tiers, one line per admission round (the [THETA] line describes the round-1 angles);
                 # to stderr like [THETA], parsed by the sweep driver into the record's theta_tiers_rebuilt
                 for row in round_summary:
@@ -2376,7 +2454,18 @@ if __name__=="__main__":
                                      f"round_history{_fname_stem}.csv")
                 write_round_summary(round_summary, args.output_dir,
                                      f"round_summary{_fname_stem}.csv")
-                write_ucsf_states(tagged_states, round_history, args.output_dir,
+                listed = ucsf_state_rows(tagged_states)
+                if admits_sectors:
+                    # every sector with a history row: the admitted ones and those scored and never admitted, from their uids
+                    seed_uids = {uid for uid, _, _ in listed}
+                    for uid in dict.fromkeys(row["uid"] for row in round_history):
+                        if uid not in seed_uids:
+                            mask = open_shell_sectors.sector_at_rank(int(uid.split("|")[0][len("ucsf_"):]), *sector_space,
+                                                                     run_seniorities)
+                            listed.append((uid, list(open_shell_sectors.sector_orbitals(mask)),
+                                           open_shell_sectors.sector_determinant_count(mask, *sector_space)))
+                    listed.sort(key=lambda row: int(row[0].split("|")[0][len("ucsf_"):]))
+                write_ucsf_states(listed, round_history, args.output_dir,
                                   f"ucsf_states{_fname_stem}.csv")
                 if getattr(scorer, "diagnostics", None):
                     write_scorer_diagnostics(scorer.diagnostics, args.output_dir,

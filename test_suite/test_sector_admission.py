@@ -224,15 +224,36 @@ def _main_args(*extra):
     return make_parser().parse_args(["x", "0", "9", "0", "9", "--adaptive_sampling", "--adaptive_sampling_scorer", "en", *extra])
 
 
+# sector admission with everything it needs: the states of admitted sectors are built with en-csf angles referenced to psi_0
+# (spin targeted), a pair order from the sector alone, and donors among the admitted sectors
+ADMISSION = ("--initial_sectors", "0", "--sector_admission_scorer", "support_residual_norm", "--sector_admission_threshold", "1e-6",
+             "--pair_amplitude_source", "en-csf", "--en_csf_angle_reference", "previous_round_psi0",
+             "--en_csf_angle_donor_source", "round_admitted_candidates", "--ucsf_pair_excitation_order", "fermi_level_distance",
+             "--enforce_spin_symmetry", "--enrich_samples", "--enrich_between_rounds")
+
+
+def _without(flags, flag, n_values=1):
+    k = flags.index(flag)
+    return flags[:k] + flags[k + 1 + n_values:]
+
+
 def test_main_validates_the_admission_flags():
     from main import validate_arguments
-    growth = ("--gradual_sector_growth", "--initial_sectors", "0", "--sector_step", "4")
+    validate_arguments(_main_args(*ADMISSION))
     with pytest.raises(ValueError, match="go together"):
-        validate_arguments(_main_args(*growth, "--sector_admission_scorer", "support_residual_norm"))
-    with pytest.raises(ValueError, match="needs --gradual_sector_growth"):
-        validate_arguments(_main_args("--sector_admission_scorer", "support_residual_norm", "--sector_admission_threshold", "1e-6"))
-    validate_arguments(_main_args(*growth, "--sector_admission_scorer", "support_residual_norm", "--sector_admission_threshold", "1e-6",
-                                  "--enrich_between_rounds"))
+        validate_arguments(_main_args(*_without(ADMISSION, "--sector_admission_threshold")))
+    with pytest.raises(ValueError, match="needs --initial_sectors"):
+        validate_arguments(_main_args(*_without(ADMISSION, "--initial_sectors")))
+    with pytest.raises(ValueError, match="scores a sector's state"):
+        validate_arguments(_main_args(*ADMISSION, "--sector_admission_scorer", "two_state_energy_lowering"))
+    with pytest.raises(ValueError, match="needs --pair_amplitude_source en-csf"):
+        validate_arguments(_main_args(*ADMISSION, "--pair_amplitude_source", "mp2"))
+    with pytest.raises(ValueError, match="needs a pair order computed from the sector alone"):
+        validate_arguments(_main_args(*_without(ADMISSION, "--ucsf_pair_excitation_order")))      # the default order needs every sector's CSF
+    with pytest.raises(ValueError, match="needs --en_csf_angle_reference previous_round_psi0"):
+        validate_arguments(_main_args(*_without(_without(ADMISSION, "--en_csf_angle_reference"), "--en_csf_angle_donor_source")))
+    with pytest.raises(ValueError, match="it is refused with --sector_admission_scorer"):
+        validate_arguments(_main_args(*ADMISSION, "--adaptive_sampling_scorer", "en_bandit_loo"))
 
 
 BENCH_H4 = os.path.join(_ROOT, "benchmark_parallelizations", "bench_h4.fcidump")
@@ -242,26 +263,40 @@ def test_main_runs_sector_admission_end_to_end(tmp_path):
     import pandas as pd
     if not os.path.exists(BENCH_H4):
         pytest.skip("H4 benchmark FCIDUMP not present")
-    result = subprocess.run(
-        [sys.executable, "main.py", BENCH_H4, "0", "3", "0", "3", "--max_seniority", "4", "--shots", "600", "--seed", "3",
-         "--per_state_seeding", "--pair_amplitude_source", "mp2", "--orbene_source", "diag_h1", "--nparal", "1",
-         "--adaptive_sampling", "--adaptive_sampling_scorer", "en", "--adaptive_n_rounds", "3", "--export_round_history",
-         "--gradual_sector_growth", "--initial_sectors", "0", "--sector_step", "4",
-         "--sector_admission_scorer", "two_state_energy_lowering", "--sector_admission_threshold", "1e-6", "--enrich_between_rounds",
-         "--cache_dir", str(tmp_path / "cache"), "--output_dir", str(tmp_path)],
-        cwd=_ROOT, capture_output=True, text=True, timeout=300)
+    def run(out, *extra):
+        return subprocess.run(
+            [sys.executable, "main.py", BENCH_H4, "0", "3", "0", "3", "--max_seniority", "4", "--shots", "600", "--seed", "3",
+             "--per_state_seeding", "--theta_ref_seniority", "0", "--orbene_source", "diag_h1", "--nparal", "1",
+             "--adaptive_sampling", "--adaptive_sampling_scorer", "en", "--no_explicit_access_to_qsense_amplitudes",
+             "--adaptive_n_rounds", "3", "--export_round_history", *ADMISSION, "--fermi_level_distance_in_any_frame",
+             "--cache_dir", str(tmp_path / "cache"), "--output_dir", str(out), *extra],
+            cwd=_ROOT, capture_output=True, text=True, timeout=300)
+
+    result = run(tmp_path / "plain")
     assert result.returncode == 0, result.stderr[-3000:]
-    [history_file] = glob.glob(str(tmp_path / "round_history_*.csv"))
-    assert "_sectors0_step4_admitD2state1e-06" in history_file
+    [history_file] = glob.glob(str(tmp_path / "plain" / "round_history_*.csv"))
+    assert "_admitDres1e-06" in history_file and "_sectors" not in history_file
     history = pd.read_csv(history_file)
     summary = pd.read_csv(history_file.replace("round_history_", "round_summary_"))
     states = pd.read_csv(history_file.replace("round_history_", "ucsf_states_"))
     assert {"active", "admission_score", "admission_two_state_energy_lowering", "admission_support_residual_norm",
             "admission_capture_fraction"} <= set(history) and {"n_admitted", "n_candidates", "n_newly_admitted"} <= set(summary)
-    assert len(states) == history.uid.nunique()
-    assert (states.first_active_round == 1).sum() == (history[history["round"] == 1].active == 1).sum()
+    # one row per sector that was ever active or scored: round 1 has the seed sector alone, a state exists from its admission on
+    assert len(states) == history.uid.nunique() and (history[history["round"] == 1].uid.nunique() == 1)
+    assert (states.first_active_round == 1).sum() == (history[history["round"] == 1].active == 1).sum() == 1
     assert (states.shots_total.sum() == 600) and (history[history.active == 0].shots_round_total == 0).all()
-    assert glob.glob(str(tmp_path / "cache" / "*" / "ucsf_diagonal_energies.npy"))
+    assert summary.n_newly_admitted.iloc[1] > 0 and summary.n_admitted.iloc[-1] == states.first_active_round.notna().sum()
+    scored = history[history.admission_score.notna()]
+    assert (scored.admission_score == scored.admission_support_residual_norm).all() and scored.admission_capture_fraction.isna().all()
+    assert not glob.glob(str(tmp_path / "cache" / "*" / "ucsf_diagonal_energies.npy"))        # no state of a candidate is read
+
+    # a command written for the pool of states still runs when its growth opens every sector at round 2, to the same energy
+    energy = lambda r: float(r.stdout.strip().splitlines()[-1])
+    as_before = run(tmp_path / "growth", "--gradual_sector_growth", "--sector_step", "4")
+    assert as_before.returncode == 0, as_before.stderr[-3000:]
+    assert energy(as_before) == energy(result) and glob.glob(str(tmp_path / "growth" / "round_history_*_sectors0_step4_admitDres1e-06*"))
+    narrower = run(tmp_path / "narrow", "--gradual_sector_growth", "--sector_step", "2")
+    assert narrower.returncode != 0 and "every sector is a candidate from round 2" in narrower.stderr
 
 
 def test_sweep_validates_keys_and_forwards_the_admission_knobs(h4, monkeypatch):

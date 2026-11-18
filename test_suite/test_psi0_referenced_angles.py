@@ -216,29 +216,33 @@ def test_a_builder_with_an_angle_cap_rebuilds_at_that_cap_and_keys_its_cache_apa
     assert fingerprints[0] == fingerprints[1] and len(set(fingerprints)) == 3
 
 
-def _h4_command(out, cache, *extra, spin=True):
+# what sector admission needs of the states it builds when it admits a sector (main.validate_arguments)
+ADMITTED_STATES = ["--en_csf_angle_reference", "previous_round_psi0", "--en_csf_angle_donor_source", "round_admitted_candidates",
+                   "--ucsf_pair_excitation_order", "two_state_lowering_vs_own_csf"]
+
+
+def _h4_command(out, cache, *extra, spin=True, admission=True):
+    """main.py on H4: with sector admission from the closed-shell sector (its states are built at admission), or over the
+    fixed set of every sector up to seniority 4."""
     return ([sys.executable, "main.py", BENCH_H4, "0", "3", "0", "3", "--max_seniority", "4", "--shots", "600", "--seed", "3",
              "--per_state_seeding", "--pair_amplitude_source", "en-csf", "--theta_ref_seniority", "0",
              "--orbene_source", "diag_h1", "--nparal", "1",
              "--adaptive_sampling", "--adaptive_sampling_scorer", "en", "--adaptive_n_rounds", "3", "--export_round_history",
-             "--gradual_sector_growth", "--initial_sectors", "0", "--sector_step", "4",
-             "--sector_admission_scorer", "support_residual_norm", "--sector_admission_threshold", "1e-8",
              "--cache_dir", str(cache), "--output_dir", str(out)]
+            + (["--initial_sectors", "0", "--sector_admission_scorer", "support_residual_norm",
+                "--sector_admission_threshold", "1e-8"] if admission else [])
             + (["--enforce_spin_symmetry", "--enrich_samples", "--enrich_between_rounds"] if spin else []) + list(extra))
 
 
 @pytest.mark.skipif(not os.path.exists(BENCH_H4), reason="H4 benchmark FCIDUMP not present")
-@pytest.mark.parametrize("reference, donor_source, token", [
-    ("previous_round_psi0", "connected_seniority_sectors", "_anglerefpsi0"),
-    ("previous_round_psi0", "round_candidates", "_anglerefpsi0_donorscand"),
-    ("previous_round_psi0", "round_admitted_candidates", "_anglerefpsi0_donorsadm")])
-def test_main_runs_with_psi0_referenced_angles_end_to_end(tmp_path, reference, donor_source, token):
+def test_main_runs_with_psi0_referenced_angles_end_to_end(tmp_path):
     import pandas as pd
+    import csf_ucsf_cache
     from sqdlab.layout import parse_round_file
+    reference, donor_source, token = "previous_round_psi0", "round_admitted_candidates", "_anglerefpsi0_donorsadm"
 
     def run(out):
-        return subprocess.run(_h4_command(out, tmp_path / "cache", "--en_csf_angle_reference", reference,
-                                          "--en_csf_angle_donor_source", donor_source),
+        return subprocess.run(_h4_command(out, tmp_path / "cache", *ADMITTED_STATES),
                               cwd=_ROOT, capture_output=True, text=True, timeout=600)
 
     first = run(tmp_path / "first")
@@ -251,7 +255,16 @@ def test_main_runs_with_psi0_referenced_angles_end_to_end(tmp_path, reference, d
     summary = pd.read_csv(summary_file)
     assert {f"rebuild_{k}" for k in psi0_referenced_angles.Psi0ReferencedUcsfBuilder.SUMMARY_FIELDS} <= set(summary)
     assert summary.rebuild_rebuilt.iloc[1] > 0 and summary.rebuild_cache.iloc[1] == "miss"
-    assert glob.glob(str(tmp_path / "cache" / "ucsf__*" / psi0_referenced_angles.PAIR_SELECTION_FILE))
+    assert summary.rebuild_rebuilt.iloc[1] == summary.n_newly_admitted.iloc[1]        # only the admitted sectors are built
+    # the cache holds the seed sector's state alone, with its pair selection: no state of another sector was built before
+    # the round that admitted it
+    [entry] = glob.glob(str(tmp_path / "cache" / "ucsf__*"))
+    assert os.path.exists(os.path.join(entry, psi0_referenced_angles.PAIR_SELECTION_FILE))
+    assert len(csf_ucsf_cache.load_entries(str(tmp_path / "cache"), os.path.basename(entry))[0]) == 1
+    history = pd.read_csv(summary_file.replace("round_summary_", "round_history_"))
+    states = pd.read_csv(summary_file.replace("round_summary_", "ucsf_states_"))
+    assert (history[history["round"] == 1].active == 1).sum() == 1 and set(states.uid) == set(history.uid)
+    assert (states.first_active_round.notna().sum() == summary.n_admitted.iloc[-1]) and states.shots_total.sum() == 600
     assert re.search(r"\[THETA_REBUILD\] round=2 rebuilt=\d+ direct=\d+ donor=\d+ discarded=\d+ capped=\d+ cache=miss",
                      first.stderr)
     assert re.search(r"\[THETA\] .* capped=\d+", first.stderr)
@@ -264,10 +277,25 @@ def test_main_runs_with_psi0_referenced_angles_end_to_end(tmp_path, reference, d
 
 
 @pytest.mark.skipif(not os.path.exists(BENCH_H4), reason="H4 benchmark FCIDUMP not present")
+@pytest.mark.parametrize("extra, message", [
+    (["--en_csf_angle_reference", "previous_round_psi0", "--en_csf_angle_donor_source", "connected_seniority_sectors",
+      "--ucsf_pair_excitation_order", "two_state_lowering_vs_own_csf"], "needs --en_csf_angle_donor_source round_admitted_candidates"),
+    (["--en_csf_angle_reference", "previous_round_psi0", "--en_csf_angle_donor_source", "round_candidates",
+      "--ucsf_pair_excitation_order", "two_state_lowering_vs_own_csf"], "needs --en_csf_angle_donor_source round_admitted_candidates"),
+    (["--ucsf_pair_excitation_order", "two_state_lowering_vs_own_csf"], "needs --en_csf_angle_reference previous_round_psi0"),
+    (ADMITTED_STATES[:4], "needs a pair order computed from the sector alone"),
+    (ADMITTED_STATES + ["--csf_span_weight_threshold", "1e-12"], "there is no such list")])
+def test_main_with_sector_admission_refuses_what_needs_states_of_sectors_not_admitted(tmp_path, extra, message):
+    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", *extra), cwd=_ROOT, capture_output=True, text=True,
+                         timeout=300)
+    assert run.returncode != 0 and message in run.stderr and not glob.glob(str(tmp_path / "cache" / "ucsf__*"))
+
+
+@pytest.mark.skipif(not os.path.exists(BENCH_H4), reason="H4 benchmark FCIDUMP not present")
 def test_main_with_the_fixed_reference_keeps_the_pair_selection_and_writes_no_angle_token(tmp_path):
     from sqdlab.layout import parse_round_file
-    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache"), cwd=_ROOT, capture_output=True, text=True,
-                         timeout=600)
+    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", admission=False), cwd=_ROOT, capture_output=True,
+                         text=True, timeout=600)
     assert run.returncode == 0, run.stderr[-3000:]
     [summary_file] = glob.glob(str(tmp_path / "out" / "round_summary_*.csv"))
     assert "_angleref" not in summary_file and "_donors" not in summary_file
@@ -285,7 +313,7 @@ def test_main_with_an_angle_cap_magnitude_builds_its_own_ucsf_entry(tmp_path):
     magnitude) and its own rebuild cache. No H4 angle reaches pi/6 (capped=0 in every [THETA] line), so the energy is the
     default's: the cap is the only difference."""
     def run(out, *extra):
-        return subprocess.run(_h4_command(out, tmp_path / "cache", "--en_csf_angle_reference", "previous_round_psi0", *extra),
+        return subprocess.run(_h4_command(out, tmp_path / "cache", *ADMITTED_STATES, *extra),
                               cwd=_ROOT, capture_output=True, text=True, timeout=600)
     default, sixth = run(tmp_path / "default"), run(tmp_path / "sixth", "--en_csf_angle_cap_magnitude", "sixth_pi")
     assert default.returncode == 0, default.stderr[-3000:]
@@ -301,11 +329,11 @@ def test_main_with_an_angle_cap_magnitude_builds_its_own_ucsf_entry(tmp_path):
 
 
 @pytest.mark.skipif(not os.path.exists(BENCH_H4), reason="H4 benchmark FCIDUMP not present")
-@pytest.mark.parametrize("extra, message", [
-    (["--en_csf_angle_reference", "previous_round_psi0"], "needs enforce_spin_symmetry"),
-    (["--en_csf_angle_donor_source", "round_candidates"], "applies only to an angle reference that rebuilds")])
-def test_main_refuses_psi0_angles_without_spin_targeting_and_donor_sources_without_psi0_angles(tmp_path, extra, message):
-    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", *extra, spin=False),
+@pytest.mark.parametrize("extra, admission, message", [
+    (ADMITTED_STATES, True, "needs enforce_spin_symmetry"),
+    (["--en_csf_angle_donor_source", "round_candidates"], False, "applies only to an angle reference that rebuilds")])
+def test_main_refuses_psi0_angles_without_spin_targeting_and_donor_sources_without_psi0_angles(tmp_path, extra, admission, message):
+    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", *extra, spin=False, admission=admission),
                          cwd=_ROOT, capture_output=True, text=True, timeout=300)
     assert run.returncode != 0 and message in run.stderr
 
@@ -469,12 +497,12 @@ def test_a_cache_entry_is_published_with_its_extra_files(tmp_path):
 
 @pytest.mark.skipif(not os.path.exists(BENCH_H4), reason="H4 benchmark FCIDUMP not present")
 def test_main_with_psi0_angles_refuses_an_entry_without_its_pair_selection(tmp_path):
-    first = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache"), cwd=_ROOT, capture_output=True, text=True,
-                           timeout=600)
+    first = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", *ADMITTED_STATES), cwd=_ROOT, capture_output=True,
+                           text=True, timeout=600)
     assert first.returncode == 0, first.stderr[-3000:]
     [entry] = glob.glob(str(tmp_path / "cache" / "ucsf__*"))
     os.remove(os.path.join(entry, psi0_referenced_angles.PAIR_SELECTION_FILE))
-    run = subprocess.run(_h4_command(tmp_path / "out2", tmp_path / "cache", "--en_csf_angle_reference", "previous_round_psi0"),
+    run = subprocess.run(_h4_command(tmp_path / "out2", tmp_path / "cache", *ADMITTED_STATES),
                          cwd=_ROOT, capture_output=True, text=True, timeout=600)
     assert run.returncode != 0 and "holds no pair selection" in run.stderr
 
@@ -598,8 +626,8 @@ def test_main_refuses_before_any_setup(tmp_path, extra, message):
 
 @pytest.mark.skipif(not os.path.exists(BENCH_H4), reason="H4 benchmark FCIDUMP not present")
 def test_main_refuses_to_export_pair_amplitudes_with_psi0_referenced_angles(tmp_path):
-    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", "--en_csf_angle_reference", "previous_round_psi0",
-                                     "--export_pair_amplitudes"), cwd=_ROOT, capture_output=True, text=True, timeout=300)
+    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", *ADMITTED_STATES, "--export_pair_amplitudes"),
+                         cwd=_ROOT, capture_output=True, text=True, timeout=300)
     assert run.returncode != 0 and "--export_pair_amplitudes is not implemented" in run.stderr
 
 
@@ -610,8 +638,8 @@ def test_the_cache_rebuild_script_turns_an_old_entry_into_the_current_one(tmp_pa
     import json
     import shutil
     import csf_ucsf_cache
-    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache"), cwd=_ROOT, capture_output=True, text=True,
-                         timeout=600)
+    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", admission=False), cwd=_ROOT, capture_output=True,
+                         text=True, timeout=600)
     assert run.returncode == 0, run.stderr[-3000:]
     [entry] = glob.glob(str(tmp_path / "cache" / "ucsf__*"))
     with open(os.path.join(entry, "manifest.json")) as f:

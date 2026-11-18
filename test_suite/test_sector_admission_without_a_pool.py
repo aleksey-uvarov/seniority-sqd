@@ -1,0 +1,142 @@
+"""adaptive_sample with sector admission and no pool (sector_states_fn): a state exists only once its sector is admitted.
+
+The reference is the same run over a pool that holds every sector's state from the start (gradual sector growth with every
+sector open from round 2, D_res admission). With the same states, ranks and seeds the two must draw the same determinants
+with the same shots in every round: the pool is not part of the method, only a way to run it."""
+import itertools
+import os
+import sys
+
+import numpy as np
+import pytest
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+from pyscf import ao2mo, gto, scf, tools  # noqa: E402
+
+import utils_sample_reallocation_optimized as sampler  # noqa: E402
+from csf_span_screen import ucsf_diagonal_energies  # noqa: E402
+from fcidump_orbene import fcidump_to_utilcsf  # noqa: E402
+from utilcsf import obt_phys_spatial_to_spin, occupation_decimals, tbt_phys_spatial_to_spin  # noqa: E402
+
+THRESHOLD = 1e-6
+
+
+@pytest.fixture(scope="module")
+def h6(tmp_path_factory):
+    """H6 chain; one state per open-shell pattern (32 sectors), random amplitudes over the sector's whole determinant set."""
+    mol = gto.M(atom="; ".join(f"H 0 0 {1.3 * i}" for i in range(6)), basis="sto-3g", verbose=0)
+    mf = scf.RHF(mol).run()
+    path = str(tmp_path_factory.mktemp("h6") / "h6_no_pool")
+    tools.fcidump.from_integrals(path, mf.mo_coeff.T @ mf.get_hcore() @ mf.mo_coeff, ao2mo.kernel(mol, mf.mo_coeff), 6, 6,
+                                 nuc=mf.energy_nuc(), ms=0)
+    Enuc, obt_s, tbt_s, _, nelec = fcidump_to_utilcsf(tools.fcidump.read(path), mo_energy_file=None, verbose=False, source="diag_h1")
+    by_sector = {}
+    for alpha, beta in itertools.product(itertools.combinations(range(6), 3), repeat=2):
+        occupation = np.zeros(12)
+        occupation[[2 * p for p in alpha]] = 1.0
+        occupation[[2 * p + 1 for p in beta]] = 1.0
+        by_sector.setdefault(sum(1 << p for p in set(alpha) ^ set(beta)), []).append(occupation)
+    # ranks as main.py's: by seniority, then by the open-shell set
+    masks = sorted(by_sector, key=lambda m: (bin(m).count("1"), [p for p in range(6) if m >> p & 1]))
+    states, tags = {}, {}
+    for rank, mask in enumerate(masks):
+        amplitudes = np.random.default_rng([11, rank]).normal(size=len(by_sector[mask]))
+        states[mask] = [by_sector[mask], occupation_decimals(np.array(by_sector[mask])).tolist(), amplitudes / np.linalg.norm(amplitudes)]
+        tags[mask] = (f"ucsf_{rank}|ndets={len(by_sector[mask])}|lead_sen={bin(mask).count('1')}", rank)
+    return dict(path=path, nelec=nelec, Enuc=Enuc, obt=obt_phys_spatial_to_spin(obt_s), tbt=tbt_phys_spatial_to_spin(tbt_s),
+                masks=masks, states=states, tags=tags)
+
+
+def _args(h6):
+    return sampler.ReoptScorerArgs(Enuc=h6["Enuc"], obt=h6["obt"], tbt=h6["tbt"], fcidump_path=h6["path"], nelec=h6["nelec"],
+                                   diagonalize_fn=sampler.make_pyci_diagonalizer(h6["path"], h6["nelec"]),
+                                   explicit_access_to_qsense_amplitudes=False)
+
+
+def _with_a_pool(h6, shots, rounds, scorer):
+    tagged = [(h6["states"][m], h6["tags"][m][0]) for m in h6["masks"]]
+    args = _args(h6)
+    energies = ucsf_diagonal_energies([state for state, _ in tagged], h6["path"], h6["nelec"])
+    return sampler.adaptive_sample(
+        tagged_states=tagged, total_shots=shots, wisdom={uid: 1.0 for _, uid in tagged}, scorer=scorer(args),
+        rng=np.random.default_rng(0), scorer_args=args, adaptation=1.0, n_rounds=rounds, per_state_seed=5,
+        sector_of={uid: int(uid.rsplit("lead_sen=", 1)[1]) for _, uid in tagged}, gradual_sector_growth=True, initial_sectors=[0],
+        sector_step=6, sector_admission_scorer="support_residual_norm", sector_admission_threshold=THRESHOLD,
+        ucsf_diagonal_energy_by_uid={uid: float(e) for (_, uid), e in zip(tagged, energies)})
+
+
+def _without_a_pool(h6, shots, rounds, scorer, built=None, **keywords):
+    seed = h6["masks"][0]
+    args = _args(h6)
+
+    def sector_states(masks, bag, E0, psi0):
+        if built is not None:
+            built.append(list(masks))
+        return {mask: h6["states"][mask] for mask in masks}, {}
+
+    options = dict(rank_of_uid={h6["tags"][seed][0]: 0}, sector_tag_fn=h6["tags"].get, sector_states_fn=sector_states)
+    options.update(keywords)
+    return sampler.adaptive_sample(
+        tagged_states=[(h6["states"][seed], h6["tags"][seed][0])], total_shots=shots, wisdom={h6["tags"][seed][0]: 1.0},
+        scorer=scorer(args), rng=np.random.default_rng(0), scorer_args=args, adaptation=1.0, n_rounds=rounds, per_state_seed=5,
+        sector_admission_scorer="support_residual_norm", sector_admission_threshold=THRESHOLD, **options)
+
+
+@pytest.mark.parametrize("scorer", [sampler.make_en_scorer, lambda args: sampler.make_uniform_scorer()], ids=["exact_pt", "uniform"])
+@pytest.mark.parametrize("shots, rounds", [(3000, 3), (20000, 5)])
+def test_a_run_without_a_pool_draws_what_the_same_run_over_a_pool_draws(h6, shots, rounds, scorer):
+    bag_pool, used_pool, history_pool, summary_pool = _with_a_pool(h6, shots, rounds, scorer)
+    built = []
+    bag, used, history, summary = _without_a_pool(h6, shots, rounds, scorer, built)
+    assert [int(sd[1][0]) for sd in bag] == [int(sd[1][0]) for sd in bag_pool] and len(bag) > 100
+    assert used == {uid: n for uid, n in used_pool.items() if uid in used} and sum(used.values()) == shots
+    assert all(n == 0 for uid, n in used_pool.items() if uid not in used)
+    for mine, theirs in zip(summary, summary_pool):
+        assert all(mine[k] == theirs[k] for k in ("E0", "n_admitted", "n_newly_admitted", "new_this_round", "cumulative_unique_dets"))
+    assert summary[1]["n_newly_admitted"] > 3
+    # the same rows for every state that was ever active; a sector that is scored and not admitted has a row with its score
+    rows = {(row["round"], row["uid"]): row for row in history}
+    rows_pool = {(row["round"], row["uid"]): row for row in history_pool}
+    active_pool = {key for key, row in rows_pool.items() if row["active"]}
+    assert {key for key, row in rows.items() if row["active"]} == active_pool
+    for key in active_pool:
+        assert all(rows[key][k] == rows_pool[key][k] for k in ("shots_round_total", "shots_cumulative", "new_dets_this_round", "seen_count"))
+        assert rows[key]["score"] == pytest.approx(rows_pool[key]["score"], rel=1e-10, abs=1e-14) if rows_pool[key]["score"] is not None \
+            else rows[key]["score"] is None
+    scored = {key: row["admission_score"] for key, row in rows.items() if row["admission_score"] is not None}
+    scored_pool = {key: row["admission_score"] for key, row in rows_pool.items() if row["admission_score"] is not None}
+    assert scored and all(scored.get(key, 0.0) == pytest.approx(value, rel=1e-10, abs=1e-14) for key, value in scored_pool.items())
+    assert all(key in scored_pool or value < 1e-20 for key, value in scored.items())
+    # every sector was built once, in the round that admitted it, in rank order
+    ranks = [[h6["tags"][mask][1] for mask in masks] for masks in built]
+    assert all(r == sorted(r) for r in ranks) and len(set(itertools.chain(*ranks))) == sum(map(len, ranks)) == len(used) - 1
+
+
+def test_a_sector_the_run_does_not_admit_is_neither_scored_nor_built(h6):
+    """sector_tag_fn returns None for sectors outside the run (here: above seniority 2): they get no row and no state."""
+    built = []
+    tags = {mask: tag for mask, tag in h6["tags"].items() if bin(mask).count("1") <= 2}
+    seed = h6["masks"][0]
+    args = _args(h6)
+    _, used, history, _ = sampler.adaptive_sample(
+        tagged_states=[(h6["states"][seed], tags[seed][0])], total_shots=5000, wisdom={tags[seed][0]: 1.0},
+        scorer=sampler.make_en_scorer(args), rng=np.random.default_rng(0), scorer_args=args, adaptation=1.0, n_rounds=3,
+        per_state_seed=5, sector_admission_scorer="support_residual_norm", sector_admission_threshold=THRESHOLD,
+        rank_of_uid={tags[seed][0]: 0}, sector_tag_fn=tags.get,
+        sector_states_fn=lambda masks, *_: (built.append(list(masks)) or {m: h6["states"][m] for m in masks}, {}))
+    assert built and all(bin(m).count("1") == 2 for masks in built for m in masks)
+    assert {row["uid"] for row in history} <= {tag[0] for tag in tags.values()} and len(used) > 1
+
+
+def test_the_options_of_a_run_without_a_pool_are_checked(h6):
+    scorer = sampler.make_en_scorer
+    with pytest.raises(ValueError, match="sector_tag_fn"):
+        _without_a_pool(h6, 3000, 3, scorer, sector_tag_fn=None)
+    with pytest.raises(ValueError, match="gradual sector growth"):
+        _without_a_pool(h6, 3000, 3, scorer, gradual_sector_growth=True, initial_sectors=[0], sector_step=6,
+                        sector_of={h6["tags"][h6["masks"][0]][0]: 0})
+    with pytest.raises(ValueError, match="round 2 has 3 shots for [0-9]+ active states"):
+        _without_a_pool(h6, 9, 3, scorer)           # round 2 admits more sectors than it has shots

@@ -467,6 +467,10 @@ def adaptive_sample(
     rebuild_admitted_only: bool = False,
     on_round_ground_state: Optional[Callable[..., None]] = None,
     flat_sampling_within_each_state: bool = False,
+    rank_of_uid: Optional[Dict[str, int]] = None,
+    sector_tag_fn: Optional[Callable[[int], Optional[Tuple[str, int]]]] = None,
+    sector_states_fn: Optional[Callable[[List[int], List[Any], float, np.ndarray],
+                                        Tuple[Dict[int, Any], Dict[str, Any]]]] = None,
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
@@ -519,6 +523,20 @@ def adaptive_sample(
         rebuild keeps): the candidates are scored as they are, only the admitted ones are rebuilt, and those are scored again
         so the recorded diagnostics (D_2state, capture fraction) describe the sampled states (main.py
         --en_csf_angle_donor_source round_admitted_candidates).
+    rank_of_uid, sector_tag_fn, sector_states_fn : sector admission without a pool
+        With ``sector_states_fn`` the states handed in are the seed alone (round 1's active set): no state of another
+        sector exists until that sector is admitted. At the start of every later round H|psi_0> on the determinants
+        generated from the bag (residual_outside_bag) is summed by open-shell pattern (sector_residual_norms: D_res of
+        every sector H connects to psi_0); a sector not yet admitted whose D_res exceeds the threshold is admitted, and
+        ``sector_states_fn(masks, bag, E0, psi0)`` returns ({mask: state}, summary) for the admitted ones, in rank order.
+        ``sector_tag_fn(mask)`` gives a sector's (uid, rank), or None for a sector the run never admits (outside its
+        seniorities or its orbital window); ``rank_of_uid`` gives the seed states' ranks. The rank orders the states
+        within a round and indexes a state's random stream (default_rng([per_state_seed, round, rank])): with the ranks
+        of a pre-built list of every sector the run draws what the same run over that list drew. Needs the
+        support_residual_norm admission scorer (the only score a sector has before its state exists); gradual sector
+        growth, ucsf_diagonal_energy_by_uid and rebuild_candidates_fn belong to the run over a pool. A scored sector
+        that is not admitted gets a round_history row with its score and no shots. Without ``rank_of_uid`` a state's
+        rank is its position in ``tagged_states``.
     on_round_ground_state : callable(**round_state), optional
         Called after every round whose diagonalization succeeded (main.py --export_subspace_ground_states), with
         ``round`` (1-indexed), ``energy`` (E0, Ha), ``eigensolver_tol``, ``bag`` (the determinant list in the order of
@@ -588,7 +606,19 @@ def adaptive_sample(
     if S == 0:
         return [], {}, [], []
 
+    tagged_states = list(tagged_states)      # grows with every admitted sector when sector_states_fn is given
     all_uids = [uid for _, uid in tagged_states]
+    rank = dict(rank_of_uid) if rank_of_uid is not None else {uid: i for i, uid in enumerate(all_uids)}
+    if set(rank) != set(all_uids) or [rank[u] for u in all_uids] != sorted(set(rank.values())):
+        raise ValueError("rank_of_uid needs one distinct rank per state, and the states in rank order")
+    admits_without_pool = sector_states_fn is not None
+    if admits_without_pool:
+        if sector_admission_scorer != ADMISSION_SCORER_INDEPENDENT_OF_ANGLES or sector_tag_fn is None:
+            raise ValueError(f"sector_states_fn needs the {ADMISSION_SCORER_INDEPENDENT_OF_ANGLES} admission scorer (a sector "
+                             "has no other score before its state exists) and sector_tag_fn")
+        if gradual_sector_growth or rebuild_candidates_fn is not None or rebuild_admitted_only:
+            raise ValueError("gradual sector growth and rebuild_candidates_fn belong to admission from a pool of states; "
+                             "with sector_states_fn there is none")
 
     if gradual_sector_growth and (sector_of is None or any(u not in sector_of for u in all_uids)):
         raise ValueError("gradual sector growth needs sector_of to map every state to its seniority sector")
@@ -600,14 +630,15 @@ def adaptive_sample(
         if sector_admission_scorer not in SECTOR_ADMISSION_SCORERS:
             raise ValueError(f"unknown sector admission scorer {sector_admission_scorer!r}; "
                              f"one of {sorted(SECTOR_ADMISSION_SCORERS)}")
-        if not gradual_sector_growth:
+        if not gradual_sector_growth and not admits_without_pool:
             raise ValueError("sector admission needs gradual sector growth: its schedule is the envelope admission draws from")
         if not sector_admission_threshold > 0:
             raise ValueError(f"the sector admission threshold must be > 0 (at 0, eigensolver noise in psi_0 admits states its "
                              f"symmetry forbids; keep it well above that noise), got {sector_admission_threshold}")
         if scorer_args.diagonalize_fn is None:
             raise ValueError("sector admission scores against psi_0, so it needs a diagonalize_fn")
-        if ucsf_diagonal_energy_by_uid is None or any(u not in ucsf_diagonal_energy_by_uid for u in all_uids):
+        if not admits_without_pool and (ucsf_diagonal_energy_by_uid is None
+                                        or any(u not in ucsf_diagonal_energy_by_uid for u in all_uids)):
             raise ValueError("sector admission needs ucsf_diagonal_energy_by_uid for every state")
         masks = open_shell_masks(np.array([state[0][0] for state, _ in tagged_states]))
         open_shell_mask_by_uid = {u: int(m) for u, m in zip(all_uids, masks)}
@@ -627,9 +658,14 @@ def adaptive_sample(
         sector_step=sector_step, scorer_name=scorer_name, sector_admission=sector_admission_scorer is not None)
 
     # ── prior weights (normalised) ──
-    raw_w = np.array([wisdom.get(u, 0.0) for u in all_uids], dtype=float)
-    w_sum = raw_w.sum()
-    w_norm = raw_w / w_sum if w_sum > 0 else np.ones(S) / S
+    # a state admitted later (sector_states_fn) has no entry in ``wisdom``: it gets the seed states' mean weight
+    prior_of_admitted_later = float(np.mean([wisdom.get(u, 0.0) for u in all_uids])) if admits_without_pool else 0.0
+
+    def prior_weights() -> Tuple[np.ndarray, np.ndarray]:
+        raw = np.array([wisdom.get(u, prior_of_admitted_later) for u in all_uids], dtype=float)
+        return raw, (raw / raw.sum() if raw.sum() > 0 else np.ones(len(raw)) / len(raw))
+
+    raw_w, w_norm = prior_weights()
     n_zero = int((raw_w == 0).sum())
     if n_zero:
         print(f"  {n_zero}/{S} states have zero prior weight"
@@ -637,7 +673,8 @@ def adaptive_sample(
 
     # ── per-state bookkeeping ──
     info: Dict[str, dict] = {}
-    for state, uid in tagged_states:
+
+    def state_info(state: Any, uid: str) -> dict:
         probs = np.abs(np.array(state[2])) ** 2 # turn amplitudes -> probabilities
         prob_sum = probs.sum()
         assert np.isclose(prob_sum, 1.0, atol=1e-8), (
@@ -653,12 +690,15 @@ def adaptive_sample(
         det_decimals_arr = np.fromiter(
             (int(d) for d in state[1]), dtype=np.int64, count=len(state[1])
         )
-        info[uid] = dict(
+        return dict(
             state=state, probs=probs, flat=flat_sampling_within_each_state,
             det_arrays=state[0],
             det_decimals=det_decimals_arr,
             seen=set(), k=0, draw_counts={},
         )
+
+    for state, uid in tagged_states:
+        info[uid] = state_info(state, uid)
 
     # ── collection ──
     unique_decimal_repr_of_sampled_states: Set[int] = set()
@@ -683,7 +723,37 @@ def adaptive_sample(
         admission_scores: Dict[str, Dict[str, float]] = {}
         n_newly_admitted = 0
         rebuild_summary: Dict[str, Any] = {}
-        if sector_admission_scorer is not None:
+        if admits_without_pool:
+            if r > 0 and '_vec' in diag_cache:
+                # D_res of every sector H connects to psi_0, from the determinants generated out of the bag
+                norms = sector_residual_norms(
+                    round_residual_outside_bag(scorer_args, unique_sds, diag_cache['_E0'], diag_cache['_vec']))
+                built = set(open_shell_mask_by_uid.values())
+                scored = {mask: (*tag, value) for mask, value in norms.items() if mask not in built
+                          for tag in [sector_tag_fn(mask)] if tag is not None}
+                newly = sorted((mask for mask, (_, _, value) in scored.items() if value > sector_admission_threshold),
+                               key=lambda mask: scored[mask][1])
+                if newly:
+                    new_states, rebuild_summary = sector_states_fn(newly, unique_sds, diag_cache['_E0'], diag_cache['_vec'])
+                    for mask in newly:
+                        uid, rank[uid] = scored[mask][0], scored[mask][1]
+                        tagged_states.append((new_states[mask], uid))
+                        info[uid] = state_info(new_states[mask], uid)
+                        state_by_uid[uid], open_shell_mask_by_uid[uid], total_shots_used[uid] = new_states[mask], mask, 0
+                    if len(set(rank.values())) != len(rank):
+                        raise ValueError("sector_tag_fn gave two states the same rank")
+                    tagged_states.sort(key=lambda entry: rank[entry[1]])
+                    all_uids = [uid for _, uid in tagged_states]
+                    S = len(all_uids)
+                    raw_w, w_norm = prior_weights()
+                admission_scores = {uid: {**dict.fromkeys(ADMISSION_DIAGNOSTICS), ADMISSION_SCORER_INDEPENDENT_OF_ANGLES: value}
+                                    for uid, _, value in scored.values()}
+                n_newly_admitted = len(newly)
+            elif r > 0:
+                print("| no ground state, nothing admitted ", end="")
+            act_idx = list(range(S))          # every state that exists is an admitted one
+            print(f"| admitted {S} (+{n_newly_admitted} of {len(admission_scores)} connected) ", end="")
+        elif sector_admission_scorer is not None:
             if r == 0:
                 admitted.update(all_uids[i] for i in act_idx)
             elif '_vec' in diag_cache:
@@ -794,7 +864,7 @@ def adaptive_sample(
             for u, v in adapt_alloc.items():
                 budget[u] += v
 
-            rescued = [u for u in act_uids if wisdom.get(u, 0.0) == 0 and adapt_alloc.get(u, 0) > 0]
+            rescued = [u for u in act_uids if wisdom.get(u, prior_of_admitted_later) == 0 and adapt_alloc.get(u, 0) > 0]
             if rescued:
                 print(f"| {len(rescued)} zero-prior states rescued ", end="")
 
@@ -807,12 +877,12 @@ def adaptive_sample(
 
         new_this_round = 0
         new_dets_by_uid: Dict[str, int] = {u: 0 for u in all_uids}
-        for i_state, (_, uid) in enumerate(tagged_states):
+        for _, uid in tagged_states:
             sample_budget_for_curr_state_for_curr_round = budget[uid]
             if sample_budget_for_curr_state_for_curr_round <= 0:
                 continue
             curr_state_info = info[uid]
-            state_rng = rng if per_state_seed is None else np.random.default_rng([per_state_seed, r, i_state])
+            state_rng = rng if per_state_seed is None else np.random.default_rng([per_state_seed, r, rank[uid]])
             indices = state_rng.choice(
                 len(curr_state_info["probs"]),
                 size=sample_budget_for_curr_state_for_curr_round,
@@ -888,6 +958,14 @@ def adaptive_sample(
                 "admission_score": admission_scores[u][sector_admission_scorer] if u in admission_scores else None,
                 **{f"admission_{name}": admission_scores.get(u, {}).get(name) for name in ADMISSION_DIAGNOSTICS},
             })
+        for u, candidate_scores in admission_scores.items():
+            if u not in info:       # only without a pool: with one every scored candidate is a state
+                round_history.append({
+                    "round": r + 1, "uid": u, "score": None, "shots_explore": 0, "shots_wisdom": 0, "shots_adapt": 0,
+                    "shots_round_total": 0, "shots_cumulative": 0, "new_dets_this_round": 0, "seen_count": 0, "active": 0,
+                    "admission_score": candidate_scores[sector_admission_scorer],
+                    **{f"admission_{name}": candidate_scores.get(name) for name in ADMISSION_DIAGNOSTICS},
+                })
 
         # ── intermediate diag (if scorer needs it) ──
         _round_E0: Optional[float] = None

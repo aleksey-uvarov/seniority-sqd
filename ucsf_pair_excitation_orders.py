@@ -66,6 +66,9 @@ ORDERS_NEEDING_ANGLE_REFERENCE = ("two_state_lowering_vs_angle_reference", "thre
 ORDERS_NEEDING_POOL_HAMILTONIAN = ("global_energy_lowering_from_secular_equation", "two_state_lowering_vs_pool_ground_state")
 # rules whose order depends on a seed
 ORDERS_NEEDING_SEED = ("uniform_random",)
+# rules that order a sector's pairs from that sector alone: no other sector's CSF, no reference state. The only ones a run
+# that builds a sector's state when it admits it (main.py with sector admission) can use
+ORDERS_FROM_THE_SECTOR_ALONE = ("diagonal_energy_gap", "two_state_lowering_vs_own_csf", "fermi_level_distance", "uniform_random")
 
 # Determinants per PyCI operator build: bounds the memory of the coupling blocks (rows x every column determinant)
 MAX_ROW_DETERMINANTS_PER_OPERATOR = 100_000
