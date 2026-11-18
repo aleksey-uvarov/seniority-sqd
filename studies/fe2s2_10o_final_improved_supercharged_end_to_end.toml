@@ -150,6 +150,7 @@ enrich_between_rounds = true
 
 [experiment.method_knobs.en]
 amp_access = [false]
+shots = [10000, 100000, 1000000, 10000000]     # not 1e3: a round would have 200 shots for the 512 states, which main.py refuses
 
 [experiment.post]
 enrich = true
