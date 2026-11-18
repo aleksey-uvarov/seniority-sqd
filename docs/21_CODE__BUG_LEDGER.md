@@ -317,8 +317,10 @@ small-|denominator| count.
 - An exception in admission scoring (e.g. `MemoryError` from the residual operator, or the support-overlap `ValueError`) ends the run,
   while a failed round diagonalization only degrades it.
 - `connected_to_psi0` uses `np.bitwise_count` (NumPy ≥ 2); NumPy is not pinned.
-- With admission, more admitted states than shots in a later round is reachable, and the remainder goes to the lowest-index states
-  (O-15).
+- ~~With admission, more admitted states than shots in a later round is reachable, and the remainder goes to the lowest-index states
+  (O-15).~~ FIXED 2026-11-17 (owner: such a run must fail): `_round_schedule` refuses any round with fewer shots than active
+  states where the count is known at setup, and `adaptive_sample` stops at the round where admission first makes it so. None of
+  the 2,176 stored rounds of the 2026-11-17 arms (544 runs, 10 orbitals) had fewer shots than active states.
 - `sqdlab.figures.error_vs_funded_ucsf_states` and `sector_rounds` take each system's largest budget without `restrict(selection)`,
   so an arm not run at that budget is left out silently.
 - Spin targeting: Ŝ² is rebuilt from the whole set at every singlet solve (2.9 s and about 3.7 GB peak for the 4.0M-determinant N2

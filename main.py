@@ -776,9 +776,7 @@ def validate_arguments(args: Any) -> None:
         raise ValueError("--fermi_level_distance_in_any_frame only applies to --ucsf_pair_excitation_order fermi_level_distance")
     if args.per_state_seeding and args.seed is None:
         raise ValueError("--per_state_seeding needs an explicit --seed")
-    # todo:if shots are fewer than states*rounds, throw an error
-    # if args.shots < args.rounds * (some combinatorial function of max seniority and spin and number of orbitals and number of electrons) throw an error 
-    
+
 def round_schedule_options(args, target_seniorities: Optional[List[int]], nelec: int) -> Dict[str, Any]:
     """Check the adaptive round schedule before any CSF is built; return the schedule options of adaptive_sample.
 
@@ -796,7 +794,8 @@ def round_schedule_options(args, target_seniorities: Optional[List[int]], nelec:
                             initial_sectors=initial_sectors, sector_step=args.sector_step,
                             scorer_name=args.adaptive_sampling_scorer)
     _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac,
-                    {s: 1 for s in sector_universe}, **schedule_options)
+                    {s: 1 for s in sector_universe}, sector_admission=args.sector_admission_scorer is not None,
+                    **schedule_options)
     return schedule_options
 
 
@@ -1862,7 +1861,8 @@ if __name__=="__main__":
             # One UCSF per CSF, and a pair excitation keeps the seniority, so the CSF counts are the states' sector sizes:
             # a configuration whose round 1 cannot fund every active state fails here, before the UCSFs are built.
             _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac,
-                            Counter(seniority(csf[0][0]) for csf in filtered_CSFs), **schedule_options)
+                            Counter(seniority(csf[0][0]) for csf in filtered_CSFs),
+                            sector_admission=args.sector_admission_scorer is not None, **schedule_options)
 
         if args.clairvoyant:
             # didn't work

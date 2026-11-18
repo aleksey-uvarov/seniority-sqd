@@ -169,6 +169,20 @@ def test_a_tiny_threshold_admits_every_coupled_candidate_and_a_huge_one_none(h6,
     assert [row["n_newly_admitted"] for row in frozen_summary] == [0, 0, 0]
 
 
+def test_a_round_that_admits_more_states_than_it_has_shots_stops_the_run(h6, h6_states):
+    """60 shots over 3 rounds fund the 20 seed states of round 1; round 2 admits more states than its 20 shots (owner,
+    2026-11-17: a round with fewer shots than active states is refused, here at the round, where the count first exists)."""
+    tagged, sector_of = h6_states
+    energies = ucsf_diagonal_energies([state for state, _ in tagged], h6["path"], h6["nelec"])
+    with pytest.raises(ValueError, match="round 2 has 20 shots for [0-9]+ active states"):
+        sampler.adaptive_sample(
+            tagged_states=tagged, total_shots=60, wisdom={uid: 1.0 for _, uid in tagged}, scorer=sampler.make_uniform_scorer(),
+            rng=np.random.default_rng(0), scorer_args=_args(h6), adaptation=1.0, n_rounds=3, per_state_seed=5,
+            sector_of=sector_of, gradual_sector_growth=True, initial_sectors=[0], sector_step=6,
+            sector_admission_scorer="support_residual_norm", sector_admission_threshold=1e-12,
+            ucsf_diagonal_energy_by_uid={uid: float(e) for (_, uid), e in zip(tagged, energies)})
+
+
 def test_the_two_state_score_runs_with_cached_diagonal_energies(h6, h6_states, tmp_path):
     tagged, _ = h6_states
     energies = ucsf_diagonal_energies([state for state, _ in tagged], h6["path"], h6["nelec"], str(tmp_path))

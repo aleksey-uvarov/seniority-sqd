@@ -346,8 +346,13 @@ def _round_schedule(
     initial_sectors: Optional[List[int]] = None,
     sector_step: Optional[int] = None,
     scorer_name: Optional[str] = None,
+    sector_admission: bool = False,
 ) -> List[Dict[str, Any]]:
     """Every round's budget and active sectors; raises ValueError for any configuration that cannot run.
+
+    A round with fewer shots than active states is refused (owner, 2026-11-17): round 1 always here, every later round
+    too unless ``sector_admission`` (its active states are the admitted ones, known only in that round; adaptive_sample
+    then stops at the round it happens).
 
     One dict per round: ``uniform`` (round 1 only: one uniform pool over the active states, ceil(u*N) shots when
     first_round_uniform_frac u is set, else an even share of the adaptation pool), ``prior`` (the prior share,
@@ -421,8 +426,16 @@ def _round_schedule(
             f"round 1 has {uniform + prior[0]} shots for {n_first} active states, so some get none; it needs "
             f"--shots >= {smallest}" + (f" or first_round_uniform_frac >= {n_first}/{total_shots}" if u is not None else ""))
 
-    return [dict(uniform=uniform if r == 0 else 0, prior=prior[r], scorer=0 if r == 0 else scorer[r - 1],
-                 active_sectors=active[r]) for r in range(n_rounds)]
+    schedule = [dict(uniform=uniform if r == 0 else 0, prior=prior[r], scorer=0 if r == 0 else scorer[r - 1],
+                     active_sectors=active[r]) for r in range(n_rounds)]
+    if not sector_admission:
+        for r, budgets in enumerate(schedule[1:], start=2):
+            n_active = (sum(states_per_sector.values()) if budgets["active_sectors"] is None
+                        else sum(states_per_sector.get(s, 0) for s in budgets["active_sectors"]))
+            if budgets["prior"] + budgets["scorer"] < n_active:
+                raise ValueError(f"round {r} has {budgets['prior'] + budgets['scorer']} shots for {n_active} active states; "
+                                 "a round with fewer shots than active states is refused: raise --shots or lower the rounds")
+    return schedule
 
 
 # ── main loop ────────────────────────────────────────────────────────────────
@@ -610,7 +623,7 @@ def adaptive_sample(
         total_shots, n_rounds, first_round_uniform_frac,
         Counter(sector_of[u] for u in all_uids) if gradual_sector_growth else {None: S},
         adaptation=adaptation, gradual_sector_growth=gradual_sector_growth, initial_sectors=initial_sectors,
-        sector_step=sector_step, scorer_name=scorer_name)
+        sector_step=sector_step, scorer_name=scorer_name, sector_admission=sector_admission_scorer is not None)
 
     # ── prior weights (normalised) ──
     raw_w = np.array([wisdom.get(u, 0.0) for u in all_uids], dtype=float)
@@ -684,6 +697,12 @@ def adaptive_sample(
             act_idx = [i for i in act_idx if all_uids[i] in admitted]
             print(f"| admitted {len(act_idx)} (+{n_newly_admitted} of {len(admission_scores)} connected) ", end="")
         act_uids = [all_uids[i] for i in act_idx]
+        round_shots = budgets["uniform"] + budgets["prior"] + budgets["scorer"]
+        if round_shots < len(act_uids):
+            # under sector admission the count exists only now; every other case was refused by _round_schedule
+            raise ValueError(f"round {r + 1} has {round_shots} shots for {len(act_uids)} active states; a round with fewer "
+                             "shots than active states is refused: raise --shots, lower the rounds or raise the admission "
+                             "threshold")
         w_act = raw_w[act_idx]
         w_act = w_act / w_act.sum() if w_act.sum() > 0 else np.ones(len(act_idx)) / len(act_idx)
 

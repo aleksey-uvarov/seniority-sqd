@@ -207,7 +207,7 @@ def test_the_text_of_a_decimal_is_exact():
     assert plan[0]["uniform"] == 1000 and [r["scorer"] for r in plan[1:]] == sampler._split_budget(9000, 8)
 
 
-@pytest.mark.parametrize("u, short, enough, hint", [(None, 99, 100, "--shots >= 100"),
+@pytest.mark.parametrize("u, short, enough, hint", [(None, 99, 108, "--shots >= 100"),
                                                      ("0.1", 110, 111, "--shots >= 111 or first_round_uniform_frac >= 12/110")])
 def test_round_one_must_fund_every_active_state(u, short, enough, hint):
     with pytest.raises(ValueError, match=hint):
@@ -215,12 +215,24 @@ def test_round_one_must_fund_every_active_state(u, short, enough, hint):
     sampler._round_schedule(enough, 9, u, {None: 12}, adaptation=1.0)
 
 
+def test_every_later_round_must_fund_every_active_state_too():
+    """100 shots over 9 rounds are 12 in round 1 and 11 in the others: 12 states are funded in round 1 only (owner, 2026-11-17:
+    a round with fewer shots than active states is refused)."""
+    with pytest.raises(ValueError, match="round 2 has 11 shots for 12 active states"):
+        sampler._round_schedule(100, 9, None, {None: 12}, adaptation=1.0)
+    # under sector admission the later rounds' states are the admitted ones, known only at run time
+    assert len(sampler._round_schedule(100, 9, None, {None: 12}, adaptation=1.0, sector_admission=True)) == 9
+
+
 def test_under_growth_round_one_only_needs_the_initial_sectors():
     growth = dict(adaptation=1.0, gradual_sector_growth=True, initial_sectors=[0], sector_step=2)
-    plan = sampler._round_schedule(20, 9, None, {0: 2, 2: 8, 4: 2}, **growth)        # round 1: 3 shots for 2 states
+    # round 1: 3 shots for 2 states; the later rounds' states are the admitted ones
+    plan = sampler._round_schedule(20, 9, None, {0: 2, 2: 8, 4: 2}, sector_admission=True, **growth)
     assert [sorted(r["active_sectors"]) for r in plan[:4]] == [[0], [0, 2], [0, 2, 4], [0, 2, 4]]
     with pytest.raises(ValueError, match="--shots >= 10"):
-        sampler._round_schedule(9, 9, None, {0: 2, 2: 8, 4: 2}, **growth)
+        sampler._round_schedule(9, 9, None, {0: 2, 2: 8, 4: 2}, sector_admission=True, **growth)
+    with pytest.raises(ValueError, match="round 2 has 3 shots for 10 active states"):     # without admission every sector's states count
+        sampler._round_schedule(20, 9, None, {0: 2, 2: 8, 4: 2}, **growth)
 
 
 @pytest.mark.parametrize("name", sorted(sampler.SCORERS_BLIND_TO_NEVER_SAMPLED_STATES))
