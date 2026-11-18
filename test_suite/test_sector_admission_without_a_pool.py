@@ -131,6 +131,43 @@ def test_a_sector_the_run_does_not_admit_is_neither_scored_nor_built(h6):
     assert {row["uid"] for row in history} <= {tag[0] for tag in tags.values()} and len(used) > 1
 
 
+def test_a_window_narrower_than_the_orbital_space_keeps_only_its_determinants_in_a_sectors_residual(h6):
+    """CSF window orbitals 1-4 of H6 (orbital 0 a doubly occupied core, orbital 5 empty): H also reaches determinants with the
+    core pair excited or a pair in orbital 5, which carry a window sector's open-shell pattern. residual_outside_bag with the
+    window sums a sector's D_res over the window's determinants only (found by the 2026-11-18 review: without it the sum was
+    18 % larger for two sectors of this case)."""
+    from utilcsf import Helm_between_SDs
+    dets = [occupation for mask in h6["masks"] for occupation in h6["states"][mask][0]]
+    in_window = [d for d in dets if d[0] == d[1] == 1.0 and d[10] == d[11] == 0.0]
+    bag = [d for d in in_window if all(d[2 * p] == d[2 * p + 1] for p in range(6))]          # the closed-shell ones
+    assert len(bag) == 6 and len(in_window) == 36
+    sds = [[[d], [int(occupation_decimals(d[None, :])[0])], np.array([1.0])] for d in bag]
+    _, psi0 = sampler.make_pyci_diagonalizer(h6["path"], h6["nelec"])(sds, tol=1e-12)
+    helm_psi0 = sampler.pyci_to_interleaved_phase(np.array(bag)) * psi0
+    in_bag = {sd[1][0] for sd in sds}
+
+    def explicit(determinants):
+        norms = {}
+        for d in determinants:
+            if int(occupation_decimals(d[None, :])[0]) not in in_bag:
+                r = sum(c * Helm_between_SDs(h6["Enuc"], h6["obt"], h6["tbt"], d, b, lrdm=False) for c, b in zip(helm_psi0, bag))
+                mask = int(sampler.open_shell_masks(d[None, :])[0])
+                norms[mask] = norms.get(mask, 0.0) + r * r
+        return norms
+
+    confined = sampler.sector_residual_norms(sampler.residual_outside_bag(sds, psi0, h6["path"], h6["nelec"], orbital_window=(1, 4)))
+    everywhere = sampler.sector_residual_norms(sampler.residual_outside_bag(sds, psi0, h6["path"], h6["nelec"]))
+    expected, expected_everywhere = explicit(in_window), explicit(dets)
+    assert all(confined.get(m, 0.0) == pytest.approx(v, abs=1e-12) for m, v in expected.items()) and set(confined) <= set(expected)
+    assert all(everywhere.get(m, 0.0) == pytest.approx(v, abs=1e-12) for m, v in expected_everywhere.items())
+    larger = [m for m in expected if everywhere.get(m, 0.0) > 1.05 * expected[m] > 1e-6]
+    assert larger                                          # the determinants outside the window do carry residual
+    # round_residual_outside_bag reads the window from the scorer arguments
+    args = _args(h6)
+    args.orbital_window = (1, 4)
+    assert sampler.sector_residual_norms(sampler.round_residual_outside_bag(args, sds, 0.0, psi0)) == confined
+
+
 def test_the_options_of_a_run_without_a_pool_are_checked(h6):
     scorer = sampler.make_en_scorer
     with pytest.raises(ValueError, match="sector_tag_fn"):

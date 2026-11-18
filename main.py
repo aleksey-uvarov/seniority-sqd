@@ -740,6 +740,11 @@ def validate_arguments(args: Any) -> None:
             if args.csf_span_weight_threshold is not None:
                 raise ValueError("--csf_span_weight_threshold screens a list of every sector's CSF; with "
                                  "--sector_admission_scorer there is no such list")
+            if (args.lowest_mo_ucsf, args.highest_mo_ucsf) != (args.lowest_mo_csf, args.highest_mo_csf):
+                # a sector's determinants are counted, and its D_res summed, over one orbital window (open_shell_sectors,
+                # residual_outside_bag): a pair window wider than the CSF window is not implemented there
+                raise ValueError("--sector_admission_scorer needs the pair window (lowest_mo_ucsf, highest_mo_ucsf) to be the "
+                                 "CSF window (lowest_mo_csf, highest_mo_csf)")
             if args.adaptive_sampling_scorer in SCORERS_BLIND_TO_NEVER_SAMPLED_STATES:
                 raise ValueError(f"scorer {args.adaptive_sampling_scorer} scores never-sampled states 0, so it would never fund "
                                  "an admitted sector; it is refused with --sector_admission_scorer")
@@ -2246,7 +2251,9 @@ if __name__=="__main__":
                 fcidump_path=args.input,
                 nelec=nelec,
                 eigensolver_tol=(args.eigensolver_tol if args.eigensolver_tol is not None else 1e-8),
-                explicit_access_to_qsense_amplitudes=not args.no_explicit_access_to_qsense_amplitudes
+                explicit_access_to_qsense_amplitudes=not args.no_explicit_access_to_qsense_amplitudes,
+                # sector admission sums H|psi_0> by sector over the determinants of the CSF window only
+                orbital_window=(lowest_mo_csf, highest_mo_csf) if admits_sectors else None,
             )
 
             # built once; each scorer below that needs psi_0 takes it (it loads the Hamiltonian on its first call)

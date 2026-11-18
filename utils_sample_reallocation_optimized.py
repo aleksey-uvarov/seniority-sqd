@@ -59,6 +59,7 @@ class ReoptScorerArgs:
     eigensolver_tol: float = 1e-8           # op.solve tol= for every round-loop diagonalization
     explicit_access_to_qsense_amplitudes: bool = True  # if True, make_en_scorer weights each unseen det's EN correction by its true sampling probability; if False, every unseen det is weighted equally (an ablation -- only consulted by the oracle EN scorer, not the oracle-free EN-bandit variants)
     residual_of_round: Dict[str, Any] = field(default_factory=dict)  # round_residual_outside_bag's last result and its key: admission and the allocation scorer of a round share one H|psi_0>
+    orbital_window: Optional[Tuple[int, int]] = None  # (lowest, highest) orbital of the run's determinant space when it is narrower than the FCIDUMP's: residual_outside_bag then keeps only determinants inside it (sector admission; None: every generated determinant)
 
 
 @dataclass
@@ -1158,7 +1159,8 @@ class ResidualOutsideBag(NamedTuple):
     bag_decimals: Set[int]
 
 
-def residual_outside_bag(bag: List[Any], psi0: np.ndarray, fcidump_path: str, nelec: int) -> ResidualOutsideBag:
+def residual_outside_bag(bag: List[Any], psi0: np.ndarray, fcidump_path: str, nelec: int,
+                         orbital_window: Optional[Tuple[int, int]] = None) -> ResidualOutsideBag:
     """r_D = <D|H|psi_0> = sum_{I in bag} H_DI c_I on every determinant D outside the bag that a single or double
     excitation of a bag determinant reaches; every other determinant outside the bag has r_D = 0 exactly. The sum over the
     bag is signed, so contributions to one D can cancel (a sum of (H_DI c_I)^2 would be another quantity). ``psi0`` as the
@@ -1166,7 +1168,12 @@ def residual_outside_bag(bag: List[Any], psi0: np.ndarray, fcidump_path: str, ne
 
     The destinations are generated from the bag (pyci.add_hci at eps = 0 appends every D with a nonzero H_DI c_I), then
     one sparse operator bag x generated is applied to psi_0. No list of the determinant space, of a sector or of a state
-    is read: for a bag of D determinants of N electrons in n orbitals at most O(D N^2 n^2) destinations."""
+    is read: for a bag of D determinants of N electrons in n orbitals at most O(D N^2 n^2) destinations.
+
+    ``orbital_window`` (lowest, highest): keep only the determinants of that window, i.e. with every orbital below it doubly
+    occupied and every orbital above it empty. H also reaches determinants outside the window (a core pair excited, a pair
+    placed above it); they carry the open-shell pattern of a sector of the window without being determinants any of its
+    states can hold, so a run confined to a window must not count them in that sector's D_res."""
     import pyci
 
     ham = _pyci_hamiltonian(fcidump_path)
@@ -1193,6 +1200,10 @@ def residual_outside_bag(bag: List[Any], psi0: np.ndarray, fcidump_path: str, ne
     occupations[:, 1::2] = (strings[:, 1:] >> orbitals) & np.uint64(1)
     # H_interleaved = D H_pyci D and psi0_interleaved = D psi0, so r_interleaved = D (H_pyci psi0) (ucsf_support_residuals)
     residual = pyci_to_interleaved_phase(occupations) * (block.T @ psi0)
+    if orbital_window is not None:
+        lowest, highest = orbital_window
+        inside = occupations[:, :2 * lowest].all(axis=1) & ~occupations[:, 2 * (highest + 1):].any(axis=1)
+        occupations, residual = occupations[inside], residual[inside]
     decimals = occupation_decimals(occupations)
     return ResidualOutsideBag(decimals=decimals, sectors=open_shell_masks(occupations), residual=residual,
                               residual_of=dict(zip(decimals.tolist(), residual.tolist())),
@@ -1209,9 +1220,10 @@ def sector_residual_norms(outside: ResidualOutsideBag) -> Dict[int, float]:
 def round_residual_outside_bag(args: ReoptScorerArgs, bag: List[Any], E0: float, psi0: np.ndarray) -> ResidualOutsideBag:
     """residual_outside_bag for this bag and psi_0, computed once: a round's admission and its allocation scorer (and the
     scorer's call for every active state) read the same result, kept in ``args.residual_of_round``."""
-    key = (len(bag), float(E0))
+    key = (len(bag), float(E0), np.asarray(psi0, dtype=float).tobytes())
     if args.residual_of_round.get("key") != key:
-        args.residual_of_round.update(key=key, value=residual_outside_bag(bag, psi0, args.fcidump_path, args.nelec))
+        args.residual_of_round.update(key=key, value=residual_outside_bag(bag, psi0, args.fcidump_path, args.nelec,
+                                                                           args.orbital_window))
     return args.residual_of_round["value"]
 
 

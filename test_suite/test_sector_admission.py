@@ -238,7 +238,7 @@ def _without(flags, flag, n_values=1):
 
 
 def test_main_validates_the_admission_flags():
-    from main import validate_arguments
+    from main import make_parser, validate_arguments
     validate_arguments(_main_args(*ADMISSION))
     with pytest.raises(ValueError, match="go together"):
         validate_arguments(_main_args(*_without(ADMISSION, "--sector_admission_threshold")))
@@ -254,6 +254,9 @@ def test_main_validates_the_admission_flags():
         validate_arguments(_main_args(*_without(_without(ADMISSION, "--en_csf_angle_reference"), "--en_csf_angle_donor_source")))
     with pytest.raises(ValueError, match="it is refused with --sector_admission_scorer"):
         validate_arguments(_main_args(*ADMISSION, "--adaptive_sampling_scorer", "en_bandit_loo"))
+    with pytest.raises(ValueError, match="needs the pair window"):       # CSF window 0-9, pair window 0-7
+        validate_arguments(make_parser().parse_args(["x", "0", "9", "0", "7", "--adaptive_sampling", "--adaptive_sampling_scorer",
+                                                     "en", *ADMISSION]))
 
 
 BENCH_H4 = os.path.join(_ROOT, "benchmark_parallelizations", "bench_h4.fcidump")
