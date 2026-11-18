@@ -1,7 +1,7 @@
 # UCJ, LUCJ and SKQD as SQD samplers at 10 orbitals, and where QSENSE stands (2026-10-25)
 
-Branch `lucj-and-krylov-sample-quality` (from main `39be7b9e`; commits `d7decc27`, `c337fd93`, `2cf708ef`, `abafc3b5`, not
-pushed). Owner's question: is UCJ (a superset of LUCJ) the better sampler, how does sample-based Krylov (SKQD) do, and how does
+Branch `lucj-and-krylov-sample-quality` (from main `39be7b9e`; commits `d7decc27`, `c337fd93`, `2cf708ef`, `abafc3b5`), merged
+into `main` on 2026-11-17 (`974ed2fe`) and deleted. Owner's question: is UCJ (a superset of LUCJ) the better sampler, how does sample-based Krylov (SKQD) do, and how does
 our method compare. Data, design and every analysis live in the main folder (untracked):
 `experiments/lucj_krylov_sample_quality_2026-10-25/` — `DECLARED_DESIGN.md` (arms declared before any run; amendments and
 post-verification corrections dated in it), `runs_{lucj,skqd,uniform}.jsonl` (1,030 runs, all exit 0), `reference/`,

@@ -582,6 +582,25 @@ Tested 2026-10-30 to 11-02 on N2 (10e,10o) at 1.50 and 2.50 Å without the senio
   - Exact PT with amplitude access was not tested.
 - **Reopen with:** a preparation that needs no FCI and gives the water-filling law's nearly flat shot shares over the configurations it keeps.
 
+### D11. Generators that pick which pool labels admission scores — SUPERSEDED (2026-11-17); bounded draws FAILED end to end
+
+- **Tried (2026-10-15/16, N2 (10e,10o) and (10e,14o), one seed).** Four generators that decide which labels of the pre-built pool
+  get an admission score: every determinant-connected label, a heat-bath screen (max |H_dj c_j| > ε), Hamiltonian-term masks,
+  and a bounded number of random draws. Page: `docs/solved/2026-10-15_candidate_proposals_offline.md`.
+- **Result.** The heat-bath screen at ε = 1e-4 Ha and the term masks admitted exactly the baseline's labels in all 54 paired runs
+  (identical energies) and saved 0.3-13 s of scoring per run. The bounded draws lost admitted labels: recall 0.17-0.46 at 14o
+  2.50 Å for 100-300 labels per round.
+- **Not in that page (27 later runs, N2 10o, 1e6 shots; read from the stored records by one reader on 2026-11-16, not rechecked).**
+  Bounded draws changed the energy: at 1.50 Å, R = 3, +0.231 mHa with 100 labels per round and +0.025 mHa with 300; at R = 9,
+  +0.045 and +0.051 mHa; at 2.50 Å, R = 3, +0.014 mHa with 100. No change at 1.10 Å.
+- **Why superseded.** Every generator filters a pool built beforehand. The rule the owner chose on 2026-11-17 (H ψ₀ on the single
+  and double excitations of the sampled determinants, grouped by label) needs no pool. The code was on branch
+  `candidate-proposals`, deleted at the owner's request; patch files are with the run data (`experiments/candidate_proposals/`,
+  main folder, not in git).
+- **Kept from it.** The integral files carry symmetry-forbidden integrals as noise (about 1e-14 Ha at 10 orbitals, up to 1.9e-7 Ha
+  at 14o 2.50 Å), so a rule that takes "nonzero coupling" literally reaches labels coupled only through noise. Their scores are far
+  below the 1e-6 Ha² admission threshold, so they cost time and never an admission.
+
 ---
 
 ## E. Tooling approaches abandoned

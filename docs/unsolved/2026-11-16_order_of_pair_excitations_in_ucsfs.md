@@ -502,12 +502,13 @@ Open:
 
 ## Appendix B. Where everything is
 
-**Branches** (not pushed): `candidate-proposals` (worktree `../seniority-sqd-candidate-proposals`; round 1, commits `df21872f`,
-`52455181`, `64c7c5ad`), `cheap-pair-excitation-orders` (worktree `../seniority-sqd-cheap-pair-excitation-orders`; rounds 2-3,
-from `01c68f49`; `c23b6ab1` the 2D-subspace order).
+**Branches** (not pushed): `cheap-pair-excitation-orders` (rounds 2-3, from `01c68f49`; `c23b6ab1` the 2D-subspace order),
+merged into `main` on 2026-11-17 (`e89e9d06`). Round 1 was on `candidate-proposals` (commits `df21872f`, `52455181`,
+`64c7c5ad`), deleted on 2026-11-17 at the owner's request; its code is kept as patch files in the main folder,
+`experiments/candidate_proposals/code_of_the_deleted_branch/` (not in git).
 
-**Superseded pages (in git):** round 1 report `docs/unsolved/2026-10-26_ucsf_pair_order_rules_for_on_demand_sectors.md` on branch
-`candidate-proposals` (replace with a pointer to this page when that branch merges); the 2026-11-15 report, full text at
+**Superseded pages (in git):** round 1 report `docs/solved/2026-10-26_ucsf_pair_order_rules_for_on_demand_sectors.md`; the
+2026-11-15 report, full text at
 `git show c23b6ab1:docs/unsolved/2026-11-15_cheap_pair_excitation_orders.md` (per-cell tables, offline tables, the 14o random
 null).
 
