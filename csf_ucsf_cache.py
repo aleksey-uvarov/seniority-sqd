@@ -111,6 +111,8 @@ def ucsf_cache_key(
     supplement_en_by_mp2: bool = False,
     csf_span_weight_threshold: Optional[float] = None,
     en_csf_angle_cap_magnitude: Optional[str] = None,
+    ucsf_pair_excitation_order: str = "global_energy_lowering",
+    ucsf_pair_excitation_order_seed: Optional[int] = None,
 ) -> Tuple[str, Dict[str, Any]]:
     """Cache key for `UCSFs_from_pair_amplitudes()`/`ucsfs_from_avo()` output.
 
@@ -164,6 +166,13 @@ def ucsf_cache_key(
         # main.py --csf_span_weight_threshold drops CSFs before the UCSFs are built. Only present when set, so every
         # unscreened entry keeps its key.
         fields["csf_span_weight_threshold"] = float(csf_span_weight_threshold)
+    pair_order_is_default = ucsf_pair_excitation_order == "global_energy_lowering"
+    if not pair_order_is_default:
+        # main.py --ucsf_pair_excitation_order: the order the (non-commuting) pair rotations are applied in defines the UCSF.
+        # Only present when not the default, so every existing entry keeps its key and no order can load another's states.
+        fields["ucsf_pair_excitation_order"] = ucsf_pair_excitation_order
+        if ucsf_pair_excitation_order_seed is not None:      # uniform_random's seed
+            fields["ucsf_pair_excitation_order_seed"] = int(ucsf_pair_excitation_order_seed)
     # seniority_spec is inherited from csf_fields (either ["max", N] or a
     # sorted explicit list) -- mirror csf_cache_key's sen_tag so UCSF cache
     # dirs are as distinguishable at a glance as CSF ones, instead of only
@@ -178,6 +187,8 @@ def ucsf_cache_key(
         f"__ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}__sen{sen_tag}"
         f"__mp2{mp2_ampld_thrsh}__avo{avo}__amp{pair_amplitude_source}"
         + (f"__csfspan{float(csf_span_weight_threshold):g}" if csf_span_weight_threshold is not None else "")
+        + ("" if pair_order_is_default else f"__pairorder-{ucsf_pair_excitation_order}")
+        + ("" if ucsf_pair_excitation_order_seed is None else f"-seed{int(ucsf_pair_excitation_order_seed)}")
     )
     return _key_digest(prefix, fields), fields
 

@@ -34,6 +34,9 @@ before any forking, exactly as before.
 
 USAGE
 -----
+(The pair selection without Step 1 and the energy loop, for the other orders of main.py
+--ucsf_pair_excitation_order, is a separate section below; the orders are in ucsf_pair_excitation_orders.py.)
+
 This file defines one public function:
 
     select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel(
@@ -129,6 +132,97 @@ def order_by_improvement(pairs, improvements, tol=IMPROVE_TIE_HA):
             anchor = improvements[k]
         groups[-1].append(k)
     return [pairs[k] for group in groups for k in sorted(group, key=lambda k: pairs[k])]
+
+
+# ── Pairs without the pool energy loop (main.py --ucsf_pair_excitation_order) ─────
+# global_energy_lowering is the order above: Step 1 and the per-pair energy loop, so a UCSF needs
+# every pool CSF (bug ledger O-32). The other orders (ucsf_pair_excitation_orders.py) keep the
+# pairs global_energy_lowering keeps with Ethrsh = 0 (pairs_with_pair_excited_csfs) and order
+# them by their own key; pair_excitation_spaces_in_order then builds the UCSF inputs in that order.
+
+
+def _sector_local_worker_init(list_CSF, grouped_ia_pairs, list_mo_exclud):
+    """Per-worker state of the selection without the energy loop (no Hamiltonian is needed)."""
+    import os
+    for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
+                 "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
+        os.environ[_var] = "2"  # as _worker_init
+    import utilcsf as _u
+    _W['list_CSF']                 = list_CSF
+    _W['grouped_ia_pairs']         = grouped_ia_pairs
+    _W['list_mo_exclud']           = list_mo_exclud
+    _W['prepare_UCSF_for_one_CSF'] = _u.prepare_UCSF_for_one_CSF
+
+
+def _pairs_and_pair_excited_csfs(iCSF):
+    """The pool's pair groups that excite CSF iCSF, in pool order, and each one's pair-excited CSFs: Step 3's screen of the
+    normal branch of _process_one_csf (exclusion, then a non-empty excitation space), without its energy."""
+    CSF = _W['list_CSF'][iCSF]
+    list_mo_exclud = _W['list_mo_exclud']
+    kept, extras = [], []
+    for ia_pair in _W['grouped_ia_pairs']:
+        if any(pair[0] in list_mo_exclud or pair[1] in list_mo_exclud for pair in ia_pair):
+            continue
+        _, _, list_pair_ex_space, _, _ = _W['prepare_UCSF_for_one_CSF'](CSF, [ia_pair], [0.0], False)
+        if len(list_pair_ex_space) > 1:
+            kept.append(ia_pair)
+            extras.append(list_pair_ex_space[1:])
+    return kept, extras
+
+
+def _pair_excitation_space_in_order(item):
+    """One CSF's pair-excited space and one generator per pair group, for the groups in the given
+    order: the final build of _process_one_csf's normal branch, with the order supplied."""
+    CSF, list_ia_pair = item
+    _, _, list_pair_ex_space, _, list_genmat = _W['prepare_UCSF_for_one_CSF'](
+        CSF, list_ia_pair, [0.0] * len(list_ia_pair), False)
+    sym_CSF_vec = np.zeros(len(list_pair_ex_space))
+    sym_CSF_vec[0] = 1.0
+    return list_pair_ex_space, list_genmat, sym_CSF_vec
+
+
+def _map_sector_local(function, items, list_CSF, grouped_ia_pairs, list_mo_exclud, nparal):
+    """``function`` over ``items`` with nparal workers (serially in this process for nparal = 1)."""
+    initargs = (list_CSF, grouped_ia_pairs, list_mo_exclud)
+    if nparal > 1:
+        with get_context('forkserver').Pool(processes=nparal, initializer=_sector_local_worker_init,
+                                            initargs=initargs) as pool:
+            return pool.map(function, items, chunksize=1)
+    _sector_local_worker_init(*initargs)
+    return [function(item) for item in items]
+
+
+def pairs_with_pair_excited_csfs(list_CSF, grouped_ia_pairs, actmo_start, actmo_end, list_mo_exclud=[], nparal=1):
+    """(per CSF its pair groups with a non-empty excitation space, in pool order; per CSF and pair group its pair-excited
+    CSFs, the extra CSFs of _process_one_csf), without Step 1 or the energy loop (no axial symmetry).
+
+    With Ethrsh = 0 and l_include_ia_in_CAS (main.py's call), global_energy_lowering keeps exactly these for every group
+    inside the CSF window [actmo_start, actmo_end], whatever its lowering. A group outside the window it keeps only if its
+    lowering is nonzero, which only its energy loop knows; here such a group is kept, and the count of them is printed (0
+    when the CSF and UCSF windows coincide, as in every study so far).
+    """
+    results = _map_sector_local(_pairs_and_pair_excited_csfs, range(len(list_CSF)),
+                                list_CSF, grouped_ia_pairs, list_mo_exclud, nparal)
+    list_list_ia_pair = [kept for kept, _ in results]
+    list_list_extra_CSF = [extras for _, extras in results]
+    n_outside_window = sum(
+        1 for groups in list_list_ia_pair for group in groups
+        if not all(actmo_start <= pair[0] and pair[1] <= actmo_end for pair in group))
+    print(f'  Pairs without the energy loop: {sum(len(g) for g in list_list_ia_pair)} pairs over '
+          f'{len(list_CSF)} CSFs; {n_outside_window} outside the CSF window [{actmo_start}, {actmo_end}] '
+          '(global_energy_lowering would keep those only if they lower the pool energy)')
+    return list_list_ia_pair, list_list_extra_CSF
+
+
+def pair_excitation_spaces_in_order(list_CSF, list_list_ia_pair, nparal=1):
+    """(list_list_ex_space, list_list_genmat, list_sym_CSF_vec) for pairs already in their final
+    order, shaped as select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel returns them."""
+    results = _map_sector_local(_pair_excitation_space_in_order, list(zip(list_CSF, list_list_ia_pair)),
+                                [], [], [], nparal)
+    list_list_ex_space = [ex_space for ex_space, _, _ in results]
+    list_list_genmat = [genmat for _, genmat, _ in results]
+    list_sym_CSF_vec = [sym_vec for _, _, sym_vec in results]
+    return list_list_ex_space, list_list_genmat, list_sym_CSF_vec
 
 
 # ── Module-level globals used by worker processes ─────────────────────────────

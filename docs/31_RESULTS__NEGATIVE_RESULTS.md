@@ -3,7 +3,7 @@
 Snapshot: written 2026-09-29, updated 2026-09-30 for `main` (B5, B13 and the caveats), updated 2026-10-06 with the re-runs
 (2026-10-01 to 03) and the investigations of 2026-10-02 to 06 (A1, A5, A7, A8, A10, A14, A15, B4, B14, C6, D3, D5, E, F), updated
 2026-10-22 with the sector-admission, spin-targeting and psi_0-angle work of 2026-10-09 to 21 (A16-A19, B15, B16, D6, D7; caveats 3
-and 6, B14 and C2), updated 2026-10-30 with the HCI comparison (B17, D8, D9). Sources: `docs/`,
+and 6, B14 and C2), updated 2026-10-30 with the HCI comparison (B17, D8, D9), updated 2026-11-17 with the pair-order study (B18). Sources: `docs/`,
 `docs/current_rough_draft.tex`, notebooks, `experiments/`, `results/` (sqdlab report regenerated from existing data),
 code comments and git history. Every number is quoted from the file named next to it; nothing was re-run for this
 document. Paths marked † live on the tag `investigations-2026-09-30`; solved investigations have one page each in
@@ -398,6 +398,22 @@ en-csf angle is capped, as an empirical regularizer rather than a first-order bo
 - **Tried, states only.** Configurations with p < 1e-20 / p < 1e-4 per shot, of 9,850: as run 399 / 994; fixed 0.99 × π/4 33 / 939; fixed 0.9 × π/4 40 / 460; random per angle in 0.99-1 × π/4 0 / 969; in 0.9-1 × π/4 0 / 553 (`experiments/but_why_2026-10-29/followup_2026-10-30/cap_variants.py`, one replicate, angles clipped after the fact).
 - **Tried, frozen-allocation screen, energies.** Replicate 2's own sectors, shots and psi_0, round 1 as run, 1e7 (`docs/unsolved/pending_experiments.md` entry 5): Fe2S2 0.459-0.460 mHa as run, 0.212-0.237 for random caps in 0.6-1.4, 0.6-1.0 and 0.9-1.0 × π/4, 0.214-0.215 for fixed 0.9 × π/4, 0.283-0.287 with no cap. The floor on all admitted sectors is 0.212. Raw angles: 67.6 % above π/4, 55.4 % above 1.4 × π/4. Random draws can land near a cancellation on a heavy configuration: one draw reached 2.76 mHa at N2 1.50 Å.
 - **Reopen with.** A real run of fixed 0.9 × π/4, random 0.6-1.0 × π/4 and random 0.6-1.4 × π/4, on Fe2S2 and N2 10o without the seniority cap (pending entry 5). O-31's gains are from N2 14o; legacy Fe2S2 runs with the cap on psi_ref's rows only are lower at 1e7 and higher at 1e4 (`docs/unsolved/2026-10-30_why_hci_is_smaller_than_qsense_report.md` § 6). It needs a code change and the owner's decision.
+
+### B18. Choosing the UCSF pair order to lower the error — FAILED under π/5 (no order differs from R0 beyond noise)
+
+- **Scope.** R = 3, |c|² draws, PT shot allocation, D_res > 1e-6 admission, spin targeting; N2 (10e,10o) and Fe2S2 (10e,10o)
+  5 replicates, N2 (10e,14o) screened 3; orders R0-exact-fast, diagonal gap, 2D-subspace eigenvalue, Fermi distance, random
+  (5 seeds), and the dropped R3b / R3b-ψ₀ (`docs/unsolved/2026-11-16_order_of_pair_excitations_in_ucsfs.md` §6, Appendix D).
+- **Found.** Paired at 1e6-1e7, every cheap order is ×0.985-1.038 of the reference; no order wins consistently across cells. A
+  single random order can be worse (×1.18-1.23 at N2 10o 1.50 Å). The study's aim was the same accuracy at lower cost, which
+  the local orders meet; as an accuracy lever the order does nothing under π/5.
+- **Not the same under π/4.** There the diagonal gap halves the Fe2S2 error (×0.53) and random seeds reach ×3.0; both are tied
+  to the exact cancellations of bug ledger O-36, which π/5 removes.
+- **Tried 2026-11-17: the three-dimensional subspace order** (page §8, λ_min on span{ψ_ref or ψ₀, Φ_b, x}, ties by the
+  2D-subspace order). N2 (10e,10o) within R0's noise (paired ×1.015, 0.989-1.043); Fe2S2 (10e,10o) worse: ×1.09-1.11 at
+  1e4-1e5 and every replicate above R0 at 1e4-1e6, paired ×1.016 (1.002-1.031); 0.203 mHa at 1e7 like every order. It does
+  not reopen this entry.
+- **Reopen with.** The uncapped angles, or a budget below 1e6 where single cells differ.
 
 ---
 
