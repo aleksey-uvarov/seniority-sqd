@@ -1164,28 +1164,40 @@ class ResidualOutsideBag(NamedTuple):
     bag_decimals: Set[int]
 
 
+RESIDUAL_ROWS_PER_OPERATOR = 4096      # bag determinants per PyCI operator in residual_outside_bag
+RESIDUAL_DETERMINANTS_PER_PASS = 1 << 18      # generated determinants whose occupations are expanded at a time there
+
+
 def residual_outside_bag(bag: List[Any], psi0: np.ndarray, fcidump_path: str, nelec: int,
-                         orbital_window: Optional[Tuple[int, int]] = None) -> ResidualOutsideBag:
+                         orbital_window: Optional[Tuple[int, int]] = None,
+                         rows_per_operator: Optional[int] = RESIDUAL_ROWS_PER_OPERATOR) -> ResidualOutsideBag:
     """r_D = <D|H|psi_0> = sum_{I in bag} H_DI c_I on every determinant D outside the bag that a single or double
     excitation of a bag determinant reaches; every other determinant outside the bag has r_D = 0 exactly. The sum over the
     bag is signed, so contributions to one D can cancel (a sum of (H_DI c_I)^2 would be another quantity). ``psi0`` as the
     PyCI diagonalizer returns it, in bag order.
 
     The destinations are generated from the bag (pyci.add_hci at eps = 0 appends every D with a nonzero H_DI c_I), then
-    one sparse operator bag x generated is applied to psi_0. No list of the determinant space, of a sector or of a state
+    the sparse operator bag x generated is applied to psi_0. No list of the determinant space, of a sector or of a state
     is read: for a bag of D determinants of N electrons in n orbitals at most O(D N^2 n^2) destinations.
+
+    ``rows_per_operator``: the operator is built for that many bag determinants at a time, so the memory held is one
+    block's and not the whole bag's (9.7 GB for 64,000 determinants of N2 (10e,14o); bug ledger O-43). The result does not
+    depend on it, to the last bit: every r_D is accumulated over the bag in bag order whatever the blocks are, by the same
+    compiled loop one operator over the whole bag (``None``) runs.
 
     ``orbital_window`` (lowest, highest): keep only the determinants of that window, i.e. with every orbital below it doubly
     occupied and every orbital above it empty. H also reaches determinants outside the window (a core pair excited, a pair
     placed above it); they carry the open-shell pattern of a sector of the window without being determinants any of its
     states can hold, so a run confined to a window must not count them in that sector's D_res."""
     import pyci
+    from scipy.sparse import _sparsetools
 
     ham = _pyci_hamiltonian(fcidump_path)
     if ham.nbasis > 64:
         raise ValueError(f"alpha/beta bitstrings of one word hold at most 64 spatial orbitals, got {ham.nbasis}")
     bag_occupations = np.array([sd[0][0] for sd in bag])
-    wfn = pyci.fullci_wfn(ham.nbasis, nelec // 2, nelec - nelec // 2)
+    n_up, n_dn = nelec // 2, nelec - nelec // 2
+    wfn = pyci.fullci_wfn(ham.nbasis, n_up, n_dn)
     for occ in bag_occupations:
         wfn.add_det(list(_spinorb_to_ab(occ)))
     n_bag = len(wfn)
@@ -1195,22 +1207,41 @@ def residual_outside_bag(bag: List[Any], psi0: np.ndarray, fcidump_path: str, ne
     if len(psi0) != n_bag:
         raise ValueError(f"bag length ({n_bag}) != ground-state vector length ({len(psi0)}): stale ground state")
     pyci.add_hci(ham, wfn, psi0, eps=0.0)
-    strings = wfn.to_det_array()[n_bag:, :, 0]                       # (generated, alpha/beta) bit strings
-    # symmetric=False: PyCI 0.6 would otherwise store only the lower triangle (see pyci_coupling_to_bag)
-    op = pyci.sparse_op(ham, wfn, nrow=n_bag, ncol=len(wfn), symmetric=False)
-    block = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape)[:, n_bag:]
+    determinants = wfn.to_det_array()                                # the bag, then the generated determinants
+    del wfn
+    strings = determinants[n_bag:, :, 0]                             # (generated, alpha/beta) bit strings
+    values = np.zeros(len(strings))                                  # sum_I H_DI c_I, PyCI's phase convention
+    rows = rows_per_operator or max(n_bag, 1)
+    for first in range(0, n_bag, rows):
+        last = min(first + rows, n_bag)
+        # PyCI's operator takes its rows from the front of a wave function: the block, then every generated determinant
+        block = pyci.fullci_wfn(ham.nbasis, n_up, n_dn, np.concatenate([determinants[first:last], determinants[n_bag:]]))
+        # symmetric=False: PyCI 0.6 would otherwise store only the lower triangle (see pyci_coupling_to_bag)
+        op = pyci.sparse_op(ham, block, nrow=last - first, ncol=len(block), symmetric=False)
+        data, destination, row_start = op.data(), op.indices() - (last - first), op.indptr()
+        del op, block
+        kept = np.flatnonzero(destination >= 0)                      # not the couplings inside the block
+        # values[D] += H_ID c_I, one bag determinant I after another: what (operator over the whole bag).T @ psi0 does, in
+        # SciPy's own loop (a product of each block added afterwards would round differently and depend on the blocks)
+        _sparsetools.csc_matvec(len(values), last - first, np.searchsorted(kept, row_start).astype(np.int64),
+                                destination[kept].astype(np.int64), np.ascontiguousarray(data[kept], dtype=float),
+                                np.ascontiguousarray(psi0[first:last]), values)
     orbitals = np.arange(ham.nbasis, dtype=np.uint64)
-    occupations = np.zeros((len(strings), 2 * ham.nbasis), dtype=np.int8)
-    occupations[:, 0::2] = (strings[:, :1] >> orbitals) & np.uint64(1)
-    occupations[:, 1::2] = (strings[:, 1:] >> orbitals) & np.uint64(1)
-    # H_interleaved = D H_pyci D and psi0_interleaved = D psi0, so r_interleaved = D (H_pyci psi0) (ucsf_support_residuals)
-    residual = pyci_to_interleaved_phase(occupations) * (block.T @ psi0)
-    if orbital_window is not None:
-        lowest, highest = orbital_window
-        inside = occupations[:, :2 * lowest].all(axis=1) & ~occupations[:, 2 * (highest + 1):].any(axis=1)
-        occupations, residual = occupations[inside], residual[inside]
-    decimals = occupation_decimals(occupations)
-    return ResidualOutsideBag(decimals=decimals, sectors=open_shell_masks(occupations), residual=residual,
+    passes = []          # (decimals, sectors, residual) of a slice of the generated determinants: the occupation matrix of
+    for first in range(0, max(len(strings), 1), RESIDUAL_DETERMINANTS_PER_PASS):      # millions of them would be gigabytes
+        part = strings[first:first + RESIDUAL_DETERMINANTS_PER_PASS]
+        occupations = np.zeros((len(part), 2 * ham.nbasis), dtype=np.int8)
+        occupations[:, 0::2] = (part[:, :1] >> orbitals) & np.uint64(1)
+        occupations[:, 1::2] = (part[:, 1:] >> orbitals) & np.uint64(1)
+        # H_interleaved = D H_pyci D and psi0_interleaved = D psi0, so r_interleaved = D (H_pyci psi0) (ucsf_support_residuals)
+        residual = pyci_to_interleaved_phase(occupations) * values[first:first + RESIDUAL_DETERMINANTS_PER_PASS]
+        if orbital_window is not None:
+            lowest, highest = orbital_window
+            inside = occupations[:, :2 * lowest].all(axis=1) & ~occupations[:, 2 * (highest + 1):].any(axis=1)
+            occupations, residual = occupations[inside], residual[inside]
+        passes.append((occupation_decimals(occupations), open_shell_masks(occupations), residual))
+    decimals, sectors, residual = (np.concatenate(column) for column in zip(*passes))
+    return ResidualOutsideBag(decimals=decimals, sectors=sectors, residual=residual,
                               residual_of=dict(zip(decimals.tolist(), residual.tolist())),
                               bag_decimals=set(occupation_decimals(bag_occupations).tolist()))
 

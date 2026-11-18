@@ -428,6 +428,15 @@ def test_the_residual_outside_the_bag_is_the_signed_sum_over_the_bag_on_every_de
     assert len(outside.residual_of) == len(outside.decimals) == len(outside.sectors) == len(outside.residual)
     assert all(outside.residual_of.get(d, 0.0) == pytest.approx(r, abs=1e-12) for d, r in explicit.items())
     assert max(map(abs, explicit.values())) > 1e-3
+    # the operator built for a few bag determinants at a time (a memory bound) gives the same determinants in the same order
+    # and the same residuals to the last bit as one operator over the whole bag, whatever the block (bug ledger O-43)
+    one_operator = sampler.residual_outside_bag([_sd(o) for o in bag], psi0, h6["path"], h6["nelec"], rows_per_operator=None)
+    assert len(bag) > sampler.RESIDUAL_ROWS_PER_OPERATOR or np.array_equal(outside.residual, one_operator.residual)
+    for rows in (1, 3, len(bag) - 1, len(bag), len(bag) + 5):
+        blocks = sampler.residual_outside_bag([_sd(o) for o in bag], psi0, h6["path"], h6["nelec"], rows_per_operator=rows)
+        assert np.array_equal(blocks.decimals, one_operator.decimals) and np.array_equal(blocks.sectors, one_operator.sectors)
+        assert blocks.residual.tobytes() == one_operator.residual.tobytes()
+        assert sampler.sector_residual_norms(blocks) == sampler.sector_residual_norms(one_operator)
     # from one determinant H reaches its single and double excitations only: the others are not listed and have no coupling
     single = sampler.residual_outside_bag([_sd(dets[0])], np.array([1.0]), h6["path"], h6["nelec"])
     unlisted = [d for d in dets[1:] if _decimal(d) not in single.residual_of]
