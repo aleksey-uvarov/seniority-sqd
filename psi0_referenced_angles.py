@@ -143,6 +143,12 @@ class Psi0ReferencedUcsfBuilder:
         outside the bag, so it is orthogonal to psi_0), ties by pair index. Only the (angle, generator) pairs are permuted:
         the excitation-space basis, hence the support and its order, stays the pair selection's. False (default): the pair
         selection's order.
+    reorder_pairs_by_three_state_lowering_against_psi0 : main.py --ucsf_pair_excitation_order
+        three_state_lowering_vs_own_csf_and_angle_reference. As reorder_pairs_against_psi0, with the lowering x adds to the
+        lowest eigenvalue of H on span{psi_0, Phi_b} (ucsf_pair_excitation_orders.three_state_lowerings; Phi_b and x lie
+        outside the bag, so both are orthogonal to psi_0), from the angle rows' E_csf, E_csf_ia, H_ref_csf, H_ref_csf_ia and
+        the signed <Phi_b|H|x> the round-1 order stored (pair_order_record["own_csf_couplings_by_pair"]; the same Phi_b and x,
+        csf_pair_excitation, so one phase convention); ties by the two-state lowering against Phi_b, then pair index.
     Every call checks that no determinant of a candidate CSF or of its pair excitations lies in the bag (each UCSF is one
     open-shell pattern and the bag holds only admitted patterns), so every rebuilt row's EN coefficients are proper ones.
     """
@@ -156,9 +162,16 @@ class Psi0ReferencedUcsfBuilder:
                  tbt: np.ndarray, n_spatialmo: int, nelec: int, actmo_start: int, actmo_end: int, fcidump_path: str,
                  nparal: int = 1, cache_dir: Optional[str] = None, ucsf_cache_key: Optional[str] = None,
                  verbose: bool = True, supplement_en_by_mp2: bool = False, donors_from_rebuilt_candidates: bool = False,
-                 angle_cap: Optional[float] = None, reorder_pairs_against_psi0: bool = False):
+                 angle_cap: Optional[float] = None, reorder_pairs_against_psi0: bool = False,
+                 reorder_pairs_by_three_state_lowering_against_psi0: bool = False):
         if len(uids) != len(pair_selection["list_CSF"]):
             raise ValueError(f"{len(uids)} uids for {len(pair_selection['list_CSF'])} CSFs in the pair selection")
+        if reorder_pairs_against_psi0 and reorder_pairs_by_three_state_lowering_against_psi0:
+            raise ValueError("reorder_pairs_against_psi0 and reorder_pairs_by_three_state_lowering_against_psi0 are two orders")
+        if reorder_pairs_by_three_state_lowering_against_psi0 and "own_csf_couplings_by_pair" not in pair_selection.get(
+                "pair_order_record", {}):
+            raise ValueError("reorder_pairs_by_three_state_lowering_against_psi0 needs the signed <Phi_b|H|x> of the round-1 "
+                             "order (three_state_lowering_vs_own_csf_and_angle_reference's pair selection)")
         self.pair_selection = pair_selection
         self.index_of_uid = {uid: k for k, uid in enumerate(uids)}
         self.Enuc, self.obt, self.tbt = Enuc, obt, tbt
@@ -174,6 +187,8 @@ class Psi0ReferencedUcsfBuilder:
         self.donors_from_rebuilt_candidates = donors_from_rebuilt_candidates
         self.angle_cap = None if angle_cap is None else float(angle_cap)
         self.reorder_pairs_against_psi0 = bool(reorder_pairs_against_psi0)
+        self.reorder_pairs_by_three_state_lowering_against_psi0 = bool(reorder_pairs_by_three_state_lowering_against_psi0)
+        self.reorders_pairs = self.reorder_pairs_against_psi0 or self.reorder_pairs_by_three_state_lowering_against_psi0
 
     # -- inputs of the angles -------------------------------------------------------------------------------------------
     @staticmethod
@@ -244,7 +259,9 @@ class Psi0ReferencedUcsfBuilder:
                              # only when set, so the default's fingerprints (and cached rebuilds) are unchanged
                              **({"donors_from_rebuilt_candidates": True} if self.donors_from_rebuilt_candidates else {}),
                              **({"angle_cap": repr(self.angle_cap)} if self.angle_cap is not None else {}),
-                             **({"reorder_pairs_against_psi0": True} if self.reorder_pairs_against_psi0 else {})}
+                             **({"reorder_pairs_against_psi0": True} if self.reorder_pairs_against_psi0 else {}),
+                             **({"reorder_pairs_by_three_state_lowering_against_psi0": True}
+                                if self.reorder_pairs_by_three_state_lowering_against_psi0 else {})}
                             ).encode())
         h.update(np.ascontiguousarray(bag_occupations, dtype=np.int8).tobytes())
         h.update(np.ascontiguousarray(psi0, dtype=float).tobytes())
@@ -309,7 +326,7 @@ class Psi0ReferencedUcsfBuilder:
         the angles in that order). The rows come candidate by candidate, each in the pair selection's pair order, with
         E_csf_ia at index 10 and H_ref_csf_ia (<x|H|psi_0>) at index 12; a row without them has no coupling: lowering 0."""
         from select_ia_pairs_parallel import order_by_improvement
-        from ucsf_pair_excitation_orders import two_state_lowerings
+        from ucsf_pair_excitation_orders import order_by_improvement_then_tie_break, three_state_lowerings, two_state_lowerings
 
         orders, reordered, start = [], [], 0
         for k, angles in zip(candidate_indices, thetas):
@@ -318,13 +335,22 @@ class Psi0ReferencedUcsfBuilder:
             pairs = self.pair_selection["list_list_ia"][k]
             if [(int(r[1]), int(r[2])) for r in rows] != [(int(g[0][0]), int(g[0][1])) for g in pairs]:
                 raise RuntimeError(f"candidate {k}: the angle rows are not in the pair selection's order")
-            couplings = np.array([0.0 if r[12] is None or r[10] is None else float(r[12]) for r in rows])
-            energies = np.array([np.inf if r[12] is None or r[10] is None else float(r[10]) for r in rows])
-            with np.errstate(invalid="ignore"):
-                lowerings = np.where(np.isfinite(energies), two_state_lowerings(E0, couplings, np.where(
-                    np.isfinite(energies), energies, E0 + 1.0)), 0.0)
+            has_x = np.array([r[12] is not None and r[10] is not None for r in rows], dtype=bool)
+            couplings = np.array([float(r[12]) if x else 0.0 for r, x in zip(rows, has_x)])
+            energies = np.array([float(r[10]) if x else E0 + 1.0 for r, x in zip(rows, has_x)])
             tagged = [(list(map(list, g)), j) for j, g in enumerate(pairs)]
-            order = [j for _, j in order_by_improvement(tagged, list(-lowerings))]
+            if self.reorder_pairs_by_three_state_lowering_against_psi0:
+                own_by_pair = self.pair_selection["pair_order_record"]["own_csf_couplings_by_pair"][k]
+                own = np.array([own_by_pair[(int(r[1]), int(r[2]))] for r in rows])
+                csf_energies = np.array([float(r[9]) for r in rows])
+                lowerings = np.where(has_x, three_state_lowerings(
+                    E0, csf_energies, energies, np.array([float(r[11]) for r in rows]), couplings, own,
+                    np.zeros(len(rows)), np.zeros(len(rows))), 0.0)
+                tie_break = np.where(has_x, two_state_lowerings(csf_energies, own, energies), 0.0)
+                order = [j for _, j in order_by_improvement_then_tie_break(tagged, list(-lowerings), list(-tie_break))]
+            else:
+                lowerings = np.where(has_x, two_state_lowerings(E0, couplings, energies), 0.0)
+                order = [j for _, j in order_by_improvement(tagged, list(-lowerings))]
             orders.append(order)
             reordered.append([angles[j] for j in order])
         if start != len(theta_rows):
@@ -372,9 +398,9 @@ class Psi0ReferencedUcsfBuilder:
             n_spatialmo=self.n_spatialmo, nelec=self.nelec, actmo_start=self.actmo_start, actmo_end=self.actmo_end,
             pool_lookup=self.pool_lookup, nparal=self.nparal, verbose=False, reference_residual=residual,
             supplement_en_by_mp2=self.supplement_en_by_mp2, donors_from_these_csfs=self.donors_from_rebuilt_candidates,
-            angle_cap=self.angle_cap, want_rows=self.reorder_pairs_against_psi0)
+            angle_cap=self.angle_cap, want_rows=self.reorders_pairs)
         orders = None
-        if self.reorder_pairs_against_psi0:
+        if self.reorders_pairs:
             orders, thetas = self._orders_against_psi0(candidate_indices, thetas, theta_rows, float(E0))
         t3 = time.perf_counter()
 

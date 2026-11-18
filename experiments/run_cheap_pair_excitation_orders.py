@@ -190,12 +190,17 @@ class Job:
     done_marker: Optional[Path] = None
 
 
+FERMI_IN_ANY_FRAME = False    # main(): --fermi-level-distance-in-any-frame
+
+
 def order_flags(rule: str, seed: Optional[int]) -> List[str]:
     if rule == DEFAULT_ORDER:
         return []
     flags = ["--ucsf-pair-excitation-order", rule]
     if seed is not None:
         flags += ["--ucsf-pair-excitation-order-seed", str(seed)]
+    if rule == "fermi_level_distance" and FERMI_IN_ANY_FRAME:
+        flags += ["--fermi-level-distance-in-any-frame"]
     return flags
 
 
@@ -441,16 +446,21 @@ def main() -> None:
     parser.add_argument("--max-parallel", type=int, default=12)
     parser.add_argument("--warmup-parallel", type=int, default=1, help="--nparal of each warm-up")
     parser.add_argument("--memory-reserve-gb", type=float, default=3.0)
+    parser.add_argument("--fermi-level-distance-in-any-frame", action="store_true",
+                        help="run fermi_level_distance on Fe2S2 too, as an orbital-index distance (its CASSCF frame is not "
+                             "energy-ordered; owner's test, 2026-11-16). Off by default: Fe2S2 is skipped for that order")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+    global FERMI_IN_ANY_FRAME
+    FERMI_IN_ANY_FRAME = args.fermi_level_distance_in_any_frame
     jobs = []
     for family in args.families:
         for cap in args.caps:
             if family.startswith("n2_14o") is False and (family, cap) not in STORED:
                 raise SystemExit(f"no stored R0 headline record for {family} at {cap}")
             for rule in args.rules:
-                if rule == "fermi_level_distance" and family.startswith("fe2s2"):
-                    continue          # HF frame only (owner, handoff Sec. 4)
+                if rule == "fermi_level_distance" and family.startswith("fe2s2") and not FERMI_IN_ANY_FRAME:
+                    continue          # HF frame only (owner, handoff Sec. 4), unless --fermi-level-distance-in-any-frame
                 for seed in (args.random_seeds if rule == "uniform_random" else [None]):
                     jobs += jobs_for_arm(family, cap, rule, seed, args.replicates, args.stages, args.warmup_parallel,
                                          args.shots)

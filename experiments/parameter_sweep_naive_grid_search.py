@@ -850,6 +850,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         cmd.extend(['--ucsf_pair_excitation_order', str(config['ucsf_pair_excitation_order'])])
         if config.get('ucsf_pair_excitation_order_seed') is not None:
             cmd.extend(['--ucsf_pair_excitation_order_seed', str(config['ucsf_pair_excitation_order_seed'])])
+        if config.get('fermi_level_distance_in_any_frame'):
+            cmd.append('--fermi_level_distance_in_any_frame')
 
     if config.get('adaptive_sampling'):
         if config.get('adaptive_sampling_scorer') is not None:
@@ -1866,6 +1868,10 @@ Examples:
     parser.add_argument('--ucsf-pair-excitation-order-seed', type=str, default=None,
                        help='Comma-separated seeds of --ucsf-pair-excitation-order uniform_random (main.py '
                             '--ucsf_pair_excitation_order_seed). One value per results directory')
+    parser.add_argument('--fermi-level-distance-in-any-frame', action='store_true',
+                       help='main.py --fermi_level_distance_in_any_frame: let --ucsf-pair-excitation-order fermi_level_distance '
+                            'run where the orbital energies do not ascend over the window (an orbital-index distance). Off by '
+                            'default; not part of a run\'s identity')
     parser.add_argument('--per-state-seeding', type=str, default='false',
                        help='Comma-separated true/false values: draw each state\'s shots (per round) '
                             'from its own RNG stream default_rng([seed, round, state]) instead of one '
@@ -2221,6 +2227,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['ucsf_pair_excitation_order'] = ucsf_pair_excitation_order_list
         if ucsf_pair_excitation_order_seed_list is not None:
             param_ranges['ucsf_pair_excitation_order_seed'] = ucsf_pair_excitation_order_seed_list
+        if getattr(args, 'fermi_level_distance_in_any_frame', False):
+            param_ranges['fermi_level_distance_in_any_frame'] = [True]
         param_ranges['adaptive_sampling'] = adaptive_sampling_list
         if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
@@ -2291,6 +2299,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['ucsf_pair_excitation_order'] = ucsf_pair_excitation_order_list
         if ucsf_pair_excitation_order_seed_list is not None:
             param_ranges['ucsf_pair_excitation_order_seed'] = ucsf_pair_excitation_order_seed_list
+        if getattr(args, 'fermi_level_distance_in_any_frame', False):
+            param_ranges['fermi_level_distance_in_any_frame'] = [True]
         param_ranges['adaptive_sampling'] = adaptive_sampling_list
         if True in adaptive_sampling_list:
             param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
