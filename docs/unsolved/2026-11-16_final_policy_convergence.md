@@ -1258,6 +1258,22 @@ CSFs and keeps the sectors whose CSF has weight above the threshold; at 1e-12 it
   committed one and `n2_14o/study_with_1e8.toml`), with the earlier study's cached span weights copied into the new cache
   (the three CSF cache keys match), so the span solve (15-21 GB at 14 orbitals) is not repeated.
 
+**21:00-21:40, the deletion applied.** Owner, 20:57: "before you actually run anything, finish the refactoring. And commit";
+21:00: "if nitrogen 14o is not finished, let's kill it … I have new plans" (new runs that make its results redundant); 21:05:
+`--en_csf_angle_donor_source` goes, `--en_csf_angle_reference` is not touched (confirmed: the parser keeps it with both values).
+- The 10-orbital screened sweep launched at 20:51 was stopped at 20:58 (its warm-ups had finished; no cell is reported).
+- The 14-orbital chain was killed at 21:00. On disk in `experiments/N2_14o_sweep_final_improved_supercharged_end_to_end_2026-11-18/`:
+  the admission experiment at 1e5-1e7 with all 27 sampling jobs and 21 of the 27 post-processing jobs finished (code
+  `219b9ba5`); no 1e8 cell, no fixed-sector cell, no report.
+- The patch was rebased onto `b4481f94` in the scratch clone and revised there: the CSF-span screen option restored for
+  fixed-sector runs (main.py, the driver, sqdlab's knob, their tests, the architecture page). Applied to main with no run
+  live. In main: 921 tests pass (the same 2 fail on the moved study file); 11 stored sampled-determinant files byte for byte
+  the same; both 10-orbital reports regenerated into scratch with 19 of 24 tables identical, the other 5 differing only in
+  `sector_step` and the curve label that carried it. Committed and pushed (second push, as authorized).
+- Left of the refactoring: the defaults (bug ledger O-40), the caption fix (O-35), states of no-pool runs in sqdlab (O-41),
+  the list of test files for the owner to strike from. Not relaunched: the 10-orbital screened arms (declared, study file
+  committed), pending the owner's new plans.
+
 ## 6. Additional further experiments (omitted for now; owner, 2026-11-17)
 
 Not part of the final configuration, of Phase B's acceptance, or of the Phase C grid unless the owner brings them back.
