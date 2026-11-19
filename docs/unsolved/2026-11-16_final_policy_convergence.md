@@ -1274,6 +1274,22 @@ CSFs and keeps the sectors whose CSF has weight above the threshold; at 1e-12 it
   the list of test files for the owner to strike from. Not relaunched: the 10-orbital screened arms (declared, study file
   committed), pending the owner's new plans.
 
+### 5.16 Close of the session (2026-11-18 22:00)
+
+- **Type checker.** Owner, 21:45: the IDE's errors in `main.py`. 62 → 2 with no change in behaviour (`e83e4076`: values
+  given to names that existed only under a condition, `typing.cast` where the logic guarantees a value, a few annotations
+  widened; `tag_of_sector` is the function, bound to `sector_tag` once the seed is tagged). The 2 left pass an optional
+  reference occupation to `utilcsf.prepare_grouped_ia_pair_amplitudes`, whose annotation asks for an array (not our file).
+  921 tests pass; 11 stored cells byte for byte the same.
+- **State.** `main` = `e83e4076` + this docs commit, `origin/main` = `9d528466`. Nothing is running. Phase B: the rewiring,
+  the review and deletion tiers A and B are done; open are the defaults (bug ledger O-40), the naive pair-order solver
+  (kept, O-40), the caption fix (O-35), states of no-pool runs in sqdlab (O-41) and the list of test files for the owner.
+  Phase C: the 10-orbital final studies are done and reported (§5.10, 5 replicates); the plateau on [2Fe-2S] is the
+  admission threshold (§5.12, decision open); the 14-orbital study was killed (§5.15); the 10-orbital N2 fixed-sector arms
+  with the CSF screen are declared and not run (inventory row 57). Gate G5 (the headline) is the owner's.
+- **Next, in a new session (owner):** the number of rounds decided by the energy lowering of each round instead of
+  `--adaptive_n_rounds`: `docs/handoff_2026-11-18_number_of_rounds_from_the_energy_lowering_per_round.md`.
+
 ## 6. Additional further experiments (omitted for now; owner, 2026-11-17)
 
 Not part of the final configuration, of Phase B's acceptance, or of the Phase C grid unless the owner brings them back.
