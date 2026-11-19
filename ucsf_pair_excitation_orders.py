@@ -368,7 +368,7 @@ def own_csf_couplings(list_CSF: Sequence[Any], flat_extras: Sequence[Any], owner
 
 
 def ordered_pairs(order: str, list_CSF: Sequence[Any], list_SOMO_DMO: Sequence[Any], list_list_ia: List[List[Any]],
-                  list_list_extra_CSF: List[List[Any]], fcidump_path: str, nelec: int, actmo_start: int, actmo_end: int,
+                  list_list_extra_CSF: List[List[Any]], fcidump_path: Optional[str], nelec: Optional[int], actmo_start: int, actmo_end: int,
                   seed: Optional[int] = None, psi_ref: Any = None, verbose: bool = True) -> Tuple[List[List[Any]], Dict[str, Any]]:
     """Each CSF's pairs (``list_list_ia``, pool order, and their pair-excited CSFs ``list_list_extra_CSF``, from
     select_ia_pairs_parallel.pairs_with_pair_excited_csfs) in the order of ``order``, and a record: the per-pair key the order

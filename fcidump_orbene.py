@@ -29,6 +29,7 @@ worth keeping.
 """
 
 from pathlib import Path
+from typing import Optional
 import warnings
 import numpy as np
 import pyscf
@@ -49,7 +50,7 @@ AUTO_WITHOUT_SIDECAR = (
 
 def get_orbital_energies(
     dump_data: dict,
-    mo_energy_file: str = None,
+    mo_energy_file: Optional[str] = None,
     verbose: bool = True,
     source: str = "auto",
 ) -> np.ndarray:
@@ -88,7 +89,7 @@ def get_orbital_energies(
 
 def fcidump_to_utilcsf(
     dump_data: dict,
-    mo_energy_file: str = None,
+    mo_energy_file: Optional[str] = None,
     verbose: bool = True,
     source: str = "auto",
 ):

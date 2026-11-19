@@ -10,7 +10,7 @@ import pyscf.ao2mo
 import sys
 import pyci
 import warnings
-from typing import Dict, List, Tuple, Optional, Union, Any
+from typing import Dict, List, Tuple, Optional, Union, Any, Callable, cast
 from scipy.sparse import SparseEfficiencyWarning
 
 warnings.filterwarnings("ignore", category=SparseEfficiencyWarning)
@@ -302,7 +302,7 @@ def compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc
         list_UCSF_subspace_start_end.append([istart,iend])
         istart = iend
 
-    selection = dict(list_CSF=list_CSF, sorted_ampld=sorted_mp2_ampld, sorted_ia=sorted_ia_pair, sorted_ecorr=sorted_mp2_Ecorr,
+    selection: Dict[str, Any] = dict(list_CSF=list_CSF, sorted_ampld=sorted_mp2_ampld, sorted_ia=sorted_ia_pair, sorted_ecorr=sorted_mp2_Ecorr,
                      pair_ex_space=list_list_pair_ex_space, list_list_ia=list_list_ia, list_list_genmat=list_list_genmat,
                      sym_CSF_vec=list_sym_CSF_vec, start_end=list_UCSF_subspace_start_end)
     if pair_order_record is not None:      # only for a non-default order, so default selections are unchanged
@@ -400,6 +400,7 @@ def UCSFs_from_pair_amplitudes(list_CSF,
     else:
         # Get the mp2 amplitudes for the external ia pairs
         list_list_mp2_ampld_for_Uext = []
+        ampld_taken: Any = None
         for iref in range(len(list_list_ia)):
             assert len(list_list_ia[iref]) == len(list_list_genmat[iref])
             list_mp2_ampld_for_Uext = []
@@ -586,7 +587,7 @@ def sample_from_csf(csf: List[Any], n_shots: int = 1, method: str = "honest", rn
         return sampled_sds
 
 
-def seniority(sd: np.array) -> int:
+def seniority(sd: np.ndarray) -> int:
     
     if sd.shape[0] % 2 != 0:
         raise ValueError("a Slater determinant must have an even number of spin-orbitals")
@@ -866,7 +867,7 @@ def read_sds_from_file(input_file: str) -> List[Any]:
     return unique_sds
 
 def load_molecular_data(input_file: str,
-                        mo_energy_file: str = None,
+                        mo_energy_file: Optional[str] = None,
                         orbene_source: str = "auto",
                         ) -> Tuple[Any, float, np.ndarray, np.ndarray, np.ndarray, int, np.ndarray]:
     """Load and convert FCIDUMP data.
@@ -1622,6 +1623,7 @@ if __name__=="__main__":
         admits_sectors = bool(args.adaptive_sampling and args.sector_admission_scorer is not None)
         seniorities_built_here = ([int(x) for x in args.initial_sectors.split("-")] if admits_sectors else target_seniorities)
 
+        schedule_options: Dict[str, Any] = {}
         if args.adaptive_sampling:
             schedule_options = round_schedule_options(args, target_seniorities, nelec)
 
@@ -1632,7 +1634,7 @@ if __name__=="__main__":
         # whenever caching is on, since ucsf_cache_key extends it below.
         cache_dir = args.cache_dir
         _mol_stem = os.path.splitext(os.path.basename(args.input))[0]
-        csf_fields = None
+        csf_key, csf_fields = "", {}      # the CSF cache entry's key and fields: set with a cache directory, read only then
         cached_csfs = None
         if cache_dir:
             csf_key, csf_fields = csf_cache_key(
@@ -1670,6 +1672,7 @@ if __name__=="__main__":
                 cache_save_entries(cache_dir, csf_key, csf_fields, filtered_CSFs,
                                     somo_dmo=filtered_SOMO_DMO)
 
+        filtered_SOMO_DMO = cast(List[Any], filtered_SOMO_DMO)      # a CSF cache entry always holds it
         if args.csf_span_weight_threshold is not None:
             # Q-SENSE's epsilon_1 screen. After the CSF cache, which keeps every CSF; before the round-1 schedule counts the
             # states and before the UCSFs are built (their cache key carries the threshold).
@@ -1690,7 +1693,14 @@ if __name__=="__main__":
 
 
         cached_ucsfs = None
-        sector_states = sector_tag = None      # sector admission: the builder of admitted sectors' states, a sector's (uid, rank)
+        ucsf_key, ucsf_fields = "", {}      # the UCSF cache entry's key and fields: set with a cache directory, read only then
+        # sector admission: the builder of admitted sectors' states, a sector's (uid, rank), the seed states' tags, and the
+        # sector space (orbitals, electrons, CSF window) and seniorities the ranks are counted in
+        sector_states: Optional[SectorStatesAtAdmission] = None
+        sector_tag: Optional[Callable[[int], Optional[Tuple[str, int]]]] = None
+        seed_tags: List[Tuple[str, int]] = []
+        sector_space: Tuple[int, int, int, int] = (0, 0, 0, 0)
+        run_seniorities: List[int] = []
         # en-csf: compute_pair_selection's result when this run builds the UCSFs, kept in the cache entry for runs that
         # rebuild the angles (previous_round_psi0; a new cap rule: experiments/rebuild_en_csf_ucsf_cache_entries_*.py)
         pair_selection_of_run = {} if args.pair_amplitude_source == "en-csf" and not args.avo else None
@@ -1793,7 +1803,7 @@ if __name__=="__main__":
                 if args.export_pair_amplitudes:
                     ucsfs, pair_diagnostics = _ucsf_result
                 else:
-                    ucsfs = _ucsf_result
+                    ucsfs = cast(List[Any], _ucsf_result)
             else:
                 if args.pair_amplitude_source == "en-csf":
                     psi_ref, psi_ref_info = en_csf_reference_state(
@@ -1820,9 +1830,9 @@ if __name__=="__main__":
                                                         fermi_level_distance_in_any_frame=args.fermi_level_distance_in_any_frame)
                 # Flat-tuple opt-ins, in declaration order: summary then diagnostics.
                 _rest = list(_ucsf_result[1:]) if isinstance(_ucsf_result, tuple) else []
-                ucsfs = _ucsf_result[0] if isinstance(_ucsf_result, tuple) else _ucsf_result
+                ucsfs = cast(List[Any], _ucsf_result[0] if isinstance(_ucsf_result, tuple) else _ucsf_result)
                 if _want_summary:
-                    theta_summary = _rest.pop(0)
+                    theta_summary = cast(Optional[Dict[str, Any]], _rest.pop(0))
                 if args.export_pair_amplitudes:
                     pair_diagnostics = _rest.pop(0)
                 if theta_summary is not None:
@@ -1835,7 +1845,7 @@ if __name__=="__main__":
                 # angles (previous_round_psi0) always finds it there
                 cache_save_entries(cache_dir, ucsf_key, ucsf_fields, ucsfs,
                                     theta_summary=theta_summary,
-                                    write_extra_files=((lambda directory: keep_pair_selection(directory, pair_selection_of_run))
+                                    write_extra_files=((lambda directory: keep_pair_selection(directory, cast(Dict[str, Any], pair_selection_of_run)))
                                                        if pair_selection_of_run else None))
 
             if pair_diagnostics is not None:
@@ -1870,7 +1880,8 @@ if __name__=="__main__":
             pair_selection = None
             if admits_sectors:
                 # the seed sectors' pair selection: built by this run, else kept in the cache entry
-                pair_selection = pair_selection_of_run or read_pair_selection(ucsf_cache_entry_dir, filtered_CSFs)
+                # a selection this run did not build is in the cache entry, so there is a cache directory
+                pair_selection = pair_selection_of_run or read_pair_selection(cast(str, ucsf_cache_entry_dir), filtered_CSFs)
                 if pair_selection is None:
                     raise RuntimeError(f"the UCSF cache entry {ucsf_cache_entry_dir} holds no pair selection for this run's "
                                        "seed CSFs; remove it so it is built again")
@@ -1899,21 +1910,25 @@ if __name__=="__main__":
                                    if s <= per_csf_thetas.max_attainable_seniority(highest_mo_csf - lowest_mo_csf + 1,
                                                                                    nelec - 2 * lowest_mo_csf)]
 
-                def sector_tag(mask):
+                def tag_of_sector(mask: int) -> Optional[Tuple[str, int]]:
                     open_shells = open_shell_sectors.sector_orbitals(mask)
                     if len(open_shells) not in run_seniorities or not all(lowest_mo_csf <= p <= highest_mo_csf for p in open_shells):
                         return None      # outside the run's seniorities or its CSF window: never admitted
                     return (open_shell_sectors.sector_uid(mask, *sector_space, run_seniorities),
                             open_shell_sectors.sector_rank(mask, *sector_space, run_seniorities))
 
-                seed_tags = [sector_tag(int(mask)) for mask in open_shell_masks(np.array([ucsf[0][0] for ucsf in ucsfs]))]
+                # a seed sector is one of the run's, so its tag is never None
+                seed_tags = cast(List[Tuple[str, int]],
+                                 [tag_of_sector(int(mask)) for mask in open_shell_masks(np.array([ucsf[0][0] for ucsf in ucsfs]))])
+                sector_tag = tag_of_sector
                 for ucsf, (uid, _) in zip(ucsfs, seed_tags):
                     if f"|ndets={len(ucsf[0])}|" not in uid:
                         raise RuntimeError(f"seed state {uid} lists {len(ucsf[0])} determinants: not its sector's whole set")
                 tagged_states = sorted(((ucsf, uid) for ucsf, (uid, _) in zip(ucsfs, seed_tags)),
                                        key=lambda entry: dict(seed_tags)[entry[1]])
                 sector_states = SectorStatesAtAdmission(
-                    pair_selection=pair_selection, uids=[uid for uid, _ in seed_tags], sector_tag=sector_tag,
+                    pair_selection=cast(Dict[str, Any], pair_selection), uids=[uid for uid, _ in seed_tags],
+                    sector_tag=cast(Callable[[int], Tuple[str, int]], tag_of_sector),      # asked for admitted sectors only
                     sector_csf=lambda mask: open_shell_sectors.sector_csf(mask, *sector_space),
                     pair_selection_of=lambda csfs, somo_dmo: compute_pair_selection(
                         csfs, somo_dmo, lowest_mo_csf, highest_mo_csf, Enuc, obt, tbt, orbene, mp2_ampld_thrsh, nparal,
@@ -1951,6 +1966,8 @@ if __name__=="__main__":
         round_history: Optional[List[Dict[str, Any]]] = None  # only populated on the adaptive path
         round_summary: Optional[List[Dict[str, Any]]] = None  # only populated on the adaptive path
         round_ground_states: List[Dict[str, Any]] = []         # --export_subspace_ground_states, adaptive path only
+        scorer: Any = None                                     # the allocation scorer, adaptive path only
+        unique_sds_adaptive: List[Any] = []                    # the bag in the order adaptive_sample drew it
         first_drawn_round: List[int] = []                       # per bag position: the first kept round it was drawn by (0: not)
 
         if not args.adaptive_sampling:
@@ -2083,7 +2100,7 @@ if __name__=="__main__":
                 flat_sampling_within_each_state=args.flat_sampling_within_each_state,
                 rank_of_uid=dict(seed_tags) if admits_sectors else None,
                 sector_tag_fn=sector_tag,
-                sector_states_fn=sector_states.states_of_sectors if admits_sectors else None,
+                sector_states_fn=sector_states.states_of_sectors if sector_states is not None else None,
                 **schedule_options,
             )
             if admits_sectors:
@@ -2186,6 +2203,7 @@ if __name__=="__main__":
             if args.export_round_history:
                 # validate_arguments guarantees --adaptive_sampling is set here,
                 # so round_history/round_summary were populated by adaptive_sample() above.
+                assert round_history is not None and round_summary is not None
                 write_round_history(round_history, args.output_dir,
                                      f"round_history{_fname_stem}.csv")
                 write_round_summary(round_summary, args.output_dir,

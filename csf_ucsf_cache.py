@@ -26,7 +26,7 @@ import os
 import shutil
 import tempfile
 import warnings
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -107,7 +107,7 @@ def ucsf_cache_key(
     avo: bool,
     mol_stem: str = "mol",
     pair_amplitude_source: str = "mp2",
-    theta_ref_seniority: Optional[int] = None,
+    theta_ref_seniority: Optional[Union[int, str]] = None,      # a seniority, or "hf"
     supplement_en_by_mp2: bool = False,
     csf_span_weight_threshold: Optional[float] = None,
     en_csf_angle_cap_magnitude: Optional[str] = None,
