@@ -18,10 +18,14 @@
 #   headline                          admission, exact PT without amplitude access
 #   headline with the other scorer    admission, residual norm (the admission score) without amplitude access
 #   admission, uniform shots          admission, each round's shots split equally over the admitted states
-#   fixed sectors, adaptive shots     every state of seniorities 0-2-4-6 from round 1 (4,096 states), exact PT without amplitude access
+#   fixed sectors, adaptive shots     every state of seniorities 0-2-4-6 that passes the CSF-span screen at 1e-12, from round 1,
+#                                     exact PT without amplitude access. The screen (--csf_span_weight_threshold) keeps the sectors whose
+#                                     CSF has weight above 1e-12 in the ground state of the CSFs' span, i.e. drops those spatial symmetry
+#                                     forbids: 951 / 971 / 965 of the 4,096 sectors in the earlier 14-orbital study, whose cached span
+#                                     weights are read. Added 2026-11-18 20:55 on the owner's word, before any fixed-sector run here.
 #   fixed sectors, uniform shots      the same set, uniform shot allocation, no rounds
 # The fixed-sector arms use fixed-reference angles (owner's rule: psi_0 angles need admission) with the same cap and pair order;
-# their 4,096 states are built before round 1 (a warm-up per geometry). Run order: the admission experiment first, then the two
+# their states are built before round 1 (a warm-up per geometry). Run order: the admission experiment first, then the two
 # fixed-sector experiments. gradual_sector_growth / sector_step are declared for the admission arm as in the 10-orbital study
 # (main.py accepts them when they open every sector at round 2; their removal is pending, bug ledger O-40).
 # Baselines are read from earlier studies, not rerun: UCJ-SQD (split spins on) of the window 0-9 study, HCI at that study's thresholds.
@@ -29,10 +33,10 @@
 [study]
 export_subspace_ground_states = true
 name = "n2_14o_window0-13_final_improved_supercharged_end_to_end"
-label = "N$_2$ (cc-pVDZ, 10e,14o), window 0-13, final configuration: sectors admitted each round and built at admission, exact PT shot allocation; fixed sectors $\\Omega \\in \\{0, 2, 4, 6\\}$ with adaptive and with uniform shot allocation; every EN-CSF angle capped at $\\pi/5$"
+label = "N$_2$ (cc-pVDZ, 10e,14o), window 0-13, final configuration: sectors admitted each round and built at admission, exact PT shot allocation; the sectors of $\\Omega \\in \\{0, 2, 4, 6\\}$ that spatial symmetry allows, with adaptive and with uniform shot allocation; every EN-CSF angle capped at $\\pi/5$"
 chem_acc_ha = 0.0016
 min_shots = 100000      # no QSENSE arm here runs 1e4, so the UCJ-SQD 1e4 runs (on disk) are not drawn
-fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 14o) active space", "sector admission over every seniority, starting from the closed-shell sector; fixed sectors and uniform shot allocation over $\\Omega \\in \\{0, 2, 4, 6\\}$, with fixed-reference angles", "every EN-CSF angle capped at $\\pi/5$, pair rotations ordered by Fermi-level distance", "QSENSE energies: after the orbital rotation", "UCJ-SQD: no orbital rotation, no spin targeting"]
+fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 14o) active space", "sector admission over every seniority, starting from the closed-shell sector; fixed sectors and uniform shot allocation over the sectors of $\\Omega \\in \\{0, 2, 4, 6\\}$ allowed by symmetry (CSF-span weight above $10^{-12}$), with fixed-reference angles", "every EN-CSF angle capped at $\\pi/5$, pair rotations ordered by Fermi-level distance", "QSENSE energies: after the orbital rotation", "UCJ-SQD: no orbital rotation, no spin targeting"]
 output_dir = "results/n2_14o/final_improved_supercharged_end_to_end"
 sweep_root = "experiments/N2_14o_sweep_final_improved_supercharged_end_to_end_2026-11-18"
 name_knobs = ["senset", "angles", "pp_rot"]
@@ -133,8 +137,8 @@ seed_salt = "n2_14o_window0-13_growth"
 cache_dir = "experiments/N2_14o_sweep_final_improved_supercharged_end_to_end_2026-11-18/ucsf_cache"
 replicates = 3     # 4 and 5 are not declared yet (cost); UCJ-SQD has 5
 methods = ["en"]
-suffix = "spin_fixed_sectors"
-label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6\\}$"
+suffix = "spin_fixed_sectors_csf_span_screen_1e-12"
+label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6\\}$ allowed by symmetry"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -152,6 +156,7 @@ tol = 1e-8
 enforce_spin_symmetry = true
 en_csf_angle_cap_magnitude = "fifth_pi"
 pair_order = "fermi_level_distance"
+csf_span_weight_threshold = 1e-12     # as the earlier 14-orbital study: 951 / 971 / 965 of the 4,096 sectors
 rounds = [5]
 window = 1
 beta = 0.0
@@ -187,8 +192,8 @@ seed_salt = "n2_14o_window0-13_growth"
 cache_dir = "experiments/N2_14o_sweep_final_improved_supercharged_end_to_end_2026-11-18/ucsf_cache"
 replicates = 3     # 4 and 5 are not declared yet (cost); UCJ-SQD has 5
 methods = ["uniform"]
-suffix = "uniform_spin_targeted_final_solve"
-label = "Uniform shot allocation over every state of $\\Omega \\in \\{0, 2, 4, 6\\}$ (non-adaptive), spin-targeted final solve"
+suffix = "uniform_spin_targeted_final_solve_csf_span_screen_1e-12"
+label = "Uniform shot allocation over every state of $\\Omega \\in \\{0, 2, 4, 6\\}$ allowed by symmetry (non-adaptive), spin-targeted final solve"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -206,6 +211,7 @@ tol = 1e-8
 enforce_spin_symmetry = true
 en_csf_angle_cap_magnitude = "fifth_pi"
 pair_order = "fermi_level_distance"
+csf_span_weight_threshold = 1e-12     # as the earlier 14-orbital study: 951 / 971 / 965 of the 4,096 sectors
 
 [experiment.post]
 enrich = true
@@ -245,7 +251,7 @@ rounds = [5]
 pp_rot = "analytical_max20"
 
 [benchmark.fixed_sectors]
-experiment = ["n2_14o_window0-13_final_improved_supercharged_end_to_end_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_spin_fixed_sectors"]
+experiment = ["n2_14o_window0-13_final_improved_supercharged_end_to_end_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_spin_fixed_sectors_csf_span_screen_1e-12"]
 method = ["en"]
 rounds = [5]
 pp_rot = "analytical_max20"
@@ -293,7 +299,7 @@ description = "A fixed set of sectors: exact PT without amplitude access over ev
 factor = "scorer"
 reference = "uniform"
 levels = ["uniform", "en_noamp"]
-filter = { condition = ["n2_14o_window0-13_final_improved_supercharged_end_to_end_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_uniform_spin_targeted_final_solve", "n2_14o_window0-13_final_improved_supercharged_end_to_end_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_spin_fixed_sectors"], pp_rot = ["analytical_max20"] }
+filter = { condition = ["n2_14o_window0-13_final_improved_supercharged_end_to_end_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_uniform_spin_targeted_final_solve_csf_span_screen_1e-12", "n2_14o_window0-13_final_improved_supercharged_end_to_end_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_spin_fixed_sectors_csf_span_screen_1e-12"], pp_rot = ["analytical_max20"] }
 blocks = ["system"]
 defined_by = ["method", "amp_access", "rounds", "adaptation", "exploration", "exploration_first_round", "enrich_between_rounds", "enforce_spin_symmetry", "en_csf_angle_reference", "en_csf_angle_donor_source", "window", "beta", "skip_unfunded", "first_round_uniform_frac", "first_round_share", "round1_share"]
 dimension = true

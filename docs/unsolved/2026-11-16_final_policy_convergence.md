@@ -1217,6 +1217,47 @@ report with and without boxes. The 1e8 passes use `n2_14o/study_with_1e8.toml` (
 process counts; the driver resumes per cell, so they run only the 1e8 cells); it replaces the committed study file when the
 1e5-1e7 sweeps are done.
 
+### 5.15 The CSF screen in fixed-sector runs; the deletion patch; the push (owner, 2026-11-18 17:35-20:55)
+
+**Push.** Owner, 17:35: "Push to main before deleting. Then delete, commit, and push again" (he accepts that a record made
+with the pool path reruns bit for bit only from the tag). Done at 17:40: docs committed (`ba163aa7`), tag
+`pool-path-last-2026-11-18` (local), `git push origin main` (`47184e1b..ba163aa7`, 113 commits; checked before: 32 MB of code,
+docs, notebooks and report tables, no run data, nothing of `hamiltonians/Fe2S2/independent_construction/`). The second push
+follows the deletion.
+
+**Deletion patch (tier B, bug ledger O-40): prepared, not applied.** One agent, in a scratch clone at `219b9ba5`; a copy of
+the patch and its notes is in `experiments/final_policy_convergence_2026-11-16/pool_path_removal_patch_2026-11-18/`. It
+removes the pool-based admission and sector growth and the flags `--gradual_sector_growth`, `--sector_step`,
+`--csf_span_weight_threshold`, `--en_csf_angle_donor_source` with their driver options and study declarations. Its own
+checks (not yet repeated in main): 11 of 11 stored cells of the 10-orbital final studies byte for byte the same, also from
+empty caches; 28 of 28 study files load; the two 10-orbital reports regenerate with identical tables but `sector_step`
+(empty) and one curve label; 920 tests pass. Not done on purpose: the naive pair-order solver stays, because the
+secular-equation one gives other states for some sectors under the same cache key (stored caches: N2 10o 0 of 512,
+[2Fe-2S] π/5 2 of 512, [2Fe-2S] π/4 226 of 512 not bit-identical with smallest overlap 0.917, N2 14o screened 2-5 per
+geometry). It is applied when the 14-orbital chain has ended (the running jobs pass the flags it removes), with the full
+suite, the stored-cell rerun and the report comparison in main, then committed and pushed.
+
+**Owner's decisions on it (20:40-20:55).**
+- `--en_csf_angle_donor_source`: removed, as in the patch ("let's kill it"). Its two other values need the pool; the one
+  that runs (donors among the sectors admitted in the same round) stays as the behaviour.
+- `--csf_span_weight_threshold` (the CSF screen): **kept for fixed-sector runs**, so the patch must be revised before it is
+  applied (flag, call site, driver option and sqdlab knob stay; still refused under admission).
+
+**What the fixed-sector arms used, and what changes.** The screen solves the ground state of H in the span of the sectors'
+CSFs and keeps the sectors whose CSF has weight above the threshold; at 1e-12 it drops the sectors spatial symmetry forbids.
+- 10 orbitals (final study, §5.10): no screen, as every earlier 10-orbital study. On N2 the fixed set of seniorities
+  0-2-4-6 is 466 sectors, of which 115 have FCI weight above 1e-12 and 351 hold 1.5e-22 in total (1.50 Å, computed
+  2026-11-18 from the exact ground state); [2Fe-2S]: 512 of 512 have weight. So the N2 uniform curve of §5.10 spends about
+  three quarters of its shots on sectors that cannot contribute. Owner, 20:55: run the N2 arms also with the screen
+  ("sure"). Declared before its runs as a study of its own, because one report draws one uniform curve per seniority set:
+  `studies/n2_10o_final_improved_supercharged_end_to_end_fixed_sectors_allowed_by_symmetry.toml` (the two fixed-sector arms
+  with `csf_span_weight_threshold = 1e-12`, same sweep root, cache and seeds; the headline and UCJ-SQD read from the final
+  study's folders). Launched 20:51 (`final_runs_launch_2026-11-18/n2_10o_fixed_sectors_allowed_by_symmetry/`).
+- 14 orbitals: the fixed-sector arms had not started. They were declared without a screen (4,096 states); the earlier
+  14-orbital study used 1e-12 (951 / 971 / 965 states). Switched to the 1e-12 screen at 20:55 in both study versions (the
+  committed one and `n2_14o/study_with_1e8.toml`), with the earlier study's cached span weights copied into the new cache
+  (the three CSF cache keys match), so the span solve (15-21 GB at 14 orbitals) is not repeated.
+
 ## 6. Additional further experiments (omitted for now; owner, 2026-11-17)
 
 Not part of the final configuration, of Phase B's acceptance, or of the Phase C grid unless the owner brings them back.
