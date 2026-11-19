@@ -145,7 +145,7 @@ def test_main_runs_sector_admission_end_to_end(tmp_path):
             [sys.executable, "main.py", BENCH_H4, "0", "3", "0", "3", "--max_seniority", "4", "--shots", "600", "--seed", "3",
              "--per_state_seeding", "--theta_ref_seniority", "0", "--orbene_source", "diag_h1", "--nparal", "1",
              "--adaptive_sampling", "--adaptive_sampling_scorer", "en", "--no_explicit_access_to_qsense_amplitudes",
-             "--adaptive_n_rounds", "3", "--export_round_history", *ADMISSION, "--fermi_level_distance_in_any_frame",
+             "--adaptive_n_rounds", "3", "--export_round_history", *ADMISSION,
              "--cache_dir", str(tmp_path / "cache"), "--output_dir", str(out), *extra],
             cwd=_ROOT, capture_output=True, text=True, timeout=300)
 
@@ -464,10 +464,9 @@ def test_the_sector_selection_column_tells_the_arms_apart():
     assert pd.isna(out.sector_selection.iloc[3])
 
 
-def test_fermi_distance_frame_check_does_not_depend_on_the_cache(tmp_path):
-    """Without --fermi_level_distance_in_any_frame, the Fermi-distance order is refused where the orbital energies do not ascend,
-    whether or not the UCSF cache holds the run's seed state. The check sat in compute_pair_selection, which a cache hit skips,
-    and the flag is not in the cache key: on a warm cache the run sampled round 1 and failed at round 2 (bug ledger O-42)."""
+def test_fermi_distance_order_runs_where_the_orbital_energies_do_not_ascend(tmp_path):
+    """The Fermi-distance order runs in any frame (owner, 2026-11-19: the refusal outside the HF frame and the flag that lifted it
+    are removed), on a cold and on a warm UCSF cache, and the warm run draws what the cold one drew."""
     import shutil
     if not os.path.exists(BENCH_H4):
         pytest.skip("H4 benchmark FCIDUMP not present")
@@ -482,9 +481,9 @@ def test_fermi_distance_frame_check_does_not_depend_on_the_cache(tmp_path):
              "--adaptive_n_rounds", "3", *ADMISSION, "--cache_dir", str(tmp_path / "cache"), "--output_dir", str(out), *extra],
             cwd=_ROOT, capture_output=True, text=True, timeout=300)
 
-    cold = run(tmp_path / "cold")
-    assert cold.returncode != 0 and "needs orbital energies that ascend" in cold.stderr
-    with_flag = run(tmp_path / "with_flag", "--fermi_level_distance_in_any_frame")        # fills the cache
-    assert with_flag.returncode == 0, with_flag.stderr[-3000:]
-    warm = run(tmp_path / "warm")
-    assert warm.returncode != 0 and "needs orbital energies that ascend" in warm.stderr and "Loaded" not in warm.stdout
+    cold = run(tmp_path / "cold", "--sample_only", "--sample_output", str(tmp_path / "cold.txt"))        # fills the cache
+    assert cold.returncode == 0, cold.stderr[-3000:]
+    warm = run(tmp_path / "warm", "--sample_only", "--sample_output", str(tmp_path / "warm.txt"))
+    assert warm.returncode == 0, warm.stderr[-3000:]
+    assert "Loaded" in warm.stdout and "Loaded" not in cold.stdout
+    assert (tmp_path / "cold.txt").read_text() == (tmp_path / "warm.txt").read_text()

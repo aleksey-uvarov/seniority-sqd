@@ -252,7 +252,7 @@ def test_a_declared_angle_cap_magnitude_keys_the_warmup_and_reaches_every_driver
 
 def test_a_declared_pair_order_keys_the_warmup_and_reaches_the_driver_calls_that_build_states(tmp_path):
     """pair_order (main.py --ucsf_pair_excitation_order): its own UCSF cache key and warm-up directory, the flag in every warm-up
-    and sampling call and in no post-processing call; with fermi_level_distance_in_any_frame the bare driver flag beside it."""
+    and sampling call and in no post-processing call."""
     from sqdlab.registry import DEFAULT_PAIR_ORDER, PAIR_ORDERS
     from ucsf_pair_excitation_orders import SELECT_IA_PAIRS_ENERGY_LOOP_ORDER, UCSF_PAIR_EXCITATION_ORDERS
     # sqdlab's order of a record or a study without one is the energy loop's (main.py's default until 2026-11-19)
@@ -260,15 +260,14 @@ def test_a_declared_pair_order_keys_the_warmup_and_reaches_the_driver_calls_that
     study = load_study_or_skip('studies/fe2s2_10o_end_to_end.toml')
     exp = next(e for e in study.experiments.values() if e.name.endswith('_spin_all_states_from_round1'))
     default = plan(study, replace(exp, cache_dir=str(tmp_path)), replicates=[1])
-    fermi = plan(study, replace(exp, knobs={**exp.knobs, 'pair_order': ('fermi_level_distance',),
-                                            'fermi_level_distance_in_any_frame': (True,)}, cache_dir=str(tmp_path)), replicates=[1])
+    fermi = plan(study, replace(exp, knobs={**exp.knobs, 'pair_order': ('fermi_level_distance',)}, cache_dir=str(tmp_path)),
+                 replicates=[1])
     [w0], [wf] = ([c for c in calls if c.stage == 'warmup'] for calls in (default, fermi))
     assert wf.cache_key != w0.cache_key and 'pairorder-fermi_level_distance' in wf.output.name and 'pairorder' not in w0.output.name
     for call in (c for c in fermi if c.stage in ('warmup', 'sample')):
         assert call.argv[call.argv.index('--ucsf-pair-excitation-order') + 1] == 'fermi_level_distance'
-        assert '--fermi-level-distance-in-any-frame' in call.argv
     assert not any('--ucsf-pair-excitation-order' in c.argv for c in fermi if c.stage == 'pp')
-    assert not any('--ucsf-pair-excitation-order' in c.argv or '--fermi-level-distance-in-any-frame' in c.argv for c in default)
+    assert not any('--ucsf-pair-excitation-order' in c.argv for c in default)
 
 
 def test_sector_admission_has_no_warmup(tmp_path):

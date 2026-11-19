@@ -198,9 +198,12 @@ def test_own_csf_rule_sorts_by_its_two_state_lowering(h6, selections):
         assert all(b - a > -1e-10 for a, b in zip(values, values[1:]))
 
 
-def test_fermi_order_needs_an_energy_ordered_frame(h6):
-    with pytest.raises(ValueError, match="ascend"):
-        _selection(h6, "fermi_level_distance", orbene=np.asarray(h6["orbene"])[::-1].copy())
+def test_fermi_order_runs_where_the_orbital_energies_do_not_ascend(h6):
+    """A distance in orbital index: the order of every CSF's pairs is the same whatever the orbital energies (the refusal outside
+    the HF frame was removed on 2026-11-19, by the owner's word)."""
+    ordered = _selection(h6, "fermi_level_distance")
+    reversed_frame = _selection(h6, "fermi_level_distance", orbene=np.asarray(h6["orbene"])[::-1].copy())
+    assert [_key(pairs) for pairs in reversed_frame["list_list_ia"]] == [_key(pairs) for pairs in ordered["list_list_ia"]]
 
 
 def test_permuting_generators_on_the_r0_basis_is_the_own_basis_ucsf(selections):

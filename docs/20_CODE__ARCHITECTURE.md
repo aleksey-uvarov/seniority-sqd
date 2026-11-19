@@ -198,7 +198,7 @@ psi_ref's own angles, and a psi_ref orthogonal to the sampled spin coupling (`do
 | `select_ia_pairs_parallel.select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel` | for each CSF, screens pool pairs by the energy improvement of the augmented CSF-space ground state; parallel over CSFs. Aliased as `utilcsf.select_ia_pairs_for_CSF_E0_with_sym_CSF` (`utilcsf.py`) |
 | `select_ia_pairs_parallel.lowest_eigenpair`, `order_by_improvement` (`IMPROVE_TIE_HA=1e-10`) | deterministic start vector and tie-break for the pair order (`970c2eaa`; bug ledger R-1) |
 | `utilcsf.make_pair_ex_space_fast`, `make_iapair_genmat_fast`, `make_Uvec_full` | excitation space, antisymmetric generators, and U = ∏ exp(θ T_ia) applied to each CSF |
-| `ucsf_pair_excitation_orders.ordered_pairs` (branch `cheap-pair-excitation-orders`, not merged) | every pair order but the default R0 (`--ucsf_pair_excitation_order`, `--ucsf_pair_excitation_order_seed` for `uniform_random`; `--fermi_level_distance_in_any_frame` lets `fermi_level_distance` run on a frame that is not energy-ordered, by orbital index; not a cache-key field): R0-exact-fast (secular equation), the diagonal gap, the 2D-subspace eigenvalue, Fermi distance, random, the 3D-subspace eigenvalue (`three_state_lowering_vs_own_csf_and_angle_reference`: against ψ_ref in round 1 and, through `Psi0ReferencedUcsfBuilder(reorder_pairs_by_three_state_lowering_against_psi0=True)`, against ψ₀ for rebuilt states; ties by the 2D-subspace order; not pursued), and the dropped R3b / R3b-ψ₀. Study page: `docs/unsolved/2026-11-16_order_of_pair_excitations_in_ucsfs.md` |
+| `ucsf_pair_excitation_orders.ordered_pairs` (branch `cheap-pair-excitation-orders`, not merged) | every pair order but the default R0 (`--ucsf_pair_excitation_order`, `--ucsf_pair_excitation_order_seed` for `uniform_random`; `fermi_level_distance` runs in any frame, by orbital index, since `--fermi_level_distance_in_any_frame` was removed on 2026-11-19): R0-exact-fast (secular equation), the diagonal gap, the 2D-subspace eigenvalue, Fermi distance, random, the 3D-subspace eigenvalue (`three_state_lowering_vs_own_csf_and_angle_reference`: against ψ_ref in round 1 and, through `Psi0ReferencedUcsfBuilder(reorder_pairs_by_three_state_lowering_against_psi0=True)`, against ψ₀ for rebuilt states; ties by the 2D-subspace order; not pursued), and the dropped R3b / R3b-ψ₀. Study page: `docs/unsolved/2026-11-16_order_of_pair_excitations_in_ucsfs.md` |
 | `main.UCSFs_from_pair_amplitudes` (`main.py`) | orchestrates pool → selection → angles → UCSFs; optional diagnostics (`--export_pair_amplitudes`) |
 
 Known modelling limitation, stated in the `per_csf_thetas.py` docstring ("Known limitation"): with several
@@ -261,9 +261,10 @@ a run draws what the same run over a pre-built pool drew (checked on 204 stored 
 `--pair_amplitude_source en-csf`, `--en_csf_angle_reference previous_round_psi0`, a pair order of
 `ORDERS_FROM_THE_SECTOR_ALONE`, the pair window equal to the CSF window. Without `--sector_admission_scorer` every state of
 the run's seniorities is built before round 1 and stays active in every round ("fixed sectors").
-The Fermi-distance order is refused where the orbital energies do not ascend over the CSF window unless
-`--fermi_level_distance_in_any_frame` is given; `main()` checks this before it reads the UCSF cache
-(`refuse_fermi_level_distance_outside_the_hf_frame`), so the refusal does not depend on what the cache holds. A round with
+The Fermi-distance order (`main.py`'s default pair order since 2026-11-19; `SELECT_IA_PAIRS_ENERGY_LOOP_ORDER`,
+`global_energy_lowering`, names the energy loop's order, which a record or cache key without an order means) runs in any
+frame, as a distance in orbital index: its refusal where the orbital energies do not ascend and
+`--fermi_level_distance_in_any_frame` were removed on 2026-11-19 by the owner's word. A round with
 fewer shots than admitted states is refused before that round's states are built. Measured cost at 14 orbitals and its
 memory: bug ledger O-43.
 **Removed on 2026-11-18 (bug ledger O-40, deletion tier B): admission from a pool of pre-built states and gradual sector

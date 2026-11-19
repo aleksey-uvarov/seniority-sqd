@@ -16,9 +16,9 @@ Slater-Condon elements (bug ledger O-32). The rules below (docs/handoff_2026-11-
 - two_state_lowering_vs_own_csf: the two-state lowering of Phi_b^ia against the label's own CSF Phi_b (owner, 2026-11-16):
   diagonal_energy_gap plus the coupling <Phi_b|H|Phi_b^ia>, which for a closed pair moved i -> a is the exchange integral (ia|ia)
   up to a sign (pair_transfer_couplings). Sector-local: it needs nothing beyond the label, so it can order a label built on demand.
-- fermi_level_distance: ascending (i_F - i) + (a - a_F) in orbital index, i_F the highest pair orbital and a_F the lowest empty
-  orbital of Phi_b. Meaningful only when the orbital index is an energy order (the N2 HF frame), so main.py refuses it unless the
-  run's orbital energies ascend over the window.
+- fermi_level_distance (main.py's default): ascending (i_F - i) + (a - a_F) in orbital index, i_F the highest pair orbital and
+  a_F the lowest empty orbital of Phi_b. A distance in orbital index; an energy order only where the orbital energies ascend over
+  the window (the HF frame). It runs in any frame (owner, 2026-11-19).
 - uniform_random: a seeded random order per open-shell label (--ucsf_pair_excitation_order_seed), the null distribution.
 - two_state_lowering_vs_angle_reference (R3b-psi_0): the two-state lowering of each pair-excited CSF against the state the angles
   are referenced to: psi_ref for the round-1 states, the round's psi_0 for the states the psi_0-referenced angles rebuild
@@ -58,7 +58,8 @@ UCSF_PAIR_EXCITATION_ORDERS = {
     "two_state_lowering_vs_pool_ground_state": "R3b: two-state lowering against the pool CSF-space ground state",
     "diagonal_energy_gap": "ascending <Phi_b^ia|H|Phi_b^ia> - <Phi_b|H|Phi_b>",
     "two_state_lowering_vs_own_csf": "two-state lowering of Phi_b^ia against the label's own CSF Phi_b (coupling (ia|ia))",
-    "fermi_level_distance": "ascending (i_F - i) + (a - a_F) in orbital index (energy-ordered frames only)",
+    "fermi_level_distance": "ascending (i_F - i) + (a - a_F): distance in orbital index; an energy order only where the orbital "
+                            "energies ascend over the window (the HF frame)",
     "uniform_random": "seeded uniform random order per open-shell label",
     "two_state_lowering_vs_angle_reference": "R3b-psi_0: two-state lowering against psi_ref (round 1) or the round's psi_0 (rebuilds)",
     "three_state_lowering_vs_own_csf_and_angle_reference":

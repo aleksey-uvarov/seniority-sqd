@@ -671,14 +671,6 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     _simple("pair_order", "ucsf_pair_excitation_order", "--ucsf-pair-excitation-order", cast=str, label="pair order",
             missing=DEFAULT_PAIR_ORDER, default=Default.OMIT, listable=False, pp_forward=False,
             choices=frozenset(PAIR_ORDERS), token="pairorder", ucsf_key=True),
-    # main.py --fermi_level_distance_in_any_frame: lets the Fermi-distance order run where the orbital energies do not ascend over the
-    # window (Fe2S2's CASSCF frame), as an orbital-index distance. A bare driver flag. It is with the UCSF-key knobs so that a warm-up
-    # gets it; it is not a field of the key (the order computed is the same index distance either way).
-    Knob(name="fermi_level_distance_in_any_frame", label="Fermi distance in any frame",
-         read=lambda cfg: parse_bool(cfg.get("fermi_level_distance_in_any_frame"), missing=False),
-         encode=_single(lambda value: ["--fermi-level-distance-in-any-frame"] if value else []), canonical=parse_bool,
-         default=Default.OMIT, listable=False, pp_forward=False, config_key="fermi_level_distance_in_any_frame",
-         flag="--fermi-level-distance-in-any-frame", token="fermianyframe", ucsf_key=True),
     # Per-state RNG streams (main.py --per_state_seeding, docs/per_state_seeding.tex): same law per run, common
     # random numbers across runs that share a seed. Records written before the flag existed used the shared stream.
     _simple("per_state_seeding", "per_state_seeding", "--per-state-seeding", cast=parse_bool,

@@ -230,22 +230,10 @@ def _pad_selection_rows(list_CSF, list_list_ia, list_list_theta, tier):
     return rows
 
 
-def refuse_fermi_level_distance_outside_the_hf_frame(orbene, actmo_start, actmo_end, fermi_level_distance_in_any_frame):
-    """--ucsf_pair_excitation_order fermi_level_distance: an orbital-index distance is an energy distance only where the index
-    is an energy order (the HF frame). main() calls this before it reads the UCSF cache: a cache hit skips
-    compute_pair_selection, and --fermi_level_distance_in_any_frame is not in the cache key, so a check made only there
-    would depend on what the cache holds (bug ledger O-42, finding 1)."""
-    window_energies = np.asarray(orbene, dtype=float)[actmo_start:actmo_end + 1]
-    if not fermi_level_distance_in_any_frame and not np.all(np.diff(window_energies) >= 0):
-        raise ValueError("--ucsf_pair_excitation_order fermi_level_distance needs orbital energies that ascend over the "
-                         f"CSF window [{actmo_start}, {actmo_end}] (the HF frame); got {window_energies}")
-
-
 def compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc, obt, tbt, orbene, mp2_ampld_thrsh,
                            nparal, excluded_mo=(), l_include_ia_in_CAS=True, pair_amplitude_source="mp2",
                            onvec_ref=None, ucsf_pair_excitation_order=SELECT_IA_PAIRS_ENERGY_LOOP_ORDER,
-                           ucsf_pair_excitation_order_seed=None, fcidump_path=None, nelec=None, psi_ref=None,
-                           fermi_level_distance_in_any_frame=False):
+                           ucsf_pair_excitation_order_seed=None, fcidump_path=None, nelec=None, psi_ref=None):
     """The half of UCSFs_from_pair_amplitudes that does not depend on the angles' reference: the (i,a) pair pool and, per
     CSF, the selected pairs, their generator matrices, the pair-excitation spaces and their offsets. It is the expensive
     half (the 14o warm-ups spend nearly all their time here).
@@ -281,8 +269,6 @@ def compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc
                                                     list_mo_exclud=excluded_mo, nparal=nparal,
                                                     debug=False)
     else:
-        if ucsf_pair_excitation_order == "fermi_level_distance":
-            refuse_fermi_level_distance_outside_the_hf_frame(orbene, actmo_start, actmo_end, fermi_level_distance_in_any_frame)
         list_list_ia, list_list_extra_CSF = pairs_with_pair_excited_csfs(
             list_CSF, group_mp2_iapair, actmo_start, actmo_end, list_mo_exclud=excluded_mo, nparal=nparal)
         list_list_ia, pair_order_record = ordered_pairs(
@@ -342,8 +328,7 @@ def UCSFs_from_pair_amplitudes(list_CSF,
                                angle_cap=None,
                                ucsf_pair_excitation_order=SELECT_IA_PAIRS_ENERGY_LOOP_ORDER,
                                ucsf_pair_excitation_order_seed=None,
-                               fcidump_path=None,
-                               fermi_level_distance_in_any_frame=False):
+                               fcidump_path=None):
     """``pair_selection_out``: a dict to receive compute_pair_selection's result (the reference-independent half; main
     keeps it in the UCSF cache entry for en-csf). ``pair_selection``: that result, computed before for the same
     ``list_CSF`` (e.g. kept in an older cache entry), used instead of computing it. ``angle_cap``: the en-csf angle cap,
@@ -356,8 +341,7 @@ def UCSFs_from_pair_amplitudes(list_CSF,
                                                 pair_amplitude_source=pair_amplitude_source, onvec_ref=onvec_ref,
                                                 ucsf_pair_excitation_order=ucsf_pair_excitation_order,
                                                 ucsf_pair_excitation_order_seed=ucsf_pair_excitation_order_seed,
-                                                fcidump_path=fcidump_path, nelec=nelec, psi_ref=psi_ref,
-                                                fermi_level_distance_in_any_frame=fermi_level_distance_in_any_frame)
+                                                fcidump_path=fcidump_path, nelec=nelec, psi_ref=psi_ref)
     elif len(pair_selection["list_list_ia"]) != len(list_CSF):
         raise ValueError(f"the given pair selection is for {len(pair_selection['list_list_ia'])} CSFs, not {len(list_CSF)}")
     if pair_selection_out is not None:
@@ -816,8 +800,6 @@ def validate_arguments(args: Any) -> None:
     if (args.ucsf_pair_excitation_order in ORDERS_NEEDING_SEED) != (args.ucsf_pair_excitation_order_seed is not None):
         raise ValueError(f"--ucsf_pair_excitation_order_seed is needed by, and only by, --ucsf_pair_excitation_order "
                          f"{', '.join(ORDERS_NEEDING_SEED)}")
-    if args.fermi_level_distance_in_any_frame and args.ucsf_pair_excitation_order != "fermi_level_distance":
-        raise ValueError("--fermi_level_distance_in_any_frame only applies to --ucsf_pair_excitation_order fermi_level_distance")
     if args.per_state_seeding and args.seed is None:
         raise ValueError("--per_state_seeding needs an explicit --seed")
 
@@ -1207,7 +1189,7 @@ def make_parser():
                              "of the pool Hamiltonian and PyCI elements. two_state_lowering_vs_pool_ground_state: the lowering "
                              "against the pool's CSF-space ground state alone. diagonal_energy_gap: ascending <Phi_b^ia|H|Phi_b^ia> "
                              "- <Phi_b|H|Phi_b>. fermi_level_distance (default): ascending orbital-index distance of the move from the "
-                             "CSF's Fermi level (energy-ordered frames only). uniform_random: seeded "
+                             "CSF's Fermi level (an energy order only where the orbital energies ascend over the window). uniform_random: seeded "
                              "(--ucsf_pair_excitation_order_seed). two_state_lowering_vs_angle_reference: the lowering against "
                              "psi_ref (round 1) or, with --en_csf_angle_reference previous_round_psi0, against the round's psi_0 "
                              "for every rebuilt state. three_state_lowering_vs_own_csf_and_angle_reference: the lowering each "
@@ -1218,11 +1200,6 @@ def make_parser():
     parser.add_argument("--ucsf_pair_excitation_order_seed", type=int, default=None,
                         help="Seed of --ucsf_pair_excitation_order uniform_random: label b's order is drawn from "
                              "default_rng([seed, bitmask of b's open shells]). Only with uniform_random.")
-    parser.add_argument("--fermi_level_distance_in_any_frame", action="store_true",
-                        help="Let --ucsf_pair_excitation_order fermi_level_distance run where the orbital energies do not ascend "
-                             "over the CSF window: the order is then an orbital-index distance, not an energy distance (owner's "
-                             "test on Fe2S2, 2026-11-16). Off by default. Not in the UCSF cache key: the order computed is the "
-                             "same index distance either way.")
     parser.add_argument("--per_state_seeding", action="store_true",
                         help="Draw state i's shots (round r) from default_rng([seed, r, i]) instead of one RNG "
                              "stream shared by all states, so a state's random numbers no longer depend on the "
@@ -1615,9 +1592,6 @@ if __name__=="__main__":
 
     if not args.read_only:
         rng = np.random.default_rng(args.seed)
-        if args.ucsf_pair_excitation_order == "fermi_level_distance":
-            refuse_fermi_level_distance_outside_the_hf_frame(orbene, lowest_mo_csf, highest_mo_csf,
-                                                             args.fermi_level_distance_in_any_frame)
 
         target_seniorities = (
             [int(s) for s in args.seniorities.split(",")] if args.seniorities is not None else None
@@ -1830,8 +1804,7 @@ if __name__=="__main__":
                                                         angle_cap=en_csf_angle_cap,
                                                         ucsf_pair_excitation_order=args.ucsf_pair_excitation_order,
                                                         ucsf_pair_excitation_order_seed=args.ucsf_pair_excitation_order_seed,
-                                                        fcidump_path=args.input,
-                                                        fermi_level_distance_in_any_frame=args.fermi_level_distance_in_any_frame)
+                                                        fcidump_path=args.input)
                 # Flat-tuple opt-ins, in declaration order: summary then diagnostics.
                 _rest = list(_ucsf_result[1:]) if isinstance(_ucsf_result, tuple) else []
                 ucsfs = cast(List[Any], _ucsf_result[0] if isinstance(_ucsf_result, tuple) else _ucsf_result)
@@ -1939,7 +1912,7 @@ if __name__=="__main__":
                         excluded_mo=excluded_mo, pair_amplitude_source=args.pair_amplitude_source, onvec_ref=onvec_ref,
                         ucsf_pair_excitation_order=args.ucsf_pair_excitation_order,
                         ucsf_pair_excitation_order_seed=args.ucsf_pair_excitation_order_seed, fcidump_path=args.input,
-                        nelec=nelec, fermi_level_distance_in_any_frame=args.fermi_level_distance_in_any_frame),
+                        nelec=nelec),
                     Enuc=Enuc, obt=obt, tbt=tbt, n_spatialmo=obt_spatial.shape[0], nelec=nelec, actmo_start=lowest_mo_csf,
                     actmo_end=highest_mo_csf, fcidump_path=args.input, nparal=nparal, cache_dir=cache_dir,
                     ucsf_cache_key=ucsf_key if cache_dir else None, supplement_en_by_mp2=args.supplement_en_by_mp2,
