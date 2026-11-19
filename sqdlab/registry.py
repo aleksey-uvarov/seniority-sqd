@@ -231,7 +231,9 @@ class Stem:
 
 
 # main.py --ucsf_pair_excitation_order values (ucsf_pair_excitation_orders.UCSF_PAIR_EXCITATION_ORDERS, kept here by name so this
-# module does not import the numerical code; test_sqdlab_registry checks the two agree)
+# module does not import the numerical code; test_sqdlab_registry checks the two agree). DEFAULT_PAIR_ORDER is the order of a record
+# or a study without one: main.py's default until 2026-11-19 (ucsf_pair_excitation_orders.SELECT_IA_PAIRS_ENERGY_LOOP_ORDER); the
+# driver passes it to main.py, whose default is now fermi_level_distance
 DEFAULT_PAIR_ORDER = "global_energy_lowering"
 PAIR_ORDERS = ("global_energy_lowering", "global_energy_lowering_from_secular_equation", "two_state_lowering_vs_pool_ground_state",
                "diagonal_energy_gap", "two_state_lowering_vs_own_csf", "fermi_level_distance", "uniform_random",
@@ -664,8 +666,8 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
             listable=False, pp_forward=False, choices=frozenset(EN_CSF_ANGLE_CAP_MAGNITUDES), token="anglecap",
             ucsf_key=True),
     # The order of a UCSF's pair rotations (main.py --ucsf_pair_excitation_order, ucsf_pair_excitation_orders.py; 2026-11-15). The
-    # rotations do not commute, so the order defines the state and feeds the UCSF key. Records written before it, and undeclared: the
-    # default order. Sector admission needs an order computed from the sector alone (main.validate_arguments).
+    # rotations do not commute, so the order defines the state and feeds the UCSF key. Records written before it, and undeclared:
+    # DEFAULT_PAIR_ORDER. Sector admission needs an order computed from the sector alone (main.validate_arguments).
     _simple("pair_order", "ucsf_pair_excitation_order", "--ucsf-pair-excitation-order", cast=str, label="pair order",
             missing=DEFAULT_PAIR_ORDER, default=Default.OMIT, listable=False, pp_forward=False,
             choices=frozenset(PAIR_ORDERS), token="pairorder", ucsf_key=True),

@@ -287,7 +287,7 @@ def test_main_runs_with_psi0_referenced_angles_end_to_end(tmp_path):
 @pytest.mark.skipif(not os.path.exists(BENCH_H4), reason="H4 benchmark FCIDUMP not present")
 @pytest.mark.parametrize("extra, message", [
     (["--ucsf_pair_excitation_order", "two_state_lowering_vs_own_csf"], "needs --en_csf_angle_reference previous_round_psi0"),
-    (ADMITTED_STATES[:2], "needs a pair order computed from the sector alone"),
+    (ADMITTED_STATES[:2] + ["--ucsf_pair_excitation_order", "global_energy_lowering"], "needs a pair order computed from the sector alone"),
     # what the pool of pre-built states had and sector admission cannot (removed 2026-11-18)
     (ADMITTED_STATES + ["--en_csf_angle_donor_source", "round_candidates"], "unrecognized arguments: --en_csf_angle_donor_source"),
     # the CSF-span screen stays for runs over a fixed set of sectors; sector admission has no list of every sector's CSF to screen
@@ -664,7 +664,9 @@ def test_the_cache_rebuild_script_turns_an_old_entry_into_the_current_one(tmp_pa
     import json
     import shutil
     import csf_ucsf_cache
-    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", admission=False), cwd=_ROOT, capture_output=True,
+    # the entries the script rebuilds were built before the pair order existed: the energy loop's order
+    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", "--ucsf_pair_excitation_order", "global_energy_lowering",
+                                     admission=False), cwd=_ROOT, capture_output=True,
                          text=True, timeout=600)
     assert run.returncode == 0, run.stderr[-3000:]
     [entry] = glob.glob(str(tmp_path / "cache" / "ucsf__*"))

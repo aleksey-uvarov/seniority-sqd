@@ -38,7 +38,7 @@ from en_csf_angle_options import (  # noqa: E402
     en_csf_angle_option_errors,
     recorded_en_csf_angle_cap,
 )
-from ucsf_pair_excitation_orders import DEFAULT_UCSF_PAIR_EXCITATION_ORDER, UCSF_PAIR_EXCITATION_ORDERS
+from ucsf_pair_excitation_orders import SELECT_IA_PAIRS_ENERGY_LOOP_ORDER, UCSF_PAIR_EXCITATION_ORDERS
 
 # The adaptive scorers main.py's --no_explicit_access_to_qsense_amplitudes applies to (main.py's help lists the same three)
 SCORERS_READING_QSENSE_AMPLITUDE_ACCESS = ('en', 'en_config', 'residual_norm')
@@ -837,8 +837,10 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
     if not config.get('read_only') and cap_magnitude != DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE:
         cmd.extend(['--en_csf_angle_cap_magnitude', cap_magnitude])
     # likewise the pair order and its seed (read_only builds no UCSFs)
-    if not config.get('read_only') and config.get('ucsf_pair_excitation_order') not in (None, DEFAULT_UCSF_PAIR_EXCITATION_ORDER):
-        cmd.extend(['--ucsf_pair_excitation_order', str(config['ucsf_pair_excitation_order'])])
+    if not config.get('read_only'):
+        # always passed: no order means the energy loop's (what every record without one ran), and main.py's default is
+        # fermi_level_distance since 2026-11-19
+        cmd.extend(['--ucsf_pair_excitation_order', str(config.get('ucsf_pair_excitation_order') or SELECT_IA_PAIRS_ENERGY_LOOP_ORDER)])
         if config.get('ucsf_pair_excitation_order_seed') is not None:
             cmd.extend(['--ucsf_pair_excitation_order_seed', str(config['ucsf_pair_excitation_order_seed'])])
         if config.get('fermi_level_distance_in_any_frame'):
@@ -1198,8 +1200,8 @@ def config_to_key(config, include_seed=False):
         cap_magnitude = current_en_csf_angle_cap_magnitude(config['en_csf_angle_cap_magnitude'])
         config = {**config, 'en_csf_angle_cap_magnitude': None if cap_magnitude == DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE
                   else cap_magnitude}
-    # the pair order (2026-11-15): the default and absent (rows written before the option) are one run
-    if config.get('ucsf_pair_excitation_order') == DEFAULT_UCSF_PAIR_EXCITATION_ORDER:
+    # the pair order (2026-11-15): the energy loop's and absent (rows written before the option) are one run
+    if config.get('ucsf_pair_excitation_order') == SELECT_IA_PAIRS_ENERGY_LOOP_ORDER:
         config = {**config, 'ucsf_pair_excitation_order': None}
     def _hashable(v):
         # 'seniorities' is a tuple in freshly-generated configs but comes back
@@ -1840,7 +1842,8 @@ Examples:
                             'directory: main.py writes no file token for it')
     parser.add_argument('--ucsf-pair-excitation-order', type=str, default=None,
                        help='Comma-separated orders of each UCSF\'s pair rotations (main.py --ucsf_pair_excitation_order: '
-                            f'{", ".join(UCSF_PAIR_EXCITATION_ORDERS)}; default: {DEFAULT_UCSF_PAIR_EXCITATION_ORDER}). One '
+                            f'{", ".join(UCSF_PAIR_EXCITATION_ORDERS)}; default: {SELECT_IA_PAIRS_ENERGY_LOOP_ORDER}, what every '
+                            'record without an order ran, not main.py\'s default). One '
                             'value per results directory: main.py writes no file token for it')
     parser.add_argument('--ucsf-pair-excitation-order-seed', type=str, default=None,
                        help='Comma-separated seeds of --ucsf-pair-excitation-order uniform_random (main.py '
@@ -2669,7 +2672,7 @@ if __name__ == "__main__":
                 sys.exit(f"{results_dir} would hold en-csf runs of several angle cap magnitudes {sorted(magnitudes)}, whose "
                          "files have the same names. One magnitude per output directory.")
             # likewise one pair order (and seed) per directory (main.py's file names carry no token for it either)
-            order_of = lambda c: (c.get('ucsf_pair_excitation_order') or DEFAULT_UCSF_PAIR_EXCITATION_ORDER,
+            order_of = lambda c: (c.get('ucsf_pair_excitation_order') or SELECT_IA_PAIRS_ENERGY_LOOP_ORDER,
                                   c.get('ucsf_pair_excitation_order_seed'))
             pair_orders = (en_csf_angle_cap_rules_of_sampling_records(str(results_file), of=order_of)
                            | {order_of(c) for c in distance_configs if not c.get('read_only')})

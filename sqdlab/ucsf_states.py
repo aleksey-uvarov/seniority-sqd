@@ -23,6 +23,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .registry import DEFAULT_PAIR_ORDER
+
 
 class StateCacheMiss(LookupError):
     """A cache the run wrote is missing or does not match: its states cannot be rebuilt without recomputing them."""
@@ -44,6 +46,8 @@ def run_arguments(config: dict[str, Any]) -> argparse.Namespace:
     for key, value in config.items():
         if hasattr(args, key):
             setattr(args, key, value)
+    if config.get('ucsf_pair_excitation_order') is None:      # a record without an order ran the one main.py's default was
+        args.ucsf_pair_excitation_order = DEFAULT_PAIR_ORDER
     for key in RECORDED_PATHS:
         path = getattr(args, key, None)
         if path and not os.path.exists(path) and (REPO_ROOT / repo_relative(path)).exists():

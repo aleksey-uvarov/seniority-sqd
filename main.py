@@ -24,6 +24,7 @@ from ucsf_pair_excitation_orders import (
     ORDERS_FROM_THE_SECTOR_ALONE,
     ORDERS_NEEDING_ANGLE_REFERENCE,
     ORDERS_NEEDING_SEED,
+    SELECT_IA_PAIRS_ENERGY_LOOP_ORDER,
     UCSF_PAIR_EXCITATION_ORDERS,
     ordered_pairs,
 )
@@ -242,7 +243,7 @@ def refuse_fermi_level_distance_outside_the_hf_frame(orbene, actmo_start, actmo_
 
 def compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc, obt, tbt, orbene, mp2_ampld_thrsh,
                            nparal, excluded_mo=(), l_include_ia_in_CAS=True, pair_amplitude_source="mp2",
-                           onvec_ref=None, ucsf_pair_excitation_order=DEFAULT_UCSF_PAIR_EXCITATION_ORDER,
+                           onvec_ref=None, ucsf_pair_excitation_order=SELECT_IA_PAIRS_ENERGY_LOOP_ORDER,
                            ucsf_pair_excitation_order_seed=None, fcidump_path=None, nelec=None, psi_ref=None,
                            fermi_level_distance_in_any_frame=False):
     """The half of UCSFs_from_pair_amplitudes that does not depend on the angles' reference: the (i,a) pair pool and, per
@@ -250,7 +251,8 @@ def compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc
     half (the 14o warm-ups spend nearly all their time here).
 
     ``ucsf_pair_excitation_order`` (main.py --ucsf_pair_excitation_order, ucsf_pair_excitation_orders.py): the order of each
-    CSF's pairs. The default is select_ia_pairs_parallel's energy loop, unchanged; every other order keeps the same pairs
+    CSF's pairs. SELECT_IA_PAIRS_ENERGY_LOOP_ORDER (this function's default, not main.py's) is select_ia_pairs_parallel's
+    energy loop, unchanged; every other order keeps the same pairs
     (pairs_with_pair_excited_csfs) and needs ``fcidump_path`` and ``nelec`` (PyCI elements), the seed for uniform_random and
     psi_ref for two_state_lowering_vs_angle_reference. Their record (per-pair keys, timings) is the result's
     ``pair_order_record``."""
@@ -268,7 +270,7 @@ def compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc
 
 
     pair_order_record = None
-    if ucsf_pair_excitation_order == DEFAULT_UCSF_PAIR_EXCITATION_ORDER:
+    if ucsf_pair_excitation_order == SELECT_IA_PAIRS_ENERGY_LOOP_ORDER:
         # list_ex_space = copy.deepcopy(list_CSF)
         list_list_pair_ex_space, list_list_ia, list_list_genmat, list_sym_CSF_vec = \
             select_ia_pairs_for_CSF_E0_with_sym_CSF(list_CSF, list_SOMO_DMO,
@@ -305,7 +307,7 @@ def compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc
     selection: Dict[str, Any] = dict(list_CSF=list_CSF, sorted_ampld=sorted_mp2_ampld, sorted_ia=sorted_ia_pair, sorted_ecorr=sorted_mp2_Ecorr,
                      pair_ex_space=list_list_pair_ex_space, list_list_ia=list_list_ia, list_list_genmat=list_list_genmat,
                      sym_CSF_vec=list_sym_CSF_vec, start_end=list_UCSF_subspace_start_end)
-    if pair_order_record is not None:      # only for a non-default order, so default selections are unchanged
+    if pair_order_record is not None:      # only for an order other than the energy loop's, so its selections are unchanged
         selection["pair_order_record"] = pair_order_record
     return selection
 
@@ -338,7 +340,7 @@ def UCSFs_from_pair_amplitudes(list_CSF,
                                pair_selection_out=None,
                                pair_selection=None,
                                angle_cap=None,
-                               ucsf_pair_excitation_order=DEFAULT_UCSF_PAIR_EXCITATION_ORDER,
+                               ucsf_pair_excitation_order=SELECT_IA_PAIRS_ENERGY_LOOP_ORDER,
                                ucsf_pair_excitation_order_seed=None,
                                fcidump_path=None,
                                fermi_level_distance_in_any_frame=False):
@@ -802,7 +804,9 @@ def validate_arguments(args: Any) -> None:
     if args.supplement_en_by_mp2 and args.pair_amplitude_source != "en-csf":
         raise ValueError(
             "--supplement_en_by_mp2 only applies to --pair_amplitude_source en-csf")
-    if args.ucsf_pair_excitation_order != DEFAULT_UCSF_PAIR_EXCITATION_ORDER:
+    # the two orders a run gets without asking for one: main.py's default, and the energy loop's, which sqdlab passes for a
+    # study that declares no order (what its records ran)
+    if args.ucsf_pair_excitation_order not in (DEFAULT_UCSF_PAIR_EXCITATION_ORDER, SELECT_IA_PAIRS_ENERGY_LOOP_ORDER):
         if args.avo or args.no_pairs:
             raise ValueError("--ucsf_pair_excitation_order orders the pair rotations of UCSFs_from_pair_amplitudes; "
                              "--avo selects its pairs itself and --no_pairs builds no UCSFs")
@@ -1197,18 +1201,18 @@ def make_parser():
                         default=DEFAULT_UCSF_PAIR_EXCITATION_ORDER,
                         help="Order in which each UCSF's pair rotations are applied; they do not commute, so the order defines "
                              "the UCSF (the pairs and the determinant list are the same under every order; "
-                             "ucsf_pair_excitation_orders.py). global_energy_lowering (default): by the energy each pair lowers "
+                             "ucsf_pair_excitation_orders.py). global_energy_lowering (the default until 2026-11-19): by the energy each pair lowers "
                              "among every pool CSF, largest first, with Python matrix elements (the warm-up's cost, bug ledger "
                              "O-32). global_energy_lowering_from_secular_equation: the same lowering from one eigendecomposition "
                              "of the pool Hamiltonian and PyCI elements. two_state_lowering_vs_pool_ground_state: the lowering "
                              "against the pool's CSF-space ground state alone. diagonal_energy_gap: ascending <Phi_b^ia|H|Phi_b^ia> "
-                             "- <Phi_b|H|Phi_b>. fermi_level_distance: ascending orbital-index distance of the move from the "
+                             "- <Phi_b|H|Phi_b>. fermi_level_distance (default): ascending orbital-index distance of the move from the "
                              "CSF's Fermi level (energy-ordered frames only). uniform_random: seeded "
                              "(--ucsf_pair_excitation_order_seed). two_state_lowering_vs_angle_reference: the lowering against "
                              "psi_ref (round 1) or, with --en_csf_angle_reference previous_round_psi0, against the round's psi_0 "
                              "for every rebuilt state. three_state_lowering_vs_own_csf_and_angle_reference: the lowering each "
                              "pair-excited CSF adds to the lowest eigenvalue of H on span{psi_ref or the round's psi_0, the "
-                             "label's CSF}, ties by two_state_lowering_vs_own_csf. Ties by pair index (i, a). A non-default order has its own UCSF cache entry (and, for "
+                             "label's CSF}, ties by two_state_lowering_vs_own_csf. Ties by pair index (i, a). Every order but global_energy_lowering has its own UCSF cache entry (and, for "
                              "en-csf, its per-pair keys and timings in the entry's pair_selection.pkl); output file names carry "
                              "no token for it: one order per output directory.")
     parser.add_argument("--ucsf_pair_excitation_order_seed", type=int, default=None,

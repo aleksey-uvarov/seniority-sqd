@@ -254,8 +254,9 @@ def test_a_declared_pair_order_keys_the_warmup_and_reaches_the_driver_calls_that
     """pair_order (main.py --ucsf_pair_excitation_order): its own UCSF cache key and warm-up directory, the flag in every warm-up
     and sampling call and in no post-processing call; with fermi_level_distance_in_any_frame the bare driver flag beside it."""
     from sqdlab.registry import DEFAULT_PAIR_ORDER, PAIR_ORDERS
-    from ucsf_pair_excitation_orders import DEFAULT_UCSF_PAIR_EXCITATION_ORDER, UCSF_PAIR_EXCITATION_ORDERS
-    assert PAIR_ORDERS == tuple(UCSF_PAIR_EXCITATION_ORDERS) and DEFAULT_PAIR_ORDER == DEFAULT_UCSF_PAIR_EXCITATION_ORDER
+    from ucsf_pair_excitation_orders import SELECT_IA_PAIRS_ENERGY_LOOP_ORDER, UCSF_PAIR_EXCITATION_ORDERS
+    # sqdlab's order of a record or a study without one is the energy loop's (main.py's default until 2026-11-19)
+    assert PAIR_ORDERS == tuple(UCSF_PAIR_EXCITATION_ORDERS) and DEFAULT_PAIR_ORDER == SELECT_IA_PAIRS_ENERGY_LOOP_ORDER
     study = load_study_or_skip('studies/fe2s2_10o_end_to_end.toml')
     exp = next(e for e in study.experiments.values() if e.name.endswith('_spin_all_states_from_round1'))
     default = plan(study, replace(exp, cache_dir=str(tmp_path)), replicates=[1])

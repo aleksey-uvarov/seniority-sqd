@@ -47,7 +47,11 @@ import scipy.sparse as sparse
 from select_ia_pairs_parallel import IMPROVE_TIE_HA, lowest_eigenpair, order_by_improvement
 from utils_sample_reallocation_optimized import _spinorb_to_ab, pyci_to_interleaved_phase
 
-DEFAULT_UCSF_PAIR_EXCITATION_ORDER = "global_energy_lowering"
+# The order select_ia_pairs_parallel's energy loop computes (R0): main.py runs that loop for it and ordered_pairs every other
+# order. It was main.py's default until 2026-11-19, so a record or a UCSF cache key without an order means this one.
+SELECT_IA_PAIRS_ENERGY_LOOP_ORDER = "global_energy_lowering"
+# main.py --ucsf_pair_excitation_order's default (owner, 2026-11-19)
+DEFAULT_UCSF_PAIR_EXCITATION_ORDER = "fermi_level_distance"
 UCSF_PAIR_EXCITATION_ORDERS = {
     "global_energy_lowering": "R0: bordered lowest root over every pool CSF, Python elements (select_ia_pairs_parallel)",
     "global_energy_lowering_from_secular_equation": "R0's lowering from one eigendecomposition of H_P and a secular root per pair",
@@ -374,9 +378,9 @@ def ordered_pairs(order: str, list_CSF: Sequence[Any], list_SOMO_DMO: Sequence[A
     select_ia_pairs_parallel.pairs_with_pair_excited_csfs) in the order of ``order``, and a record: the per-pair key the order
     sorts by (aligned with the pool-order pairs; lowerings in Ha), wall times (s) and, for the pool rules, the H_P spectrum's
     two lowest energies (Ha, without the core energy)."""
-    if order not in UCSF_PAIR_EXCITATION_ORDERS or order == DEFAULT_UCSF_PAIR_EXCITATION_ORDER:
-        raise ValueError(f"ordered_pairs orders by one of {sorted(set(UCSF_PAIR_EXCITATION_ORDERS) - {DEFAULT_UCSF_PAIR_EXCITATION_ORDER})}, "
-                         f"not {order!r} (the default is select_ia_pairs_parallel's)")
+    if order not in UCSF_PAIR_EXCITATION_ORDERS or order == SELECT_IA_PAIRS_ENERGY_LOOP_ORDER:
+        raise ValueError(f"ordered_pairs orders by one of {sorted(set(UCSF_PAIR_EXCITATION_ORDERS) - {SELECT_IA_PAIRS_ENERGY_LOOP_ORDER})}, "
+                         f"not {order!r} ({SELECT_IA_PAIRS_ENERGY_LOOP_ORDER} is select_ia_pairs_parallel's)")
     if order in ORDERS_NEEDING_SEED and seed is None:
         raise ValueError(f"--ucsf_pair_excitation_order {order} needs --ucsf_pair_excitation_order_seed")
     record: Dict[str, Any] = {"order": order, "seed": seed, "timings_s": {}}

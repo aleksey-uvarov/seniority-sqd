@@ -169,7 +169,8 @@ def ucsf_cache_key(
     pair_order_is_default = ucsf_pair_excitation_order == "global_energy_lowering"
     if not pair_order_is_default:
         # main.py --ucsf_pair_excitation_order: the order the (non-commuting) pair rotations are applied in defines the UCSF.
-        # Only present when not the default, so every existing entry keeps its key and no order can load another's states.
+        # Only present when not global_energy_lowering (main.py's default until 2026-11-19), so every existing entry keeps its
+        # key and no order can load another's states.
         fields["ucsf_pair_excitation_order"] = ucsf_pair_excitation_order
         if ucsf_pair_excitation_order_seed is not None:      # uniform_random's seed
             fields["ucsf_pair_excitation_order_seed"] = int(ucsf_pair_excitation_order_seed)

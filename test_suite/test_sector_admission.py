@@ -121,7 +121,9 @@ def test_main_validates_the_admission_flags():
     with pytest.raises(ValueError, match="needs --pair_amplitude_source en-csf"):
         validate_arguments(_main_args(*ADMISSION, "--pair_amplitude_source", "mp2"))
     with pytest.raises(ValueError, match="needs a pair order computed from the sector alone"):
-        validate_arguments(_main_args(*_without(ADMISSION, "--ucsf_pair_excitation_order")))      # the default order needs every sector's CSF
+        # the energy loop's order (main.py's default until 2026-11-19) needs every sector's CSF
+        validate_arguments(_main_args(*ADMISSION, "--ucsf_pair_excitation_order", "global_energy_lowering"))
+    validate_arguments(_main_args(*_without(ADMISSION, "--ucsf_pair_excitation_order")))      # the default, fermi_level_distance
     with pytest.raises(ValueError, match="needs --en_csf_angle_reference previous_round_psi0"):
         validate_arguments(_main_args(*_without(ADMISSION, "--en_csf_angle_reference")))
     with pytest.raises(ValueError, match="it is refused with --sector_admission_scorer"):
