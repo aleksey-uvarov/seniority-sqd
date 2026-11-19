@@ -30,7 +30,7 @@ from en_csf_angle_options import (  # noqa: E402
     DEFAULT_EN_CSF_ANGLE_REFERENCE,
     EN_CSF_ANGLE_CAP,
     EN_CSF_ANGLE_CAP_MAGNITUDES,
-    EN_CSF_ANGLE_DONOR_SOURCES,
+    EN_CSF_ANGLE_DONOR_SOURCE_OF_STATES_BUILT_AT_ADMISSION,
     EN_CSF_ANGLE_REFERENCES,
     current_en_csf_angle_cap_magnitude,
     current_en_csf_angle_donor_source,
@@ -207,12 +207,11 @@ def en_csf_angle_option_errors_of_config(config):
         return []
     try:
         reference = current_en_csf_angle_reference(config.get('en_csf_angle_reference'))
-        donor_source = current_en_csf_angle_donor_source(config.get('en_csf_angle_donor_source'))
         cap_magnitude = current_en_csf_angle_cap_magnitude(config.get('en_csf_angle_cap_magnitude'))
     except ValueError as error:
         return [str(error)]
     return en_csf_angle_option_errors(
-        reference=reference, donor_source=donor_source,
+        reference=reference,
         pair_amplitude_source=config.get('pair_amplitude_source', 'mp2'), avo=bool(config.get('avo')),
         no_pairs=bool(config.get('no_pairs')), adaptive_sampling=bool(config.get('adaptive_sampling')),
         enforce_spin_symmetry=bool(config.get('enforce_spin_symmetry')),
@@ -329,24 +328,17 @@ def validate_config(config, n_orbitals, n_electrons):
                   "pair_amplitude_source='en-csf'")
             return False
 
-    # Gradual sector growth (main.py --gradual_sector_growth): its three settings are mandatory with it, invalid without it.
     if config.get('adaptive_sampling'):
-        growth_settings = [k for k in ('initial_sectors', 'sector_step') if config.get(k) is not None]
-        if config.get('gradual_sector_growth') and len(growth_settings) != 2:
-            print(f"Invalid gradual_sector_growth=True: needs initial_sectors and sector_step, got {growth_settings}")
-            return False
-        if not config.get('gradual_sector_growth') and growth_settings:
-            print(f"Invalid {growth_settings} without gradual_sector_growth=True")
-            return False
-        # Sector admission (main.py --sector_admission_scorer): scorer and threshold together, only under growth.
+        # Sector admission (main.py --sector_admission_scorer): scorer and threshold together, and with them the seed
+        # sectors (--initial_sectors), which mean nothing without it.
         admission_settings = [k for k in ('sector_admission_scorer', 'sector_admission_threshold') if config.get(k) is not None]
         if len(admission_settings) == 1:
             print(f"Invalid {admission_settings}: sector admission needs both its scorer and its threshold")
             return False
-        if admission_settings and not config.get('gradual_sector_growth'):
-            print("Invalid sector admission without gradual_sector_growth=True")
+        if bool(admission_settings) != (config.get('initial_sectors') is not None):
+            print("Invalid: sector admission and initial_sectors (its seed sectors) go together")
             return False
-        # the en-csf angle options (main.py --en_csf_angle_reference / --en_csf_angle_donor_source): the same rules as main.py
+        # the en-csf angle options (main.py --en_csf_angle_reference): the same rules as main.py
         for error in en_csf_angle_option_errors_of_config(config):
             print(f"Invalid {error}")
             return False
@@ -366,9 +358,7 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
     'export_round_history',
     'enrich_between_rounds',
     'first_round_uniform_frac',
-    'gradual_sector_growth',
     'initial_sectors',
-    'sector_step',
     'sector_admission_scorer',
     'sector_admission_threshold',
     'en_csf_angle_reference',
@@ -457,6 +447,11 @@ def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = Non
         # made under an older rule, so config_to_key keeps them apart
         if config.get('pair_amplitude_source') == 'en-csf':
             config['en_csf_angle_cap'] = EN_CSF_ANGLE_CAP
+        # likewise the donor source of psi_0-referenced angles: main.py's option until 2026-11-18, since then the sectors
+        # admitted in the round (sector_states_at_admission). Recorded as the records made while it was an option hold it.
+        reference = EN_CSF_ANGLE_REFERENCES.get(config.get('en_csf_angle_reference'))
+        if reference is not None and reference.rebuilds_candidates_each_admission_round:
+            config['en_csf_angle_donor_source'] = EN_CSF_ANGLE_DONOR_SOURCE_OF_STATES_BUILT_AT_ADMISSION
 
         # Deduplicate: skip configs whose effective key was already added
         # (can happen after normalising adaptive params above).
@@ -477,13 +472,12 @@ def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = Non
     # combination; but a requested angle-option value that no cell can use is a misdeclared arm, which must not run
     # nothing and exit 0.
     # a requested value must be a current one: a legacy value (records of runs before 2026-10-20) names another cap rule
-    legacy = [(key, value) for key, current in (('en_csf_angle_reference', EN_CSF_ANGLE_REFERENCES),
-                                                ('en_csf_angle_donor_source', EN_CSF_ANGLE_DONOR_SOURCES))
+    legacy = [(key, value) for key, current in (('en_csf_angle_reference', EN_CSF_ANGLE_REFERENCES),)
               for value in param_ranges.get(key, []) if value is not None and value not in current]
     if legacy:
-        sys.exit(f"requested en-csf angle option values {legacy} are not current ones ({sorted(EN_CSF_ANGLE_REFERENCES)}, "
-                 f"{sorted(EN_CSF_ANGLE_DONOR_SOURCES)}; legacy values are read from records only)")
-    unusable = [(key, value) for key in ('en_csf_angle_reference', 'en_csf_angle_donor_source')
+        sys.exit(f"requested en-csf angle option values {legacy} are not current ones ({sorted(EN_CSF_ANGLE_REFERENCES)}; "
+                 "legacy values are read from records only)")
+    unusable = [(key, value) for key in ('en_csf_angle_reference',)
                 for value in param_ranges.get(key, []) if value is not None
                 if not any(config.get(key) == value for config in configs)]
     if unusable:
@@ -873,12 +867,11 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             cmd.append('--enrich_between_rounds')
         if config.get('first_round_uniform_frac') is not None:
             cmd.extend(['--first_round_uniform_frac', str(config['first_round_uniform_frac'])])
-        if config.get('gradual_sector_growth'):
-            cmd.append('--gradual_sector_growth')
+        # Not forwarded: the growth schedule and the donor source in the configs of samples drawn until 2026-11-17
+        # (gradual_sector_growth, sector_step, en_csf_angle_donor_source), which main.py no longer has; such a config
+        # reaches here only to post-process its sample (read_only).
         if config.get('initial_sectors') is not None:
             cmd.extend(['--initial_sectors', str(config['initial_sectors'])])
-        if config.get('sector_step') is not None:
-            cmd.extend(['--sector_step', str(config['sector_step'])])
         if config.get('sector_admission_scorer') is not None:
             cmd.extend(['--sector_admission_scorer', str(config['sector_admission_scorer'])])
         if config.get('sector_admission_threshold') is not None:
@@ -886,11 +879,8 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         # not for read_only: no UCSFs are built there, and legacy sample records carry retired values main.py refuses
         if not config.get('read_only'):
             reference = current_en_csf_angle_reference(config.get('en_csf_angle_reference'))
-            donor_source = current_en_csf_angle_donor_source(config.get('en_csf_angle_donor_source'))
             if reference != DEFAULT_EN_CSF_ANGLE_REFERENCE:
                 cmd.extend(['--en_csf_angle_reference', reference])
-            if donor_source != DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE:
-                cmd.extend(['--en_csf_angle_donor_source', donor_source])
 
     if config.get('rotate_orbitals'):
         if config.get('rotation_gradient_method') is not None:
@@ -1122,6 +1112,23 @@ def analyze_results(results):
     print(f"{'='*60}\n")
 
 
+def growth_schedule_beyond_sector_admission(config):
+    """Whether a config of sector admission also has a growth schedule that holds sectors back: a recorded sector_step that
+    does not open every seniority of the run at round 2 from its initial sectors (runs until 2026-11-17, whose candidates
+    were then the open sectors' pre-built states). False without a recorded step, and for a step that opens them all, which
+    is what sector admission alone does. sqdlab.registry.growth_step_beyond_sector_admission is the same rule for the runs
+    table (test_sector_admission checks the two agree)."""
+    step = config.get('sector_step')
+    seniorities = config.get('seniorities') or (range(0, config['max_seniority'] + 1, 2)
+                                                if config.get('max_seniority') is not None else None)
+    if step is None or config.get('initial_sectors') is None:
+        return False
+    if seniorities is None:
+        return True      # the seniorities are not recorded: the step is kept as it is
+    initial = [int(sector) for sector in str(config['initial_sectors']).split('-')]
+    return not all(any(abs(int(sector) - seed) <= int(step) for seed in initial) for sector in seniorities)
+
+
 def config_to_key(config, include_seed=False):
     """Convert a config dict to a hashable key for comparison.
 
@@ -1158,10 +1165,16 @@ def config_to_key(config, include_seed=False):
     key_params.append('read_from')
     # Growth rows written before --gradual_sector_growth (2026-10-07) switched it on through initial_sectors alone, and
     # main.py then defaulted sector_expansions (retired since) and sector_step to 2: fill them, so the two TOML forms of
-    # such a row (settings omitted or written out) key alike.
-    if config.get('initial_sectors') is not None and 'gradual_sector_growth' not in config:
+    # such a row (settings omitted or written out) key alike. Those rows have no sector admission (2026-10-14).
+    if (config.get('initial_sectors') is not None and 'gradual_sector_growth' not in config
+            and config.get('sector_admission_scorer') is None):
         config = {**config, 'gradual_sector_growth': True,
                   **{k: 2 for k in ('sector_expansions', 'sector_step') if config.get(k) is None}}
+    # Sector admission: the rows made until 2026-11-17 carry the growth schedule that was its envelope, the rows made since
+    # (main.py has no schedule any more) carry none. A schedule that opened every seniority at round 2 is no schedule, so
+    # such a row and a row without one are the same run and key alike.
+    if config.get('sector_admission_scorer') is not None and not growth_schedule_beyond_sector_admission(config):
+        config = {**config, 'gradual_sector_growth': None, 'sector_step': None}
     # Keys added after results already exist: False and absent (rows written
     # before the key existed) mean the same run, so both map to None --
     # otherwise every pre-existing row would look pending.
@@ -1176,7 +1189,7 @@ def config_to_key(config, include_seed=False):
     if config.get('en_csf_angle_reference') is not None:
         reference = current_en_csf_angle_reference(config['en_csf_angle_reference'])
         config = {**config, 'en_csf_angle_reference': None if reference == DEFAULT_EN_CSF_ANGLE_REFERENCE else reference}
-    if config.get('en_csf_angle_donor_source') is not None:
+    if config.get('en_csf_angle_donor_source') is not None:      # recorded, never requested (generate_parameter_grid)
         donor_source = current_en_csf_angle_donor_source(config['en_csf_angle_donor_source'])
         config = {**config, 'en_csf_angle_donor_source': None if donor_source == DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE
                   else donor_source}
@@ -1808,29 +1821,19 @@ Examples:
                        help='Comma-separated decimals or fractions in (0, 1), e.g. "0.25,1/3": round 1 is one uniform pool of ceil(u*N) shots, '
                             'the other rounds split the rest evenly (main.py --first_round_uniform_frac). Only used with --adaptive-sampling '
                             'true (default: an even 1/R share in round 1)')
-    parser.add_argument('--gradual-sector-growth', type=str, default='false',
-                       help='Comma-separated true/false values: gradual sector growth (main.py --gradual_sector_growth); with true, '
-                            '--initial-sectors and --sector-step are mandatory, without it they are dropped as '
-                            'invalid. Only used with --adaptive-sampling true (default: "false")')
     parser.add_argument('--initial-sectors', type=str, default=None,
-                       help='Comma-separated seniority-sector sets, each written 0-2-4 (dash separated): round 1 allocates only over the states '
-                            'of these sectors (main.py --initial_sectors). Only with --gradual-sector-growth true')
-    parser.add_argument('--sector-step', type=str, default=None,
-                       help='Comma-separated integers: each round adds every sector within this many seniorities of an active one, until '
-                            'every generated sector is active '
-                            '(main.py --sector_step). Only with --gradual-sector-growth true')
+                       help='Comma-separated seniority-sector sets, each written 0-2-4 (dash separated): the seed of sector '
+                            'admission, whose states are built before round 1 and that round 1 allocates over (main.py '
+                            '--initial_sectors). Only with --sector-admission-scorer')
     parser.add_argument('--sector-admission-scorer', type=str, default=None,
-                       help='Comma-separated sector admission scorers (main.py --sector_admission_scorer: support_residual_norm, '
-                            'two_state_energy_lowering). Only with --gradual-sector-growth true and --sector-admission-threshold')
+                       help='Comma-separated sector admission scorers (main.py --sector_admission_scorer: '
+                            'support_residual_norm). Only with --initial-sectors and --sector-admission-threshold')
     parser.add_argument('--sector-admission-threshold', type=str, default=None,
                        help='Comma-separated thresholds, in the admission scorer\'s units (main.py --sector_admission_threshold). '
                             'Only with --sector-admission-scorer')
     parser.add_argument('--en-csf-angle-reference', type=str, default=None,
                        help='Comma-separated en-csf angle references (main.py --en_csf_angle_reference: '
                             f'{", ".join(sorted(EN_CSF_ANGLE_REFERENCES))}; en_csf_angle_options.py)')
-    parser.add_argument('--en-csf-angle-donor-source', type=str, default=None,
-                       help='Comma-separated donor sources of psi_0-referenced angles (main.py --en_csf_angle_donor_source: '
-                            f'{", ".join(sorted(EN_CSF_ANGLE_DONOR_SOURCES))})')
     parser.add_argument('--en-csf-angle-cap-magnitude', type=str, default=None,
                        help='Comma-separated en-csf angle caps (main.py --en_csf_angle_cap_magnitude: '
                             f'{", ".join(sorted(EN_CSF_ANGLE_CAP_MAGNITUDES))}; default: quarter_pi). One value per results '
@@ -2067,14 +2070,11 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             getattr(args, 'explicit_access_to_qsense_amplitudes', 'true'))
         enrich_between_rounds_list = parse_bool_list(
             getattr(args, 'enrich_between_rounds', 'false'))
-        gradual_sector_growth_list = parse_bool_list(getattr(args, 'gradual_sector_growth', 'false'))
         initial_sectors_list = _split_or_none(getattr(args, 'initial_sectors', None), str)
-        sector_step_list = _split_or_none(getattr(args, 'sector_step', None), int)
         first_round_uniform_frac_list = _split_or_none(getattr(args, 'first_round_uniform_frac', None), str)
         sector_admission_scorer_list = _split_or_none(getattr(args, 'sector_admission_scorer', None), str)
         sector_admission_threshold_list = _split_or_none(getattr(args, 'sector_admission_threshold', None), float)
         en_csf_angle_reference_list = _split_or_none(getattr(args, 'en_csf_angle_reference', None), str)
-        en_csf_angle_donor_source_list = _split_or_none(getattr(args, 'en_csf_angle_donor_source', None), str)
     else:
         adaptive_scorer_list = None
         exploration_list = None
@@ -2085,11 +2085,9 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         en_bandit_skip_unfunded_list = None
         explicit_access_to_qsense_amplitudes_list = None
         enrich_between_rounds_list = None
-        gradual_sector_growth_list = None
-        initial_sectors_list = sector_step_list = first_round_uniform_frac_list = None
+        initial_sectors_list = first_round_uniform_frac_list = None
         sector_admission_scorer_list = sector_admission_threshold_list = None
         en_csf_angle_reference_list = None
-        en_csf_angle_donor_source_list = None
 
     # Build orbital-rotation dimension, same "true,false" sweep pattern as
     # adaptive_sampling above. Not offered for --sample-only: main.py exits
@@ -2161,13 +2159,11 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             if any(s in SCORERS_READING_QSENSE_AMPLITUDE_ACCESS for s in adaptive_scorer_list):
                 param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
             param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
-            param_ranges['gradual_sector_growth'] = gradual_sector_growth_list
-            for _name, _values in (('initial_sectors', initial_sectors_list), ('sector_step', sector_step_list),
+            for _name, _values in (('initial_sectors', initial_sectors_list),
                                    ('first_round_uniform_frac', first_round_uniform_frac_list),
                                    ('sector_admission_scorer', sector_admission_scorer_list),
                                    ('sector_admission_threshold', sector_admission_threshold_list),
-                                   ('en_csf_angle_reference', en_csf_angle_reference_list),
-                                   ('en_csf_angle_donor_source', en_csf_angle_donor_source_list)):
+                                   ('en_csf_angle_reference', en_csf_angle_reference_list)):
                 if _values is not None:
                     param_ranges[_name] = _values
         param_ranges['rotate_orbitals'] = rotate_orbitals_list
@@ -2233,13 +2229,11 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             if any(s in SCORERS_READING_QSENSE_AMPLITUDE_ACCESS for s in adaptive_scorer_list):
                 param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
             param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
-            param_ranges['gradual_sector_growth'] = gradual_sector_growth_list
-            for _name, _values in (('initial_sectors', initial_sectors_list), ('sector_step', sector_step_list),
+            for _name, _values in (('initial_sectors', initial_sectors_list),
                                    ('first_round_uniform_frac', first_round_uniform_frac_list),
                                    ('sector_admission_scorer', sector_admission_scorer_list),
                                    ('sector_admission_threshold', sector_admission_threshold_list),
-                                   ('en_csf_angle_reference', en_csf_angle_reference_list),
-                                   ('en_csf_angle_donor_source', en_csf_angle_donor_source_list)):
+                                   ('en_csf_angle_reference', en_csf_angle_reference_list)):
                 if _values is not None:
                     param_ranges[_name] = _values
 

@@ -1,5 +1,5 @@
 """--flat_sampling_within_each_state (owner, 2026-11-04): each state's shots with probability 1/n over the n determinants it lists instead
-of |c|^2. Checked here: the law itself (main.sample_from_csf), that adaptive_sample draws by it and keeps it through a rebuild, that the
+of |c|^2. Checked here: the law itself (main.sample_from_csf), that adaptive_sample draws by it, that the
 |c|^2 law is the one recorded runs drew (bit for bit), the plumbing (main.py flag, sweep driver key and forwarding, sqdlab registry),
 and both main.py paths end to end.
 """
@@ -67,15 +67,6 @@ def test_adaptive_sample_draws_by_the_flat_law():
     assert used == {"a": 200, "b": 200} and len(flat) == 36          # 18 ln 18 = 52 shots collect a state's 18 determinants
     squared, _ = _drawn(False)
     assert len(squared) < 20
-
-
-def test_a_rebuild_keeps_the_flat_law_and_the_squared_law_follows_the_new_amplitudes():
-    old, new = _state(4), _state(4, decay=0.9)
-    for flat in (True, False):
-        info = dict(state=old, probs=np.full(4, 0.25) if flat else np.abs(old[2]) ** 2, flat=flat, det_arrays=old[0],
-                    det_decimals=np.array(old[1], dtype=np.int64), seen=set())
-        sampler._replace_state(info, new, "u")
-        assert np.allclose(info["probs"], np.full(4, 0.25) if flat else np.abs(new[2]) ** 2)
 
 
 def test_main_parses_the_flag():

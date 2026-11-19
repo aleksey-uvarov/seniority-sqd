@@ -19,11 +19,21 @@ def test_pairing_independent_of_directory():
     assert seed_for('n2','1.10',1)!=seed_for('n2','1.10',2)
 
 
-@pytest.mark.parametrize('name',['n2_important_reruns','fe2s2_important_reruns','old_adhoc_and_neg/h2o_important_reruns','old_adhoc_and_neg/n2_14o_window0-13_growth','fe2s2_22e16o_growth'])
+@pytest.mark.parametrize('name',['n2_important_reruns','fe2s2_important_reruns','old_adhoc_and_neg/h2o_important_reruns','old_adhoc_and_neg/n2_14o_window0-13_growth','fe2s2_22e16o_growth',
+                                 'n2_10o_final_improved_supercharged_end_to_end','fe2s2_10o_final_improved_supercharged_end_to_end',
+                                 'n2_14o_window0-13_final_improved_supercharged_end_to_end'])
 def test_all_declared_argv_parse_in_existing_driver(name,monkeypatch):
+    from sqdlab.sweep import knobs_main_no_longer_has
     study=load_study_or_skip(f'studies/{name}.toml')
+    planned=0
     for exp in study.experiments.values():
         if not exp.generate or exp.driver!='qsense':continue
+        if knobs_main_no_longer_has(exp):
+            # an experiment of the growth schedule or a chosen donor source (main.py until 2026-11-17):
+            # it loads, and no call is planned for it
+            with pytest.raises(ValueError,match='cannot be run again'):plan(study,exp,replicates=[1])
+            continue
+        planned+=1
         for call in plan(study,exp,replicates=[1]):
             monkeypatch.setattr(sys,'argv',list(call.argv[1:]))
             args=driver.parse_args()
@@ -33,6 +43,43 @@ def test_all_declared_argv_parse_in_existing_driver(name,monkeypatch):
             if call.stage=='sample':
                 assert ranges['seed']==[call.seed]
                 assert args.export_round_history == (call.method != 'uniform')
+    assert planned or 'growth' in name          # the growth studies declare the removed knobs in every experiment
+
+
+def test_an_experiment_that_declares_a_removed_knob_loads_and_is_not_planned():
+    """The stored studies of the pool of pre-built states declare gradual_sector_growth, sector_step or
+    en_csf_angle_donor_source: they load with the names and groups their run folders have, and plan() refuses them. The same
+    experiment without those declarations is planned (the final studies' admission arm)."""
+    from sqdlab.registry import KNOBS, SchemaError, driver_args
+    from sqdlab.sweep import knobs_main_no_longer_has
+    removed={'gradual_sector_growth','sector_step','en_csf_angle_donor_source'}
+    assert {name for name,knob in KNOBS.items() if knob.declared_by_stored_studies}==removed
+    assert all(KNOBS[name].legacy and KNOBS[name].encode is None and KNOBS[name].flag is None for name in removed)
+    assert KNOBS['sector_step'].check([10])==[10] and KNOBS['gradual_sector_growth'].check([True])==[True]       # a declaration loads
+    with pytest.raises(SchemaError,match='legacy knob, read-only'):KNOBS['sector_expansions'].check([2])          # as before
+    with pytest.raises(SchemaError,match='cannot be run'):
+        driver_args({'shots':(1000,),'rounds':(3,),'csf_space':('0-9',),'ucsf_space':('0-9',),'senset':('0-2',),'angles':('mp2',),
+                     'orbene':('auto',),'gradual_sector_growth':(True,)},'en',call='sample_only')
+    study=load_study_or_skip('studies/n2_10o_end_to_end.toml')
+    old=next(e for e in study.experiments.values() if e.generate and 'sector_step' in e.knobs)
+    assert set(knobs_main_no_longer_has(old))<=removed and 'sector_step' in knobs_main_no_longer_has(old)
+    with pytest.raises(ValueError,match='which main.py no longer has'):plan(study,old,replicates=[1])
+    # its stored samples can still be post-processed: those calls read the samples and pass no sampling knob
+    processing=plan(study,old,replicates=[1],processing_only=True)
+    assert processing and {c.stage for c in processing}=={'pp'} and all('--from-samples' in c.argv for c in processing)
+    assert not {'--gradual-sector-growth','--sector-step','--en-csf-angle-donor-source'}&{a for c in processing for a in c.argv}
+    final=load_study_or_skip('studies/n2_10o_final_improved_supercharged_end_to_end.toml')
+    admission=next(e for e in final.experiments.values() if e.generate and 'sector_admission_scorer' in e.knobs)
+    assert not knobs_main_no_longer_has(admission) and admission.knobs['initial_sectors']==('0',)
+    sample=next(c for c in plan(final,admission,replicates=[1]) if c.stage=='sample')
+    assert sample.argv[sample.argv.index('--initial-sectors')+1]=='0'
+    assert not {'--gradual-sector-growth','--sector-step','--en-csf-angle-donor-source'}&set(sample.argv)
+    # the CSF-span screen stays, for runs over a fixed set of sectors: the screened arms of the 14-orbital final study are planned with it
+    screened=load_study_or_skip('studies/n2_14o_window0-13_final_improved_supercharged_end_to_end.toml')
+    fixed=next(e for e in screened.experiments.values() if e.generate and 'csf_span_weight_threshold' in e.knobs)
+    assert not knobs_main_no_longer_has(fixed) and KNOBS['csf_span_weight_threshold'].flag=='--csf-span-weight-threshold'
+    sample=next(c for c in plan(screened,fixed,replicates=[1]) if c.stage=='sample')
+    assert sample.argv[sample.argv.index('--csf-span-weight-threshold')+1]=='1e-12'
 
 
 def test_manifest_failure_stops_processing(tmp_path):
@@ -226,8 +273,7 @@ def test_a_declared_pair_order_keys_the_warmup_and_reaches_the_driver_calls_that
 def test_sector_admission_has_no_warmup(tmp_path):
     """A run with sector admission builds the seed sectors' states itself and every other state when its sector is admitted, so the
     planner makes no warm-up for it (there is no pool of states to build first)."""
-    study = load_study_or_skip('studies/fe2s2_10o_end_to_end.toml')
-    exp = next(e for e in study.experiments.values() if e.name.endswith('_angleref_previous_round_psi0_donors_round_candidates')
-               and '_1e-6_' in e.name)
+    study = load_study_or_skip('studies/fe2s2_10o_final_improved_supercharged_end_to_end.toml')
+    exp = next(e for e in study.experiments.values() if e.generate and 'sector_admission_scorer' in e.knobs)
     calls = plan(study, replace(exp, cache_dir=str(tmp_path)), replicates=[1])
     assert {c.stage for c in calls} == {'sample', 'pp'}

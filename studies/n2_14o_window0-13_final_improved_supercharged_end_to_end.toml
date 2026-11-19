@@ -24,8 +24,9 @@
 #   fixed sectors, uniform shots      the same set, uniform shot allocation, no rounds
 # The fixed-sector arms use fixed-reference angles (owner's rule: psi_0 angles need admission) with the same cap and pair order;
 # their states are built before round 1 (a warm-up per geometry). Run order: the admission experiment first, then the two
-# fixed-sector experiments. gradual_sector_growth / sector_step are declared for the admission arm as in the 10-orbital study
-# (main.py accepts them when they open every sector at round 2; their removal is pending, bug ledger O-40).
+# fixed-sector experiments. The records of the admission arm made until 2026-11-18 were run with gradual_sector_growth,
+# sector_step = 10 (every sector open from round 2: no schedule) and en_csf_angle_donor_source = "round_admitted_candidates", as
+# in the 10-orbital study, and carry them; main.py has none of the three since (bug ledger O-40).
 # Baselines are read from earlier studies, not rerun: UCJ-SQD (split spins on) of the window 0-9 study, HCI at that study's thresholds.
 
 [study]
@@ -97,13 +98,10 @@ skip_unfunded = false
 exploration = 0.0
 adaptation = 1.0
 enrich_between_rounds = true
-gradual_sector_growth = true
 initial_sectors = "0"
-sector_step = 10
 sector_admission_scorer = "support_residual_norm"
 sector_admission_threshold = 1e-6
 en_csf_angle_reference = "previous_round_psi0"
-en_csf_angle_donor_source = "round_admitted_candidates"
 
 [experiment.method_knobs.en]
 amp_access = [false]

@@ -391,7 +391,7 @@ def test_three_state_rebuild_orders_against_psi0_with_one_phase_convention(h6, t
         nelec=h6["nelec"], actmo_start=0, actmo_end=h6["norb"] - 1, fcidump_path=h6["path"], cache_dir=str(tmp_path),
         verbose=False, donors_from_rebuilt_candidates=True, reorder_pairs_by_three_state_lowering_against_psi0=True)
     # the angle rows the rebuild orders by, through the residual as __call__ computes them
-    requests = builder._coupling_requests(candidates, (0,))
+    requests = builder._coupling_requests(candidates)
     needed = builder._needed_occupations(requests, (0,))
     residual = InterleavedDeterminantVector.from_pyci(
         needed, rebuild.pyci_residual_on_determinants(needed, bag_occupations, psi0, h6["path"], h6["nelec"]))

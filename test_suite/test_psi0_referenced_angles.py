@@ -8,15 +8,17 @@ Checked:
 - the representation invariant: an InterleavedDeterminantVector is built only by from_pyci, and compute_per_csf_thetas
   refuses any other coupling source; a determinant whose residual was never computed raises;
 - the donor seniorities of a single-seniority reference are connected_donor_seniorities of it;
-- the builder rebuilds candidates from a multi-determinant psi_0 with their supports unchanged, normalized, with <U|H|U>
-  equal to ucsf_diagonal_energies', and a cached rebuild (angles only) returns the same states;
-- every rebuilt angle is capped at pi/4 after the donor mean (O-31), and the summary counts the capped ones;
-- main.py end to end on H4: the round summary carries the rebuild columns, round 2 rebuilds its candidates, the pair
-  selection is kept in the UCSF cache entry when the UCSFs are built, stderr carries [THETA_REBUILD] lines, and a second
-  run reuses both caches with the same energy; the default reference keeps the pair selection too and writes no token;
-- donors from the round's candidates (O-29, 2026-10-20): the donor table is the candidates' direct rows only, every other row
-  borrows from it, and nothing depends on the candidates' order; the builder computes no donor-sector coupling and refuses a
-  candidate with a determinant in the bag; psi_0 angles are refused without spin targeting (O-28);
+- the builder builds states from a multi-determinant psi_0 with the pair selection's supports, normalized, with <U|H|U>
+  equal to ucsf_diagonal_energies', and a cached build (angles only) returns the same states;
+- every psi_0-referenced angle is capped at pi/4 after the donor mean (O-31), and the summary counts the capped ones;
+- main.py end to end on H4: the round summary carries the rebuild columns, round 2 builds the states of the sectors it
+  admits, the pair selection is kept in the UCSF cache entry when the UCSFs are built, stderr carries [THETA_REBUILD]
+  lines, and a second run reuses both caches with the same energy; the default reference keeps the pair selection too and
+  writes no token;
+- donors among the states built in one call (O-29, 2026-10-20): the donor table is their direct rows only, every other row
+  borrows from it, and nothing depends on their order; the builder computes no donor-sector coupling (that computation
+  left with the pool of states, 2026-11-18: a builder for those donors only reads its cached rebuilds) and refuses a
+  state with a determinant in the bag; psi_0 angles are refused without spin targeting (O-28);
 - the option rules are one function (en_csf_angle_options) that main.py, the sweep driver and sqdlab share; main.py file
   names round-trip through sqdlab's round-file parser, legacy tokens included; the driver exits non-zero on a refused cell.
 """
@@ -87,8 +89,14 @@ def _builder(h6, **kwargs):
 def _closed_shell_reference_residual(h6, phase=True):
     """The closed-shell reference's residual on every determinant the angles (and the self-row seeding) ask for."""
     builder = _builder(h6)
-    requests = builder._coupling_requests(list(range(len(h6["uids"]))), (0,))
-    requests.append((h6["psi_ref"], builder.pool_pairs))   # psi_ref's own rows seed the donor table
+    pool_pairs = sorted(h6["pool_lookup"])
+    requests = builder._coupling_requests(list(range(len(h6["uids"]))))
+    # the canonical CSFs of the donor seniority sectors, which the fixed-reference donor table asks for
+    for sen in per_csf_thetas.donor_seniorities_for((0,)):
+        sector = per_csf_thetas.donor_csf_items(6, h6["nelec"], 0, 5, sen, pool_pairs, remember=True)
+        if sector is not None:
+            requests.extend((CSF, pairs) for _tag, CSF, pairs in sector[1])
+    requests.append((h6["psi_ref"], pool_pairs))   # psi_ref's own rows seed the donor table
     needed = builder._needed_occupations(requests, (0,))
     from utils_sample_reallocation_optimized import pyci_to_interleaved_phase
     bag = np.asarray(h6["psi_ref"][0], dtype=float)
@@ -148,7 +156,7 @@ def test_the_builder_rebuilds_candidates_from_a_multideterminant_psi0(h6, tmp_pa
 
     ps = h6["ps"]
     bag, E0, psi0, candidates = _seed0_round(h6)
-    builder = _builder(h6, cache_dir=str(tmp_path), ucsf_cache_key="h6")
+    builder = _builder(h6, cache_dir=str(tmp_path), ucsf_cache_key="h6", donors_from_rebuilt_candidates=True)
     states, energies, summary = builder(candidates, bag, E0, psi0)
     assert summary["rebuilt"] == len(candidates) and summary["cache"] == "miss"
     assert summary["reference_seniorities"] == "0"
@@ -179,9 +187,9 @@ def test_every_rebuilt_angle_is_capped_at_quarter_pi_after_the_donor_mean(h6, mo
         seen.append([list(t) for t in thetas])
         return real(list_list_ia, thetas, *args, **kwargs)
     monkeypatch.setattr(psi0_referenced_angles, "make_Uvec_full", spy)
-    _, _, capped_summary = _builder(h6)(candidates, bag, E0, psi0)
+    _, _, capped_summary = _builder(h6, donors_from_rebuilt_candidates=True)(candidates, bag, E0, psi0)
     monkeypatch.setattr(per_csf_thetas, "THETA_CAP", np.inf)
-    _builder(h6)(candidates, bag, E0, psi0)
+    _builder(h6, donors_from_rebuilt_candidates=True)(candidates, bag, E0, psi0)
     monkeypatch.undo()
     capped_thetas, uncapped_thetas = seen
     assert capped_thetas == [[per_csf_thetas.clip_to_quarter_pi(t) for t in row] for row in uncapped_thetas]
@@ -201,24 +209,24 @@ def test_a_builder_with_an_angle_cap_rebuilds_at_that_cap_and_keys_its_cache_apa
         seen.append([list(t) for t in thetas])
         return real(list_list_ia, thetas, *args, **kwargs)
     monkeypatch.setattr(psi0_referenced_angles, "make_Uvec_full", spy)
-    sixth = _builder(h6, cache_dir=str(tmp_path), ucsf_cache_key="h6", angle_cap=np.pi / 6)
+    sixth = _builder(h6, cache_dir=str(tmp_path), ucsf_cache_key="h6", angle_cap=np.pi / 6, donors_from_rebuilt_candidates=True)
     _, _, summary = sixth(candidates, bag, E0, psi0)
     monkeypatch.setattr(per_csf_thetas, "THETA_CAP", np.inf)
-    _builder(h6)(candidates, bag, E0, psi0)
+    _builder(h6, donors_from_rebuilt_candidates=True)(candidates, bag, E0, psi0)
     monkeypatch.setattr(per_csf_thetas, "THETA_CAP", 0.25 * np.pi)
     capped, uncapped = seen
     assert capped == [[per_csf_thetas.clip_angle(t, np.pi / 6) for t in row] for row in uncapped]
     assert summary["capped"] == sum(abs(t) > np.pi / 6 for row in uncapped for t in row) > 0
     bag_occupations = np.array([sd[0][0] for sd in bag], dtype=float)
     fingerprints = [b._fingerprint(candidates, bag_occupations, psi0, E0) for b in (
-        _builder(h6, ucsf_cache_key="h6"), _builder(h6, ucsf_cache_key="h6", angle_cap=None), sixth,
-        _builder(h6, ucsf_cache_key="h6", angle_cap=np.pi / 3))]
+        _builder(h6, ucsf_cache_key="h6", donors_from_rebuilt_candidates=True),
+        _builder(h6, ucsf_cache_key="h6", angle_cap=None, donors_from_rebuilt_candidates=True), sixth,
+        _builder(h6, ucsf_cache_key="h6", angle_cap=np.pi / 3, donors_from_rebuilt_candidates=True))]
     assert fingerprints[0] == fingerprints[1] and len(set(fingerprints)) == 3
 
 
 # what sector admission needs of the states it builds when it admits a sector (main.validate_arguments)
-ADMITTED_STATES = ["--en_csf_angle_reference", "previous_round_psi0", "--en_csf_angle_donor_source", "round_admitted_candidates",
-                   "--ucsf_pair_excitation_order", "two_state_lowering_vs_own_csf"]
+ADMITTED_STATES = ["--en_csf_angle_reference", "previous_round_psi0", "--ucsf_pair_excitation_order", "two_state_lowering_vs_own_csf"]
 
 
 def _h4_command(out, cache, *extra, spin=True, admission=True):
@@ -278,12 +286,11 @@ def test_main_runs_with_psi0_referenced_angles_end_to_end(tmp_path):
 
 @pytest.mark.skipif(not os.path.exists(BENCH_H4), reason="H4 benchmark FCIDUMP not present")
 @pytest.mark.parametrize("extra, message", [
-    (["--en_csf_angle_reference", "previous_round_psi0", "--en_csf_angle_donor_source", "connected_seniority_sectors",
-      "--ucsf_pair_excitation_order", "two_state_lowering_vs_own_csf"], "needs --en_csf_angle_donor_source round_admitted_candidates"),
-    (["--en_csf_angle_reference", "previous_round_psi0", "--en_csf_angle_donor_source", "round_candidates",
-      "--ucsf_pair_excitation_order", "two_state_lowering_vs_own_csf"], "needs --en_csf_angle_donor_source round_admitted_candidates"),
     (["--ucsf_pair_excitation_order", "two_state_lowering_vs_own_csf"], "needs --en_csf_angle_reference previous_round_psi0"),
-    (ADMITTED_STATES[:4], "needs a pair order computed from the sector alone"),
+    (ADMITTED_STATES[:2], "needs a pair order computed from the sector alone"),
+    # what the pool of pre-built states had and sector admission cannot (removed 2026-11-18)
+    (ADMITTED_STATES + ["--en_csf_angle_donor_source", "round_candidates"], "unrecognized arguments: --en_csf_angle_donor_source"),
+    # the CSF-span screen stays for runs over a fixed set of sectors; sector admission has no list of every sector's CSF to screen
     (ADMITTED_STATES + ["--csf_span_weight_threshold", "1e-12"], "there is no such list")])
 def test_main_with_sector_admission_refuses_what_needs_states_of_sectors_not_admitted(tmp_path, extra, message):
     run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", *extra), cwd=_ROOT, capture_output=True, text=True,
@@ -329,13 +336,10 @@ def test_main_with_an_angle_cap_magnitude_builds_its_own_ucsf_entry(tmp_path):
 
 
 @pytest.mark.skipif(not os.path.exists(BENCH_H4), reason="H4 benchmark FCIDUMP not present")
-@pytest.mark.parametrize("extra, admission, message", [
-    (ADMITTED_STATES, True, "needs enforce_spin_symmetry"),
-    (["--en_csf_angle_donor_source", "round_candidates"], False, "applies only to an angle reference that rebuilds")])
-def test_main_refuses_psi0_angles_without_spin_targeting_and_donor_sources_without_psi0_angles(tmp_path, extra, admission, message):
-    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", *extra, spin=False, admission=admission),
+def test_main_refuses_psi0_angles_without_spin_targeting(tmp_path):
+    run = subprocess.run(_h4_command(tmp_path / "out", tmp_path / "cache", *ADMITTED_STATES, spin=False),
                          cwd=_ROOT, capture_output=True, text=True, timeout=300)
-    assert run.returncode != 0 and message in run.stderr
+    assert run.returncode != 0 and "needs enforce_spin_symmetry" in run.stderr
 
 
 _ROUND_FILE = ("round_summary_n2_1_10_ccpvdz_14o10e_FCIDUMP_csf0-13_ucsf0-13_sen8_shots100000_uniform_adaptive_scoreren_expl0.0"
@@ -344,9 +348,25 @@ _ROUND_FILE = ("round_summary_n2_1_10_ccpvdz_14o10e_FCIDUMP_csf0-13_ucsf0-13_sen
 
 @pytest.mark.parametrize("reference", sorted(en_csf_angle_options.EN_CSF_ANGLE_REFERENCES))
 @pytest.mark.parametrize("donor_source", sorted(en_csf_angle_options.EN_CSF_ANGLE_DONOR_SOURCES))
-def test_main_s_file_names_round_trip_through_sqdlab_s_parser(reference, donor_source):
+def test_the_stored_file_names_of_every_reference_and_donor_source_read_back(reference, donor_source):
+    """The names main.py wrote while the donor source was its option (until 2026-11-18): each token only for a non-default value."""
     from sqdlab.layout import parse_round_file
-    parsed = parse_round_file(_ROUND_FILE.format(infix=en_csf_angle_options.en_csf_angle_file_infix(reference, donor_source)))
+    tokens = (en_csf_angle_options.EN_CSF_ANGLE_REFERENCES[reference].file_token,
+              en_csf_angle_options.EN_CSF_ANGLE_DONOR_SOURCES[donor_source].file_token)
+    infix = (f"_angleref{tokens[0]}" if tokens[0] else "") + (f"_donors{tokens[1]}" if tokens[1] else "")
+    parsed = parse_round_file(_ROUND_FILE.format(infix=infix))
+    assert (parsed["en_csf_angle_reference"], parsed["en_csf_angle_donor_source"]) == (reference, donor_source)
+
+
+@pytest.mark.parametrize("reference", sorted(en_csf_angle_options.EN_CSF_ANGLE_REFERENCES))
+def test_main_s_file_names_round_trip_through_sqdlab_s_parser(reference):
+    """A run with psi_0-referenced angles borrows among the sectors admitted in the round: its name keeps that donor token."""
+    from sqdlab.layout import parse_round_file
+    infix = en_csf_angle_options.en_csf_angle_file_infix(reference)
+    assert infix == {"fixed_reference": "", "previous_round_psi0": "_anglerefpsi0_donorsadm"}[reference]
+    parsed = parse_round_file(_ROUND_FILE.format(infix=infix))
+    donor_source = {"fixed_reference": en_csf_angle_options.DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
+                    "previous_round_psi0": en_csf_angle_options.EN_CSF_ANGLE_DONOR_SOURCE_OF_STATES_BUILT_AT_ADMISSION}[reference]
     assert (parsed["en_csf_angle_reference"], parsed["en_csf_angle_donor_source"]) == (reference, donor_source)
 
 
@@ -406,7 +426,7 @@ def test_donors_from_the_candidates_are_their_direct_rows_in_two_passes(h6):
     bag, E0, psi0, candidates = _seed0_round(h6)
     builder = _builder(h6, donors_from_rebuilt_candidates=True)
     index = [h6["uids"].index(u) for u in candidates]
-    requests = builder._coupling_requests(index, (0,))
+    requests = builder._coupling_requests(index)
     assert len(requests) == len(index)                     # no donor-sector CSF is asked for
     needed = builder._needed_occupations(requests, (0,))
     bag_occupations = np.array([sd[0][0] for sd in bag], dtype=float)
@@ -444,7 +464,14 @@ def test_the_builder_with_candidate_donors_keys_its_cache_apart_and_refuses_cand
         h6, cache_dir=str(tmp_path), ucsf_cache_key="h6", donors_from_rebuilt_candidates=True)
     bag_occupations = np.array([sd[0][0] for sd in bag], dtype=float)
     assert default._fingerprint(candidates, bag_occupations, psi0, E0) != own._fingerprint(candidates, bag_occupations, psi0, E0)
+    # the donor sectors' canonical CSFs (the default's donors, runs until 2026-11-17) are no longer computed: such a builder
+    # reads the rebuilds those runs cached, and has none here
+    assert default.cached_states(candidates, bag_occupations, E0, psi0) is None
+    with pytest.raises(NotImplementedError, match="read with cached_states"):
+        default(candidates, bag, E0, psi0)
     states, _, summary = own(candidates, bag, E0, psi0)
+    cached = own.cached_states(candidates, bag_occupations, E0, psi0)
+    assert all(np.array_equal(np.asarray(cached[u][2]), np.asarray(states[u][2])) for u in candidates)
     assert summary["rebuilt"] == len(candidates) and summary["discarded"] + summary["donor"] + summary["direct"] > 0
     # a candidate's own determinant put into the bag: refused
     k = h6["uids"].index(candidates[0])
@@ -465,7 +492,8 @@ def test_the_builder_passes_supplement_en_by_mp2_to_the_angles(h6, monkeypatch):
     bag = [[[bag_occupation], [_decimal(bag_occupation)], np.array([1.0])]]
     from utils_sample_reallocation_optimized import pyci_to_interleaved_phase
     psi0 = pyci_to_interleaved_phase(bag_occupation[None, :])
-    _builder(h6, supplement_en_by_mp2=True)([h6["uids"][1]], bag, float(h6["ref_info"]["E_ref"]), psi0)
+    _builder(h6, supplement_en_by_mp2=True, donors_from_rebuilt_candidates=True)(
+        [h6["uids"][1]], bag, float(h6["ref_info"]["E_ref"]), psi0)
     assert seen["supplement_en_by_mp2"] is True
 
 
@@ -511,9 +539,9 @@ def _sweep_config(**overrides):
     config = dict(lowest_mo_csf=0, highest_mo_csf=5, lowest_mo_ucsf=0, highest_mo_ucsf=5, max_seniority=4, shots=1000,
                   pair_amplitude_source="en-csf", avo=False, no_pairs=False, adaptive_sampling=True,
                   adaptive_sampling_scorer="en", enrich_samples=True, enrich_between_rounds=True, enforce_spin_symmetry=True,
-                  split_spins=False, gradual_sector_growth=True, initial_sectors="0", sector_step=4,
+                  split_spins=False, initial_sectors="0",
                   sector_admission_scorer="support_residual_norm", sector_admission_threshold=1e-6,
-                  en_csf_angle_reference="previous_round_psi0", en_csf_angle_donor_source="round_candidates")
+                  en_csf_angle_reference="previous_round_psi0")
     return {**config, **overrides}
 
 
@@ -524,13 +552,11 @@ def _sweep_config(**overrides):
     ({"en_csf_angle_reference": "previous_round_psi0_capped"}, True),             # a legacy record value reads as current
     ({"en_csf_angle_reference": "no_such_reference"}, False),
     ({"enforce_spin_symmetry": False, "enrich_between_rounds": False}, False),   # O-28
-    ({"en_csf_angle_donor_source": "round_admitted_candidates", "sector_admission_scorer": "two_state_energy_lowering"}, False),
-    ({"en_csf_angle_reference": None}, False),                                   # a donor source without psi_0 angles
+    ({"sector_admission_scorer": None, "sector_admission_threshold": None, "initial_sectors": None}, False),   # psi_0 angles need admission
     ({"en_csf_angle_cap_magnitude": "sixth_pi"}, True),
     ({"en_csf_angle_cap_magnitude": "quarter_pi"}, True),
     ({"en_csf_angle_cap_magnitude": "pi_over_seven"}, False),
-    ({"en_csf_angle_cap_magnitude": "sixth_pi", "avo": True, "en_csf_angle_reference": None,
-      "en_csf_angle_donor_source": None}, False),                                # caps en-csf angles only
+    ({"en_csf_angle_cap_magnitude": "sixth_pi", "avo": True, "en_csf_angle_reference": None}, False),   # caps en-csf angles only
 ])
 def test_the_sweep_driver_refuses_what_main_refuses(overrides, valid):
     sys.path.insert(0, os.path.join(_ROOT, "experiments"))
@@ -570,7 +596,7 @@ def test_the_sweep_driver_keys_runs_of_different_cap_rules_apart():
     assert sweep.config_to_key(new) != sweep.config_to_key(legacy)
     assert (sweep.config_to_key(_sweep_config(en_csf_angle_reference="previous_round_psi0", en_csf_angle_cap="rebuilt_angles"))
             == sweep.config_to_key(legacy))
-    fixed = _sweep_config(en_csf_angle_reference="fixed_reference", en_csf_angle_donor_source=None)
+    fixed = _sweep_config(en_csf_angle_reference="fixed_reference")
     assert sweep.config_to_key(fixed) == sweep.config_to_key({**fixed, "en_csf_angle_reference": None})
     assert (sweep.config_to_key({**fixed, "en_csf_angle_reference": "closed_shell_reference"})
             == sweep.config_to_key({**fixed, "en_csf_angle_reference": None}))
@@ -587,7 +613,7 @@ def test_the_sweep_driver_keys_runs_of_different_cap_magnitudes_apart_and_forwar
     ranges = {k: [v] for k, v in _sweep_config(highest_mo_csf=3, highest_mo_ucsf=3, en_csf_angle_cap_magnitude="sixth_pi").items()}
     [config] = sweep.generate_parameter_grid(Path(BENCH_H4), ranges)
     assert config["en_csf_angle_cap_magnitude"] == "sixth_pi"
-    mp2 = {**ranges, "pair_amplitude_source": ["mp2"], "en_csf_angle_reference": [None], "en_csf_angle_donor_source": [None]}
+    mp2 = {**ranges, "pair_amplitude_source": ["mp2"], "en_csf_angle_reference": [None]}
     assert all(c.get("en_csf_angle_cap_magnitude") is None for c in sweep.generate_parameter_grid(Path(BENCH_H4), mp2))
 
 
@@ -668,11 +694,12 @@ def test_the_sweep_driver_drops_invalid_cross_product_cells_but_runs_the_valid_o
     import parameter_sweep_naive_grid_search as sweep
     ranges = {k: [v] for k, v in _sweep_config(highest_mo_csf=3, highest_mo_ucsf=3).items()}
     ranges["en_csf_angle_reference"] = ["fixed_reference", "previous_round_psi0"]
-    ranges["en_csf_angle_donor_source"] = ["connected_seniority_sectors", "round_candidates"]
+    ranges["enforce_spin_symmetry"] = [True, False]
     configs = sweep.generate_parameter_grid(Path(BENCH_H4), ranges)
-    assert sorted((c["en_csf_angle_reference"], c["en_csf_angle_donor_source"]) for c in configs) == [
-        ("fixed_reference", "connected_seniority_sectors"), ("previous_round_psi0", "connected_seniority_sectors"),
-        ("previous_round_psi0", "round_candidates")]
+    # psi_0-referenced angles without spin targeting are dropped (O-28); the driver records the donor source of the others
+    assert sorted((c["en_csf_angle_reference"], c["enforce_spin_symmetry"], c.get("en_csf_angle_donor_source")) for c in configs) == [
+        ("fixed_reference", False, None), ("fixed_reference", True, None),
+        ("previous_round_psi0", True, "round_admitted_candidates")]
 
 
 def test_the_sweep_driver_resumes_from_several_results_files_and_refuses_legacy_requests(tmp_path):
@@ -771,7 +798,7 @@ def test_multideterminant_multiseniority_psi0_couplings_match_an_independent_rou
         return value
     monkeypatch.setattr(per_csf_thetas, "_reference_coupling", compared)
     bag = [[[o], [_decimal(o)], np.array([1.0])] for o in bag_occupations]
-    _, _, summary = _builder(h6)(candidates, bag, E0, psi0)
+    _, _, summary = _builder(h6, donors_from_rebuilt_candidates=True)(candidates, bag, E0, psi0)
     assert summary["reference_seniorities"] == "0-2" and summary["direct"] > 0
     assert len(checked) > 50 and sum(checked) > 20
 

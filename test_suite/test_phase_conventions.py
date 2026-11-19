@@ -4,8 +4,8 @@ PyCI's vectors are in its alpha-string-then-beta-string convention; Helm_between
 interleaved one. Checked:
 - the physics: on full CI for H4, <psi_0|H|psi_0> from Helm_between_SDs with the converted vector equals PyCI's E_0, and
   with PyCI's raw vector it does not (H4 has determinants of both phases, so the check can fail);
-- the type: only from_pyci builds one, it is read-only, and _h_coupling_to_bag refuses bare arrays;
-- _h_coupling_to_bag through the type equals the explicit sum over the converted vector.
+- the type: only from_pyci builds one, and it is read-only (per_csf_thetas' reference_residual, which contracts it, refuses
+  anything else: test_psi0_referenced_angles).
 """
 import os
 import sys
@@ -64,18 +64,6 @@ def test_only_from_pyci_builds_one_and_it_is_read_only(h4):
         psi.coefficients = np.zeros(3)
     with pytest.raises(ValueError):
         InterleavedDeterminantVector.from_pyci(h4["occupations"][0], h4["psi"][:1])
-
-
-def test_the_coupling_takes_only_the_typed_vector_and_equals_the_explicit_sum(h4):
-    from utilcsf import Helm_between_SDs
-    args = sampler.ReoptScorerArgs(Enuc=h4["Enuc"], obt=h4["obt"], tbt=h4["tbt"])
-    bag, candidate = h4["occupations"][:-1], h4["occupations"][-1]
-    psi = InterleavedDeterminantVector.from_pyci(bag, h4["psi"][:-1])
-    with pytest.raises(TypeError):
-        sampler._h_coupling_to_bag(args, candidate, h4["psi"][:-1], coeff_floor=0.0)
-    explicit = sum(c * Helm_between_SDs(h4["Enuc"], h4["obt"], h4["tbt"], candidate, d, lrdm=False)
-                   for c, d in zip(psi.coefficients, bag))
-    assert sampler._h_coupling_to_bag(args, candidate, psi, coeff_floor=0.0) == pytest.approx(explicit, abs=1e-12)
 
 
 def test_it_pickles_and_does_not_alias_the_callers_arrays(h4):

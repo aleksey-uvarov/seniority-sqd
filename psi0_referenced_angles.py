@@ -1,15 +1,18 @@
 """EN-CSF angles referenced to the previous round's SQD ground state psi_0 (main.py --en_csf_angle_reference
 previous_round_psi0).
 
-Under sector admission, each admission round rebuilds every candidate UCSF from the current psi_0 before it is scored:
-the same EN-CSF scheme as the fixed-reference path (per_csf_thetas.compute_per_csf_thetas: direct, donor and discarded
-tiers, the same pair selection), with psi_ref := psi_0 and E_ref := E_0. An admitted state keeps the angles of the round
-that admitted it; a candidate that is not admitted is rebuilt again at the next admission round. The round-1 states keep
-the angles of the fixed reference (they are built before any psi_0 exists). Every angle is capped at pi/4, as on every
-EN-CSF path (per_csf_thetas.compute_per_csf_thetas).
+Under sector admission, the state of a sector admitted in a round is built from that round's psi_0
+(sector_states_at_admission.SectorStatesAtAdmission, a Psi0ReferencedUcsfBuilder): the same EN-CSF scheme as the
+fixed-reference path (per_csf_thetas.compute_per_csf_thetas: direct, donor and discarded tiers, the same pair selection),
+with psi_ref := psi_0 and E_ref := E_0, and donors among the sectors built in the same call. An admitted state keeps the
+angles of the round that admitted it. The round-1 (seed) states keep the angles of the fixed reference (they are built
+before any psi_0 exists). Every angle is capped, as on every EN-CSF path (per_csf_thetas.compute_per_csf_thetas).
+Until 2026-11-18 the candidates were a pool of states built before round 1, and every candidate H connects to psi_0 was
+rebuilt each admission round before it was scored (donors: the candidates, or the canonical CSFs of the seniority sectors
+within 4 of psi_0's); the rebuilds of those runs are in the rebuild cache and are read back with ``cached_states``.
 
-<psi_0|H|X> for every CSF X the angles need (each candidate CSF, its pair excitations, and with the default donor source the
-donor sectors' CSFs) is sum_d c^X_d r(d), with r(d) = <d|H|psi_0> from one PyCI operator over the bag
+<psi_0|H|X> for every CSF X the angles need (each built sector's CSF and its pair excitations) is sum_d c^X_d r(d), with
+r(d) = <d|H|psi_0> from one PyCI operator over the bag
 (pyci_residual_on_determinants), carried in the interleaved convention by
 utils_sample_reallocation_optimized.InterleavedDeterminantVector. A determinant in the bag gets r = 0: the bag is EN's
 model space, which gets no first-order coefficient (a CSF lies wholly in or out of the bag, since the bag is closed under
@@ -121,20 +124,21 @@ def atomic_pickle(obj: Any, path: str) -> None:
 
 
 class Psi0ReferencedUcsfBuilder:
-    """Rebuilds UCSFs with EN-CSF angles referenced to psi_0. Called by adaptive_sample at each admission round with the
-    candidates H connects to psi_0; returns their new states (same supports, in the same order), their <U|H|U>, and a
-    summary for the round summary.
+    """Builds UCSFs with EN-CSF angles referenced to psi_0, for the uids it is called with (SectorStatesAtAdmission calls it
+    with the sectors admitted in a round); returns their states (the pair selection's supports, in its order), their
+    <U|H|U>, and a summary for the round summary.
 
-    pair_selection : main.compute_pair_selection's dict for the run's (screened) CSF list, in UCSF order; the MP2 pool
-        (supplement_en_by_mp2's fallback and the donor sectors' pairs) is its sorted_ia / sorted_ampld.
+    pair_selection : main.compute_pair_selection's dict for the CSF list, in UCSF order; the MP2 pool
+        (supplement_en_by_mp2's fallback) is its sorted_ia / sorted_ampld.
     uids : the UCSFs' uids, in the same order.
     cache_dir : optional; a rebuild's angles and <U|H|U> are stored under a fingerprint of its inputs (the UCSF cache entry
         key, the bag, psi_0, E_0 and the uids) and reused when the same round recurs (in practice round 2 of runs that share
         round 1: psi_0 is not bitwise reproducible after that). The states are rebuilt from the angles on a hit; storing
         them took 13 GB for the two 14o studies (bug ledger O-30).
-    donors_from_rebuilt_candidates : the donor tier borrows from the direct rows of the candidates rebuilt in the same call
-        (compute_per_csf_thetas(donors_from_these_csfs=True)) instead of the canonical CSFs of the donor seniority sectors,
-        whose couplings are then not computed (main.py --en_csf_angle_donor_source; bug ledger O-29).
+    donors_from_rebuilt_candidates : the donor tier borrows from the direct rows of the states built in the same call
+        (compute_per_csf_thetas(donors_from_these_csfs=True); bug ledger O-29). Required to build (a call). False names the
+        rebuilds of runs until 2026-11-18 whose donors were the canonical CSFs of the donor seniority sectors: their
+        fingerprints differ, so ``cached_states`` reads them back; that computation left with the pool of states.
     angle_cap : the largest |theta| of the rebuilt angles, radians (compute_per_csf_thetas(angle_cap=...); main.py
         --en_csf_angle_cap_magnitude). None (default): per_csf_thetas.THETA_CAP, pi/4.
     reorder_pairs_against_psi0 : main.py --ucsf_pair_excitation_order two_state_lowering_vs_angle_reference. Each rebuilt
@@ -179,7 +183,6 @@ class Psi0ReferencedUcsfBuilder:
         self.actmo_start, self.actmo_end = actmo_start, actmo_end
         self.fcidump_path = fcidump_path
         self.pool_lookup = {tuple(p): a for p, a in zip(pair_selection["sorted_ia"], pair_selection["sorted_ampld"])}
-        self.pool_pairs = sorted(self.pool_lookup.keys())
         self.nparal = nparal
         self.cache_dir, self.ucsf_cache_key = cache_dir, ucsf_cache_key
         self.verbose = verbose
@@ -196,20 +199,12 @@ class Psi0ReferencedUcsfBuilder:
         occupation = np.asarray(occupation)
         return int((occupation[0::2] != occupation[1::2]).sum())
 
-    def _coupling_requests(self, candidate_indices: List[int], reference_seniorities: Tuple[int, ...]):
-        """Every (CSF, pairs) whose <psi_0|H|.> the angles will ask for: the candidates with their selected pairs, and the
-        canonical CSFs of the donor sectors with their applicable pool pairs (none when the donors are the candidates)."""
+    def _coupling_requests(self, candidate_indices: List[int]):
+        """Every (CSF, pairs) whose <psi_0|H|.> the angles will ask for: the candidates with their selected pairs."""
         requests = []
         for k in candidate_indices:
             pairs = [(int(group[0][0]), int(group[0][1])) for group in self.pair_selection["list_list_ia"][k]]
             requests.append((self.pair_selection["list_CSF"][k], pairs))
-        donor_seniorities = ([] if self.donors_from_rebuilt_candidates
-                             else per_csf_thetas.donor_seniorities_for(reference_seniorities))
-        for sen in donor_seniorities:
-            sector = per_csf_thetas.donor_csf_items(self.n_spatialmo, self.nelec, self.actmo_start, self.actmo_end, sen,
-                                                    self.pool_pairs, remember=True)
-            if sector is not None:
-                requests.extend((CSF, pairs) for _tag, CSF, pairs in sector[1])
         return requests
 
     def _check_candidates_outside_bag(self, candidate_indices: List[int], bag_occupations: np.ndarray) -> None:
@@ -364,6 +359,9 @@ class Psi0ReferencedUcsfBuilder:
         uids = list(uids)
         if not uids:
             return {}, {}, {**dict.fromkeys(self.SUMMARY_FIELDS), "rebuilt": 0}
+        if not self.donors_from_rebuilt_candidates:
+            raise NotImplementedError("donors from the canonical CSFs of the donor seniority sectors left with the pool of "
+                                      "states (2026-11-18); a stored rebuild of such a run is read with cached_states")
         t0 = time.perf_counter()
         bag_occupations = np.array([sd[0][0] for sd in bag], dtype=float)
         psi0 = np.asarray(psi0, dtype=float)
@@ -382,7 +380,7 @@ class Psi0ReferencedUcsfBuilder:
             return {}, {}, {**dict.fromkeys(self.SUMMARY_FIELDS), "rebuilt": 0}
         reference_seniorities = tuple(sorted({self._seniority(o) for o in bag_occupations[kept]}))
         self._check_candidates_outside_bag(candidate_indices, bag_occupations)
-        requests = self._coupling_requests(candidate_indices, reference_seniorities)
+        requests = self._coupling_requests(candidate_indices)
         needed = self._needed_occupations(requests, reference_seniorities)
         t1 = time.perf_counter()
         residual = InterleavedDeterminantVector.from_pyci(
@@ -397,7 +395,7 @@ class Psi0ReferencedUcsfBuilder:
             psi_ref=None, ref_info=ref_info, Enuc=self.Enuc, obt=self.obt, tbt=self.tbt,
             n_spatialmo=self.n_spatialmo, nelec=self.nelec, actmo_start=self.actmo_start, actmo_end=self.actmo_end,
             pool_lookup=self.pool_lookup, nparal=self.nparal, verbose=False, reference_residual=residual,
-            supplement_en_by_mp2=self.supplement_en_by_mp2, donors_from_these_csfs=self.donors_from_rebuilt_candidates,
+            supplement_en_by_mp2=self.supplement_en_by_mp2, donors_from_these_csfs=True,
             angle_cap=self.angle_cap, want_rows=self.reorders_pairs)
         orders = None
         if self.reorders_pairs:

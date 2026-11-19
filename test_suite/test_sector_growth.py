@@ -1,12 +1,12 @@
-"""Gradual sector growth (--gradual_sector_growth with --initial_sectors and --sector_step) and --first_round_uniform_frac.
+"""--first_round_uniform_frac, and what is left of gradual sector growth (--gradual_sector_growth with --initial_sectors and
+--sector_step; removed from main.py on 2026-11-18, bug ledger O-40): its records and round files, which still load.
 
-Checked on H4 with 36 single-determinant states, tagged with their seniority (number of open shells: 0, 2 or 4):
-- round 1 allocates only over the initial sectors; the active set then grows by every sector within the step at the start of
-  every later round until all sectors are active; states outside it get no shots; too few rounds to get there is refused;
-- starting with every sector active changes nothing against a run without sector growth;
-- first_round_uniform_frac puts that share of the budget in round 1 and splits the rest evenly.
-Plus the plumbing: the sweep driver forwards, validates and keys the knobs (the two TOML forms of an old growth row, settings
-omitted or written out, key alike), and the round-file name carries them (old names with the retired `_expand` still parse).
+Checked on H4 with 36 single-determinant states:
+- first_round_uniform_frac puts that share of the budget in round 1 and splits the rest evenly; bad values are refused.
+Plus the plumbing: the sweep driver keys the stored growth rows as before (the two TOML forms of an old growth row, settings
+omitted or written out, key alike), no longer forwards the growth settings to main.py (a stored sample's config still holds
+them when it is post-processed), and the round-file names of the growth runs still parse (old names with the retired
+`_expand` too).
 """
 import itertools
 import os
@@ -59,16 +59,14 @@ def states(h4):
     return out, sector_of
 
 
-def _run(h4, states, *, rounds, scorer=None, initial_sectors=None, sector_step=2, **kwargs):
-    tagged, sector_of = states
-    if initial_sectors is not None:
-        kwargs.update(gradual_sector_growth=True, initial_sectors=initial_sectors, sector_step=sector_step)
+def _run(h4, states, *, rounds, scorer=None, **kwargs):
+    tagged, _ = states
     args = ReoptScorerArgs(Enuc=h4["Enuc"], obt=h4["obt"], tbt=h4["tbt"], fcidump_path=h4["path"], nelec=h4["nelec"],
                            diagonalize_fn=make_pyci_diagonalizer(h4["path"], h4["nelec"]), eigensolver_tol=1e-10)
     _, used, history, summary = adaptive_sample(
         tagged_states=tagged, total_shots=SHOTS, wisdom={uid: 1.0 for _, uid in tagged},
         scorer=scorer or (lambda snap, ctx: 1.0 + int(snap.uid[1:])), rng=np.random.default_rng(0), scorer_args=args,
-        n_rounds=rounds, per_state_seed=7, sector_of=sector_of, **{"adaptation": 1.0, **kwargs})
+        n_rounds=rounds, per_state_seed=7, **{"adaptation": 1.0, **kwargs})
     assert sum(used.values()) == SHOTS
     return history, summary
 
@@ -77,58 +75,26 @@ def _round(history, r, column="shots_round_total"):
     return {row["uid"]: row[column] for row in history if row["round"] == r}
 
 
-def _sectors_funded(history, sector_of, r):
-    return {sector_of[u] for u, v in _round(history, r).items() if v > 0}
-
-
 def test_the_states_span_the_three_sectors(states):
     assert {0, 2, 4} == set(states[1].values())
 
 
-def test_round_one_only_funds_the_initial_sector_and_it_grows_twice(h4, states):
-    history, summary = _run(h4, states, rounds=5, initial_sectors=[0])
-    funded = [_sectors_funded(history, states[1], r) for r in range(1, 6)]
-    assert funded == [{0}, {0, 2}, {0, 2, 4}, {0, 2, 4}, {0, 2, 4}]
-    assert [row["active_sectors"] for row in summary] == ["0", "0-2", "0-2-4", "0-2-4", "0-2-4"]
-
-
-def test_a_wider_step_reaches_further_per_expansion(h4, states):
-    history, _ = _run(h4, states, rounds=4, initial_sectors=[0], sector_step=4)
-    assert [_sectors_funded(history, states[1], r) for r in range(1, 5)] == [{0}, {0, 2, 4}, {0, 2, 4}, {0, 2, 4}]
-    history, _ = _run(h4, states, rounds=4, initial_sectors=[0], sector_step=2)
-    assert [_sectors_funded(history, states[1], r) for r in range(1, 5)] == [{0}, {0, 2}, {0, 2, 4}, {0, 2, 4}]
-
-
-def test_too_few_rounds_to_reach_every_sector_are_refused(h4, states):
-    with pytest.raises(ValueError, match="needs at least 3 rounds, got 2"):
-        _run(h4, states, rounds=2, initial_sectors=[0])
-    history, _ = _run(h4, states, rounds=2, initial_sectors=[0], sector_step=4)
-    assert [_sectors_funded(history, states[1], r) for r in (1, 2)] == [{0}, {0, 2, 4}]
-
-
-def test_an_initial_set_in_the_middle_grows_both_ways(h4, states):
-    history, _ = _run(h4, states, rounds=3, initial_sectors=[2])
-    assert [_sectors_funded(history, states[1], r) for r in range(1, 4)] == [{2}, {0, 2, 4}, {0, 2, 4}]
-
-
-def test_every_round_spends_its_whole_slice_on_the_active_states(h4, states):
-    history, _ = _run(h4, states, rounds=4, initial_sectors=[0])
+def test_every_round_spends_its_whole_slice_on_every_state(h4, states):
+    history, _ = _run(h4, states, rounds=4)
     for r, slice_ in enumerate(_split_budget(SHOTS, 4), start=1):
-        assert sum(_round(history, r).values()) == slice_
+        assert sum(_round(history, r).values()) == slice_ and all(v > 0 for v in _round(history, 1).values())
 
 
-def test_all_sectors_active_changes_nothing(h4, states):
-    grown, _ = _run(h4, states, rounds=4, initial_sectors=[0, 2, 4])
-    plain, _ = _run(h4, states, rounds=4)
-    for r in range(1, 5):
-        assert _round(grown, r) == _round(plain, r)
-
-
-def test_the_uniform_scorer_spreads_a_round_evenly_over_the_active_states(h4, states):
-    history, _ = _run(h4, states, rounds=3, scorer=make_uniform_scorer(), initial_sectors=[0])
+def test_the_uniform_scorer_spreads_a_round_evenly_over_the_states(h4, states):
+    history, _ = _run(h4, states, rounds=3, scorer=make_uniform_scorer())
     for r in (1, 2, 3):
         funded = [v for v in _round(history, r).values() if v > 0]
         assert max(funded) - min(funded) <= 1
+
+
+def test_the_growth_arguments_are_gone(h4, states):
+    with pytest.raises(TypeError):
+        _run(h4, states, rounds=3, gradual_sector_growth=True, initial_sectors=[0], sector_step=2)
 
 
 def test_first_round_uniform_frac(h4, states):
@@ -139,13 +105,14 @@ def test_first_round_uniform_frac(h4, states):
 
 
 @pytest.mark.parametrize("kwargs", [dict(first_round_uniform_frac="1"), dict(first_round_uniform_frac="0"),
-                                    dict(first_round_uniform_frac="0.25", adaptation=0.75), dict(initial_sectors=[8])])
+                                    dict(first_round_uniform_frac="0.25", adaptation=0.75)])
 def test_bad_arguments_are_refused(h4, states, kwargs):
     with pytest.raises(ValueError):
         _run(h4, states, rounds=3, **kwargs)
 
 
-def test_sweep_keys_the_knobs_and_treats_absent_alike():
+def test_sweep_keys_the_stored_growth_rows_and_treats_absent_alike():
+    """The rows of the growth runs (until 2026-11-17) keep their keys: a results directory that holds them resumes as before."""
     import parameter_sweep_naive_grid_search as sw
     base = {"input_molecule": "x", "shots": 10, "seed": 1}
     grown = {**base, "gradual_sector_growth": True, "initial_sectors": "0", "sector_step": 2}
@@ -166,14 +133,23 @@ def test_the_two_forms_of_an_old_growth_row_key_alike(old):
     assert sw.config_to_key({**base, **old}) != sw.config_to_key(base)
 
 
-def test_sweep_drops_growth_settings_without_the_mode_and_the_mode_without_its_settings():
+def test_sweep_refuses_the_seed_sectors_without_sector_admission_and_the_admission_without_them():
     import parameter_sweep_naive_grid_search as sw
     config = dict(lowest_mo_csf=0, highest_mo_csf=3, lowest_mo_ucsf=0, highest_mo_ucsf=3, max_seniority=2,
                   adaptive_sampling=True, adaptive_sampling_scorer="en", pair_amplitude_source="mp2")
-    settings = dict(initial_sectors="0", sector_step=2)
-    assert sw.validate_config(dict(config, gradual_sector_growth=True, **settings), 4, 4)
-    assert not sw.validate_config(dict(config, gradual_sector_growth=False, **settings), 4, 4)
-    assert not sw.validate_config(dict(config, gradual_sector_growth=True, initial_sectors="0"), 4, 4)
+    admission = dict(sector_admission_scorer="support_residual_norm", sector_admission_threshold=1e-6)
+    assert sw.validate_config(dict(config), 4, 4)
+    assert sw.validate_config(dict(config, initial_sectors="0", **admission), 4, 4)
+    assert not sw.validate_config(dict(config, initial_sectors="0"), 4, 4)
+    assert not sw.validate_config(dict(config, **admission), 4, 4)
+
+
+def test_sweep_has_no_growth_options():
+    import parameter_sweep_naive_grid_search as sw
+    for removed in (["--gradual-sector-growth", "true"], ["--sector-step", "2"], ["--en-csf-angle-donor-source", "round_candidates"]):
+        sys.argv = ["parameter_sweep_naive_grid_search.py", "--adaptive-sampling", "true", "--adaptive-sampling-scorer", "en", *removed]
+        with pytest.raises(SystemExit):
+            sw.parse_args()
 
 
 def test_sweep_refuses_exploration():
@@ -204,13 +180,14 @@ def test_sweep_forwards_the_knobs_only_when_set(h4, monkeypatch):
                   adaptive_n_rounds=9)
     sw.run_single_experiment(dict(config))
     assert not {"--gradual_sector_growth", "--initial_sectors", "--sector_step", "--first_round_uniform_frac"} & set(box["cmd"])
+    # the config of a sample drawn under a growth schedule (post-processing reads it): what main.py no longer has is not forwarded
     sw.run_single_experiment(dict(config, gradual_sector_growth=True, initial_sectors="0-2", sector_step=4,
+                                  csf_span_weight_threshold=1e-12, en_csf_angle_donor_source="round_candidates",
                                   first_round_uniform_frac="1/3"))
     cmd = box["cmd"]
-    assert "--gradual_sector_growth" in cmd
+    assert not {"--gradual_sector_growth", "--sector_step", "--sector_expansions", "--en_csf_angle_donor_source"} & set(cmd)
+    assert cmd[cmd.index("--csf_span_weight_threshold") + 1] == "1e-12"       # the CSF-span screen stays (runs over a fixed set of sectors)
     assert cmd[cmd.index("--initial_sectors") + 1] == "0-2"
-    assert "--sector_expansions" not in cmd
-    assert cmd[cmd.index("--sector_step") + 1] == "4"
     assert cmd[cmd.index("--first_round_uniform_frac") + 1] == "1/3"
 
 
@@ -229,3 +206,6 @@ def test_round_file_name_carries_the_knobs():
     assert (old["initial_sectors"], old["sector_expansions"], old["sector_step"], old["first_round_share"]) == ("0-2", 2, 2, 0.25)
     uniform = parse_round_file(stem.replace("scoreren", "scoreruniform_sectors") + "_sectors0_step2.csv")
     assert uniform["method"] == "uniform_sectors" and uniform["initial_sectors"] == "0"
+    # the name of a run of sector admission made since 2026-11-18: its seed sectors, no step
+    seeded = parse_round_file(stem + "_sectors0_admitDres1e-06_anglerefpsi0_donorsadm_noqsenseamp.csv")
+    assert (seeded["gradual_sector_growth"], seeded["initial_sectors"], seeded["sector_step"]) == (True, "0", None)

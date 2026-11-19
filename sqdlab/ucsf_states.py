@@ -32,7 +32,8 @@ RECORDED_PATHS = ('input', 'cache_dir', 'mo_energy_file')         # main.py argu
 
 
 def run_arguments(config: dict[str, Any]) -> argparse.Namespace:
-    """main.py's arguments of a run, from its record's ``config`` (main.py's parser defaults for everything it does not hold). A recorded
+    """main.py's arguments of a run, from its record's ``config`` (main.py's parser defaults for everything it does not hold; what main.py
+    no longer parses, such as the donor source of the runs until 2026-11-17, is read from the record by RunStates). A recorded
     path that does not exist is replaced by its place in this checkout (``layout.repo_relative``) when that exists: a run of a sibling worktree
     whose data moved here after the worktree was removed. The caches are keyed by file contents, never by paths, so a moved cache still
     hits only for the run's own inputs."""
@@ -58,9 +59,12 @@ class RunStates:
         import main
         from en_csf_angle_options import (DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE, EN_CSF_ANGLE_CAP_MAGNITUDES,
                                           EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES,
-                                          current_en_csf_angle_cap_magnitude)
+                                          current_en_csf_angle_cap_magnitude, current_en_csf_angle_donor_source)
         from psi0_referenced_angles import Psi0ReferencedUcsfBuilder, read_pair_selection
         args = run_arguments(config)
+        # recorded by the runs made until 2026-11-17 (a main.py option then): where a psi_0-referenced row without direct
+        # coefficients borrowed its angle
+        donor_source = current_en_csf_angle_donor_source(config.get('en_csf_angle_donor_source'))
         cap_magnitude = current_en_csf_angle_cap_magnitude(args.en_csf_angle_cap_magnitude)   # None in a record: the default
         for path in (args.input, args.cache_dir):
             if path and not os.path.exists(path):
@@ -114,7 +118,7 @@ class RunStates:
             pair_selection = read_pair_selection(os.path.join(args.cache_dir, ucsf_key), csfs)
             if pair_selection is None:
                 raise StateCacheMiss(f'the UCSF cache entry {ucsf_key} holds no pair selection for these CSFs')
-            donors = EN_CSF_ANGLE_DONOR_SOURCES[args.en_csf_angle_donor_source]
+            donors = EN_CSF_ANGLE_DONOR_SOURCES[donor_source]
             self.builder = Psi0ReferencedUcsfBuilder(
                 pair_selection=pair_selection, uids=self.uids, Enuc=Enuc, obt=obt, tbt=tbt, n_spatialmo=obt_spatial.shape[0],
                 nelec=nelec, actmo_start=args.lowest_mo_csf, actmo_end=args.highest_mo_csf, fcidump_path=args.input, nparal=1,

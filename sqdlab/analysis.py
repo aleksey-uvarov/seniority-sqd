@@ -56,7 +56,8 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
         out["uniform_budget_share"] = (out["round1_budget_share"].where(~spread, (e + (1 - e) / out["rounds"]).round(4))
                                        .where(out["rounds"].notna(), 1.0).where(out["method"] != "uniform_sectors"))
     if "initial_sectors" in out:
-        # gradual sector growth: the knob (rows written before it: initial_sectors set), False rather than missing for uniform sampling, so a
+        # gradual sector growth: the knob (True where the funded sectors expand over the rounds: a growth schedule, in the runs until
+        # 2026-11-17, or sector admission from its initial sectors), False rather than missing for uniform sampling, so a
         # filter on it keeps or drops those rows like any other; and the run's round-1 share as a label ("even": 1/R of the budget in round 1;
         # "none": no growth)
         growth = _column(out, "gradual_sector_growth").fillna(out["initial_sectors"].notna()).astype(bool)

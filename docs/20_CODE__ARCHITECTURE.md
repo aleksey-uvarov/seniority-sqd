@@ -65,17 +65,18 @@ are keyed by that module's source). They read the exact ground state and are dia
    │  main.load_molecular_data → fcidump_orbene.fcidump_to_utilcsf   (integrals in spin-orbital form, orbene)
    ▼
  CSFs per seniority sector               main.CSFs → utilcsf.generate_CASCI_space          [cache: csf_ucsf_cache]
-   │                                     optional ε₁ screen (--csf_span_weight_threshold): csf_span_screen.screen_csfs
+   │                                     (under sector admission: the seed sectors' only, --initial_sectors)
    ▼
  (i,a) pair pool + angles                utilcsf.prepare_grouped_ia_pair_amplitudes
    │                                     mp2 | en | uniform  → one angle per (i,a)
    │                                     en-csf              → per_csf_thetas.compute_per_csf_thetas (per (CSF,i,a); every
    │                                                           angle capped at pi/4 after the donor mean, bug ledger O-31;
    │                                                           --en_csf_angle_cap_magnitude: pi/5, pi/6 or pi/3, O-36)
-   │                                     (--en_csf_angle_reference previous_round_psi0: candidates rebuilt each admission round
-   │                                      from psi_0, psi0_referenced_angles.Psi0ReferencedUcsfBuilder, from the pair selection
-   │                                      kept in the UCSF cache entry; --en_csf_angle_donor_source picks the donor rows; the
-   │                                      option values, file tokens, legacy values and rules: en_csf_angle_options.py)
+   │                                     (--en_csf_angle_reference previous_round_psi0: the state of a sector admitted in a
+   │                                      round is built from that round's psi_0, sector_states_at_admission.SectorStatesAtAdmission
+   │                                      on psi0_referenced_angles.Psi0ReferencedUcsfBuilder, donors among the sectors admitted in
+   │                                      the round; the option values, file tokens, legacy values and rules:
+   │                                      en_csf_angle_options.py)
    ▼
  pair selection + UCSFs                  select_ia_pairs_parallel.select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel
    │                                     utilcsf.make_Uvec_full                       [cache: csf_ucsf_cache]
@@ -169,15 +170,20 @@ Tiers: `direct`, `donor`, `pool` (only with `--supplement_en_by_mp2`, kept "only
 `main.py`), `discarded` (θ=0).
 
 `en_csf_angle_options.py` (ACTIVE, standard library): the values of `--en_csf_angle_reference {fixed_reference,
-previous_round_psi0}`, `--en_csf_angle_donor_source` and `--en_csf_angle_cap_magnitude {quarter_pi, fifth_pi, sixth_pi, third_pi}`
+previous_round_psi0}` and `--en_csf_angle_cap_magnitude {quarter_pi, fifth_pi, sixth_pi, third_pi}`, and the donor sources that
+records and file names carry (`--en_csf_angle_donor_source` was an option until 2026-11-18; a run with psi_0-referenced angles
+now always borrows among the sectors admitted in the round, `EN_CSF_ANGLE_DONOR_SOURCE_OF_STATES_BUILT_AT_ADMISSION` =
+`round_admitted_candidates`, which the sweep driver records in its config and `main.py` keeps as the `_donorsadm` file token)
 (2026-11-11; `EN_CSF_ANGLE_CAP_MAGNITUDES`, no file token, so one value per output directory, which the sweep driver enforces; sqdlab
 knob `en_csf_angle_cap_magnitude`, a UCSF-key knob; a non-default value is part of the `angle_method` level), one table row per value
 (`EnCsfAngleReference`, `EnCsfAngleDonorSource`: what it does, its file token), the legacy values and tokens of runs before 2026-10-20 and the cap rules they ran under
 (`EN_CSF_ANGLE_CAP_RULES`, `recorded_en_csf_angle_cap`), and `en_csf_angle_option_errors`, the one rule set that
 `main.validate_arguments`, the sweep driver's `validate_config` and sqdlab's study loading call. main.py's adaptive file-name
 infix (`en_csf_angle_file_infix`), the sqdlab knobs, the round-file regex and the plot labels derive from it.
-`psi0_referenced_angles.py` (ACTIVE, behind `--en_csf_angle_reference previous_round_psi0`): `Psi0ReferencedUcsfBuilder` rebuilds
-an admission round's candidates from psi_0 (cache of angles and ⟨U|H|U⟩ under `<cache_dir>/psi0_referenced_ucsfs/`);
+`psi0_referenced_angles.py` (ACTIVE, behind `--en_csf_angle_reference previous_round_psi0`): `Psi0ReferencedUcsfBuilder` builds
+the states of the sectors a round admits from psi_0 (cache of angles and ⟨U|H|U⟩ under `<cache_dir>/psi0_referenced_ucsfs/`;
+`cached_states` reads back the rebuilds of the runs until 2026-11-17, whatever their donor source, for `sqdlab.ucsf_states`;
+computing with the donor seniority sectors' canonical CSFs, the default donor source of those runs, was removed);
 `stamped_pair_selection` / `write_pair_selection` / `read_pair_selection` keep `main.compute_pair_selection`'s result in the UCSF
 cache entry (`pair_selection.pkl`, written into the entry before `csf_ucsf_cache.save_entries` publishes it, `write_extra_files`);
 a psi_0-referenced run whose entry lacks it refuses to start.
@@ -216,7 +222,8 @@ implementation of the angle code, so a code change in `per_csf_thetas.py` does n
 add a key field instead (`en_csf_selfrow_clip`, bug ledger O-8; since 2026-10-20 `en_csf_angle_cap`, O-31, with
 `experiments/rebuild_en_csf_ucsf_cache_entries_capped_at_quarter_pi.py` to rebuild older entries from their kept pair selection;
 since 2026-11-11 `en_csf_angle_cap_magnitude`, only when not π/4, and the psi_0 rebuild fingerprint's `angle_cap` likewise, O-36). `csf_span_weight_threshold` is a UCSF key field only when set
-(the CSF entry always holds every CSF), so unscreened entries keep their keys. A non-default `ucsf_pair_excitation_order` (and
+(the CSF entry always holds every CSF), so unscreened entries keep their keys; `main.py` sets it for runs over a fixed set
+of sectors only (it is refused with sector admission, which has no list of every sector's CSF). A non-default `ucsf_pair_excitation_order` (and
 `uniform_random`'s seed) is a UCSF key field only when set, with a `__pairorder-<order>` suffix (branch `cheap-pair-excitation-orders`).
 
 ### 3.6 Shot allocation without adaptation — ACTIVE (uniform only)
@@ -234,7 +241,8 @@ are deduplicated on the fly by their integer key `sd[1][0]` (`main.py`).
 
 ### 3.8 Adaptive sampling — ACTIVE
 
-**Sector admission without a pool (since 2026-11-18, `f15a2c67`, `afa5079b`, `b26c1d51`; this is the path `main.py` runs).**
+**Sector admission (since 2026-11-18, `f15a2c67`, `afa5079b`, `b26c1d51`; the only admission path, and the only way the set
+of funded sectors changes over a run).**
 With `--sector_admission_scorer`, `main.py` builds the states of the seed sectors only (`--initial_sectors`). No list of
 every sector and no state of a sector that is not admitted exists. Each round after the first:
 
@@ -250,31 +258,49 @@ A sector's uid and rank are those it has in the list of every sector of the run'
 (`open_shell_sectors.sector_uid`, `sector_rank`: computed, never listed), and the rank indexes the state's random stream, so
 a run draws what the same run over a pre-built pool drew (checked on 204 stored cells, ledger
 `docs/unsolved/2026-11-16_final_policy_convergence.md` §5.7 and §5.9). Required under admission (`main.validate_arguments`):
-`--pair_amplitude_source en-csf`, `--en_csf_angle_reference previous_round_psi0`, `--en_csf_angle_donor_source
-round_admitted_candidates`, a pair order of `ORDERS_FROM_THE_SECTOR_ALONE`, the pair window equal to the CSF window, no
-CSF-span screen. Not available there: the D_2state admission score and the diagnostics that read a candidate's amplitudes.
+`--pair_amplitude_source en-csf`, `--en_csf_angle_reference previous_round_psi0`, a pair order of
+`ORDERS_FROM_THE_SECTOR_ALONE`, the pair window equal to the CSF window. Without `--sector_admission_scorer` every state of
+the run's seniorities is built before round 1 and stays active in every round ("fixed sectors").
 The Fermi-distance order is refused where the orbital energies do not ascend over the CSF window unless
 `--fermi_level_distance_in_any_frame` is given; `main()` checks this before it reads the UCSF cache
 (`refuse_fermi_level_distance_outside_the_hf_frame`), so the refusal does not depend on what the cache holds. A round with
 fewer shots than admitted states is refused before that round's states are built. Measured cost at 14 orbitals and its
 memory: bug ledger O-43.
-Still in the code and no longer reached from `main.py`: admission from a pool of states (`_admit_candidates`,
-`rebuild_candidates_fn`, growth as the envelope); it is the reference of `test_sector_admission_without_a_pool.py` and is
-due for removal. The paragraphs and table below describe the code before this change where they mention the pool.
+**Removed on 2026-11-18 (bug ledger O-40, deletion tier B): admission from a pool of pre-built states and gradual sector
+growth.** Until `afa5079b` a run with admission built every state of its seniorities before round 1 (hours of warm-up at 14
+orbitals) and admitted from that pool, inside the envelope of a growth schedule (`--gradual_sector_growth`, `--sector_step`:
+round 1 over the initial sectors, then every sector within the step of an active one, until all were active); growth also
+ran without admission. Gone with it: `adaptive_sample`'s `sector_of`, growth and `rebuild_candidates_fn` arguments,
+`_admit_candidates`, `connected_to_psi0`, the D_2state admission score (`two_state_energy_lowering`) and the capture
+fraction, `_h_coupling_to_bag` and `--en_csf_angle_donor_source`. `--csf_span_weight_threshold` (the ε₁ screen of the
+list of every sector's CSF) stays for runs over a fixed set of sectors (owner, 2026-11-18). What stays for the stored runs: their records and round files load into the same tables
+(sqdlab keeps the three knobs as read-only legacy knobs that stored study files may still declare,
+`Knob.declared_by_stored_studies`; `sqdlab.sweep.plan` refuses to sample an experiment that declares one), their samples
+post-process (`python -m sqdlab.sweep <study> <experiment> --stage pp`, i.e. `plan(processing_only=True)`; `main.py
+--read_only`; the driver forwards `--initial_sectors` and the admission scorer of the sample, not the removed options),
+and their states are rebuilt from the caches (`sqdlab.ucsf_states`). The CSV schemas are unchanged:
+`round_summary`'s `active_sectors` and `round_history`'s `admission_two_state_energy_lowering` and
+`admission_capture_fraction` stay as columns and are empty in new runs. A run of sector admission made before and after
+reads into one cell: `sector_step` reads as none where the stored schedule opened every sector at round 2
+(`registry.growth_step_beyond_sector_admission`; the driver's resume key applies the same rule,
+`growth_schedule_beyond_sector_admission`), and a new round-file name is the stored one without `_step<k>`
+(`_sectors<seed>_admitDres<threshold>_anglerefpsi0_donorsadm`). The reference of the removal:
+`test_suite/data/sector_admission_without_a_pool_fixtures.json`, recorded at `219b9ba5`, where a run over a pool and the
+run without one drew the same.
 
 `utils_sample_reallocation_optimized.py`:
 
 | object | responsibility |
 |---|---|
-| `adaptive_sample` | R rounds on the schedule of `_round_schedule`; round-by-round diagonalization; `round_history` and `round_summary`; optional spin completion between rounds (`enrich_list_fn`, `--enrich_between_rounds`); optional `rebuild_candidates_fn` (psi_0-referenced angles: candidates rebuilt before admission scores them, `rebuild_*` round-summary columns) |
-| `InterleavedDeterminantVector` | a determinant expansion in the interleaved phase convention (Helm_between_SDs, CSF/UCSF coefficients); built only by `from_pyci`, which applies `pyci_to_interleaved_phase`; `_h_coupling_to_bag` and `per_csf_thetas`' `reference_residual` (`contract_with_csf`) take nothing else |
-| `_round_schedule` | every round's budget (round 1's uniform pool, the prior share, the scorer-driven rest) and active sectors; the one place that validates the round-1 knob and the growth mode (`ValueError`) |
-| `active_sectors_by_round`, `parse_first_round_uniform_frac`, `SCORERS_BLIND_TO_NEVER_SAMPLED_STATES` | growth's active sets; the round-1 share as an exact fraction; the scorers refused under growth |
+| `adaptive_sample` | R rounds on the schedule of `_round_schedule`; round-by-round diagonalization; `round_history` and `round_summary`; optional spin completion between rounds (`enrich_list_fn`, `--enrich_between_rounds`); sector admission (`sector_states_fn`, `sector_tag_fn`: the admitted sectors' states are built in the round, `rebuild_*` round-summary columns) |
+| `InterleavedDeterminantVector` | a determinant expansion in the interleaved phase convention (Helm_between_SDs, CSF/UCSF coefficients); built only by `from_pyci`, which applies `pyci_to_interleaved_phase`; `per_csf_thetas`' `reference_residual` (`contract_with_csf`) takes nothing else |
+| `_round_schedule` | every round's budget (round 1's uniform pool, the prior share, the scorer-driven rest); the one place that validates the round-1 knob and that every round funds its states (`ValueError`) |
+| `parse_first_round_uniform_frac`, `SCORERS_BLIND_TO_NEVER_SAMPLED_STATES` | the round-1 share as an exact fraction; the scorers `main.py` refuses under sector admission |
 | `ReoptScorerArgs`, `StateSnapshot`, `GlobalContext` | data passed to scorers |
 | `make_en_scorer` | exact PT: EN score over the full unseen-determinant distribution of each state; `explicit_access_to_qsense_amplitudes` toggles probability weighting (`--no_explicit_access_to_qsense_amplitudes`). It also records, per state and round, how many candidates its `DIV_GUARD` skip drops (`scorer.diagnostics`; `main.write_scorer_diagnostics` writes `scorer_diagnostics_<stem>.csv`). Without amplitude access every out-of-bag determinant of a state's list counts, zero-amplitude ones included (bug ledger O-33) |
 | `make_en_config_scorer` | `--adaptive_sampling_scorer en_config` (2026-10-16): spin-adapted EN per unseen spatial configuration P. D_P = (sqrt(gap² + 4\|r_P\|²) − gap)/2, with r_P = ⟨d\|H\|ψ0⟩ on P and gap = r_P·H_PP·r_P/\|r_P\|² − E0; ≥ 0. Needs `--enrich_between_rounds` (`main.py` refuses it otherwise; a configuration partly in the bag raises). Weight per configuration: its summed sampling probability, or 1 without amplitude access |
 | `make_residual_norm_scorer` | `residual_norm` (2026-10-16), the energy gradient: Σ ⟨d\|H\|ψ0⟩² over each state's unseen determinants (Ha²), i.e. EN without its denominator; without amplitude access zero-amplitude determinants count too (O-33) |
-| `two_state_lowering` (also behind admission's `two_state_energy_lowering`), `spatial_configuration_groups`, `configuration_hamiltonian_blocks`, `_make_unseen_residuals` | helpers of the two: the 2×2 lowering; determinants grouped by spatial occupation; per-configuration H blocks (PyCI, phase-converted to the interleaved convention, plus the core energy); one residual-operator call per round over every active state's unseen determinants (`ctx.extra['active_states']`, which `adaptive_sample` passes) |
+| `two_state_lowering`, `spatial_configuration_groups`, `configuration_hamiltonian_blocks`, `_make_unseen_residuals` | helpers of the two: the 2×2 lowering; determinants grouped by spatial occupation; per-configuration H blocks (PyCI, phase-converted to the interleaved convention, plus the core energy); one residual-operator call per round over every active state's unseen determinants (`ctx.extra['active_states']`, which `adaptive_sample` passes) |
 | `_make_en_bandit_core` | sliding-window (W) average + SW-UCB bonus (β); shared by the oracle-free scorers |
 | `make_en_bandit_loo_scorer` | oracle-free "deflated PT"/MLE: closed form q_d = c_d²(h_dd−E0)/(1−c_d²) |
 | `make_en_bandit_block_scorer` | oracle-free leave-out re-diagonalization of each state's latest batch |
@@ -284,40 +310,39 @@ due for removal. The paragraphs and table below describe the code before this ch
 | `P_MIN`, `COEFF_CUTOFF`, `DIV_GUARD` | numerical guards (`docs/adaptive_scorer_gauge_and_floors.md` §3) |
 
 `make_uniform_scorer` (`--adaptive_sampling_scorer uniform_sectors`, branch `sector-growth`) scores every active state the same; it is the
-uniform-allocation arm under sector growth.
+uniform-allocation arm under sector admission.
 
-Round 1 and gradual sector growth (2026-10-07, branch `sector-growth`;
-`docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, revision 7; `adaptive_sample` arguments, `main.py` options, driver options
-with dashes, sqdlab knobs of the same names):
+Round 1 (2026-10-07, branch `sector-growth`; `docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, revision 7;
+`adaptive_sample` arguments, `main.py` options, driver options with dashes, sqdlab knobs of the same names):
 
 | option | effect |
 |---|---|
 | `--first_round_uniform_frac` u | round 1 is one uniform pool of `ceil(u*N)` shots over the round-1 active states (no score exists yet); rounds 2..R split the rest evenly (`_split_budget(N - ceil(u*N), R - 1)`), all scorer-driven. A decimal as typed (`0.25`) or a fraction (`1/3`), converted through its text, so 0.1 is exactly 1/10 (`Fraction(0.1)` from the float would give 1001 shots at 1e4). Needs `--adaptation 1` and R ≥ 2. Unset: round 1 is `_split_budget(N, R)[0]` = ceil(N/R), still one uniform pool, which is exactly the former e = 0 schedule. File token `_firstrounduniformfrac<value>` (`/` written `-`) |
 | `--exploration` | **retired**: accepts only 0 (`main.py`, the driver and the sqdlab knob refuse anything else; `--read_only` post-processing of old samples still accepts their value). It was a uniform slice of every round (bug ledger R-43). Kept as an option, a driver dimension and a knob so TOMLs and resume keys stay valid; `_expl0.0` stays in file names |
-| `--gradual_sector_growth` with `--initial_sectors`, `--sector_step` | round 1 allocates only over the initial sectors; at the start of every later round every sector within `sector_step` of an active one joins (only sectors with states), until every built sector is active. Both settings are mandatory with the mode and an error without it (no defaults); every initial sector must have states (no phantom sectors); a run whose R rounds cannot reach every sector (too few rounds, or a gap in the set wider than the step) is refused with the number of rounds it needs. `--sector_expansions` was retired with the plan's revision 8 (owner, 2026-10-07): it could only stop growth short of the declared set, leaving sectors built but never sampled. File token `_sectors<s>_step<k>` |
+| `--initial_sectors` | the seed of sector admission (above): the seniority sectors whose states are built before round 1. File token `_sectors<s>`. With `--gradual_sector_growth` and `--sector_step` it was the first set of the growth schedule (removed 2026-11-18; `--sector_expansions` was retired on 2026-10-07) |
 
-- **Schedule and checks** live in `_round_schedule(N, R, u, states per sector, growth settings, scorer name)`. It raises `ValueError` when
-  round 1 has fewer shots than round-1 active states (the message gives the smallest N, and the smallest u when u is set), when the growth
-  settings are inconsistent or name a sector without states, when growth cannot reach every sector in R rounds, and when an approximate
-  scorer is used under growth. `adaptive_sample` calls
-  it before round 1; `main.round_schedule_options` calls it before any CSF is built (one stand-in state per sector), and `main.py` again
-  once the CSFs are counted (one UCSF per CSF, and a pair excitation keeps the seniority), before the UCSFs are built.
-- **Sectors under growth:** what `main.py` builds is what it always built, `--seniorities`, else 0..`--max_seniority` (default 4),
-  within the CSF window; growth must cover all of it.
-- **Who funds a newly opened sector:** rounds never reset; a sector opening after round 1 gets no extra batch and its states compete in
-  the scorer like every other active state. Exact PT scores a never-sampled state from its full unseen distribution (a fresh sector may
-  take most of a round: the scorer doing its job); `uniform_sectors` scores every active state the same. MLE, Good-Turing and block
-  deflated PT score a never-sampled state exactly 0 at β = 0 (and at the wrong scale for β > 0, negative result A6), so they are refused
-  under growth whatever β is; the Good-UCB scorer (`docs/unsolved/2026-10-06_en_bandit_goodturing_ucb.md`) is meant to be allowed there.
+- **Schedule and checks** live in `_round_schedule(N, R, u, number of states of round 1)`. It raises `ValueError` when
+  round 1 has fewer shots than round-1 active states (the message gives the smallest N, and the smallest u when u is set) and when a
+  later round has fewer shots than states (not under sector admission, whose later rounds are checked as they come).
+  `adaptive_sample` calls it before round 1; `main.round_schedule_options` calls it before any CSF is built (one stand-in state per
+  sector built before round 1), and `main.py` again once the CSFs are counted (one UCSF per CSF), before the UCSFs are built.
+- **Who funds a newly admitted sector:** rounds never reset; a sector admitted after round 1 gets no extra batch and its state competes
+  in the scorer like every other active state. Exact PT scores a never-sampled state from its full unseen distribution (a fresh sector
+  may take most of a round: the scorer doing its job); `uniform_sectors` scores every active state the same. MLE, Good-Turing and block
+  deflated PT score a never-sampled state exactly 0 at β = 0 (and at the wrong scale for β > 0, negative result A6), so `main.py`
+  refuses them with sector admission whatever β is; the Good-UCB scorer (`docs/unsolved/2026-10-06_en_bandit_goodturing_ucb.md`) is
+  meant to be allowed there.
 - **Old settings** map exactly (golden fixtures `test_suite/data/round_one_fixtures.json`, recorded from the code before the change and
   replayed draw for draw by `test_first_round_uniform_frac.py`): `--exploration_first_round` with e = 0.1 / 0.25 is u = 0.4 / 0.5 at R = 3
-  and 0.2 / `1/3` at R = 9 (u = e + (1 - e)/R); `--first_round_share` f is u = f; old growth with defaults is `--gradual_sector_growth`
-  with `--sector_step 2` whenever its expansions covered the set (the fixtures, and every 14o growth arm: step 4, two expansions, senset
-  0-2-4-6, the same active sectors in every round).
+  and 0.2 / `1/3` at R = 9 (u = e + (1 - e)/R); `--first_round_share` f is u = f. (The fixtures of the old growth runs, which mapped onto
+  `--gradual_sector_growth` with `--sector_step 2`, left the file with the growth schedule.)
 - **Legacy knobs:** `exploration_first_round`, `first_round_share` and `sector_expansions` are gone from `main.py` and the driver and stay
   in the registry as read-only knobs (`Knob.legacy`), so old rows fill their columns and old tokens (`_explfirstround`, `_firstshare`,
   `_expand`) parse; a generated
-  block that sets them is refused ("legacy knob, read-only"); the driver's resume key keeps them, so old flagged rows stay distinct. The
+  block that sets them is refused ("legacy knob, read-only"); the driver's resume key keeps them, so old flagged rows stay distinct.
+  `gradual_sector_growth`, `sector_step` and `en_csf_angle_donor_source` (2026-11-18) are legacy knobs
+  too, with one difference: about 100 stored experiment entries declare them, so a declaration still loads
+  (`Knob.declared_by_stored_studies`) and it is `sqdlab.sweep.plan` that refuses the experiment. The
   `exploration` column keeps its recorded meaning on old flag rows (the parameter of their enlarged round 1).
 - **Old growth records and round files:** a growth row written before the explicit mode (it has `initial_sectors` but no
   `gradual_sector_growth` key) reads `gradual_sector_growth = true` and a missing `sector_expansions` / `sector_step` as 2 (main.py's
@@ -330,21 +355,20 @@ with dashes, sqdlab knobs of the same names):
   else 1/R; `uniform_budget_share` equals it except on rows that spread a retired exploration slice (e + (1 - e)/R), is 1 for uniform
   sampling and undefined for `uniform_sectors` (no scorer to split the budget against; owner, 2026-10-07) (on old `first_round_share` rows
   it went from 1/R to f, a fix); `round1_share` labels growth runs by u (or the legacy share, or
-  "even"); `sector_growth` was renamed `gradual_sector_growth` (the knob, False for uniform sampling).
+  "even"); `sector_growth` was renamed `gradual_sector_growth` (the knob, False for uniform sampling; True where the funded
+  sectors expand over the rounds: a growth schedule in the runs until 2026-11-17, or sector admission, whose records made since
+  hold `initial_sectors` and no such key).
 - **Curve ids** (`plots.identity_name`, the `curve_id` column only, not experiment or directory names): the new knob adds
   `nogradualsectorgrowth` to every adaptive curve, and spin completion is named only when off (`noenrich`; owner, 2026-10-07).
 
-Sector admission (2026-10-13 to 15, branch `sector-admission`; `docs/unsolved/2026-10-14_sector_admission_pilot.md`):
+Sector admission's other pieces (2026-10-13 to 15, branch `sector-admission`;
+`docs/unsolved/2026-10-14_sector_admission_pilot.md`; the pool-based ones are listed as removed above):
 
 | piece | responsibility |
 |---|---|
-| `--sector_admission_scorer {support_residual_norm, two_state_energy_lowering}`, `--sector_admission_threshold` | with `--gradual_sector_growth` (its schedule is the envelope): from round 2 on, an envelope UCSF not yet admitted joins the active set if its score against the previous round's ψ0 exceeds the threshold; admitted states stay; only admitted states get shots, which the allocation scorer still splits. File token `_admit<Dres\|D2state><threshold>` |
-| `connected_to_psi0` | prefilter: a candidate's open-shell pattern within 4 flips of a ψ0 determinant with \|c\| ≥ `COEFF_CUTOFF` (drops the v = 0 candidates D_2state could still admit; bug ledger O-25) |
-| `ucsf_support_residuals` | r(d) = ⟨d\|H\|ψ0⟩ on every connected candidate's support, from one PyCI operator whose rows are the smaller of bag and supports (bug ledger R-51) |
-| `support_residual_norm`, `two_state_energy_lowering`, `capture_fraction` | D_res = ‖r‖² (Ha²), D_2state (Ha), f = v²/‖r‖²; all recorded per scored candidate in `round_history` |
-| `csf_span_screen.ucsf_diagonal_energies` | ⟨U\|H\|U⟩ per UCSF, cached in the UCSF entry (`ucsf_diagonal_energies.npy`; length-checked only, bug ledger O-27) |
-
-The candidates are the UCSFs `main.py` built in advance (fixed pool); nothing generates new sectors.
+| `--sector_admission_scorer support_residual_norm`, `--sector_admission_threshold`, `--initial_sectors` | from round 2 on, a sector not yet admitted joins the active set if its D_res against the previous round's ψ0 exceeds the threshold; admitted states stay; only admitted states get shots, which the allocation scorer still splits. File tokens `_sectors<seed>` and `_admitDres<threshold>`. A `--read_only` run accepts the scorer its sample was drawn with (also `two_state_energy_lowering`, file token `D2state`) |
+| `ucsf_support_residuals` | r(d) = ⟨d\|H\|ψ0⟩ on the determinants it is given, from one PyCI operator whose rows are the smaller of bag and determinants (bug ledger R-51); the `residual_norm` and `en_config` allocation scorers use it (`psi0_referenced_angles` uses the same operator, `pyci_coupling_to_bag`) |
+| `csf_span_screen.ucsf_diagonal_energies` | ⟨U\|H\|U⟩ per UCSF (`ucsf_diagonal_energies.npy` when given a cache entry; length-checked only, bug ledger O-27); computed for the states built at admission and kept in the rebuild cache, read by nothing since the D_2state score left (bug ledger O-42, finding 5) |
 
 `--en_bandit_skip_unfunded` (`remember_only_the_good_times`) stops a zero-shot round from writing a 0 score into the
 window. The scorers `product_space_en`, `string_novelty`, `diagonal` and the single `en_bandit` scorer are gone
@@ -725,7 +749,8 @@ name the final state after). Footprint: Fe2S2 (10e,10o) 1e7 R = 5, 0.41 + 0.26 M
 | `test_sweep_en_csf.py` (29) | sweep-driver parsing and config keys |
 | `test_sqdlab_*.py` (162 total on 2026-09-30) | registry, layout, loading, stats, power, tables, sweep planning, review regressions |
 | `test_sqdlab_pairing.py` (11) | pairing of runs across arms |
-| `test_first_round_uniform_frac.py` (68), `test_sector_growth.py` (21), `test_exploration_first_round.py` (4) | round-1 schedules: golden fixtures of the old options replayed draw for draw through the new ones (`test_suite/data/round_one_fixtures.json`), the R = 9 at `1/3` against R = 3 pairing, the round-1 guard, the growth mode and its checks in `main.py`, the legacy knobs |
+| `test_first_round_uniform_frac.py` (33), `test_sector_growth.py` (16), `test_exploration_first_round.py` (4) | round-1 schedules: golden fixtures of the old options replayed draw for draw through the new ones (`test_suite/data/round_one_fixtures.json`; its cases of the growth runs left with the growth schedule, 2026-11-18), the R = 9 at `1/3` against R = 3 pairing, the round-1 guard, the seed-sector check in `main.py`, the legacy knobs; the records and round files of the growth runs still key and parse |
+| `test_sector_admission_without_a_pool.py` (8), `test_sector_admission.py` (27), `test_sector_states_at_admission.py` | sector admission: the run replayed against `test_suite/data/sector_admission_without_a_pool_fixtures.json` (recorded at `219b9ba5`, where it drew what the same run over a pool of pre-built states drew); H ψ₀ on the generated determinants against explicit sums; a record made with the growth schedule and the same run without it share a resume key, a sqdlab cell and their round files; the states built at admission against the builder over a full pair selection |
 | `test_pair_ex_reverse_sign.py` (3) | one sign flip per reverse pair move (R-40) |
 | `test_ucj_string_order_and_split_spin.py` (3) | ffsim STRING order against ffsim's own alpha/beta split; the split-spin Davidson cap reaches FCI on the full Fe2S2 RHF-basis space (R-38, R-39) |
 

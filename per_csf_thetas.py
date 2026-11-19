@@ -1029,7 +1029,8 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
         Needs ``reference_residual`` and ``psi_ref=None``. Two passes: c1/c2 for every row of ``list_CSF`` first, then the
         donor table from the rows of ``list_CSF`` that qualify for the direct tier (not from the canonical CSFs of the donor
         seniority sectors, whose couplings are then not computed), then the borrowing. Borrowed angles never become donor
-        entries, and nothing depends on the order of ``list_CSF`` (main.py --en_csf_angle_donor_source; bug ledger O-29).
+        entries, and nothing depends on the order of ``list_CSF`` (the donors of every psi_0-referenced state since 2026-11-18,
+        sector_states_at_admission; bug ledger O-29).
         False (default): unchanged.
     reference_residual : utils_sample_reallocation_optimized.InterleavedDeterminantVector, optional
         r(d) = <d|H|psi_ref> on every determinant the angles need (psi0_referenced_angles builds it with from_pyci).

@@ -10,6 +10,9 @@ both generating data and reading it:
   ``<study.sweep_root>/<name>`` is named by concatenating every knob fixed in the entry
   (``Experiment.name``). Knobs given as lists are swept; lists one driver call cannot sweep
   (e.g. ``senset``) become one group subdirectory per value (``Experiment.groups``).
+  An entry that declares a knob main.py no longer has (``Knob.declared_by_stored_studies``:
+  the growth schedule, the donor source) loads and reports its stored
+  records as before; ``sqdlab.sweep.plan`` refuses to run it.
 
 Sections this module does not model (``benchmark``, ``ablation``, ``comparison``, ``power``, ``parity``,
 ``diagnostics``) are kept
@@ -217,7 +220,7 @@ def _existing(path: str, where: str) -> str:
     return rel
 
 
-_EN_CSF_ANGLE_OPTION_KNOBS = ("en_csf_angle_reference", "en_csf_angle_donor_source", "en_csf_angle_cap_magnitude")
+_EN_CSF_ANGLE_OPTION_KNOBS = ("en_csf_angle_reference", "en_csf_angle_cap_magnitude")
 
 
 _EN_CSF_ANGLE_RULE_KNOBS = ("angles", "avo", "enforce_spin_symmetry", "sector_admission_scorer", *_EN_CSF_ANGLE_OPTION_KNOBS)
@@ -238,7 +241,7 @@ def _en_csf_angle_option_errors(exp: "Experiment") -> list[str]:
             for values in product(*(cell.get(name) or defaults[name] for name in _EN_CSF_ANGLE_RULE_KNOBS)):
                 combination = dict(zip(_EN_CSF_ANGLE_RULE_KNOBS, values))
                 errors = en_csf_angle_option_errors(
-                    reference=combination["en_csf_angle_reference"], donor_source=combination["en_csf_angle_donor_source"],
+                    reference=combination["en_csf_angle_reference"],
                     pair_amplitude_source=combination["angles"], avo=bool(combination["avo"]), no_pairs=False,
                     adaptive_sampling=METHODS[method].adaptive,
                     enforce_spin_symmetry=bool(combination["enforce_spin_symmetry"]),

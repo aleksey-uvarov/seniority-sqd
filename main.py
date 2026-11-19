@@ -11,7 +11,6 @@ import sys
 import pyci
 import warnings
 from typing import Dict, List, Tuple, Optional, Union, Any
-from collections import Counter
 from scipy.sparse import SparseEfficiencyWarning
 
 warnings.filterwarnings("ignore", category=SparseEfficiencyWarning)
@@ -42,12 +41,9 @@ import open_shell_sectors
 from psi0_referenced_angles import read_pair_selection, stamped_pair_selection, write_pair_selection
 from sector_states_at_admission import SectorStatesAtAdmission
 from en_csf_angle_options import (
-    ADMISSION_SCORER_INDEPENDENT_OF_ANGLES,
     DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE,
-    DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
     DEFAULT_EN_CSF_ANGLE_REFERENCE,
     EN_CSF_ANGLE_CAP_MAGNITUDES,
-    EN_CSF_ANGLE_DONOR_SOURCES,
     EN_CSF_ANGLE_REFERENCES,
     en_csf_angle_file_infix,
     en_csf_angle_option_errors,
@@ -67,10 +63,9 @@ from utils_sample_reallocation_optimized import (
     make_pyci_diagonalizer,
     ground_state,
     SCORERS_BLIND_TO_NEVER_SAMPLED_STATES,
-    SECTOR_ADMISSION_SCORERS,
+    SECTOR_ADMISSION_SCORER,
     SECTOR_ADMISSION_FILE_TOKENS,
     _spinorb_to_ab,
-    active_sectors_by_round,
     open_shell_masks,
 )
 from orbital_rotation_utils import run_rotation_and_report
@@ -708,13 +703,13 @@ def validate_arguments(args: Any) -> None:
     if args.exploration != 0.0 and not args.read_only:
         # read_only post-processing of a sample written before the retirement may still carry its exploration
         raise ValueError("--exploration is retired; use --first_round_uniform_frac")
-    _growth_settings = (args.initial_sectors, args.sector_step)
-    if (args.first_round_uniform_frac is not None or args.gradual_sector_growth
-            or any(v is not None for v in _growth_settings)) and not args.adaptive_sampling:
-        raise ValueError("--first_round_uniform_frac, --gradual_sector_growth and its settings require --adaptive_sampling "
+    if (args.first_round_uniform_frac is not None or args.initial_sectors is not None) and not args.adaptive_sampling:
+        raise ValueError("--first_round_uniform_frac and --initial_sectors require --adaptive_sampling "
                          "(non-adaptive sampling has no rounds)")
-    if args.gradual_sector_growth and args.no_pairs:
-        raise ValueError("--gradual_sector_growth needs the UCSF states (it is not defined with --no_pairs)")
+    if args.initial_sectors is not None and args.sector_admission_scorer is None and not args.read_only:
+        # a --read_only run of a sample drawn under a growth schedule (until 2026-11-17) still carries its initial sectors
+        raise ValueError("--initial_sectors names the seed sectors of --sector_admission_scorer; without sector admission "
+                         "every state of the run's seniorities is built before round 1")
     if (args.sector_admission_scorer is None) != (args.sector_admission_threshold is None):
         raise ValueError("--sector_admission_scorer and --sector_admission_threshold go together")
     if args.sector_admission_scorer is not None:
@@ -726,9 +721,10 @@ def validate_arguments(args: Any) -> None:
             if args.initial_sectors is None:
                 raise ValueError("--sector_admission_scorer needs --initial_sectors: the seniority sectors whose states are built "
                                  "before round 1")
-            if args.sector_admission_scorer != ADMISSION_SCORER_INDEPENDENT_OF_ANGLES:
-                raise ValueError(f"--sector_admission_scorer {args.sector_admission_scorer} scores a sector's state, which does "
-                                 f"not exist before the sector is admitted; use {ADMISSION_SCORER_INDEPENDENT_OF_ANGLES}")
+            if args.sector_admission_scorer != SECTOR_ADMISSION_SCORER:
+                # the parser takes any name: a --read_only run of an older sample forwards the scorer it was drawn with
+                raise ValueError(f"--sector_admission_scorer {args.sector_admission_scorer}: the only scorer is "
+                                 f"{SECTOR_ADMISSION_SCORER} (a sector has no other score before its state exists)")
             if args.no_pairs or args.avo or args.pair_amplitude_source != "en-csf":
                 raise ValueError("--sector_admission_scorer builds the admitted sectors' UCSFs with en-csf angles: it needs "
                                  "--pair_amplitude_source en-csf, without --no_pairs and --avo")
@@ -736,9 +732,6 @@ def validate_arguments(args: Any) -> None:
                 raise ValueError("--sector_admission_scorer references an admitted sector's angles to the round's psi_0: it needs "
                                  "--en_csf_angle_reference previous_round_psi0 (fixed-reference angles are for runs over a fixed "
                                  "set of sectors)")
-            if not EN_CSF_ANGLE_DONOR_SOURCES[args.en_csf_angle_donor_source].rebuild_admitted_candidates_only:
-                raise ValueError("--sector_admission_scorer needs --en_csf_angle_donor_source round_admitted_candidates: the "
-                                 "admitted sectors' states are the only ones that exist")
             if args.ucsf_pair_excitation_order not in ORDERS_FROM_THE_SECTOR_ALONE:
                 raise ValueError(f"--sector_admission_scorer needs a pair order computed from the sector alone "
                                  f"(--ucsf_pair_excitation_order, one of {', '.join(ORDERS_FROM_THE_SECTOR_ALONE)}); "
@@ -761,7 +754,7 @@ def validate_arguments(args: Any) -> None:
     if not args.read_only:
         # a --read_only run builds no UCSFs, so the angle options have no effect there (post-processing forwards them)
         errors = en_csf_angle_option_errors(
-            reference=args.en_csf_angle_reference, donor_source=args.en_csf_angle_donor_source,
+            reference=args.en_csf_angle_reference,
             pair_amplitude_source=args.pair_amplitude_source, avo=args.avo, no_pairs=args.no_pairs,
             adaptive_sampling=args.adaptive_sampling, enforce_spin_symmetry=args.enforce_spin_symmetry,
             sector_admission_scorer=args.sector_admission_scorer, cap_magnitude=args.en_csf_angle_cap_magnitude)
@@ -769,8 +762,9 @@ def validate_arguments(args: Any) -> None:
             raise ValueError("; ".join(f"--{e}" for e in errors))
         if (EN_CSF_ANGLE_REFERENCES[args.en_csf_angle_reference].rebuilds_candidates_each_admission_round
                 and args.export_pair_amplitudes):
-            # the export holds the round-1 (fixed-reference) angles; the rebuilt angles are not written anywhere but the
-            # round summary's rebuild_* columns, so the export would describe angles the run did not sample from
+            # the export holds the round-1 (fixed-reference) angles; the angles of the admitted sectors' states are not
+            # written anywhere but the round summary's rebuild_* columns, so the export would describe angles the run did
+            # not sample from
             raise ValueError(f"--export_pair_amplitudes is not implemented with --en_csf_angle_reference "
                              f"{args.en_csf_angle_reference} (it would write the fixed reference's angles)")
     if args.rotate_orbitals and args.split_spins:
@@ -826,36 +820,26 @@ def round_schedule_options(args, target_seniorities: Optional[List[int]], nelec:
     """Check the adaptive round schedule before any CSF is built; return the schedule options of adaptive_sample.
 
     All validation lives in utils_sample_reallocation_optimized._round_schedule; it runs here with one stand-in state
-    per sector of the set this run builds (--seniorities, else 0..--max_seniority, within the CSF window), and again
-    in main once the CSFs are counted. Under --gradual_sector_growth an initial sector outside that set, or a set the
-    growth cannot cover in --adaptive_n_rounds rounds, is an error.
+    per sector of the set this run builds before round 1 (the seed sectors under sector admission, else --seniorities or
+    0..--max_seniority, within the CSF window), and again in main once the CSFs are counted. A seed sector outside the
+    run's seniorities is an error.
     """
     sen_window_max = per_csf_thetas.max_attainable_seniority(
         args.highest_mo_csf - args.lowest_mo_csf + 1, nelec - 2 * args.lowest_mo_csf)
     sector_universe = [s for s in (target_seniorities if target_seniorities is not None
                                    else range(0, args.max_seniority + 1, 2)) if s <= sen_window_max]
-    initial_sectors = [int(x) for x in args.initial_sectors.split("-")] if args.initial_sectors is not None else None
+    schedule_options = dict(adaptation=args.adaptation)
     if args.sector_admission_scorer is not None:
         # Round 1's active states are the seed sectors'; from round 2 on every sector H connects to psi_0 is a candidate.
+        initial_sectors = [int(x) for x in args.initial_sectors.split("-")]
         phantom = sorted(set(initial_sectors) - set(sector_universe))
         if phantom:
             raise ValueError(f"initial sectors {phantom} are not among the run's seniorities {sector_universe}")
-        if args.gradual_sector_growth or args.sector_step is not None:
-            # accepted from commands written for the pool of states (until 2026-11-17), where growth set the envelope
-            if not args.gradual_sector_growth or args.sector_step is None or active_sectors_by_round(
-                    sector_universe, initial_sectors, args.sector_step, 2)[1] != frozenset(sector_universe):
-                raise ValueError("with --sector_admission_scorer every sector is a candidate from round 2: a growth schedule "
-                                 "that opens sectors later (--gradual_sector_growth with a --sector_step that does not reach "
-                                 "every seniority in one step) is not available")
-        schedule_options = dict(adaptation=args.adaptation, scorer_name=args.adaptive_sampling_scorer)
-        _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac,
-                        {s: 1 for s in initial_sectors}, sector_admission=True, **schedule_options)
-        return schedule_options
-    schedule_options = dict(adaptation=args.adaptation, gradual_sector_growth=args.gradual_sector_growth,
-                            initial_sectors=initial_sectors, sector_step=args.sector_step,
-                            scorer_name=args.adaptive_sampling_scorer)
-    _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac,
-                    {s: 1 for s in sector_universe}, **schedule_options)
+        _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac, len(initial_sectors),
+                        sector_admission=True, **schedule_options)
+    else:
+        _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac, len(sector_universe),
+                        **schedule_options)
     return schedule_options
 
 
@@ -1170,47 +1154,43 @@ def make_parser():
                              "(0.25, converted through its text, so 0.1 is exactly 1/10) or a fraction such as 1/3. Needs "
                              "--adaptation 1. Default: round 1 is an even 1/R share.",
                         type=str, default=None)
-    parser.add_argument("--gradual_sector_growth", action="store_true",
-                        help="Adaptive sampling only: round 1 allocates only over --initial_sectors; at the start of every later "
-                             "round every sector within --sector_step of an active one is added, until every generated sector is "
-                             "active (an error if --adaptive_n_rounds rounds cannot get there). Both are then mandatory. The "
-                             "approximate scorers (en_bandit_loo, en_bandit_loo_goodturing, en_bandit_block) are refused under it: "
-                             "they score never-sampled states 0.")
     parser.add_argument("--initial_sectors",
-                        help="With --gradual_sector_growth (mandatory there, an error without it): the seniority sectors round 1 "
-                             "allocates over, dash separated (e.g. '0' or '0-2-4'); each must be among the generated sectors.",
+                        help="With --sector_admission_scorer (mandatory there, an error without it): the seed, i.e. the "
+                             "seniority sectors whose states are built before round 1 and that round 1 allocates over, dash "
+                             "separated (e.g. '0' or '0-2-4'); each must be among the run's seniorities. File token "
+                             "_sectors<value>.",
                         type=str, default=None)
-    parser.add_argument("--sector_step",
-                        help="With --gradual_sector_growth (mandatory there): each round adds every sector within this many "
-                             "seniorities of an active one (2: the neighbours +-2; 4: {0} -> {0, 2, 4} -> {0, 2, 4, 6, 8}).",
-                        type=int, default=None)
-    parser.add_argument("--sector_admission_scorer", choices=sorted(SECTOR_ADMISSION_SCORERS), default=None,
-                        help="With --gradual_sector_growth (whose schedule becomes the envelope): from round 2 on, admit an envelope "
-                             "state only once H connects its open-shell pattern to the previous round's ground state psi_0 and this "
-                             "score exceeds --sector_admission_threshold; only admitted states get shots, admitted states stay. "
-                             "support_residual_norm: ||<d|H|psi_0>||^2 over the state's determinants (Ha^2). "
-                             "two_state_energy_lowering: the exact energy decrease of adding the state to psi_0 alone (Ha). "
-                             "Independent of --adaptive_sampling_scorer, which still allocates the shots of the admitted states.")
+    # no argparse choices: a --read_only run forwards the scorer its sample was drawn with (also two_state_energy_lowering,
+    # which scored the pre-built states of the runs until 2026-11-17); validate_arguments checks the name of every other run
+    parser.add_argument("--sector_admission_scorer", default=None,
+                        help="Sector admission: the states of the seed sectors (--initial_sectors) are built before round 1; "
+                             "from round 2 on a sector (an open-shell pattern) is admitted once H connects it to the previous "
+                             "round's ground state psi_0 and this score exceeds --sector_admission_threshold, and its state is "
+                             "built then; only admitted states get shots, admitted states stay. The one scorer, "
+                             f"{SECTOR_ADMISSION_SCORER}: ||<d|H|psi_0>||^2 over the sector's determinants (Ha^2). "
+                             "Independent of --adaptive_sampling_scorer, which still allocates the shots of the admitted "
+                             "states. Needs --pair_amplitude_source en-csf, --en_csf_angle_reference previous_round_psi0, a "
+                             "pair order computed from the sector alone, and the pair window equal to the CSF window.")
     parser.add_argument("--sector_admission_threshold", type=float, default=None,
-                        help="With --sector_admission_scorer (mandatory there): the score a candidate must exceed to be admitted, "
+                        help="With --sector_admission_scorer (mandatory there): the score a sector must exceed to be admitted, "
                              "in the scorer's units.")
     parser.add_argument("--en_csf_angle_reference", choices=sorted(EN_CSF_ANGLE_REFERENCES),
                         default=DEFAULT_EN_CSF_ANGLE_REFERENCE,
                         help="The reference of the en-csf angles (en_csf_angle_options.py). fixed_reference (default): the "
                              "reference --theta_ref_seniority / --theta_ref_hf select, every UCSF built once before sampling. "
                              "previous_round_psi0 (needs --sector_admission_scorer and --enforce_spin_symmetry, bug ledger "
-                             "O-28): at every admission round each candidate UCSF is rebuilt with angles referenced to the "
-                             "previous round's ground state psi_0 (psi_ref := psi_0, E_ref := E_0) before it is scored; an "
-                             "admitted state keeps those angles, a candidate that is not admitted is rebuilt again at the next "
-                             "admission round, and the round-1 states keep the fixed reference's angles "
-                             "(psi0_referenced_angles.py). Every en-csf angle is capped either way (bug ledger O-31; "
-                             "--en_csf_angle_cap_magnitude).")
+                             "O-28): the state of a sector admitted in a round is built with angles referenced to the "
+                             "previous round's ground state psi_0 (psi_ref := psi_0, E_ref := E_0), a row whose c1 or c2 "
+                             "vanishes borrowing its angle from the direct rows of the sectors admitted in the same round "
+                             "(bug ledger O-29); an admitted state keeps those angles, and the round-1 (seed) states keep the "
+                             "fixed reference's angles (psi0_referenced_angles.py, sector_states_at_admission.py). Every "
+                             "en-csf angle is capped either way (bug ledger O-31; --en_csf_angle_cap_magnitude).")
     parser.add_argument("--en_csf_angle_cap_magnitude", choices=sorted(EN_CSF_ANGLE_CAP_MAGNITUDES),
                         default=DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE,
                         help="The largest |theta| of every en-csf angle, after the donor mean (en_csf_angle_options.py): "
                              "quarter_pi (default), fifth_pi, sixth_pi or third_pi. At pi/4 cos = sin, and routes of a UCSF's "
                              "pair-gate expansion that reach one pair configuration cancel exactly (bug ledger O-36). Applies to "
-                             "the fixed-reference UCSFs and to the psi_0-rebuilt ones; a non-default value has its own UCSF "
+                             "the fixed-reference UCSFs and to the psi_0-referenced ones; a non-default value has its own UCSF "
                              "cache entry. Output file names carry no token for it: one value per output directory.")
     parser.add_argument("--ucsf_pair_excitation_order", choices=list(UCSF_PAIR_EXCITATION_ORDERS),
                         default=DEFAULT_UCSF_PAIR_EXCITATION_ORDER,
@@ -1238,16 +1218,6 @@ def make_parser():
                              "over the CSF window: the order is then an orbital-index distance, not an energy distance (owner's "
                              "test on Fe2S2, 2026-11-16). Off by default. Not in the UCSF cache key: the order computed is the "
                              "same index distance either way.")
-    parser.add_argument("--en_csf_angle_donor_source", choices=sorted(EN_CSF_ANGLE_DONOR_SOURCES),
-                        default=DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
-                        help="With --en_csf_angle_reference previous_round_psi0: where a rebuilt row whose c1 or c2 vanishes "
-                             "borrows its angle from (bug ledger O-29). connected_seniority_sectors (default): the canonical "
-                             "CSFs of the seniority sectors within 4 of psi_0's. round_candidates (owner, 2026-10-20): the "
-                             "rows of all the round's candidates that qualify for the direct tier, before admission (two "
-                             "passes; the donor sectors' couplings are not computed). round_admitted_candidates (cheaper): "
-                             "the candidates are scored first and only the admitted ones are rebuilt, borrowing from each "
-                             "other's direct rows; needs --sector_admission_scorer support_residual_norm, the score that "
-                             "does not depend on the angles.")
     parser.add_argument("--per_state_seeding", action="store_true",
                         help="Draw state i's shots (round r) from default_rng([seed, r, i]) instead of one RNG "
                              "stream shared by all states, so a state's random numbers no longer depend on the "
@@ -1394,7 +1364,7 @@ def write_round_summary(round_summary: List[Dict[str, Any]], output_dir: str, fi
     fieldnames = ["round", "n_active", "new_this_round", "enriched_this_round",
                   "cumulative_unique_dets", "E0", "diag_tol", "active_sectors",
                   "n_admitted", "n_candidates", "n_newly_admitted"]
-    # --en_csf_angle_reference previous_round_psi0 adds the rebuild_* columns (absent otherwise: the file is unchanged)
+    # sector admission adds the rebuild_* columns: the build of the admitted sectors' states (absent otherwise)
     rebuild_fields = ([f"rebuild_{k}" for k in SectorStatesAtAdmission.SUMMARY_FIELDS]
                       if any(f"rebuild_{k}" in row for row in round_summary for k in SectorStatesAtAdmission.SUMMARY_FIELDS)
                       else [])
@@ -1713,10 +1683,9 @@ if __name__=="__main__":
             _checkpoint("csf_span_screen")
 
         if args.adaptive_sampling:
-            # One UCSF per CSF, and a pair excitation keeps the seniority, so the CSF counts are the states' sector sizes:
-            # a configuration whose round 1 cannot fund every active state fails here, before the UCSFs are built.
-            _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac,
-                            Counter(seniority(csf[0][0]) for csf in filtered_CSFs),
+            # One UCSF per CSF, so the CSF count is the number of states of round 1: a configuration whose round 1 cannot
+            # fund every active state fails here, before the UCSFs are built.
+            _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac, len(filtered_CSFs),
                             sector_admission=admits_sectors, **schedule_options)
 
 
@@ -2108,8 +2077,6 @@ if __name__=="__main__":
                 enrich_list_fn=spin_complete_determinant_list if args.enrich_between_rounds else None,
                 per_state_seed=args.seed if args.per_state_seeding else None,
                 first_round_uniform_frac=args.first_round_uniform_frac,
-                sector_of=({uid: int(uid.rsplit("lead_sen=", 1)[1]) for _, uid in tagged_states}
-                           if args.gradual_sector_growth and not admits_sectors else None),
                 sector_admission_scorer=args.sector_admission_scorer,
                 sector_admission_threshold=args.sector_admission_threshold,
                 on_round_ground_state=keep_round_ground_state if args.export_subspace_ground_states else None,
@@ -2120,8 +2087,9 @@ if __name__=="__main__":
                 **schedule_options,
             )
             if admits_sectors:
-                # the rebuilt angles' tiers, one line per admission round (the [THETA] line describes the round-1 angles);
-                # to stderr like [THETA], parsed by the sweep driver into the record's theta_tiers_rebuilt
+                # the tiers of the angles of the admitted sectors' states, one line per admission round (the [THETA] line
+                # describes the round-1 angles); to stderr like [THETA], parsed by the sweep driver into the record's
+                # theta_tiers_rebuilt
                 for row in round_summary:
                     if row.get("rebuild_rebuilt"):
                         print(f"[THETA_REBUILD] round={row['round']} "
@@ -2162,16 +2130,16 @@ if __name__=="__main__":
                     _adaptive_sampling_infix += "_enrichrounds"
                 if args.enforce_spin_symmetry:
                     _adaptive_sampling_infix += f"_spinS{TOTAL_SPIN}"
-                if args.gradual_sector_growth:
-                    _adaptive_sampling_infix += (
-                        f"_sectors{args.initial_sectors}_step{args.sector_step}")
+                if args.initial_sectors is not None:
+                    # the seed sectors of sector admission (the files of the runs until 2026-11-17 add _step<k>: the step
+                    # of their growth schedule)
+                    _adaptive_sampling_infix += f"_sectors{args.initial_sectors}"
                 if args.first_round_uniform_frac is not None:
                     _adaptive_sampling_infix += f"_firstrounduniformfrac{args.first_round_uniform_frac.replace('/', '-')}"
                 if args.sector_admission_scorer is not None:
                     _adaptive_sampling_infix += (f"_admit{SECTOR_ADMISSION_FILE_TOKENS[args.sector_admission_scorer]}"
                                                  f"{args.sector_admission_threshold}")
-                _adaptive_sampling_infix += en_csf_angle_file_infix(args.en_csf_angle_reference,
-                                                                    args.en_csf_angle_donor_source)
+                _adaptive_sampling_infix += en_csf_angle_file_infix(args.en_csf_angle_reference)
                 # en_bandit_loo/en_bandit_block/en_bandit_loo_goodturing are parameterized
                 # by window and beta; without these in the filename, different window/beta
                 # runs of the same scorer collide and silently overwrite each other's

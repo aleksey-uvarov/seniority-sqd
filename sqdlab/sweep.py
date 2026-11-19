@@ -76,8 +76,24 @@ def cache_key(fcidump: Path, values: dict) -> str:
         ucsf_pair_excitation_order=values.get('pair_order',DEFAULT_PAIR_ORDER))[0]
 
 
-def plan(study: Study, exp: Experiment, *, replicates=None, only=None) -> list[Call]:
+def knobs_main_no_longer_has(exp: Experiment) -> list[str]:
+    """The knobs ``exp`` declares whose main.py option is gone (``Knob.declared_by_stored_studies``), in registry order."""
+    if exp.driver!='qsense':return []
+    declared={name for layer in (exp.knobs,*exp.method_knobs.values(),exp.post or {}) for name in layer}
+    return [name for name,knob in KNOBS.items() if name in declared and knob.declared_by_stored_studies]
+
+
+def plan(study: Study, exp: Experiment, *, replicates=None, only=None, processing_only=False) -> list[Call]:
+    """The driver calls of ``exp``: warm-ups, then per group, method and replicate the sampling call and, with a ``post``
+    section, the post-processing call of its samples. ``processing_only``: the post-processing calls alone, which is all an
+    experiment that declares a knob main.py no longer has can still be planned for (they read its stored samples)."""
     if not exp.generate:raise ValueError(f'{exp.name} is legacy data; select a generation recipe')
+    removed=knobs_main_no_longer_has(exp)
+    if removed and not (processing_only and exp.post is not None):
+        raise ValueError(f'{exp.name} declares {removed}, which main.py no longer has (removed 2026-11-18 with the pool of '
+                         'pre-built states: the growth schedule, the donor source). Its stored records '
+                         'load and report; it cannot be run again'
+                         +(' (its stored samples can still be post-processed: --stage pp)' if exp.post is not None else ''))
     calls=[];warmups={};names={};root=REPO_ROOT/exp.path
     reps=exp.replicates if replicates is None else tuple(replicates)
     if set(reps)-set(exp.replicates):raise ValueError('Requested replicates must be declared in the experiment')
@@ -91,7 +107,7 @@ def plan(study: Study, exp: Experiment, *, replicates=None, only=None) -> list[C
             knobs=applicable_knobs(exp.cell_knobs(group,method),method) if exp.driver=='qsense' else exp.knobs
             # no warm-up under sector admission: its runs build the seed sectors' states themselves and every other state when its
             # sector is admitted (sector_states_at_admission.py), so there is no pool of states to build first
-            if exp.driver=='qsense' and not knobs.get('sector_admission_scorer'):
+            if exp.driver=='qsense' and not processing_only and not knobs.get('sector_admission_scorer'):
                 cache_knobs={name:knobs.get(name,k.defaults()) for name,k in KNOBS.items() if k.ucsf_key}
                 cache_knobs={k:v for k,v in cache_knobs.items() if v}
                 for vals in product(*cache_knobs.values()):
@@ -123,14 +139,15 @@ def plan(study: Study, exp: Experiment, *, replicates=None, only=None) -> list[C
                     continue
                 out=method_dir(root,group.name,rep,method)
                 mode='sample_only' if exp.post is not None else 'full'
-                argv=[sys.executable,str(DRIVER),'--molecule-input',str(molecule),
-                      *driver_args(knobs,method,call=mode),'--output-dir',str(out),
-                      '--cache-dir',str(REPO_ROOT/exp.cache_dir),'--seed',str(seed),'--match-seed',
-                      '--export-allocation','--n-jobs',str(jobs('sampling',method)),'--nparal','1']
-                if mode=='sample_only':argv.append('--sample-only')
-                if method != 'uniform':argv.append('--export-round-history')
-                if exp.export_subspace_ground_states:argv.append('--export-subspace-ground-states')
-                calls.append(Call('sample' if exp.post is not None else 'full',group.name,rep,method,tuple(argv),out,seed))
+                if not processing_only:
+                    argv=[sys.executable,str(DRIVER),'--molecule-input',str(molecule),
+                          *driver_args(knobs,method,call=mode),'--output-dir',str(out),
+                          '--cache-dir',str(REPO_ROOT/exp.cache_dir),'--seed',str(seed),'--match-seed',
+                          '--export-allocation','--n-jobs',str(jobs('sampling',method)),'--nparal','1']
+                    if mode=='sample_only':argv.append('--sample-only')
+                    if method != 'uniform':argv.append('--export-round-history')
+                    if exp.export_subspace_ground_states:argv.append('--export-subspace-ground-states')
+                    calls.append(Call('sample' if exp.post is not None else 'full',group.name,rep,method,tuple(argv),out,seed))
                 if exp.post is not None:
                     samples=samples_dir(root,group.name,rep,method,molecule);out=pp_dir(samples,exp.pp_label)
                     argv=[sys.executable,str(DRIVER),'--molecule-input',str(molecule),
@@ -317,7 +334,7 @@ def main(argv=None):
     any_calls=False;warmups=set()
     for exp in experiments:
         calls=plan(study,exp,replicates=[int(x) for x in args.replicates.split(',')] if args.replicates else None,
-                   only=args.only.split(',') if args.only else None)
+                   only=args.only.split(',') if args.only else None,processing_only=args.stage=='pp')
         if args.stage:calls=[c for c in calls if c.stage==args.stage]
         unique=[]
         for call in calls:

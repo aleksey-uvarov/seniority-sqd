@@ -1,9 +1,12 @@
-"""adaptive_sample with sector admission and no pool (sector_states_fn): a state exists only once its sector is admitted.
+"""adaptive_sample with sector admission (sector_states_fn): a state exists only once its sector is admitted.
 
-The reference is the same run over a pool that holds every sector's state from the start (gradual sector growth with every
-sector open from round 2, D_res admission). With the same states, ranks and seeds the two must draw the same determinants
-with the same shots in every round: the pool is not part of the method, only a way to run it."""
+The reference is test_suite/data/sector_admission_without_a_pool_fixtures.json, recorded from the code of commit 219b9ba5,
+the last one that could also run the same case over a pool that held every sector's state from the start (gradual sector
+growth with every sector open from round 2, D_res admission). There the two drew the same determinants with the same shots
+in every round (the pool was not part of the method, only a way to run it), and the record holds what they drew.
+Recorded by test_suite/data/record_sector_admission_without_a_pool_fixtures.py, which runs on that commit only."""
 import itertools
+import json
 import os
 import sys
 
@@ -17,11 +20,12 @@ if _ROOT not in sys.path:
 from pyscf import ao2mo, gto, scf, tools  # noqa: E402
 
 import utils_sample_reallocation_optimized as sampler  # noqa: E402
-from csf_span_screen import ucsf_diagonal_energies  # noqa: E402
 from fcidump_orbene import fcidump_to_utilcsf  # noqa: E402
 from utilcsf import obt_phys_spatial_to_spin, occupation_decimals, tbt_phys_spatial_to_spin  # noqa: E402
 
 THRESHOLD = 1e-6
+FIXTURES = os.path.join(_ROOT, "test_suite", "data", "sector_admission_without_a_pool_fixtures.json")
+SCORERS = {"exact_pt": sampler.make_en_scorer, "uniform": lambda args: sampler.make_uniform_scorer()}
 
 
 @pytest.fixture(scope="module")
@@ -56,18 +60,6 @@ def _args(h6):
                                    explicit_access_to_qsense_amplitudes=False)
 
 
-def _with_a_pool(h6, shots, rounds, scorer):
-    tagged = [(h6["states"][m], h6["tags"][m][0]) for m in h6["masks"]]
-    args = _args(h6)
-    energies = ucsf_diagonal_energies([state for state, _ in tagged], h6["path"], h6["nelec"])
-    return sampler.adaptive_sample(
-        tagged_states=tagged, total_shots=shots, wisdom={uid: 1.0 for _, uid in tagged}, scorer=scorer(args),
-        rng=np.random.default_rng(0), scorer_args=args, adaptation=1.0, n_rounds=rounds, per_state_seed=5,
-        sector_of={uid: int(uid.rsplit("lead_sen=", 1)[1]) for _, uid in tagged}, gradual_sector_growth=True, initial_sectors=[0],
-        sector_step=6, sector_admission_scorer="support_residual_norm", sector_admission_threshold=THRESHOLD,
-        ucsf_diagonal_energy_by_uid={uid: float(e) for (_, uid), e in zip(tagged, energies)})
-
-
 def _without_a_pool(h6, shots, rounds, scorer, built=None, **keywords):
     seed = h6["masks"][0]
     args = _args(h6)
@@ -77,42 +69,61 @@ def _without_a_pool(h6, shots, rounds, scorer, built=None, **keywords):
             built.append(list(masks))
         return {mask: h6["states"][mask] for mask in masks}, {}
 
-    options = dict(rank_of_uid={h6["tags"][seed][0]: 0}, sector_tag_fn=h6["tags"].get, sector_states_fn=sector_states)
+    options = dict(rank_of_uid={h6["tags"][seed][0]: 0}, sector_tag_fn=h6["tags"].get, sector_states_fn=sector_states,
+                   sector_admission_scorer="support_residual_norm", sector_admission_threshold=THRESHOLD)
     options.update(keywords)
     return sampler.adaptive_sample(
         tagged_states=[(h6["states"][seed], h6["tags"][seed][0])], total_shots=shots, wisdom={h6["tags"][seed][0]: 1.0},
         scorer=scorer(args), rng=np.random.default_rng(0), scorer_args=args, adaptation=1.0, n_rounds=rounds, per_state_seed=5,
-        sector_admission_scorer="support_residual_norm", sector_admission_threshold=THRESHOLD, **options)
+        **options)
 
 
-@pytest.mark.parametrize("scorer", [sampler.make_en_scorer, lambda args: sampler.make_uniform_scorer()], ids=["exact_pt", "uniform"])
+@pytest.fixture(scope="module")
+def recorded():
+    with open(FIXTURES) as handle:
+        fixtures = json.load(handle)
+    assert fixtures["threshold"] == THRESHOLD
+    return {(case["scorer"], case["shots"], case["rounds"]): case for case in fixtures["cases"]}
+
+
+@pytest.mark.parametrize("scorer", sorted(SCORERS))
 @pytest.mark.parametrize("shots, rounds", [(3000, 3), (20000, 5)])
-def test_a_run_without_a_pool_draws_what_the_same_run_over_a_pool_draws(h6, shots, rounds, scorer):
-    bag_pool, used_pool, history_pool, summary_pool = _with_a_pool(h6, shots, rounds, scorer)
+def test_a_run_draws_what_the_same_run_over_a_pool_of_every_sectors_state_drew(h6, recorded, shots, rounds, scorer):
+    case = recorded[(scorer, shots, rounds)]
     built = []
-    bag, used, history, summary = _without_a_pool(h6, shots, rounds, scorer, built)
-    assert [int(sd[1][0]) for sd in bag] == [int(sd[1][0]) for sd in bag_pool] and len(bag) > 100
-    assert used == {uid: n for uid, n in used_pool.items() if uid in used} and sum(used.values()) == shots
-    assert all(n == 0 for uid, n in used_pool.items() if uid not in used)
-    for mine, theirs in zip(summary, summary_pool):
-        assert all(mine[k] == theirs[k] for k in ("E0", "n_admitted", "n_newly_admitted", "new_this_round", "cumulative_unique_dets"))
+    bag, used, history, summary = _without_a_pool(h6, shots, rounds, SCORERS[scorer], built)
+    assert [int(sd[1][0]) for sd in bag] == case["bag"] and len(bag) > 100
+    assert used == case["shots_by_uid"] and sum(used.values()) == shots
+    assert len(summary) == len(case["summary"]) == rounds
+    for mine, theirs in zip(summary, case["summary"]):
+        assert all(mine[k] == theirs[k] for k in ("round", "n_active", "n_admitted", "n_candidates", "n_newly_admitted",
+                                                  "new_this_round", "cumulative_unique_dets"))
+        assert mine["E0"] == pytest.approx(theirs["E0"], rel=0, abs=1e-9)
     assert summary[1]["n_newly_admitted"] > 3
-    # the same rows for every state that was ever active; a sector that is scored and not admitted has a row with its score
+    # the same rows: every state that was ever active, and every sector that was scored and not admitted (its score, no shots)
     rows = {(row["round"], row["uid"]): row for row in history}
-    rows_pool = {(row["round"], row["uid"]): row for row in history_pool}
-    active_pool = {key for key, row in rows_pool.items() if row["active"]}
-    assert {key for key, row in rows.items() if row["active"]} == active_pool
-    for key in active_pool:
-        assert all(rows[key][k] == rows_pool[key][k] for k in ("shots_round_total", "shots_cumulative", "new_dets_this_round", "seen_count"))
-        assert rows[key]["score"] == pytest.approx(rows_pool[key]["score"], rel=1e-10, abs=1e-14) if rows_pool[key]["score"] is not None \
-            else rows[key]["score"] is None
-    scored = {key: row["admission_score"] for key, row in rows.items() if row["admission_score"] is not None}
-    scored_pool = {key: row["admission_score"] for key, row in rows_pool.items() if row["admission_score"] is not None}
-    assert scored and all(scored.get(key, 0.0) == pytest.approx(value, rel=1e-10, abs=1e-14) for key, value in scored_pool.items())
-    assert all(key in scored_pool or value < 1e-20 for key, value in scored.items())
+    rows_recorded = {(row["round"], row["uid"]): row for row in case["history"]}
+    assert set(rows) == set(rows_recorded)
+    for key, theirs in rows_recorded.items():
+        mine = rows[key]
+        assert all(mine[k] == theirs[k] for k in ("shots_round_total", "shots_cumulative", "new_dets_this_round", "seen_count", "active"))
+        for k in ("score", "admission_score"):
+            assert mine[k] is None if theirs[k] is None else mine[k] == pytest.approx(theirs[k], rel=1e-8, abs=1e-14)
+        assert mine["admission_support_residual_norm"] == mine["admission_score"]
+    assert any(row["admission_score"] is not None and not row["active"] for row in history)
     # every sector was built once, in the round that admitted it, in rank order
     ranks = [[h6["tags"][mask][1] for mask in masks] for masks in built]
+    assert ranks == case["built_ranks"]
     assert all(r == sorted(r) for r in ranks) and len(set(itertools.chain(*ranks))) == sum(map(len, ranks)) == len(used) - 1
+
+
+def test_admission_and_the_exact_pt_scorer_of_a_round_share_one_residual(h6, monkeypatch):
+    calls = []
+    residual_outside_bag = sampler.residual_outside_bag
+    monkeypatch.setattr(sampler, "residual_outside_bag", lambda *a, **k: calls.append(len(a[0])) or residual_outside_bag(*a, **k))
+    _, _, _, summary = _without_a_pool(h6, 3000, 3, sampler.make_en_scorer)
+    # one residual per round with a ground state (rounds 2 and 3), on that round's bag
+    assert calls == [row["cumulative_unique_dets"] for row in summary[:2]]
 
 
 def test_a_sector_the_run_does_not_admit_is_neither_scored_nor_built(h6):
@@ -168,12 +179,20 @@ def test_a_window_narrower_than_the_orbital_space_keeps_only_its_determinants_in
     assert sampler.sector_residual_norms(sampler.round_residual_outside_bag(args, sds, 0.0, psi0)) == confined
 
 
-def test_the_options_of_a_run_without_a_pool_are_checked(h6):
+def test_the_options_of_sector_admission_are_checked(h6):
     scorer = sampler.make_en_scorer
     with pytest.raises(ValueError, match="sector_tag_fn"):
         _without_a_pool(h6, 3000, 3, scorer, sector_tag_fn=None)
-    with pytest.raises(ValueError, match="gradual sector growth"):
-        _without_a_pool(h6, 3000, 3, scorer, gradual_sector_growth=True, initial_sectors=[0], sector_step=6,
-                        sector_of={h6["tags"][h6["masks"][0]][0]: 0})
+    with pytest.raises(ValueError, match="sector_states_fn go together"):       # no state of a sector exists before it is admitted
+        _without_a_pool(h6, 3000, 3, scorer, sector_states_fn=None)
+    with pytest.raises(ValueError, match="both its scorer and its threshold"):
+        _without_a_pool(h6, 3000, 3, scorer, sector_admission_threshold=None)
+    with pytest.raises(ValueError, match="the only one is support_residual_norm"):
+        _without_a_pool(h6, 3000, 3, scorer, sector_admission_scorer="two_state_energy_lowering")
+    for bad in (0.0, float("nan")):
+        with pytest.raises(ValueError, match="must be > 0"):
+            _without_a_pool(h6, 3000, 3, scorer, sector_admission_threshold=bad)
+    with pytest.raises(TypeError):              # the growth schedule and the pool of states are gone
+        _without_a_pool(h6, 3000, 3, scorer, gradual_sector_growth=True, initial_sectors=[0], sector_step=6)
     with pytest.raises(ValueError, match="round 2 has 3 shots for [0-9]+ active states"):
         _without_a_pool(h6, 9, 3, scorer)           # round 2 admits more sectors than it has shots

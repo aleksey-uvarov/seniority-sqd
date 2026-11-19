@@ -1,6 +1,7 @@
-"""The EN-CSF angle options of main.py (--en_csf_angle_reference, --en_csf_angle_donor_source, --en_csf_angle_cap_magnitude): their allowed values, what
+"""The EN-CSF angle options of main.py (--en_csf_angle_reference, --en_csf_angle_cap_magnitude): their allowed values, what
 each value does, the file-name tokens main.py writes for them, the one validation rule set, and the legacy values that old
-run files and records carry. Standard library only, so main.py, the sweep driver and sqdlab all derive from it.
+run files and records carry (the donor sources among them: an option until 2026-11-18). Standard library only, so main.py,
+the sweep driver and sqdlab all derive from it.
 
 Every EN-CSF angle is capped (per_csf_thetas.compute_per_csf_thetas, after the donor mean; owner, 2026-10-20), at pi/4 unless
 --en_csf_angle_cap_magnitude says otherwise (EN_CSF_ANGLE_CAP_MAGNITUDES, 2026-11-11). Runs made before 2026-10-20 capped only
@@ -16,7 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 @dataclass(frozen=True)
 class EnCsfAngleReference:
     """One value of --en_csf_angle_reference."""
-    rebuilds_candidates_each_admission_round: bool   # psi0_referenced_angles.Psi0ReferencedUcsfBuilder under sector admission
+    rebuilds_candidates_each_admission_round: bool   # the angles of an admitted sector's state are referenced to the round's psi_0 (sector_states_at_admission)
     file_token: Optional[str]                        # main.py's _angleref<token> file-name infix; None: the default, no token
     label: str
 
@@ -34,9 +35,13 @@ DEFAULT_EN_CSF_ANGLE_REFERENCE = "fixed_reference"
 
 @dataclass(frozen=True)
 class EnCsfAngleDonorSource:
-    """One value of --en_csf_angle_donor_source (only with an angle reference that rebuilds candidates)."""
+    """One recorded donor source of psi_0-referenced angles: where a row whose c1 or c2 vanishes borrowed its angle (bug
+    ledger O-29). It was main.py's --en_csf_angle_donor_source while the candidates of sector admission were a pool of
+    pre-built states, rebuilt each admission round (until 2026-11-18); records and file names of those runs carry it, and
+    sqdlab reads their cached rebuilds with it. A run now builds a sector's state when it admits the sector, with donors
+    among the sectors admitted in the same round: EN_CSF_ANGLE_DONOR_SOURCE_OF_STATES_BUILT_AT_ADMISSION, not an option."""
     donors_from_rebuilt_candidates: bool             # Psi0ReferencedUcsfBuilder(donors_from_rebuilt_candidates=...)
-    rebuild_admitted_candidates_only: bool           # adaptive_sample(rebuild_admitted_only=...): score first, rebuild after
+    rebuild_admitted_candidates_only: bool           # the run scored the candidates first and rebuilt only the admitted ones
     file_token: Optional[str]                        # main.py's _donors<token> file-name infix; None: the default, no token
     label: str
 
@@ -52,10 +57,12 @@ EN_CSF_ANGLE_DONOR_SOURCES: Dict[str, EnCsfAngleDonorSource] = {
         donors_from_rebuilt_candidates=True, rebuild_admitted_candidates_only=True, file_token="adm",
         label="the round's admitted candidates"),
 }
+# what a record without the field means: the runs made before the option (2026-10-19), and every run whose angles are not
+# referenced to psi_0
 DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE = "connected_seniority_sectors"
-
-# the only admission scorer that does not depend on the coefficients, so the candidates can be scored before they are rebuilt
-ADMISSION_SCORER_INDEPENDENT_OF_ANGLES = "support_residual_norm"
+# the donor source of every run made since 2026-11-18 with psi_0-referenced angles (sector_states_at_admission): the sweep
+# driver records it in such a run's config, and main.py keeps its file token (_donorsadm)
+EN_CSF_ANGLE_DONOR_SOURCE_OF_STATES_BUILT_AT_ADMISSION = "round_admitted_candidates"
 
 # Which EN-CSF angles are capped at pi/4. The sweep driver records the rule of the code it runs in every en-csf config
 # (``en_csf_angle_cap``); records without it were written under LEGACY_EN_CSF_ANGLE_CAP (or the rule their legacy
@@ -108,11 +115,12 @@ EN_CSF_ANGLE_DONOR_SOURCE_OF_FILE_TOKEN: Dict[str, str] = {
     option.file_token: name for name, option in EN_CSF_ANGLE_DONOR_SOURCES.items() if option.file_token}
 
 
-def en_csf_angle_file_infix(reference: str, donor_source: str) -> str:
-    """main.py's adaptive file-name infix for the two options: ``_angleref<token>`` and ``_donors<token>``, each only for a
-    non-default value."""
+def en_csf_angle_file_infix(reference: str) -> str:
+    """main.py's adaptive file-name infix for the angle reference: ``_angleref<token>`` for a non-default one, followed by
+    ``_donors<token>`` of the donor source that goes with a reference to psi_0 (as in the names of the runs that chose it)."""
     reference_token = EN_CSF_ANGLE_REFERENCES[reference].file_token
-    donor_token = EN_CSF_ANGLE_DONOR_SOURCES[donor_source].file_token
+    donor_token = (EN_CSF_ANGLE_DONOR_SOURCES[EN_CSF_ANGLE_DONOR_SOURCE_OF_STATES_BUILT_AT_ADMISSION].file_token
+                   if EN_CSF_ANGLE_REFERENCES[reference].rebuilds_candidates_each_admission_round else None)
     return (f"_angleref{reference_token}" if reference_token else "") + (f"_donors{donor_token}" if donor_token else "")
 
 
@@ -138,7 +146,7 @@ def current_en_csf_angle_reference(value: Any) -> str:
 
 
 def current_en_csf_angle_donor_source(value: Any) -> str:
-    """The --en_csf_angle_donor_source value of a recorded one (a value, a file token, or None: the default)."""
+    """The donor source of a recorded one (a value, a file token, or None: the default)."""
     if value is None:
         return DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE
     value = EN_CSF_ANGLE_DONOR_SOURCE_OF_FILE_TOKEN.get(str(value), str(value))
@@ -167,13 +175,13 @@ def recorded_en_csf_angle_cap(recorded_cap: Any, recorded_reference: Any) -> str
     return LEGACY_EN_CSF_ANGLE_REFERENCES.get(value, (None, LEGACY_EN_CSF_ANGLE_CAP))[1]
 
 
-def en_csf_angle_option_errors(*, reference: str, donor_source: str, pair_amplitude_source: str, avo: bool, no_pairs: bool,
+def en_csf_angle_option_errors(*, reference: str, pair_amplitude_source: str, avo: bool, no_pairs: bool,
                                adaptive_sampling: bool, enforce_spin_symmetry: bool,
                                sector_admission_scorer: Optional[str],
                                cap_magnitude: str = DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE) -> List[str]:
-    """Every rule the options break, as messages (empty: valid). ``reference``, ``donor_source`` and ``cap_magnitude`` must be
-    current values (current_en_csf_angle_reference maps recorded ones). main.validate_arguments, the sweep driver's
-    validate_config and sqdlab's study loading all call this; a --read_only run builds no UCSFs, so its callers skip it."""
+    """Every rule the options break, as messages (empty: valid). ``reference`` and ``cap_magnitude`` must be current values
+    (current_en_csf_angle_reference maps recorded ones). main.validate_arguments, the sweep driver's validate_config and
+    sqdlab's study loading all call this; a --read_only run builds no UCSFs, so its callers skip it."""
     errors = []
     if cap_magnitude not in EN_CSF_ANGLE_CAP_MAGNITUDES:
         return [f"unknown en-csf angle cap magnitude {cap_magnitude!r}; known: {sorted(EN_CSF_ANGLE_CAP_MAGNITUDES)}"]
@@ -182,8 +190,6 @@ def en_csf_angle_option_errors(*, reference: str, donor_source: str, pair_amplit
                       "without avo or no_pairs")
     if reference not in EN_CSF_ANGLE_REFERENCES:
         return [f"unknown en-csf angle reference {reference!r}; known: {sorted(EN_CSF_ANGLE_REFERENCES)}"]
-    if donor_source not in EN_CSF_ANGLE_DONOR_SOURCES:
-        return [f"unknown en-csf angle donor source {donor_source!r}; known: {sorted(EN_CSF_ANGLE_DONOR_SOURCES)}"]
     rebuilds = EN_CSF_ANGLE_REFERENCES[reference].rebuilds_candidates_each_admission_round
     if reference != DEFAULT_EN_CSF_ANGLE_REFERENCE:
         if pair_amplitude_source != "en-csf" or avo or no_pairs:
@@ -196,14 +202,6 @@ def en_csf_angle_option_errors(*, reference: str, donor_source: str, pair_amplit
             # a non-singlet psi_0 couples to no singlet CSF, so every rebuilt angle would be 0 (bug ledger O-28; owner 2026-10-19)
             errors.append(f"en_csf_angle_reference {reference} needs enforce_spin_symmetry (a singlet psi_0)")
         if sector_admission_scorer is None:
-            errors.append(f"en_csf_angle_reference {reference} rebuilds the candidates of sector admission: it needs "
-                          "sector_admission_scorer")
-    if donor_source != DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE:
-        if not rebuilds:
-            errors.append(f"en_csf_angle_donor_source {donor_source} applies only to an angle reference that rebuilds the "
-                          f"candidates ({sorted(k for k, v in EN_CSF_ANGLE_REFERENCES.items() if v.rebuilds_candidates_each_admission_round)})")
-        if (EN_CSF_ANGLE_DONOR_SOURCES[donor_source].rebuild_admitted_candidates_only
-                and sector_admission_scorer != ADMISSION_SCORER_INDEPENDENT_OF_ANGLES):
-            errors.append(f"en_csf_angle_donor_source {donor_source} rebuilds after admission: it needs sector_admission_scorer "
-                          f"{ADMISSION_SCORER_INDEPENDENT_OF_ANGLES} (the score that does not depend on the angles)")
+            errors.append(f"en_csf_angle_reference {reference} references the states of admitted sectors to the round's "
+                          "psi_0: it needs sector_admission_scorer")
     return errors

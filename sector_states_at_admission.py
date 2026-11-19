@@ -1,10 +1,9 @@
 """States built when their sector is admitted (main.py with sector admission): no state of a sector exists before that.
 
-Psi0ReferencedUcsfBuilder rebuilds states of a pool whose CSFs, pairs and pair-excitation spaces were all computed in the
-warm-up. SectorStatesAtAdmission is that builder without the pool: it starts from the seed sectors' pair selection (round 1's
-states) and computes a sector's CSF, pairs and pair-excitation space the first time the sector is asked for, from its
-open-shell pattern alone (open_shell_sectors). The angles are referenced to the round's psi_0, with donors among the sectors
-built in the same call.
+Psi0ReferencedUcsfBuilder builds states from a pair selection that holds their CSFs, pairs and pair-excitation spaces.
+SectorStatesAtAdmission grows that selection: it starts from the seed sectors' (round 1's states) and computes a sector's
+CSF, pairs and pair-excitation space the first time the sector is asked for, from its open-shell pattern alone
+(open_shell_sectors). The angles are referenced to the round's psi_0, with donors among the sectors built in the same call.
 """
 from __future__ import annotations
 

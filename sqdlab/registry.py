@@ -7,6 +7,10 @@ binds them, with the value older records that predate the key must be read as. L
 (:func:`normalize_config`), config validation (:meth:`Knob.check`) and sweep orchestration
 (:func:`driver_args`) all read :data:`KNOBS`. A knob that main.py also encodes in its
 round-file names declares a :class:`Stem` and needs its group in ``layout.ROUND_FILE``.
+A knob whose main.py option is gone stays here read-only (``Knob.legacy``): its column, reader and
+file token keep stored records and round files loading; one that stored study files still declare
+is ``Knob.declared_by_stored_studies``, which loads and cannot be sampled again (its stored
+samples can still be post-processed).
 The history of result-changing commits lives in ``legacy/history.py``.
 """
 from __future__ import annotations
@@ -272,6 +276,10 @@ class Knob:
     token: str = ""                   # experiment-name token (default: name without underscores)
     ucsf_key: bool = False            # feeds the csf_ucsf_cache UCSF key (sqdlab.sweep warm-up)
     legacy: bool = False              # read-only, kept so old records and round-file tokens still load
+    # A legacy knob that the study files of stored runs declare (main.py lost its option on 2026-11-18): a declaration is
+    # checked and loads, so those experiments keep their names, groups and reports; no sampling call can be made with it
+    # (driver_args), so they cannot be run again. Their stored samples can still be post-processed.
+    declared_by_stored_studies: bool = False
 
     def name_token(self, value: Any) -> str:
         """``value`` as an experiment-name fragment: ``csf0-9``, ``angles-en-csf``, ``enrich``/``noenrich``."""
@@ -283,7 +291,7 @@ class Knob:
 
     def check(self, values: Sequence[Any]) -> list[Any]:
         """Canonical form of a sweep's value list, validated; raises SchemaError."""
-        if self.encode is None:
+        if self.encode is None and not self.declared_by_stored_studies:
             raise SchemaError(f"knob {self.name!r} is " + ("a legacy knob, read-only" if self.legacy else "read-only")
                               + "; sweeps cannot set it")
         if not values:
@@ -466,17 +474,40 @@ def _read_gradual_sector_growth(cfg: Config) -> bool:
 
 
 def _read_growth_setting(key: str) -> Callable[[Config], int | None]:
-    """A growth setting; a growth row written before the explicit mode (no ``gradual_sector_growth`` key) that omits it means 2."""
+    """A growth setting; a growth row written before the explicit mode (no ``gradual_sector_growth`` key, and no sector
+    admission, which came after it) that omits it means 2."""
     def read(cfg: Config) -> int | None:
         if cfg.get(key) is not None:
             return parse_int(cfg[key])
-        old_growth_row = cfg.get("initial_sectors") is not None and "gradual_sector_growth" not in cfg
+        old_growth_row = (cfg.get("initial_sectors") is not None and "gradual_sector_growth" not in cfg
+                          and cfg.get("sector_admission_scorer") is None)
         return LEGACY_GROWTH_DEFAULT if old_growth_row else None
     return read
 
 
-def _legacy(knob: Knob) -> Knob:
-    return replace(knob, encode=None, legacy=True, default=Default.OMIT, flag=None)     # the driver no longer has its flag
+def growth_step_beyond_sector_admission(step: Any, initial_sectors: Any, seniorities: Iterable[int], admission_scorer: Any) -> int | None:
+    """``sector_step`` as the runs table holds it: the step of a growth schedule that holds sectors back. Under sector admission
+    a step that opens every one of ``seniorities`` at round 2 from ``initial_sectors`` holds nothing back (the envelope of the
+    runs until 2026-11-17 where admission alone decided; main.py has no schedule since), so it reads as none, like the run
+    made since, which records no step. Any other step is returned as it is. The sweep driver's
+    growth_schedule_beyond_sector_admission is the same rule for its resume key (test_sector_admission checks the two agree)."""
+    if _missing(step):
+        return None
+    step = parse_int(step)
+    if _missing(admission_scorer) or _missing(initial_sectors):
+        return step
+    seeds = parse_senset(initial_sectors)
+    return None if all(any(abs(int(sector) - seed) <= step for seed in seeds) for sector in seniorities) else step
+
+
+def _read_sector_step(cfg: Config) -> int | None:
+    return growth_step_beyond_sector_admission(_read_growth_setting("sector_step")(cfg), cfg.get("initial_sectors"),
+                                               parse_senset(_read_senset(cfg)), cfg.get("sector_admission_scorer"))
+
+
+def _legacy(knob: Knob, *, declared_by_stored_studies: bool = False) -> Knob:
+    # the driver no longer has its flag
+    return replace(knob, encode=None, legacy=True, default=Default.OMIT, flag=None, declared_by_stored_studies=declared_by_stored_studies)
 
 
 def _read_prior(cfg: Config) -> str:
@@ -522,7 +553,8 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     _simple("avo", "avo", "--avo", cast=parse_bool, label="AVO", missing=False, default=(False,), ucsf_key=True),
     # Q-SENSE's epsilon_1 screen (main.py --csf_span_weight_threshold, csf_span_screen.py): only the CSFs whose weight in the ground
     # state of H in the span of all CSFs exceeds it become states. It changes which UCSFs exist, so it keys the UCSF cache.
-    # Records written before it: every CSF kept (None).
+    # Records written before it: every CSF kept (None). For runs over a fixed set of sectors: main.py refuses it with sector
+    # admission, which has no list of every sector's CSF to screen.
     _simple("csf_span_weight_threshold", "csf_span_weight_threshold", "--csf-span-weight-threshold", cast=parse_float,
             label=r"CSF-span $\epsilon_1$", default=Default.OMIT, listable=False, pp_forward=False, ucsf_key=True),
     Knob(name="prior", label="prior", read=_read_prior, encode=None, stem=Stem("prior")),
@@ -565,25 +597,34 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     # ... and the share of the adaptation pool spent in round 1 (absent = an even split over all rounds).
     _legacy(_simple("first_round_share", "first_round_share", "--first-round-share", cast=parse_float, label="round-1 share",
                     applies=_ADAPTIVE, pp_forward=False, stem=Stem("firstshare"), token="firstshare")),
-    # Gradual sector growth (utils_sample_reallocation_optimized._round_schedule): round 1 allocates only over the states of the initial
-    # seniority sectors; at the start of every later round every sector within `sector_step` of an active one joins, until all are active.
-    # The mode makes both mandatory. Records written before the mode (2026-10-07) switched it on through initial_sectors alone, and
-    # their missing sector_expansions / sector_step mean 2. The mode's file token is `_sectors`.
-    replace(_simple("gradual_sector_growth", "gradual_sector_growth", "--gradual-sector-growth", cast=parse_bool,
-                    label="gradual sector growth", applies=_ADAPTIVE, default=Default.OMIT, listable=False, pp_forward=False,
-                    stem=Stem("sectors", flag=True), token="gradualsectorgrowth"), read=_read_gradual_sector_growth),
+    # Whether the sectors a run funds expand over its rounds. Legacy as an option (main.py --gradual_sector_growth, removed
+    # 2026-11-18): until then a schedule, round 1 over the states of the initial seniority sectors and at the start of every later
+    # round every sector within `sector_step` of an active one, until all were active; sector admission ran inside it. Since then
+    # the only expansion is sector admission from its seed sectors (initial_sectors), which records no such key. So it reads True
+    # for a record with the key set, and for one without the key that has initial sectors: a run of sector admission made since,
+    # or a growth run written before the option existed (2026-10-07; its missing sector_expansions / sector_step mean 2).
+    # File token `_sectors` (present in the names of both).
+    _legacy(replace(_simple("gradual_sector_growth", "gradual_sector_growth", "--gradual-sector-growth", cast=parse_bool,
+                            label="gradual sector growth", applies=_ADAPTIVE, listable=False, pp_forward=False,
+                            stem=Stem("sectors", flag=True), token="gradualsectorgrowth"), read=_read_gradual_sector_growth),
+            declared_by_stored_studies=True),
+    # The seed of sector admission (main.py --initial_sectors): the sectors whose states are built before round 1. In the records of
+    # the growth schedule (until 2026-11-17), the sectors round 1 allocated over.
     _simple("initial_sectors", "initial_sectors", "--initial-sectors", cast=str, label="initial sectors", applies=_ADAPTIVE,
             default=Default.OMIT, listable=False, pp_forward=False, stem=Stem("sectors"), token="sectors"),
     # Legacy (retired 2026-10-07): how many rounds the old growth expanded the active sectors; growth now runs until every sector is active.
     _legacy(replace(_simple("sector_expansions", "sector_expansions", "--sector-expansions", cast=parse_int, label="sector expansions",
                             applies=_ADAPTIVE, pp_forward=False, stem=Stem("expansions"), token="expansions"),
                     read=_read_growth_setting("sector_expansions"))),
-    replace(_simple("sector_step", "sector_step", "--sector-step", cast=parse_int, label="sector step", applies=_ADAPTIVE,
-                    default=Default.OMIT, pp_forward=False, stem=Stem("step"), token="step"),
-            read=_read_growth_setting("sector_step")),
-    # Sector admission (utils_sample_reallocation_optimized.adaptive_sample): under growth, from round 2 on an envelope state gets shots
-    # only once H connects it to psi_0 and its admission score exceeds the threshold (Ha^2 for support_residual_norm, Ha for
-    # two_state_energy_lowering). Records written before it (2026-10-14): no admission (None).
+    # Legacy (main.py --sector_step, removed 2026-11-18): the step of the growth schedule, as far as it held sectors back
+    # (growth_step_beyond_sector_admission: none for sector admission whose schedule opened every sector at round 2).
+    _legacy(replace(_simple("sector_step", "sector_step", "--sector-step", cast=parse_int, label="sector step", applies=_ADAPTIVE,
+                            pp_forward=False, stem=Stem("step"), token="step"), read=_read_sector_step),
+            declared_by_stored_studies=True),
+    # Sector admission (utils_sample_reallocation_optimized.adaptive_sample): from round 2 on a sector gets shots only once H
+    # connects it to psi_0 and its admission score exceeds the threshold (Ha^2 for support_residual_norm, the one scorer; Ha for
+    # two_state_energy_lowering, which scored the pre-built states of the runs until 2026-11-17). Records written before it
+    # (2026-10-14): no admission (None).
     _simple("sector_admission_scorer", "sector_admission_scorer", "--sector-admission-scorer", cast=_sector_admission_scorer_name,
             label="sector admission",
             applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
@@ -591,21 +632,24 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     _simple("sector_admission_threshold", "sector_admission_threshold", "--sector-admission-threshold", cast=parse_float,
             label="admission threshold", applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
             stem=Stem("sectoradmissionthreshold")),
-    # The en-csf angle options (main.py --en_csf_angle_reference / --en_csf_angle_donor_source, en_csf_angle_options.py):
-    # previous_round_psi0 rebuilds each admission round's candidates with angles referenced to the previous round's psi_0,
-    # the donor source says where its rows without direct coefficients borrow their angle (bug ledger O-29). Absent (and
-    # without a file token): the defaults. Legacy values (records and file tokens before 2026-10-20) read as current ones;
-    # the cap rule they ran under is en_csf_angle_cap.
+    # The en-csf angle reference (main.py --en_csf_angle_reference, en_csf_angle_options.py): previous_round_psi0 references the
+    # angles of the states of admitted sectors to the previous round's psi_0. Absent (and without a file token): the default.
+    # Legacy values (records and file tokens before 2026-10-20) read as current ones; the cap rule they ran under is
+    # en_csf_angle_cap.
     _simple("en_csf_angle_reference", "en_csf_angle_reference", "--en-csf-angle-reference",
             cast=_en_csf_angle_option(current_en_csf_angle_reference), label="en-csf angle reference",
             missing=DEFAULT_EN_CSF_ANGLE_REFERENCE, applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
             choices=frozenset(EN_CSF_ANGLE_REFERENCES),
             stem=Stem("encsfanglereference", absent=DEFAULT_EN_CSF_ANGLE_REFERENCE)),
-    _simple("en_csf_angle_donor_source", "en_csf_angle_donor_source", "--en-csf-angle-donor-source",
-            cast=_en_csf_angle_option(current_en_csf_angle_donor_source), label="en-csf donor source",
-            missing=DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE, applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
-            choices=frozenset(EN_CSF_ANGLE_DONOR_SOURCES),
-            stem=Stem("encsfangledonorsource", absent=DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE)),
+    # Legacy as an option (main.py --en_csf_angle_donor_source, removed 2026-11-18): where a psi_0-referenced row without
+    # direct coefficients borrowed its angle (bug ledger O-29). The driver records it for every run with psi_0-referenced
+    # angles (since then always round_admitted_candidates: the sectors admitted in the round); absent: the default.
+    _legacy(_simple("en_csf_angle_donor_source", "en_csf_angle_donor_source", "--en-csf-angle-donor-source",
+                    cast=_en_csf_angle_option(current_en_csf_angle_donor_source), label="en-csf donor source",
+                    missing=DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE, applies=_ADAPTIVE, pp_forward=False,
+                    choices=frozenset(EN_CSF_ANGLE_DONOR_SOURCES),
+                    stem=Stem("encsfangledonorsource", absent=DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE)),
+            declared_by_stored_studies=True),
     # Which en-csf angles are capped at pi/4 (en_csf_angle_options.EN_CSF_ANGLE_CAP_RULES), read only: recorded by the
     # driver since 2026-10-20 (every angle), else what the record's legacy angle reference implies (psi_ref's own rows).
     Knob(name="en_csf_angle_cap", label=r"$\pi/4$ cap", read=_read_en_csf_angle_cap, encode=None, applies=_en_csf,
@@ -758,6 +802,10 @@ def driver_args(knob_values: KnobValues, method: str, *, call: Call) -> list[str
             continue
         if values is not None:
             knob.check(values)
+            if knob.declared_by_stored_studies and call != "processing":
+                # a processing call reads stored samples and passes no sampling knob: it is the one call still made for them
+                raise SchemaError(f"knob {knob.name!r} is declared, and main.py no longer has its option: the experiment's "
+                                  "stored records load and report, but it cannot be run")
         if knob.encode is None or (call == "processing" and not knob.pp_forward):
             continue
         if values is None:

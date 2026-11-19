@@ -15,7 +15,7 @@ from .analysis import restrict
 from .benchmark import experiments_as_conditions
 from .config import Study
 from .layout import REPO_ROOT, ROUND_FILE, display_path, parse_round_file
-from .registry import KNOBS
+from .registry import KNOBS, growth_step_beyond_sector_admission, parse_senset
 
 SCORE_FLOOR = 1e-30       # scores are often exactly 0 (the absorbing-state failure mode); their logs need a floor
 # The per-round scores of round_history ("gradients"): the shot allocation score of every active state (rounds 2..R) and the two
@@ -44,7 +44,15 @@ def match_file(path: Path, candidates: pd.DataFrame) -> pd.DataFrame:
     for key, value in parsed.items():
         if key in ('kind', 'sen_tag') or key not in matched:
             continue
-        matched = matched.loc[matched[key].map(lambda v: _same(v, value)).astype(bool)]
+        if key == 'sector_step' and len(matched):
+            # the name holds the step as given; the table holds none where sector admission alone decided (registry), which
+            # depends on the run's seniorities
+            same = [_same(run_step, growth_step_beyond_sector_admission(value, parsed.get('initial_sectors'), parse_senset(senset),
+                                                                        parsed.get('sector_admission_scorer')))
+                    for run_step, senset in zip(matched[key], matched['senset'])]
+            matched = matched.loc[same]
+        else:
+            matched = matched.loc[matched[key].map(lambda v: _same(v, value)).astype(bool)]
         if matched.empty:
             return matched
     tag = parsed['sen_tag']
