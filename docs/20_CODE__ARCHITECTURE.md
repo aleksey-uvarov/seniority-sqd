@@ -485,6 +485,19 @@ Directory layout: `<experiment>/<group>/replicate_<N>/<method>/Results_<tag>_str
 docstring). Sweep outputs under `experiments/N2_sweep/`, `experiments/Fe2S2_sweep/` are gitignored except for
 force-added analysis scripts (`372902de`).
 
+Rounds and shots per round decided during the run in the driver (2026-11-19; plan 3.5): `--rounds-policy` (one value per
+call), `--rounds-policy-energy-lowering-threshold`, `--shots-per-round-policy`, `--shots-per-round-policy-fixed-shots` and
+`--shots-per-round-policy-score-floor` are grid dimensions (`round_policy_ranges`, `ROUND_POLICY_PARAMS`); under the threshold policy a
+config has `shots` and `adaptive_n_rounds` None and `main_command` passes neither (`ends_by_a_threshold`). `validate_config` applies
+main.py's rules (`adaptive_round_policies.round_policy_option_errors`: a floor with the highest-scored rule is skipped as invalid).
+`run_single_experiment` is now `main_command` (the main.py command of a config) plus `record_of_run` (the record from a call's return
+code, stdout and stderr), which also parses main.py's `[ROUNDS]` line into `rounds_info` (rounds, shots, stop reason). Results files of
+such a call are named by the shots tag (`shotsbmax1000-bmax100000`). `config_to_key` keys the five options, the default policies and absent
+alike. The first runs, made by main.py directly, got their records from
+`experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/first_runs_of_the_new_loop/records_for_sqdlab.py` (`record_of_run`
+on the saved output, the command checked against `main_command`, links to the run files); one cell run through `sqdlab.sweep` reproduced the
+direct runs byte for byte (`driver_check_2026-11-19/`).
+
 ### 3.14 Analysis and reporting
 
 - `sqdlab/` (ACTIVE): `registry.py` (single source of truth for knobs/methods), `config.py`, `load.py`,

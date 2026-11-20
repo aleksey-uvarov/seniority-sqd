@@ -39,9 +39,20 @@ from en_csf_angle_options import (  # noqa: E402
     recorded_en_csf_angle_cap,
 )
 from ucsf_pair_excitation_orders import SELECT_IA_PAIRS_ENERGY_LOOP_ORDER, UCSF_PAIR_EXCITATION_ORDERS
+from adaptive_round_policies import (  # noqa: E402
+    DEFAULT_ROUNDS_POLICY,
+    DEFAULT_SHOTS_PER_ROUND_POLICY,
+    ROUNDS_POLICIES,
+    round_policy_option_errors,
+    shots_file_tag,
+)
 
-# The adaptive scorers main.py's --no_explicit_access_to_qsense_amplitudes applies to (main.py's help lists the same three)
-SCORERS_READING_QSENSE_AMPLITUDE_ACCESS = ('en', 'en_config', 'residual_norm')
+# The adaptive scorers main.py's --no_explicit_access_to_qsense_amplitudes applies to (main.SCORERS_WITH_AMPLITUDE_ACCESS)
+SCORERS_READING_QSENSE_AMPLITUDE_ACCESS = ('en', 'en_config', 'residual_norm', 'residual_norm_not_squared')
+# main.py --rounds_policy, --rounds_policy_energy_lowering_threshold, --shots_per_round_policy and its two settings
+# (adaptive_round_policies, 2026-11-19): config keys and main.py flags
+ROUND_POLICY_PARAMS = ('rounds_policy', 'rounds_policy_energy_lowering_threshold', 'shots_per_round_policy',
+                       'shots_per_round_policy_fixed_shots', 'shots_per_round_policy_score_floor')
 
 # Suppress benign joblib resource_tracker warnings about already-cleaned-up
 # memmapping folders (race condition in loky cleanup, data is not affected).
@@ -342,8 +353,34 @@ def validate_config(config, n_orbitals, n_electrons):
         for error in en_csf_angle_option_errors_of_config(config):
             print(f"Invalid {error}")
             return False
+    # the rounds and shots-per-round policies: the same rules as main.py (a floor with the highest-scored rule, ...)
+    for error in round_policy_errors_of_config(config):
+        print(f"Invalid {error}")
+        return False
 
     return True
+
+
+def ends_by_a_threshold(config) -> bool:
+    """A config of --rounds-policy until_energy_lowering_below_threshold: main.py gets neither --shots nor --adaptive_n_rounds."""
+    return ROUNDS_POLICIES[config.get('rounds_policy') or DEFAULT_ROUNDS_POLICY].stop_reason is not None
+
+
+def round_policy_errors_of_config(config) -> List[str]:
+    """adaptive_round_policies.round_policy_option_errors on a config (main.py's defaults where a key is missing)."""
+    if not any(config.get(k) is not None for k in ROUND_POLICY_PARAMS):
+        return []
+    return round_policy_option_errors(
+        rounds_policy=config.get('rounds_policy') or DEFAULT_ROUNDS_POLICY,
+        energy_lowering_threshold=config.get('rounds_policy_energy_lowering_threshold'),
+        shots_per_round_policy=config.get('shots_per_round_policy') or DEFAULT_SHOTS_PER_ROUND_POLICY,
+        fixed_shots=config.get('shots_per_round_policy_fixed_shots'),
+        score_floor=config.get('shots_per_round_policy_score_floor'),
+        adaptive_sampling=bool(config.get('adaptive_sampling')),
+        adaptation=1.0 if config.get('adaptation') is None else float(config['adaptation']),
+        first_round_uniform_frac=config.get('first_round_uniform_frac'),
+        total_shots_given=config.get('shots') is not None,
+        number_of_rounds_given=config.get('adaptive_n_rounds') is not None)
 
 
 _ADAPTIVE_ONLY_PARAMS = frozenset({
@@ -363,6 +400,7 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
     'sector_admission_threshold',
     'en_csf_angle_reference',
     'en_csf_angle_donor_source',
+    *ROUND_POLICY_PARAMS,
 })
 
 _ROTATION_ONLY_PARAMS = frozenset({
@@ -723,6 +761,27 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         results_dir: Directory where sampled SD files should be saved (optional)
         timeout_s: Timeout specification for the experiment in seconds (optional)
     """
+    cmd, unique_id_for_this_run = main_command(config, results_dir)
+    workspace_dir = Path(__file__).resolve().parent.parent
+    start_time = time.time()
+    print(f"Running command: {' '.join(cmd)}\n")
+
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, cwd=workspace_dir, timeout=timeout_s)
+        return record_of_run(config, result.returncode, result.stdout, result.stderr, time.time() - start_time,
+                             f'sampled_sds_{unique_id_for_this_run}.txt' if config.get('sample_only') else None,
+                             unique_id_for_this_run)
+    except Exception as e:
+        return {
+            'config': config, 
+            'status': 'error', 
+            'error': str(e),
+            'execution_time': time.time() - start_time
+        }
+
+
+def main_command(config: Dict[str, Any], results_dir: Optional[str] = None) -> Tuple[List[str], str]:
+    """The main.py command line of ``config`` and the run's unique id (it names the sample file of a sample-only call)."""
 
     # Use absolute path to workspace and main.py
     # The workspace root is the parent directory of 'experiments'
@@ -748,7 +807,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
     )
     unique_id_for_this_run = (f"{molecule_path.stem}_csf{config['lowest_mo_csf']}-{config['highest_mo_csf']}"
                               + f"_ucsf{config['lowest_mo_ucsf']}-{config['highest_mo_ucsf']}_sen{sen_tag}"
-                              + f"_shots{config['shots']}_avo{config.get('avo', False)}"
+                              + f"_shots{shots_tag_of_config(config)}_avo{config.get('avo', False)}"
                               + f"_amp{config.get('pair_amplitude_source', 'mp2')}")
     if config.get('theta_ref_seniority') is not None:
         unique_id_for_this_run += f"_tref{config['theta_ref_seniority']}"
@@ -773,7 +832,7 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
         str(config['lowest_mo_csf']), str(config['highest_mo_csf']),
         str(config['lowest_mo_ucsf']), str(config['highest_mo_ucsf']),
         '--mp2_ampld_thrsh', str(config.get('mp2_ampld_thrsh', 0.0)),
-        '--shots', str(config.get('shots', 1000)),
+        *([] if ends_by_a_threshold(config) else ['--shots', str(config.get('shots', 1000))]),
         '--max_seniority', str(config.get('max_seniority', 4)),
         '--nparal', str(config.get('nparal', 2)),
     ]
@@ -853,6 +912,9 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             cmd.extend(['--adaptation', str(config['adaptation'])])
         if config.get('adaptive_n_rounds') is not None:
             cmd.extend(['--adaptive_n_rounds', str(config['adaptive_n_rounds'])])
+        for key in ROUND_POLICY_PARAMS:
+            if config.get(key) is not None:
+                cmd.extend([f'--{key}', str(config[key])])
         if config.get('adaptive_sampling_scorer') in ('en_bandit_loo', 'en_bandit_block', 'en_bandit_loo_goodturing'):
             if config.get('en_bandit_window') is not None:
                 cmd.extend(['--en_bandit_window', str(config['en_bandit_window'])])
@@ -906,74 +968,88 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
     if config.get('read_from'):
         cmd.extend(['--read_from', str(config['read_from'])])
 
-    start_time = time.time()
-    print(f"Running command: {' '.join(cmd)}\n")
+    return cmd, unique_id_for_this_run
 
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, cwd=workspace_dir, timeout=timeout_s)
 
-        success = result.returncode == 0
-        stdout = result.stdout
+def shots_tag_of_config(config) -> str:
+    """main.py's ``_shots`` token of a config: N, or the score-driven rule and its fixed shots (adaptive_round_policies.shots_file_tag)."""
+    return shots_file_tag(config.get('shots'), config.get('shots_per_round_policy') or DEFAULT_SHOTS_PER_ROUND_POLICY,
+                          config.get('shots_per_round_policy_fixed_shots'), config.get('shots_per_round_policy_score_floor'))
 
-        energy = parse_energy_from_stdout(stdout) if success and not config.get('sample_only') else None
-        num_csfs = parse_csfs_from_stdout(stdout) if success else None
-        full_info_sds, total_sds_pre = parse_sds_from_stdout(stdout) if success else ("", None)
-        full_info_sds_pre_enrichment, total_sds_pre_enrichment = (
-            parse_sds_from_stdout(stdout, marker="===== unique SDs (pre-enrichment) ======")
-            if success else ("", None)
-        )
-        filter_reduction = parse_filter_reduction_from_stdout(stdout) if success else None
-        near_degenerate_mp2_warnings = parse_near_degenerate_mp2_warnings_from_stdout(stdout)
-        if near_degenerate_mp2_warnings:
-            print(f"WARNING: {len(near_degenerate_mp2_warnings)} near-degenerate MP2 pair(s) "
-                  f"clipped in this run (config: {unique_id_for_this_run})")
 
-        unique_single_spin, total_sds_post = (
-            parse_split_spins_from_stdout(stdout)
-            if success and config.get('split_spins') and not config.get('sample_only')
-            else ("N/A", "N/A")
-        )
+_ROUNDS_LINE = re.compile(r"^\[ROUNDS\] rounds=(?P<rounds>\d+) shots=(?P<shots>\d+) stop=(?P<stop>\S+)\s*$", re.M)
 
-        rotation_info = (
-            parse_rotation_info_from_stderr(result.stderr)
-            if success and config.get('rotate_orbitals')
-            else None
-        )
 
-        spin_info = parse_spin_info_from_stderr(result.stderr) if success else None
-        theta_tiers = parse_theta_tiers_from_stderr(result.stderr) if success else None
-        theta_tiers_rebuilt = parse_rebuilt_theta_tiers_from_stderr(result.stderr) if success else None
+def parse_rounds_info_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
+    """main.py's ``[ROUNDS] rounds=<R> shots=<shots> stop=<reason>`` line of an adaptive sampling call (2026-11-19): the rounds of its
+    round summary, the shots it drew and why it ended (``None``: it ran its --adaptive_n_rounds). The last such line, or None."""
+    matches = list(_ROUNDS_LINE.finditer(stderr or ""))
+    if not matches:
+        return None
+    last = matches[-1]
+    return {'rounds': int(last['rounds']), 'shots': int(last['shots']), 'stop': None if last['stop'] == 'None' else last['stop']}
 
-        return {
-            'config': config,
-            'status': 'success' if success else 'failed',
-            'returncode': result.returncode,
-            'calculated_ground_state_energy': energy,
-            'execution_time': time.time() - start_time,
-            'num CSFs': num_csfs,
-            'full info SDs': full_info_sds,
-            'Total SDs (pre-split-spins)': total_sds_pre,
-            'full info SDs (pre-enrichment)': full_info_sds_pre_enrichment,
-            'Total SDs (pre-enrichment)': total_sds_pre_enrichment,
-            'SDs before filter': filter_reduction[0] if filter_reduction else None,
-            'SDs after filter': filter_reduction[1] if filter_reduction else None,
-            'unique single-spin SDs': unique_single_spin,
-            'Total SDs (post-split-spins)': total_sds_post,
-            'near_degenerate_mp2_warnings': near_degenerate_mp2_warnings,
-            'rotation_info': rotation_info,
-            'spin_info': spin_info,
-            'theta_tiers': theta_tiers,
-            'theta_tiers_rebuilt': theta_tiers_rebuilt,
-            'stderr': result.stderr,
-            'associated SDs file': f'sampled_sds_{unique_id_for_this_run}.txt' if config.get('sample_only') else None
-        }
-    except Exception as e:
-        return {
-            'config': config, 
-            'status': 'error', 
-            'error': str(e),
-            'execution_time': time.time() - start_time
-        }
+
+def record_of_run(config: Dict[str, Any], returncode: int, stdout: str, stderr: str, execution_time: float,
+                  sds_file: Optional[str], unique_id_for_this_run: str = '') -> Dict[str, Any]:
+    """The JSONL record of one finished main.py call of ``config``, from its return code, stdout and stderr (also for a call made
+    outside this driver, from its saved output): status, energy, parsed diagnostics and ``stderr``; ``sds_file``, the sample file
+    a sample-only call wrote."""
+    success = returncode == 0
+    energy = parse_energy_from_stdout(stdout) if success and not config.get('sample_only') else None
+    num_csfs = parse_csfs_from_stdout(stdout) if success else None
+    full_info_sds, total_sds_pre = parse_sds_from_stdout(stdout) if success else ("", None)
+    full_info_sds_pre_enrichment, total_sds_pre_enrichment = (
+        parse_sds_from_stdout(stdout, marker="===== unique SDs (pre-enrichment) ======")
+        if success else ("", None)
+    )
+    filter_reduction = parse_filter_reduction_from_stdout(stdout) if success else None
+    near_degenerate_mp2_warnings = parse_near_degenerate_mp2_warnings_from_stdout(stdout)
+    if near_degenerate_mp2_warnings:
+        print(f"WARNING: {len(near_degenerate_mp2_warnings)} near-degenerate MP2 pair(s) "
+              f"clipped in this run (config: {unique_id_for_this_run})")
+
+    unique_single_spin, total_sds_post = (
+        parse_split_spins_from_stdout(stdout)
+        if success and config.get('split_spins') and not config.get('sample_only')
+        else ("N/A", "N/A")
+    )
+
+    rotation_info = (
+        parse_rotation_info_from_stderr(stderr)
+        if success and config.get('rotate_orbitals')
+        else None
+    )
+
+    spin_info = parse_spin_info_from_stderr(stderr) if success else None
+    theta_tiers = parse_theta_tiers_from_stderr(stderr) if success else None
+    theta_tiers_rebuilt = parse_rebuilt_theta_tiers_from_stderr(stderr) if success else None
+    rounds_info = parse_rounds_info_from_stderr(stderr) if success else None
+
+    return {
+        'config': config,
+        'status': 'success' if success else 'failed',
+        'returncode': returncode,
+        'calculated_ground_state_energy': energy,
+        'execution_time': execution_time,
+        'num CSFs': num_csfs,
+        'full info SDs': full_info_sds,
+        'Total SDs (pre-split-spins)': total_sds_pre,
+        'full info SDs (pre-enrichment)': full_info_sds_pre_enrichment,
+        'Total SDs (pre-enrichment)': total_sds_pre_enrichment,
+        'SDs before filter': filter_reduction[0] if filter_reduction else None,
+        'SDs after filter': filter_reduction[1] if filter_reduction else None,
+        'unique single-spin SDs': unique_single_spin,
+        'Total SDs (post-split-spins)': total_sds_post,
+        'near_degenerate_mp2_warnings': near_degenerate_mp2_warnings,
+        'rotation_info': rotation_info,
+        'spin_info': spin_info,
+        'theta_tiers': theta_tiers,
+        'theta_tiers_rebuilt': theta_tiers_rebuilt,
+        'rounds_info': rounds_info,
+        'stderr': stderr,
+        'associated SDs file': sds_file
+    }
 
 def format_error_output(result: Dict[str, Any]) -> Dict[str, Any]:
     """Format error output for readability."""
@@ -1154,7 +1230,7 @@ def config_to_key(config, include_seed=False):
                   'first_round_uniform_frac', 'gradual_sector_growth', 'csf_span_weight_threshold',
                   'sector_admission_scorer', 'sector_admission_threshold', 'en_csf_angle_reference',
                   'en_csf_angle_donor_source', 'en_csf_angle_cap', 'en_csf_angle_cap_magnitude',
-                  'ucsf_pair_excitation_order', 'ucsf_pair_excitation_order_seed']
+                  'ucsf_pair_excitation_order', 'ucsf_pair_excitation_order_seed', *ROUND_POLICY_PARAMS]
     if include_seed:
         key_params.append('seed')
     # The sample UUID distinguishes independent post-processing inputs. The molecule by its file name: records keep the absolute
@@ -1201,6 +1277,11 @@ def config_to_key(config, include_seed=False):
     # the pair order (2026-11-15): the energy loop's and absent (rows written before the option) are one run
     if config.get('ucsf_pair_excitation_order') == SELECT_IA_PAIRS_ENERGY_LOOP_ORDER:
         config = {**config, 'ucsf_pair_excitation_order': None}
+    # the default rounds and shots-per-round policies (2026-11-19) and absent (rows written before the options) are one run
+    if config.get('rounds_policy') == DEFAULT_ROUNDS_POLICY:
+        config = {**config, 'rounds_policy': None}
+    if config.get('shots_per_round_policy') == DEFAULT_SHOTS_PER_ROUND_POLICY:
+        config = {**config, 'shots_per_round_policy': None}
     def _hashable(v):
         # 'seniorities' is a tuple in freshly-generated configs but comes back
         # as an unhashable JSON list when a config is round-tripped through a
@@ -1831,6 +1912,20 @@ Examples:
     parser.add_argument('--sector-admission-threshold', type=str, default=None,
                        help='Comma-separated thresholds, in the admission scorer\'s units (main.py --sector_admission_threshold). '
                             'Only with --sector-admission-scorer')
+    parser.add_argument('--rounds-policy', type=str, default=None,
+                       help='main.py --rounds_policy (adaptive_round_policies.ROUNDS_POLICIES): until_energy_lowering_below_threshold ends '
+                            'each run when a round lowers E0 by less than --rounds-policy-energy-lowering-threshold; such a run gets '
+                            'neither --shots nor --adaptive_n_rounds (both ignored here). One value per call (default: a fixed number of rounds)')
+    parser.add_argument('--rounds-policy-energy-lowering-threshold', type=str, default=None,
+                       help='Comma-separated epsilon_1 values, Ha (main.py --rounds_policy_energy_lowering_threshold)')
+    parser.add_argument('--shots-per-round-policy', type=str, default=None,
+                       help='Comma-separated main.py --shots_per_round_policy values (fixed_shots_to_lowest_scored_state, '
+                            'fixed_shots_to_highest_scored_state); with the threshold rounds policy')
+    parser.add_argument('--shots-per-round-policy-fixed-shots', type=str, default=None,
+                       help='Comma-separated b values, shots (main.py --shots_per_round_policy_fixed_shots)')
+    parser.add_argument('--shots-per-round-policy-score-floor', type=str, default=None,
+                       help='Comma-separated score floors in the allocation score\'s unit (main.py --shots_per_round_policy_score_floor; '
+                            'the lowest-scored rule only). Configs of the highest-scored rule with a floor are skipped as invalid')
     parser.add_argument('--en-csf-angle-reference', type=str, default=None,
                        help='Comma-separated en-csf angle references (main.py --en_csf_angle_reference: '
                             f'{", ".join(sorted(EN_CSF_ANGLE_REFERENCES))}; en_csf_angle_options.py)')
@@ -1973,6 +2068,17 @@ def expand_allocation_mode(config):
     return config
 
 
+def round_policy_ranges(args) -> Dict[str, List[Any]]:
+    """The grid dimensions of the rounds and shots-per-round policies that the call sets (main.py's defaults otherwise); invalid
+    combinations (a floor with the highest-scored rule) are dropped by validate_config."""
+    ranges = {'rounds_policy': _split_or_none(getattr(args, 'rounds_policy', None), str),
+              'rounds_policy_energy_lowering_threshold': _split_or_none(getattr(args, 'rounds_policy_energy_lowering_threshold', None), float),
+              'shots_per_round_policy': _split_or_none(getattr(args, 'shots_per_round_policy', None), str),
+              'shots_per_round_policy_fixed_shots': _split_or_none(getattr(args, 'shots_per_round_policy_fixed_shots', None), int),
+              'shots_per_round_policy_score_floor': _split_or_none(getattr(args, 'shots_per_round_policy_score_floor', None), float)}
+    return {name: values for name, values in ranges.items() if values is not None}
+
+
 def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     """Build parameter ranges dictionary from command-line arguments."""
     # Parse all lists
@@ -1999,6 +2105,13 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     )
     max_seniority_list = [None] if seniorities_sets_list is not None else parse_int_list(args.max_seniority)
     shots_list = parse_int_list(args.shots)
+    # --rounds-policy until_energy_lowering_below_threshold: main.py gets no --shots and no --adaptive_n_rounds (round_policy_ranges)
+    rounds_policy_list = _split_or_none(getattr(args, 'rounds_policy', None), str)
+    if rounds_policy_list is not None and len(rounds_policy_list) != 1:
+        raise ValueError(f"--rounds-policy takes one value per call, got {rounds_policy_list}")
+    threshold_ends_runs = rounds_policy_list is not None and ends_by_a_threshold({'rounds_policy': rounds_policy_list[0]})
+    if threshold_ends_runs:
+        shots_list = [None]
     mp2_ampld_thrsh_list = parse_float_list(args.mp2_ampld_thrsh)
     csf_span_weight_threshold_list = (parse_float_list(args.csf_span_weight_threshold)
                                       if getattr(args, 'csf_span_weight_threshold', None) is not None else None)
@@ -2058,7 +2171,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         if any(e != 0 for e in exploration_list):
             raise ValueError("--exploration is retired; use --first-round-uniform-frac")
         adaptation_list = parse_float_list(args.adaptation)
-        adaptive_n_rounds_list = parse_int_list(args.adaptive_n_rounds)
+        adaptive_n_rounds_list = [None] if threshold_ends_runs else parse_int_list(args.adaptive_n_rounds)
         en_bandit_window_list = parse_int_list(args.en_bandit_window)
         en_bandit_beta_list = parse_float_list(args.en_bandit_beta)
         en_bandit_skip_unfunded_list = parse_bool_list(
@@ -2161,6 +2274,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
                                    ('en_csf_angle_reference', en_csf_angle_reference_list)):
                 if _values is not None:
                     param_ranges[_name] = _values
+            param_ranges.update(round_policy_ranges(args))
         param_ranges['rotate_orbitals'] = rotate_orbitals_list
         if True in rotate_orbitals_list:
             param_ranges['rotation_gradient_method'] = rotation_gradient_method_list
@@ -2229,6 +2343,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
                                    ('en_csf_angle_reference', en_csf_angle_reference_list)):
                 if _values is not None:
                     param_ranges[_name] = _values
+            param_ranges.update(round_policy_ranges(args))
 
     return param_ranges
 
@@ -2622,7 +2737,9 @@ if __name__ == "__main__":
                 _ucsf_lo = _rv(sorted({c['lowest_mo_ucsf']  for c in distance_configs}))
                 _ucsf_hi = _rv(sorted({c['highest_mo_ucsf'] for c in distance_configs}))
                 _sen     = _rv(sorted({c['max_seniority']   for c in distance_configs}))
-                _shots   = _rv(sorted({c['shots']           for c in distance_configs}))
+                _shots   = (_rv(sorted({shots_tag_of_config(c) for c in distance_configs}))      # bmax100000, ...
+                            if any(ends_by_a_threshold(c) for c in distance_configs)
+                            else _rv(sorted({c['shots']           for c in distance_configs})))
                 _mode    = "sampleonly" if distance_configs[0].get('sample_only') else "full"
                 _scorers = sorted({c.get('adaptive_sampling_scorer', '-') for c in distance_configs if c.get('adaptive_sampling')})
                 _scorer_tag = f"_scorer{'_'.join(_scorers)}" if _scorers else ""
