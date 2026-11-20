@@ -15,7 +15,7 @@ from sqdlab.analysis import prepare
 
 
 @pytest.mark.parametrize('path, prefix', [('studies/n2_important_reruns.toml', 'n2_10o10e'), ('studies/fe2s2_important_reruns.toml', 'fe2s2_10o10e'),
-                                          ('studies/n2_14o_window0-13_end_to_end.toml', 'n2_14o10e'), ('studies/fe2s2_22e16o_growth.toml', 'fe2s2_16o22e')])
+                                          ('studies/n2_14o_window0-13_end_to_end.toml', 'n2_14o10e'), ('studies/old_adhoc_and_neg/fe2s2_22e16o_growth.toml', 'fe2s2_16o22e')])
 def test_file_prefix_reads_orbitals_and_electrons_from_the_fcidumps(path, prefix):
     assert plots.file_prefix(load_study_or_skip(path)) == prefix
 

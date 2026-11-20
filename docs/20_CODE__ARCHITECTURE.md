@@ -452,7 +452,7 @@ entries on 2026-10-07, the recipes kept as comments) moved to `studies/old_adhoc
 (`sqdlab/sweep.py`, `3de808b8`; a fixed 1000 shots failed for windows with more states than that, bug ledger R-41).
 
 Studies since 2026-10-08 (tracked): `studies/old_adhoc_and_neg/n2_14o_window0-13_growth.toml` (window 0-13 with the CSF-span screen,
-growth against no growth; the Trillium extension), `studies/fe2s2_22e16o_growth.toml` (sketch, on hold),
+growth against no growth; the Trillium extension), `studies/old_adhoc_and_neg/fe2s2_22e16o_growth.toml` (sketch, on hold),
 `studies/old_adhoc_and_neg/{n2_10o,fe2s2_10o}_sector_admission.toml` and `studies/old_adhoc_and_neg/n2_14o_window0-13_sector_admission.toml`
 (sector admission, 2026-10-14 to 16), `studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_referenced_angles.toml` and
 `studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_angles_spin_targeted.toml` (psi_0 angles, 2026-10-18 to 20), and
