@@ -113,7 +113,7 @@ def test_main_validates_the_admission_flags():
         validate_arguments(_main_args(*_without(ADMISSION, "--sector_admission_threshold")))
     with pytest.raises(ValueError, match="needs --initial_sectors"):
         validate_arguments(_main_args(*_without(ADMISSION, "--initial_sectors")))
-    with pytest.raises(ValueError, match="the only scorer is support_residual_norm"):
+    with pytest.raises(ValueError, match="the scorers are support_residual_norm, support_residual_norm_not_squared"):
         validate_arguments(_main_args(*ADMISSION, "--sector_admission_scorer", "two_state_energy_lowering"))
     # a sample drawn with the removed score (until 2026-11-17) still post-processes: --read_only forwards its scorer
     validate_arguments(_main_args("--initial_sectors", "0", "--sector_admission_scorer", "two_state_energy_lowering",
@@ -312,9 +312,9 @@ def test_round_file_names_carry_the_admission_knobs():
         assert parsed["sector_admission_threshold"] == 1e-5 and parsed["sector_step"] == 10
     plain = parse_round_file("round_history" + stem.split("_admit")[0] + "_noqsenseamp.csv")
     assert parse_round_file("round_history" + stem.replace("D2state1e-05", "Dres1e-08"))["sector_admission_scorer"] == "support_residual_norm"
-    # the registry reads every stored name (D2state: the removed score); main.py writes the one scorer's token
+    # the registry reads every stored name (D2state: the removed score); main.py writes the two scorers' tokens
     from sqdlab.registry import SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN
-    assert sampler.SECTOR_ADMISSION_FILE_TOKENS == {sampler.SECTOR_ADMISSION_SCORER: "Dres"}
+    assert sampler.SECTOR_ADMISSION_FILE_TOKENS == {sampler.SECTOR_ADMISSION_SCORER: "Dres", "support_residual_norm_not_squared": "rootDres"}
     assert {v: k for k, v in SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN.items()}.items() >= sampler.SECTOR_ADMISSION_FILE_TOKENS.items()
     assert plain["sector_admission_scorer"] is None and plain["sector_admission_threshold"] is None
 

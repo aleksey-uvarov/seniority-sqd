@@ -267,6 +267,26 @@ frame, as a distance in orbital index: its refusal where the orbital energies do
 `--fermi_level_distance_in_any_frame` were removed on 2026-11-19 by the owner's word. A round with
 fewer shots than admitted states is refused before that round's states are built. Measured cost at 14 orbitals and its
 memory: bug ledger O-43.
+**Rounds and shots per round decided during the run (2026-11-19; plan
+`docs/unsolved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md`).** `adaptive_round_policies.py` holds
+the values of `--rounds_policy` (`fixed_number_of_rounds`, default: `--adaptive_n_rounds`; `until_energy_lowering_below_threshold`:
+the run ends after the first round r ≥ 2 with E0_{r−1} − E0_r below `--rounds_policy_energy_lowering_threshold` ε1, Ha) and
+`--shots_per_round_policy` (`even_split_of_total_shots`, default: `--shots` over the rounds; `fixed_shots_to_lowest_scored_state`
+/ `fixed_shots_to_highest_scored_state`: the lowest-scored funded / highest-scored state gets `--shots_per_round_policy_fixed_shots`
+b, the others in proportion to their allocation scores, B_r = ⌈b Σ s_i / s_ref⌉; `--shots_per_round_policy_score_floor` for the
+lowest-scored rule), the rule functions, the file tags (`_shotsbmax<b>`, `_shotsbmin<b>[f<floor>]`, `_roundsdE<ε1>`) and the
+one validation rule set (`round_policy_option_errors`). The two non-default values go together and refuse `--shots` and
+`--adaptive_n_rounds`: no caps (owner). `adaptive_sample(shots_of_round_fn=…, stop_reason_fn=…)` is the score-driven mode:
+round 1 b shots per seed state, later rounds scored first and then sized; a state's draws are the counts of one multinomial
+(the fixed mode keeps `choice`, so stored runs rerun draw for draw); a round that funds no state is recorded with 0 shots and
+ends the run (`no_score_left`); a failed solve ends it (`no_ground_state`); no round is refused for having fewer shots than
+admitted states. The reason is the last row's `stop_reason` and `main.py` writes `[ROUNDS] rounds=… shots=… stop=…` to
+stderr. New scorer values: `--sector_admission_scorer support_residual_norm_not_squared` (√D_res, Ha; file token
+`rootDres`; `SECTOR_ADMISSION_SCORERS`) and `--adaptive_sampling_scorer residual_norm_not_squared` (√ of the residual norm, Ha;
+file token `rootresnorm`, since its name pushed the export names past 255 characters). Round summary columns, written only
+when the rows have them: `summed_dres_newly_admitted`, `summed_dres_left_outside` (Ha², every run with admission; empty in
+round 1) and `shots_round`, `stop_reason` (score-driven runs). The sweep driver and sqdlab (plan 3.5, owner 2026-11-19: "extend
+sqdlab and the driver"): §3.13 and §3.14.
 **Removed on 2026-11-18 (bug ledger O-40, deletion tier B): admission from a pool of pre-built states and gradual sector
 growth.** Until `afa5079b` a run with admission built every state of its seniorities before round 1 (hours of warm-up at 14
 orbitals) and admitted from that pool, inside the envelope of a growth schedule (`--gradual_sector_growth`, `--sector_step`:

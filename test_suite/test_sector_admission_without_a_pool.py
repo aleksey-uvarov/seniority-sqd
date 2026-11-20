@@ -187,7 +187,7 @@ def test_the_options_of_sector_admission_are_checked(h6):
         _without_a_pool(h6, 3000, 3, scorer, sector_states_fn=None)
     with pytest.raises(ValueError, match="both its scorer and its threshold"):
         _without_a_pool(h6, 3000, 3, scorer, sector_admission_threshold=None)
-    with pytest.raises(ValueError, match="the only one is support_residual_norm"):
+    with pytest.raises(ValueError, match="known: support_residual_norm, support_residual_norm_not_squared"):
         _without_a_pool(h6, 3000, 3, scorer, sector_admission_scorer="two_state_energy_lowering")
     for bad in (0.0, float("nan")):
         with pytest.raises(ValueError, match="must be > 0"):

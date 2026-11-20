@@ -197,8 +197,8 @@ def test_registry_flags_and_methods_exist_in_the_driver_and_main() -> None:
     assert not missing_keys, missing_keys
     main = (REPO_ROOT / "main.py").read_text()
     for key, method in METHODS.items():
-        if method.adaptive:
-            assert f'args.adaptive_sampling_scorer == "{key}"' in main, key
+        if method.adaptive:      # dispatched alone or with another scorer of the same branch (residual_norm, residual_norm_not_squared)
+            assert re.search(rf'args\.adaptive_sampling_scorer (?:== "{key}"|in \([^)]*"{key}"[^)]*\))', main), key
 
 
 def test_name_tokens() -> None:

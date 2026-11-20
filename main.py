@@ -50,6 +50,17 @@ from en_csf_angle_options import (
     en_csf_angle_option_errors,
 )
 from csf_span_screen import screen_csfs
+from adaptive_round_policies import (
+    DEFAULT_ROUNDS_POLICY,
+    DEFAULT_SHOTS_PER_ROUND_POLICY,
+    ROUNDS_POLICIES,
+    SHOTS_PER_ROUND_POLICIES,
+    round_policy_option_errors,
+    rounds_file_tag,
+    shots_file_tag,
+    shots_of_round_function,
+    stop_reason_function,
+)
 from utils_sample_reallocation_optimized import (
     adaptive_sample,
     _round_schedule,
@@ -65,6 +76,7 @@ from utils_sample_reallocation_optimized import (
     ground_state,
     SCORERS_BLIND_TO_NEVER_SAMPLED_STATES,
     SECTOR_ADMISSION_SCORER,
+    SECTOR_ADMISSION_SCORERS,
     SECTOR_ADMISSION_FILE_TOKENS,
     _spinorb_to_ab,
     open_shell_masks,
@@ -637,8 +649,39 @@ def compute_spin_expectation(
     return float(ss), float(multiplicity)
 
 # the --adaptive_sampling_scorer values the sampling dispatch below implements
-ADAPTIVE_SAMPLING_SCORERS = ("en", "en_config", "residual_norm", "uniform_sectors", "en_bandit_loo", "en_bandit_block",
-                             "en_bandit_loo_goodturing")
+ADAPTIVE_SAMPLING_SCORERS = ("en", "en_config", "residual_norm", "residual_norm_not_squared", "uniform_sectors", "en_bandit_loo",
+                             "en_bandit_block", "en_bandit_loo_goodturing")
+# a scorer's token in the export file names where its name would push them past the 255-character file-name limit (the
+# not-squared residual norm with a floor and the [2Fe-2S] file stem: 267); every other scorer writes its name
+ADAPTIVE_SAMPLING_SCORER_FILE_TOKENS = {"residual_norm_not_squared": "rootresnorm"}
+# the scorers that read explicit_access_to_qsense_amplitudes (--no_explicit_access_to_qsense_amplitudes, the _noqsenseamp token)
+SCORERS_WITH_AMPLITUDE_ACCESS = ("en", "en_config", "residual_norm", "residual_norm_not_squared")
+# --shots and --adaptive_n_rounds when not given, under the default policies (the parser leaves them None, so that the policies
+# that end a run by a threshold can refuse them)
+DEFAULT_SHOTS = 10000
+DEFAULT_ADAPTIVE_N_ROUNDS = 4
+
+
+def ends_by_a_threshold(args: Any) -> bool:
+    """--rounds_policy until_energy_lowering_below_threshold (with a score-driven --shots_per_round_policy): the run has no
+    --shots and no --adaptive_n_rounds."""
+    return ROUNDS_POLICIES[args.rounds_policy].stop_reason is not None
+
+
+def fill_shots_and_rounds(args: Any) -> List[str]:
+    """--shots and --adaptive_n_rounds: filled with their defaults under the default policies; under the policies that end a run
+    by a threshold left as given (round_policy_option_errors refuses them). Here, not in the parser, because the tests build
+    their arguments with make_parser().parse_args and then call validate_arguments. Returns the policy errors."""
+    errors = round_policy_option_errors(
+        rounds_policy=args.rounds_policy, energy_lowering_threshold=args.rounds_policy_energy_lowering_threshold,
+        shots_per_round_policy=args.shots_per_round_policy, fixed_shots=args.shots_per_round_policy_fixed_shots,
+        score_floor=args.shots_per_round_policy_score_floor, adaptive_sampling=args.adaptive_sampling,
+        adaptation=args.adaptation, first_round_uniform_frac=args.first_round_uniform_frac,
+        total_shots_given=args.shots is not None, number_of_rounds_given=args.adaptive_n_rounds is not None)
+    if not ends_by_a_threshold(args):
+        args.shots = DEFAULT_SHOTS if args.shots is None else args.shots
+        args.adaptive_n_rounds = DEFAULT_ADAPTIVE_N_ROUNDS if args.adaptive_n_rounds is None else args.adaptive_n_rounds
+    return errors
 
 
 def keep_pair_selection(directory: str, pair_selection: Dict[str, Any]) -> None:
@@ -652,6 +695,16 @@ def keep_pair_selection(directory: str, pair_selection: Dict[str, Any]) -> None:
 
 def validate_arguments(args: Any) -> None:
     """Validate command-line arguments."""
+    round_policy_errors = fill_shots_and_rounds(args)
+    if round_policy_errors:
+        raise ValueError("; ".join(f"--{e}" for e in round_policy_errors))
+    if ends_by_a_threshold(args) and not args.read_only:
+        if args.adaptive_sampling_scorer in SCORERS_BLIND_TO_NEVER_SAMPLED_STATES:
+            raise ValueError(f"scorer {args.adaptive_sampling_scorer} reads the number of rounds and scores never-sampled states "
+                             "0; it is refused with --rounds_policy until_energy_lowering_below_threshold")
+        if args.adaptive_sampling_scorer == "uniform_sectors" and args.sector_admission_scorer is None:
+            raise ValueError("--rounds_policy until_energy_lowering_below_threshold ends a run on the energy of every round: "
+                             "uniform_sectors solves no round without --sector_admission_scorer")
     if args.sample_only and args.sample_output is None:
         raise ValueError("--sample_only requires --sample_output")
     if args.read_only and args.read_from is None:
@@ -708,10 +761,11 @@ def validate_arguments(args: Any) -> None:
             if args.initial_sectors is None:
                 raise ValueError("--sector_admission_scorer needs --initial_sectors: the seniority sectors whose states are built "
                                  "before round 1")
-            if args.sector_admission_scorer != SECTOR_ADMISSION_SCORER:
+            if args.sector_admission_scorer not in SECTOR_ADMISSION_SCORERS:
                 # the parser takes any name: a --read_only run of an older sample forwards the scorer it was drawn with
-                raise ValueError(f"--sector_admission_scorer {args.sector_admission_scorer}: the only scorer is "
-                                 f"{SECTOR_ADMISSION_SCORER} (a sector has no other score before its state exists)")
+                raise ValueError(f"--sector_admission_scorer {args.sector_admission_scorer}: the scorers are "
+                                 f"{', '.join(SECTOR_ADMISSION_SCORERS)} (functions of D_res: a sector has no other score "
+                                 "before its state exists)")
             if args.no_pairs or args.avo or args.pair_amplitude_source != "en-csf":
                 raise ValueError("--sector_admission_scorer builds the admitted sectors' UCSFs with en-csf angles: it needs "
                                  "--pair_amplitude_source en-csf, without --no_pairs and --avo")
@@ -804,7 +858,8 @@ def validate_arguments(args: Any) -> None:
         raise ValueError("--per_state_seeding needs an explicit --seed")
 
 def round_schedule_options(args, target_seniorities: Optional[List[int]], nelec: int) -> Dict[str, Any]:
-    """Check the adaptive round schedule before any CSF is built; return the schedule options of adaptive_sample.
+    """Check the adaptive round schedule before any CSF is built; return the schedule options of adaptive_sample (under
+    --rounds_policy until_energy_lowering_below_threshold: adaptation and the two functions of the score-driven mode).
 
     All validation lives in utils_sample_reallocation_optimized._round_schedule; it runs here with one stand-in state
     per sector of the set this run builds before round 1 (the seed sectors under sector admission, else --seniorities or
@@ -815,7 +870,19 @@ def round_schedule_options(args, target_seniorities: Optional[List[int]], nelec:
         args.highest_mo_csf - args.lowest_mo_csf + 1, nelec - 2 * args.lowest_mo_csf)
     sector_universe = [s for s in (target_seniorities if target_seniorities is not None
                                    else range(0, args.max_seniority + 1, 2)) if s <= sen_window_max]
-    schedule_options = dict(adaptation=args.adaptation)
+    schedule_options: Dict[str, Any] = dict(adaptation=args.adaptation)
+    if ends_by_a_threshold(args):
+        # no schedule: round 1 is the fixed shots per seed state and every later round's shots come from its scores
+        if args.sector_admission_scorer is not None:
+            initial_sectors = [int(x) for x in args.initial_sectors.split("-")]
+            phantom = sorted(set(initial_sectors) - set(sector_universe))
+            if phantom:
+                raise ValueError(f"initial sectors {phantom} are not among the run's seniorities {sector_universe}")
+        return dict(schedule_options,
+                    shots_of_round_fn=shots_of_round_function(args.shots_per_round_policy,
+                                                              args.shots_per_round_policy_fixed_shots,
+                                                              score_floor=args.shots_per_round_policy_score_floor),
+                    stop_reason_fn=stop_reason_function(args.rounds_policy, args.rounds_policy_energy_lowering_threshold))
     if args.sector_admission_scorer is not None:
         # Round 1's active states are the seed sectors'; from round 2 on every sector H connects to psi_0 is a candidate.
         initial_sectors = [int(x) for x in args.initial_sectors.split("-")]
@@ -987,8 +1054,10 @@ def make_parser():
                         "Must be 0.0 for en-csf.", type=float,
                         default=0.)
     parser.add_argument("--nparal", help="Number of parallel processes", default=2, type=int)
-    parser.add_argument("--shots", help="Number of measurements",
-                        type=int, default=10000)
+    parser.add_argument("--shots", help=f"Number of measurements (default {DEFAULT_SHOTS}; with adaptive sampling, the total over "
+                                         "the rounds). Refused under --rounds_policy until_energy_lowering_below_threshold, "
+                                         "where nothing caps the shots",
+                        type=int, default=None)
     parser.add_argument("--max_seniority", help="Maximum seniority of CSFs",
                         type=int, default=4)
     parser.add_argument("--seniorities",
@@ -1078,12 +1147,12 @@ def make_parser():
                              "denominator is the energy of the residual direction psi_0 couples to, so it stays "
                              "meaningful under --enforce_spin_symmetry; needs --enrich_between_rounds), "
                              "'residual_norm' (sum of <d|H|psi_0>^2 over unseen determinants, Ha^2: EN without its "
-                             "denominator), "
+                             "denominator), 'residual_norm_not_squared' (its square root, Ha), "
                              "'uniform_sectors' (uniform over the active states). A --read_only run accepts the name a "
                              "sample was written with (also retired ones: product_space_en, string_novelty).",
                         type=str, default=None)
     parser.add_argument("--no_explicit_access_to_qsense_amplitudes",
-                            help="Disable explicit access to qSense amplitudes for adaptive sampling (applies to --adaptive_sampling_scorer 'en', 'en_config' and 'residual_norm').",
+                            help="Disable explicit access to qSense amplitudes for adaptive sampling (applies to --adaptive_sampling_scorer 'en', 'en_config', 'residual_norm' and 'residual_norm_not_squared').",
                             action="store_true")
     parser.add_argument("--exploration",
                         help="Retired: accepts only 0 (it was a uniform slice of every round). The only uniform budget is "
@@ -1093,8 +1162,30 @@ def make_parser():
                         help="fraction of budget for scorer-driven reallocation (adaptive sampling)",
                         type=float, default=1.0)
     parser.add_argument("--adaptive_n_rounds",
-                        help="number of rounds for adaptive sampling",
-                        type=int, default=4)
+                        help=f"number of rounds for adaptive sampling (default {DEFAULT_ADAPTIVE_N_ROUNDS}). Refused under "
+                             "--rounds_policy until_energy_lowering_below_threshold, which sets the number of rounds itself",
+                        type=int, default=None)
+    # the rounds and shots-per-round policies (adaptive_round_policies.py; owner, 2026-11-19: no caps for now)
+    parser.add_argument("--rounds_policy", choices=list(ROUNDS_POLICIES), default=DEFAULT_ROUNDS_POLICY,
+                        help="When the adaptive rounds end. fixed_number_of_rounds (default): after --adaptive_n_rounds. "
+                             "until_energy_lowering_below_threshold: after the first round r >= 2 whose energy lowering "
+                             "E0_{r-1} - E0_r is below --rounds_policy_energy_lowering_threshold, or a round that funds no state "
+                             "(no_score_left), or one whose solve failed (no_ground_state); no number of rounds caps it. Goes "
+                             "with a score-driven --shots_per_round_policy and with neither --shots nor --adaptive_n_rounds.")
+    parser.add_argument("--rounds_policy_energy_lowering_threshold", type=float, default=None,
+                        help="With --rounds_policy until_energy_lowering_below_threshold (needed there): epsilon_1, Ha.")
+    parser.add_argument("--shots_per_round_policy", choices=list(SHOTS_PER_ROUND_POLICIES), default=DEFAULT_SHOTS_PER_ROUND_POLICY,
+                        help="How each adaptive round's shots are set. even_split_of_total_shots (default): --shots over the "
+                             "rounds. fixed_shots_to_lowest_scored_state: the lowest-scored funded state gets "
+                             "--shots_per_round_policy_fixed_shots (b_min), every other funded state in proportion to its "
+                             "allocation score. fixed_shots_to_highest_scored_state: the highest-scored state gets them (b_max). "
+                             "Round 1 gives every seed state the fixed shots. Only with --rounds_policy "
+                             "until_energy_lowering_below_threshold; no total caps the shots.")
+    parser.add_argument("--shots_per_round_policy_fixed_shots", type=int, default=None,
+                        help="With a score-driven --shots_per_round_policy (needed there): b_min or b_max, shots.")
+    parser.add_argument("--shots_per_round_policy_score_floor", type=float, default=None,
+                        help="With --shots_per_round_policy fixed_shots_to_lowest_scored_state (optional): a state whose "
+                             "allocation score is below it gets no shots in that round, in the score's unit.")
     parser.add_argument("--en_bandit_window",
                         help="sliding-window length W (in rounds) for the EN-bandit UCB average: "
                              "only the last W rounds contribute to G_hat, so the scorer forgets "
@@ -1153,8 +1244,9 @@ def make_parser():
                         help="Sector admission: the states of the seed sectors (--initial_sectors) are built before round 1; "
                              "from round 2 on a sector (an open-shell pattern) is admitted once H connects it to the previous "
                              "round's ground state psi_0 and this score exceeds --sector_admission_threshold, and its state is "
-                             "built then; only admitted states get shots, admitted states stay. The one scorer, "
-                             f"{SECTOR_ADMISSION_SCORER}: ||<d|H|psi_0>||^2 over the sector's determinants (Ha^2). "
+                             "built then; only admitted states get shots, admitted states stay. The scorers: "
+                             f"{SECTOR_ADMISSION_SCORER}, D_res = ||<d|H|psi_0>||^2 over the sector's determinants (Ha^2), and "
+                             "support_residual_norm_not_squared, sqrt(D_res) (Ha). "
                              "Independent of --adaptive_sampling_scorer, which still allocates the shots of the admitted "
                              "states. Needs --pair_amplitude_source en-csf, --en_csf_angle_reference previous_round_psi0, a "
                              "pair order computed from the sector alone, and the pair window equal to the CSF window.")
@@ -1350,6 +1442,11 @@ def write_round_summary(round_summary: List[Dict[str, Any]], output_dir: str, fi
     rebuild_fields = ([f"rebuild_{k}" for k in SectorStatesAtAdmission.SUMMARY_FIELDS]
                       if any(f"rebuild_{k}" in row for row in round_summary for k in SectorStatesAtAdmission.SUMMARY_FIELDS)
                       else [])
+    # sector admission adds the summed D_res (Ha^2) of the round's candidates, admitted and left outside; score-driven rounds
+    # (adaptive_round_policies) the round's shots and the reason the run ended (last row). Absent otherwise, so the files of
+    # other runs keep their header
+    rebuild_fields += [k for k in ("summed_dres_newly_admitted", "summed_dres_left_outside", "shots_round", "stop_reason")
+                       if any(k in row for row in round_summary)]
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(fieldnames + rebuild_fields)
@@ -1553,6 +1650,9 @@ if __name__=="__main__":
 
     args = parser.parse_args()
     validate_arguments(args)
+    # the _shots<tag> of the file names: --shots, or the shots-per-round rule and its fixed shots (adaptive_round_policies)
+    shots_tag = shots_file_tag(args.shots, args.shots_per_round_policy, args.shots_per_round_policy_fixed_shots,
+                               args.shots_per_round_policy_score_floor)
     # every spin-targeted solve's target (round, final and rotation): None leaves them unconstrained
     target_total_spin = TOTAL_SPIN if args.enforce_spin_symmetry else None
 
@@ -1663,7 +1763,7 @@ if __name__=="__main__":
                   f"(weight > {args.csf_span_weight_threshold:g} in the CSF-span ground state)")
             _checkpoint("csf_span_screen")
 
-        if args.adaptive_sampling:
+        if args.adaptive_sampling and not ends_by_a_threshold(args):
             # One UCSF per CSF, so the CSF count is the number of states of round 1: a configuration whose round 1 cannot
             # fund every active state fails here, before the UCSFs are built.
             _round_schedule(args.shots, args.adaptive_n_rounds, args.first_round_uniform_frac, len(filtered_CSFs),
@@ -1686,7 +1786,7 @@ if __name__=="__main__":
         en_csf_angle_cap = (None if args.en_csf_angle_cap_magnitude == DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE
                             else EN_CSF_ANGLE_CAP_MAGNITUDES[args.en_csf_angle_cap_magnitude].radians)
         if args.no_pairs:
-            if args.shots / len(filtered_CSFs) < 1:
+            if args.shots is not None and args.shots / len(filtered_CSFs) < 1:
                 raise ValueError("Fewer shots than CSFs to sample from")
 
             if args.export_pair_amplitudes:
@@ -1841,7 +1941,7 @@ if __name__=="__main__":
                 _pair_amp_stem = (
                     f"_{_mol_stem}_csf{lowest_mo_csf}-{highest_mo_csf}"
                     f"_ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}"
-                    f"_sen{_pair_amp_sen_infix}_shots{args.shots}_mp2thrsh{mp2_ampld_thrsh}"
+                    f"_sen{_pair_amp_sen_infix}_shots{shots_tag}_mp2thrsh{mp2_ampld_thrsh}"
                     f"_amp{args.pair_amplitude_source}_orbene{args.orbene_source}"
                     + (f"_tref{theta_ref_seniority}" if theta_ref_seniority is not None else "")
                 )
@@ -1865,7 +1965,7 @@ if __name__=="__main__":
             pair_selection_of_run = None      # not kept alive through sampling unless the admitted sectors' builder needs it
 
             print("Qty of UCSFs", len(ucsfs))
-            if args.shots / len(ucsfs) < 1:
+            if args.shots is not None and args.shots / len(ucsfs) < 1:        # the fixed schedule only: no --shots otherwise
                 raise ValueError("Fewer shots than UCSFs")
 
             _ucsf_infix = f"_ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}"
@@ -1928,7 +2028,9 @@ if __name__=="__main__":
 
         # every state the same share: the prior of the adaptive rounds (their scorer decides the shots) and the
         # allocation of a run without rounds
-        shot_allocator = {uid: args.shots // len(tagged_states) for _, uid in tagged_states}
+        # (score-driven rounds have no total: the same share, the fixed shots, as round 1 gives)
+        shot_allocator = {uid: (args.shots // len(tagged_states) if args.shots is not None
+                                else args.shots_per_round_policy_fixed_shots) for _, uid in tagged_states}
 
         print("Shot allocation (pre-adaptive):", shot_allocator)
         _checkpoint("shot_allocation")
@@ -1995,9 +2097,9 @@ if __name__=="__main__":
                 scorer_args.diagonalize_fn = round_diagonalizer
                 scorer = make_en_config_scorer(scorer_args)
 
-            elif args.adaptive_sampling_scorer == "residual_norm":
+            elif args.adaptive_sampling_scorer in ("residual_norm", "residual_norm_not_squared"):
                 scorer_args.diagonalize_fn = round_diagonalizer
-                scorer = make_residual_norm_scorer(scorer_args)
+                scorer = make_residual_norm_scorer(scorer_args, squared=args.adaptive_sampling_scorer == "residual_norm")
 
             elif args.adaptive_sampling_scorer == "uniform_sectors":
                 scorer = make_uniform_scorer()
@@ -2090,6 +2192,11 @@ if __name__=="__main__":
                               + " ".join(f"{k}={row[f'rebuild_{k}']}" for k in ("rebuilt", "direct", "donor", "discarded",
                                                                                "capped", "cache")),
                               file=sys.stderr)
+            if ends_by_a_threshold(args):
+                # how the run ended (to stderr like [THETA_REBUILD], for the sweep driver to parse): rounds recorded (a last
+                # round that funded no state included, with 0 shots), shots drawn, the reason
+                print(f"[ROUNDS] rounds={len(round_summary)} shots={sum(shot_allocator.values())} "
+                      f"stop={round_summary[-1]['stop_reason']}", file=sys.stderr)
 
             for sd in unique_sds_adaptive:
                 key = sd[1][0]
@@ -2107,10 +2214,10 @@ if __name__=="__main__":
             if args.adaptive_sampling:
                 _adaptive_sampling_infix = (
                     f"_adaptive"
-                    f"_scorer{args.adaptive_sampling_scorer}"
+                    f"_scorer{ADAPTIVE_SAMPLING_SCORER_FILE_TOKENS.get(args.adaptive_sampling_scorer, args.adaptive_sampling_scorer)}"
                     f"_expl{args.exploration}"
                     f"_adapt{args.adaptation}"
-                    f"_rounds{args.adaptive_n_rounds}"
+                    f"_rounds{rounds_file_tag(args.adaptive_n_rounds, args.rounds_policy, args.rounds_policy_energy_lowering_threshold)}"
                 )
                 # Same collision-avoidance reasoning: without this, different
                 # --eigensolver_tol runs of the same scorer/rounds collide and
@@ -2151,7 +2258,7 @@ if __name__=="__main__":
                 # (see ReoptScorerArgs); without this in the filename, an --en scorer
                 # run with --no_explicit_access_to_qsense_amplitudes collides with the
                 # default (True) run and silently overwrites its exported file.
-                if (args.adaptive_sampling_scorer in ("en", "en_config", "residual_norm")
+                if (args.adaptive_sampling_scorer in SCORERS_WITH_AMPLITUDE_ACCESS
                         and args.no_explicit_access_to_qsense_amplitudes):
                     _adaptive_sampling_infix += "_noqsenseamp"
             else:
@@ -2168,7 +2275,7 @@ if __name__=="__main__":
                 f"_csf{lowest_mo_csf}-{highest_mo_csf}"
                 f"{_ucsf_infix}"
                 f"_sen{_sen_infix}"
-                f"_shots{args.shots}"
+                f"_shots{shots_tag}"
                 f"_{_alloc_method}"
                 f"{_adaptive_sampling_infix}"
             )
@@ -2333,7 +2440,7 @@ if __name__=="__main__":
                 obt_spatial, tbt_spatial, Enuc, wfn, e_vecs5[0, :], e_vals[0],
                 gradient_method=args.rotation_gradient_method, max_macro=args.rotation_max_macro,
                 output_dir=args.rotation_output_dir,
-                filename_tag=f"shots{args.shots}_seed{args.seed}_{args.rotation_gradient_method}",
+                filename_tag=f"shots{shots_tag}_seed{args.seed}_{args.rotation_gradient_method}",
                 eigensolver_tol=final_tol,
                 total_spin=target_total_spin,
             )

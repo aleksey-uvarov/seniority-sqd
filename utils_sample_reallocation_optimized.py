@@ -24,6 +24,7 @@ from functools import lru_cache
 
 import scipy.sparse as sparse
 
+from adaptive_round_policies import NO_SCORE_LEFT
 from utilcsf import Helm_between_SDs, occupation_decimals
 
 
@@ -82,7 +83,7 @@ class GlobalContext:
     all_discovered_sds: List[Any]
     all_discovered_decimals: Set[int]
     round_number: int
-    total_rounds: int
+    total_rounds: Optional[int]           # None when the rounds end on a threshold (adaptive_sample's score-driven mode)
     Enuc: float = 0.0
     obt: Optional[np.ndarray] = None
     tbt: Optional[np.ndarray] = None
@@ -374,14 +375,14 @@ def _round_schedule(
 
 def adaptive_sample(
     tagged_states: List[Tuple[Any, str]],
-    total_shots: int,
+    total_shots: Optional[int],
     wisdom: Dict[str, float],
     scorer: ScorerFn,
     rng: np.random.Generator,
     scorer_args: ReoptScorerArgs,
     *,
     adaptation: float = 0.30,
-    n_rounds: int = 4,
+    n_rounds: Optional[int] = 4,
     enrich_list_fn: Optional[Callable[[List[Any]], List[Any]]] = None,
     per_state_seed: Optional[int] = None,
     first_round_uniform_frac: Any = None,
@@ -393,12 +394,26 @@ def adaptive_sample(
     sector_tag_fn: Optional[Callable[[int], Optional[Tuple[str, int]]]] = None,
     sector_states_fn: Optional[Callable[[List[int], List[Any], float, np.ndarray],
                                         Tuple[Dict[int, Any], Dict[str, Any]]]] = None,
+    shots_of_round_fn: Optional[Callable[[Optional[np.ndarray], int], Tuple[int, np.ndarray]]] = None,
+    stop_reason_fn: Optional[Callable[[List[Dict[str, Any]]], Optional[str]]] = None,
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
 
     Parameters
     ----------
+    shots_of_round_fn, stop_reason_fn : the score-driven mode (main.py --shots_per_round_policy, --rounds_policy;
+        adaptive_round_policies), together or not at all. None (default): ``total_shots`` over ``n_rounds`` rounds
+        (_round_schedule). Given: ``total_shots`` and ``n_rounds`` are None, ``adaptation`` 1, no
+        ``first_round_uniform_frac`` and a diagonalize_fn. Round 1 draws ``shots_of_round_fn(None, S)`` shots split evenly
+        over its S states (``shots_explore``); every later round scores its states first, then draws
+        ``shots, funded = shots_of_round_fn(scores, S)`` shots split over the funded states in proportion to their scores
+        (``shots_adapt``), each state's counts from one multinomial (``choice`` would hold one index per shot, and nothing
+        caps a round's shots). A round that funds no state is recorded with 0 shots (its scores and admission scores in the
+        round history, the last E0 repeated), is neither sampled nor solved, and ends the run (NO_SCORE_LEFT). After every
+        other round ``stop_reason_fn(round_summary)`` gives the reason the run ends there, or None. Admission refuses no
+        round with fewer shots than admitted states (a low-scored state may get none). The round summary gets
+        ``shots_round`` and ``stop_reason`` (None but in the last row).
     flat_sampling_within_each_state : bool, default False
         Draw each state's shots with probability 1/n over the n determinants it lists, whatever their amplitudes,
         instead of |c_d|^2 (main.py --flat_sampling_within_each_state: a classical control, no prepared state). Scorers
@@ -412,12 +427,12 @@ def adaptive_sample(
         (``shots_adapt`` = 0), and the same round-1 total gives the same round 1 draw for draw under per-state
         seeding (R = 9 at "1/3" against R = 3 unset).
     sector_admission_scorer, sector_admission_threshold, rank_of_uid, sector_tag_fn, sector_states_fn : sector admission
-        Off unless ``sector_admission_scorer`` (SECTOR_ADMISSION_SCORER, the only one), which needs the threshold, a
+        Off unless ``sector_admission_scorer`` (one of SECTOR_ADMISSION_SCORERS, a function of D_res), which needs the threshold, a
         diagonalize_fn, ``sector_tag_fn`` and ``sector_states_fn``. The states handed in are the seed alone (round 1's
         active set): no state of another sector exists until that sector is admitted. At the start of every later round
         H|psi_0> on the determinants generated from the bag (residual_outside_bag) is summed by open-shell pattern
         (sector_residual_norms: D_res of every sector H connects to psi_0, against the previous round's psi_0); a sector
-        not yet admitted whose D_res exceeds the threshold is admitted, and ``sector_states_fn(masks, bag, E0, psi0)``
+        not yet admitted whose admission score exceeds the threshold is admitted, and ``sector_states_fn(masks, bag, E0, psi0)``
         returns ({mask: state}, summary) for the admitted ones, in rank order; its summary goes into the round summary
         (``rebuild_*`` columns). Admitted states stay. The active set is the admitted states: everything below (round-1
         pool, prior, allocation scorer) sees only them. ``sector_tag_fn(mask)`` gives a sector's (uid, rank), or None for a
@@ -473,8 +488,9 @@ def adaptive_sample(
         ``seen_count`` (cumulative count of distinct SDs drawn from this
         state's own distribution so far, through this round), ``active``
         (1 if the state was in this round's active set),
-        ``admission_score`` and ``admission_support_residual_norm`` (the
-        sector's D_res this round, or ``None`` if it was not scored).
+        ``admission_score`` (the sector's admission score this round, or
+        ``None`` if it was not scored) and ``admission_support_residual_norm``
+        (its D_res, Ha^2, whatever the admission scorer).
     round_summary : list of dict
         One record per round, with keys: ``round`` (1-indexed), ``n_active``
         (number of states with nonzero budget this round), ``active_sectors``
@@ -489,6 +505,10 @@ def adaptive_sample(
         ``n_admitted`` (states in the active set), ``n_candidates`` (sectors
         scored for admission) and ``n_newly_admitted``; without sector
         admission the active set is every state and the last two are 0.
+        Under sector admission also ``summed_dres_newly_admitted`` and
+        ``summed_dres_left_outside`` (D_res, Ha^2, summed over the round's
+        candidates it admitted / left outside; None in a round that scored
+        none); in the score-driven mode ``shots_round`` and ``stop_reason``.
     """
     S = len(tagged_states)
     if S == 0:
@@ -507,9 +527,10 @@ def adaptive_sample(
                          "sector_states_fn go together")
     open_shell_mask_by_uid: Dict[str, int] = {}
     if admits_sectors:
-        if sector_admission_scorer != SECTOR_ADMISSION_SCORER:
-            raise ValueError(f"unknown sector admission scorer {sector_admission_scorer!r}; the only one is "
-                             f"{SECTOR_ADMISSION_SCORER} (a sector has no other score before its state exists)")
+        if sector_admission_scorer not in SECTOR_ADMISSION_SCORERS:
+            raise ValueError(f"unknown sector admission scorer {sector_admission_scorer!r}; known: "
+                             f"{', '.join(SECTOR_ADMISSION_SCORERS)} (functions of D_res: a sector has no other score before "
+                             "its state exists)")
         if sector_tag_fn is None:
             raise ValueError("sector admission needs sector_tag_fn")
         if not sector_admission_threshold > 0:
@@ -519,8 +540,27 @@ def adaptive_sample(
             raise ValueError("sector admission scores against psi_0, so it needs a diagonalize_fn")
         masks = open_shell_masks(np.array([state[0][0] for state, _ in tagged_states]))
         open_shell_mask_by_uid = {u: int(m) for u, m in zip(all_uids, masks)}
-    schedule = _round_schedule(total_shots, n_rounds, first_round_uniform_frac, S, adaptation=adaptation,
-                               sector_admission=admits_sectors)
+    score_driven = shots_of_round_fn is not None
+    if score_driven != (stop_reason_fn is not None):
+        raise ValueError("shots_of_round_fn and stop_reason_fn go together (the score-driven mode)")
+    schedule: Optional[List[Dict[str, Any]]] = None
+    if score_driven:
+        if total_shots is not None or n_rounds is not None:
+            raise ValueError("score-driven rounds have no total shots and no number of rounds: total_shots and n_rounds must "
+                             "be None")
+        if adaptation != 1.0:
+            raise ValueError(f"score-driven rounds have no prior share: they need adaptation 1, got {adaptation}")
+        if first_round_uniform_frac is not None:
+            raise ValueError("first_round_uniform_frac is a share of the total shots; score-driven rounds have none")
+        if scorer_args.diagonalize_fn is None:
+            raise ValueError("score-driven rounds end on the energy lowering, so they need a diagonalize_fn")
+    else:
+        if total_shots is None or n_rounds is None:
+            raise ValueError("adaptive_sample needs a total number of shots and a number of rounds, or shots_of_round_fn and "
+                             "stop_reason_fn")
+        schedule = _round_schedule(total_shots, n_rounds, first_round_uniform_frac, S, adaptation=adaptation,
+                                   sector_admission=admits_sectors)
+    admission_score_of = SECTOR_ADMISSION_SCORERS.get(sector_admission_scorer) if admits_sectors else None
 
     # ── prior weights (normalised) ──
     # a state admitted later (sector_states_fn) has no entry in ``wisdom``: it gets the seed states' mean weight
@@ -575,17 +615,25 @@ def adaptive_sample(
     round_history: List[Dict[str, Any]] = []
     round_summary: List[Dict[str, Any]] = []
 
-    for r, budgets in enumerate(schedule):
-        print(f"\n  -- round {r+1}/{n_rounds} ", end="")
+    # the fixed mode ends after its last scheduled round, the score-driven one on a reason (stop_reason_fn, NO_SCORE_LEFT)
+    for r in itertools.count():
+        if schedule is not None and r == len(schedule):
+            break
+        budgets = schedule[r] if schedule is not None else {}
+        print(f"\n  -- round {r+1}/{n_rounds} " if schedule is not None else f"\n  -- round {r+1} ", end="")
 
         admission_scores: Dict[str, float] = {}
+        support_residual_norms: Dict[str, float] = {}
+        summed_dres_newly_admitted: Optional[float] = None
+        summed_dres_left_outside: Optional[float] = None
         n_newly_admitted = 0
         rebuild_summary: Dict[str, Any] = {}
-        round_shots = budgets["uniform"] + budgets["prior"] + budgets["scorer"]
+        round_shots = budgets["uniform"] + budgets["prior"] + budgets["scorer"] if schedule is not None else 0
 
         def refuse_fewer_shots_than_states(n_states: int) -> None:
-            # under sector admission the count exists only in the round; every other case was refused by _round_schedule
-            if round_shots < n_states:
+            # under sector admission the count exists only in the round; every other case was refused by _round_schedule.
+            # Score-driven rounds refuse nothing: a low-scored state may get no shot by design
+            if schedule is not None and round_shots < n_states:
                 raise ValueError(f"round {r + 1} has {round_shots} shots for {n_states} active states; a round with fewer "
                                  "shots than active states is refused: raise --shots, lower the rounds or raise the admission "
                                  "threshold")
@@ -598,7 +646,8 @@ def adaptive_sample(
                 built = set(open_shell_mask_by_uid.values())
                 scored = {mask: (*tag, value) for mask, value in norms.items() if mask not in built
                           for tag in [sector_tag_fn(mask)] if tag is not None}
-                newly = sorted((mask for mask, (_, _, value) in scored.items() if value > sector_admission_threshold),
+                newly = sorted((mask for mask, (_, _, value) in scored.items()
+                                if admission_score_of(value) > sector_admission_threshold),
                                key=lambda mask: scored[mask][1])
                 if newly:
                     refuse_fewer_shots_than_states(S + len(newly))      # before the admitted sectors' states are built
@@ -614,7 +663,10 @@ def adaptive_sample(
                     all_uids = [uid for _, uid in tagged_states]
                     S = len(all_uids)
                     raw_w, w_norm = prior_weights()
-                admission_scores = {uid: value for uid, _, value in scored.values()}
+                admission_scores = {uid: admission_score_of(value) for uid, _, value in scored.values()}
+                support_residual_norms = {uid: value for uid, _, value in scored.values()}
+                summed_dres_newly_admitted = float(sum(scored[mask][2] for mask in newly))
+                summed_dres_left_outside = float(sum(value for mask, (_, _, value) in scored.items() if mask not in set(newly)))
                 n_newly_admitted = len(newly)
             elif r > 0:
                 print("| no ground state, nothing admitted ", end="")
@@ -626,36 +678,9 @@ def adaptive_sample(
         w_act = w_act / w_act.sum() if w_act.sum() > 0 else np.ones(len(act_idx)) / len(act_idx)
 
         budget: Dict[str, int] = {u: 0 for u in all_uids}
-
-        # (a) round 1 -- one uniform pool over the active states (no score exists yet); 0 in later rounds
-        explore_alloc = _distribute_uniform(act_uids, budgets["uniform"])
-        for u, v in explore_alloc.items():
-            budget[u] += v
-
-        # (b) wisdom -- trust the prior (but still have to turn it into integer shots)
-        wisdom_alloc = _distribute_weighted(act_uids, w_act, budgets["prior"])
-        for u, v in wisdom_alloc.items():
-            budget[u] += v
-
-        # (c) adaptation -- scorer-driven (rounds 2..R). A round with no scorer budget (round 1), or
-        # one before the ground-state diagonalization is ready, has no score to drive it, so it falls
-        # back to `_distribute_uniform` below instead of calling the scorer at all.
         scores_this_round: Dict[str, Optional[float]] = {u: None for u in all_uids}
-        _diag_needed = scorer_args.diagonalize_fn is not None
-        _diag_ready  = '_E0' in diag_cache
-        adapt_budget = budgets["scorer"]
-        if r == 0 or adapt_budget == 0 or (_diag_needed and not _diag_ready):
-            if r > 0 and adapt_budget > 0 and _diag_needed and not _diag_ready:
-                # diag_cache is still empty -- the round-0 diagonalization either
-                # failed (exception caught silently) or was skipped because too few
-                # SDs were collected.  Fall back to the prior rather than crashing
-                # inside the EN scorer.
-                print("     | ground state not yet available (diag hiccup?), "
-                      "falling back to uniform for adaptation")
-            adapt_alloc = _distribute_uniform(act_uids, adapt_budget)
-            for u, v in adapt_alloc.items():
-                budget[u] += v
-        else:
+
+        def score_active_states() -> Dict[str, float]:
             # `total_shots_used` is incremented only AFTER the sampling step
             # below, so at this point it holds the cumulative shot count
             # through round r-1 -- exactly the T_{r-1} that SW-UCB's ln(t) term
@@ -701,20 +726,71 @@ def adaptive_sample(
 
             assert all(u in scores for u in act_uids), "Scorer did not return a score for every state"
             assert all(s >= 0 for s in scores.values()), "Scorer returned negative scores, which is not allowed"
-            sarr = np.array([scores[u] for u in act_uids], dtype=float)
-            scores_this_round = scores
+            return scores
 
-            if sarr.sum() > 0:
-                adapt_alloc = _distribute_weighted(act_uids, sarr / sarr.sum(), adapt_budget)
+        explore_alloc: Dict[str, int] = {}
+        wisdom_alloc: Dict[str, int] = {}
+        adapt_alloc: Dict[str, int] = {}
+        if schedule is None:
+            # score-driven: round 1 the rule's shots split evenly (no score exists yet), later rounds the rule on the scores
+            if r == 0:
+                round_shots, _ = shots_of_round_fn(None, len(act_uids))
+                explore_alloc = _distribute_uniform(act_uids, round_shots)
             else:
-                print("     | all scores zero, using prior for adaptation")
-                adapt_alloc = _distribute_weighted(act_uids, w_act, adapt_budget)
-            for u, v in adapt_alloc.items():
+                scores = score_active_states()
+                scores_this_round = scores
+                sarr = np.array([scores[u] for u in act_uids], dtype=float)
+                round_shots, funded = shots_of_round_fn(sarr, len(act_uids))
+                if round_shots > 0:
+                    weights = np.where(funded, sarr, 0.0)
+                    adapt_alloc = _distribute_weighted(act_uids, weights / weights.sum(), round_shots)
+            for alloc in (explore_alloc, adapt_alloc):
+                for u, v in alloc.items():
+                    budget[u] += v
+        else:
+            # (a) round 1 -- one uniform pool over the active states (no score exists yet); 0 in later rounds
+            explore_alloc = _distribute_uniform(act_uids, budgets["uniform"])
+            for u, v in explore_alloc.items():
                 budget[u] += v
 
-            rescued = [u for u in act_uids if wisdom.get(u, prior_of_admitted_later) == 0 and adapt_alloc.get(u, 0) > 0]
-            if rescued:
-                print(f"| {len(rescued)} zero-prior states rescued ", end="")
+            # (b) wisdom -- trust the prior (but still have to turn it into integer shots)
+            wisdom_alloc = _distribute_weighted(act_uids, w_act, budgets["prior"])
+            for u, v in wisdom_alloc.items():
+                budget[u] += v
+
+            # (c) adaptation -- scorer-driven (rounds 2..R). A round with no scorer budget (round 1), or
+            # one before the ground-state diagonalization is ready, has no score to drive it, so it falls
+            # back to `_distribute_uniform` below instead of calling the scorer at all.
+            _diag_needed = scorer_args.diagonalize_fn is not None
+            _diag_ready  = '_E0' in diag_cache
+            adapt_budget = budgets["scorer"]
+            if r == 0 or adapt_budget == 0 or (_diag_needed and not _diag_ready):
+                if r > 0 and adapt_budget > 0 and _diag_needed and not _diag_ready:
+                    # diag_cache is still empty -- the round-0 diagonalization either
+                    # failed (exception caught silently) or was skipped because too few
+                    # SDs were collected.  Fall back to the prior rather than crashing
+                    # inside the EN scorer.
+                    print("     | ground state not yet available (diag hiccup?), "
+                          "falling back to uniform for adaptation")
+                adapt_alloc = _distribute_uniform(act_uids, adapt_budget)
+                for u, v in adapt_alloc.items():
+                    budget[u] += v
+            else:
+                scores = score_active_states()
+                sarr = np.array([scores[u] for u in act_uids], dtype=float)
+                scores_this_round = scores
+
+                if sarr.sum() > 0:
+                    adapt_alloc = _distribute_weighted(act_uids, sarr / sarr.sum(), adapt_budget)
+                else:
+                    print("     | all scores zero, using prior for adaptation")
+                    adapt_alloc = _distribute_weighted(act_uids, w_act, adapt_budget)
+                for u, v in adapt_alloc.items():
+                    budget[u] += v
+
+                rescued = [u for u in act_uids if wisdom.get(u, prior_of_admitted_later) == 0 and adapt_alloc.get(u, 0) > 0]
+                if rescued:
+                    print(f"| {len(rescued)} zero-prior states rescued ", end="")
 
         # ── sample ──
         for u in all_uids:
@@ -731,14 +807,21 @@ def adaptive_sample(
                 continue
             curr_state_info = info[uid]
             state_rng = rng if per_state_seed is None else np.random.default_rng([per_state_seed, r, rank[uid]])
-            indices = state_rng.choice(
-                len(curr_state_info["probs"]),
-                size=sample_budget_for_curr_state_for_curr_round,
-                p=curr_state_info["probs"],
-            )
+            if schedule is None:
+                # score-driven: the counts of one multinomial, memory in the listed determinants (nothing caps a round's
+                # shots); the same law as the draws below, which the fixed mode keeps so that every stored run reruns
+                counts = state_rng.multinomial(sample_budget_for_curr_state_for_curr_round, curr_state_info["probs"])
+                unique_indices_drawn = np.flatnonzero(counts)
+                round_counts = counts[unique_indices_drawn]
+            else:
+                indices = state_rng.choice(
+                    len(curr_state_info["probs"]),
+                    size=sample_budget_for_curr_state_for_curr_round,
+                    p=curr_state_info["probs"],
+                )
+                unique_indices_drawn, round_counts = np.unique(indices, return_counts=True)  # collapse 10^8 -> ~hundreds in C
             curr_state_info["k"] += sample_budget_for_curr_state_for_curr_round # update how many times we've sampled from this state
 
-            unique_indices_drawn, round_counts = np.unique(indices, return_counts=True)  # collapse 10^8 -> ~hundreds in C
             if unique_indices_drawn.size == 0:
                 continue
 
@@ -804,20 +887,24 @@ def adaptive_sample(
                 "seen_count": len(info[u]["seen"]),
                 "active": int(u in act_set),
                 "admission_score": admission_scores.get(u),
-                f"admission_{SECTOR_ADMISSION_SCORER}": admission_scores.get(u),
+                f"admission_{SECTOR_ADMISSION_SCORER}": support_residual_norms.get(u),
             })
         for u, admission_score in admission_scores.items():
             if u not in info:       # a sector that was scored and not admitted: it has no state
                 round_history.append({
                     "round": r + 1, "uid": u, "score": None, "shots_explore": 0, "shots_wisdom": 0, "shots_adapt": 0,
                     "shots_round_total": 0, "shots_cumulative": 0, "new_dets_this_round": 0, "seen_count": 0, "active": 0,
-                    "admission_score": admission_score, f"admission_{SECTOR_ADMISSION_SCORER}": admission_score,
+                    "admission_score": admission_score, f"admission_{SECTOR_ADMISSION_SCORER}": support_residual_norms[u],
                 })
 
         # ── intermediate diag (if scorer needs it) ──
         _round_E0: Optional[float] = None
         _round_tol: Optional[float] = None
-        if scorer_args.diagonalize_fn is not None and len(unique_sds) > 0:
+        no_score_left = schedule is None and round_total == 0
+        if no_score_left:
+            # nothing was drawn: the bag and psi_0 are the last round's, so it is not solved again
+            _round_E0, _round_tol = round_summary[-1]["E0"], round_summary[-1]["diag_tol"]
+        elif scorer_args.diagonalize_fn is not None and len(unique_sds) > 0:
             # Every round solves to scorer_args.eigensolver_tol (recorded as None for a
             # diagonalize_fn that takes no tol).
             _round_tol = (scorer_args.eigensolver_tol
@@ -839,7 +926,7 @@ def adaptive_sample(
                 print(f"     diag hiccup: {e}")
         # outside the try: an error of the callback must stop the run, not pass for a diag hiccup (which changes the
         # next round's allocation)
-        if on_round_ground_state is not None and _round_E0 is not None:
+        if on_round_ground_state is not None and _round_E0 is not None and not no_score_left:
             on_round_ground_state(round=r + 1, energy=_round_E0, eigensolver_tol=_round_tol, bag=unique_sds,
                                   coefficients=diag_cache['_vec'], enrichment_only_decimals=enrichment_only_decimals,
                                   active_uids=act_uids, shots=[budget[u] for u in act_uids])
@@ -859,7 +946,17 @@ def adaptive_sample(
             # the summary of the build of the admitted sectors' states (Psi0ReferencedUcsfBuilder.SUMMARY_FIELDS);
             # main.write_round_summary leaves a round without one empty in those columns
             **{f"rebuild_{k}": v for k, v in rebuild_summary.items()},
+            # D_res (Ha^2) of the round's candidates, summed over the admitted ones and over those left outside
+            **({"summed_dres_newly_admitted": summed_dres_newly_admitted,
+                "summed_dres_left_outside": summed_dres_left_outside} if admits_sectors else {}),
+            **({"shots_round": round_total, "stop_reason": None} if schedule is None else {}),
         })
+        if schedule is None:
+            reason = NO_SCORE_LEFT if no_score_left else stop_reason_fn(round_summary)
+            if reason is not None:
+                round_summary[-1]["stop_reason"] = reason
+                print(f"     run ends after round {r + 1}: {reason}")
+                break
 
     print(f"\n{'='*60}")
     print(f"  DONE -- {len(unique_sds)} unique determinants collected")
@@ -1079,13 +1176,18 @@ def two_state_lowering(v2: float, gap: float) -> float:
     return 2.0 * v2 / (root + gap) if gap > 0 else (root - gap) / 2.0
 
 
-# The one admission score (main.py --sector_admission_scorer): D_res of a sector, Ha^2 (sector_residual_norms). The score
-# of a sector's state against psi_0 alone (two_state_energy_lowering, D_2state) left with the pool of pre-built states
-# (2026-11-18); records and file names of runs until then carry it.
+# The admission scores (main.py --sector_admission_scorer), from D_res of a sector (Ha^2, sector_residual_norms): D_res itself,
+# or its square root (Ha; owner, 2026-11-19), so that a threshold can be set in Ha. The score of a sector's state against
+# psi_0 alone (two_state_energy_lowering, D_2state) left with the pool of pre-built states (2026-11-18); records and file
+# names of runs until then carry it. SECTOR_ADMISSION_SCORER is the first, the one of every run until 2026-11-19.
 SECTOR_ADMISSION_SCORER = "support_residual_norm"
-# Its token in main.py's export file names: the note's symbol, since the long name would push the names past the
+SECTOR_ADMISSION_SCORERS: Dict[str, Callable[[float], float]] = {
+    SECTOR_ADMISSION_SCORER: lambda support_residual_norm: support_residual_norm,
+    "support_residual_norm_not_squared": lambda support_residual_norm: float(np.sqrt(support_residual_norm)),
+}
+# Their tokens in main.py's export file names: the note's symbol, since the long names would push the names past the
 # 255-character file-name limit (sqdlab/registry.py maps the tokens of every stored file back).
-SECTOR_ADMISSION_FILE_TOKENS = {SECTOR_ADMISSION_SCORER: "Dres"}
+SECTOR_ADMISSION_FILE_TOKENS = {SECTOR_ADMISSION_SCORER: "Dres", "support_residual_norm_not_squared": "rootDres"}
 
 
 def open_shell_masks(occ_matrix: np.ndarray) -> np.ndarray:
@@ -1354,9 +1456,10 @@ def make_en_config_scorer(args: ReoptScorerArgs) -> ScorerFn:
     return scorer
 
 
-def make_residual_norm_scorer(args: ReoptScorerArgs) -> ScorerFn:
+def make_residual_norm_scorer(args: ReoptScorerArgs, squared: bool = True) -> ScorerFn:
     """Residual norm (see the section comment): sum over the state's unseen determinants of p_d r_d^2 with explicit
-    amplitude access (p_d >= args.p_min), else of r_d^2 (Ha^2). Requires args.diagonalize_fn."""
+    amplitude access (p_d >= args.p_min), else of r_d^2 (Ha^2). ``squared=False`` (main.py residual_norm_not_squared; owner,
+    2026-11-19): the square root of that sum (Ha). Requires args.diagonalize_fn."""
     if args.diagonalize_fn is None:
         raise ValueError("residual_norm needs args.diagonalize_fn (psi_0 every round)")
     unseen_residuals = _make_unseen_residuals(args)
@@ -1370,6 +1473,8 @@ def make_residual_norm_scorer(args: ReoptScorerArgs) -> ScorerFn:
             total = float(np.sum(p[keep] * residual[keep] ** 2))
         else:
             total = float(residual @ residual)
+        if not squared:
+            total = float(np.sqrt(total))
         diagnostics.append({"round": ctx.round_number + 1, "uid": snap.uid, "unseen_determinants": int(len(positions)),
                             "score": total})
         return total
