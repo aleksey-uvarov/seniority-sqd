@@ -17,6 +17,16 @@ as "PT" in the headline figures, uniform sampling with its Omega.
 
 **Status 2026-10-30.** At risk, nothing edited (`docs/unsolved/2026-10-30_why_hci_is_smaller.md`, `docs/unsolved/2026-10-30_why_hci_is_smaller_than_qsense_report.md` § 7). In `docs/manuscript_numerics_2026-10-27/numerics_revised.tex`: every N2 (10e,10o) number, "allowed global seniorities are $\{0,2,4,6\}$" and "fixed-to-expanding ratio 0.95--1.37" (line 37, caption line 47) change if the no-cap reruns replace them, since the cap set a floor of 0.340 and 0.163 mHa at 1.50 and 2.50 Å and uncapped fixed-sector arms keep a different floor. Fe2S2 "holds a window of its own" against HCI (line 72) is literally true for converged runs only: those are spin-broken below HCI's threshold jump, and growth iterates, pruned and spin-closed HCI are lower at the same size (negative results D9). QSENSE numbers there are after the rotation and HCI is unrotated. Empty Discussion heading: "Why are we not better than HCI?" (`docs/newest_manuscrip.tex:498`); the reports hold the material.
 
+**Status 2026-11-23 (owner: "we should correct that").** Donor wording, for when the figures move to the `*_final_improved_supercharged_*`
+studies. `docs/manuscript_numerics_2026-10-27/numerics_revised.tex` says "candidate-pool donors" (line 19, captions lines 47, 63, 88): right for the
+2026-10-21 end-to-end runs it shows (`--en_csf_angle_donor_source round_candidates`: every candidate rebuilt each round and donating, admitted or
+not), wrong for the final studies, whose ψ₀-referenced states are built at admission and borrow only from the sectors admitted in the same round
+(`round_admitted_candidates`, the only option in `main.py` since 2026-11-18, bug ledger O-40). The fixed-sector arms keep the fixed-reference
+angles, whose donors are the canonical CSFs of seniorities ref ± 2, ± 4 plus the reference's own rows. The same sentences also state the π/4 cap; the
+final studies cap at π/5 (their `label`s). In the appendix on state construction (not in the repository), "states that were included in the latest
+round" should read "the sectors admitted at the start of round R", and the [2Fe--2S] reference is the seniority-10 ground state over all 252
+determinants (every spin coupling, `--theta_ref_seniority 10`), not one fixed-genealogy CSF; it has no self-reference rows.
+
 Basis: the labels and captions of `docs/current_rough_draft.tex` (line numbers below are of that file), and the regenerated reports of the
 re-runs, `results/n2/important_reruns/` and `results/fe2s2/important_reruns/` (`figures/<family>/<name>.pdf`, `tables/<name>.tex`; the same
 names under `unrotated/` are the before-rotation view). The previous version of this list (2026-09-29) said which items could not survive; this

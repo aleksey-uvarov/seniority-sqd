@@ -289,6 +289,21 @@ file token `rootresnorm`, since its name pushed the export names past 255 charac
 when the rows have them: `summed_dres_newly_admitted`, `summed_dres_left_outside` (Ha², every run with admission; empty in
 round 1) and `shots_round`, `stop_reason` (score-driven runs). The sweep driver and sqdlab (plan 3.5, owner 2026-11-19: "extend
 sqdlab and the driver"): §3.13 and §3.14.
+**Stop on the estimated error (2026-11-24; plan `docs/unsolved/plan_2026-11-24_stop_on_the_estimated_error_and_second_order_corrected_energy.md`).
+PARKED, not on `main` (owner, 2026-11-25: a promising future direction, not current development; bug ledger O-51).** The code is commit
+`e2a081ec` on branch `estimated-error-stop-and-second-order-energy` (worktree `../seniority-sqd-estimated-error-stop`, based on `4fada148`),
+with the plan, its test file and two studies; `main.py` on `main` has none of what follows. The description is that branch's:
+`--rounds_policy_estimated_error_threshold` δ (Ha; only with `until_energy_lowering_below_threshold`, the exact PT
+allocation scorer `en` without amplitude access and sector admission: `round_policy_option_errors`). In the score-driven mode, once a
+round's admitted states are scored against the last ψ0, `second_order_energy_outside_the_bag` sums ⟨D|H|ψ0⟩²/(H_DD − E0) over the
+determinants outside the bag that H connects to ψ0 (`round_residual_outside_bag`; H_DD from `diagonal_energies`; terms with
+H_DD − E0 < `DIV_GUARD` skipped and counted; passes of 2^18 determinants), split into admitted and other sectors, and writes it to the
+summary row of the round whose ψ0 it describes (`SECOND_ORDER_COLUMNS`, only in runs given δ; the admitted part is the sum of the exact PT
+scores). At or below δ the round is recorded like one that funds no state (0 shots, the last ψ0) and the run ends
+(`estimated_error_below_threshold`); the energy-lowering stop stays the second stop. Without δ a run is unchanged (checked on stored grid
+runs). File tag `_roundsdE<ε1>E2le<δ>`; driver `--rounds-policy-estimated-error-threshold`. sqdlab's reading of these runs (the knob
+`rounds_policy_estimated_error_threshold`, token `E2le`, label δ, `layout.ROUND_FILE`; the stop labelled δ in the figures; round-tables
+cache version 2) is in `main`'s uncommitted sqdlab work, not on the branch.
 **Removed on 2026-11-18 (bug ledger O-40, deletion tier B): admission from a pool of pre-built states and gradual sector
 growth.** Until `afa5079b` a run with admission built every state of its seniorities before round 1 (hours of warm-up at 14
 orbitals) and admitted from that pool, inside the envelope of a growth schedule (`--gradual_sector_growth`, `--sector_step`:
@@ -442,18 +457,34 @@ With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_s
   `--allow_nonconverged_ccsd`, rotation flags). Sampled ffsim `STRING` bitstrings are the beta string followed by the alpha string;
   `ffsim_string_to_alpha_beta` splits them and `revert_and_interleave` writes the interleaved `--sample_only` files (until 2026-10-06 both
   read them as alpha then beta, bug ledger R-39, fixed on branch `sector-growth`). `--split_spins` uses the same Davidson cap and convergence check as
-  `main.py` (R-38). Which recipe is the Fe2S2 UCJ baseline of the manuscript is open
+  `main.py` (R-38). `--pool_alpha_and_beta_strings` (with `--split_spins` only, off unless given; 2026-11-25, `b6109c4d`, bug ledger
+  O-47): one sorted set U of the sampled alpha and beta strings for both spins, the solve in U × U (the published closed-shell recipe)
+  instead of A × B; `experiments/parameter_sweep_standard_sqd.py --pool-alpha-and-beta-strings true` forwards it and records the setting.
+  Which recipe is the Fe2S2 UCJ baseline of the manuscript is open
   (`docs/unsolved/2026-10-02_ucj_support_and_preparation_report.md` §9: RHF-CCSD UCJ is orthogonal, ~1e-7, to the
   antiferromagnetic ground state; the current `input` + CASSCF curve should not be shown). `sqdlab/prepare_ucj.py` builds a CCSD bundle with the
   reference→input basis matrix C and the state is rotated back into the input basis before sampling
   (`docs/ucj_original_basis.md`†). Sweeps: `experiments/parameter_sweep_standard_sqd.py`. N2: the benchmark curve is UCJ-SQD with
   split spins on since 2026-10-20 (owner), from the experiment `studies/n2_important_reruns.toml` declares (run 2026-10-20, reps 1-3,
   5 replicates, the CCSD sidecars next to each FCIDUMP, no CCSD bundle); the legacy split-spins-off data stays as a variant.
+- Random bitstrings with configuration recovery: `random_cr_sqd.py` (owner, 2026-11-18; `4fada148`). Uniform draws over the full Fock
+  space, optionally plus the reference determinant; qiskit-addon-sqd's `recover_configurations` with the occupancies of the iteration
+  before; the lowest root in the product of the distinct alpha and beta strings, solved with `standard_sqd.py`'s split-spin settings;
+  one CSV row per iteration. Since 2026-11-25 (`b6109c4d`) the loop is `run_random_configuration_recovery` (main() parses the
+  arguments and calls it), `pyproject.toml` pins `qiskit-addon-sqd==0.14.1` (`uv.lock` not updated), the recovery iterations are tested
+  (`test_suite/test_random_cr_sqd.py`), and two options are off unless given: `--pool_alpha_and_beta_strings` (U × U, as UCJ-SQD's) and
+  `--diagonalize_in_the_span_of_the_configurations_only` (each iteration solved in the span of its configurations by PyCI, no product of
+  their strings). The protocol's open choices: bug ledger O-44. The runs (2026-11-25):
+  `experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/`, read by sqdlab's uncommitted benchmark curves.
 - HCI: `experiments/fe2s2_hci_seed_comparison.py` (HF vs antiferromagnetic Néel seeds, PyCI and PySCF);
   `sqdlab/baselines.py` caches HCI curves. `[benchmark.hci] eps` is one threshold list for every seed or a table of one list per seed
   (`baselines.seed_thresholds`; a single list keeps its cache identity; owner, 2026-10-27: the Fe2S2 grid of about ten points per seed
   around the headline dimension); `labelled_eps` names the labelled thresholds of the headline dimension figures, and `lines = false` draws
   HCI as markers only (seed: marker; no study uses it: the owner kept the line across the jumps of the converged dimension).
+  `singlet = true` (2026-11-23; off by default and in every study, owner) also runs the grid with the singlet enforced
+  (`experiments/fe2s2_hci_seed_comparison.grow_pyci_hci_singlet`: spin completion and the lowest root of H + S² at every iteration,
+  as main.py's `--enforce_spin_symmetry`; its own cache identity) into `csv/hci_singlet.csv`, which only the figures read
+  (`figures.figure_hci`: drawn dashed beside the any-spin curve); every comparison with HCI reads `csv/hci.csv`.
 
 ### 3.13 Sweep orchestration — ACTIVE
 
@@ -506,7 +537,16 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   `references.py` (FCI per FCIDUMP, frame identity by integrals; PyCI below `MATRIX_FREE_MIN_DETS = 1_000_000` determinants, PySCF
   matrix-free `direct_spin1` above, convergence checked, bug ledger R-42), `analysis.py`, `stats.py`, `benchmark.py`,
   `ablate.py`, `diagnose.py`, `rounds.py`, `power.py`, `figures.py`, `tables.py`, `parity.py`, `report.py`
-  (`python -m sqdlab.report studies/<s>.toml`), `inventory.py`. Output (not tracked): `results/<s>/previous_data/` (the original runs, `studies/<s>.toml`) and `results/<s>/important_reruns/` (the re-runs, `studies/<s>_important_reruns.toml`), whose `unrotated/` subfolder is the `--energy before` view. A copy with the figure boxes in the captions (`fixed_conditions_in_caption`) is `results/<s>/important_reruns_fixed_conditions_in_caption/` (2026-10-27; made by `experiments/manuscript_datapoints_queue_2026-10-26/report_fixed_conditions_in_caption.py studies/<s>_important_reruns.toml` after the report, from its cache; `unrotated/` has none).
+  (`python -m sqdlab.report studies/<s>.toml`), `inventory.py`. Output (not tracked): `results/<s>/important_reruns/` (the re-runs, `studies/<s>_important_reruns.toml`), whose `unrotated/` subfolder is the `--energy before` view. A copy with the figure boxes in the captions (`fixed_conditions_in_caption`) is `results/<s>/important_reruns_fixed_conditions_in_caption/` (2026-10-27; made by `experiments/manuscript_datapoints_queue_2026-10-26/report_fixed_conditions_in_caption.py studies/<s>_important_reruns.toml` after the report, from its cache; `unrotated/` has none; with `--only figures_and_tables` it copies the main report's CSVs, `raw/`, README, notes and manifest, not its cache, and draws only the figures and tables).
+  Speed (2026-11-24, owner: a figure change should not wait 7-14 minutes): `--only figures_and_tables` (`report.redraw`) draws the
+  figures and tables and writes the README again from the CSVs of the last complete report, recomputing nothing (N2 grid: 40 s against
+  437 s); it refuses when that report is incomplete (its README, written last, lists the CSVs: `report.CSV_LINE`), a listed CSV is
+  missing, or one is older than a run record (the JSONL files of the runs and samples; `report.why_not_redrawn`). The analysis code and
+  settings are that report's: a change to what a CSV holds needs the full report. The round diagnostics keep each history file's tables
+  in `cache/round_tables/` under the content hashes of the file and its round_summary (`rounds.load`, `TABLES_CACHE_VERSION`), and match
+  the files to runs by a lookup built once per folder (`rounds.Candidates`), not a scan (N2 grid: the rounds stage 217 s to 38 s; the
+  full report 437 s to 249 s once the cache is warm). The rest is mostly the exact sign-flip tests of the decisions (`stats.sign_flip_p`,
+  about 110 s on the N2 grid), left exact. Since 2026-11-22 each `results/<system>/` holds only the `output_dir` of every study in `studies/*.toml` and its `_fixed_conditions_in_caption` twin; every superseded, ad hoc or negative report is in `results/<system>/old_adhoc_and_neg/`, whose `README.md` lists each folder, where it came from and what supersedes it (the original runs' report `previous_data/` is there, with its study `studies/old_adhoc_and_neg/<s>.toml`).
   `sqdlab/legacy/` (`history.py` `CODE_CHANGES`, `windows.py`, `probes.py`) tags legacy data by code epoch and is
   declared temporary.
   Report conventions (`studies/*_important_reruns.toml`): the energy of a rotated run is `err_after`, and every rotated run also
@@ -579,6 +619,12 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   REFERENCE_SIZE; `plots.grid` multiplies the sizes `notebooks/plot_style.apply_style` sets on every figure (axis and tick labels, legends
   without a size) by `font_scale / 1.15`; fixed sizes (the box's 7 pt, small annotations) go through `plots.text_size`. Legends and the box
   fit the figure width by measuring the rendered text, so larger text wraps.
+  Means and spread (owner, 2026-11-23): no figure draws a replicate (no replicate points, shaded bands or per-seed lines). Each point is a
+  mean over the replicates with one-SD error bars (`plots.error_bars`; `plots.curve` takes `ylow`/`yhigh`/`xerr`/`yerr`, which
+  `plots.uncertainty` reads from a summary). An error is averaged by `stats.figure_error_mean`, which follows the one switch
+  `stats.FIGURE_ERROR_MEAN`: `'geometric'` (the owner's choice: the bars a factor exp(SD of the logs)) or `'arithmetic'` (bars +/- SD).
+  `analysis.summarize` adds its `error_mean`/`error_low`/`error_high` beside the geometric columns the tables keep. Shots and dimensions
+  are arithmetic means. The `[benchmark.figures] drop_replicate_points` key is gone.
   Figures with too many panels (owner, 2026-10-26) are split along a natural factor: `figures.sector_rounds` draws one figure per
   experiment (a column per system, a row per allocation scorer and separating knob); the three state figures one per EN-CSF angle reference when the panels hold
   several (`figures.angle_reference_parts`, via `round_runs.csv`; Fe2S2 (10e,10o): R = 5 6 + 6 panels, R = 3 9 + 8); ablations and
@@ -594,7 +640,7 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   curves; `dimension_comparison.compare` gives every curve), `sector_shots_summary` (computed by its figure, `rounds.sector_share_summary`).
   Merged: the benchmark curves are rows of `cells.csv` marked `headline`/`uniform`/`variant`/`fixed_sectors`/`flat_draws_within_each_state` (`benchmark.role_curves`; `benchmark.mark` refuses a
   curve point that pools cells), the UCJ-SQD rows one `ucj_variants.csv` over every frame marked `declared_frame`/`headline_best`/`best_by_source`
-  (`benchmark.ucj_role`), and the replicate points one `replicates.csv` (column `curves`: uniform, variant, fixed_sectors, flat_draws_within_each_state, ucj;
+  (`benchmark.ucj_role`), and the replicate points one `replicates.csv` (no figure draws them since 2026-11-23; column `curves`: uniform, variant, fixed_sectors, flat_draws_within_each_state, ucj;
   `benchmark.role_points`).
   `[benchmark.fixed_sectors]` (owner, 2026-10-26; off unless declared; the keys of `[benchmark.qsense]`) names an experiment that funds every
   sector of its seniority set from round 1 with adaptive shot allocation (the end-to-end studies: `spin_all_states_from_round1`, exact PT,
@@ -662,11 +708,146 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   of a removed worktree is read at its place in this checkout (`ucsf_states.run_arguments`; the caches are keyed by contents). The UCSF
   amplitudes are interleaved-phase and get the per-determinant sign in `ucsf_vector`; every exported run checks it against the capture
   fractions it recorded. Coverage and cost are appended to `round_diagnostics.md`; cached in `<report output>/cache/preparation_states`.
+  Runs whose states were built at admission (main.py since afa5079b) are rebuilt too (2026-11-23, bug ledger O-41): the seed states from
+  the UCSF cache entry keyed by the seed seniorities, every admitted state through a `SectorStatesAtAdmission` that grows its pair
+  selection from the sectors' open-shell patterns (`RunStates.grow_pair_selection`) and reads the build's angles from the rebuild cache.
+- `sqdlab/error_bound.py` (kernel, no I/O) and `sqdlab/error_bound_runs.py` (per run, read-out; 2026-11-23, plan
+  `docs/unsolved/plan_2026-11-23_error_bound_delta_gamma.md`): the bound on a run's error at probability 1 - gamma. Per run: the states
+  rebuilt and checked by drawing the run's draws again (per-state seeding: every state's recorded `seen_count` must come out), the
+  miss probability of every configuration of the admitted sectors, second-order costs from the FCI vector (arm A) and from the run's final
+  psi_0 (arm B), E_adm exactly (two matrix-free Davidson solves, a spin penalty for S = 0) and by the certificate, and the union and
+  Bernstein quantile bounds. A command line of its own (`python -m sqdlab.error_bound_runs`, output to a folder given) for the plan's
+  read-out. In a report with `[rounds_decided_during_the_run] error_bound_lines = true` (off by default; on in the five new-loop studies),
+  `rounds_decided_during_the_run.run` writes `csv/error_bound_runs.csv` (`error_bound_runs.report_bounds`: each run's own estimate only,
+  no exact admission, cached per run in `cache/error_bound/runs/<key>.json`), and the epsilon_2 figures draw the bound's lines from it.
 - Notebooks (LEGACY for figures, per `docs/sqdlab_analysis_coverage.md`†): `notebooks/*.ipynb` with helpers
   `plot_fe2s2.py`, `plot_n2.py`, `plot_adaptive.py`, `plot_style.py`, `sweep_loading.py`, `fitting_models.py`,
   `adaptive_sampling_lib.py`, `latex_formating_utils.py`, `utils_comparing_prob_dist.py` (`FCIAnalyzer`, imported
   by `main.py` for `--clairvoyant`), `fe2s2_generate_tables_manuscript.py`.
 - `experiments/analyze_param_sweep_results.py`: LEGACY analysis of the earlier sweep generation.
+
+- Rounds and shots per round decided during the run (2026-11-19, uncommitted; plan 3.5). Knobs `rounds_policy`,
+  `rounds_policy_energy_lowering_threshold`, `shots_per_round_policy`, `shots_per_round_policy_fixed_shots`,
+  `shots_per_round_policy_score_floor` (registry; the default policies read as None and cannot be declared); `shots` and `rounds` do not
+  apply to a run that ends by a threshold (`registry.ends_by_a_threshold`). Method `residual_norm_not_squared` (file token `rootresnorm`,
+  `METHOD_OF_SCORER_FILE_TOKEN`); `layout.ROUND_FILE` reads `_shots<bmin|bmax|btop><b>[f<floor>]`, `_roundsdE<eps1>` and `_admitrootDres`.
+  Outcome columns `shots_used`, `rounds_used`, `stop_reason` (`load._rounds_outcomes`: the record's `rounds_info`, else N and R). Such a
+  run has no N: `analysis.place_runs_that_end_by_a_threshold` (called once by the report after loading, and by `prepare`) puts its cell at
+  the mean `shots_used` of its replicates, so every table and figure finds it on the shot axis, and it counts as adaptive where a row
+  with R does. The round diagnostics that compare by R (`store.read_rounds`) leave such runs out; `rounds.match_file` skips knobs that do
+  not apply to a file's run. `[rounds_decided_during_the_run]` (`[[...figure]]` with `name`, `title`, `experiments`;
+  `sqdlab/rounds_decided_during_the_run.py`, `figures.rounds_decided_during_the_run`, `tables.rounds_decided_during_the_run_tables`): per
+  figure group, error after the rotation against the shots used and against the dimension (a curve per experiment and scorer through its
+  levels of b or epsilon_1, labelled; replicates at their own shots; the declared headline at fixed N as the reference curve; HCI), the
+  lowering of E0 per round (epsilon_1 lines), the shots per round, and each round's error against the shots so far; one table of
+  replicates, rounds and shots used, sectors admitted, determinants, errors (mHa) and stop reasons. Studies:
+  `studies/{n2_10o,fe2s2_10o,n2_14o_window0-13}_rounds_and_shots_decided_during_the_run.toml` (reports in
+  `results/{n2,fe2s2,n2_14o}/rounds_and_shots_decided_during_the_run/`).
+- The decisions of the factorial grid (2026-11-20/21, uncommitted; plan
+  `docs/unsolved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md`). Declared in
+  `studies/{n2,fe2s2}_10o_rounds_and_shots_decided_during_the_run_grid.toml`: `[[rounds_decided_during_the_run.factor]]` (run column,
+  levels, reference, `rank_by_least_work`; the score floor by level with its `values` per scorer), `.design` (an experiment and the factors
+  it varies), decisions of kind `factor` (`split_by`) and `policy` (two designs that share no b, `each_level_of`); a paired arm decision of
+  the first runs may ask `same_samples`. `sqdlab/rounds_decided_during_the_run.py`, called by the report after the benchmark (`run`):
+  `factorial_runs` / `with_criteria` (the criteria, CRITERIA: error over the stored headline's at the same shots or dimension, over HCI's
+  from each seed the study has, and the raw outcomes), `factor_effects` / `policy_effects` / `arm_effects` (paired by seed: per seed the
+  mean log ratio over the matched combinations, Student t over the seeds, exact sign-flip p with its floor, BH within a decision),
+  `verdict`, `picks` / `policy_picks` (the owner's rule), `same_sampled_determinants` (D2, from the files), `configurations` /
+  `target_configurations` / `serving_every_system` (D8), `fronts` / `front_verdicts` (D9), `variance_shares`, `two_settings`,
+  `rounds_and_endings`. CSVs: `factorial_runs`, `factorial_decision_effects`, `arm_decision_effects`, `arm_decision_same_samples`; the
+  rest is computed from `factorial_runs` by the figure and table functions `rounds_decided_during_the_run_{factor_decisions,
+  policy_decisions, configurations, supporting_measures}` (figures) and `..._{factor,policy,arm,configuration,supporting}_tables`.
+  Extension levels (2026-11-24): a factor's `extension_levels` and a design's `extension_experiments` (levels only some runs have: exact PT
+  under the highest-scored policy at epsilon_1 = 1e-1..1e-3 Ha and sqrt(D_res) > 1e-2, 3.2e-3 Ha, seed 1) stay out of `factorial_runs`;
+  `factorial_runs(extension=True)` writes `factorial_extension_runs`, `factor_effects(extension=...)` writes
+  `factorial_extension_decision_effects` (the pairs that hold an extension run, for a factor with extension levels;
+  `tables.rounds_decided_during_the_run_factor_extension_tables`), and only the configurations figures draw them: hollow while the
+  extension's (system, seed) pairs differ from the grid's, drawn like the grid once they match (owner, 2026-11-25); every point with
+  several seeds carries one-SD bars on both axes (`figures.configuration_spreads`, grid and extension pooled per configuration). Since
+  2026-11-25 the extension holds seven seeds, both drawn scorers, and epsilon_1 = 1e-12 Ha as a fourth extension level (runs that go
+  on until a round adds no determinant; a run may end with `no_score_left`). Benchmark curves (2026-11-25, `sqdlab/benchmark_curves.py`):
+  `[rounds_decided_during_the_run.benchmark_curves]` maps a baseline (`ucj_sqd`, `random_cr`,
+  `random_cr_pooled_alpha_and_beta_strings`) to its source, either `"ucj_variants"` (the report's own UCJ-SQD curve) or a table of
+  baseline runs (`experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv`, columns
+  `BASELINE_RUNS_COLUMNS`; random-CR is read at its last recovery iteration); `benchmark_curves_drawn` lists the ones the configurations
+  figures draw (the rest stay in the CSVs). CSVs: `benchmark_curves` (the curves' points), `factorial_benchmark_ratios` (per run, the
+  error over each baseline's at the same dimension and at the same shots, log-log interpolation) and, with `every_setting_table = true`,
+  `factorial_every_setting` (one row per system, scorer, epsilon_2, b, epsilon_1, grid and extension together: seeds at chemical
+  accuracy, errors after and before rotation, dimension, shots, rounds, ratios to every reference;
+  `tables.rounds_decided_during_the_run_every_setting_table`). `configurations_figures = "one_figure_per_system"` writes one
+  configurations figure per system (N2: one per geometry). On the shots axis the frame keeps the range of the QSENSE, stored-headline
+  and UCJ-SQD points, and random-CR is labelled where it leaves it (`figures.keep_the_frame`, `label_where_it_leaves`).
+  `benchmark_curves_smallest_shots` (baseline → shots) cuts a curve's low end in the figures and the ratios (the UCJ-SQD curves start
+  at 1e3 shots; owner, 2026-11-25). Baselines ending `_pooled_alpha_and_beta_strings` are diagonalized in U × U (the pooled alpha and
+  beta strings, bug ledger O-47); a UCJ row carries `pool_alpha_and_beta_strings` (`columns.UCJ_COLUMNS`, absent = off), and pooled
+  and A × B rows never share a curve (`benchmark.UCJ_VARIANT`, `benchmark.ucj_curve_name`). Setting diagnostics (2026-11-25,
+  `sqdlab/setting_diagnostics.py`): `[[rounds_decided_during_the_run.setting_diagnostics]]` (`name`, `title`, `design`, `held`: one
+  level per factor of the design, `remaining_exact_weight`, `remaining_exact_weight_per_round = "points" | "heat_map"`) selects the
+  runs of one setting and writes `setting_diagnostics_{states, states_by_round, runs, score_histogram}` (per run and UCSF state, and
+  per round: shots, determinants seen, the FCI ground state's weight on the state's determinants and the part of it outside the
+  diagonalized space; the per-run checks) and the figures of `figures/diagnostics/`
+  (`figures.rounds_decided_during_the_run_setting_diagnostics`: shots per state, remaining exact weight per state at the end and
+  after every round, round scores and their distribution, error against funded states, sector shots and new determinants per
+  round), means over the setting's seeds. A study without these keys gives the report it gave before. Seed
+  averages (`means_over_seeds`, `figure_point`, owner 2026-11-23): errors by the figure mean (`stats.FIGURE_ERROR_MEAN`), shots and
+  dimensions arithmetic, each with its one-SD error bar. `[[rounds_decided_during_the_run.surface]]`
+  (`name`, `title`, `design`, `held`: one level for each factor of the design other than b, epsilon_1 and epsilon_2) → `surface_cells` (the
+  error after rotation, the figure mean over the seeds, at each b, epsilon_1, epsilon_2) → `figures.rounds_decided_during_the_run_surfaces`
+  (heat maps of b × epsilon_2 per epsilon_1; owner, 2026-11-23: heat maps, no 3-D). A decision between epsilon_1 levels draws
+  sqrt(epsilon_1), the error that epsilon = delta² promises (`figures.promised_errors`, dashed; a heuristic, owner 2026-11-23). A decision
+  between epsilon_2 levels draws the bound's lines instead (`figures.bound_lines`, `admission_line`, `bound_text`): the admission
+  term per level (the geometric mean of the runs' certificates, `error_bound_runs.figure_admission_term`) and each curve's bound
+  E_adm + Q_{1-gamma} at gamma = `error_bound_runs.FIGURE_GAMMA` (0.35), dashed with open markers. A study
+  with a `[rounds_decided_during_the_run]` section draws no benchmark or diagnostics figure (`is_a_study_of_these_runs`): they hold only
+  the stored references, which its own figures draw. `allocation_scorers_drawn` (2026-11-23, owner: the square of the residual norm
+  goes, exact PT allocates; on in the five new-loop studies, `["en_noamp", "residual_norm_not_squared_noamp"]`): every figure keeps only
+  the runs of these scorers (`drawn`, `figure_factors`; a first-run decision drops the levels whose arms are all left out) and says so in
+  its caption (`scorers_not_drawn_text`); the tables and CSVs keep every scorer. A factor's `square_root_unit` writes the level's
+  square root beside it (epsilon_2: `10^{-7}` Ha² (`3.2 × 10^{-4}` Ha)). The configurations figure
+  (`configurations_vs_{shots,dimension}`, until 2026-11-23 `configurations_and_front_vs_...`) draws no front line (owner, 2026-11-23);
+  D9's front stays in its table. Since 2026-11-24 (owner) it has a row per system and a column per epsilon_2 level, labels the epsilon_1
+  levels along one line per panel (the one whose points lie farthest apart), draws its points above the reference curves and leaves out
+  the runs with a score floor (in the grids, every run of the lowest-scored policy). The first-run studies (10 and 14 orbitals) draw
+  the same figure from their arms of the highest-scored policy (`figures.rounds_decided_during_the_run_arm_configurations`; one-SD bars on
+  both axes where a point has several seeds, the seeds per arm in the box; not D1, which admits by the square root of D_res at the same threshold), both
+  through `figures.configuration_figures`. The two shot allocation scorers the figures draw are also compared seed by seed
+  (owner, 2026-11-24: the scorer bars' error bars are each scorer's spread over seeds the two share): `scorer_ratio_bars_<design>`
+  (`figures.rounds_decided_during_the_run_scorer_ratios`), bars from 1 of the paired ratio A / B (residual norm not squared / exact PT;
+  `paired_effect_of_levels` over the seeds of each configuration, 95 % Student t interval), a row per quantity (`figures.RATIO_QUANTITIES`:
+  error, error over the headline's at the same shots and dimension, shots, dimension); the grid a group per b in a block per sqrt(epsilon_2)
+  and a bar per epsilon_1 (the design without a score floor); the first runs a bar per system and pooled, from `arm_decision_effects.csv`
+  (`scorer_ratios_of_the_arms`; at 14 orbitals the residual-norm scorer ran at one setting). Every figure of a ratio carries a subtitle
+  naming its numerator and denominator (`plots.subtitle`; owner, 2026-11-24): the scorer ratio figures and the two-settings heat maps
+  (`figures.RATIO_DENOMINATORS`). The per-round trajectories (`[[rounds_decided_during_the_run.trajectory]]`) are drawn against the shots drawn so
+  far and, since 2026-11-24 (owner), against the diagonalized dimension after each round (`error_by_round_vs_dimension_mean_over_seeds_<group>`:
+  round_metrics' `cumulative_unique_dets`, the determinants the round's solve diagonalized, spin partners included; at the last round it
+  equals the run's `dim` in all 9,072 N2 grid runs), with HCI and the Hilbert-space line on that axis. `error_by_round_smallest_and_largest_b_<group>`
+  (`figures.rounds_decided_during_the_run_smallest_and_largest_b`, owner 2026-11-24): the same per-round points at the group's smallest
+  and largest b only, a row against the shots and a row against the dimension, colour the allocation scorer, line style b, with horizontal
+  lines at the runs' epsilon_1 and sqrt(epsilon_2) in Ha (`figures.threshold_lines`; thresholds for scale, not errors). At 14 orbitals the
+  residual-norm scorer ran at b = 10^4 only, so that figure holds exact PT alone. Beside each curve's final marker, how its seeds stopped and how many
+  (`figures.stop_text`, owner 2026-11-24): epsilon_1 (`energy_lowering_below_threshold`), epsilon_2 (`no_score_left` in a run without a
+  score floor: every admitted state's determinants drawn and no sector above sqrt(epsilon_2)), floor (`no_score_left` with a floor). The
+  per-round figures of every b (`error_by_round_vs_*_mean_over_seeds_<group>`) carry the same labels (`figures.stop_label`), but only on the
+  curves that did not all stop the way most curves did (`figures.common_stop`); the legend names that way. Their eight ends bunch on the
+  dimension axis, where eight labels overlapped. A paired arm decision whose levels are different runs is drawn as bars (2026-11-24, owner), one bar per
+  series at each level, on the log scale of every panel (owner, 2026-11-24: "why not keep log scale"; a linear axis had pushed the
+  chemical-accuracy line off the panel and the admission term onto zero): each bar starts at the panel's bottom, a decade at least a
+  quarter decade below everything the panel draws (`figures.bars_from_the_bottom`), so its top is the value; the Hilbert-space line is
+  back on the dimension panel and the admission term's dashes sit inside the ε2 bars, named on a white ground. One run stopped at
+  different rounds (epsilon_1) keeps its line. The grids' factor decisions of different runs (the shot allocation scorer, epsilon_2, the
+  score floor) are also drawn as bars (owner, 2026-11-24: "I need to compare two options ... bar plots are the way to go"):
+  `factor_bars_<decision>_<design>` (`figures.rounds_decided_during_the_run_factor_bars`), a column per system and a row per quantity (error,
+  dimension, shots), a bar per level at every (epsilon_2, b) combination (for the epsilon_2 decision: (scorer, b)), the other factors at
+  their reference levels (one configuration, 7 seeds), and last every setting at once; the curves through b stay. Legend entries keep a
+  scorer name of three comma pieces whole (`plots.continues_a_comma_name`; until 2026-11-24 the not-squared residual norm's curve read
+  "Residual norm", its "not squared" in the box). epsilon_2 is written by its square root alone, in Ha (owner, 2026-11-24: "just put it
+  in Hartrees"; `level_label`/`tick_label`/`axis_label` of a factor with `square_root_unit`: `$\sqrt{\epsilon_2} = 10^{-3}$ Ha`), and the
+  first-run labels say `$\sqrt{D_\mathrm{res}}$ > 1e-3 Ha` (the D_res-or-its-root decision keeps `D_res > 1e-6 Ha^2`, its point).
+  The box of a new-loop figure leaves out exploration and adaptation (`NOT_USED_BY_RUNS_DECIDED_DURING_THE_RUN`: main.py requires 0 and
+  1 of these runs) and, from the five studies' `fixed_conditions`, the UCJ-SQD line (no new-loop figure draws UCJ-SQD). A one-row heat map (the [2Fe-2S] grid) wraps its colour-bar label to the short bar
+  (`figures.colour_bar_label`; it ran off the figure). The results page is built from the reports by
+  `experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/grid_2026-11-20/readout_decisions.py`.
 
 ### 3.15 Physics primitives — ACTIVE
 
@@ -712,12 +893,13 @@ helpers (`get_on_idx`, `get_S_squared`, …).
 |---|---|
 | `python main.py FCIDUMP lowest_mo_csf highest_mo_csf lowest_mo_ucsf highest_mo_ucsf [flags]` | QSENSE-SQD run (`make_parser`, `main.py`) |
 | `python standard_sqd.py FCIDUMP T1 T2 [--reps --shots --ccsd_preparation …]` | UCJ-SQD baseline |
+| `python random_cr_sqd.py FCIDUMP --output file.csv [--shots --seed --cr_iterations …]` | random bitstrings with configuration recovery (qiskit-addon-sqd 0.14.1) |
 | `python make_fcidump_and_ccsd.py <prefix> --mol … | --fcidump_file …` | Hamiltonian + CCSD generation |
 | `python hamiltonians/generate_fcidump_sweep.py …` | Hamiltonians over geometries |
 | `python experiments/parameter_sweep_naive_grid_search.py …` | grid sweeps of `main.py`, resume, `--from-samples` |
 | `python experiments/parameter_sweep_standard_sqd.py …` | grid sweeps of `standard_sqd.py` |
 | `python -m sqdlab.sweep studies/<s>_important_reruns.toml <exp> [--dry-run]` | orchestrator; `--dry-run` prints the plan |
-| `python -m sqdlab.report studies/<s>.toml [--compile-tex] [--only power]` | regenerate figures/tables |
+| `python -m sqdlab.report studies/<s>.toml [--compile-tex] [--only power\|figures_and_tables]` | regenerate figures/tables (`figures_and_tables`: from the last complete report's CSVs) |
 | `python -m sqdlab.inventory studies/<s>.toml` | data audit |
 | `python -m sqdlab.prepare_ucj FCIDUMP --reference {hf,input}` | CCSD bundle for UCJ |
 

@@ -259,6 +259,58 @@ uniform budget (`docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, impl
   descriptive (n = 3, budgets share random streams). Only the Fe2S2 {0} stress test reaches the denominator problem, where `en_config`
   helps (0.85 at 1e5) (scorer study README, "Reading").
 - **Why inconclusive.** Three replicates, and the budgets of one replicate share random streams.
+- **Update 2026-11-23 (the new loop's factorial grid, 7 seeds, highest-scored policy, 252 pairs per system).** The squared residual norm
+  over exact PT:
+  - 1.00-1.01 in final error, shots and seeds at chemical accuracy;
+  - on N2, worse at matched dimension (1.05-1.11) and at matched shots (1.01-1.03), with intervals above 1;
+  - 1.00 on [2Fe-2S].
+  
+  Source: `experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/final_verdicts_2026-11-22/dropping_the_square_of_the_residual_norm.md`.
+  Exact PT is never worse, and the owner dropped the square: exact PT allocates, admission is stated on √D_res in Ha, and
+  √D_res > 1e-3 Ha gives the same runs as D_res > 1e-6 Ha² in 23 of 23 seed pairs (`docs/unsolved/2026-11-22_final_verdicts_of_the_new_loop.md`,
+  section 0). The squared residual norm as an allocation scorer is SUPERSEDED there. The figures no longer draw it (2026-11-24).
+
+### A20. b_max's whole round total to the highest-scored state (new loop, b = 1e4) — FAILED per shot (one seed, descriptive); a misreading of the owner's rule, SUPERSEDED. The owner's rule (only the top state gets b): INCONCLUSIVE, it stops early at ε1 = 1e-5 Ha
+
+- **Misreading (owner, 2026-11-25).** b is the most shots any state gets in a round, so no state may get more than b. This rule
+  gave the top state the whole b_max round total: a median of 10-27 b per round, up to 36.5 b. The owner's rule is
+  `--shots_per_round_policy fixed_shots_to_highest_scored_state_only` (main.py since 2026-11-25, committed `478fb97d`, token `btop`): the top state gets
+  b, no other state gets any, and the round draws b. Its 12 cells ran on 2026-11-25 (see "The owner's rule" below). The Evidence
+  bullet is about the misread rule.
+- **Tried.** `--all_round_shots_to_highest_scored_state` in a copy of main.py (2026-11-24). The round total is the
+  highest-scored rule's ceil(b Σ_i s_i/s_max) from the exact-PT scores, and all of it is drawn from the top-scored state. Settings:
+  N2 (10e,10o) at 1.10 / 1.50 / 2.50 Å and [2Fe-2S] (10e,10o); ε1 = 1e-5 Ha; admission √D_res > 1e-3, 3.16e-4 and 1e-4 Ha;
+  replicate 1. Compared with the factorial grid's runs of the same seed.
+- **Evidence.**
+  - Cost: 12-60× exact PT's shots and 37-80 rounds, for the smallest dimension.
+  - N2, error after the rotation at 1e-3 Ha: 0.47 / 0.92 / 1.38 mHa, against exact PT's 0.46 / 0.35 / 0.77 (1.10 / 1.50 / 2.50 Å).
+  - [2Fe-2S]: stuck at 10,400 determinants and 0.28 mHa at every admission level. The scored arms reach 0.002-0.011 mHa at the two
+    lower levels.
+  - Cause: only the top state's score falls each round, so Σ s/s_max, and with it the round total, grows (a median of 10-27 b per
+    round).
+- **Scope.** One seed, one ε1.
+- **The owner's rule (2026-11-25; same 12 cells, main.py itself: its working tree at 13:42, which also held the then-uncommitted stop on the estimated error, not given; O-51).** Exactly 1e4 shots to the one top-scored state in all 504 rounds
+  after round 1. Every run stops on ε1 early:
+  - N2: 636-1,314 determinants (0.12-0.21× exact PT's), 2.4-2.7 mHa after the rotation (exact PT 0.35-0.77), 0.55-2.0× its shots.
+    Chemical accuracy is missed at all three geometries.
+  - [2Fe-2S]: 10.4k determinants, 0.27-0.28 mHa, 2.0-3.0× exact PT's shots.
+  - Per determinant it is at or below the other arms on [2Fe-2S] and at N2 2.50 Å, and above them at 1.10 Å.
+  - Cause: one state per round, nearly always a new one (79 of 140 admitted on [2Fe-2S]; 16-35 of 110-126 on N2). A round's
+    energy lowering is then one state's contribution, and it falls below ε1 while most admitted states are unsampled.
+    On N2 the stopping round re-drew a state sampled before, and found 0-5 new determinants. Exact PT scores the unseen
+    determinants, but |c|² draws rarely reach them.
+  - Inconclusive because the stop, not the allocation, may be the limit.
+- **Not negative.** The residual norm cubed, admitted at the cubed thresholds (the same sectors), is close to exact PT:
+  - [2Fe-2S]: 0.82-0.94× its shots at the same or lower error;
+  - N2: 0.67-0.86× its dimension and 0.88-1.9× its error at 1e-3 Ha.
+
+  Uniform (b to every admitted state, |c|² draws within each state) is a control: 10-63× exact PT's shots.
+- **Reopen with.**
+  - The owner's rule at a smaller ε1 (1e-6, 1e-7 Ha; 12 runs each): if the error keeps falling and N2 reaches chemical accuracy,
+    the stop is the limit.
+  - Replicates 2-7 to judge the cubed scorer.
+
+  Source: `experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/all_round_shots_to_highest_scored_state_and_residual_norm_cubed_2026-11-24/README.md`.
 
 ---
 
