@@ -38,7 +38,7 @@ def test_sector_dimensions_are_the_known_ones_and_sum_to_the_hilbert_space():
 
 
 def test_dimension_lines_use_the_set_in_use():
-    study = load_study_or_skip('studies/n2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/n2.toml')
     lines = dict(seniority.dimension_lines(study, '1.10', ['0-2-4-6', '0-2-4-6', '8-10']))
     assert lines['Hilbert-space dimension'] == comb(10, 5) ** 2
     assert lines[r'Seniority-sector dimension ($\Omega$ = 0-2-4-6)'] == 252 + 6300 + 25200 + 25200
@@ -62,7 +62,7 @@ def test_curve_label_states_angles_rounds_and_replicates():
 
 
 def study_with(sections):
-    return replace(load_study_or_skip('studies/fe2s2.toml'), sections=sections)
+    return replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), sections=sections)
 
 
 def test_comparisons_get_a_figure_and_a_table_but_no_tests(tmp_path):
@@ -239,7 +239,7 @@ def test_dmrg_seniority_weights_approach_the_fci_ones(tmp_path):
     pytest.importorskip('block2')
     from sqdlab.dmrg import dmrg_weights
     from sqdlab.references import study_references
-    study = load_study_or_skip('studies/n2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/n2.toml')
     system = study.systems['1.10']
     path = system.fcidump('HF')
     fci = seniority.sector_weights(study_references(study)['1.10'].frames['HF'].civec(), seniority.norbitals(path), system.nelec)
@@ -329,7 +329,7 @@ def test_ols_level_names_are_cleaned_in_one_place():
 def test_fixed_conditions_box_lists_constants_and_per_system_constants():
     from dataclasses import replace
     from sqdlab import figures
-    study = replace(load_study_or_skip('studies/fe2s2.toml'), fixed_conditions=('Fe2S2 (30e, 20o)',))
+    study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), fixed_conditions=('Fe2S2 (30e, 20o)',))
     frame = pd.DataFrame({'system': ['a', 'a', 'b', 'b'], 'shots': [1e4, 1e5, 1e4, 1e5], 'angles': ['en-csf'] * 4, 'rounds': [3, 9, 3, 9],
                           'initial_sectors': ['0', '0', '0-2-4', '0-2-4'], 'senset': ['0-2-4-6'] * 4, 'round1_budget_share': [1 / 3, 1 / 9, 1 / 3, 1 / 9]})
     text = ' | '.join(figures.fixed_conditions_lines(study, frame))
@@ -348,7 +348,7 @@ def test_a_contrast_figure_with_too_many_panels_is_drawn_once_per_system(tmp_pat
     systems = ['1.10', '1.50', '2.50']
     frame = pd.concat([frame.assign(system=s, group=s, rounds=r, angles='en-csf') for s in systems for r in (3, 9)], ignore_index=True)
     spec = {'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['system'], 'filter': {'method': ['en']}}
-    study = replace(load_study_or_skip('studies/n2.toml'), sections={'comparison': [spec]})
+    study = replace(load_study_or_skip('studies/old_adhoc_and_neg/n2.toml'), sections={'comparison': [spec]})
     monkeypatch.setattr(figures, 'MAX_PANELS', 2)          # three systems x one block: 3 panels, more than 2
     names = {m.name for m in figures.comparisons(study, prepare(frame, study), tmp_path)}
     assert {n.replace('n2_10o10e_fixedsectors_', '') for n in names} >= {f'diagnostics/comparison_rounds_{s}_en_csf_vs_shots' for s in ('1_10', '1_50', '2_50')}

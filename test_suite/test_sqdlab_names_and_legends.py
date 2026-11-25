@@ -63,7 +63,7 @@ def headline_data():
 
 def test_headline_spans_the_seniority_sets_it_declares():
     frame, _ = headline_data()
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     data_ = prepare(frame, study)
     settings = {'condition': ['synthetic', 'restricted'], 'method': ['en'], 'rounds': [9]}
     with pytest.raises(ValueError, match='multiple configurations'):
@@ -79,7 +79,7 @@ def test_headline_spans_the_seniority_sets_it_declares():
 def test_headline_legend_names_the_set_then_the_allocation_scorer(monkeypatch):
     frame, _ = headline_data()
     monkeypatch.setattr(plots, 'UNNAMED_ANGLES', 'en-csf')
-    cells = benchmark.summarize(prepare(frame[frame.method == 'en'], load_study_or_skip('studies/fe2s2.toml')), [*benchmark.CURVE, 'shots'])
+    cells = benchmark.summarize(prepare(frame[frame.method == 'en'], load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')), [*benchmark.CURVE, 'shots'])
     styles = figures.line_styles(cells)
     colors = plots.split_colors(figures.colored_sets(cells, None, styles), plots.scorer_style('en_noamp')[1])      # the figure's, as benchmark gives them
     fig, ax = plt.subplots()
@@ -95,7 +95,7 @@ def test_headline_legend_names_the_set_then_the_allocation_scorer(monkeypatch):
 def test_admission_headline_names_the_admission_scorer_first(monkeypatch):
     frame, _ = headline_data()
     monkeypatch.setattr(plots, 'UNNAMED_ANGLES', 'en-csf')
-    cells = benchmark.summarize(prepare(frame[(frame.method == 'en') & (frame.condition == 'synthetic')], load_study_or_skip('studies/fe2s2.toml')),
+    cells = benchmark.summarize(prepare(frame[(frame.method == 'en') & (frame.condition == 'synthetic')], load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')),
                                 [*benchmark.CURVE, 'shots'])
     fig, ax = plt.subplots()
     figures.scorer_curves(ax, cells, 'shots', 'geom_mean', experiments={'synthetic': 'Sector admission scorer: D_res > 1e-6'}, headline=True,
@@ -301,7 +301,7 @@ def test_a_log_axis_within_one_decade_keeps_tick_labels():
 def test_admission_headline_at_two_round_counts_colours_them_apart():
     frame, _ = headline_data()
     rows = frame[(frame.method == 'en') & (frame.condition == 'synthetic')]
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     cells = benchmark.summarize(prepare(pd.concat([rows.assign(rounds=3.), rows.assign(rounds=5.)], ignore_index=True), study), [*benchmark.CURVE, 'shots'])
     fig, ax = plt.subplots()
     figures.scorer_curves(ax, cells, 'shots', 'geom_mean', experiments={'synthetic': 'Sector admission scorer: D_res > 1e-6'}, headline=True,

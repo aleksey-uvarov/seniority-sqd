@@ -61,7 +61,7 @@ def test_no_round_data_writes_empty_tables_and_no_figures(tmp_path):
     from sqdlab.rounds import run
     from sqdlab.columns import RUN_COLUMNS
     from sqdlab.config import load_study
-    metrics, sectors = run(load_study_or_skip('studies/fe2s2.toml'), pd.DataFrame(columns=RUN_COLUMNS), output_dir=tmp_path)
+    metrics, sectors = run(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), pd.DataFrame(columns=RUN_COLUMNS), output_dir=tmp_path)
     assert metrics.empty and sectors.empty
     assert (tmp_path / 'csv' / 'round_metrics.csv').exists() and not (tmp_path / 'figures').exists()
 

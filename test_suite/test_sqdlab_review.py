@@ -30,7 +30,7 @@ def runs(methods=('en',), shots=(10000, 100000), replicates=5, **fixed):
 
 
 def study_with(**sections):
-    return replace(load_study_or_skip('studies/fe2s2.toml'), sections=sections)
+    return replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), sections=sections)
 
 
 def test_summaries_refuse_to_pool_settings_that_vary_inside_a_cell():

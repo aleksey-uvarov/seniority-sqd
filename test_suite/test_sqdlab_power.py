@@ -151,7 +151,7 @@ POWER_SECTION = {"filter": {"system": "fe2s2", "frame": "CASSCF", "senset": "0-2
 
 def test_analysis_recovers_the_pilot_spread_and_is_monotone_in_the_effect(monkeypatch):
     monkeypatch.setattr(power, "N_SIMULATIONS", 150)
-    study = replace(load_study_or_skip("studies/fe2s2.toml"), sections={"power": POWER_SECTION})
+    study = replace(load_study_or_skip("studies/old_adhoc_and_neg/fe2s2.toml"), sections={"power": POWER_SECTION})
     result = power.analyse(study, synthetic_runs())
     sigma = result["sigma"]
     assert list(sigma.shots) == [10000, 100000] and (sigma.n_cells_used == 8).all() and (sigma.n_cells_stuck == 0).all()
@@ -177,7 +177,7 @@ def test_analysis_recovers_the_pilot_spread_and_is_monotone_in_the_effect(monkey
 
 def test_run_writes_every_output_and_the_report_flag_exists(tmp_path, monkeypatch):
     monkeypatch.setattr(power, "N_SIMULATIONS", 100)
-    study = replace(load_study_or_skip("studies/fe2s2.toml"), sections={"power": POWER_SECTION})
+    study = replace(load_study_or_skip("studies/old_adhoc_and_neg/fe2s2.toml"), sections={"power": POWER_SECTION})
     power.run(study, synthetic_runs(), output_dir=tmp_path)
     written = {p.name for p in (tmp_path / "power").iterdir()}
     assert written == {"pilot_cells.csv", "pilot_sigma.csv", "pilot_sigma_by_factor.csv", "power_table.csv",
@@ -187,7 +187,7 @@ def test_run_writes_every_output_and_the_report_flag_exists(tmp_path, monkeypatc
     assert "conservative" in text and "typical" in text and "Assumptions and caveats" in text
     from sqdlab import report
     with pytest.raises(SystemExit):
-        report.main(["studies/n2.toml", "--only", "nonsense"])
+        report.main(["studies/old_adhoc_and_neg/n2.toml", "--only", "nonsense"])
     with pytest.raises(ValueError, match=r"\[power\]"):
         power.run(replace(study, sections={}), synthetic_runs(), output_dir=tmp_path)
 
@@ -196,7 +196,7 @@ def test_robustness_moves_one_nuisance_at_a_time(monkeypatch):
     runs = synthetic_runs()
     other = runs.assign(window=3.0, err=runs.err * 3)                # the same design at another window, 3x the error
     runs = pd.concat([runs, other], ignore_index=True)
-    study = replace(load_study_or_skip("studies/fe2s2.toml"), sections={"power": POWER_SECTION})
+    study = replace(load_study_or_skip("studies/old_adhoc_and_neg/fe2s2.toml"), sections={"power": POWER_SECTION})
     monkeypatch.setattr(power, "N_SIMULATIONS", 50)
     result = power.analyse(study, runs)
     rob = result["robustness"]

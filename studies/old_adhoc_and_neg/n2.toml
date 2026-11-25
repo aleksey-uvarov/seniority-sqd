@@ -6,7 +6,7 @@ name = "n2"
 label = "N$_2$ (cc-pVDZ, 10e,10o)"
 chem_acc_ha = 1.6e-3
 min_shots = 10_000
-output_dir = "results/n2/previous_data"     # the original runs' report; the re-runs report into results/n2/important_reruns
+output_dir = "results/n2/old_adhoc_and_neg/previous_data"     # the original runs' report (moved with this file on 2026-11-22); the re-runs report into results/n2/important_reruns
 sweep_root = "experiments/N2_sweep"     # generated experiments go in <sweep_root>/<experiment name>
 held_fixed = { rounds = 3, window = 1 }     # every figure and table holds these unless it varies them (the rounds and window ablations)
 
@@ -257,7 +257,7 @@ note = "The 1.50 A cells have two independent samples (different seeds, run an h
 [diagnostics]
 dmrg_bond_dims = [10]
 
-# Pilot power analysis (python -m sqdlab.report studies/n2.toml --only power): the nuisance factors fixed
+# Pilot power analysis (python -m sqdlab.report studies/old_adhoc_and_neg/n2.toml --only power): the nuisance factors fixed
 # at one default, so the spread it measures is replicate-to-replicate. Rows whose knob does not apply
 # (uniform sampling has no window) pass. Crossed factors: scorer x rounds x angle source.
 [power]

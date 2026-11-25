@@ -71,7 +71,7 @@ def test_production_recipes_share_one_input_per_system(study_name, reference):
             assert '--allow-nonconverged-ccsd' in call.argv
 
 
-@pytest.mark.parametrize('name', ['n2', 'fe2s2', 'n2_important_reruns', 'fe2s2_important_reruns'])
+@pytest.mark.parametrize('name', ['old_adhoc_and_neg/n2', 'old_adhoc_and_neg/fe2s2', 'n2_important_reruns', 'fe2s2_important_reruns'])
 def test_every_generation_recipe_uses_same_input_frame(name):
     """QSENSE recipes of a system share one input; only a UCJ comparison may run in another frame (Fe2S2's RHF-basis form of the Hamiltonian)."""
     from sqdlab.config import load_study

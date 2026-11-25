@@ -53,7 +53,7 @@ def test_raw_tables_are_written_as_given_and_plain_ones_are_escaped(tmp_path):
 
 
 def test_ablation_table_has_a_column_group_per_level_and_ratios_to_the_reference(tmp_path):
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     spec = {'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['system'],
             'description': 'Rounds 3 against 9.'}
     study = replace(study, sections={'ablation': [spec]})
@@ -69,7 +69,7 @@ def test_ablation_table_has_a_column_group_per_level_and_ratios_to_the_reference
 
 
 def test_effects_by_shots_carry_an_interval_and_the_row_knobs():
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     frame = prepare(synthetic(), study)
     frame['unit'] = frame.seed.astype(str)
     pairs, _, _ = ablate.paired_cells(frame, 'rounds', 3, 9, ['system', 'shots', 'method', 'seed', 'replicate'])
@@ -96,7 +96,7 @@ def test_ucj_keeps_its_own_rotation_and_a_declared_rotation_pins_it(tmp_path, mo
     headline = {'condition': 'synthetic', 'method': 'en', 'pp_rot': 'analytical_max20'}
     for pinned, expect_rows in (({}, 4), ({'pp_rot': 'none'}, 4), ({'pp_rot': 'analytical_max20'}, 0)):
         name = str(pinned.get('pp_rot'))
-        study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={'benchmark': {'qsense': headline, 'ucj': pinned, 'exact_pt_amplitude_access': True}})
+        study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), sections={'benchmark': {'qsense': headline, 'ucj': pinned, 'exact_pt_amplitude_access': True}})
         benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path / name)
         comparison = pd.read_csv(tmp_path / name / 'csv' / 'headline_comparison.csv')
         assert comparison.geom_mean_ucj.notna().sum() == expect_rows
@@ -104,11 +104,11 @@ def test_ucj_keeps_its_own_rotation_and_a_declared_rotation_pins_it(tmp_path, mo
 
 
 def test_rotation_logs_come_from_the_result_file_of_the_frames_last_attempt():
-    table = logs.rotation_logs(load_study_or_skip('studies/fe2s2.toml'))
+    table = logs.rotation_logs(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'))
     assert list(table.columns) == logs.COLUMNS and len(table) == 1
     row = table.iloc[0]
     assert row.frame == 'DMRG' and row.bond_dim == 100 and row.F_after < row.F_before and row.F_change_percent < 0
-    assert len(logs.rotation_logs(load_study_or_skip('studies/n2.toml'))) == 3
+    assert len(logs.rotation_logs(load_study_or_skip('studies/old_adhoc_and_neg/n2.toml'))) == 3
 
 
 def test_software_table_lists_the_running_environment(tmp_path):

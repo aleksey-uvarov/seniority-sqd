@@ -29,7 +29,7 @@ def data():
 
 def test_report_statistics_and_headline_use_replicates(tmp_path, monkeypatch):
     frame, refs = data()
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     study = replace(study, sections={'benchmark': {'qsense': {'condition': 'synthetic', 'method': 'en'}}})
     ucj = frame[frame.method == 'uniform'].copy()
     ucj = ucj.assign(source='new_ucj', legacy=False, reps=1, split_spins=False).reindex(columns=UCJ_COLUMNS)
@@ -47,7 +47,7 @@ def test_report_statistics_and_headline_use_replicates(tmp_path, monkeypatch):
 
 def test_headline_may_differ_only_in_scorer_and_rounds():
     frame, _ = data()
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     two_rounds = pd.concat([frame.assign(rounds=3), frame.assign(rounds=9)], ignore_index=True)
     q, _ = benchmark.headline_rows(study, {'condition': 'synthetic', 'method': 'en'}, benchmark.prepare(two_rounds, study))
     assert set(q.rounds) == {3, 9}
@@ -58,7 +58,7 @@ def test_headline_may_differ_only_in_scorer_and_rounds():
 
 def test_paired_ablation_does_not_count_shot_budgets_as_replicates(tmp_path):
     frame, _ = data()
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     study = replace(study, sections={'ablation': [{'name': 'method', 'factor': 'method', 'reference': 'uniform', 'levels': ['uniform', 'en']}]})
     result = ablate.run(study, frame, output_dir=tmp_path)
     pair = result[result.test == 'paired_wilcoxon'].iloc[0]
@@ -89,7 +89,7 @@ def test_ablation_coefficients_are_matched_by_exact_term(tmp_path):
             part['enrich_between_rounds'] = completion
             part['E_before'] += 1e-5 * (rounds + 2 * completion)
             parts.append(part)
-    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={'ablation': [
+    study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), sections={'ablation': [
         {'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['enrich_between_rounds']}]})
     result = ablate.run(study, pd.concat(parts, ignore_index=True), output_dir=tmp_path)
     levels = result[result.test == 'ols'].level
@@ -99,7 +99,7 @@ def test_ablation_coefficients_are_matched_by_exact_term(tmp_path):
 def test_missing_seeds_do_not_establish_pairs(tmp_path):
     frame, _ = data()
     frame['seed'] = np.nan
-    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={'ablation': [
+    study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), sections={'ablation': [
         {'name': 'method', 'factor': 'method', 'reference': 'uniform', 'levels': ['uniform', 'en']}]})
     result = ablate.run(study, frame, output_dir=tmp_path)
     pair = result[result.test == 'paired_wilcoxon'].iloc[0]
@@ -113,7 +113,7 @@ def test_partial_ablation_does_not_fit_missing_reference(tmp_path, factor, refer
     frame, _ = data()
     frame = frame[frame.method == 'en'].copy()
     frame[factor] = levels[1]
-    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={'ablation': [
+    study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), sections={'ablation': [
         {'name': 'partial', 'factor': factor, 'reference': reference, 'levels': levels}]})
     result = ablate.run(study, frame, output_dir=tmp_path)
     ols = result[result.test == 'ols'].iloc[0]
@@ -138,7 +138,7 @@ def test_figure_names_are_knob_tokens_not_hashes():
 
 def test_stale_optional_headline_outputs_are_removed_when_the_declaration_goes(tmp_path, monkeypatch):
     frame, refs = data()
-    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={})
+    study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), sections={})
     monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
     (tmp_path / 'csv').mkdir()
     stale = [tmp_path / 'csv' / f'{name}.csv' for name in ('headline_comparison', 'ucj_variants', 'replicates')]
@@ -165,7 +165,7 @@ def test_plot_helpers_handle_object_dtype_and_decimal_system_names(tmp_path):
 
 def test_minimum_shots_is_applied_to_diagnostics(tmp_path):
     frame, _ = data()
-    study = replace(load_study_or_skip('studies/fe2s2.toml'), min_shots=100000)
+    study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), min_shots=100000)
     with pytest.warns(UserWarning):
         normal, times = diagnose.run(study, frame, output_dir=tmp_path)
     assert set(normal.shots) == {100000}
@@ -184,7 +184,7 @@ def test_curated_report_is_a_few_named_files(tmp_path, monkeypatch):
     sections = {'benchmark': {'qsense': {'condition': 'synthetic', 'method': 'en', 'rounds': [3, 9]}},
                 'ablation': [{'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['system'],
                               'filter': {'method': ['en']}, 'description': 'R = 3 against R = 9.'}]}
-    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections=sections)
+    study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), sections=sections)
     ucj = frame[frame.method == 'uniform'].copy()
     ucj = ucj.assign(source='new_ucj', legacy=False, reps=ucj['rounds'] / 3, split_spins=False).reindex(columns=UCJ_COLUMNS)
     monkeypatch.setattr(benchmark, 'load_ucj', lambda s: ucj)
@@ -210,7 +210,7 @@ def test_ablation_that_leaves_a_knob_varying_in_a_panel_is_an_error():
     from sqdlab.analysis import prepare
     frame, _ = data()
     frame = pd.concat([frame.assign(rounds=3, window=1.), frame.assign(rounds=9, window=3.)], ignore_index=True)
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     spec = {'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['system'], 'filter': {'method': ['en']}}
     with pytest.raises(ValueError, match=r"\['window'\] vary inside a panel"):
         ablation_grid(spec, prepare(frame, study))
@@ -222,7 +222,7 @@ def test_hci_keeps_all_seeds_thresholds_and_growth_iterations(tmp_path, monkeypa
     from sqdlab.baselines import hci
     from experiments import fe2s2_hci_seed_comparison as engine
     frame, refs = data()
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     calls = []
 
     def fake(path, nelec, eps, **kw):
@@ -242,7 +242,7 @@ def test_hci_keeps_all_seeds_thresholds_and_growth_iterations(tmp_path, monkeypa
 def test_optional_hci_outputs_are_removed(tmp_path, monkeypatch):
     from sqdlab.baselines import hci
     frame, refs = data()
-    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={})
+    study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), sections={})
     monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
     with pytest.warns(UserWarning):
         benchmark.run(study, runs=frame, refs=refs, output_dir=tmp_path)
@@ -256,7 +256,7 @@ def test_hci_failure_cannot_publish_partial_cache(tmp_path, monkeypatch):
     from sqdlab.baselines import hci
     from experiments import fe2s2_hci_seed_comparison as engine
     _, refs = data()
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
 
     def fail(*args, **kw):
         raise RuntimeError('interrupted calculation')
@@ -295,7 +295,7 @@ def test_fixed_sector_curve_is_marked_only_when_declared(tmp_path, monkeypatch):
     frame, refs = admission_and_every_state()
     monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
     headline = {'qsense': {'condition': 'admission', 'method': 'en', 'rounds': [3]}}
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     benchmark.run(replace(study, sections={'benchmark': headline}), runs=frame, refs=refs, output_dir=tmp_path)
     assert not pd.read_csv(tmp_path / 'csv' / 'cells.csv').fixed_sectors.any()
     declared = {**headline, 'fixed_sectors': {'condition': 'every_state', 'method': 'en', 'rounds': [3]}}
@@ -328,7 +328,7 @@ def test_flat_draw_curve_is_marked_only_when_declared_and_only_for_flat_draws(tm
     frame = pd.concat([frame, flat, uniform_flat], ignore_index=True)
     monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
     headline = {'qsense': {'condition': 'admission', 'method': 'en', 'rounds': [3]}}
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     benchmark.run(replace(study, sections={'benchmark': headline}), runs=frame, refs=refs, output_dir=tmp_path)
     assert not pd.read_csv(tmp_path / 'csv' / 'cells.csv').flat_draws_within_each_state.any()
     declared = {**headline, 'flat_draws_within_each_state': {'condition': 'admission_flat', 'method': 'en', 'rounds': [3]}}
@@ -361,7 +361,7 @@ def test_uniform_over_active_states_curve_is_marked_only_when_declared_and_only_
     frame = pd.concat([frame, active], ignore_index=True)
     monkeypatch.setattr(benchmark, 'load_ucj', lambda s: pd.DataFrame(columns=UCJ_COLUMNS))
     headline = {'qsense': {'condition': 'admission', 'method': 'en', 'rounds': [3]}}
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     benchmark.run(replace(study, sections={'benchmark': headline}), runs=frame, refs=refs, output_dir=tmp_path)
     assert not pd.read_csv(tmp_path / 'csv' / 'cells.csv').uniform_shots_over_active_states.any()
     declared = {**headline, 'uniform_shots_over_active_states': {'condition': 'admission', 'method': 'uniform_sectors', 'rounds': [3]}}

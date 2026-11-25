@@ -242,7 +242,7 @@ def test_power_section_is_validated(tmp_path: Path) -> None:
                               ("angles = 3", "angles = 0", "number of levels")):
         with pytest.raises(ConfigError, match=message):
             load_study(write_study(tmp_path, good.replace(old, new)))
-    for path in ("studies/n2.toml", "studies/fe2s2.toml"):
+    for path in ("studies/old_adhoc_and_neg/n2.toml", "studies/old_adhoc_and_neg/fe2s2.toml"):
         assert "power" in load_study_or_skip(path).sections
 
 

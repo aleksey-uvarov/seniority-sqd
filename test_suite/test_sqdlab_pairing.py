@@ -16,7 +16,7 @@ SPEC = {'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 
 
 
 def rounds_study():
-    study = load_study_or_skip('studies/fe2s2.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     return replace(study, sections={'ablation': [SPEC]})
 
 
@@ -82,7 +82,7 @@ def test_cells_with_a_single_level_are_no_inference_clusters(tmp_path):
     both = pd.concat([synthetic(rounds=(3,), replicates=3).assign(amp_access=flag) for flag in (False, True)])
     only_off = synthetic(rounds=(12,), replicates=12).assign(amp_access=False)
     spec = {'name': 'amp', 'factor': 'amp_access', 'reference': False, 'levels': [False, True], 'blocks': ['system'], 'interaction': 'rounds'}
-    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={'ablation': [spec]})
+    study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), sections={'ablation': [spec]})
     ablate.run(study, pd.concat([both, only_off], ignore_index=True), output_dir=tmp_path)
     ols = read(tmp_path, 'ablation_tests').query("test == 'ols'")
     assert set(ols.n) == {3} and ols.p.isna().all()          # three paired replicates: descriptive only
@@ -100,7 +100,7 @@ def test_the_result_sentence_separates_every_setting_that_differs():
 def test_a_contrast_blocked_on_the_scorer_keeps_the_scorers_apart(tmp_path):
     runs = pd.concat([synthetic().assign(method=method) for method in ('en', 'en_bandit_loo')], ignore_index=True)
     spec = {**SPEC, 'blocks': ['system', 'scorer']}
-    study = replace(load_study_or_skip('studies/fe2s2.toml'), sections={'ablation': [spec]})
+    study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), sections={'ablation': [spec]})
     ablate.run(study, runs, output_dir=tmp_path)
     assert set(read(tmp_path, 'ablation_by_shots').scorer) == {'en', 'en_bandit_loo'}
 
