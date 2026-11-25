@@ -97,7 +97,8 @@ def extract_stretch_distance(fcidump_path: Path) -> str:
 
 def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, sample_only=False, sample_output_dir=None, seed=None,
                           rotate_orbitals=False, rotation_gradient_method=None, rotation_max_macro=None, rotation_output_dir=None,
-                          eigensolver_tol=None, ccsd_preparation=None, allow_nonconverged_ccsd=False):
+                          eigensolver_tol=None, ccsd_preparation=None, allow_nonconverged_ccsd=False,
+                          pool_alpha_and_beta_strings=False):
     """Run a single experiment with given configuration.
 
     Args:
@@ -115,6 +116,8 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
         rotation_max_macro: Forwarded as --rotation_max_macro (only used if rotate_orbitals)
         rotation_output_dir: Forwarded as --rotation_output_dir (only used if rotate_orbitals)
         eigensolver_tol: Optional tolerance for initial and rotated solves
+        pool_alpha_and_beta_strings: With split_spins, forward --pool_alpha_and_beta_strings (diagonalize in U x U, U the pooled
+            alpha and beta strings, instead of A x B)
 
     Returns:
         Dictionary with experiment results
@@ -146,6 +149,10 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
 
     if split_spins:
         cmd.append("--split_spins")
+    if pool_alpha_and_beta_strings:
+        if not split_spins:
+            raise ValueError("pool_alpha_and_beta_strings needs split_spins")
+        cmd.append("--pool_alpha_and_beta_strings")
 
     if seed is not None:
         cmd.extend(["--seed", str(seed)])
@@ -360,11 +367,15 @@ if __name__ == "__main__":
                         help="Prepare CCSD and translate the UCJ state into the original FCIDUMP basis")
     parser.add_argument("--ccsd-cache-dir", default="results/ucj_ccsd")
     parser.add_argument("--allow-nonconverged-ccsd", choices=("true", "false"), default="false")
+    parser.add_argument("--pool-alpha-and-beta-strings", choices=("true", "false"), default="false",
+                        help="true: forward standard_sqd.py --pool_alpha_and_beta_strings (U x U instead of A x B); needs "
+                             "--split-spins true only. Each record writes the setting (records without the field ran A x B)")
     args = parser.parse_args()
     if args.eigensolver_tol is not None and (not np.isfinite(args.eigensolver_tol) or args.eigensolver_tol <= 0):
         parser.error("--eigensolver-tol must be finite and positive")
     if args.seed is not None and args.replicates != 1:
         parser.error("--seed requires --replicates 1")
+    pool_alpha_and_beta_strings = args.pool_alpha_and_beta_strings == "true"
 
     # Parse parameter ranges
     param_ranges = {
@@ -381,6 +392,8 @@ if __name__ == "__main__":
         param_ranges['rotate_orbitals'] = [False]
 
     sweep_includes_rotation = True in param_ranges['rotate_orbitals']
+    if pool_alpha_and_beta_strings and param_ranges['split_spins'] != [True]:
+        parser.error("--pool-alpha-and-beta-strings true needs --split-spins true (only)")
 
     # rotation_gradient_method/rotation_max_macro are only meaningful (and only
     # swept) when rotate_orbitals includes True; otherwise every config uses the
@@ -571,6 +584,7 @@ if __name__ == "__main__":
                     eigensolver_tol=config.get('eigensolver_tol'),
                     ccsd_preparation=config.get('ccsd_preparation'),
                     allow_nonconverged_ccsd=args.allow_nonconverged_ccsd == "true",
+                    pool_alpha_and_beta_strings=pool_alpha_and_beta_strings,
                     rotate_orbitals=config.get('rotate_orbitals', False),
                     rotation_gradient_method=config.get('rotation_gradient_method'),
                     rotation_max_macro=config.get('rotation_max_macro'),
@@ -584,6 +598,7 @@ if __name__ == "__main__":
                     "shots": config['shots'],
                     "reps": config['reps'],
                     "split_spins": config['split_spins'],
+                    "pool_alpha_and_beta_strings": pool_alpha_and_beta_strings,
                     "seed": config.get('seed'),
                     "eigensolver_tol": config.get('eigensolver_tol'),
                     "ccsd_preparation": str(config['ccsd_preparation']) if config['ccsd_preparation'] else None,

@@ -100,6 +100,10 @@ if __name__=="__main__":
                         action="store_true")
     parser.add_argument("--split_spins", help="Treat alpha and beta configurations separately",
                         action="store_true")
+    parser.add_argument("--pool_alpha_and_beta_strings", action="store_true",
+                        help="With --split_spins: diagonalize in U x U, U = the sorted union of the sampled alpha and beta strings, "
+                             "used for both spins (Robledo-Moreno et al. 2025, 'Conservation of spin'; qiskit-addon-sqd "
+                             "bitstring_matrix_to_ci_strs(open_shell=False)), instead of A x B. Off unless given")
     parser.add_argument("--sample_only", help="Only sample SDs without diagonalization",
                         action="store_true")
     parser.add_argument("--sample_output", help="File to dump the sampled Slater determinants",
@@ -146,6 +150,8 @@ if __name__=="__main__":
     args = parser.parse_args()
     if args.eigensolver_tol is not None and (not np.isfinite(args.eigensolver_tol) or args.eigensolver_tol <= 0):
         parser.error("--eigensolver_tol must be finite and positive")
+    if args.pool_alpha_and_beta_strings and not args.split_spins:
+        parser.error("--pool_alpha_and_beta_strings needs --split_spins (it pools the strings of the alpha x beta product)")
 
     mol_data = ffsim.MolecularData.from_fcidump(args.fcidump)
     norb = mol_data.norb
@@ -284,6 +290,9 @@ if __name__=="__main__":
 
         ci_strs_a = sorted(list(ci_strs_a))  # PySCF doesn't explain it, but apparently something
         ci_strs_b = sorted(list(ci_strs_b))  # bad happens if you have non-unique dets plus you have to sort them
+        if args.pool_alpha_and_beta_strings:
+            # one sorted list U = A | B for both spins: the space U x U contains A x B (n_alpha == n_beta, checked above)
+            ci_strs_a = ci_strs_b = sorted(set(ci_strs_a) | set(ci_strs_b))
 
         print("unique single-spin SDs")
         print(len(ci_strs_a), len(ci_strs_b))

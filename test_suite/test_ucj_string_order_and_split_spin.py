@@ -84,3 +84,38 @@ def test_split_spin_roots_converge_where_one_root_does_not():
     converged, lowest = results[standard_sqd.SPLIT_SPIN_DAVIDSON_NROOTS]
     assert converged and lowest < results[1][1] - 1e-4          # and stops above the lowest root
     assert abs(lowest - (-116.29738862)) < 1e-7
+
+
+# --pool_alpha_and_beta_strings (2026-11-25): the published closed-shell product space U x U, U = A | B, instead of A x B
+N2_110 = os.path.join(REPO, "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/"
+                            "n2_1_10_ccpvdz_10o10e")
+# the stored UCJ-SQD row of N2 1.10 A, replicate 1 (seed 629624156), 1e4 shots, UCJ reps 3, split spins on (2026-10-20, one Davidson root):
+# 14 x 18 strings, solved again on 2026-11-25 with 8 roots within 6e-10 Ha of it
+N2_110_STORED_ENERGY, N2_110_STORED_DIM = -109.02655896991097, 252
+
+
+def _standard_sqd_split_spins(*extra):
+    import subprocess
+    done = subprocess.run([sys.executable, os.path.join(REPO, "standard_sqd.py"), N2_110 + "_FCIDUMP", N2_110 + "_t1.txt",
+                           N2_110 + "_t2.npy", "--shots", "10000", "--reps", "3", "--seed", "629624156", "--split_spins",
+                           "--eigensolver_tol", "1e-08", *extra], cwd=REPO, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-2000:]
+    lines = done.stdout.splitlines()
+    n_a, n_b = map(int, lines[lines.index("unique single-spin SDs") + 1].split())
+    return n_a, n_b, int(lines[-2]), float(lines[-1])
+
+
+@pytest.mark.skipif(not os.path.exists(N2_110 + "_t1.txt"), reason="N2 CCSD amplitudes not on disk")
+def test_pooled_strings_diagonalize_u_times_u_and_without_the_flag_the_stored_row_is_reproduced():
+    n_a, n_b, dim, energy = _standard_sqd_split_spins()
+    assert (n_a, n_b, dim) == (14, 18, N2_110_STORED_DIM) and abs(energy - N2_110_STORED_ENERGY) < 1e-8
+    u_a, u_b, pooled_dim, pooled_energy = _standard_sqd_split_spins("--pool_alpha_and_beta_strings")
+    assert u_a == u_b and max(n_a, n_b) <= u_a <= n_a + n_b and pooled_dim == u_a ** 2 >= dim
+    assert pooled_energy <= energy + 1e-9                     # the same samples: U x U contains A x B
+
+
+def test_pooled_strings_without_split_spins_are_refused():
+    import subprocess
+    done = subprocess.run([sys.executable, os.path.join(REPO, "standard_sqd.py"), "FCIDUMP", "t1", "t2", "--pool_alpha_and_beta_strings"],
+                          cwd=REPO, capture_output=True, text=True)
+    assert done.returncode == 2 and "needs --split_spins" in done.stderr

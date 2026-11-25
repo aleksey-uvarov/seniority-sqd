@@ -24,6 +24,7 @@ dependencies = [
     "optimparallel",
     "ffsim",
     "block2>=0.5.3",
+    "qiskit-addon-sqd==0.14.1",
 ]
 
 [tool.uv]
