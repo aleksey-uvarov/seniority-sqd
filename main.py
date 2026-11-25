@@ -1179,6 +1179,8 @@ def make_parser():
                              "rounds. fixed_shots_to_lowest_scored_state: the lowest-scored funded state gets "
                              "--shots_per_round_policy_fixed_shots (b_min), every other funded state in proportion to its "
                              "allocation score. fixed_shots_to_highest_scored_state: the highest-scored state gets them (b_max). "
+                             "fixed_shots_to_highest_scored_state_only: the highest-scored state gets them and no other state "
+                             "any (b_max for the top state only; the round draws b). "
                              "Round 1 gives every seed state the fixed shots. Only with --rounds_policy "
                              "until_energy_lowering_below_threshold; no total caps the shots.")
     parser.add_argument("--shots_per_round_policy_fixed_shots", type=int, default=None,

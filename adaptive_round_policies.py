@@ -13,7 +13,9 @@ shots from the scores s_i of the admitted states,
     B_r = sum over the funded states of (fixed_shots * s_i / s_reference) ** exponent,        exponent = 1,
 
 with s_reference the lowest funded score (the lowest-scored funded state gets the fixed shots: b_min) or the highest score
-(the highest-scored state gets them: b_max), and the run ends after the first round r >= 2 whose energy lowering
+(the highest-scored state gets them: b_max); under b_max for the top state only (owner, 2026-11-25) the sum runs over the
+highest-scored state alone, so no state gets more than the fixed shots in a round and the round draws them once. The run ends
+after the first round r >= 2 whose energy lowering
 E0_{r-1} - E0_r is below a threshold, or before a round in which no state is funded. Neither policy caps the shots or the
 rounds (owner, 2026-11-19). Plan and the numbers behind it:
 docs/unsolved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md.
@@ -81,6 +83,20 @@ def shots_of_round_with_fixed_shots_to_highest_scored_state(
     return _shots_of_round(scores, funded, float(scores.max()), fixed_shots, exponent), funded
 
 
+def shots_of_round_with_fixed_shots_to_highest_scored_state_only(
+        scores: np.ndarray, fixed_shots: int, exponent: float = 1.0,
+) -> Tuple[int, np.ndarray]:
+    """b_max for the top state only (owner, 2026-11-25): the highest-scored state gets ``fixed_shots`` and no other state any,
+    so the round draws ``fixed_shots`` (states tied at the top get ``fixed_shots`` each, as under b_max). Returns (the round's
+    shots, the funded states); (0, none funded) when no score is positive."""
+    scores = np.asarray(scores, dtype=float)
+    funded = funded_states(scores)
+    if not funded.any():
+        return 0, funded
+    top = funded & (scores == scores.max())
+    return _shots_of_round(scores, top, float(scores.max()), fixed_shots, exponent), top
+
+
 # ── rounds rules ─────────────────────────────────────────────────────────────
 
 def stop_reason_energy_lowering_below_threshold(round_summary: Sequence[Dict[str, Any]], threshold: float) -> Optional[str]:
@@ -124,6 +140,9 @@ SHOTS_PER_ROUND_POLICIES: Dict[str, ShotsPerRoundPolicy] = {
     "fixed_shots_to_highest_scored_state": ShotsPerRoundPolicy(
         shots_of_round=shots_of_round_with_fixed_shots_to_highest_scored_state, takes_a_score_floor=False, file_token="bmax",
         label="the highest-scored state gets the fixed shots"),
+    "fixed_shots_to_highest_scored_state_only": ShotsPerRoundPolicy(
+        shots_of_round=shots_of_round_with_fixed_shots_to_highest_scored_state_only, takes_a_score_floor=False,
+        file_token="btop", label="only the highest-scored state gets the fixed shots"),
 }
 DEFAULT_SHOTS_PER_ROUND_POLICY = "even_split_of_total_shots"
 

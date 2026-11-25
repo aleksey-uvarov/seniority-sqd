@@ -44,6 +44,18 @@ def test_a_run_ends_when_a_round_lowers_the_energy_by_less_than_the_threshold(h6
     assert len(bag) == summary[-1]["cumulative_unique_dets"]
 
 
+def test_only_the_highest_scored_state_is_sampled_and_never_more_than_b(h6):
+    _, used, history, summary = _score_driven(h6, sampler.make_en_scorer, "fixed_shots_to_highest_scored_state_only", 2000, 1e-3)
+    assert summary[-1]["stop_reason"] == policies.ENERGY_LOWERING_BELOW_THRESHOLD and len(summary) >= 3
+    for row in summary[1:]:
+        active = [h for h in history if h["round"] == row["round"] and h["active"]]
+        top = max(h["score"] for h in active)
+        assert row["shots_round"] == 2000 * sum(h["score"] == top for h in active)      # b, or b per state tied at the top
+        assert all(h["shots_round_total"] <= 2000 for h in active)
+        assert all(h["shots_round_total"] == 0 for h in active if h["score"] < top)
+    assert sum(used.values()) == sum(row["shots_round"] for row in summary)
+
+
 def test_a_run_ends_when_no_state_reaches_the_floor(h6):
     """A floor above every round-2 score: round 2 is recorded with 0 shots, its scores and its candidates' admission scores, it
     repeats round 1's E0 and is neither sampled nor solved."""

@@ -1920,7 +1920,8 @@ Examples:
                        help='Comma-separated epsilon_1 values, Ha (main.py --rounds_policy_energy_lowering_threshold)')
     parser.add_argument('--shots-per-round-policy', type=str, default=None,
                        help='Comma-separated main.py --shots_per_round_policy values (fixed_shots_to_lowest_scored_state, '
-                            'fixed_shots_to_highest_scored_state); with the threshold rounds policy')
+                            'fixed_shots_to_highest_scored_state, fixed_shots_to_highest_scored_state_only); with the threshold '
+                            'rounds policy')
     parser.add_argument('--shots-per-round-policy-fixed-shots', type=str, default=None,
                        help='Comma-separated b values, shots (main.py --shots_per_round_policy_fixed_shots)')
     parser.add_argument('--shots-per-round-policy-score-floor', type=str, default=None,

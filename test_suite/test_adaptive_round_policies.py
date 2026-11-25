@@ -52,6 +52,21 @@ def test_highest_scored_rule_gives_the_top_state_the_fixed_shots():
     assert highest(np.zeros(2), 100)[0] == 0
 
 
+def test_highest_scored_only_rule_gives_the_top_state_the_fixed_shots_and_no_other_state_any():
+    only = policies.shots_of_round_with_fixed_shots_to_highest_scored_state_only
+    shots, funded = only(np.array([4.0, 1.0, 0.0]), 100)
+    assert shots == 100 and funded.tolist() == [True, False, False]
+    shots, funded = only(np.array([1.0, 1e-6]), 100)        # no shot for the state far below the top (b_max gives it one)
+    assert shots == 100 and funded.tolist() == [True, False]
+    shots, funded = only(np.array([2.0, 3.0, 3.0]), 5)      # a tie at the top: each tied state gets b, as under b_max
+    assert shots == 10 and funded.tolist() == [False, True, True]
+    shots, funded = only(np.zeros(2), 100)
+    assert shots == 0 and not funded.any()
+    fn = policies.shots_of_round_function("fixed_shots_to_highest_scored_state_only", 10)
+    assert fn(None, 3)[0] == 30                             # round 1: the fixed shots per seed state, as every score-driven rule
+    assert fn(np.array([2.0, 1.0]), 2)[0] == 10
+
+
 def test_one_state_and_ties():
     assert lowest(np.array([0.3]), 7)[0] == 7 and highest(np.array([0.3]), 7)[0] == 7
     assert lowest(np.array([2.0, 2.0, 2.0]), 5)[0] == 15 and highest(np.array([2.0, 2.0, 2.0]), 5)[0] == 15
@@ -88,6 +103,7 @@ def test_stop_rule():
 def test_file_tags():
     assert policies.shots_file_tag(10000, "even_split_of_total_shots", None, None) == "10000"
     assert policies.shots_file_tag(None, "fixed_shots_to_highest_scored_state", 100000, None) == "bmax100000"
+    assert policies.shots_file_tag(None, "fixed_shots_to_highest_scored_state_only", 10000, None) == "btop10000"
     assert policies.shots_file_tag(None, "fixed_shots_to_lowest_scored_state", 100, None) == "bmin100"
     assert policies.shots_file_tag(None, "fixed_shots_to_lowest_scored_state", 100, 1e-06) == "bmin100f1e-06"
     assert policies.rounds_file_tag(5, "fixed_number_of_rounds", None) == "5"

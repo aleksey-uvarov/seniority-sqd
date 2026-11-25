@@ -273,8 +273,10 @@ the values of `--rounds_policy` (`fixed_number_of_rounds`, default: `--adaptive_
 the run ends after the first round r ≥ 2 with E0_{r−1} − E0_r below `--rounds_policy_energy_lowering_threshold` ε1, Ha) and
 `--shots_per_round_policy` (`even_split_of_total_shots`, default: `--shots` over the rounds; `fixed_shots_to_lowest_scored_state`
 / `fixed_shots_to_highest_scored_state`: the lowest-scored funded / highest-scored state gets `--shots_per_round_policy_fixed_shots`
-b, the others in proportion to their allocation scores, B_r = ⌈b Σ s_i / s_ref⌉; `--shots_per_round_policy_score_floor` for the
-lowest-scored rule), the rule functions, the file tags (`_shotsbmax<b>`, `_shotsbmin<b>[f<floor>]`, `_roundsdE<ε1>`) and the
+b, the others in proportion to their allocation scores, B_r = ⌈b Σ s_i / s_ref⌉; `fixed_shots_to_highest_scored_state_only`
+(2026-11-25): the highest-scored state gets b and no other state any, B_r = b (b per state tied at the top);
+`--shots_per_round_policy_score_floor` for the lowest-scored rule), the rule functions, the file tags (`_shotsbmax<b>`,
+`_shotsbtop<b>`, `_shotsbmin<b>[f<floor>]`, `_roundsdE<ε1>`) and the
 one validation rule set (`round_policy_option_errors`). The two non-default values go together and refuse `--shots` and
 `--adaptive_n_rounds`: no caps (owner). `adaptive_sample(shots_of_round_fn=…, stop_reason_fn=…)` is the score-driven mode:
 round 1 b shots per seed state, later rounds scored first and then sized; a state's draws are the counts of one multinomial
