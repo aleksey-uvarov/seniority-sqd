@@ -27,7 +27,7 @@ from typing import Any
 
 from en_csf_angle_options import EN_CSF_ANGLE_DONOR_SOURCE_OF_FILE_TOKEN, EN_CSF_ANGLE_REFERENCE_OF_FILE_TOKEN
 
-from .registry import BASELINE, KNOBS, LEGACY_GROWTH_DEFAULT, in_round_stem
+from .registry import BASELINE, KNOBS, LEGACY_GROWTH_DEFAULT, METHOD_OF_SCORER_FILE_TOKEN, in_round_stem
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DRIVER = REPO_ROOT / "experiments" / "parameter_sweep_naive_grid_search.py"
@@ -200,7 +200,8 @@ def fci_cache_dir(output_dir: Path) -> Path:
     return Path(output_dir) / "cache" / "fci"
 
 
-# main.py's export stem: _<mol>_csf<a>-<b>[_ucsf<c>-<d>]_sen<sen>_shots<N>_<prior>[<adaptive infix>]
+# main.py's export stem: _<mol>_csf<a>-<b>[_ucsf<c>-<d>]_sen<sen>_shots<N>_<prior>[<adaptive infix>]; under the score-driven
+# policies (adaptive_round_policies) _shots<bmin|bmax|btop><b>[f<floor>] and _roundsdE<epsilon_1>[E2le<delta>] in place of _shots<N> and _rounds<R>
 # (main.py, `_fname_stem`). This regex is the one place to update when that stem changes;
 # test_sqdlab_layout.py parses every such file on disk to catch drift.
 ROUND_FILE_KINDS = ("round_history", "round_summary", "shot_allocation", "ucsf_states")
@@ -214,13 +215,13 @@ def _regex_alternation_longest_first(tokens) -> str:
 ROUND_FILE = re.compile(
     rf"^(?P<kind>{'|'.join(ROUND_FILE_KINDS)})_(?P<mol>.+?)"
     r"_csf(?P<csf>\d+-\d+)(?:_ucsf(?P<ucsf>\d+-\d+))?"
-    r"_sen(?P<sen>\d+(?:-\d+)*)_shots(?P<shots>\d+)"
+    r"_sen(?P<sen>\d+(?:-\d+)*)_shots(?:(?P<shots>\d+)|(?P<shotspolicy>bmin|bmax|btop)(?P<fixedshots>\d+)(?:f(?P<scorefloor>[^_]+))?)"
     r"_(?P<prior>uniform|clairvoyant_cut[^_]+|exp_g[^_]+|boltz_b[^_]+)"
     r"(?:_adaptive_scorer(?P<scorer>[a-z_]+?)_expl(?P<exploration>[^_]+)_adapt(?P<adaptation>[^_]+)"
-    r"_rounds(?P<rounds>\d+)(?:_tol(?P<tol>[^_]+))?(?P<enrichrounds>_enrichrounds)?(?P<spin>_spinS\d+)?(?P<explfirstround>_explfirstround)?"
+    r"_rounds(?:(?P<rounds>\d+)|(?P<roundspolicy>dE)(?P<roundsthreshold>[^_]+?)(?:E2le(?P<estimatederrorthreshold>[^_]+?))?)(?:_tol(?P<tol>[^_]+))?(?P<enrichrounds>_enrichrounds)?(?P<spin>_spinS\d+)?(?P<explfirstround>_explfirstround)?"
     r"(?:_sectors(?P<sectors>\d+(?:-\d+)*))?(?:_expand(?P<expansions>\d+))?(?:_step(?P<step>\d+))?(?:_firstshare(?P<firstshare>[^_]+?))?"
     r"(?:_firstrounduniformfrac(?P<firstrounduniformfrac>[^_]+?))?"
-    r"(?:_admit(?P<sectoradmissionscorer>D2state|Dres)(?P<sectoradmissionthreshold>[^_]+?))?"
+    r"(?:_admit(?P<sectoradmissionscorer>D2state|rootDres|Dres)(?P<sectoradmissionthreshold>[^_]+?))?"
     rf"(?:_angleref(?P<encsfanglereference>{_regex_alternation_longest_first(EN_CSF_ANGLE_REFERENCE_OF_FILE_TOKEN)}))?"
     rf"(?:_donors(?P<encsfangledonorsource>{_regex_alternation_longest_first(EN_CSF_ANGLE_DONOR_SOURCE_OF_FILE_TOKEN)}))?"
     r"(?:_window(?P<window>\d+)_beta(?P<beta>[^_]+?)(?P<skipunfunded>_skipunfunded)?)?"
@@ -248,7 +249,7 @@ def parse_round_file(name: str) -> dict[str, Any] | None:
     if not match:
         return None
     groups = match.groupdict()
-    method = groups["scorer"] or BASELINE
+    method = METHOD_OF_SCORER_FILE_TOKEN.get(groups["scorer"], groups["scorer"]) if groups["scorer"] else BASELINE
     out: dict[str, Any] = {"kind": groups["kind"], "sen_tag": groups["sen"], "method": method}
     for knob in KNOBS.values():
         stem = knob.stem

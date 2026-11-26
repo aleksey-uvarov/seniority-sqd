@@ -41,7 +41,7 @@ from .registry import KNOBS, METHODS, UCJ_KNOBS, Knob, KnobValues, SchemaError, 
 DEFAULT_EXCLUDE = ("_STALE_", "_pre_phasefix", "_cache_warmup", "ucsf_cache", "_archive")
 DEFAULT_CHEM_ACC_HA = 1.6e-3
 DEFAULT_TIMEZONE = "America/Toronto"
-ANALYSIS_SECTIONS = ("benchmark", "ablation", "comparison", "power", "parity", "diagnostics")
+ANALYSIS_SECTIONS = ("benchmark", "ablation", "comparison", "power", "parity", "diagnostics", "rounds_decided_during_the_run")
 # An ablation flips one knob on/off (figure, table, tests); a comparison sets categorical variants of one knob (figure, table). Each section's
 # figures go to the ``figures/`` subfolder named here.
 CONTRAST_FAMILY = {"ablation": "ablations", "comparison": "diagnostics"}
@@ -584,7 +584,9 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         if not isinstance(b.get("ucj", {}).get("every_frame_in_figures", False), bool):
             raise ConfigError("benchmark.ucj.every_frame_in_figures must be true or false")
         if "hci" in b:
-            h = _check_keys(b["hci"], "benchmark.hci", ("frames", "eps"), ("seeds", "af_valid_frames", "tol", "lines", "labelled_eps"))
+            h = _check_keys(b["hci"], "benchmark.hci", ("frames", "eps"), ("seeds", "af_valid_frames", "tol", "lines", "labelled_eps", "singlet"))
+            if not isinstance(h.get("singlet", False), bool):
+                raise ConfigError("benchmark.hci.singlet must be true or false (true: the grid also with the singlet enforced, drawn beside it)")
             eps = h["eps"]
             lists = list(eps.values()) if isinstance(eps, dict) else [eps]
             if (isinstance(eps, dict) and set(eps) - {"hf", "af"}) or not all(
@@ -651,6 +653,218 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         dims = d.get("dmrg_bond_dims", [])
         if not isinstance(dims, list) or any(isinstance(v, bool) or not isinstance(v, int) or v < 2 for v in dims):
             raise ConfigError("diagnostics.dmrg_bond_dims must be a list of bond dimensions (integers >= 2)")
+    if "rounds_decided_during_the_run" in top:
+        # runs whose rounds and shots per round are decided during the run (sqdlab.rounds_decided_during_the_run): one figure group per entry
+        r = _check_keys(top["rounds_decided_during_the_run"], "rounds_decided_during_the_run", (), ("figure", "arms", "decision", "factor",
+                                                                                                    "design", "trajectory", "surface",
+                                                                                                    "error_bound_lines", "allocation_scorers_drawn",
+                                                                                                    "benchmark_curves", "every_setting_table",
+                                                                                                    "configurations_figures", "benchmark_curves_drawn",
+                                                                                                    "setting_diagnostics", "benchmark_curves_smallest_shots",
+                                                                                                    "benchmark_after_every_round"))
+        # error_bound_lines: the epsilon_2 figures draw the bound's lines (sqdlab.error_bound_runs, every run's own estimate, cached per run)
+        # instead of sqrt(epsilon_2) (owner, 2026-11-23); off by default, the per-run computation is not free
+        if not isinstance(r.get("error_bound_lines", False), bool):
+            raise ConfigError("rounds_decided_during_the_run.error_bound_lines must be true or false")
+        # benchmark_curves (owner, 2026-11-25): the baselines the configurations figures draw beside HCI, and each run's error over theirs
+        # (sqdlab.benchmark_curves), a baseline -> "ucj_variants" (the report's declared UCJ-SQD curve) or a table of baseline runs (a
+        # repository-relative path; it need not exist yet: a baseline without data is not drawn); none when absent
+        from .benchmark_curves import FROM_THE_REPORT, NAMES
+        curves = r.get("benchmark_curves", {})
+        if not isinstance(curves, Mapping) or any(b not in NAMES or not isinstance(s, str) or not s for b, s in curves.items()):
+            raise ConfigError(f"rounds_decided_during_the_run.benchmark_curves: a baseline ({', '.join(NAMES)}) -> \"{FROM_THE_REPORT}\" or "
+                              "the path of a table of baseline runs")
+        if any(s == FROM_THE_REPORT and b != "ucj_sqd" for b, s in curves.items()):
+            raise ConfigError(f"rounds_decided_during_the_run.benchmark_curves: only ucj_sqd comes from \"{FROM_THE_REPORT}\"")
+        if "ucj_sqd" in curves and not top.get("benchmark", {}).get("ucj", {}).get("curve", {}).get("reps"):
+            raise ConfigError("rounds_decided_during_the_run.benchmark_curves.ucj_sqd: [benchmark.ucj.curve] reps names the declared curve")
+        # benchmark_curves_drawn (2026-11-25): the declared benchmark curves the configurations figures draw; every declared one when absent
+        drawn_curves = r.get("benchmark_curves_drawn", list(curves))
+        if not isinstance(drawn_curves, list) or set(drawn_curves) - set(curves):
+            raise ConfigError("rounds_decided_during_the_run.benchmark_curves_drawn: a list of declared benchmark curves")
+        # benchmark_curves_smallest_shots (owner, 2026-11-25: the 1e2-shot UCJ-SQD point removed): a declared curve -> the smallest shot
+        # budget its figures and ratios keep; every budget when absent
+        smallest = r.get("benchmark_curves_smallest_shots", {})
+        if not isinstance(smallest, Mapping) or set(smallest) - set(curves) or any(
+                isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0 for v in smallest.values()):
+            raise ConfigError("rounds_decided_during_the_run.benchmark_curves_smallest_shots: a declared benchmark curve -> a positive shot count")
+        # every_setting_table (2026-11-25): one table of every setting without a score floor, csv/factorial_every_setting.csv; off when absent
+        if not isinstance(r.get("every_setting_table", False), bool):
+            raise ConfigError("rounds_decided_during_the_run.every_setting_table must be true or false")
+        # configurations_figures (owner, 2026-11-25: the epsilon_1 labels of the 15-panel N2 figure could not be read; "more figures, not
+        # more panels"): "one_figure_per_system" draws a figure per system with the epsilon_1 labels by their power of ten; absent: one figure
+        if r.get("configurations_figures", "one_figure") not in ("one_figure", "one_figure_per_system"):
+            raise ConfigError("rounds_decided_during_the_run.configurations_figures must be \"one_figure\" or \"one_figure_per_system\"")
+        # allocation_scorers_drawn: the shot allocation scorers the figures draw (owner, 2026-11-23: the squared residual norm, a score in
+        # Ha^2, is not drawn); every scorer when absent; the tables keep every scorer
+        drawn = r.get("allocation_scorers_drawn", [])
+        if not isinstance(drawn, list) or not all(isinstance(s, str) for s in drawn):
+            raise ConfigError("rounds_decided_during_the_run.allocation_scorers_drawn must be a list of scorer names (e.g. en_noamp)")
+        # arms: a name -> the experiment and the run-column values that select one cell of it (the declared arms of the first runs);
+        # decisions: one figure each, comparing arms (paired: series of arms over the same levels; trade_off: curves of arms) or the
+        # levels of a declared factor (factor: a factorial grid, its factors and sub-designs declared here)
+        factor_names = set()
+        for i, factor in enumerate(r.get("factor", [])):
+            where = f"rounds_decided_during_the_run.factor[{i}]"
+            # square_root_unit: the unit of the level's square root, written beside the level (epsilon_2 in Ha^2 with its square root in Ha)
+            # extension_levels: levels only some runs of a design have (its extension_experiments; owner, 2026-11-24: exact PT at three larger
+            # epsilon_1 and two larger admission thresholds), kept out of everything that reads the complete factorial
+            f = _check_keys(factor, where, ("name", "column", "label", "unit", "levels", "reference"),
+                            ("values", "rank_by_least_work", "square_root_unit", "extension_levels", "symbol_names_the_square_root"))
+            # symbol_names_the_square_root (owner, 2026-11-25: "just epsilon2 now"): the label's symbol names the level's square root, in
+            # square_root_unit (epsilon_2 written in Ha on the residual norm); off when absent (the square root written beside the symbol)
+            if not isinstance(f.get("symbol_names_the_square_root", False), bool) or (f.get("symbol_names_the_square_root") and not f.get("square_root_unit")):
+                raise ConfigError(f"{where}.symbol_names_the_square_root must be true or false, and true only with square_root_unit")
+            # the factor's name becomes a column of the run table (sqdlab.rounds_decided_during_the_run.factorial_runs) beside the run columns
+            if not re.fullmatch(r"[a-z0-9_]+", str(f["name"])) or f["name"] in _RUN_COLUMNS or f["name"] in factor_names:
+                raise ConfigError(f"{where}.name: lowercase letters, digits and underscores, unique, and no run column's name")
+            _check_columns([f["column"]], _RUN_COLUMNS, where)
+            if not isinstance(f["levels"], list) or len(f["levels"]) < 2 or f["reference"] not in f["levels"]:
+                raise ConfigError(f"{where}: at least two levels, the reference among them")
+            if len(f.get("rank_by_least_work", f["levels"])) != len(f["levels"]):
+                raise ConfigError(f"{where}.rank_by_least_work: one rank per level (0: the least work or new formalism, plan 3.5)")
+            if "values" in f and any(len(v) != len(f["levels"]) for v in f["values"].values()):
+                raise ConfigError(f"{where}.values: one value per level for each allocation scorer")
+            extension = f.get("extension_levels", [])
+            if not isinstance(extension, list) or (extension and "values" in f) or any(
+                    isinstance(v, bool) or not isinstance(v, (int, float)) or v in f["levels"] for v in extension):
+                raise ConfigError(f"{where}.extension_levels: numbers that are not among the levels (not for a factor declared by `values`)")
+            factor_names.add(f["name"])
+        for i, design in enumerate(r.get("design", [])):
+            where = f"rounds_decided_during_the_run.design[{i}]"
+            # extension_experiments: experiments whose every run is at an extension level of one of the design's factors (the others as declared)
+            d = _check_keys(design, where, ("name", "experiment", "factors"), ("extension_experiments",))
+            if d["experiment"] not in (conditions or set()) or not d["factors"] or set(d["factors"]) - factor_names:
+                raise ConfigError(f"{where}: a declared experiment and the declared factors that vary in it "
+                                  f"(unknown: {sorted(set(d['factors']) - factor_names)})")
+            extension = d.get("extension_experiments", [])
+            if not isinstance(extension, list) or set(extension) - (conditions or set()) or d["experiment"] in extension:
+                raise ConfigError(f"{where}.extension_experiments: declared experiments other than the design's own")
+        arms = r.get("arms", {})
+        for name, arm in arms.items():
+            where = f"rounds_decided_during_the_run.arms.{name}"
+            if not isinstance(arm, Mapping) or arm.get("experiment") not in (conditions or set()):
+                raise ConfigError(f"{where}: give the `experiment` (a declared experiment) and the run-column values of the arm")
+            _check_columns([k for k in arm if k != "experiment"], _RUN_COLUMNS | tags, where)
+        design_factors = {d["name"]: set(d["factors"]) for d in r.get("design", [])}
+        for i, decision in enumerate(r.get("decision", [])):
+            where = f"rounds_decided_during_the_run.decision[{i}]"
+            if decision.get("kind") == "factor":
+                # the levels of one factor in every design that varies it; split_by: factors within whose levels the effect is also read
+                d = _check_keys(decision, where, ("name", "title", "kind", "factor"), ("split_by",))
+                if not re.fullmatch(r"[a-z0-9_]+", str(d["name"])) or d["factor"] not in factor_names or set(d.get("split_by", [])) - factor_names:
+                    raise ConfigError(f"{where}: name in lowercase letters, digits and underscores; factor and split_by among the declared factors")
+                continue
+            if decision.get("kind") == "policy":
+                # two designs that differ in their shot policy (no shared b): each_level_of, a factor of the second design compared level by
+                # level (the score floor); rank_by_least_work, per design (the owner's step 3)
+                d = _check_keys(decision, where, ("name", "title", "kind", "designs"), ("each_level_of", "rank_by_least_work"))
+                pair = d["designs"]
+                if (not re.fullmatch(r"[a-z0-9_]+", str(d["name"])) or not isinstance(pair, list) or len(pair) != 2
+                        or set(pair) - set(design_factors) or len(d.get("rank_by_least_work", [0, 0])) != 2
+                        or ("each_level_of" in d and d["each_level_of"] not in design_factors.get(pair[-1], set()))):
+                    raise ConfigError(f"{where}: name in lowercase letters, digits and underscores; two declared designs, one rank each, and "
+                                      "each_level_of a factor of the second")
+                continue
+            # same_samples: also read whether every two arms of a series sampled the same determinants (D2, from the sampled-determinant files)
+            d = _check_keys(decision, where, ("name", "title", "kind", "series"), ("levels", "same_samples"))
+            if not re.fullmatch(r"[a-z0-9_]+", str(d["name"])) or d["kind"] not in ("paired", "trade_off"):
+                raise ConfigError(f"{where}: name in lowercase letters, digits and underscores; kind 'paired', 'trade_off', 'factor' or 'policy'")
+            for j, series in enumerate(d["series"]):
+                sr = _check_keys(series, f"{where}.series[{j}]", ("label", "arms"), ())
+                if not sr["arms"] or set(sr["arms"]) - set(arms):
+                    raise ConfigError(f"{where}.series[{j}].arms: unknown or empty {sorted(set(sr['arms']) - set(arms))}")
+                if d["kind"] == "paired" and len(sr["arms"]) != len(d.get("levels", [])):
+                    raise ConfigError(f"{where}.series[{j}]: a paired decision gives one arm per level ({d.get('levels', [])})")
+        for i, group in enumerate(r.get("figure", [])):
+            where = f"rounds_decided_during_the_run.figure[{i}]"
+            g = _check_keys(group, where, ("name", "title", "experiments"), ())
+            if not re.fullmatch(r"[a-z0-9_]+", str(g["name"])):
+                raise ConfigError(f"{where}.name must be lowercase letters, digits and underscores (it names the figure files)")
+            unknown = sorted(set(g["experiments"]) - (conditions or set()))
+            if not g["experiments"] or unknown:
+                raise ConfigError(f"{where}.experiments: unknown or empty {unknown}; they name declared experiments")
+        declared_factors = {f["name"]: f for f in r.get("factor", [])}
+        for i, group in enumerate(r.get("trajectory", [])):
+            # the error of each round's solve against the shots drawn so far, a curve per b and allocation scorer (owner, 2026-11-21); in a
+            # grid, held: a level for each other declared factor; stops_marked: epsilon_1, whose larger levels' runs replay the smallest one's
+            # rounds and stop earlier
+            where = f"rounds_decided_during_the_run.trajectory[{i}]"
+            t = _check_keys(group, where, ("name", "title", "experiments"), ("held", "stops_marked"))
+            if not re.fullmatch(r"[a-z0-9_]+", str(t["name"])):
+                raise ConfigError(f"{where}.name must be lowercase letters, digits and underscores (it names the figure files)")
+            unknown = sorted(set(t["experiments"]) - (conditions or set()))
+            if not t["experiments"] or unknown:
+                raise ConfigError(f"{where}.experiments: unknown or empty {unknown}; they name declared experiments")
+            held = t.get("held", {})
+            if not isinstance(held, Mapping) or any(n not in declared_factors or v not in declared_factors[n]["levels"] for n, v in held.items()):
+                raise ConfigError(f"{where}.held: each a declared factor and one of its levels")
+            if "stops_marked" in t and (t["stops_marked"] not in declared_factors
+                                        or declared_factors[t["stops_marked"]]["column"] != "rounds_policy_energy_lowering_threshold"):
+                raise ConfigError(f"{where}.stops_marked: the declared factor of epsilon_1 (rounds_policy_energy_lowering_threshold)")
+        designs_by_name = {d["name"]: d for d in r.get("design", [])}
+        for i, group in enumerate(r.get("surface", [])):
+            # the error after rotation over b, epsilon_1 and epsilon_2 of one design (owner, 2026-11-23); held: a level for every other
+            # factor of the design, so that each cell is one configuration's seeds
+            where = f"rounds_decided_during_the_run.surface[{i}]"
+            g = _check_keys(group, where, ("name", "title", "design"), ("held",))
+            if not re.fullmatch(r"[a-z0-9_]+", str(g["name"])):
+                raise ConfigError(f"{where}.name must be lowercase letters, digits and underscores (it names the figure files)")
+            design = designs_by_name.get(g["design"])
+            columns = {declared_factors[f]["column"] for f in design["factors"]} if design else set()
+            if not {"shots_per_round_policy_fixed_shots", "rounds_policy_energy_lowering_threshold", "sector_admission_threshold"} <= columns:
+                raise ConfigError(f"{where}.design: a declared design that varies b, epsilon_1 and epsilon_2")
+            others = {f for f in design["factors"] if declared_factors[f]["column"] not in (
+                "shots_per_round_policy_fixed_shots", "rounds_policy_energy_lowering_threshold", "sector_admission_threshold")}
+            held = g.get("held", {})
+            if (not isinstance(held, Mapping) or set(held) != others
+                    or any(v not in declared_factors[n]["levels"] for n, v in held.items())):
+                raise ConfigError(f"{where}.held: one level for each other factor of the design ({sorted(others)})")
+        for i, group in enumerate(r.get("setting_diagnostics", [])):
+            # the diagnostics of one setting (owner, 2026-11-25; sqdlab.setting_diagnostics): held, one level (declared or extension) for
+            # every factor of the design; remaining_exact_weight, the FCI weight per state the runs never diagonalized (off unless true)
+            where = f"rounds_decided_during_the_run.setting_diagnostics[{i}]"
+            g = _check_keys(group, where, ("name", "title", "design", "held"), ("remaining_exact_weight", "remaining_exact_weight_per_round"))
+            if not re.fullmatch(r"[a-z0-9_]+", str(g["name"])):
+                raise ConfigError(f"{where}.name must be lowercase letters, digits and underscores (it names the figure files)")
+            design = designs_by_name.get(g["design"])
+            held = g.get("held", {})
+            if design is None or not isinstance(held, Mapping) or set(held) != set(design["factors"]) or any(
+                    v not in [*declared_factors[n]["levels"], *declared_factors[n].get("extension_levels", [])] for n, v in held.items()):
+                raise ConfigError(f"{where}: a declared design and, in held, one level (declared or extension) for each of its factors")
+            if not isinstance(g.get("remaining_exact_weight", False), bool):
+                raise ConfigError(f"{where}.remaining_exact_weight must be true or false")
+            # remaining_exact_weight_per_round (owner, 2026-11-25): the same weight after every round, from the runs' round_psi0 exports,
+            # drawn as "points" (per state and round, the mean over the seeds with one-SD bars) or as a "heat_map" (state against round,
+            # the mean share of the state's weight still missing); off when absent
+            per_round = g.get("remaining_exact_weight_per_round")
+            if per_round is not None and (per_round not in ("points", "heat_map") or not g.get("remaining_exact_weight", False)):
+                raise ConfigError(f'{where}.remaining_exact_weight_per_round must be "points" or "heat_map", and only with remaining_exact_weight')
+        names = set()
+        for i, block in enumerate(r.get("benchmark_after_every_round", [])):
+            # a benchmark figure with a QSENSE point after every round (owner, 2026-11-25; sqdlab.benchmark_after_every_round): one setting
+            # of a design (held: one level, declared or extension, for every factor but its b), the b levels drawn, a curve each, and the
+            # benchmark curves it draws (its own list: the configurations figures keep benchmark_curves_drawn); a listed baseline without
+            # data (not declared in benchmark_curves, or no rows yet) is not drawn and the caption says so
+            where = f"rounds_decided_during_the_run.benchmark_after_every_round[{i}]"
+            g = _check_keys(block, where, ("name", "title", "design", "held", "b_levels", "benchmark_curves"))
+            if not re.fullmatch(r"[a-z0-9_]+", str(g["name"])) or g["name"] in names:
+                raise ConfigError(f"{where}.name must be lowercase letters, digits and underscores (it names the figure files), one per block")
+            names.add(g["name"])
+            design = designs_by_name.get(g["design"])
+            b = next((f for f in design["factors"] if declared_factors[f]["column"] == "shots_per_round_policy_fixed_shots"), None) if design else None
+            held = g.get("held", {})
+            if design is None or b is None or not isinstance(held, Mapping) or set(held) != set(design["factors"]) - {b} or any(
+                    v not in [*declared_factors[n]["levels"], *declared_factors[n].get("extension_levels", [])] for n, v in held.items()):
+                raise ConfigError(f"{where}: a declared design with a b factor and, in held, one level (declared or extension) for each of its "
+                                  "other factors")
+            levels = [*declared_factors[b]["levels"], *declared_factors[b].get("extension_levels", [])]
+            if not isinstance(g["b_levels"], list) or not g["b_levels"] or len(set(g["b_levels"])) != len(g["b_levels"]) or any(
+                    v not in levels for v in g["b_levels"]):
+                raise ConfigError(f"{where}.b_levels: a list of distinct levels of {b} ({levels})")
+            listed = g["benchmark_curves"]
+            if not isinstance(listed, list) or len(set(map(str, listed))) != len(listed) or any(c not in NAMES for c in listed):
+                raise ConfigError(f"{where}.benchmark_curves: a list of distinct baselines ({', '.join(NAMES)})")
     if "power" in top:
         p = _check_keys(top["power"], "power", ("filter",), ("pp_rot", "levels"))
         _check_columns(p["filter"], _RUN_COLUMNS, "power.filter")

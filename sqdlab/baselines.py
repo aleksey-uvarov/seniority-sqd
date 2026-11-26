@@ -35,11 +35,13 @@ def run_options(system: Any, settings: Mapping[str, Any], seed: str) -> dict[str
     return options
 
 
-def cached_curve(path: Path, system: Any, settings: Mapping[str, Any], seed: str, cache: Path) -> pd.DataFrame:
-    """The HCI curve of one FCIDUMP and seed over every threshold, computed once per identity of the calculation."""
-    from experiments.fe2s2_hci_seed_comparison import run_pyci_hci
+def cached_curve(path: Path, system: Any, settings: Mapping[str, Any], seed: str, cache: Path, *, singlet: bool = False) -> pd.DataFrame:
+    """The HCI curve of one FCIDUMP and seed over every threshold, computed once per identity of the calculation; ``singlet``: with
+    the singlet enforced at every iteration (experiments.fe2s2_hci_seed_comparison.grow_pyci_hci_singlet; its own identity, the
+    other curves' keys unchanged)."""
+    from experiments.fe2s2_hci_seed_comparison import grow_pyci_hci_singlet, run_pyci_hci
     identity = {'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'nelec': system.nelec, 'eps': seed_thresholds(settings, seed), 'seed': seed,
-                'blocks': system.af_blocks, 'tol': settings.get('tol', 1e-9), 'version': CACHE_VERSION}
+                'blocks': system.af_blocks, 'tol': settings.get('tol', 1e-9), 'version': CACHE_VERSION, **({'spin': 'singlet'} if singlet else {})}
     target = cache / f'{hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()}.csv'
     with target.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -48,7 +50,8 @@ def cached_curve(path: Path, system: Any, settings: Mapping[str, Any], seed: str
         kwargs = run_options(system, settings, seed)
         parts = []
         for threshold in identity['eps']:
-            part = run_pyci_hci(str(path), system.nelec, threshold, **kwargs).rename(columns={'num_dets': 'num_sds'})
+            part = (grow_pyci_hci_singlet(str(path), system.nelec, threshold, **kwargs)[0] if singlet else
+                    run_pyci_hci(str(path), system.nelec, threshold, **kwargs)).rename(columns={'num_dets': 'num_sds'})
             part['eps'] = threshold
             part['iteration'] = range(len(part))
             parts.append(part)
@@ -75,10 +78,11 @@ def hci_state(path: Path, system: Any, settings: Mapping[str, Any], seed: str, e
                 dim=len(wfn))
 
 
-def hci(study: Study, settings: Mapping[str, Any] | None, refs: Mapping[str, Any], output: str | Path) -> pd.DataFrame:
+def hci(study: Study, settings: Mapping[str, Any] | None, refs: Mapping[str, Any], output: str | Path, *, singlet: bool = False) -> pd.DataFrame:
     """The last point of every HCI curve (one per system, frame, seed and threshold) of the declared grid; the trajectories
-    go to ``csv/hci_trajectories.csv``."""
-    trajectory_path = Path(output) / 'csv' / 'hci_trajectories.csv'
+    go to ``csv/hci_trajectories.csv``. ``singlet``: the same grid with the singlet enforced (cached_curve), its trajectories in
+    ``csv/hci_singlet_trajectories.csv``."""
+    trajectory_path = Path(output) / 'csv' / ('hci_singlet_trajectories.csv' if singlet else 'hci_trajectories.csv')
     trajectory_path.unlink(missing_ok=True)
     if not settings:
         return pd.DataFrame(columns=HCI_COLUMNS)
@@ -98,7 +102,7 @@ def hci(study: Study, settings: Mapping[str, Any] | None, refs: Mapping[str, Any
                     continue
                 if not seed_thresholds(settings, seed):
                     continue
-                curve = cached_curve(path, system, settings, seed, cache).rename(columns={'num_sds': 'dim', 'energy': 'E'})
+                curve = cached_curve(path, system, settings, seed, cache, singlet=singlet).rename(columns={'num_sds': 'dim', 'energy': 'E'})
                 curve = curve.assign(system=name, frame=frame, seed=seed)
                 curve['err'] = (curve.E - refs[name].energy).abs()
                 trajectories.append(curve)

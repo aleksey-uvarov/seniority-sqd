@@ -42,9 +42,9 @@ from .store import MANIFEST
 HEADLINE_VARIES = ('method', 'amp_access', 'rounds')      # what a headline may span; everything else is fixed
 HEADLINE_SETS = 'senset'      # a headline may also span the seniority sets it lists, one configuration each
 CURVE = ['system', 'condition', 'frame', 'senset', 'scorer', 'rounds', 'angles', 'pp_rot']
-UCJ_VARIANT = ['system', 'frame', 'source', 'reps', 'split_spins', 'pp_rot', 'tol']
+UCJ_VARIANT = ['system', 'frame', 'source', 'reps', 'split_spins', 'pool_alpha_and_beta_strings', 'pp_rot', 'tol']      # pooled (U x U) and A x B rows never share a curve
 UCJ_SUMMARY = [*UCJ_VARIANT, 'shots']
-SUMMARY_STATS = ['n', 'geom_mean', 'geom_sem_factor', 'geom_sd_factor', 'mean_dim', 'std_dim', 'n_spin_unknown', 'err_floor']     # analysis.summarize
+SUMMARY_STATS = ['n', 'geom_mean', 'geom_sem_factor', 'geom_sd_factor', 'error_mean', 'error_low', 'error_high', 'mean_dim', 'std_dim', 'n_spin_unknown', 'err_floor']     # analysis.summarize
 # The QSENSE curves a benchmark figure draws are rows of csv/cells.csv marked by role (owner, 2026-10-26: no CSV that another one holds): the
 # declared headline, non-adaptive uniform shot allocation at its settings, the [benchmark.variants], adaptive sampling over a fixed set of
 # sectors ([benchmark.fixed_sectors]), the headline with flat draws within each state ([benchmark.flat_draws_within_each_state]) and the
@@ -63,18 +63,56 @@ def role_curves(cells: pd.DataFrame, role: str) -> pd.DataFrame:
     return cells[cells[role].astype(bool)][[*CURVE, 'shots', *SUMMARY_STATS]].reset_index(drop=True)
 
 
+POOLED = 'pool_alpha_and_beta_strings'       # UCJ_VARIANT's column for the U x U solve (2026-11-25); a table written before it has no such column
+
+
+def with_ucj_pooling(ucj: pd.DataFrame) -> pd.DataFrame:
+    """A UCJ-SQD table (csv/ucj_variants.csv, the ucj points of csv/replicates.csv) with :data:`POOLED`: a report written before the
+    column existed holds A x B rows only, so the column reads False there (``--only figures_and_tables`` on such a folder)."""
+    if ucj.empty and not len(ucj.columns):
+        return ucj
+    if POOLED not in ucj:
+        ucj = ucj.copy()
+        ucj.insert(list(ucj.columns).index('split_spins') + 1 if 'split_spins' in ucj else len(ucj.columns), POOLED, False)
+    else:
+        ucj = ucj.assign(**{POOLED: ucj[POOLED].map(lambda v: str(v).strip().lower() in ('true', '1', '1.0')).astype(bool)})
+    return ucj
+
+
+def ucj_curve_name(row: Mapping[str, Any]) -> str:
+    """A UCJ-SQD curve's name (plots.identity_name over UCJ_VARIANT): the pooling only when on, as the token ``poolalphaandbetastrings``
+    of its experiment name after the spin splitting, so that no A x B curve's name changes."""
+    from .plots import identity_name
+    before = [c for c in UCJ_VARIANT[:UCJ_VARIANT.index(POOLED)]]
+    after = [c for c in UCJ_VARIANT[UCJ_VARIANT.index(POOLED) + 1:]]
+    parts = [identity_name({c: row[c] for c in before}), 'poolalphaandbetastrings' if bool(row.get(POOLED, False)) else '',
+             identity_name({c: row[c] for c in after})]
+    return '_'.join(p for p in parts if p)
+
+
+def pooling_pinned(name: str, ucj: pd.DataFrame, selection: Mapping[str, Any]) -> None:
+    """The U x U and the A x B solve of the same samples are two curves: a study whose UCJ experiments (``ucj``, its eligible rows) hold
+    both must name the one it draws in ``[benchmark.ucj.curve]`` (or ``[benchmark.ucj]``; ``selection``), or the report stops here."""
+    if POOLED in ucj and ucj[POOLED].astype(bool).nunique() > 1 and POOLED not in selection:
+        raise ValueError(f'{name}: the UCJ-SQD experiments hold runs with the alpha and beta strings pooled (U x U) and without (A x B); '
+                         f'pin one in [benchmark.ucj.curve] ({POOLED} = [true] or [false])')
+
+
 def role_points(points: pd.DataFrame, curves: str) -> pd.DataFrame:
     """The replicates behind the ``curves`` (``uniform``, ``variant``, ``ucj``), as replicate_points gives them."""
     keys = UCJ_SUMMARY if curves == 'ucj' else [*CURVE, 'shots']
     if points.empty or 'curves' not in points:
         return pd.DataFrame(columns=[*keys, 'err', 'dim'])
-    return points[points.curves == curves][[*keys, 'err', 'dim']].reset_index(drop=True)
+    rows = points[points.curves == curves]
+    rows = with_ucj_pooling(rows) if curves == 'ucj' else rows
+    return rows[[*keys, 'err', 'dim']].reset_index(drop=True)
 
 
 def ucj_role(ucj: pd.DataFrame, role: str) -> pd.DataFrame:
-    """The UCJ-SQD rows of a role (UCJ_ROLES), without the role columns."""
+    """The UCJ-SQD rows of a role (UCJ_ROLES), without the role columns; :data:`POOLED` read as False where the table predates it."""
     if ucj.empty or role not in ucj:
-        return ucj.iloc[0:0]
+        return with_ucj_pooling(ucj.iloc[0:0])
+    ucj = with_ucj_pooling(ucj)
     return ucj[ucj[role].astype(bool)].drop(columns=[c for c in UCJ_ROLES if c in ucj]).reset_index(drop=True)
 
 
@@ -247,6 +285,12 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     settings = study.sections.get('benchmark', {})
     hci_variants = hci(study, settings.get('hci'), refs, output)
     hci_variants.to_csv(csv / 'hci.csv', index=False)
+    # [benchmark.hci] singlet = true: the same grid with the singlet enforced, drawn beside it (an option, off by default and in every
+    # study: owner, 2026-11-23); a table of its own, so every comparison with HCI (criteria, matched dimension, baseline states) still
+    # reads hci.csv
+    (csv / 'hci_singlet.csv').unlink(missing_ok=True)
+    if (settings.get('hci') or {}).get('singlet', False):
+        hci(study, settings['hci'], refs, output, singlet=True).to_csv(csv / 'hci_singlet.csv', index=False)
     hci_best = hci_variants.sort_values('err').drop_duplicates(['system', 'frame', 'eps'])         # recorded in the manifest
     manifest = {'energy_reported': energy, 'ucj_energy_reported': 'after' if settings.get('ucj', {}).get('rotated', False) else 'before',
                 'ucj_spin_completion': False, 'ucj_legacy_rows': int(ucj.legacy.sum()),
@@ -270,6 +314,7 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
 
     candidates = eligible(ucj_settings)
     every_frame = eligible({k: v for k, v in ucj_settings.items() if k != 'frame'})      # the benchmark figures draw every frame's UCJ, the headline one frame's
+    pooling_pinned(study.name, every_frame, {**ucj_settings, **curve_filter})
     ucj_table = with_ccsd_status(summarize(every_frame, UCJ_SUMMARY), every_frame)
     ucj_table = mark(ucj_table, summarize(candidates, UCJ_SUMMARY), UCJ_SUMMARY, 'declared_frame')
     ucj_table['headline_best'] = ucj_table['best_by_source'] = False

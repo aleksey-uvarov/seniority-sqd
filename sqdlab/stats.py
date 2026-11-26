@@ -10,6 +10,33 @@ from scipy.optimize import brentq
 
 Values = Sequence[float] | np.ndarray
 
+# The mean a figure draws for an error over replicates, with one standard deviation as error bars (owner, 2026-11-23): 'geometric' (the
+# geometric mean, the bars a factor exp(SD of the logs) around it; no mean over a value at or below zero) or 'arithmetic' (the mean, the
+# bars +/- one SD). Every figure of every report follows it; the tables keep the geometric mean, and so does the configurations figure
+# of the new loop, which draws its table's numbers (the front, D9).
+FIGURE_ERROR_MEAN = 'geometric'
+
+
+def figure_error_mean(values: Values) -> dict:
+    """The figure mean of positive errors (:data:`FIGURE_ERROR_MEAN`): ``error_mean`` and the ends of its one-standard-deviation error bar,
+    ``error_low`` and ``error_high`` (the mean itself with one replicate); NaN without any value, and under the geometric mean when one
+    is at or below zero (a gap in the line, owner 2026-10-26)."""
+    x = np.asarray(values, dtype=float)
+    x = x[np.isfinite(x)]
+    if not len(x) or (FIGURE_ERROR_MEAN == 'geometric' and np.any(x <= 0)):
+        return {'error_mean': np.nan, 'error_low': np.nan, 'error_high': np.nan}
+    if FIGURE_ERROR_MEAN == 'geometric':
+        z = np.log(x)
+        centre, factor = np.exp(z.mean()), np.exp(z.std(ddof=1)) if len(z) > 1 else 1.0
+        return {'error_mean': float(centre), 'error_low': float(centre / factor), 'error_high': float(centre * factor)}
+    spread = x.std(ddof=1) if len(x) > 1 else 0.0
+    return {'error_mean': float(x.mean()), 'error_low': float(x.mean() - spread), 'error_high': float(x.mean() + spread)}
+
+
+def figure_error_mean_text() -> str:
+    """The figure mean as a caption names it."""
+    return f'{FIGURE_ERROR_MEAN} mean'
+
 
 def geometric_summary(values: Values) -> dict:
     """Replicates ``n``, geometric mean of positive errors, and the multiplicative standard error (``geom_sem_factor`` = exp(SEM of the logs)) and standard
@@ -124,6 +151,21 @@ def bh_adjust(pvalues: Values) -> np.ndarray:
         scaled = p[order] * len(order) / np.arange(1, len(order) + 1)
         out[order] = np.minimum(1, np.minimum.accumulate(scaled[::-1])[::-1])
     return out
+
+
+def sign_flip_p(differences: Values) -> dict:
+    """Exact two-sided sign-flip test of a zero mean over independent units (one difference each): the share of the 2^n sign patterns whose
+    mean is at least as far from zero as the observed one. ``floor``: the smallest p the units can give, 2 / 2^(units with a nonzero
+    difference) (0.0625 with five seeds), since flipping a zero changes nothing."""
+    d = np.asarray(differences, float)
+    d = d[np.isfinite(d)]
+    nonzero = int(np.count_nonzero(d))
+    if not nonzero:
+        return {'p': 1.0 if len(d) else np.nan, 'floor': 1.0 if len(d) else np.nan}
+    signs = 1 - 2 * ((np.arange(2 ** len(d))[:, None] >> np.arange(len(d))) & 1)
+    means = np.abs(signs @ d) / len(d)
+    observed = abs(d.mean())
+    return {'p': float(np.mean(means >= observed * (1 - 1e-12))), 'floor': math.ldexp(1.0, 1 - nonzero)}
 
 
 def paired_effect(a: Values, b: Values) -> dict:

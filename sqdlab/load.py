@@ -35,6 +35,10 @@ from .registry import KNOBS, METHODS, RecordKind, SchemaError, normalize_config,
 ENERGY_TOL_HA = 1e-8        # energies that must agree exactly (rotation E_before, UCJ E vs E_before, duplicates)
 LOCK_TIMEOUT_S = 30.0
 _TIMING = re.compile(r"^\[TIMING\] (?P<stage>.+?): (?P<seconds>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)s\s*$", re.M)
+# the one-off setup of a sampling call that a later call of the same system and window reads from the cache instead (the CSFs, psi_ref with
+# its angles, the UCSFs; a call that reads them has no psi_ref_construction line): the first call of a sweep pays it, so a wall time
+# compared across settings leaves it out (sqdlab.rounds_decided_during_the_run)
+SETUP_STAGES_A_CACHE_HIT_SKIPS = ("csf_generation (cache miss)", "psi_ref_construction", "ucsf_generation (cache miss)")
 _SAMPLE_CARRY = (*SAMPLING_OUTCOMES, "sample_jsonl")
 Note = Callable[..., None]
 FrameOf = Callable[[str], 'tuple[str, str] | None']   # references.FrameResolver
@@ -82,7 +86,19 @@ def _sampling_outcomes(rec: Mapping[str, Any], timings: Mapping[str, float]) -> 
     tiers = rec.get("theta_tiers") or {}
     return {"dim_sampled": _num(sampled), "t_sampling": timings.get("adaptive_sampling", timings.get("sampling", np.nan)),
             "t_sample_total": _num(rec.get("execution_time")) if rec["config"].get("sample_only") else np.nan,
-            "theta_source": tiers.get("source"), **{f"theta_{t}": _num(tiers.get(t)) for t in THETA_TIERS}}
+            "t_setup_not_read_from_the_cache": sum(timings.get(stage, 0.0) for stage in SETUP_STAGES_A_CACHE_HIT_SKIPS),
+            "theta_source": tiers.get("source"), **{f"theta_{t}": _num(tiers.get(t)) for t in THETA_TIERS}, **_rounds_outcomes(rec)}
+
+
+def _rounds_outcomes(rec: Mapping[str, Any]) -> dict[str, Any]:
+    """Shots and rounds the sampling call used and why it stopped: the driver's ``rounds_info`` (main.py's ``[ROUNDS]`` line, written by
+    every adaptive call since 2026-11-19); for a record without it (default policies), its --shots and --adaptive_n_rounds."""
+    cfg, info = rec["config"], rec.get("rounds_info")
+    if info:
+        return {"shots_used": _num(info.get("shots")), "rounds_used": _num(info.get("rounds")), "stop_reason": info.get("stop")}
+    adaptive = parse_bool(cfg.get("adaptive_sampling"), missing=False)
+    return {"shots_used": _num(cfg.get("shots")), "rounds_used": _num(cfg.get("adaptive_n_rounds")) if adaptive else np.nan,
+            "stop_reason": None}
 
 
 def _energy_outcomes(rec: Mapping[str, Any], knobs: Mapping[str, Any], timings: Mapping[str, float],
@@ -403,6 +419,8 @@ def _parse_ucj_row(rec: pd.Series, systems: Mapping[str, str], path_replicate: i
     try:
         rotated = parse_bool(rec.get("rotate_orbitals"), missing=False)
         split = parse_bool(rec["split_spins"])
+        # standard_sqd.py --pool_alpha_and_beta_strings (U x U instead of A x B); a record without the field ran A x B
+        pooled = parse_bool(rec.get("pool_alpha_and_beta_strings"), missing=False)
         ccsd_converged = (parse_bool(rec['ccsd_converged'])
                           if pd.notna(rec.get('ccsd_converged')) and str(rec.get('ccsd_converged')).strip() else None)
     except SchemaError:
@@ -416,11 +434,15 @@ def _parse_ucj_row(rec: pd.Series, systems: Mapping[str, str], path_replicate: i
         return None
     if abs(e_before - e) > ENERGY_TOL_HA:
         note("E_vs_E_before_mismatch")
+    if pooled and not split:
+        note("pooled_strings_without_split_spins")      # the driver refuses it: a record like this was not written by it
+        return None
     replicate = rec.get("replicate")
     # Separate orchestrator invocations each have wrapper-local replicate=1.
     # Their enclosing replicate_N directory is the study replicate identity.
     return {"system": system, "replicate": path_replicate if path_replicate is not None else (int(_num(replicate)) if pd.notna(replicate) else 1),
             "seed": rec.get("seed"), "shots": int(rec["shots"]), "reps": int(rec["reps"]), "split_spins": split,
+            "pool_alpha_and_beta_strings": pooled,
             "tol": _num(rec.get("eigensolver_tol")),
             "ccsd_reference": rec.get("ccsd_reference"), "ccsd_converged": ccsd_converged, "molecule": str(rec["molecule"]),
             "pp_rot": read_pp_rot(rotated, rec.get("rotation_gradient_method"), rec.get("rotation_max_macro")),

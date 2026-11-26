@@ -40,7 +40,7 @@
 # unchanged at 1e-12 and exact pi/4 unchanged (owner, "for now"), no 1e8 budget, new sweep root, UCSF cache and report folder, state export on, the
 # untargeted uniform baseline dropped. The comments above and the dated notes below describe the capped runs: their declaration is kept verbatim in
 # studies/old_adhoc_and_neg/n2_14o_window0-13_end_to_end_seniority_capped_2026-10-21.toml, their data in experiments/N2_14o_sweep_end_to_end_2026-10-21
-# and results/n2_14o/window0-13_end_to_end. Same seed_salt, so replicates pair with the capped runs. Launcher: experiments/n2_no_seniority_cap_reruns_2026-10-31.
+# and results/n2_14o/final_improved_supercharged_end_to_end/window0-13_end_to_end. Same seed_salt, so replicates pair with the capped runs. Launcher: experiments/n2_no_seniority_cap_reruns_2026-10-31.
 
 # Corrected 2026-10-31 11:50 (owner): the fixed-sector and uniform arms are over seniorities 0-2-4-6 only (uniform_senset below; the capped study had 0-2-4-6-8); only the sector
 # admission arms have every seniority. The fixed-sector arm had started at every seniority: stopped after 74 min, its partial cells stay on disk (sen0-2-4-6-8-10, no longer declared).
@@ -72,7 +72,7 @@ label = "N$_2$ (cc-pVDZ, 10e,14o), window 0-13, adaptive sector selection (every
 chem_acc_ha = 0.0016
 min_shots = 100000      # owner, 2026-10-26: no QSENSE arm here runs 1e4, so the UCJ-SQD 1e4 runs (on disk) have no counterpart and are not drawn
 fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 14o) active space", "sector admission over every seniority; fixed sectors and uniform shot allocation over $\\Omega \\in \\{0, 2, 4, 6\\}$", "every EN-CSF angle capped at $\\pi/4$"]
-output_dir = "results/n2_14o/window0-13_end_to_end_no_seniority_cap_with_1e8_and_flat_draws_in_headline_rounds_3_and_5_for_headline_only_with_uniform_over_active_states"     # without the uniform-over-the-active-states curve: results/n2_14o/window0-13_end_to_end_no_seniority_cap_with_1e8_and_flat_draws_in_headline_rounds_3_and_5_for_headline_only, kept; kept: window0-13_end_to_end_no_seniority_cap_with_1e8_and_flat_draws_in_headline (fixed sectors and flat draws also at R = 3),window0-13_end_to_end_no_seniority_cap_with_1e8_and_flat_draws (flat draws in the ablations only, "uniform" not yet relabelled), window0-13_end_to_end_no_seniority_cap_with_1e8 (no flat draws), window0-13_end_to_end_no_seniority_cap (no 1e8)
+output_dir = "results/n2_14o/window0-13_end_to_end_no_seniority_cap_with_1e8_and_flat_draws_in_headline_rounds_3_and_5_for_headline_only_with_uniform_over_active_states"     # every earlier version of this report (without the uniform-over-the-active-states curve, before the flat draws, ...): the rounds-3-and-5 one in results/n2_14o/old_adhoc_and_neg/, the older ones in results/n2_14o/final_improved_supercharged_end_to_end/ (README.md in the first lists each one)
 sweep_root = "experiments/N2_14o_sweep_end_to_end_no_seniority_cap_2026-10-31"
 name_knobs = ["senset", "angles", "window", "enrich_between_rounds", "enrich", "split_spins", "pp_rot"]
 held_fixed = { rounds = 3, window = 1, flat_sampling_within_each_state = false }
@@ -802,7 +802,6 @@ knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds",
 font_scale = 1.4          # every text size of the figures (owner, 2026-10-26; default 1.15)
 by_angles = true
 by_scorer = false
-drop_replicate_points = false
 
 [benchmark.hci]
 tol = 1e-8

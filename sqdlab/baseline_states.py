@@ -40,7 +40,7 @@ import pandas as pd
 
 from . import subspace_states as kernel
 from .baselines import hci_state, run_options
-from .benchmark import UCJ_SUMMARY, ucj_role
+from .benchmark import with_ucj_pooling, UCJ_SUMMARY, ucj_role
 from .config import Study
 from .layout import REPO_ROOT, display_path, repo_relative
 from .load import _read_ucj_csv, load_ucj
@@ -142,7 +142,7 @@ def ucj_sqd_state(state: np.ndarray, fcidump: Path, *, shots: int, seed: int, sp
 def ucj_runs(study: Study, output: Path) -> pd.DataFrame:
     """The replicates of the UCJ-SQD curves the benchmark figures draw (csv/ucj_variants.csv by role, as figures.ucj_best takes them), one
     row per run with its FCIDUMP and CCSD bundle (from its record)."""
-    variants = read(output, 'ucj_variants')
+    variants = with_ucj_pooling(read(output, 'ucj_variants'))       # a report written before the pooled column: every curve A x B
     curves = ucj_role(variants, 'best_by_source')
     curves = curves if len(curves) else ucj_role(variants, 'headline_best')
     if curves.empty:
@@ -190,6 +190,9 @@ def ucj_rows(study: Study, output: Path, cache: Path, references: References, is
         for _, run in group.iterrows():
             if run.pp_rot != 'none':
                 issues.append(dict(file=f'{run.csv}:{run.line}', issue=f'a rotated UCJ-SQD run ({run.pp_rot}) is not rebuilt'))
+                continue
+            if bool(run.get('pool_alpha_and_beta_strings', False)):       # ucj_sqd_state rebuilds the A x B solve only (2026-11-25)
+                issues.append(dict(file=f'{run.csv}:{run.line}', issue='a UCJ-SQD run with the alpha and beta strings pooled (U x U) is not rebuilt'))
                 continue
             identity = dict(shots=int(run.shots), seed=int(run.seed), split_spins=bool(run.split_spins), tol=None if pd.isna(run.tol) else float(run.tol))
 

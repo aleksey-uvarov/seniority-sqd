@@ -9,7 +9,7 @@ name = "n2_14o"
 label = "N$_2$ (cc-pVDZ, 10e,14o)"
 chem_acc_ha = 0.0016
 min_shots = 10000
-output_dir = "results/n2_14o/pilot"
+output_dir = "results/n2_14o/final_improved_supercharged_end_to_end/pilot"
 sweep_root = "experiments/N2_14o_sweep"
 held_fixed = { rounds = 3, window = 1 }     # every figure and table holds these unless it varies them (the rounds and window ablations)
 

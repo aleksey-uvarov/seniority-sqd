@@ -390,3 +390,205 @@ def test_one_font_scale_sets_every_text_size_and_the_default_keeps_todays(tmp_pa
     fig, _ = plots.grid(1, 1)
     assert {key: plt.rcParams[key] for key in default} == default and plots.text_size(7) == 7
     plt.close(fig)
+
+
+def test_a_decision_between_threshold_levels_names_the_threshold_and_its_levels():
+    # epsilon_1: sqrt(epsilon_1) is drawn at the levels; epsilon_2: the bound's lines (owner, 2026-11-23)
+    def arm(e1, e2, admission='squared'):
+        return pd.DataFrame({'rounds_policy_energy_lowering_threshold': [e1] * 2, 'sector_admission_threshold': [e2] * 2,
+                             'sector_admission_scorer': [admission] * 2})
+
+    eps1 = [('a', [arm(1e-4, 1e-6), arm(1e-6, 1e-6)]), ('b', [arm(1e-4, 1e-6), arm(1e-6, 1e-6)])]
+    assert figures.promised_errors(eps1) == ('\\epsilon_1', [pytest.approx(1e-4), pytest.approx(1e-6)])
+    assert figures.promised_errors([('a', [arm(1e-6, 1e-6), arm(1e-6, 1e-8)])]) == ('\\epsilon_2', [pytest.approx(1e-6), pytest.approx(1e-8)])
+    # D_res against its square root: two thresholds in different units, no promise; the same levels in every arm (the scorer): none either
+    assert figures.promised_errors([('a', [arm(1e-6, 1e-6), arm(1e-6, 1e-3, 'not squared')])]) is None
+    assert figures.promised_errors([('a', [arm(1e-5, 1e-6), arm(1e-5, 1e-6)])]) is None
+
+
+def test_hci_is_drawn_with_and_without_the_singlet_enforced_and_the_any_spin_cache_key_is_unchanged(tmp_path):
+    # owner, 2026-11-23: both HCI curves in every figure that draws HCI; comparisons still read csv/hci.csv alone
+    import hashlib
+    import json
+    from types import SimpleNamespace
+    from unittest import mock
+    import matplotlib.pyplot as plt
+    from sqdlab import baselines
+    (tmp_path / 'csv').mkdir()
+    points = pd.DataFrame({'system': ['1.10'] * 2, 'frame': ['HF'] * 2, 'seed': ['hf'] * 2, 'eps': [1e-3, 1e-4], 'dim': [100, 1000],
+                           'E': [-1., -1.1], 'err': [1e-2, 1e-3]})
+    points.to_csv(tmp_path / 'csv' / 'hci.csv', index=False)
+    points.assign(dim=[150, 1600], err=[2e-2, 2e-3]).to_csv(tmp_path / 'csv' / 'hci_singlet.csv', index=False)
+    drawn = figures.figure_hci(tmp_path)
+    assert sorted(drawn.spin.unique()) == ['any', 'singlet'] and len(drawn) == 4
+    fig, ax = plt.subplots()
+    figures.hci_curves(ax, drawn, label_eps=True)
+    labels = [t for t in ax.get_legend_handles_labels()[1]]
+    plt.close(fig)
+    assert any('lowest root of any spin' in t for t in labels) and any('singlet enforced' in t for t in labels)
+    # the any-spin curve keeps the identity (cache key) it had before the singlet option
+    path = tmp_path / 'FCIDUMP'
+    path.write_text('x')
+    system, settings = SimpleNamespace(nelec=(5, 5), af_blocks=None), {'eps': [1e-3], 'tol': 1e-9}
+    old = {'sha256': hashlib.sha256(b'x').hexdigest(), 'nelec': (5, 5), 'eps': [1e-3], 'seed': 'hf', 'blocks': None, 'tol': 1e-9,
+           'version': baselines.CACHE_VERSION}
+    cached = tmp_path / 'cache'
+    cached.mkdir()
+    pd.DataFrame({'num_sds': [1], 'energy': [-1.], 'eps': [1e-3], 'iteration': [0]}).to_csv(
+        cached / f'{hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()}.csv', index=False)
+    with mock.patch('experiments.fe2s2_hci_seed_comparison.run_pyci_hci', side_effect=AssertionError('recomputed')):
+        assert len(baselines.cached_curve(path, system, settings, 'hf', cached)) == 1
+
+
+GRID_STUDY = 'studies/n2_10o_rounds_and_shots_decided_during_the_run_grid.toml'
+
+
+def _grid_runs(study):
+    """A small factorial of the highest-scored design: two systems, one scorer, two b, three epsilon_1, two epsilon_2, two seeds."""
+    from sqdlab import rounds_decided_during_the_run as decided
+    design = next(d for d in decided.designs(study) if d['name'] == 'highest_scored_state_gets_b')
+    rows = []
+    for system in ('1.10', '2.50'):
+        for b in (100, 1000):
+            for k, eps1 in enumerate((1e-4, 1e-5, 1e-6)):
+                for eps2 in (1e-6, 1e-7):
+                    for seed in (1, 2):
+                        rows.append({'design': design['name'], 'condition': design['condition'], 'system': system, 'frame': 'HF', 'seed': seed,
+                                     'replicate': seed, 'allocation_scorer': 'en_noamp', 'fixed_shots_to_highest_scored_state': b,
+                                     'energy_lowering_threshold': eps1, 'admission_threshold': eps2, 'scorer': 'en_noamp',
+                                     'err_after': 1e-3 / (k + 1) / (b / 100) ** .5 * (1 + .1 * seed), 'err_before': 2e-3,
+                                     'shots_used': 1e3 * b * (k + 1) * (1 + .05 * seed), 'dim': 300.0 * (k + 1) * (b / 100) ** .3 + seed,
+                                     'rounds_used': 3 + k, 'jsonl': f'{system}_{b}_{eps1}_{eps2}', 'line': seed})
+    return pd.DataFrame(rows), design
+
+
+def test_the_configurations_figures_draw_the_benchmark_curves_and_one_figure_per_system(tmp_path):
+    # owner, 2026-11-25: UCJ-SQD and random-CR beside HCI; "more figures, not more panels" with legible epsilon_1 labels
+    import matplotlib.pyplot as plt
+    study = load_study_or_skip(GRID_STUDY)
+    runs, design = _grid_runs(study)
+    (tmp_path / 'csv').mkdir()
+    runs.to_csv(tmp_path / 'csv' / 'factorial_runs.csv', index=False)
+    pd.DataFrame({'baseline': 'ucj_sqd_pooled_alpha_and_beta_strings', 'system': ['1.10', '1.10', '2.50'], 'frame': 'HF', 'shots': [1e4, 1e5, 1e4], 'seeds': 5,
+                  'geom_mean': [2e-2, 1.5e-2, 1.7e-2], 'error_mean': [2e-2, 1.5e-2, 1.7e-2], 'error_low': [1.9e-2, 1.4e-2, 1.6e-2],
+                  'error_high': [2.1e-2, 1.6e-2, 1.8e-2], 'mean_dim': [264.4, 817.8, 422.0], 'std_dim': [24.6, 63.1, 84.8],
+                  'source': 'baseline_runs.csv'}).to_csv(tmp_path / 'csv' / 'benchmark_curves.csv', index=False)
+    sections = dict(study.sections)
+    sections['rounds_decided_during_the_run'] = dict(sections['rounds_decided_during_the_run'], configurations_figures='one_figure_per_system',
+                                                     benchmark_curves={'ucj_sqd_pooled_alpha_and_beta_strings': 'baseline_runs.csv',
+                                                                       'random_cr_pooled_alpha_and_beta_strings': 'experiments/not_there_yet.csv'},
+                                                     benchmark_curves_drawn=['ucj_sqd_pooled_alpha_and_beta_strings', 'random_cr_pooled_alpha_and_beta_strings'],
+                                                     benchmark_curves_smallest_shots={'ucj_sqd_pooled_alpha_and_beta_strings': 1000})
+    data = runs[['condition', 'system', 'scorer']].assign(angles='en-csf')
+    made = figures.rounds_decided_during_the_run_configurations(replace(study, sections=sections), data, tmp_path)
+    plt.close('all')
+    names = sorted(m.name for m in made)
+    assert names == [f'rounds_decided_during_the_run/configurations_vs_{axis}_en_csf_{s}' for axis in ('dimension', 'shots') for s in ('1_10', '2_50')]
+    caption = next(m.description for m in made if m.name.endswith('dimension_en_csf_1_10'))
+    assert 'N$_2$ 1.10 Å, per $\\epsilon_2$ (a column)' in caption          # the grid study writes epsilon_2 in Ha (owner, 2026-11-25)
+    assert ('UCJ-SQD (black squares, solid line; 3 UCJ repetitions, split spins on, diagonalized in U x U, U the sampled alpha and beta strings '
+            'pooled (the published SQD recipe), no rotation; shots $10^{4}$ to $10^{5}$ (from $10^{3}$: the study\'s benchmark_curves_smallest_shots)') in caption
+    assert 'Not drawn (no data yet): Random-CR (uniform random bitstrings + configuration recovery).' in caption
+    assert next(m for m in made if m.name.endswith('dimension_en_csf_1_10')).replicates[-1] == 'Seeds, UCJ-SQD: 5 at each shot budget'
+    # without the new keys: one figure of every system, its caption as before
+    sections['rounds_decided_during_the_run'] = {k: v for k, v in sections['rounds_decided_during_the_run'].items()
+                                                 if k not in ('configurations_figures', 'benchmark_curves', 'every_setting_table', 'benchmark_curves_drawn',
+                                                              'benchmark_curves_smallest_shots', 'setting_diagnostics')}
+    made = figures.rounds_decided_during_the_run_configurations(replace(study, sections=sections), data, tmp_path)
+    plt.close('all')
+    assert sorted(m.name for m in made) == [f'rounds_decided_during_the_run/configurations_vs_{axis}_en_csf' for axis in ('dimension', 'shots')]
+    assert all('Benchmark curves' not in m.description and 'per system (a row) and' in m.description for m in made)
+
+
+def test_a_benchmark_curve_is_drawn_against_its_mean_dimension_or_its_shot_budget():
+    import matplotlib.pyplot as plt
+    curves = pd.DataFrame({'baseline': ['random_cr_pooled_alpha_and_beta_strings', 'random_cr_pooled_alpha_and_beta_strings',
+                                        'ucj_sqd_pooled_alpha_and_beta_strings'], 'system': ['1.10', '1.10', '1.10'], 'shots': [1e3, 1e2, 1e4],
+                           'error_mean': [1e-3, 1e-2, 2e-2], 'error_low': [8e-4, 8e-3, 1.9e-2], 'error_high': [1.2e-3, 1.2e-2, 2.1e-2],
+                           'mean_dim': [4e3, 5e2, 264.4], 'std_dim': [100., 20., 24.6]})
+    for axis, xs in (('dimension', [5e2, 4e3]), ('shots', [1e2, 1e3])):
+        fig, ax = plt.subplots()
+        figures.benchmark_curves_drawn(ax, curves, '1.10', axis)
+        line = next(l for l in ax.get_lines() if l.get_label().startswith('Random-CR'))
+        assert list(line.get_xdata()) == xs and line.get_color() == '#009E73' and line.get_gid() == plots.REFERENCE
+        assert [l.get_label() for l in ax.get_lines() if not l.get_label().startswith('_')] == [
+            'Random-CR (uniform random bitstrings + configuration recovery)', 'UCJ-SQD']
+        plt.close(fig)
+
+
+def test_the_short_epsilon_1_labels_name_the_power_of_ten_alone():
+    assert figures.epsilon_1_text([1e-2], short=True) == '$10^{-2}$'
+    assert figures.epsilon_1_text([1e-1, 1e-2, 1e-3], short=True) == '$10^{-1}$–$10^{-3}$'
+    assert figures.epsilon_1_text([1e-2], short=False) == '$\\epsilon_1 = 10^{-2}$ Ha'
+    assert figures.epsilon_1_text([1e-1, 1e-3], short=False) == '$\\epsilon_1 = 10^{-1}$ to $10^{-3}$ Ha'
+
+
+def _random_cr_curve(baseline='random_cr_pooled_alpha_and_beta_strings'):
+    shots = [10, 100, 1000, 2000, 5000, 10000]
+    return pd.DataFrame({'baseline': baseline, 'system': '1.10', 'frame': 'HF', 'shots': [float(v) for v in shots], 'seeds': 7,
+                         'geom_mean': [9e-2, 5e-2, 1e-4, 3e-6, 1e-8, 1e-8], 'error_mean': [9e-2, 5e-2, 1e-4, 3e-6, 1e-8, 1e-8],
+                         'error_low': [8e-2, 4e-2, 5e-5, 1e-6, 1e-8, 1e-8], 'error_high': [1e-1, 6e-2, 2e-4, 8e-6, 1e-8, 1e-8],
+                         'mean_dim': [104.0, 5473.0, 53823.0, 61821.0, 63468.0, 63504.0], 'std_dim': [10.0, 167.0, 1331.0, 668.0, 95.0, 0.0],
+                         'source': 'baseline_runs.csv'})
+
+
+def test_on_the_shots_axis_random_cr_leaves_a_frame_kept_to_the_other_curves_and_is_labelled_where_it_leaves():
+    # main session, 2026-11-25: the panels keep the range of the QSENSE, headline and UCJ-SQD points; random-CR is labelled where it leaves
+    import matplotlib.pyplot as plt
+    study = load_study_or_skip(GRID_STUDY)
+    fig, axes = plt.subplots(1, 2, squeeze=False, sharex='row', sharey='row')
+    frames = {}
+    for ax in axes[0]:
+        ax.set(xscale='log', yscale='log')
+        ax.plot([300, 3e4, 1e7], [1e-2, 1e-3, 4e-5])
+        frames[ax] = ((ax.dataLim.x0, ax.dataLim.x1, ax.dataLim.y0, ax.dataLim.y1), '1.10')
+        figures.benchmark_curves_drawn(ax, _random_cr_curve(), '1.10', 'shots')
+    figures.keep_the_frame(axes, frames)
+    low, high = axes[0, 0].get_ylim()
+    assert low < 4e-5 < high < 2e-2 and low > 1e-5          # kept to the other curve's range plus a small margin
+    figures.label_where_it_leaves(axes[0, 0], _random_cr_curve(), '1.10', study)
+    texts = [t.get_text() for t in axes[0, 0].texts]
+    plt.close(fig)
+    assert texts == ['Random-CR: the whole Hilbert space\n(63,504 determinants) from 5,000 draws']
+    sentence = figures.random_cr_text(study, _random_cr_curve(), ['1.10'], 'shots')
+    assert '53,823 determinants at 1,000 draws, the whole Hilbert space (63,504) from 5,000 draws (mean 63,468)' in sentence
+    assert figures.random_cr_text(study, _random_cr_curve(), ['1.10'], 'dimension') == ''
+
+
+def test_a_benchmark_curve_left_out_of_the_drawn_list_is_named_in_the_caption_and_not_drawn(tmp_path):
+    import matplotlib.pyplot as plt
+    study = load_study_or_skip(GRID_STUDY)
+    runs, _ = _grid_runs(study)
+    (tmp_path / 'csv').mkdir()
+    runs.to_csv(tmp_path / 'csv' / 'factorial_runs.csv', index=False)
+    pd.concat([_random_cr_curve(), _random_cr_curve('random_cr')]).to_csv(tmp_path / 'csv' / 'benchmark_curves.csv',
+                                                                                                       index=False)
+    sections = dict(study.sections)
+    sections['rounds_decided_during_the_run'] = dict(sections['rounds_decided_during_the_run'], benchmark_curves_drawn=['random_cr_pooled_alpha_and_beta_strings'],
+                                                     benchmark_curves={'random_cr': 'x.csv', 'random_cr_pooled_alpha_and_beta_strings': 'x.csv'},
+                                                     benchmark_curves_smallest_shots={})
+    data = runs[['condition', 'system', 'scorer']].assign(angles='en-csf')
+    made = {m.name: m for m in figures.rounds_decided_during_the_run_configurations(replace(study, sections=sections), data, tmp_path)}
+    plt.close('all')
+    shots = made['rounds_decided_during_the_run/configurations_vs_shots_en_csf_1_10'].description
+    assert ('In csv/benchmark_curves.csv and the ratio csv only, not drawn: Random-CR, A x B (alpha and beta strings apart; uniform random '
+            'bitstrings + configuration recovery) (the same samples diagonalized in A x B).') in shots
+    assert 'At 10 orbitals random-CR diagonalizes (means over its seeds) N$_2$ 1.10 Å, Random-CR: 53,823 determinants at 1,000 draws' in shots
+    assert 'At 10 orbitals' not in made['rounds_decided_during_the_run/configurations_vs_dimension_en_csf_1_10'].description
+
+
+def test_a_random_cr_curve_that_passes_outside_the_panel_is_labelled_in_a_corner_and_one_that_crosses_it_where_it_leaves():
+    import matplotlib.pyplot as plt
+    study = load_study_or_skip(GRID_STUDY)
+    outside = _random_cr_curve().assign(shots=[10., 100., 500., 1000., 2000., 5000.], error_mean=[.4, .04, 3.6e-4, 1.5e-5, 6e-8, 1e-8])
+    fig, ax = plt.subplots()
+    ax.set(xscale='log', yscale='log', xlim=(750, 4e7), ylim=(1e-4, 3e-2))
+    figures.label_where_it_leaves(ax, outside, '1.10', study)
+    assert [t.get_text() for t in ax.texts] == ['Random-CR passes outside this range;\nthe whole Hilbert space (63,504 determinants) from 2,000 draws']
+    plt.close(fig)
+    crossing = outside.assign(error_mean=[.4, .04, 5e-3, 1.5e-5, 6e-8, 1e-8])       # in through the left edge, out through the bottom
+    fig, ax = plt.subplots()
+    ax.set(xscale='log', yscale='log', xlim=(750, 4e7), ylim=(1e-4, 3e-2))
+    figures.label_where_it_leaves(ax, crossing, '1.10', study)
+    assert [t.get_text() for t in ax.texts] == ['Random-CR: the whole Hilbert space\n(63,504 determinants) from 2,000 draws']
+    plt.close(fig)

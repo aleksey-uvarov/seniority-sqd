@@ -300,7 +300,6 @@ split_spins = [true]
 font_scale = 1.4          # every text size of the figures (owner, 2026-10-26; default 1.15)
 by_angles = true
 by_scorer = false
-drop_replicate_points = false     # false: every curve figure also draws the individual replicates behind its curve (small translucent points); true: only the curve and its band
 
 [benchmark.hci]
 tol = 1e-8

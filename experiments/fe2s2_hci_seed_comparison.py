@@ -59,6 +59,7 @@ genuinely sparse determinant list -- so `num_dets` for the PySCF rows here
 (na*nb) is an upper bound on the actually-relevant determinants, not a like-
 for-like count against PyCI's.
 """
+import itertools
 from pathlib import Path
 
 import numpy as np
@@ -144,6 +145,60 @@ def grow_pyci_hci(fcidump_path, occs, eps, seed="hf", fe1_orbs=DEFAULT_FE1_ORBS,
         energies.append(e_vals[0])
 
     return pd.DataFrame({"num_dets": sizes, "energy": energies}), wfn, e_vecs[0]
+
+
+def spin_complete_pyci(wfn, done):
+    """Add to ``wfn`` every determinant with the spatial occupation (closed and open shells) and the alpha count of one of its
+    determinants, as utilcsf.spin_complete_determinant_list does for main.py; the occupation patterns in ``done`` are skipped and
+    the new ones recorded."""
+    dets = wfn.to_det_array()[:, :, 0]
+    for a, b in zip(dets[:, 0].tolist(), dets[:, 1].tolist()):
+        closed, open_shells = a & b, a ^ b
+        if (closed, open_shells) in done:
+            continue
+        done.add((closed, open_shells))
+        bits = [p for p in range(wfn.nbasis) if open_shells >> p & 1]
+        for combo in itertools.combinations(bits, wfn.nocc_up - bin(closed).count("1")):
+            up = sum(1 << p for p in combo)
+            wfn.add_det(np.array([[closed | up], [closed | (open_shells & ~up)]], dtype=np.uint64))
+
+
+def grow_pyci_hci_singlet(fcidump_path, occs, eps, seed="hf", fe1_orbs=DEFAULT_FE1_ORBS,
+                          fe2_orbs=DEFAULT_FE2_ORBS, tol=1.0e-9):
+    """grow_pyci_hci with main.py's spin targeting (--enforce_spin_symmetry) at every iteration (owner, 2026-11-23: HCI with
+    and without the singlet enforced): the determinant set is spin completed (spin_complete_pyci) and solved for its lowest
+    singlet (main.py's utils_sample_reallocation_optimized.ground_state(..., total_spin=0): the lowest root of H + S^2), and
+    pyci.add_hci selects with that singlet vector. Stops when an iteration adds nothing; the dimension is the completed one.
+    Checked in the session of 2026-11-23 (scratchpad hci_singlet/): where the completed set's lowest root is a singlet the
+    energies agree to 2e-13 Ha."""
+    from utils_sample_reallocation_optimized import ground_state
+    ham = pyci.hamiltonian(str(fcidump_path))
+    wfn = pyci.fullci_wfn(ham.nbasis, *occs)
+    if seed == "hf":
+        wfn.add_hartreefock_det()
+    elif seed == "af":
+        alpha_up, beta_dn, alpha_dn, beta_up = af_seed_bits(fe1_orbs, fe2_orbs)
+        wfn.add_det([alpha_up, beta_dn])
+        wfn.add_det([alpha_dn, beta_up])
+    else:
+        raise ValueError(f"unknown seed {seed!r}, expected 'hf' or 'af'")
+    done = set()
+    spin_complete_pyci(wfn, done)
+    op = pyci.sparse_op(ham, wfn)
+    energy, vector = ground_state(op, wfn, ham.ecore, tol=tol, total_spin=0)
+    sizes, energies = [len(wfn)], [energy]
+    while True:
+        before = len(wfn)
+        pyci.add_hci(ham, wfn, vector, eps=eps)
+        spin_complete_pyci(wfn, done)
+        if len(wfn) == before:
+            break
+        op.update(ham, wfn)
+        start = np.concatenate([vector, np.zeros(len(wfn) - before)])        # warm start, as main.py's rounds
+        energy, vector = ground_state(op, wfn, ham.ecore, tol=tol, total_spin=0, c0=start)
+        sizes.append(len(wfn))
+        energies.append(energy)
+    return pd.DataFrame({"num_dets": sizes, "energy": energies}), wfn, vector
 
 
 def run_pyci_hci_convergence_curve(fcidump_path, occs, eps_list, seed="hf",

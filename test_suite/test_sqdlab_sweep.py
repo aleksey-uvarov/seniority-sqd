@@ -277,3 +277,41 @@ def test_sector_admission_has_no_warmup(tmp_path):
     exp = next(e for e in study.experiments.values() if e.generate and 'sector_admission_scorer' in e.knobs)
     calls = plan(study, replace(exp, cache_dir=str(tmp_path)), replicates=[1])
     assert {c.stage for c in calls} == {'sample', 'pp'}
+
+
+def test_ucj_pooled_strings_forwarded_to_solver_and_written_in_the_record(monkeypatch):
+    from types import SimpleNamespace
+    from experiments import parameter_sweep_standard_sqd as ucj
+    commands = []
+    def run(argv, **kwargs):
+        commands.append(argv)
+        return SimpleNamespace(returncode=0, stdout='38\n900\n-1.0\n', stderr='')
+    monkeypatch.setattr(ucj.subprocess, 'run', run)
+    for pooled in (False, True):
+        assert ucj.run_single_experiment('FCIDUMP', None, None, 1000, True, 3, pool_alpha_and_beta_strings=pooled)['status'] == 'success'
+    assert '--pool_alpha_and_beta_strings' not in commands[0] and '--pool_alpha_and_beta_strings' in commands[1]
+    assert [a for a in commands[1] if a != '--pool_alpha_and_beta_strings'] == commands[0]
+    with pytest.raises(ValueError, match='needs split_spins'):
+        ucj.run_single_experiment('FCIDUMP', None, None, 1000, False, 3, pool_alpha_and_beta_strings=True)
+
+
+def test_ucj_driver_refuses_pooled_strings_with_split_spins_off_and_records_the_setting(tmp_path):
+    import subprocess
+    import pandas as pd
+    driver_path = 'experiments/parameter_sweep_standard_sqd.py'
+    done = subprocess.run([sys.executable, driver_path, 'FCIDUMP', '--output_dir', str(tmp_path), '--split-spins', 'false,true',
+                           '--pool-alpha-and-beta-strings', 'true'], capture_output=True, text=True)
+    assert done.returncode == 2 and 'needs --split-spins true' in done.stderr
+    fcidump = 'hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_10o10e_FCIDUMP'
+    if not __import__('os').path.exists(fcidump.replace('_FCIDUMP', '_t1.txt')):
+        pytest.skip('N2 CCSD amplitudes not on disk')
+    for pooled in ('false', 'true'):
+        out = tmp_path / pooled
+        # 1e4 shots: at 1e2 the 4 x 4 pooled space of this seed is one where the 8-root Davidson does not converge (2026-11-25)
+        done = subprocess.run([sys.executable, driver_path, fcidump, '--output_dir', str(out), '--shots', '10000', '--reps', '3',
+                               '--split-spins', 'true', '--rotate-orbitals', 'false', '--seed', '629624156', '--eigensolver-tol', '1e-08',
+                               '--pool-alpha-and-beta-strings', pooled, '--sequential'], capture_output=True, text=True)
+        assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+        (csv,) = out.glob('Results_*_stretch/standard_sqd_results_*.csv')
+        row = pd.read_csv(csv).iloc[0]
+        assert bool(row.pool_alpha_and_beta_strings) == (pooled == 'true') and row.status == 'success'

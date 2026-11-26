@@ -26,6 +26,8 @@ from typing import Any, Literal
 
 import numpy as np
 
+from adaptive_round_policies import (DEFAULT_ROUNDS_POLICY, DEFAULT_SHOTS_PER_ROUND_POLICY, ROUNDS_POLICIES,
+                                     SHOTS_PER_ROUND_POLICIES)
 from en_csf_angle_options import (DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE, DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
                                   DEFAULT_EN_CSF_ANGLE_REFERENCE, EN_CSF_ANGLE_CAP_MAGNITUDES, EN_CSF_ANGLE_CAP_RULES,
                                   EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES, current_en_csf_angle_cap_magnitude,
@@ -63,6 +65,8 @@ METHODS: dict[str, Method] = {m.key: m for m in (
     Method("uniform", "Uniform shot allocation", "baseline"),
     Method("en", "Exact PT", "oracle", amp_access=True, gauge_sensitive=True),
     Method("residual_norm", "Residual norm", "oracle", amp_access=True),
+    # the square root of residual_norm's score (main.py, 2026-11-19): the same order of the states, other shares of a round
+    Method("residual_norm_not_squared", "Residual norm, not squared", "oracle", amp_access=True),
     Method("en_bandit_loo", "Deflated PT (MLE)", "bandit", gauge_sensitive=True),
     Method("en_bandit_loo_goodturing", "Deflated PT (Good--Turing)", "bandit", gauge_sensitive=True),
     Method("en_bandit_block", "Full-batch leave-out", "bandit"),
@@ -84,6 +88,11 @@ def read_method(cfg: Config) -> str:
     if not scorer:
         raise SchemaError("adaptive_sampling is set but adaptive_sampling_scorer is empty")
     return str(scorer)
+
+
+# main.py writes these scorers into its file names by a shorter token (main.ADAPTIVE_SAMPLING_SCORER_FILE_TOKENS, kept short for
+# the 255-character limit of a file name; test_sqdlab_registry checks the two maps agree); every other scorer by its name
+METHOD_OF_SCORER_FILE_TOKEN = {"rootresnorm": "residual_norm_not_squared"}
 
 
 def method_args(method: str) -> list[str]:
@@ -426,11 +435,37 @@ def _read_orbene_file(cfg: Config) -> str | None:
 
 # main.py writes the admission scorer into its file names as the note's symbol (utils_sample_reallocation_optimized.
 # SECTOR_ADMISSION_FILE_TOKENS; test_sector_admission checks the two maps agree).
-SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN = {"Dres": "support_residual_norm", "D2state": "two_state_energy_lowering"}
+SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN = {"Dres": "support_residual_norm", "rootDres": "support_residual_norm_not_squared",
+                                        "D2state": "two_state_energy_lowering"}
 
 
 def _sector_admission_scorer_name(value: Any) -> str:
     return SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN.get(str(value), str(value))
+
+
+# main.py --rounds_policy and --shots_per_round_policy (adaptive_round_policies, 2026-11-19), by name or by their file token (`_roundsdE`,
+# `_shotsbmin` / `_shotsbmax` / `_shotsbtop`). The default policies (a fixed number of rounds, the total shots split evenly over them) read as None: they
+# are what every record without the options ran, and their file names carry no token.
+ROUNDS_POLICY_OF_FILE_TOKEN = {p.file_token: name for name, p in ROUNDS_POLICIES.items() if p.file_token}
+SHOTS_PER_ROUND_POLICY_OF_FILE_TOKEN = {p.file_token: name for name, p in SHOTS_PER_ROUND_POLICIES.items() if p.file_token}
+
+
+def _policy_name(of_token: Mapping[str, str], default: str) -> Callable[[Any], str | None]:
+    def cast(value: Any) -> str | None:
+        name = of_token.get(str(value), str(value))
+        return None if name == default else name
+    return cast
+
+
+_rounds_policy_name = _policy_name(ROUNDS_POLICY_OF_FILE_TOKEN, DEFAULT_ROUNDS_POLICY)
+_shots_per_round_policy_name = _policy_name(SHOTS_PER_ROUND_POLICY_OF_FILE_TOKEN, DEFAULT_SHOTS_PER_ROUND_POLICY)
+
+
+def ends_by_a_threshold(row: Row) -> bool:
+    """A run of --rounds_policy until_energy_lowering_below_threshold: it has no --shots and no --adaptive_n_rounds; it ends by itself and
+    each round's shots come from the round's scores (--shots_per_round_policy), so its shots and rounds are outcomes (load:
+    shots_used, rounds_used), not knobs."""
+    return row.get("rounds_policy") is not None
 
 
 def _en_csf_angle_option(current: Callable[[Any], str]) -> Callable[[Any], str]:
@@ -560,9 +595,35 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     _simple("csf_span_weight_threshold", "csf_span_weight_threshold", "--csf-span-weight-threshold", cast=parse_float,
             label=r"CSF-span $\epsilon_1$", default=Default.OMIT, listable=False, pp_forward=False, ucsf_key=True),
     Knob(name="prior", label="prior", read=_read_prior, encode=None, stem=Stem("prior")),
-    # sampling budget and adaptive allocation
-    _simple("shots", "shots", "--shots", cast=parse_int, label="$N$", stem=Stem("shots")),
-    _simple("rounds", "adaptive_n_rounds", "--adaptive-n-rounds", cast=parse_int, label="$R$", applies=_ADAPTIVE,
+    # sampling budget and adaptive allocation. Under --rounds_policy until_energy_lowering_below_threshold (ends_by_a_threshold) a run
+    # ends when a round lowers E0 by less than epsilon_1 (Ha), and each round's shots follow from its scores: the lowest-scored funded
+    # state (above the score floor, in the allocation score's unit) or the highest-scored state gets the fixed shots b, every other funded
+    # state in proportion to its score (adaptive_round_policies). Such a run has neither N nor R. Default policies read as None and
+    # cannot be declared (leave the knob unset).
+    _simple("rounds_policy", "rounds_policy", "--rounds-policy", cast=_rounds_policy_name, label="rounds policy",
+            applies=_ADAPTIVE, default=Default.OMIT, listable=False, pp_forward=False,
+            choices=frozenset(set(ROUNDS_POLICIES) - {DEFAULT_ROUNDS_POLICY}), stem=Stem("roundspolicy"), token="roundspolicy"),
+    _simple("rounds_policy_energy_lowering_threshold", "rounds_policy_energy_lowering_threshold",
+            "--rounds-policy-energy-lowering-threshold", cast=parse_float, label=r"$\epsilon_1$", applies=_ADAPTIVE,
+            default=Default.OMIT, pp_forward=False, stem=Stem("roundsthreshold"), token="dE"),
+    # the stop on the estimated error (plan 2026-11-24): the run ends before a round once the second-order energy of the last psi_0 over
+    # every determinant outside the bag is at most delta (Ha); the energy-lowering stop stays the second stop. None: not given (every
+    # run before it)
+    _simple("rounds_policy_estimated_error_threshold", "rounds_policy_estimated_error_threshold",
+            "--rounds-policy-estimated-error-threshold", cast=parse_float, label=r"$\delta$", applies=_ADAPTIVE,
+            default=Default.OMIT, pp_forward=False, stem=Stem("estimatederrorthreshold"), token="E2le"),
+    _simple("shots_per_round_policy", "shots_per_round_policy", "--shots-per-round-policy", cast=_shots_per_round_policy_name,
+            label="shots-per-round rule", applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
+            choices=frozenset(set(SHOTS_PER_ROUND_POLICIES) - {DEFAULT_SHOTS_PER_ROUND_POLICY}), stem=Stem("shotspolicy"), token="shotspolicy"),
+    _simple("shots_per_round_policy_fixed_shots", "shots_per_round_policy_fixed_shots", "--shots-per-round-policy-fixed-shots",
+            cast=parse_int, label="$b$", applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False, stem=Stem("fixedshots"), token="b"),
+    _simple("shots_per_round_policy_score_floor", "shots_per_round_policy_score_floor", "--shots-per-round-policy-score-floor",
+            cast=parse_float, label="score floor", applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
+            stem=Stem("scorefloor"), token="floor"),
+    _simple("shots", "shots", "--shots", cast=parse_int, label="$N$", applies=lambda row: not ends_by_a_threshold(row),
+            depends_on=("rounds_policy",), stem=Stem("shots")),
+    _simple("rounds", "adaptive_n_rounds", "--adaptive-n-rounds", cast=parse_int, label="$R$",
+            applies=lambda row: _ADAPTIVE(row) and not ends_by_a_threshold(row), depends_on=("rounds_policy",),
             pp_forward=False, stem=Stem("rounds")),
     # Retired 2026-10-07 (a uniform slice of every round): sweeps may set only 0. Old flag rows keep their recorded value, the parameter
     # of their enlarged round 1 (exploration_first_round).
@@ -630,7 +691,8 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     _simple("sector_admission_scorer", "sector_admission_scorer", "--sector-admission-scorer", cast=_sector_admission_scorer_name,
             label="sector admission",
             applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
-            choices=frozenset({"support_residual_norm", "two_state_energy_lowering"}), stem=Stem("sectoradmissionscorer")),
+            choices=frozenset({"support_residual_norm", "support_residual_norm_not_squared", "two_state_energy_lowering"}),
+            stem=Stem("sectoradmissionscorer")),
     _simple("sector_admission_threshold", "sector_admission_threshold", "--sector-admission-threshold", cast=parse_float,
             label="admission threshold", applies=_ADAPTIVE, default=Default.OMIT, pp_forward=False,
             stem=Stem("sectoradmissionthreshold")),
@@ -709,7 +771,15 @@ UCJ_KNOBS: dict[str, Knob] = {
                                        label="accept unconverged CCSD", default=Default.OMIT, listable=False),
     "tol": _simple("tol", "eigensolver_tol", "--eigensolver-tol", cast=parse_float,
                    label="eigensolver tol", default=Default.OMIT, listable=False),
-    **{name: KNOBS[name] for name in ("shots", "split_spins", "pp_rot")},
+    **{name: KNOBS[name] for name in ("shots", "split_spins")},
+    # standard_sqd.py --pool_alpha_and_beta_strings, through the driver's --pool-alpha-and-beta-strings (2026-11-25): with split spins on,
+    # the solve diagonalizes U x U, U = the sampled alpha and beta strings pooled (the published closed-shell recipe), instead of A x B.
+    # Declared only as true: a study without it runs A x B, so no stored experiment name or call changes; the experiment name gains the
+    # token poolalphaandbetastrings. Records without the field ran A x B (load._parse_ucj_row).
+    "pool_alpha_and_beta_strings": _simple("pool_alpha_and_beta_strings", "pool_alpha_and_beta_strings", "--pool-alpha-and-beta-strings",
+                                           cast=parse_bool, label="pooled alpha and beta strings", missing=False,
+                                           default=Default.OMIT, listable=False, choices=frozenset({True})),
+    "pp_rot": KNOBS["pp_rot"],
 }
 
 
@@ -720,7 +790,7 @@ def ucj_driver_args(knob_values: KnobValues) -> list[str]:
         raise SchemaError(f"unknown UCJ knob(s) {unknown}; known: {sorted(UCJ_KNOBS)}")
     argv: list[str] = []
     for name, knob in UCJ_KNOBS.items():
-        if name in ("tol", "ccsd_reference", "allow_nonconverged_ccsd") and not knob_values.get(name):
+        if name in ("tol", "ccsd_reference", "allow_nonconverged_ccsd", "pool_alpha_and_beta_strings") and not knob_values.get(name):
             continue
         values = knob_values.get(name) or (knob.defaults() if name == "pp_rot" else None)
         if not values:

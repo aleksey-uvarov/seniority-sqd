@@ -10,7 +10,7 @@ name = "fe2s2_10o_sector_admission"
 label = "[2Fe--2S] (10e,10o), sector admission"
 chem_acc_ha = 0.0016
 min_shots = 10000
-output_dir = "results/fe2s2/sector_admission"
+output_dir = "results/fe2s2/old_adhoc_and_neg/sector_admission"
 sweep_root = "experiments/Fe2S2_sweep_sector_admission"
 name_knobs = ["senset", "angles", "pp_rot"]
 held_fixed = { rounds = 3, window = 1 }

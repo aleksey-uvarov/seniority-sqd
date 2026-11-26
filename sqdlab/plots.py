@@ -49,10 +49,14 @@ SCORERS = {
     'uniform_sectors': ('Uniform over the active states', '#CC79A7', 'X'),
     'residual_norm': ('Residual norm, amplitude access', style.CB_YELLOW, '<'),
     'residual_norm_noamp': ('Residual norm, no amplitude access', style.CB_YELLOW, '>'),
+    # its square root (2026-11-19): the same order of the states, other shares of a round
+    'residual_norm_not_squared': ('Residual norm, not squared, amplitude access', '#8c564b', 'h'),
+    'residual_norm_not_squared_noamp': ('Residual norm, not squared, no amplitude access', '#8c564b', 'p'),
 }
 # the scorer families a benchmark figure can be split by (``[benchmark.figures] by_scorer``): exact PT with and without amplitude access are one family
 SCORER_FAMILIES = {'en': 'Exact PT', 'en_noamp': 'Exact PT', 'en_bandit_loo': 'MLE deflated PT', 'en_bandit_loo_goodturing': 'Good-Turing deflated PT',
-                   'residual_norm': 'Residual norm', 'residual_norm_noamp': 'Residual norm'}
+                   'residual_norm': 'Residual norm', 'residual_norm_noamp': 'Residual norm',
+                   'residual_norm_not_squared': 'Residual norm, not squared', 'residual_norm_not_squared_noamp': 'Residual norm, not squared'}
 UCJ_STYLES = (('black', 'X'), ('dimgray', 'P'), ('saddlebrown', '*'))      # colour and marker of the first, second, third UCJ-SQD experiment drawn in a figure
 ANGLES = {'en-csf': 'EN-CSF', 'mp2': 'MP2', 'en': 'EN', 'uniform': 'uniform'}      # pair-amplitude (angle) sources
 LINESTYLES = ('-', '--', '-.')      # round counts ascending: solid, dashed, dash-dot; dotted lines are HCI and the dimension lines, and UCJ-SQD is solid black
@@ -394,42 +398,58 @@ def grid(rows: int, cols: int, *, panel: tuple[float, float] = (4.0, 3.3), share
 
 
 def uncertainty(frame: Any, x: str, y: str) -> dict[str, Any]:
-    """The shaded-band arguments of :func:`curve` for ``y`` against ``x`` of a summary ``frame`` (columns ``geom_sd_factor``, ``std_dim``): one standard
-    deviation over the replicates, of the log error on an error axis (a factor around the geometric mean) and of the dimension on a dimension axis."""
+    """The error-bar arguments of :func:`curve` for ``y`` against ``x`` of a summary ``frame``: one standard deviation over the replicates, on
+    an error axis (``y`` = ``error_mean``) from ``error_low`` to ``error_high`` (stats.figure_error_mean), on a geometric-mean axis that is
+    not an error (``geom_mean``: the wall time) a factor ``geom_sd_factor`` either side, and on a dimension axis +/- ``std_dim``."""
     spread = frame['std_dim'] if 'std_dim' in frame else None
-    return {'factor': frame['geom_sd_factor'] if y == 'geom_mean' and 'geom_sd_factor' in frame else None,
-            'yerr': spread if y == 'mean_dim' else None, 'xerr': spread if x == 'mean_dim' else None}
+    if y == 'error_mean' and {'error_low', 'error_high'} <= set(frame):
+        low, high = frame['error_low'], frame['error_high']
+    elif y == 'geom_mean' and {'geom_mean', 'geom_sd_factor'} <= set(frame):
+        factor = frame['geom_sd_factor'].fillna(1.0)
+        low, high = frame['geom_mean'] / factor, frame['geom_mean'] * factor
+    else:
+        low = high = None
+    return {'ylow': low, 'yhigh': high, 'yerr': spread if y == 'mean_dim' else None, 'xerr': spread if x == 'mean_dim' else None}
 
 
-def curve(ax: Axes, x: Any, y: Any, *, factor: Any = None, xerr: Any = None, yerr: Any = None, label: str | None = None, color: str | None = None,
-          ls: str = '-', marker: str = 'o', hollow: bool = False, gid: str | None = None) -> None:
-    """One curve on log-log axes; non-positive or non-finite points stay out of the plot. Shaded bands: ``factor`` (multiplicative, around y) and the
-    additive half-widths ``xerr`` and ``yerr``. ``hollow``: open markers. ``gid``: :data:`REFERENCE` for a reference curve (HCI), whose legend
-    entry may move into the panel (:func:`legend_below`)."""
+# no replicate points and no shaded bands (owner, 2026-11-23): the mean and its one-SD error bars
+ERROR_BAR = dict(elinewidth=.8, capsize=2, capthick=.8)
+
+
+def error_bars(ax: Axes, x: Any, y: Any, *, ylow: Any = None, yhigh: Any = None, yerr: Any = None, xlow: Any = None, xhigh: Any = None,
+               xerr: Any = None, color: str | None = None, style: Mapping[str, Any] | None = None) -> None:
+    """One standard deviation around each point (``x``, ``y``): vertically from ``ylow`` to ``yhigh`` or +/- ``yerr``, horizontally from
+    ``xlow`` to ``xhigh`` or +/- ``xerr``; a bar end at or below zero stops at a thousandth of its point (log axes), a point without a spread
+    has no bar. ``style``: the bars' style (:data:`ERROR_BAR` when absent; lighter bars for a curve of many close points)."""
     x, y = pd.to_numeric(pd.Series(x), errors='coerce').to_numpy(float), pd.to_numeric(pd.Series(y), errors='coerce').to_numpy(float)
-    good = np.isfinite(x) & np.isfinite(y) & (x > 0) & (y > 0)
-    order = np.argsort(x[good])
-    xs, ys = x[good][order], y[good][order]
-    ax.plot(xs, ys, color=color, ls=ls, marker=marker, markersize=4, markerfacecolor='none' if hollow else None, label=label, gid=gid)
-    if factor is not None:
-        s = pd.to_numeric(pd.Series(factor), errors='coerce').to_numpy(float)[good][order]
-        band = np.isfinite(s) & (s >= 1)
-        if band.any():
-            ax.fill_between(xs[band], (ys / s)[band], (ys * s)[band], color=color, alpha=.15, linewidth=0)
-    for half, shade in ((yerr, ax.fill_between), (xerr, ax.fill_betweenx)):
+
+    def values(v: Any) -> np.ndarray | None:
+        return None if v is None else pd.to_numeric(pd.Series(v), errors='coerce').to_numpy(float)
+
+    for centre, low, high, half, axis in ((y, values(ylow), values(yhigh), values(yerr), 'yerr'), (x, values(xlow), values(xhigh), values(xerr), 'xerr')):
+        # a point with a bar: finite, and positive along the bar (a log axis); the other coordinate may be a level index (x = 0, 1, ...)
+        good = np.isfinite(x) & np.isfinite(y) & (centre > 0) & ((y > 0) if axis == 'xerr' else True)
         if half is not None:
-            e = pd.to_numeric(pd.Series(half), errors='coerce').to_numpy(float)[good][order]
-            ok = np.isfinite(e) & (e > 0)
-            if ok.any():
-                centre, low = (xs, ys) if shade == ax.fill_betweenx else (ys, xs)
-                shade(low[ok], np.maximum(centre[ok] - e[ok], centre[ok] * 1e-3), centre[ok] + e[ok], color=color, alpha=.15, linewidth=0)
+            low, high = centre - half, centre + half
+        if low is None or high is None:
+            continue
+        ok = good & np.isfinite(low) & np.isfinite(high) & (high > low)
+        if ok.any():
+            below = centre[ok] - np.maximum(low[ok], centre[ok] * 1e-3)
+            ax.errorbar(x[ok], y[ok], **{axis: [below, high[ok] - centre[ok]]}, fmt='none', ecolor=color, **(style or ERROR_BAR))
 
 
-def replicates(ax: Axes, x: Any, y: Any, *, color: str | None = None, marker: str = 'o') -> None:
-    """The individual replicates behind a curve: small translucent points (non-positive or non-finite values stay out)."""
-    x, y = pd.to_numeric(pd.Series(x), errors='coerce').to_numpy(float), pd.to_numeric(pd.Series(y), errors='coerce').to_numpy(float)
-    good = np.isfinite(x) & np.isfinite(y) & (x > 0) & (y > 0)
-    ax.plot(x[good], y[good], ls='none', marker=marker, markersize=3, markerfacecolor=color, markeredgecolor='none', alpha=.4, zorder=1.8)
+def curve(ax: Axes, x: Any, y: Any, *, ylow: Any = None, yhigh: Any = None, xerr: Any = None, yerr: Any = None, label: str | None = None,
+          color: str | None = None, ls: str = '-', marker: str = 'o', hollow: bool = False, gid: str | None = None) -> None:
+    """One curve on log-log axes; non-positive or non-finite points stay out of the plot. Error bars (:func:`error_bars`): ``ylow`` to
+    ``yhigh`` and the additive half-widths ``xerr`` and ``yerr``. ``hollow``: open markers. ``gid``: :data:`REFERENCE` for a reference curve
+    (HCI), whose legend entry may move into the panel (:func:`legend_below`)."""
+    xv, yv = pd.to_numeric(pd.Series(x), errors='coerce').to_numpy(float), pd.to_numeric(pd.Series(y), errors='coerce').to_numpy(float)
+    good = np.isfinite(xv) & np.isfinite(yv) & (xv > 0) & (yv > 0)
+    order = np.argsort(xv[good])
+    ax.plot(xv[good][order], yv[good][order], color=color, ls=ls, marker=marker, markersize=4, markerfacecolor='none' if hollow else None,
+            label=label, gid=gid)
+    error_bars(ax, np.where(good, xv, np.nan), yv, ylow=ylow, yhigh=yhigh, yerr=yerr, xerr=xerr, color=color)       # the drawn points only
 
 
 # Reference lines (chemical accuracy, the dimension lines, the admission threshold, the number of UCSF states) are named on the line itself,
@@ -636,6 +656,17 @@ def _top_level(text: str, token: str) -> int:
 COMMA_NAMES = tuple(name for name in [*(label for label, _, _ in SCORERS.values()), *SHORT_SCORERS.values()] if ', ' in name)    # one part each
 
 
+def continues_a_comma_name(before: str, part: str) -> bool:
+    """Whether ``part`` is the next piece of a name of :data:`COMMA_NAMES` that ``before`` ends with the first pieces of: a name of three
+    pieces stays whole too, and its first two alone (2026-11-24: "Residual norm, not squared, no amplitude access" lost "not squared" to the
+    box and its curve read "Residual norm")."""
+    for name in COMMA_NAMES:
+        pieces = name.split(', ')
+        if any(part == pieces[j] and before.endswith(', '.join(pieces[:j])) for j in range(1, len(pieces))):
+            return True
+    return False
+
+
 def label_parts(label: str) -> list[tuple[str, str]]:
     """A legend entry cut at its top-level ``, `` and ``; `` (never inside brackets or ``$...$``, nor inside a scorer name such as
     ``Exact PT, no amplitude access``, :data:`COMMA_NAMES`): (the separator before, the part)."""
@@ -644,7 +675,7 @@ def label_parts(label: str) -> list[tuple[str, str]]:
     while True:
         cuts = [at for at in (_top_level(label, ', '), _top_level(label, '; ')) if at >= 0]
         part, rest = (label[:min(cuts)], label[min(cuts):]) if cuts else (label, '')
-        if parts and separator == ', ' and any((parts[-1][1] + ', ' + part).endswith(name) for name in COMMA_NAMES):
+        if parts and separator == ', ' and continues_a_comma_name(parts[-1][1], part):
             parts[-1] = (parts[-1][0], parts[-1][1] + ', ' + part)
         else:
             parts.append((separator, part))
@@ -796,6 +827,14 @@ def fixed_box(fig: Figure, lines: list[str]) -> None:
              for part in (wrap_text(fig, item, room, size, after='').split('\n') if text_width(fig, item, size) > room else [item])]
     fig.text(1.0, 1.0, '\n'.join(fit_lines(fig, items, room, size, ' | ')), ha='right', va='bottom', fontsize=size, linespacing=1.2,
              transform=fig.transFigure, bbox={'boxstyle': 'round,pad=0.35', 'facecolor': 'white', 'edgecolor': '0.6', 'linewidth': 0.6})
+
+
+def subtitle(fig: Figure, text: str) -> None:
+    """A line or two above the panels and below the box saying what a figure divides by what (owner, 2026-11-24: "figures with ratios should
+    have a clear subtitle explaining what the numerator and denominators are"), each line wrapped to the figure width."""
+    size, room = .8 * TITLE_SIZE, .95 * fig.bbox.width
+    lines = [wrap_text(fig, line, room, size, after='') if text_width(fig, line, size) > room else line for line in text.split('\n')]
+    fig.suptitle('\n'.join(lines), fontsize=size)
 
 
 def hide_unused(axes: np.ndarray, used: int) -> None:

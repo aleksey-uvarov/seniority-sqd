@@ -83,9 +83,10 @@ def test_headline_legend_names_the_set_then_the_allocation_scorer(monkeypatch):
     styles = figures.line_styles(cells)
     colors = plots.split_colors(figures.colored_sets(cells, None, styles), plots.scorer_style('en_noamp')[1])      # the figure's, as benchmark gives them
     fig, ax = plt.subplots()
-    figures.scorer_curves(ax, cells, 'shots', 'geom_mean', experiments={'synthetic': 'EN-CSF angles', 'restricted': 'EN-CSF angles, restricted'},
+    figures.scorer_curves(ax, cells, 'shots', 'error_mean', experiments={'synthetic': 'EN-CSF angles', 'restricted': 'EN-CSF angles, restricted'},
                           headline=True, styles=styles, colors_by_set=colors)
-    labels = dict(zip(ax.get_legend_handles_labels()[1], [line.get_color() for line in ax.get_lines()]))
+    handles, names = ax.get_legend_handles_labels()          # the error bars' cap lines carry no legend entry
+    labels = dict(zip(names, [handle.get_color() for handle in handles]))
     plt.close(fig)
     full = r'adaptive sampling over the seniority sectors $\Omega \in \{0, 2, 4, 6, 8, 10\}$; shot allocation scorer: PT, 9 rounds, 5 replicates'
     restricted = r'adaptive sampling over the seniority sectors $\Omega \in \{6, 8, 10\}$; shot allocation scorer: PT, 9 rounds, 5 replicates'
@@ -304,9 +305,19 @@ def test_admission_headline_at_two_round_counts_colours_them_apart():
     study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     cells = benchmark.summarize(prepare(pd.concat([rows.assign(rounds=3.), rows.assign(rounds=5.)], ignore_index=True), study), [*benchmark.CURVE, 'shots'])
     fig, ax = plt.subplots()
-    figures.scorer_curves(ax, cells, 'shots', 'geom_mean', experiments={'synthetic': 'Sector admission scorer: D_res > 1e-6'}, headline=True,
+    figures.scorer_curves(ax, cells, 'shots', 'error_mean', experiments={'synthetic': 'Sector admission scorer: D_res > 1e-6'}, headline=True,
                           admission={'synthetic': 'support_residual_norm'}, styles=figures.line_styles(cells))
-    lines = {line.get_label(): (line.get_color(), line.get_linestyle()) for line in ax.get_lines()}
+    lines = {line.get_label(): (line.get_color(), line.get_linestyle()) for line in ax.get_lines() if not line.get_label().startswith('_')}
     plt.close(fig)
     (three, (c3, ls3)), (five, (c5, ls5)) = sorted(lines.items())
     assert '3 rounds' in three and '5 rounds' in five and ls3 == ls5 == '--' and c3 == plots.scorer_style('en_noamp')[1] and c5 == plots.SPLIT_COLORS[0]
+
+
+def test_a_scorer_name_of_three_comma_pieces_stays_one_legend_part():
+    """2026-11-24: "Residual norm, not squared, no amplitude access" was cut after "Residual norm", so its curve read "Residual norm" and
+    "not squared" went to the box."""
+    from sqdlab.plots import label_parts
+    assert label_parts('Residual norm, not squared, no amplitude access; Highest-scored state gets $b$') == [
+        ('', 'Residual norm, not squared, no amplitude access'), ('; ', 'Highest-scored state gets $b$')]
+    assert label_parts('Residual norm, not squared') == [('', 'Residual norm, not squared')]
+    assert label_parts('Exact PT, no amplitude access, 5 replicates') == [('', 'Exact PT, no amplitude access'), (', ', '5 replicates')]

@@ -9,6 +9,12 @@ angles; it is read back from the rebuild cache (psi0_referenced_ucsfs/) under th
 the export holds bit for bit: the bag of round t - 1, psi_0 and E_0 of round t - 1, and the candidates H connects to psi_0
 (the round's rows of round_history with an admission score, in UCSF order).
 
+With sector admission (main.py since afa5079b) the UCSF cache entry holds the seed sectors' states only: every other sector's
+state was built when the sector was admitted (sector_states_at_admission.SectorStatesAtAdmission), against the bag and psi_0
+of the round before, in one build per round over the round's newly admitted sectors in rank order. That build's pair
+selection is computed again here from each sector's open-shell pattern alone, as the run computed it, and its angles are read
+from the rebuild cache under the build's fingerprint (bug ledger O-41).
+
 Nothing is computed that the run did not cache: a CSF or UCSF cache miss raises StateCacheMiss, and so does a rebuild cache
 miss for ``round_states``, while ``round_preparations`` lists the states it could not rebuild (a miss means the inputs differ
 from the run's, so the states could not be the ones it sampled). The cache keys mirror main.py's
@@ -75,15 +81,28 @@ class RunStates:
                 raise StateCacheMiss(f'the run\'s {path} does not exist (a removed worktree?)')
         if args.no_pairs or args.avo or not args.cache_dir:
             raise StateCacheMiss('only UCSF runs with a cache directory (no --no_pairs, no --avo) are rebuilt')
-        _, Enuc, obt, tbt, _, nelec, obt_spatial = main.load_molecular_data(args.input, mo_energy_file=args.mo_energy_file,
-                                                                            orbene_source=args.orbene_source)
+        _, Enuc, obt, tbt, orbene, nelec, obt_spatial = main.load_molecular_data(args.input, mo_energy_file=args.mo_energy_file,
+                                                                                 orbene_source=args.orbene_source)
         stem = os.path.splitext(os.path.basename(args.input))[0]
         seniorities = [int(s) for s in args.seniorities.split(',')] if args.seniorities is not None else None
-        csf_key, csf_fields = main.csf_cache_key(
-            molecule_fingerprint=main.cache_file_fingerprint(args.input), nelec=nelec, n_spatialmo=obt_spatial.shape[0],
-            lowest_mo_csf=args.lowest_mo_csf, highest_mo_csf=args.highest_mo_csf, seniorities=seniorities,
-            max_seniority=args.max_seniority, mol_stem=stem)
-        csfs = main.cache_load_entries(args.cache_dir, csf_key)
+
+        def csf_entry(built: list[int] | None) -> tuple[str, dict, Any]:
+            key, fields = main.csf_cache_key(
+                molecule_fingerprint=main.cache_file_fingerprint(args.input), nelec=nelec, n_spatialmo=obt_spatial.shape[0],
+                lowest_mo_csf=args.lowest_mo_csf, highest_mo_csf=args.highest_mo_csf, seniorities=built,
+                max_seniority=args.max_seniority, mol_stem=stem)
+            return key, fields, main.cache_load_entries(args.cache_dir, key)
+
+        csf_key, csf_fields, csfs = csf_entry(seniorities)
+        # Sector admission since afa5079b: main.py builds (and caches) only the seed sectors' CSFs and UCSFs before round 1, so its
+        # entry is keyed by the seed seniorities; a run before that cached the whole pool under the run's seniorities. The seed
+        # entry is taken where it exists: a wrong pick is a rebuild cache miss (the rebuild fingerprint holds the UCSF key), never
+        # other states.
+        self.states_built_at_admission = False
+        if args.adaptive_sampling and args.sector_admission_scorer is not None:
+            seed = csf_entry([int(s) for s in args.initial_sectors.split('-')])
+            if seed[2] is not None:
+                (csf_key, csf_fields, csfs), self.states_built_at_admission = seed, True
         if csfs is None:
             raise StateCacheMiss(f'no CSF cache entry {csf_key} in {args.cache_dir}')
         csfs, somo_dmo = csfs
@@ -113,12 +132,46 @@ class RunStates:
         if loaded is None:
             raise StateCacheMiss(f'no UCSF cache entry {ucsf_key} in {args.cache_dir}')
         self.ucsfs = loaded[0]
-        self.uids = [f'ucsf_{i}|ndets={len(u[0])}|lead_sen={main.seniority(u[0][np.argmax(np.abs(u[2]))])}'
-                     for i, u in enumerate(self.ucsfs)]
-        self.index_of_uid = {uid: i for i, uid in enumerate(self.uids)}
         self.enrich_between_rounds = bool(args.enrich_between_rounds)
         self.builder, self.rebuild_admitted_only = None, False
-        if args.sector_admission_scorer is not None and EN_CSF_ANGLE_REFERENCES[args.en_csf_angle_reference].rebuilds_candidates_each_admission_round:
+        angle_cap = None if cap_magnitude == DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE else EN_CSF_ANGLE_CAP_MAGNITUDES[cap_magnitude].radians
+        if self.states_built_at_admission:
+            import open_shell_sectors
+            import per_csf_thetas
+            from sector_states_at_admission import SectorStatesAtAdmission
+            from utils_sample_reallocation_optimized import open_shell_masks
+            # main.py's sector space and seniorities, in which a sector's uid and rank are counted (the block after
+            # "A sector's uid and rank")
+            self.sector_space = (obt_spatial.shape[0], nelec, args.lowest_mo_csf, args.highest_mo_csf)
+            self.run_seniorities = [s for s in (seniorities if seniorities is not None else range(0, args.max_seniority + 1, 2))
+                                    if s <= per_csf_thetas.max_attainable_seniority(args.highest_mo_csf - args.lowest_mo_csf + 1,
+                                                                                    nelec - 2 * args.lowest_mo_csf)]
+            self.uids = [open_shell_sectors.sector_uid(int(mask), *self.sector_space, self.run_seniorities)
+                         for mask in open_shell_masks(np.array([u[0][0] for u in self.ucsfs]))]
+            pair_selection = read_pair_selection(os.path.join(args.cache_dir, ucsf_key), csfs)
+            if pair_selection is None:
+                raise StateCacheMiss(f'the UCSF cache entry {ucsf_key} holds no pair selection for the seed CSFs')
+            excluded_mo = list(range(args.lowest_mo_ucsf)) + list(range(args.highest_mo_ucsf + 1, obt_spatial.shape[0]))
+            onvec_ref = main.build_closed_shell_onvec(obt_spatial.shape[0], nelec) if args.pair_amplitude_source == 'en' else None
+            self.builder = SectorStatesAtAdmission(
+                pair_selection=pair_selection, uids=self.uids,
+                sector_tag=lambda mask: (open_shell_sectors.sector_uid(mask, *self.sector_space, self.run_seniorities),
+                                         open_shell_sectors.sector_rank(mask, *self.sector_space, self.run_seniorities)),
+                sector_csf=lambda mask: open_shell_sectors.sector_csf(mask, *self.sector_space),
+                pair_selection_of=lambda states, somo_dmo: main.compute_pair_selection(
+                    states, somo_dmo, args.lowest_mo_csf, args.highest_mo_csf, Enuc, obt, tbt, orbene, args.mp2_ampld_thrsh, 1,
+                    excluded_mo=excluded_mo, pair_amplitude_source=args.pair_amplitude_source, onvec_ref=onvec_ref,
+                    ucsf_pair_excitation_order=args.ucsf_pair_excitation_order,
+                    ucsf_pair_excitation_order_seed=args.ucsf_pair_excitation_order_seed, fcidump_path=args.input, nelec=nelec),
+                Enuc=Enuc, obt=obt, tbt=tbt, n_spatialmo=obt_spatial.shape[0], nelec=nelec, actmo_start=args.lowest_mo_csf,
+                actmo_end=args.highest_mo_csf, fcidump_path=args.input, nparal=1, cache_dir=args.cache_dir, ucsf_cache_key=ucsf_key,
+                supplement_en_by_mp2=args.supplement_en_by_mp2, angle_cap=angle_cap, verbose=False)
+            self.rebuild_admitted_only = True
+        else:
+            self.uids = [f'ucsf_{i}|ndets={len(u[0])}|lead_sen={main.seniority(u[0][np.argmax(np.abs(u[2]))])}'
+                         for i, u in enumerate(self.ucsfs)]
+        self.index_of_uid = {uid: i for i, uid in enumerate(self.uids)}
+        if not self.states_built_at_admission and args.sector_admission_scorer is not None and EN_CSF_ANGLE_REFERENCES[args.en_csf_angle_reference].rebuilds_candidates_each_admission_round:
             pair_selection = read_pair_selection(os.path.join(args.cache_dir, ucsf_key), csfs)
             if pair_selection is None:
                 raise StateCacheMiss(f'the UCSF cache entry {ucsf_key} holds no pair selection for these CSFs')
@@ -128,9 +181,7 @@ class RunStates:
                 nelec=nelec, actmo_start=args.lowest_mo_csf, actmo_end=args.highest_mo_csf, fcidump_path=args.input, nparal=1,
                 cache_dir=args.cache_dir, ucsf_cache_key=ucsf_key, supplement_en_by_mp2=args.supplement_en_by_mp2,
                 donors_from_rebuilt_candidates=donors.donors_from_rebuilt_candidates, verbose=False,
-                angle_cap=(None if cap_magnitude == DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE
-                           else EN_CSF_ANGLE_CAP_MAGNITUDES[cap_magnitude].radians),
-                reorder_pairs_against_psi0=args.ucsf_pair_excitation_order == "two_state_lowering_vs_angle_reference",
+                angle_cap=angle_cap, reorder_pairs_against_psi0=args.ucsf_pair_excitation_order == "two_state_lowering_vs_angle_reference",
                 reorder_pairs_by_three_state_lowering_against_psi0=(
                     args.ucsf_pair_excitation_order == "three_state_lowering_vs_own_csf_and_angle_reference"))
             self.rebuild_admitted_only = donors.rebuild_admitted_candidates_only
@@ -166,9 +217,13 @@ class RunStates:
         for r in sorted(active):
             if r > 1 and self.builder is not None:
                 previous = set(active.get(r - 1, ()))
-                newly = sorted({u for u in active[r] if u not in previous}, key=self.index_of_uid.__getitem__)
+                # a sector's rank is the i of its uid ucsf_<i>: the order of the states in a build at admission
+                order = sector_rank_of_uid if self.states_built_at_admission else self.index_of_uid.__getitem__
+                newly = sorted({u for u in active[r] if u not in previous}, key=order)
                 candidates = history.loc[(history['round'] == r) & history['admission_score'].notna(), 'uid'].astype(str)
-                rebuilt_uids = newly if self.rebuild_admitted_only else sorted(candidates, key=self.index_of_uid.__getitem__)
+                rebuilt_uids = newly if self.rebuild_admitted_only else sorted(candidates, key=order)
+                if self.states_built_at_admission:
+                    self.grow_pair_selection(rebuilt_uids)
                 why = None
                 if rebuilt_uids and exported is None:
                     why = (f'round {r}: admitted under psi_0-referenced angles, and the run did not export psi_0 '
@@ -190,6 +245,31 @@ class RunStates:
             states[r] = {u: current[u] for u in active[r] if u not in gone}
             missing[r] = {u: gone[u] for u in active[r] if u in gone}
         return states, missing
+
+    def grow_pair_selection(self, uids: list[str]) -> None:
+        """Add the sectors of ``uids`` not yet in the admission builder's pair selection, as SectorStatesAtAdmission.states_of_sectors
+        adds them before a build (their CSF, pairs and pair-excitation space from each open-shell pattern alone), without building
+        the states: cached_states then reads the build's angles, or misses."""
+        import open_shell_sectors
+        from sector_states_at_admission import PER_CSF_FIELDS
+        new = [u for u in uids if u not in self.builder.index_of_uid]
+        if not new:
+            return
+        masks = [open_shell_sectors.sector_at_rank(sector_rank_of_uid(u), *self.sector_space, self.run_seniorities) for u in new]
+        for uid, mask in zip(new, masks):
+            if self.builder.sector_tag(mask)[0] != uid:
+                raise ValueError(f'{uid} is not the uid of the sector at its rank ({self.builder.sector_tag(mask)[0]})')
+        csfs, somo_dmo = zip(*(self.builder.sector_csf(mask) for mask in masks))
+        selection = self.builder.pair_selection_of(list(csfs), list(somo_dmo))
+        for field in PER_CSF_FIELDS:
+            self.builder.pair_selection[field].extend(selection[field])
+        for uid in new:
+            self.builder.index_of_uid[uid] = len(self.builder.index_of_uid)
+
+
+def sector_rank_of_uid(uid: str) -> int:
+    """The rank i of a sector's uid ucsf_<i>|ndets=...|lead_sen=... (open_shell_sectors.sector_uid)."""
+    return int(uid.split('|', 1)[0].removeprefix('ucsf_'))
 
 
 def interleaved_occupations(alpha: np.ndarray, beta: np.ndarray, norb: int) -> np.ndarray:

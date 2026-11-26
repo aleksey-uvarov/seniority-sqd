@@ -13,7 +13,10 @@ PROVENANCE = ("condition", "group", "replicate", "method_dir", "pp_label", "kind
               "jsonl", "line", "run_start", "sample_jsonl", "cache_dir")
 SYSTEM = ("system", "frame", "fcidump")
 KNOB_COLUMNS = ("method", *KNOBS)
-SAMPLING_OUTCOMES = ("dim_sampled", "t_sampling", "t_sample_total", "theta_source", *THETA_COLUMNS)
+# shots_used, rounds_used, stop_reason: what the sampling call spent and why it ended (the driver's rounds_info, from main.py's [ROUNDS]
+# line); a run of the default policies spent its N over its R rounds, the knobs; t_setup_not_read_from_the_cache: load.SETUP_STAGES_A_CACHE_HIT_SKIPS
+SAMPLING_OUTCOMES = ("dim_sampled", "t_sampling", "t_sample_total", "t_setup_not_read_from_the_cache", "theta_source", *THETA_COLUMNS,
+                     "shots_used", "rounds_used", "stop_reason")
 # S2 is <S^2> of the pre-rotation eigenvector, i.e. it describes E_before, not E_after
 ENERGY_OUTCOMES = ("E_before", "E_after", "dim", "S2", "S2_before", "S2_after", "rot_converged", "rot_n_macro", "t_total", "t_diag")
 OUTCOMES = (*ENERGY_OUTCOMES, *SAMPLING_OUTCOMES)
@@ -32,6 +35,9 @@ IDENTITY = ("condition", "kind", "system", "frame", "group", "replicate", "seed"
 # replicates of one experimental cell differ only in replicate/seed/sample
 CELL = ("condition", "system", "frame", "group", *KNOB_COLUMNS)
 
-UCJ_COLUMNS = ("source", "system", "frame", "legacy", "replicate", "seed", "shots", "reps", "split_spins", "pp_rot", "tol",
+# pool_alpha_and_beta_strings: the split-spin solve in U x U (the alpha and beta strings pooled) instead of A x B; False for a record without
+# the field (every UCJ record before 2026-11-25)
+UCJ_COLUMNS = ("source", "system", "frame", "legacy", "replicate", "seed", "shots", "reps", "split_spins", "pool_alpha_and_beta_strings",
+               "pp_rot", "tol",
                "ccsd_reference", "ccsd_converged", "ccsd_status", "ccsd_status_source",
                "E_before", "E_after", "S2_before", "S2_after", "dim", "dim_sampled", "t_total", "csv", "line")

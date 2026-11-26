@@ -154,3 +154,29 @@ def test_final_state_table_gives_each_state_of_the_round_figure_at_R(tmp_path, m
     assert [c.strip() for c in next(line for line in (tmp_path / 'tables' / f'{name}.tex').read_text().splitlines() if line.startswith('{N')).split('&')][5] == '--'
     (tmp_path / 'fairness_manifest.json').write_text(json.dumps({}))
     assert tables.final_state_table(study, tmp_path, out) == []
+
+
+def test_the_table_of_every_setting_writes_each_setting_with_its_ratios_and_says_which_baselines_have_none(tmp_path):
+    # 2026-11-25: one table of every setting without a score floor; a declared baseline without data yet is named, not scored
+    study = load_study_or_skip('studies/fe2s2_10o_rounds_and_shots_decided_during_the_run_grid.toml')
+    (tmp_path / 'csv').mkdir()
+    (tmp_path / 'tables').mkdir()
+    row = {'design': 'highest_scored_state_gets_b', 'system': 'fe2s2', 'scorer': 'en_noamp', 'b': 100, 'epsilon_1_ha': 1e-2,
+           'epsilon_2_ha2': 1e-4, 'sqrt_epsilon_2_ha': 1e-2, 'extension': True, 'seeds': 7, 'seeds_at_chemical_accuracy': 7,
+           'error_after_rotation': 9.99e-4, 'error_after_rotation_low': 9.5e-4, 'error_after_rotation_high': 1.05e-3,
+           'error_before_rotation': 2e-3, 'error_before_rotation_low': 1.9e-3, 'error_before_rotation_high': 2.1e-3,
+           'dimension': 2732.0, 'dimension_sd': 40.0, 'shots_used': 685.0, 'shots_used_sd': 56.0, 'rounds_run': 3.0, 'rounds_run_sd': 0.0,
+           'error_over_hci_error_at_the_same_dimension': 0.5, 'error_over_hci_error_at_the_same_dimension_seeds': 7,
+           'error_over_ucj_sqd_pooled_alpha_and_beta_strings_error_at_the_same_dimension': 0.0055,
+           'error_over_ucj_sqd_pooled_alpha_and_beta_strings_error_at_the_same_dimension_seeds': 5,
+           'error_over_ucj_sqd_pooled_alpha_and_beta_strings_error_at_the_same_shots': np.nan,
+           'error_over_ucj_sqd_pooled_alpha_and_beta_strings_error_at_the_same_shots_seeds': 0,
+           'error_over_ucj_sqd_error_at_the_same_dimension': 0.0066, 'error_over_ucj_sqd_error_at_the_same_dimension_seeds': 5}
+    pd.DataFrame([row, dict(row, b=1000, extension=False)]).to_csv(tmp_path / 'csv' / 'factorial_every_setting.csv', index=False)
+    names = tables.rounds_decided_during_the_run_every_setting_table(study, tmp_path, tables.TableDir(tmp_path / 'tables'))
+    assert names == ['rounds_decided_during_the_run/every_setting']
+    text = (tmp_path / 'tables' / 'rounds_decided_during_the_run' / 'every_setting.tex').read_text()
+    assert '0.999 [0.95, 1.05]' in text and '2732 $\\pm$ 40' in text and '685 $\\pm$ 56' in text
+    assert '0.0055 (5)' in text and '$10^{-2}$$^*$' in text          # 5 of 7 seeds scored; a setting of the extension
+    assert 'Benchmark curves: UCJ-SQD' in text and 'Not scored (no data yet): Random-CR' in text and '0.0066' not in text      # A x B: csv only
+    assert 'The ratios to UCJ-SQD, A x B (alpha and beta strings apart)' in text

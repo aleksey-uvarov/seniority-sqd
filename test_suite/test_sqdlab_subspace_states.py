@@ -307,8 +307,8 @@ def test_the_estimate_check_is_stated_per_panel_not_pooled():
 
 def test_a_point_with_a_seed_at_or_below_zero_has_no_geometric_mean():
     from sqdlab import figures
-    assert np.isnan(figures.geometric([1e-3, 0.])) and np.isnan(figures.geometric([1e-3, -1e-5])) and np.isnan(figures.geometric([]))
-    assert figures.geometric([1e-2, 1e-4, np.nan]) == pytest.approx(1e-3)          # a missing value is not a seed
+    assert np.isnan(figures.figure_mean([1e-3, 0.])) and np.isnan(figures.figure_mean([1e-3, -1e-5])) and np.isnan(figures.figure_mean([]))
+    assert figures.figure_mean([1e-2, 1e-4, np.nan]) == pytest.approx(1e-3)          # a missing value is not a seed
     rows = pd.DataFrame({'shots': [1e5, 1e5, 1e5, 1e5, 1e6], 'round': [2, 2, 3, 3, 2], 'y': [1., 0., 1., 2., -1.]})
     assert figures.gaps_of(rows, ['shots', 'round'], 'y') == 2
     assert figures.gap_text({'A': 2, 'B': 0}).endswith('Points without one, per panel: A: 2.') and figures.gap_text({'A': 0}) == ''
@@ -348,7 +348,7 @@ def test_the_state_figures_split_by_sector_admission_and_keep_the_headline_score
 def test_the_round_score_legend_names_every_budget(monkeypatch):
     from pathlib import Path
     from sqdlab import config, figures
-    output = Path('results/fe2s2/end_to_end')
+    output = Path('results/fe2s2/old_adhoc_and_neg/end_to_end')
     if not (output / 'csv').exists():
         pytest.skip('needs the Fe2S2 (10e,10o) end-to-end report')
     study = config.load_study('studies/fe2s2_10o_end_to_end.toml')

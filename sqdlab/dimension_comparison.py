@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .benchmark import UCJ_VARIANT, ucj_role
+from .benchmark import ucj_curve_name, ucj_role
 from .config import Study
 from .analysis import separating_knobs
 from .plots import identity_name, knobs_text, level_label, scorer_style
@@ -62,7 +62,7 @@ def compare(study: Study, output: str | Path) -> tuple[pd.DataFrame, pd.DataFram
     hc = read(output, 'hci_trajectories')         # store.read: during the report and in a finished one
     hc = hc if len(hc) else h
     if len(u):
-        u.insert(0, 'curve_id', ['ucj_' + identity_name({c: row[c] for c in UCJ_VARIANT}) for _, row in u.iterrows()])
+        u.insert(0, 'curve_id', ['ucj_' + ucj_curve_name(row) for _, row in u.iterrows()])     # pooled (U x U) and A x B: two curves
     curves = []
     extra = distinguishing(q) if len(q) else []
     for method, frame in [('QSENSE', q), ('UCJ', u)]:
@@ -72,7 +72,7 @@ def compare(study: Study, output: str | Path) -> tuple[pd.DataFrame, pd.DataFram
                 rounds = f", {level_label(first.rounds)} rounds" if pd.notna(first.rounds) else ''
                 label = f"{scorer_style(first.scorer)[0]}{rounds}, {first.angles}, {first.pp_rot}{knobs_text(first, extra, title=str)}"
             else:
-                label = f"UCJ reps={int(first.reps)}, {first.pp_rot}"
+                label = f"UCJ reps={int(first.reps)}{', strings pooled' if bool(first.get('pool_alpha_and_beta_strings', False)) else ''}, {first.pp_rot}"
             curves.append((dict(method=method, curve_id=cid, label=label, system=first.system, frame=first.frame),
                            g.rename(columns={'mean_dim': 'dim', 'geom_mean': 'err'})))
     for key, g in (hc.groupby(['system', 'frame', 'seed', 'eps'], sort=False) if len(hc) else []):

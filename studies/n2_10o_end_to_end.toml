@@ -21,12 +21,12 @@
 # sweep root, UCSF cache and report folder, state export on, the untargeted uniform baseline dropped (spin targeting is part of the method).
 # The comments above and the dated notes below describe the capped runs: their declaration is kept verbatim in
 # studies/old_adhoc_and_neg/n2_10o_end_to_end_seniority_capped_2026-10-22.toml, their data in experiments/N2_sweep_end_to_end_2026-10-22 and
-# results/n2/end_to_end. Same seed_salt, so replicates pair with the capped runs. Grid: exact PT in the headline and every state from round 1,
+# results/n2/old_adhoc_and_neg/end_to_end. Same seed_salt, so replicates pair with the capped runs. Grid: exact PT in the headline and every state from round 1,
 # and the spin-targeted uniform baseline, have replicates 1-3, 1e4-1e7 (adaptive arms R = 3 and 5); every other cell one replicate, 1e5-1e7,
 # R = 3 and 5. Launcher: experiments/n2_no_seniority_cap_reruns_2026-10-31.
 
 # Corrected 2026-10-31 11:50 (owner): the fixed-sector and uniform arms are over seniorities 0-2-4-6 only (uniform_senset below); only the sector admission arms have every
-# seniority. Those two arms had already run at every seniority (still on disk in this sweep root, sen0-2-4-6-8-10, no longer declared; report: results/n2/end_to_end_no_seniority_cap).
+# seniority. Those two arms had already run at every seniority (still on disk in this sweep root, sen0-2-4-6-8-10, no longer declared; report: results/n2/old_adhoc_and_neg/end_to_end_no_seniority_cap).
 
 # Extended 2026-11-04 (owner: "sampling from uniform distributions over the sector determinants ... run over all of them and also iron sulfur"): flat draws within each
 # state (main.py --flat_sampling_within_each_state: every determinant a UCSF state lists drawn with probability 1/n instead of |c|^2; a classical control, no prepared
@@ -48,7 +48,7 @@ label = "N$_2$ (cc-pVDZ, 10e,10o), adaptive sector selection (every seniority) a
 chem_acc_ha = 0.0016
 min_shots = 10000
 fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 10o) active space", "sector admission over every seniority; fixed sectors and uniform shot allocation over $\\Omega \\in \\{0, 2, 4, 6\\}$", "every EN-CSF angle capped at $\\pi/4$"]
-output_dir = "results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws_in_headline_rounds_3_and_5_for_headline_only_with_uniform_over_active_states"     # without the uniform-over-the-active-states curve: results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws_in_headline_rounds_3_and_5_for_headline_only, kept; fixed sectors and flat draws also at R = 3: results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws_in_headline, kept; flat draws in the ablations only, "uniform" not yet relabelled: results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws, kept; without the flat draws: results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6, kept; results/n2/end_to_end_no_seniority_cap: the same study before the 11:50 correction, kept
+output_dir = "results/n2/end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws_in_headline_rounds_3_and_5_for_headline_only_with_uniform_over_active_states"     # every earlier version of this report (without the uniform-over-the-active-states curve, before the flat draws, ...): moved on 2026-11-22 to results/n2/old_adhoc_and_neg/, whose README.md lists each one
 sweep_root = "experiments/N2_sweep_end_to_end_no_seniority_cap_2026-10-31"
 name_knobs = ["senset", "angles", "pp_rot"]
 held_fixed = { rounds = 3, window = 1, flat_sampling_within_each_state = false }
@@ -753,7 +753,6 @@ knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds",
 font_scale = 1.4          # every text size of the figures (owner, 2026-10-26; default 1.15)
 by_angles = true
 by_scorer = false
-drop_replicate_points = false
 
 [benchmark.hci]
 tol = 1e-8

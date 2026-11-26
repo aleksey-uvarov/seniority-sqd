@@ -36,25 +36,56 @@ def _same(a: Any, b: Any) -> bool:
     return a == b
 
 
-def match_file(path: Path, candidates: pd.DataFrame) -> pd.DataFrame:
+NOT_COMPARED = object()     # a knob of the file name that match_file does not compare
+
+
+def _key(value: Any) -> Any:
+    """A value as a dict key that matches as :func:`_same` compares: every missing value is one key (None)."""
+    return None if pd.isna(value) else value
+
+
+class Candidates:
+    """The candidate runs of one folder, indexed by their values of the knobs a round file's name compares (:func:`match_file`), one index
+    per set of knobs, each built once: a lookup per file instead of a scan of every candidate for each knob (owner, 2026-11-24: the report's
+    speed; the pairwise scan took 81 s of the N2 grid's report)."""
+
+    def __init__(self, frame: pd.DataFrame):
+        self.frame = frame
+        self.indexes: dict[tuple[str, ...], dict[tuple, list[int]]] = {}
+
+    def equal_to(self, values: dict[str, Any]) -> pd.DataFrame:
+        """The candidates whose every column in ``values`` equals its value (missing equals missing), in their order."""
+        if not values:
+            return self.frame
+        keys = tuple(values)
+        if keys not in self.indexes:
+            index: dict[tuple, list[int]] = {}
+            for position, row in enumerate(zip(*(self.frame[key].tolist() for key in keys))):
+                index.setdefault(tuple(map(_key, row)), []).append(position)
+            self.indexes[keys] = index
+        return self.frame.iloc[self.indexes[keys].get(tuple(map(_key, values.values())), [])]
+
+
+def match_file(path: Path, candidates: pd.DataFrame | Candidates) -> pd.DataFrame:
+    candidates = candidates if isinstance(candidates, Candidates) else Candidates(candidates)
     parsed = parse_round_file(path.name)
     if parsed is None:
-        return candidates.iloc[:0]
-    matched = candidates
-    for key, value in parsed.items():
-        if key in ('kind', 'sen_tag') or key not in matched:
-            continue
-        if key == 'sector_step' and len(matched):
-            # the name holds the step as given; the table holds none where sector admission alone decided (registry), which
-            # depends on the run's seniorities
-            same = [_same(run_step, growth_step_beyond_sector_admission(value, parsed.get('initial_sectors'), parse_senset(senset),
-                                                                        parsed.get('sector_admission_scorer')))
-                    for run_step, senset in zip(matched[key], matched['senset'])]
-            matched = matched.loc[same]
-        else:
-            matched = matched.loc[matched[key].map(lambda v: _same(v, value)).astype(bool)]
-        if matched.empty:
-            return matched
+        return candidates.frame.iloc[:0]
+    # not compared: a knob that is not in the name for this run (a run that ends by a threshold has no N, which the report fills with its
+    # cell's median shots)
+    compared = {key: value for key, value in parsed.items() if key not in ('kind', 'sen_tag') and key in candidates.frame
+                and not (key in KNOBS and not KNOBS[key].applies(parsed))}
+    step = compared.pop('sector_step', NOT_COMPARED)
+    matched = candidates.equal_to(compared)
+    if step is not NOT_COMPARED and len(matched):
+        # the name holds the step as given; the table holds none where sector admission alone decided (registry), which
+        # depends on the run's seniorities
+        same = [_same(run_step, growth_step_beyond_sector_admission(step, parsed.get('initial_sectors'), parse_senset(senset),
+                                                                    parsed.get('sector_admission_scorer')))
+                for run_step, senset in zip(matched['sector_step'], matched['senset'])]
+        matched = matched.loc[same]
+    if matched.empty:
+        return matched
     tag = parsed['sen_tag']
     allowed = {tag} if '-' in tag else {tag, '-'.join(map(str, range(0, int(tag) + 1, 2)))}
     matched = matched[matched.senset.isin(allowed)]
@@ -146,11 +177,14 @@ class MatchedHistory(NamedTuple):
 
 
 def round_sources(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None) -> pd.DataFrame:
-    """The adaptive rows (diagonalized and sample-only) at or above the study's minimum shots, with the folder of their round files."""
+    """The adaptive rows (diagonalized and sample-only) at or above the study's minimum shots or ending by a threshold, with the folder of
+    their round files."""
     source = runs.copy()
     if samples is not None:
         source = pd.concat([source, samples], ignore_index=True)
-    source = source[(source.method != 'uniform') & (source.shots >= study.min_shots)].copy()
+    # min_shots is a rule for the runs given an N: a run that ends by a threshold is never dropped for the shots it used (analysis.prepare)
+    ends_by_a_threshold = source['rounds_policy'].notna() if 'rounds_policy' in source else False
+    source = source[(source.method != 'uniform') & ((source.shots >= study.min_shots) | ends_by_a_threshold)].copy()
     source['round_parent'] = source.sample_jsonl.fillna(source.jsonl).map(lambda p: str(Path(p).parent))
     return source
 
@@ -160,7 +194,8 @@ def matched_histories(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | 
     source = round_sources(study, runs, samples)
     key_columns = [c for c in SAMPLE_KEYS if c in source]
     matches, issues = [], []
-    for parent, candidates in source.groupby('round_parent', sort=False):
+    for parent, frame in source.groupby('round_parent', sort=False):
+        candidates = Candidates(frame)
         for path in sorted((REPO_ROOT / parent).glob('round_history_*.csv')):
             found = match_file(path, candidates)
             identities = found.drop_duplicates(key_columns)
@@ -176,34 +211,63 @@ def matched_histories(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | 
     return matches, issues
 
 
-def load(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None) -> RoundTables:
+TABLES_CACHE_VERSION = 2       # of the cached history_tables: change it with what history_tables computes or reads (2: the estimated error)
+
+
+def summary_of(history: Path) -> Path:
+    return history.with_name(history.name.replace('round_history_', 'round_summary_', 1))
+
+
+def history_tables(path: Path) -> dict[str, Any]:
+    """The round tables of one round_history file, as records: per round (``metrics``, joined to the fields of its round_summary), per round
+    and seniority (``sectors``), the score statistics and the score histogram; ``summary``: whether the file has a round_summary."""
+    history = pd.read_csv(path)
+    round_metrics, sector_metrics = history_metrics(history)
+    summary_path = summary_of(path)
+    if summary_path.exists():
+        summary = pd.read_csv(summary_path, dtype={'active_sectors': str})     # "0-2-4": a single "10" would read as a number
+        if 'round' not in summary or summary.duplicated('round').any():
+            raise ValueError('Missing/duplicate round in summary')
+        # Summary is authoritative for intermediate solve and determinant counts, and for the seniority sectors
+        # open in each round (sector growth) and the states admitted (sector admission); and for the rebuilt states, the seconds
+        # of the rebuild and whether this run read it from the cache (a "hit" keeps the seconds of the call that built it); and for the
+        # run's estimate of the error of each round's psi_0 (main.py --rounds_policy_estimated_error_threshold; absent otherwise).
+        fields = ['round', 'new_this_round', 'enriched_this_round', 'cumulative_unique_dets', 'E0', 'diag_tol',
+                  'active_sectors', 'n_admitted', 'n_candidates', 'n_newly_admitted', 'rebuild_seconds_total', 'rebuild_cache',
+                  'second_order_energy_outside_the_bag', 'second_order_energy_in_admitted_states',
+                  'second_order_energy_outside_admitted_states', 'second_order_determinants_skipped_by_guard']
+        round_metrics = round_metrics.merge(summary[[c for c in fields if c in summary]], on='round', how='left', validate='one_to_one')
+    return dict(metrics=round_metrics.to_dict('records'), sectors=sector_metrics.to_dict('records'),
+                statistics=score_statistics(history).to_dict('records'), histogram=score_histogram(history).to_dict('records'),
+                summary=summary_path.exists())
+
+
+def load(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None, cache: Path | None = None) -> RoundTables:
+    """The round tables of every matched history file (:func:`matched_histories`). ``cache``: the folder that keeps each file's tables
+    (:func:`history_tables`) under the content hashes of the file and its round_summary (owner, 2026-11-24: the report's speed; reading and
+    scoring every file again took 330 s of the N2 grid's report); None computes every one."""
+    from .round_states import _cached, file_hash        # round_states imports this module
     rows, metrics, sectors, links, statistics, histograms = [], [], [], [], [], []
     matches, issues = matched_histories(study, runs, samples)
     for path, found, identity in matches:
         try:
-            history = pd.read_csv(path)
-            round_metrics, sector_metrics = history_metrics(history)
-            summary_path = path.with_name(path.name.replace('round_history_', 'round_summary_', 1))
-            if summary_path.exists():
-                summary = pd.read_csv(summary_path, dtype={'active_sectors': str})     # "0-2-4": a single "10" would read as a number
-                if 'round' not in summary or summary.duplicated('round').any():
-                    raise ValueError('Missing/duplicate round in summary')
-                # Summary is authoritative for intermediate solve and determinant counts, and for the seniority sectors
-                # open in each round (sector growth) and the states admitted (sector admission).
-                fields = ['round', 'new_this_round', 'enriched_this_round', 'cumulative_unique_dets', 'E0', 'diag_tol',
-                          'active_sectors', 'n_admitted', 'n_candidates', 'n_newly_admitted']
-                round_metrics = round_metrics.merge(summary[[c for c in fields if c in summary]], on='round', how='left', validate='one_to_one')
+            if cache is None:
+                tables = history_tables(path)
             else:
+                summary = summary_of(path)
+                key = f'{file_hash(path)}_{file_hash(summary) if summary.exists() else "no_summary"}_v{TABLES_CACHE_VERSION}'
+                tables = _cached(cache / f'{key}.json', lambda: history_tables(path))
+            if not tables['summary']:
                 issues.append(dict(file=display_path(path), issue='missing_round_summary', candidates=1))
         except (ValueError, OSError, pd.errors.ParserError) as exc:
             issues.append(dict(file=display_path(path), issue=str(exc), candidates=1))
             continue
         run = len(rows)
         rows.append({'run': run, **identity})
-        metrics += [{'run': run, **row} for row in round_metrics.to_dict('records')]
-        sectors += [{'run': run, **row} for row in sector_metrics.to_dict('records')]
-        statistics += [{'run': run, **row} for row in score_statistics(history).to_dict('records')]
-        histograms += [{'run': run, **row} for row in score_histogram(history).to_dict('records')]
+        metrics += [{'run': run, **row} for row in tables['metrics']]
+        sectors += [{'run': run, **row} for row in tables['sectors']]
+        statistics += [{'run': run, **row} for row in tables['statistics']]
+        histograms += [{'run': run, **row} for row in tables['histogram']]
         for _, row in found[found.kind != 'sample'].drop_duplicates(['jsonl', 'line']).iterrows():
             links.append({'run': run, **{c: row[c] for c in PROCESSING if c in row},
                           'jsonl': row.jsonl, 'line': row.line, 'final_error': row.err,
@@ -228,11 +292,12 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
         prefix: str = '') -> tuple[pd.DataFrame, pd.DataFrame]:
     """Round diagnostics of every non-uniform sample: the matched runs (csv/round_runs.csv), per-round metrics, seniority shot shares, the
     history-to-run links and the round scores, each table with the run id only; the files that could not be matched to exactly one sample are
-    listed in round_diagnostics.md, which names the tables as the report leaves them (``prefix``: report.prefix_files)."""
+    listed in round_diagnostics.md, which names the tables as the report leaves them (``prefix``: report.prefix_files). Each history file's
+    tables are kept in the report's ``cache/round_tables`` (:func:`load`)."""
     output = Path(output_dir or study.output_dir)
     csv = output / 'csv'
     csv.mkdir(parents=True, exist_ok=True)
-    tables = load(study, runs, samples)
+    tables = load(study, runs, samples, cache=output / 'cache' / 'round_tables')
     # the score histogram is drawn for the headline experiment only (figures.round_score_distribution, every R): only its runs are kept
     headline = {k: v for k, v in experiments_as_conditions(study, study.sections.get('benchmark', {}).get('qsense', {})).items() if k != 'rounds'}
     drawn = set(restrict(tables.runs, headline).run) if headline and len(tables.runs) else set()

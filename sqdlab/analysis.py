@@ -20,7 +20,7 @@ from en_csf_angle_options import (DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE, EN_CSF_ANG
 from .columns import CELL, KNOB_COLUMNS
 from .config import Study
 from .registry import KNOBS, NO_ROTATION
-from .stats import geometric_summary
+from .stats import figure_error_mean, geometric_summary
 
 
 def add_scorer(frame: pd.DataFrame) -> pd.DataFrame:
@@ -35,8 +35,14 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
 
     ``S2_headline`` is <S^2> of the reported energy (after the rotation when there is one).
     ``t_end_to_end`` is a processing call's wall time plus its matched sampling call's; the
-    processing time alone is ``t_processing``."""
-    out = frame[frame["shots"] >= study.min_shots].copy()
+    processing time alone is ``t_processing``.
+
+    A run that ends by a threshold (``registry.ends_by_a_threshold``: ``rounds_policy`` set) has no N and no R; its cell is placed at the
+    mean of its replicates' ``shots_used`` (owner, 2026-11-23: a cost adds up; each run's own shots stay in that column), so it sits on
+    the shot axis of every figure and table, and it counts as adaptive wherever a row with R does. ``min_shots`` is a rule for the runs given an N: such a run is never dropped
+    for the shots it used."""
+    frame = place_runs_that_end_by_a_threshold(frame)
+    out = frame[(frame["shots"] >= study.min_shots) | _ends_by_a_threshold(frame)].copy()
     if "method" in out:
         out = add_scorer(out)
     unrotated = (out["pp_rot"] == "none") | (out.get("energy_reported", "after") == "before")
@@ -54,7 +60,7 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
         # 1 for uniform sampling; undefined for uniform_sectors, which has no scorer to split the budget against
         spread = (e > 0) & ~flag
         out["uniform_budget_share"] = (out["round1_budget_share"].where(~spread, (e + (1 - e) / out["rounds"]).round(4))
-                                       .where(out["rounds"].notna(), 1.0).where(out["method"] != "uniform_sectors"))
+                                       .where(_adaptive(out), 1.0).where(out["method"] != "uniform_sectors"))
     if "initial_sectors" in out:
         # gradual sector growth: the knob (True where the funded sectors expand over the rounds: a growth schedule, in the runs until
         # 2026-11-17, or sector admission from its initial sectors), False rather than missing for uniform sampling, so a
@@ -67,13 +73,14 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
         scorer, threshold = _column(out, "sector_admission_scorer"), pd.to_numeric(_column(out, "sector_admission_threshold"))
         admission = scorer.astype(str) + "_" + threshold.map(lambda v: f"{v:g}", na_action="ignore").astype(str)
         out["sector_selection"] = (admission.where(scorer.notna(), "growth").where(growth, "all_states")
-                                   .where(out["rounds"].notna() if "rounds" in out else True))
+                                   .where(_adaptive(out) if "rounds" in out else True))
         legacy = pd.to_numeric(_column(out, "first_round_share"))
         declared = _column(out, "first_round_uniform_frac").where(lambda v: v.notna(), legacy.map(lambda v: f"{v:g}", na_action="ignore"))
-        out["round1_share"] = declared.where(declared.notna(), "even").where(growth, "none")
+        # a run that ends by a threshold gives b shots to each seed state in round 1: no share of a total
+        out["round1_share"] = declared.where(declared.notna(), "even").where(growth, "none").where(~_ends_by_a_threshold(out))
         # the en-csf angle options as ablation factors (en_csf_angle_options; the knobs read legacy values as current ones):
         # undefined without rounds or without en-csf angles
-        adaptive = out["rounds"].notna() if "rounds" in out else pd.Series(True, index=out.index)
+        adaptive = _adaptive(out) if "rounds" in out else pd.Series(True, index=out.index)
         en_csf = adaptive & (_column(out, "angles") == "en-csf")
         out["angle_reference"] = _column(out, "en_csf_angle_reference").where(en_csf)
         # the donor source: "none" when the angles are not rebuilt
@@ -91,6 +98,27 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
     if "t_sample_total" in out:
         out["t_end_to_end"] = out["t_total"].where(out["kind"] != "pp", out["t_total"] + out["t_sample_total"])
         out["t_processing"] = out["t_total"].where(out["kind"] == "pp")
+    return out
+
+
+def _ends_by_a_threshold(frame: pd.DataFrame) -> pd.Series:
+    return _column(frame, "rounds_policy").notna()
+
+
+def _adaptive(frame: pd.DataFrame) -> pd.Series:
+    """Adaptive rows: those with R, and those that end by a threshold (no R)."""
+    return frame["rounds"].notna() | _ends_by_a_threshold(frame)
+
+
+def place_runs_that_end_by_a_threshold(frame: pd.DataFrame) -> pd.DataFrame:
+    """``shots`` of a run that ends by a threshold: the mean ``shots_used`` of its cell's replicates (it has no N of its own)."""
+    late = _ends_by_a_threshold(frame)
+    if not late.any():
+        return frame
+    out = frame.copy()
+    keys = [c for c in CELL if c in out and c != "shots"]
+    mean = out[late].groupby(keys, dropna=False)["shots_used"].transform("mean")
+    out.loc[late, "shots"] = mean.round()
     return out
 
 
@@ -133,18 +161,19 @@ def replicate_values(frame: pd.DataFrame, value: str) -> pd.Series:
 
 def summarize(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
     """Per group of ``keys``: replicates ``n``, geometric mean error and its
-    multiplicative SEM, mean and standard deviation (over replicates) of the diagonalized dimension, the rows whose reported spin is unknown,
-    and the error floor (the eigensolver tolerance the errors are clamped at)."""
+    multiplicative SEM, the figure mean of the error with its one-SD error bar (``stats.figure_error_mean``), mean and standard deviation
+    (over replicates) of the diagonalized dimension, the rows whose reported spin is unknown, and the error floor (the eigensolver tolerance
+    the errors are clamped at)."""
     rows = []
     for key, group in frame.groupby(keys, dropna=False, sort=False):
         key = key if isinstance(key, tuple) else (key,)
-        dims = replicate_values(group, "dim")
-        rows.append({**dict(zip(keys, key)), **geometric_summary(replicate_values(group, "err")),
+        dims, errors = replicate_values(group, "dim"), replicate_values(group, "err")
+        rows.append({**dict(zip(keys, key)), **geometric_summary(errors), **figure_error_mean(errors),
                      "mean_dim": dims.mean(), "std_dim": dims.std(ddof=1) if len(dims) > 1 else np.nan,
                      "n_spin_unknown": int(group["S2_headline"].isna().sum()) if "S2_headline" in group else len(group),
                      "err_floor": group["err_floor"].max() if "err_floor" in group else np.nan})
-    return pd.DataFrame(rows, columns=[*keys, "n", "geom_mean", "geom_sem_factor", "geom_sd_factor", "mean_dim", "std_dim", "n_spin_unknown",
-                                       "err_floor"])
+    return pd.DataFrame(rows, columns=[*keys, "n", "geom_mean", "geom_sem_factor", "geom_sd_factor", "error_mean", "error_low", "error_high",
+                                       "mean_dim", "std_dim", "n_spin_unknown", "err_floor"])
 
 
 def replicate_points(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
@@ -404,11 +433,18 @@ def ablation_grid(spec: Mapping[str, Any], data: pd.DataFrame, max_rows: int = 8
     if len(combos) > max_rows:
         raise ValueError(f"ablation {name!r} needs {len(combos)} panel rows (> {max_rows}); narrow its filter")
     together = ["method", "amp_access"] if spec.get("curves_by") == "scorer" else [spec.get("curves_by")]      # the scorer is method and access
-    others = [c for c in CELL if c not in ("shots", "condition", "group", "system", factor, *rows, *spec.get("defined_by", []), *together)]
+    # a knob that applies only at some levels of the factor (registry depends_on, e.g. the EN-CSF angle cap with the angle source) comes with
+    # the factor: it may differ between its levels, never inside one
+    with_factor = [c for c in CELL if c in KNOBS and factor in KNOBS[c].depends_on]
+    others = [c for c in CELL if c not in ("shots", "condition", "group", "system", factor, *rows, *spec.get("defined_by", []), *together,
+                                           *with_factor)]
     by = spec.get("curves_by")
     curves = [{by: value} for value in pd.unique(frame[by])] if by else [{}]       # a setting may differ between curves, never inside one
     extra = sorted({c for system in frame.system.unique() for combo in combos for curve in curves
-                    for c in varying(panel_rows(frame[frame.system == system], {**combo, **curve}), others)})
+                    for c in varying(panel_rows(frame[frame.system == system], {**combo, **curve}), others)}
+                   | {c for system in frame.system.unique() for combo in combos for curve in curves
+                      for _, level in panel_rows(frame[frame.system == system], {**combo, **curve}).groupby(factor, dropna=False)
+                      for c in varying(level, with_factor)})
     if extra:
         raise ValueError(f"ablation {name!r}: {extra} vary inside a panel; narrow its filter or list them in blocks")
     for system in frame.system.unique():

@@ -235,6 +235,20 @@ def test_ucj_driver_args() -> None:
         ucj_driver_args({"reps": [1], "shots": [1], "split_spins": [False], "window": [1]})
 
 
+def test_ucj_pooled_strings_knob_is_off_unless_declared_true() -> None:
+    from sqdlab.registry import UCJ_KNOBS
+    knobs = {"reps": [3], "shots": [100, 1000], "split_spins": [True], "pp_rot": ["none"]}
+    plain = ucj_driver_args(knobs)
+    assert "--pool-alpha-and-beta-strings" not in plain             # a study without the knob: the call it always made
+    pooled = ucj_driver_args({**knobs, "pool_alpha_and_beta_strings": [True]})
+    assert _flag(pooled, "--pool-alpha-and-beta-strings") == "true"
+    i = pooled.index("--pool-alpha-and-beta-strings")
+    assert pooled[:i] + pooled[i + 2:] == plain                     # the flag is the only difference
+    with pytest.raises(SchemaError):
+        ucj_driver_args({**knobs, "pool_alpha_and_beta_strings": [False]})      # off is the absence of the knob
+    assert UCJ_KNOBS["pool_alpha_and_beta_strings"].name_token(True) == "poolalphaandbetastrings"
+
+
 def test_distinct_sidecars_cannot_alias_sweep_output_directory():
     from sqdlab.config import _groups, ConfigError
     with pytest.raises(ConfigError, match='duplicate directory'):

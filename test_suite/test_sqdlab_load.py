@@ -281,6 +281,17 @@ def test_load_ucj_resolves_systems_and_drops_incomplete_rows(tmp_path: Path) -> 
     assert load_ucj(study).empty                                   # empty file: reported, not a crash
 
 
+def test_load_ucj_reads_pooled_strings_and_a_record_without_the_field_is_unpooled(tmp_path: Path) -> None:
+    study = load_study(write_study(tmp_path))
+    _ucj_csv(tmp_path, UCJ_ROWS)                                  # every record before 2026-11-25: no pool_alpha_and_beta_strings field
+    assert list(load_ucj(study)["pool_alpha_and_beta_strings"]) == [False, False]
+    _ucj_csv(tmp_path, UCJ_ROWS.assign(pool_alpha_and_beta_strings=["False", "True", "False", "False"]))
+    assert list(load_ucj(study)["pool_alpha_and_beta_strings"]) == [False, True]
+    report = LoadReport()                                         # pooled without split spins: not a record the driver writes
+    _ucj_csv(tmp_path, UCJ_ROWS.assign(pool_alpha_and_beta_strings=["True", "True", "False", "False"]))
+    assert list(load_ucj(study, report)["split_spins"]) == [True]
+
+
 def test_ucj_separate_invocations_keep_study_replicates(tmp_path: Path) -> None:
     from sqdlab.diagnose import replicate_values
     study = load_study(write_study(tmp_path))

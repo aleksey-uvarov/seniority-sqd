@@ -156,8 +156,9 @@ def test_plot_helpers_handle_object_dtype_and_decimal_system_names(tmp_path):
     from sqdlab import plots
     fig, axes = plots.grid(1, 1)
     # Concatenating a missing baseline can leave numeric data with object dtype; zero errors stay off log axes.
-    frame = pd.DataFrame({'shots': [10000, 100000, 1000000], 'err': [.01, .001, 0.], 'band': [1.1, 1.2, np.nan]}, dtype=object)
-    plots.curve(axes[0, 0], frame.shots, frame.err, factor=frame.band, label='QSENSE')
+    frame = pd.DataFrame({'shots': [10000, 100000, 1000000], 'err': [.01, .001, 0.], 'low': [.005, .0005, np.nan], 'high': [.02, .002, np.nan]},
+                         dtype=object)
+    plots.curve(axes[0, 0], frame.shots, frame.err, ylow=frame.low, yhigh=frame.high, label='QSENSE')
     assert len(axes[0, 0].lines[0].get_xdata()) == 2
     plots.save(fig, tmp_path / 'benchmark_error_vs_shots_1.10')
     assert (tmp_path / 'benchmark_error_vs_shots_1.10.png').exists() and (tmp_path / 'benchmark_error_vs_shots_1.10.pdf').exists()
@@ -394,3 +395,34 @@ def test_round_tables_join_their_runs_settings(tmp_path):
     joined = read_rounds(tmp_path, 'round_metrics')
     assert joined.system.tolist() == ['2.50', '2.50', '1.10'] and joined.history_file.tolist() == ['b.csv', 'b.csv', 'a.csv']
     assert read_rounds(tmp_path, 'sector_shots').empty
+
+
+def test_figures_and_tables_refuse_csv_files_of_an_incomplete_or_stale_report(tmp_path):
+    """--only figures_and_tables (report.redraw) reads the csv files of the last complete report: refused without its README's list,
+    with a listed file missing, or with one older than a run record."""
+    import os
+    from sqdlab.report import CSV_LINE, why_not_redrawn
+    record = tmp_path / 'runs.jsonl'
+    record.write_text('{}\n')
+    runs, samples = pd.DataFrame({'jsonl': [str(record)]}), pd.DataFrame(columns=['jsonl'])
+    assert 'no complete report' in why_not_redrawn(tmp_path, runs, samples)
+    (tmp_path / 'csv').mkdir()
+    (tmp_path / 'README.md').write_text(f'# x\n\n{CSV_LINE}`a.csv`, `b.csv`).\n')
+    (tmp_path / 'csv' / 'a.csv').write_text('x\n1\n')
+    assert 'lacks b.csv' in why_not_redrawn(tmp_path, runs, samples)
+    (tmp_path / 'csv' / 'b.csv').write_text('x\n1\n')
+    assert why_not_redrawn(tmp_path, runs, samples) is None
+    # a declared table of baseline runs newer than the csv files (sqdlab.benchmark_curves, 2026-11-25) is a stale input too
+    table = tmp_path / 'baseline_runs.csv'
+    table.write_text('x\n1\n')
+    os.utime(table, ((tmp_path / 'csv' / 'a.csv').stat().st_mtime + 60,) * 2)
+    assert 'older than the run record' in why_not_redrawn(tmp_path, runs, samples, inputs=[table])
+    assert why_not_redrawn(tmp_path, runs, samples) is None
+    os.utime(tmp_path / 'csv' / 'a.csv', (record.stat().st_mtime - 60,) * 2)
+    assert 'older than the run record' in why_not_redrawn(tmp_path, runs, samples)
+
+
+def test_the_redraw_names_no_local_after_a_module_it_calls():
+    # 2026-11-25: a local list named `tables` in report.redraw hid the tables module (AttributeError in --only figures_and_tables)
+    from sqdlab import report
+    assert not {'tables', 'figures', 'benchmark_curves', 'plots'} & set(report.redraw.__code__.co_varnames)

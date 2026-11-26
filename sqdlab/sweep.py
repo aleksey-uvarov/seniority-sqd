@@ -115,7 +115,9 @@ def plan(study: Study, exp: Experiment, *, replicates=None, only=None, processin
                     cache_path=REPO_ROOT/exp.cache_dir/key
                     if key not in warmups and not (cache_path/'manifest.json').is_file():
                         warm={name:(value,) for name,value in fixed.items()}
-                        warm['shots']=(min(knobs['shots']),)      # the experiment's smallest budget: a warm-up fails exactly where a real run would (fewer shots than UCSF states)
+                        # the experiment's smallest budget: a warm-up fails exactly where a real run would (fewer shots than UCSF states); a
+                        # run that ends by a threshold has none, and its smallest fixed shots b stand in
+                        warm['shots']=(min(knobs['shots'] if 'shots' in knobs else knobs['shots_per_round_policy_fixed_shots']),)
                         warm=applicable_knobs(warm,'uniform')
                         # named by the molecule file and the cache-keying knobs, like an experiment
                         name='_'.join([Path(molecule).name,*(KNOBS[n].name_token(v) for n,v in fixed.items())])
