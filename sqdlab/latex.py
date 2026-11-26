@@ -35,7 +35,8 @@ def write_table(frame: pd.DataFrame, path: str | Path, caption: str, *, long: bo
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     caption = caption if raw else escape_outside_math(caption)
-    text = frame.to_latex(index=False, escape=not raw, na_rep='--', longtable=long, float_format=lambda x: f'{x:.0f}' if abs(x) >= 1e4 else f'{x:.4g}',
+    text = frame.to_latex(index=False, escape=not raw, na_rep='--', longtable=long,
+                          float_format=lambda x: f'{x:.0f}' if abs(x) >= 1e4 else f'{x:.4g}',
                           caption=caption)
     path.write_text(boxed_caption(text, caption))
 

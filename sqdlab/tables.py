@@ -125,7 +125,8 @@ def headline(comparison: pd.DataFrame, study: Study, out: TableDir) -> list[str]
     sets = list(dict.fromkeys(comparison['senset'].dropna().astype(str))) if 'senset' in comparison else []
     rows = []
     for _, r in comparison.iterrows():
-        rows.append({'System': system_label(study, r.system), **({r'$\Omega$ set': escape(str(r.senset))} if len(sets) > 1 else {}), 'Scorer': scorer_name(r.scorer),
+        rows.append({'System': system_label(study, r.system), **({r'$\Omega$ set': escape(str(r.senset))} if len(sets) > 1 else {}),
+                     'Scorer': scorer_name(r.scorer),
                      'R': '--' if pd.isna(r.rounds) else plots.level_label(r.rounds), '$N$': shots_label(r.shots),
                      r'Adaptive $|\Delta E|$ (mHa)': error_cell(r.geom_mean_qsense, r.geom_sem_factor_qsense, study.chem_acc_ha),
                      'Adaptive $D$': dim_cell(r.mean_dim_qsense, r.std_dim_qsense),
@@ -136,8 +137,10 @@ def headline(comparison: pd.DataFrame, study: Study, out: TableDir) -> list[str]
                               r.rounds if pd.notna(r.rounds) else 0, r.shots)})
     table = pd.DataFrame(rows).sort_values('_key').drop(columns='_key')
     frames = comparison[['frame', 'frame_ucj']].dropna().drop_duplicates() if {'frame', 'frame_ucj'} <= set(comparison) else pd.DataFrame()
-    across = '; '.join(f'UCJ-SQD in the {escape(str(u))} frame, the adaptive runs in the {escape(str(f))} frame' for f, u in frames.itertuples(index=False) if f != u)
-    return write(out, 'headline', table, source=comparison, caption='Declared headline scorers against the best-reps UCJ-SQD on both cost axes. Error: geometric mean in mHa '
+    across = '; '.join(f'UCJ-SQD in the {escape(str(u))} frame, the adaptive runs in the {escape(str(f))} frame'
+                       for f, u in frames.itertuples(index=False) if f != u)
+    return write(out, 'headline', table, source=comparison,
+                 caption='Declared headline scorers against the best-reps UCJ-SQD on both cost axes. Error: geometric mean in mHa '
                  'with the multiplicative SEM; underlined: at or below chemical accuracy. $D$: mean $\\pm$ standard deviation of the diagonalized '
                  'dimension. Fold$_E$ = UCJ error / adaptive error (above 1: adaptive more accurate); Fold$_D$ = adaptive $D$ / UCJ $D$ '
                  '(above 1: adaptive diagonalizes more determinants). UCJ has no spin completion; -- means no matched baseline.'
@@ -182,7 +185,8 @@ def scorer_comparison(subset: pd.DataFrame, best: pd.DataFrame, study: Study, ou
                 add(system, condition, np.nan, r.shots, {'uniform': r})
     note = ('Every scorer of the main-analysis subset at each shot budget, per experiment and round count; the last column is the best-reps '
             'UCJ-SQD of the headline. ')
-    return write(out, 'scorers', pd.DataFrame(errors), source=subset, caption=note + 'Absolute energy error: geometric mean in mHa with the multiplicative SEM '
+    return write(out, 'scorers', pd.DataFrame(errors), source=subset,
+                 caption=note + 'Absolute energy error: geometric mean in mHa with the multiplicative SEM '
                  '(bold: best scorer in the row; underlined: at or below chemical accuracy).', raw=True)
 
 
@@ -199,16 +203,20 @@ def per_seniority_best(data: pd.DataFrame, best: pd.DataFrame, study: Study, out
     out_rows = []
     for r in winners.itertuples():
         u = best[(best.system == r.system) & (best.shots == r.shots)] if len(best) else best
-        config = ', '.join(f'{plots.knob_title(c)} {escape_outside_math(plots.level_label(getattr(r, c), c))}' for c in config_keys(winners) if c != 'scorer')
+        config = ', '.join(f'{plots.knob_title(c)} {escape_outside_math(plots.level_label(getattr(r, c), c))}'
+                           for c in config_keys(winners) if c != 'scorer')
         out_rows.append({'System': system_label(study, r.system), r'$\Omega$ set': escape(r.senset), '$N$': shots_label(r.shots),
-                         'Experiment': escape_outside_math(study.experiments[r.condition].label) if r.condition in study.experiments else escape(r.condition),
+                         'Experiment': escape_outside_math(study.experiments[r.condition].label)
+                                       if r.condition in study.experiments else escape(r.condition),
                          'Best configuration': scorer_name(r.scorer) + (', ' + config if config else ''),
-                         r'Adaptive $|\Delta E|$ (mHa)': error_cell(r.geom_mean, r.geom_sem_factor, study.chem_acc_ha, floor=getattr(r, 'err_floor', np.nan)),
+                         r'Adaptive $|\Delta E|$ (mHa)': error_cell(r.geom_mean, r.geom_sem_factor, study.chem_acc_ha,
+                                                                     floor=getattr(r, 'err_floor', np.nan)),
                          'Adaptive $D$': dim_cell(r.mean_dim, r.std_dim),
                          r'UCJ $|\Delta E|$ (mHa)': error_cell(u.geom_mean.iloc[0], u.geom_sem_factor.iloc[0], study.chem_acc_ha) if len(u) else '--',
                          r'Fold$_E$': sig(u.geom_mean.iloc[0] / r.geom_mean, 2) if len(u) else '--',
                          r'Fold$_D$': sig(r.mean_dim / u.mean_dim.iloc[0], 2) if len(u) else '--'})
-    return write(out, 'per_seniority_best', pd.DataFrame(out_rows), source=rows, caption='Lowest-error configuration for each seniority set and shot budget, against the '
+    return write(out, 'per_seniority_best', pd.DataFrame(out_rows), source=rows,
+                 caption='Lowest-error configuration for each seniority set and shot budget, against the '
                  'best-reps UCJ-SQD (Fold$_E$ = UCJ / adaptive error; Fold$_D$ = adaptive / UCJ dimension). Everything else at the main-analysis defaults.',
                  raw=True)
 
@@ -229,7 +237,8 @@ def accuracy_tables(subset: pd.DataFrame, study: Study, out: TableDir) -> list[s
     reached = pd.DataFrame(reached)
     reached['rank'] = reached.groupby('system').first_shots.rank(method='min')
     reached = labelled(reached.sort_values(['system', 'rank', 'final_error']), study)
-    return write(out, 'shots_to_accuracy', reached, source=subset, caption='First observed shot budget at which each configuration of the main-analysis '
+    return write(out, 'shots_to_accuracy', reached, source=subset,
+                 caption='First observed shot budget at which each configuration of the main-analysis '
                  'subset reaches chemical accuracy (blank: not reached), ranked; the final error is at the largest budget.')
 
 
@@ -278,7 +287,8 @@ def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, ou
                     row[f'{ratio}: $D$'] = sig(r.mean_dim / base.mean_dim, 2) if ok else '--'
                 rows.append(row)
     facts = contrast_text(study, spec, frame, contrast_rows(spec, data) if paired else None, effects, tests, warn=True)      # the figure stays quiet
-    caption = (f"{escape_outside_math(spec.get('description', section.capitalize() + '.'))} {escape_outside_math(facts)} Error: geometric mean in mHa with the multiplicative SEM (underlined: at or below chemical "
+    caption = (f"{escape_outside_math(spec.get('description', section.capitalize() + '.'))} {escape_outside_math(facts)} "
+               f"Error: geometric mean in mHa with the multiplicative SEM (underlined: at or below chemical "
                f"accuracy); $D$: mean $\\pm$ standard deviation of the diagonalized dimension. Ratio columns are the level over the reference "
                f"({escape_outside_math(plots.level_label(reference, factor))}); below 1 the level has the lower error or dimension.")
     name = contrast_name(section, spec)
@@ -294,7 +304,8 @@ def ablation_tables(study: Study, data: pd.DataFrame, tests: pd.DataFrame, by_sh
     """Write one table per declared ablation and the table of their tests; returns the names written."""
     made = [name for spec in contrast_specs(study, 'ablation') for name in ablation_table(study, spec, data, out, 'ablation', by_shots, tests)]
     if len(tests):
-        tested_apart = [c for c in ('scorer', 'angles', 'rounds') if c in tests and tests[c].notna().any()]       # curves_by values, each tested on its own
+        tested_apart = [c for c in ('scorer', 'angles', 'rounds')
+                        if c in tests and tests[c].notna().any()]       # curves_by values, each tested on its own
         shown = tests.reindex(columns=['ablation', *tested_apart, 'test', 'level', 'fold', 'ci_low', 'ci_high', 'n', 'p', 'q', 'r_squared'])
         shown['level'] = shown.level.map(clean_level)
         made += write(out, 'ablation_tests', shown, 'Declared ablations. fold = exp(gamma). Paired: the geometric-mean error of the level over '
@@ -316,16 +327,19 @@ def baseline_tables(ucj: pd.DataFrame, accuracy: pd.DataFrame, study: Study, out
         columns = sorted(ucj.reps.dropna().unique())
         ucj = with_ucj_pooling(ucj)        # pooled (U x U) and A x B rows: separate rows, a column only when some are pooled
         any_pooled = bool(ucj['pool_alpha_and_beta_strings'].any())
-        for (system, frame, source, rotation, split, pooled, tol, shots), g in ucj.groupby(['system', 'frame', 'source', 'pp_rot', 'split_spins',
-                                                                                         'pool_alpha_and_beta_strings', 'tol', 'shots'], sort=True, dropna=False):
-            row = {'System': system_label(study, system), 'Frame': escape(str(frame)), 'Source': escape(str(source)), 'Rotation': escape(str(rotation)),
+        for (system, frame, source, rotation, split, pooled, tol, shots), g in ucj.groupby(
+                ['system', 'frame', 'source', 'pp_rot', 'split_spins', 'pool_alpha_and_beta_strings', 'tol', 'shots'],
+                sort=True, dropna=False):
+            row = {'System': system_label(study, system), 'Frame': escape(str(frame)), 'Source': escape(str(source)),
+                   'Rotation': escape(str(rotation)),
                    'Split spins': plots.level_label(split), **({'Strings pooled': plots.level_label(bool(pooled))} if any_pooled else {}),
                    'Tolerance': plots.level_label(tol), '$N$': shots_label(shots)}
             for reps in columns:
                 r = g[g.reps == reps]
                 row[f'reps = {int(reps)}'] = error_cell(r.geom_mean.iloc[0], r.geom_sem_factor.iloc[0], study.chem_acc_ha) if len(r) else '--'
             rows.append(row)
-        made += write(out, 'ucj_reps', pd.DataFrame(rows), 'UCJ-SQD absolute energy error (mHa, geometric mean with the multiplicative SEM; underlined: '
+        made += write(out, 'ucj_reps', pd.DataFrame(rows),
+                      'UCJ-SQD absolute energy error (mHa, geometric mean with the multiplicative SEM; underlined: '
                       'at or below chemical accuracy) against the number of UCJ repetition layers. Legacy data are included only if the study '
                       'declares them.', raw=True)
     if len(accuracy):
@@ -362,7 +376,8 @@ def matched_dimension_table(study: Study, output: Path, cells: pd.DataFrame, out
                           'HCI / QSENSE': ['--' if pd.isna(v) else f'{v:.3g}' for v in matched.error_ratio_hci_over_qsense]})
     return write(out, 'hci_matched_dimension', table, 'HCI against the headline QSENSE curves at equal diagonalized dimension: at each HCI '
                  'selection threshold, the QSENSE error log-log interpolated at the HCI point\'s dimension (never extrapolated: -- outside the QSENSE '
-                 'range), and the ratio of the two errors (below 1: HCI more accurate). The other QSENSE curves: ' + escape('sqdlab.dimension_comparison.compare.'),
+                 'range), and the ratio of the two errors (below 1: HCI more accurate). The other QSENSE curves: '
+                 + escape('sqdlab.dimension_comparison.compare.'),
                  raw=True, source=matched)
 
 
@@ -398,7 +413,8 @@ def final_state_table(study: Study, output: Path, out: TableDir) -> list[str]:
         circuit, ucj = baseline_rows('ucj_circuit', system), baseline_rows('ucj_sqd', system)
         ucj = ucj[ucj.shots == shots] if len(ucj) else ucj
         hci = nearest_hci(baselines, system, last.frame.iloc[0], last.bag_size.mean()) if len(baselines) else baselines
-        row = {'System': system_label(study, system), '$R$': f'{int(rounds)}', '$N$': escape_outside_math(shots_label(shots)), 'Seeds': f'{last.seed.nunique()}',
+        row = {'System': system_label(study, system), '$R$': f'{int(rounds)}', '$N$': escape_outside_math(shots_label(shots)),
+               'Seeds': f'{last.seed.nunique()}',
                'UCJ circuit': infidelity_cell(circuit.infidelity.iloc[0]) if len(circuit) else '--',
                'QSENSE preparations, whole run': infidelity_cell(figure_mean(1 - whole.preparation_fidelity)
                                                                  if len(whole) == len(last) and whole.preparation_fidelity.notna().all() else np.nan),
@@ -407,7 +423,8 @@ def final_state_table(study: Study, output: Path, out: TableDir) -> list[str]:
                'UCJ-SQD final': infidelity_cell(figure_mean(ucj.infidelity)) if len(ucj) else '--'}
         for seed in seeds:
             match = hci[hci.hci_seed == seed] if len(hci) else hci
-            row[f'HCI, {seed.upper()} seed'] = (rf'{infidelity_cell(match.infidelity.iloc[0])} ($\times${match.bag_size.iloc[0] / last.bag_size.mean():.2g})'
+            row[f'HCI, {seed.upper()} seed'] = (rf'{infidelity_cell(match.infidelity.iloc[0])} '
+                                                rf'($\times${match.bag_size.iloc[0] / last.bag_size.mean():.2g})'
                                                 if len(match) else '--')
         row['_key'] = (list(study.systems).index(system), rounds, shots)
         rows.append(row)
@@ -416,7 +433,8 @@ def final_state_table(study: Study, output: Path, out: TableDir) -> list[str]:
     label = study.experiments[condition].label if condition in study.experiments else condition
     ucj_seeds = ''.join(f' {line.removeprefix("UCJ-SQD seeds: ")}' for line in baseline_seed_lines(study, baselines, list(states.system.unique())))
     caption = (f'Infidelity 1 - F with the FCI ground state of the final states, per system, number of rounds $R$ and shot budget $N$: the headline '
-               f'experiment ({label}) against the baselines; each entry the {stats.figure_error_mean_text()} over the seeds, as the figure draws it (Seeds: ours; UCJ-SQD{ucj_seeds}). '
+               f'experiment ({label}) against the baselines; each entry the {stats.figure_error_mean_text()} over the seeds, '
+               f'as the figure draws it (Seeds: ours; UCJ-SQD{ucj_seeds}). '
                'UCJ circuit: the UCJ state UCJ-SQD samples (CCSD-initialized, not optimized), one per system. QSENSE preparations, whole run: '
                r'1 - F$_\mathrm{prep}$ with F$_\mathrm{prep} = \sum_j w_j |\langle\Psi_\mathrm{FCI}|\phi_j\rangle|^2$ over the UCSF states $\phi_j$ '
                'the run funded, $w_j$ their shares of all its shots (the average fidelity of one shot\'s prepared state; -- where a state could not be '
@@ -475,7 +493,8 @@ def diagnostic_tables(study: Study, output: Path, out: TableDir) -> list[str]:
         made += write(out, 'seniority_weights', wide.reset_index().merge(dimensions, on=['system', 'seniority']),
                       'Probability weight of each seniority sector of the FCI ground state and of the DMRG ground states at the declared bond '
                       'dimensions (spin-adapted MPS: multiplets), in each declared orbital frame, and the determinant count of the sector.')
-    made += write(out, 'rotation_logs', logs.rotation_logs(study), 'DMRG-based orbital-rotation optimization of the declared frames, from the result file of '
+    made += write(out, 'rotation_logs', logs.rotation_logs(study),
+                      'DMRG-based orbital-rotation optimization of the declared frames, from the result file of '
                   'the last attempt of each chain: bond dimensions, cost function before and after, iterations. The earlier attempts of a '
                   'chain are not on disk, so chain totals cannot be reported.')
     return made
@@ -563,7 +582,8 @@ def rounds_decided_during_the_run_tables(study: Study, data: pd.DataFrame, outpu
         varying = decided.varying_levels(rows[(rows.condition == condition) & (rows.scorer == scorer)], ['system'])
         stops = g['stop_reason'].fillna('none').value_counts()
         # braced: a row starting with "[" would be read as the length of the row break before it
-        table.append({'System': '{' + (study.systems[system].label if system in study.systems else escape(system)) + '}', 'Experiment': escape_outside_math(labels.get(condition, condition)),
+        table.append({'System': '{' + (study.systems[system].label if system in study.systems else escape(system)) + '}',
+                      'Experiment': escape_outside_math(labels.get(condition, condition)),
                       'Shot allocation scorer': escape(plots.scorer_style(scorer)[0]),
                       'Levels': decided.level_text(dict(zip(levels, level)), varying) or '--', 'Replicates': len(g),
                       'Rounds used (median)': g['rounds_used'].median(), 'Shots used (mean)': g['shots_used'].mean(),
@@ -575,7 +595,8 @@ def rounds_decided_during_the_run_tables(study: Study, data: pd.DataFrame, outpu
     return write(out, 'rounds_decided_during_the_run', pd.DataFrame(table), escape_outside_math(
                  'Runs whose number of rounds and shots per round are decided during the run: per system and level of b or $\\epsilon_1$ '
                  '(the levels an experiment lists), the replicates, the medians over them of the rounds used and of the sectors admitted by the '
-                 'last round, the means over them of the shots used and of the determinants diagonalized, and the geometric means over them of the error against the reference '
+                 'last round, the means over them of the shots used and of the determinants diagonalized, '
+                 'and the geometric means over them of the error against the reference '
                  'energy before and after the orbital rotation (mHa). A run ends after the first round that lowers $E_0$ by less than '
                  '$\\epsilon_1$ (energy_lowering_below_threshold) or before a round that funds no state (no_score_left).'),
                  raw=True, source=rows)
@@ -817,7 +838,8 @@ def arm_same_samples_tables(study: Study, same: pd.DataFrame, out: TableDir) -> 
                           'Identical files (seeds)': int(found.identical_files.astype(bool).sum()),
                           'Same determinants (seeds)': int(found.same_determinants.astype(bool).sum()),
                           'Determinants sampled, A (median)': found.determinants_a.median(),
-                          'Determinants of one arm only, A / B (most over the seeds)': f'{int(found.only_in_a.max())} / {int(found.only_in_b.max())}'})
+                          'Determinants of one arm only, A / B (most over the seeds)':
+                              f'{int(found.only_in_a.max())} / {int(found.only_in_b.max())}'})
         written += write(out, f'rounds_decided_during_the_run/arm_decision_{decision["name"]}_same_samples', pd.DataFrame(table), escape_outside_math(
             f'{decision["title"]}: whether the two arms sampled the same determinants, read from their sampled-determinant files (one '
             'determinant per line), per system over the seeds both ran: byte-identical files, the same set of determinants, the median number '
@@ -847,7 +869,8 @@ def rounds_decided_during_the_run_configuration_tables(study: Study, output: Pat
         counts = configs[decided.reaches(configs, target)].groupby('system').size()
         for _, r in reached.iterrows():
             table.append({'Target error after rotation (mHa)': f'{1e3 * target:g}', 'System': braced_system_label(study, r.system),
-                          'Configurations reaching it (of the grid\'s)': f'{int(counts.get(r.system, 0))} of {int((configs.system == r.system).sum())}',
+                          'Configurations reaching it (of the grid\'s)':
+                              f'{int(counts.get(r.system, 0))} of {int((configs.system == r.system).sum())}',
                           'Ranked by': 'fewest mean shots used' if r.ranked_by == 'shots' else 'smallest mean dimension',
                           'Configuration': configuration_label(study, r),
                           'Seeds reaching the target (of the seeds)': f'{int(r[f"seeds_reaching_{target:g}_ha"])} of {int(r.seeds)}',
@@ -938,7 +961,8 @@ def rounds_decided_during_the_run_every_setting_table(study: Study, output: Path
                f'chemical accuracy, an error after rotation of at most {1e3 * study.chem_acc_ha:g} mHa). After rot., Before rot.: the error after '
                f'and before the orbital rotation, the {stats.figure_error_mean_text()} over the seeds with the ends of its one-SD bar, in mHa; '
                'the dimension (determinants diagonalized), the shots used and the rounds run: arithmetic mean $\\pm$ SD. The last columns, '
-               'HCI and each benchmark curve against the dimension (dim.) or the shots: the error after rotation over the reference\'s at the run\'s own dimension or '
+               'HCI and each benchmark curve against the dimension (dim.) or the shots: the error after rotation over the reference\'s '
+               'at the run\'s own dimension or '
                'shots (interpolated in log-log between the reference\'s stored points), the geometric mean over the seeds it scores, their '
                'number in brackets when fewer than all (a run outside the reference\'s stored points is not scored); below 1: more accurate '
                'than the reference there. HCI: no orbital rotation.'
@@ -967,7 +991,8 @@ def rounds_decided_during_the_run_supporting_tables(study: Study, output: Path, 
     for (design, system, name), g in shares[shares.term.notna()].groupby(['design', 'system', 'term'], sort=False):
         table.append({'Shots-per-round rule': escape_outside_math(designs.get(design, design)), 'System': braced_system_label(study, system),
                       'Term': escape_outside_math(term(name)),
-                      **{f'{decided.CRITERIA[o][1].split(" (")[0]}, log$_{{10}}$ (share, \\%)': f'{100 * float(g.loc[g.outcome == o, "share"].sum()):.1f}'
+                      **{f'{decided.CRITERIA[o][1].split(" (")[0]}, log$_{{10}}$ (share, \\%)':
+                         f'{100 * float(g.loc[g.outcome == o, "share"].sum()):.1f}'
                          for o in decided.VARIANCE_OUTCOMES}})
     missing = shares.groupby(['design', 'system']).cells_not_one_run.first()
     written = write(out, 'rounds_decided_during_the_run/variance_shares', pd.DataFrame(table), escape_outside_math(
