@@ -1,6 +1,7 @@
 """Reading what the analysis modules wrote into a study's output directory: ``csv/<name>.csv`` and the fairness manifest."""
 from __future__ import annotations
 
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -53,6 +54,7 @@ def read_rounds(output: str | Path, name: str) -> pd.DataFrame:
     return table.merge(runs, on='run', how='left', validate='many_to_one')
 
 
+@lru_cache(maxsize=None)
 def file_hash(path: Path) -> str:
     """The first 16 hex digits of the file's SHA-256."""
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16]

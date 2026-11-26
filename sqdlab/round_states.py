@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import warnings
 from dataclasses import dataclass
-from functools import cached_property, lru_cache
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -65,8 +65,6 @@ class References:
                                               kernel.FullSpaceHamiltonian.from_fcidump(REPO_ROOT / fcidump, spec.nelec))}
         return self.loaded[fcidump]        # one at a time: an N2 (10e,14o) reference holds a few 32 MB vectors
 
-
-@lru_cache(maxsize=None)
 
 
 def cache_path(cache: Path, state_file: Path, fcidump: str) -> Path:
