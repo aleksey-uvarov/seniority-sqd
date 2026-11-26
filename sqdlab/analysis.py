@@ -37,48 +37,65 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
     unrotated = (out["pp_rot"] == "none") | (out.get("energy_reported", "after") == "before")
     out["S2_headline"] = out["S2_before"].where(unrotated, out["S2_after"])
     if "rounds" in out and "exploration" in out:
-        # round 1's share of the budget: first_round_uniform_frac, else the legacy first_round_share, else from the exploration slice
-        e = out["exploration"].fillna(0)
-        flag = _column(out, "exploration_first_round").fillna(False).astype(bool)
-        first = (_uniform_frac(out).fillna(pd.to_numeric(_column(out, "first_round_share")))
-                 .fillna((e + (1 - e) / out["rounds"]).where(flag, 1 / out["rounds"])))
-        out["round1_budget_share"] = first.round(4).where(out["rounds"].notna())
-        # the uniformly drawn share: round 1's, or e + (1 - e)/R where exploration spread over every round; 1 for uniform sampling
-        spread = (e > 0) & ~flag
-        out["uniform_budget_share"] = (out["round1_budget_share"].where(~spread, (e + (1 - e) / out["rounds"]).round(4))
-                                       .where(_adaptive(out), 1.0).where(out["method"] != "uniform_sectors"))
+        _add_budget_shares(out)
     if "initial_sectors" in out:
-        # False, not missing, for uniform sampling, so a filter on it keeps or drops those rows like any other
-        growth = _column(out, "gradual_sector_growth").fillna(out["initial_sectors"].notna()).astype(bool)
-        out["gradual_sector_growth"] = growth
-        # the states a run could fund: all_states, growth, or <admission scorer>_<threshold>; missing for non-adaptive sampling
-        scorer, threshold = _column(out, "sector_admission_scorer"), pd.to_numeric(_column(out, "sector_admission_threshold"))
-        admission = scorer.astype(str) + "_" + threshold.map(lambda v: f"{v:g}", na_action="ignore").astype(str)
-        out["sector_selection"] = (admission.where(scorer.notna(), "growth").where(growth, "all_states")
-                                   .where(_adaptive(out) if "rounds" in out else True))
-        legacy = pd.to_numeric(_column(out, "first_round_share"))
-        declared = _column(out, "first_round_uniform_frac").where(lambda v: v.notna(), legacy.map(lambda v: f"{v:g}", na_action="ignore"))
-        # a run that ends by a threshold gives b shots to each seed state in round 1: no share of a total
-        out["round1_share"] = declared.where(declared.notna(), "even").where(growth, "none").where(~_ends_by_a_threshold(out))
-        # the en-csf angle options as ablation factors; missing without rounds or without en-csf angles
-        adaptive = _adaptive(out) if "rounds" in out else pd.Series(True, index=out.index)
-        en_csf = adaptive & (_column(out, "angles") == "en-csf")
-        out["angle_reference"] = _column(out, "en_csf_angle_reference").where(en_csf)
-        # the donor source: "none" when the angles are not rebuilt
-        rebuilds = out["angle_reference"].map(
-            lambda v: EN_CSF_ANGLE_REFERENCES[v].rebuilds_candidates_each_admission_round if v in EN_CSF_ANGLE_REFERENCES else False)
-        out["angle_donor_source"] = _column(out, "en_csf_angle_donor_source").where(rebuilds.astype(bool), "none").where(en_csf)
-        # reference, cap rule and cap magnitude as one level (en_csf_angle_method)
-        magnitude = _column(out, "en_csf_angle_cap_magnitude").map(current_en_csf_angle_cap_magnitude, na_action="ignore")
-        out["angle_method"] = pd.Series([en_csf_angle_method(str(reference), str(cap), str(m) if isinstance(m, str) else
-                                                             DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE)
-                                         for reference, cap, m in zip(out["angle_reference"], _column(out, "en_csf_angle_cap"),
-                                                                      magnitude)],
-                                        index=out.index).where(en_csf)
+        _add_sector_selection(out)
+        _add_en_csf_angle_options(out)
     if "t_sample_total" in out:
         out["t_end_to_end"] = out["t_total"].where(out["kind"] != "pp", out["t_total"] + out["t_sample_total"])
         out["t_processing"] = out["t_total"].where(out["kind"] == "pp")
     return out
+
+
+def _add_budget_shares(out: pd.DataFrame) -> None:
+    """Add round 1's share of the budget and the uniformly drawn share, from the round-1 fraction or the retired exploration slice."""
+    exploration = out["exploration"].fillna(0)
+    explored_in_round_one = _column(out, "exploration_first_round").fillna(False).astype(bool)
+    exploration_share = exploration + (1 - exploration) / out["rounds"]
+    legacy_share = exploration_share.where(explored_in_round_one, 1 / out["rounds"])
+    first = _uniform_frac(out).fillna(pd.to_numeric(_column(out, "first_round_share"))).fillna(legacy_share)
+    out["round1_budget_share"] = first.round(4).where(out["rounds"].notna())
+    # the uniformly drawn share: round 1's, or e + (1 - e)/R where exploration spread over every round; 1 for uniform sampling
+    spread = (exploration > 0) & ~explored_in_round_one
+    out["uniform_budget_share"] = (out["round1_budget_share"].where(~spread, exploration_share.round(4))
+                                   .where(_adaptive(out), 1.0).where(out["method"] != "uniform_sectors"))
+
+
+def _add_sector_selection(out: pd.DataFrame) -> None:
+    """Set gradual sector growth, and add the states a run could fund and its round-1 share as labels."""
+    # False, not missing, for uniform sampling, so a filter on it keeps or drops those rows like any other
+    growth = _column(out, "gradual_sector_growth").fillna(out["initial_sectors"].notna()).astype(bool)
+    out["gradual_sector_growth"] = growth
+    # the states a run could fund: all_states, growth, or <admission scorer>_<threshold>; missing for non-adaptive sampling
+    scorer, threshold = _column(out, "sector_admission_scorer"), pd.to_numeric(_column(out, "sector_admission_threshold"))
+    admission = scorer.astype(str) + "_" + threshold.map(lambda v: f"{v:g}", na_action="ignore").astype(str)
+    out["sector_selection"] = (admission.where(scorer.notna(), "growth").where(growth, "all_states")
+                               .where(_adaptive(out) if "rounds" in out else True))
+    legacy = pd.to_numeric(_column(out, "first_round_share"))
+    declared = _column(out, "first_round_uniform_frac").where(lambda v: v.notna(), legacy.map(lambda v: f"{v:g}", na_action="ignore"))
+    # a run that ends by a threshold gives b shots to each seed state in round 1: no share of a total
+    out["round1_share"] = declared.where(declared.notna(), "even").where(growth, "none").where(~_ends_by_a_threshold(out))
+
+
+def _rebuilds_candidates(reference: Any) -> bool:
+    """Whether an en-csf angle reference rebuilds its candidates each admission round; False for an unknown or missing one."""
+    return EN_CSF_ANGLE_REFERENCES[reference].rebuilds_candidates_each_admission_round if reference in EN_CSF_ANGLE_REFERENCES else False
+
+
+def _add_en_csf_angle_options(out: pd.DataFrame) -> None:
+    """Add the en-csf angle options as ablation factors; missing without rounds or without en-csf angles."""
+    adaptive = _adaptive(out) if "rounds" in out else pd.Series(True, index=out.index)
+    en_csf = adaptive & (_column(out, "angles") == "en-csf")
+    out["angle_reference"] = _column(out, "en_csf_angle_reference").where(en_csf)
+    # the donor source: "none" when the angles are not rebuilt
+    rebuilds = out["angle_reference"].map(_rebuilds_candidates)
+    out["angle_donor_source"] = _column(out, "en_csf_angle_donor_source").where(rebuilds.astype(bool), "none").where(en_csf)
+    # reference, cap rule and cap magnitude as one level (en_csf_angle_method)
+    magnitude = _column(out, "en_csf_angle_cap_magnitude").map(current_en_csf_angle_cap_magnitude, na_action="ignore")
+    magnitudes = [str(m) if isinstance(m, str) else DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE for m in magnitude]
+    methods = [en_csf_angle_method(str(reference), str(cap), m)
+               for reference, cap, m in zip(out["angle_reference"], _column(out, "en_csf_angle_cap"), magnitudes)]
+    out["angle_method"] = pd.Series(methods, index=out.index).where(en_csf)
 
 
 def _ends_by_a_threshold(frame: pd.DataFrame) -> pd.Series:
@@ -367,6 +384,13 @@ def no_data_note(name: str, frame: pd.DataFrame, spec: Mapping[str, Any]) -> str
     return f"no data for {name}: {len(frame)} rows match its filter, levels present {present}, declared {[str(v) for v in spec['levels']]}"
 
 
+def _numbers_first(value: Any) -> tuple[int, float, str]:
+    """A sort key: numbers in numeric order (R = 3, 9, 12, not 12, 3, 9), then anything else by its text."""
+    if isinstance(value, (int, float, np.number)) and not isinstance(value, bool):
+        return (0, float(value), '')
+    return (1, 0.0, str(value))
+
+
 def ablation_grid(spec: Mapping[str, Any], data: pd.DataFrame, max_rows: int = 8, *, paired: bool = False) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     """(rows, panel rows) of a declared ablation; a knob varying inside a panel, or a level from several experiments, raises."""
     factor, name = spec["factor"], spec["name"]
@@ -374,9 +398,7 @@ def ablation_grid(spec: Mapping[str, Any], data: pd.DataFrame, max_rows: int = 8
     listed = [c for c in dict.fromkeys([*spec.get("blocks", []), *([spec["interaction"]] if spec.get("interaction") else [])])
               if c not in ("system", factor, spec.get("curves_by"))]          # the curves_by knob shares a panel (its own curves)
     rows = varying(frame, listed)
-    # numbers in numeric order (R = 3, 9, 12, not 12, 3, 9), anything else by its text
-    order = lambda v: (0, float(v), '') if isinstance(v, (int, float, np.number)) and not isinstance(v, bool) else (1, 0.0, str(v))
-    combos = [dict(zip(rows, values)) for values in itertools.product(*(sorted(frame[c].unique(), key=order) for c in rows))]
+    combos = [dict(zip(rows, values)) for values in itertools.product(*(sorted(frame[c].unique(), key=_numbers_first) for c in rows))]
     if len(combos) > max_rows:
         raise ValueError(f"ablation {name!r} needs {len(combos)} panel rows (> {max_rows}); narrow its filter")
     together = ["method", "amp_access"] if spec.get("curves_by") == "scorer" else [spec.get("curves_by")]      # the scorer is method and access
@@ -386,11 +408,11 @@ def ablation_grid(spec: Mapping[str, Any], data: pd.DataFrame, max_rows: int = 8
                                            *with_factor)]
     by = spec.get("curves_by")
     curves = [{by: value} for value in pd.unique(frame[by])] if by else [{}]       # a setting may differ between curves, never inside one
-    extra = sorted({c for system in frame.system.unique() for combo in combos for curve in curves
-                    for c in varying(panel_rows(frame[frame.system == system], {**combo, **curve}), others)}
-                   | {c for system in frame.system.unique() for combo in combos for curve in curves
-                      for _, level in panel_rows(frame[frame.system == system], {**combo, **curve}).groupby(factor, dropna=False)
-                      for c in varying(level, with_factor)})
+    panels = [panel_rows(frame[frame.system == system], {**combo, **curve})
+              for system in frame.system.unique() for combo in combos for curve in curves]
+    inside_a_panel = {c for panel in panels for c in varying(panel, others)}
+    inside_a_level = {c for panel in panels for _, level in panel.groupby(factor, dropna=False) for c in varying(level, with_factor)}
+    extra = sorted(inside_a_panel | inside_a_level)
     if extra:
         raise ValueError(f"ablation {name!r}: {extra} vary inside a panel; narrow its filter or list them in blocks")
     for system in frame.system.unique():
