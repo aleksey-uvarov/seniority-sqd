@@ -94,8 +94,7 @@ def rounds_decided_during_the_run(study: Study, data: pd.DataFrame, output: Path
                                 color=color, marker=marker)
                     varying = [k for k in levels if g[k].nunique(dropna=False) > 1]
                     for _, cell in g.iterrows() if varying else ():
-                        ax.annotate(decided.level_text(cell, varying), (cell[x], cell['error_mean']), xytext=(4, 3), textcoords='offset points',
-                                    color=color, fontsize=0.7 * plots.LEGEND_SIZE, gid=plots.POINT_LABEL)
+                        point_label(ax, decided.level_text(cell, varying), (cell[x], cell['error_mean']), color)
                 ref = sub(reference, system).sort_values(x)
                 if len(ref):
                     color, marker = plots.HEADLINE_STYLES['headline'][0]
@@ -338,7 +337,6 @@ def common_stop(curves: list[pd.DataFrame]) -> str | None:
     return pd.Series(whole).mode().iloc[0] if whole else None
 
 
-# the caption of the labels stop_label writes
 def stop_caption(study: Study) -> str:
     """The caption of the labels stop_label writes, the admission threshold written as the study writes it."""
     return ('Beside each open marker, how the curve\'s seeds stopped and how many: "$\\epsilon_1$", the last round lowered $E_0$ by less '
@@ -347,11 +345,15 @@ def stop_caption(study: Study) -> str:
             'fund no state because every score was below the floor.')
 
 
+def point_label(ax: Axes, text: str, xy: tuple[float, float], color: Any) -> None:
+    """``text`` beside the point ``xy``, small, in ``color``, as a point label (plots.place_point_labels moves it off the points)."""
+    ax.annotate(text, xy, xytext=(4, 3), textcoords='offset points', color=color, fontsize=0.7 * plots.LEGEND_SIZE, gid=plots.POINT_LABEL)
+
+
 def stop_label(ax: Axes, runs: pd.DataFrame, x: float, y: float, color: Any) -> None:
     """Write :func:`stop_text` of ``runs`` beside a curve's end at (x, y), in a darker shade of the curve's colour, as a point label
     (plots.place_point_labels moves it off the points; owner, 2026-11-24)."""
-    ax.annotate(stop_text(runs), (x, y), xytext=(4, 3), textcoords='offset points', color=.6 * np.asarray(to_rgb(color)),
-                fontsize=0.7 * plots.LEGEND_SIZE, gid=plots.POINT_LABEL)
+    point_label(ax, stop_text(runs), (x, y), .6 * np.asarray(to_rgb(color)))
 
 
 def threshold_lines(ax: Axes, rows: pd.DataFrame, study: Study) -> None:
@@ -559,8 +561,8 @@ def rounds_decided_during_the_run_decisions(study: Study, data: pd.DataFrame, ou
                         plots.curve(ax, cells[x], cells['error_mean'], **plots.uncertainty(cells, x, 'error_mean'), label=name, color=colors[name],
                                     marker=markers[name])
                         for _, cell in cells.iterrows():
-                            ax.annotate(decided.level_text(cell, ['shots_per_round_policy_fixed_shots']), (cell[x], cell['error_mean']), xytext=(4, 3),
-                                        textcoords='offset points', color=colors[name], fontsize=0.7 * plots.LEGEND_SIZE, gid=plots.POINT_LABEL)
+                            point_label(ax, decided.level_text(cell, ['shots_per_round_policy_fixed_shots']), (cell[x], cell['error_mean']),
+                                        colors[name])
                     ref = reference[reference.system.astype(str) == system].sort_values(x) if len(reference) else reference
                     if len(ref):
                         color, marker = plots.HEADLINE_STYLES['headline'][0]
@@ -646,8 +648,7 @@ def rounds_decided_during_the_run_factor_decisions(study: Study, data: pd.DataFr
                             ax.plot(g[x], g['error_bound'], color=colors[k], ls='--', marker=marker, mfc='none', lw=1.0, markersize=5)
                         if j == 0 and level == factor['reference'] and decision['factor'] != decided.shots_factor(design, study):
                             for _, point in g.iterrows():       # b along the reference level's curve (the other curves run through the same b)
-                                ax.annotate(f'$b = {decided.power_of_ten(float(point.b))}$', (point[x], point['error_after_rotation']), xytext=(4, 3),
-                                            textcoords='offset points', color=colors[k], fontsize=0.7 * plots.LEGEND_SIZE, gid=plots.POINT_LABEL)
+                                point_label(ax, f'$b = {decided.power_of_ten(float(point.b))}$', (point[x], point['error_after_rotation']), colors[k])
                 _reference_curves(ax, study, reference, hci, system, reference_x, label=i == j == 0)
                 for k, level in enumerate(factor['levels'] if symbol == EPSILON_1 else ()):
                     plots.reference_line(ax, float(np.sqrt(level)), f'$\\sqrt{{{symbol}}} = {decided.power_of_ten(float(f"{np.sqrt(level):.2g}"))}$ Ha',
@@ -1023,8 +1024,7 @@ def promised_errors(series: list[tuple[str, list[pd.DataFrame]]]) -> tuple[str, 
     decision."""
     frames = [f for _, fs in series for f in fs]
     for column, symbol in THRESHOLD_SYMBOLS.items():
-        if column == 'sector_admission_threshold' and 'sector_admission_scorer' in pd.concat(frames) \
-                and pd.concat(frames)['sector_admission_scorer'].nunique() > 1:
+        if column == 'sector_admission_threshold' and pd.concat(frames).get('sector_admission_scorer', pd.Series()).nunique() > 1:
             continue        # D_res against its square root: thresholds in different units
         values = [[f[column].dropna().unique() if column in f else [] for f in fs] for _, fs in series]
         if any(len(v) != 1 for vs in values for v in vs):
@@ -1132,8 +1132,7 @@ def rounds_decided_during_the_run_policy_decisions(study: Study, data: pd.DataFr
                                      xerr=g[f'{x}_sd'], color=color)
                     first_of_its_policy = option == next(o for o in options if o.startswith(g.design.iloc[0])) if len(g) else False
                     for _, point in g.iterrows() if j == 0 and first_of_its_policy else ():     # the floors of one policy share their b
-                        ax.annotate(f'$b = {decided.power_of_ten(float(point.b))}$', (point[x], point['error_after_rotation']), xytext=(4, 3),
-                                    textcoords='offset points', color=color, fontsize=0.7 * plots.LEGEND_SIZE, gid=plots.POINT_LABEL)
+                        point_label(ax, f'$b = {decided.power_of_ten(float(point.b))}$', (point[x], point['error_after_rotation']), color)
                 _reference_curves(ax, study, reference, hci, system, reference_x, label=i == j == 0)
                 plots.loglog(ax, xlabel, ERROR, chem=study.chem_acc_ha)
                 ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
