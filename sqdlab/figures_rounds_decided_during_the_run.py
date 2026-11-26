@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 from matplotlib import colormaps, rcParams
 from matplotlib.font_manager import FontProperties
 from matplotlib.colors import to_rgb
@@ -449,104 +450,123 @@ def rounds_decided_during_the_run_decisions(study: Study, data: pd.DataFrame, ou
         colors = {label: plots.VARIANT_COLORS[i % len(plots.VARIANT_COLORS)] for i, (label, _) in enumerate(series)}
         markers = {label: ('o', 's', '^', 'D')[i % 4] for i, (label, _) in enumerate(series)}
         if decision['kind'] == 'paired':
-            levels = [decision['levels'][k] for k in kept]
-            quantities = (('err', ERROR, True), ('dim', DIMENSION, False), ('shots_used', SHOTS_OF_THE_RUN, False))
-            promised = promised_errors(series)
-            bounds = read(output, 'error_bound_runs') if promised is not None and promised[0] == EPSILON_2 else pd.DataFrame()
-            if len(bounds):
-                series = [(name, [decided.with_error_bounds(f, output) for f in frames]) for name, frames in series]
-            joined = {name: 'one run stopped at different rounds' if decided.one_run_stopped_at_each_level(
-                          pd.concat(frames, ignore_index=True), 'arm') else 'different runs that share the seed' for name, frames in series}
-            # different runs at each level are categories: bars; one run stopped at different rounds keeps its line
-            bars = 'one run stopped at different rounds' not in joined.values()
-            width = .8 / len(series)
-            fig, axes = plots.grid(len(systems), len(quantities), panel=(3.8, 3.1))
-            for i, system in enumerate(systems):
-                for j, (column, label, error) in enumerate(quantities):
-                    ax = axes[i, j]
-                    heights = []        # drawn last: they start at the panel's bottom (bars_from_the_bottom)
-                    for k, (name, frames) in enumerate(series):
-                        # the figure mean for the error, the arithmetic mean for the dimension and the shots; one-SD error bars
-                        here = [f[f.system == system] for f in frames]
-                        points = pd.DataFrame([stats.figure_error_mean(f[column].to_numpy(float)) if error else
-                                               {'error_mean': f[column].mean(), 'error_low': f[column].mean() - f[column].std(ddof=1),
-                                                'error_high': f[column].mean() + f[column].std(ddof=1)} if len(f) else
-                                               {'error_mean': np.nan, 'error_low': np.nan, 'error_high': np.nan} for f in here])
-                        x = np.arange(len(levels)) + ((k - (len(series) - 1) / 2) * width if bars else 0)
-                        if bars:
-                            heights.append((x, points.error_mean.to_numpy(float), colors[name], name))
-                        else:
-                            ax.plot(x, points.error_mean, color=colors[name], lw=2, marker=markers[name], markersize=7, label=name)
-                        plots.error_bars(ax, x, points.error_mean, ylow=points.error_low, yhigh=points.error_high,
-                                         color='black' if bars else colors[name])
-                        if column == 'err' and len(bounds):
-                            ax.plot(x, [figure_mean(f['error_bound'].dropna()) if 'error_bound' in f and len(f) else np.nan for f in here],
-                                    color='black' if bars else colors[name], lw=1.0, ls='none' if bars else '--', marker=markers[name],
-                                    mfc='none', markersize=6)
-                    ax.set_yscale('log')
-                    ax.set_xticks(range(len(levels)), levels, rotation=15)
-                    ax.set_xlim(*((-.5, len(levels) - .5) if bars else (-.4, len(levels) - .6)))
-                    ax.set_ylabel(label.replace(' (', '\n(', 1) if len(label) > 30 else label)      # within the panel's height
-                    ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
-                    if column == 'err':
-                        plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=False)
-                        if promised is not None and promised[0] == EPSILON_1:
-                            promised_error_line(ax, promised)
-                        elif len(bounds):
-                            admission_line(ax, [pd.concat([frames[k] for _, frames in series], ignore_index=True) for k in range(len(levels))], system,
-                                           bars=bars)
-                    if column == 'dim':
-                        dimension_lines(ax, study, system, pd.DataFrame(), vertical=False)
-                    if bars:
-                        bars_from_the_bottom(ax, heights, .9 * width)
-            description = (f'{decision["title"]}: per system, the error after the rotation (Ha), the diagonalized dimension and the total shots of '
-                           f'the run at each level ({arms}): the {stats.figure_error_mean_text()} over the seeds (error) or their arithmetic mean (dimension, shots). '
-                           + ('A bar per series at each level: the levels are different runs that share the seed. A log scale: a bar starts at '
-                              'the panel\'s bottom, so its top, not its length, is the value.' if bars else
-                              'A line joins a series\' levels (' + '; '.join(f'{name}: {what}' for name, what in joined.items()) + ').')
-                           + ' Error bars: one standard deviation over the seeds. The dimension of the Hilbert space: dotted.'
-                           + (f' Dashed black: the error $\\sqrt{{{promised[0]}}}$ that setting {promised[0]} = $\\delta^2$ promises for a wanted error '
-                              '$\\delta$ (a heuristic: $\\epsilon_1$ is in Ha; an arm below it keeps the promise).' if promised is not None and promised[0] == EPSILON_1 else '')
-                           + (' ' + bound_text(bounds).replace('dotted, in each level\'s colour, the admission term', 'dotted black, the admission term at each level')
-                              if len(bounds) else ''))
+            fig, axes, description = _paired_decision_figure(study, output, decision, series, kept, systems, colors, markers, arms)
         else:
-            fig, axes = plots.grid(2, len(systems), panel=(4.0, 3.3))
-            for j, system in enumerate(systems):
-                for row, (x, xlabel) in enumerate((('shots', SHOTS_OF_THE_RUN), ('mean_dim', DIMENSION))):
-                    ax = axes[row, j]
-                    for name, frames in series:
-                        here = pd.concat([f[f.system == system] for f in frames], ignore_index=True)
-                        if here.empty:
-                            continue
-                        cells = summarize(here, ['arm', 'shots', 'shots_per_round_policy_fixed_shots']).sort_values(x)
-                        plots.curve(ax, cells[x], cells['error_mean'], **plots.uncertainty(cells, x, 'error_mean'), label=name, color=colors[name],
-                                    marker=markers[name])
-                        for _, cell in cells.iterrows():
-                            point_label(ax, decided.level_text(cell, ['shots_per_round_policy_fixed_shots']), (cell[x], cell['error_mean']),
-                                        colors[name])
-                    ref = reference[reference.system.astype(str) == system].sort_values(x) if len(reference) else reference
-                    if len(ref):
-                        color, marker = plots.HEADLINE_STYLES['headline'][0]
-                        plots.curve(ax, ref[x], ref['error_mean'], label=f'Declared headline at fixed $N$ and R = {int(ref.rounds.iloc[0])} (reference)',
-                                    color=color, marker=marker, ls='--')
-                    if x == 'mean_dim':
-                        if len(hci):
-                            hci_curves(ax, hci[hci.system.astype(str) == system], ls=':', **hci_options(study))
-                        dimension_lines(ax, study, system, pd.DataFrame())
-                    plots.loglog(ax, xlabel, ERROR, chem=study.chem_acc_ha)
-                    if row == 0:
-                        ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
-            description = (f'{decision["title"]}: per system, the error after the rotation against the total shots of the run (top) and against '
-                           f'the diagonalized dimension (bottom), a curve per series through its arms, labelled by b ({arms}); a curve joins '
-                           'different runs (one per b). Each point at the mean over its replicates of the total shots of the run or of the dimension; '
-                           'the declared headline at fixed N (at its total budget N) as the reference; HCI; the '
-                           'dimension of the Hilbert space (dotted, vertical). '
-                           f'{error_bar_note()}')
+            fig, axes, description = _trade_off_decision_figure(study, decision, series, systems, colors, markers, arms, reference, hci)
         plots.place_point_labels(fig)
         plots.legend_below(fig, axes, columns=1)
         made.append(emit(fig, output, f'rounds_decided_during_the_run/decision_{decision["name"]}', description + not_drawn, rows,
                          notes=(decision['title'],)))
     return made
+
+
+def _paired_decision_figure(study: Study, output: Path, decision: Mapping[str, Any], series: list[tuple[str, list[pd.DataFrame]]],
+                            kept: list[int], systems: list[str], colors: dict[str, str], markers: dict[str, str],
+                            arms: str) -> tuple[Figure, np.ndarray, str]:
+    """Draws a paired decision's error, dimension and shots per system at each kept level; returns the figure, its axes and caption."""
+    levels = [decision['levels'][k] for k in kept]
+    quantities = (('err', ERROR, True), ('dim', DIMENSION, False), ('shots_used', SHOTS_OF_THE_RUN, False))
+    promised = promised_errors(series)
+    bounds = read(output, 'error_bound_runs') if promised is not None and promised[0] == EPSILON_2 else pd.DataFrame()
+    if len(bounds):
+        series = [(name, [decided.with_error_bounds(f, output) for f in frames]) for name, frames in series]
+    joined = {name: 'one run stopped at different rounds' if decided.one_run_stopped_at_each_level(
+                  pd.concat(frames, ignore_index=True), 'arm') else 'different runs that share the seed' for name, frames in series}
+    # different runs at each level are categories: bars; one run stopped at different rounds keeps its line
+    bars = 'one run stopped at different rounds' not in joined.values()
+    width = .8 / len(series)
+    fig, axes = plots.grid(len(systems), len(quantities), panel=(3.8, 3.1))
+    for i, system in enumerate(systems):
+        for j, (column, label, error) in enumerate(quantities):
+            ax = axes[i, j]
+            heights = []        # drawn last: they start at the panel's bottom (bars_from_the_bottom)
+            for k, (name, frames) in enumerate(series):
+                # the figure mean for the error, the arithmetic mean for the dimension and the shots; one-SD error bars
+                here = [f[f.system == system] for f in frames]
+                points = pd.DataFrame([stats.figure_error_mean(f[column].to_numpy(float)) if error else
+                                       {'error_mean': f[column].mean(), 'error_low': f[column].mean() - f[column].std(ddof=1),
+                                        'error_high': f[column].mean() + f[column].std(ddof=1)} if len(f) else
+                                       {'error_mean': np.nan, 'error_low': np.nan, 'error_high': np.nan} for f in here])
+                x = np.arange(len(levels)) + ((k - (len(series) - 1) / 2) * width if bars else 0)
+                if bars:
+                    heights.append((x, points.error_mean.to_numpy(float), colors[name], name))
+                else:
+                    ax.plot(x, points.error_mean, color=colors[name], lw=2, marker=markers[name], markersize=7, label=name)
+                plots.error_bars(ax, x, points.error_mean, ylow=points.error_low, yhigh=points.error_high,
+                                 color='black' if bars else colors[name])
+                if column == 'err' and len(bounds):
+                    ax.plot(x, [figure_mean(f['error_bound'].dropna()) if 'error_bound' in f and len(f) else np.nan for f in here],
+                            color='black' if bars else colors[name], lw=1.0, ls='none' if bars else '--', marker=markers[name],
+                            mfc='none', markersize=6)
+            ax.set_yscale('log')
+            ax.set_xticks(range(len(levels)), levels, rotation=15)
+            ax.set_xlim(*((-.5, len(levels) - .5) if bars else (-.4, len(levels) - .6)))
+            ax.set_ylabel(label.replace(' (', '\n(', 1) if len(label) > 30 else label)      # within the panel's height
+            ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
+            if column == 'err':
+                plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=False)
+                if promised is not None and promised[0] == EPSILON_1:
+                    promised_error_line(ax, promised)
+                elif len(bounds):
+                    admission_line(ax, [pd.concat([frames[k] for _, frames in series], ignore_index=True) for k in range(len(levels))], system,
+                                   bars=bars)
+            if column == 'dim':
+                dimension_lines(ax, study, system, pd.DataFrame(), vertical=False)
+            if bars:
+                bars_from_the_bottom(ax, heights, .9 * width)
+    description = (f'{decision["title"]}: per system, the error after the rotation (Ha), the diagonalized dimension and the total shots of '
+                   f'the run at each level ({arms}): the {stats.figure_error_mean_text()} over the seeds (error) or their arithmetic mean '
+                   '(dimension, shots). '
+                   + ('A bar per series at each level: the levels are different runs that share the seed. A log scale: a bar starts at '
+                      'the panel\'s bottom, so its top, not its length, is the value.' if bars else
+                      'A line joins a series\' levels (' + '; '.join(f'{name}: {what}' for name, what in joined.items()) + ').')
+                   + ' Error bars: one standard deviation over the seeds. The dimension of the Hilbert space: dotted.'
+                   + (f' Dashed black: the error $\\sqrt{{{promised[0]}}}$ that setting {promised[0]} = $\\delta^2$ promises for a wanted error '
+                      '$\\delta$ (a heuristic: $\\epsilon_1$ is in Ha; an arm below it keeps the promise).'
+                      if promised is not None and promised[0] == EPSILON_1 else '')
+                   + (' ' + bound_text(bounds).replace('dotted, in each level\'s colour, the admission term',
+                                                       'dotted black, the admission term at each level')
+                      if len(bounds) else ''))
+    return fig, axes, description
+
+
+def _trade_off_decision_figure(study: Study, decision: Mapping[str, Any], series: list[tuple[str, list[pd.DataFrame]]], systems: list[str],
+                               colors: dict[str, str], markers: dict[str, str], arms: str, reference: pd.DataFrame,
+                               hci: pd.DataFrame) -> tuple[Figure, np.ndarray, str]:
+    """Draws a trade-off decision's error against shots and dimension, a curve per series; returns the figure, its axes and caption."""
+    fig, axes = plots.grid(2, len(systems), panel=(4.0, 3.3))
+    for j, system in enumerate(systems):
+        for row, (x, xlabel) in enumerate((('shots', SHOTS_OF_THE_RUN), ('mean_dim', DIMENSION))):
+            ax = axes[row, j]
+            for name, frames in series:
+                here = pd.concat([f[f.system == system] for f in frames], ignore_index=True)
+                if here.empty:
+                    continue
+                cells = summarize(here, ['arm', 'shots', 'shots_per_round_policy_fixed_shots']).sort_values(x)
+                plots.curve(ax, cells[x], cells['error_mean'], **plots.uncertainty(cells, x, 'error_mean'), label=name, color=colors[name],
+                            marker=markers[name])
+                for _, cell in cells.iterrows():
+                    point_label(ax, decided.level_text(cell, ['shots_per_round_policy_fixed_shots']), (cell[x], cell['error_mean']),
+                                colors[name])
+            ref = reference[reference.system.astype(str) == system].sort_values(x) if len(reference) else reference
+            if len(ref):
+                color, marker = plots.HEADLINE_STYLES['headline'][0]
+                plots.curve(ax, ref[x], ref['error_mean'], label=f'Declared headline at fixed $N$ and R = {int(ref.rounds.iloc[0])} (reference)',
+                            color=color, marker=marker, ls='--')
+            if x == 'mean_dim':
+                if len(hci):
+                    hci_curves(ax, hci[hci.system.astype(str) == system], ls=':', **hci_options(study))
+                dimension_lines(ax, study, system, pd.DataFrame())
+            plots.loglog(ax, xlabel, ERROR, chem=study.chem_acc_ha)
+            if row == 0:
+                ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
+    description = (f'{decision["title"]}: per system, the error after the rotation against the total shots of the run (top) and against '
+                   f'the diagonalized dimension (bottom), a curve per series through its arms, labelled by b ({arms}); a curve joins '
+                   'different runs (one per b). Each point at the mean over its replicates of the total shots of the run or of the dimension; '
+                   'the declared headline at fixed N (at its total budget N) as the reference; HCI; the '
+                   'dimension of the Hilbert space (dotted, vertical). '
+                   f'{error_bar_note()}')
+    return fig, axes, description
 
 
 # the x axes of the factor and policy decision figures: (the runs' column, the stored headline's column, the axis label)
