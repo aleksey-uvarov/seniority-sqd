@@ -15,10 +15,11 @@ Tables that list configurations read the *main-analysis subset*: the rows the st
 frame, one seniority set, W=1, completion off, the preferred rotation). ``<prefix>_all_tables.tex`` collects them by family.
 """
 from __future__ import annotations
+import functools
 import importlib.metadata
 from dataclasses import dataclass
 import platform
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 import numpy as np
@@ -608,6 +609,27 @@ def p_floors(rows: pd.DataFrame) -> str:
     return f'{decided.smallest_p(seeds):.3g} per system' + (f', {decided.smallest_p(pooled):.2g} pooled' if np.isfinite(pooled) else '')
 
 
+def design_labels(study: Study) -> dict[str, str]:
+    """Each declared design of ``[rounds_decided_during_the_run]`` as the tables write it: its experiment's label, else its name."""
+    labels = {name: exp.label for name, exp in study.experiments.items()}
+    return {d['name']: labels.get(d['experiment'], d['name']) for d in decided.designs(study)}
+
+
+def factor_level_label(factor: Mapping[str, Any], value: Any) -> str:
+    """A stored level of a factor as the decision tables write it: the label of the declared level it is."""
+    return decided.level_label(factor, next(v for v in factor['levels'] if decided.is_level(pd.Series([value]), v)[0]))
+
+
+def factor_effect_table(study: Study, rows: pd.DataFrame, designs: Mapping[str, str], level: Callable[[Any], str]) -> pd.DataFrame:
+    """The table of the unsplit effects of one factor decision (``rows``), a row per design, criterion (in their declared order), two
+    levels A / B (written by ``level``) and system: the shots-per-round rule, the criterion, A / B, the system, then :func:`effect_cells`."""
+    rows = rows.assign(order=rows.criterion.map(list(decided.CRITERIA).index)).sort_values(['design', 'order'], kind='stable')
+    return pd.DataFrame([{'Shots-per-round rule': escape_outside_math(designs.get(r.design, r.design)),
+                          'Criterion': escape_outside_math(decided.CRITERIA[r.criterion][1]),
+                          'A / B': escape_outside_math(f'{level(r.level_a)} / {level(r.level_b)}'), 'System': system_cell(study, r),
+                          **effect_cells(r)} for _, r in rows.iterrows()])
+
+
 def rounds_decided_during_the_run_factor_tables(study: Study, output: Path, out: TableDir) -> list[str]:
     """``[[rounds_decided_during_the_run.decision]]`` of kind factor (plan section 5): one table per decision from
     ``csv/factorial_decision_effects.csv``, a row per design, criterion, two levels A / B and system (then pooled over the systems): the
@@ -617,40 +639,28 @@ def rounds_decided_during_the_run_factor_tables(study: Study, output: Path, out:
     effects = read(output, 'factorial_decision_effects')
     if effects.empty:
         return []
-    declared, labels = decided.factors(study), {name: exp.label for name, exp in study.experiments.items()}
-    designs = {d['name']: labels.get(d['experiment'], d['name']) for d in decided.designs(study)}
-    criteria = list(decided.CRITERIA)
+    declared, designs, runs = decided.factors(study), design_labels(study), read(output, 'factorial_runs')
+    seeds = decided.seeds_text(runs, study)
     written = []
     for decision in decided.factor_decisions(study):
         factor = declared[decision['factor']]
-        rows = effects[(effects.decision == decision['name']) & effects.split_factor.isna()].copy()
+        rows = effects[(effects.decision == decision['name']) & effects.split_factor.isna()]
         if rows.empty:
             continue
-
-        def level(value):
-            return decided.level_label(factor, next(v for v in factor['levels'] if decided.is_level(pd.Series([value]), v)[0]))
-
-        rows['order'] = rows.criterion.map(criteria.index)
-        rows = rows.sort_values(['design', 'order'], kind='stable')
-        table = []
-        for _, r in rows.iterrows():
-            table.append({'Shots-per-round rule': escape_outside_math(designs.get(r.design, r.design)),
-                          'Criterion': escape_outside_math(decided.CRITERIA[r.criterion][1]),
-                          'A / B': escape_outside_math(f'{level(r.level_a)} / {level(r.level_b)}'), 'System': system_cell(study, r),
-                          **effect_cells(r)})
-        floors = p_floors(rows)
-        written += write(out, f'rounds_decided_during_the_run/factor_decision_{decision["name"]}', pd.DataFrame(table), escape_outside_math(
+        level = functools.partial(factor_level_label, factor)
+        table = factor_effect_table(study, rows, designs, level)
+        written += write(out, f'rounds_decided_during_the_run/factor_decision_{decision["name"]}', table, escape_outside_math(
             f'{decision["title"]}. A run ends after the first round that lowers $E_0$ by less than $\\epsilon_1$; its shots are an outcome. '
             'Two runs pair when they share the seed and the level of every other factor of their design. Per seed, d = the mean over its '
             'matched combinations of log(A) - log(B); effect A / B = exp(mean d) over the seeds, the 95 % interval by Student t over the '
-            f'seeds; seeds: {decided.seeds_text(read(output, "factorial_runs"), study)}, the smallest p the sign-flip test can give: {floors}. '
+            f'seeds; seeds: {seeds}, the smallest p the sign-flip test can give: {p_floors(rows)}. '
             'Verdict: "A better" when the interval lies below 1, "B better" above 1, else "not separated"; "within 10 %": the effect lies '
             'between 0.9 and 1.11. Every criterion is lower-is-better. A pair whose run lies outside the reference curve\'s stored points '
             '(the fixed-$N$ headline: its stored budgets or dimensions; HCI: its stored dimensions) is not scored on that criterion and is '
             'counted. Equal: the two values agree to 1e-9 relative (the same run).'), raw=True, result=False)
         # the pick by the owner's rule (plan 3.5) per design and system, and where each level beats the stored headline
         picks = decided.picks(effects, study, decision)
-        beats = decided.beats_the_headline(decided.level_curves(read(output, 'factorial_runs'), study, decision))
+        beats = decided.beats_the_headline(decided.level_curves(runs, study, decision))
         table = []
         for _, p in picks.iterrows():
             here = beats[(beats.design == p.design) & (beats.system.astype(str) == str(p.system))]
@@ -659,13 +669,13 @@ def rounds_decided_during_the_run_factor_tables(study: Study, output: Path, out:
                           'Pick (plan 3.5)': escape_outside_math(level(p.pick)) if p.pick is not None and not pd.isna(p.pick)
                           else 'none preferred to every other',
                           'Every two levels: the rule\'s choice (its step)': escape_outside_math(p.pairwise)
-                          if decided.factors(study)[decision['factor']].get('symbol_names_the_square_root') else escape(p.pairwise),
+                          if factor.get('symbol_names_the_square_root') else escape(p.pairwise),
                           'Beats the stored headline (per level, over b)': escape_outside_math('; '.join(
                               f'{level(b.level)}: {b.beats_the_headline}' + (f' (not compared: {b.not_compared})' if b.not_compared else '')
                               for b in here.itertuples()))})
         written += write(out, f'rounds_decided_during_the_run/factor_decision_{decision["name"]}_picks', pd.DataFrame(table), escape_outside_math(
             f'{decision["title"]}: the pick per shot policy and system by the owner\'s rule (plan 3.5): {PICK_RULE} Against the stored '
-            f'headline: per level, the points of its curve (one per b, the geometric mean over the seeds ({decided.seeds_text(read(output, "factorial_runs"), study)}) and the other factors\' '
+            f'headline: per level, the points of its curve (one per b, the geometric mean over the seeds ({seeds}) and the other factors\' '
             'combinations) whose error lies below the headline\'s at their own shots used, the 95 % interval of the seeds below 1; a point '
             'without runs inside the headline\'s stored budgets is not compared.'), raw=True, result=False)
     return written
@@ -679,28 +689,21 @@ def rounds_decided_during_the_run_factor_extension_tables(study: Study, output: 
     if effects.empty:
         return []
     declared = {name: decided.with_extension_levels(f) for name, f in decided.factors(study).items()}
-    labels = {name: exp.label for name, exp in study.experiments.items()}
-    designs = {d['name']: labels.get(d['experiment'], d['name']) for d in decided.designs(study)}
-    extension, criteria = read(output, 'factorial_extension_runs'), list(decided.CRITERIA)
+    designs, extension = design_labels(study), read(output, 'factorial_extension_runs')
     written = []
     for decision in decided.factor_decisions(study):
         factor = declared[decision['factor']]
-        rows = effects[(effects.decision == decision['name']) & effects.split_factor.isna()].copy()
+        rows = effects[(effects.decision == decision['name']) & effects.split_factor.isna()]
         if rows.empty:
             continue
 
         def level(value):
-            label = decided.level_label(factor, next(v for v in factor['levels'] if decided.is_level(pd.Series([value]), v)[0]))
+            label = factor_level_label(factor, value)
             return label + (' (extension)' if any(decided.is_level(pd.Series([value]), v)[0] for v in factor['extension_levels']) else '')
 
-        rows['order'] = rows.criterion.map(criteria.index)
-        rows = rows.sort_values(['design', 'order'], kind='stable')
-        table = [{'Shots-per-round rule': escape_outside_math(designs.get(r.design, r.design)),
-                  'Criterion': escape_outside_math(decided.CRITERIA[r.criterion][1]),
-                  'A / B': escape_outside_math(f'{level(r.level_a)} / {level(r.level_b)}'), 'System': system_cell(study, r),
-                  **effect_cells(r)} for _, r in rows.iterrows()]
+        table = factor_effect_table(study, rows, designs, level)
         scorers = ' and '.join(plots.scorer_style(s)[0] for s in dict.fromkeys(extension.scorer)) if len(extension) else 'none'
-        written += write(out, f'rounds_decided_during_the_run/factor_decision_{decision["name"]}_extension', pd.DataFrame(table), escape_outside_math(
+        written += write(out, f'rounds_decided_during_the_run/factor_decision_{decision["name"]}_extension', table, escape_outside_math(
             f'{decision["title"]}, on the extension of the grid (2026-11-24): the pairs at least one of whose runs is at a level only the '
             f'extension has ({", ".join(decided.level_label(f, v) for f in declared.values() for v in f.get("extension_levels", []))}), its '
             f'shot allocation scorers {scorers} only, its seeds {decided.seeds_text(extension, study)}. The pairs of the complete grid are '
@@ -719,8 +722,7 @@ def rounds_decided_during_the_run_policy_tables(study: Study, output: Path, out:
     effects = read(output, 'factorial_decision_effects')
     if effects.empty or 'comparison' not in effects:
         return []
-    labels = {name: exp.label for name, exp in study.experiments.items()}
-    names = {d['name']: labels.get(d['experiment'], d['name']) for d in decided.designs(study)}
+    names = design_labels(study)
     seeds = decided.seeds_text(read(output, 'factorial_runs'), study)
 
     def option(text):
@@ -880,8 +882,7 @@ def rounds_decided_during_the_run_every_setting_table(study: Study, output: Path
     table = read(output, 'factorial_every_setting')
     if table.empty:
         return []
-    labels = {name: exp.label for name, exp in study.experiments.items()}
-    designs = {d['name']: labels.get(d['experiment'], d['name']) for d in decided.designs(study)}
+    designs = design_labels(study)
     ratios = {c: h for c, h in EVERY_SETTING_RATIOS.items() if c in table}
     for baseline in benchmark_curves.drawn(study):          # the curves the figures draw; the others' ratios are in the csv file
         for axis, short in (('dimension', 'dim.'), ('shots', 'shots')):
@@ -949,8 +950,7 @@ def rounds_decided_during_the_run_supporting_tables(study: Study, output: Path, 
     if runs.empty:
         return []
     declared = decided.factors(study)
-    labels = {name: exp.label for name, exp in study.experiments.items()}
-    designs = {d['name']: labels.get(d['experiment'], d['name']) for d in decided.designs(study)}
+    designs = design_labels(study)
     seeds = decided.seeds_text(runs, study)
 
     def term(name):
