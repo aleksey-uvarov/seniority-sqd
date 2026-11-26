@@ -1,7 +1,7 @@
 """Per-round figures of the subspace states and round scores (``figures/diagnostics/``): infidelity, expected energy, one against the
 other, score statistics and distributions."""
 from __future__ import annotations
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import re
 import textwrap
 from pathlib import Path
@@ -198,11 +198,18 @@ def admission_parts(output: Path, frame: pd.DataFrame) -> list[tuple[str, str, p
             (f'_admission_{v}', f', {plots.level_label(v, "sector_selection")}', frame[level == v]) for v in dict.fromkeys(level)]
 
 
+# each splits a figure's rows into (file token, caption clause, rows); a new split is a new entry
+STATE_FIGURE_SPLITS: tuple[Callable[[Path, pd.DataFrame], list[tuple[str, str, pd.DataFrame]]], ...] = (angle_reference_parts, admission_parts)
+
+
 def state_figure_parts(output: Path, frame: pd.DataFrame) -> list[tuple[str, str, pd.DataFrame]]:
-    """``frame`` (one round count) split by angle reference, then by sector admission."""
-    return [(angle_token + token, angle_clause + clause, part)
-            for angle_token, angle_clause, angles in angle_reference_parts(output, frame)
-            for token, clause, part in admission_parts(output, angles)]
+    """``frame`` (one round count) split by each of STATE_FIGURE_SPLITS in turn, their tokens and clauses joined in that order."""
+    parts = [('', '', frame)]
+    for split in STATE_FIGURE_SPLITS:
+        parts = [(token + more_token, clause + more_clause, rows)
+                 for token, clause, part in parts
+                 for more_token, more_clause, rows in split(output, part)]
+    return parts
 
 
 def headline_arms(output: Path, frame: pd.DataFrame, selection: Mapping[str, Any]) -> pd.DataFrame:
