@@ -13,6 +13,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.colors import Colormap
 from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import blended_transform_factory
 from matplotlib.typing import ColorType
 from numpy.typing import ArrayLike
@@ -497,6 +498,25 @@ def point_label(ax: Axes, text: str, xy: tuple[float, float], color: ColorType |
 def ramp_color(ramp: Colormap, index: int, count: int) -> tuple[float, float, float, float]:
     """The colour of the ``index``-th of ``count`` levels on the darker part of a colour ramp (0.45 to 0.95)."""
     return ramp(0.45 + 0.5 * index / max(count - 1, 1))
+
+
+# a per-round sector quantity: (its sector_shots column, its axis label, the caption's words for it)
+SECTOR_SHOTS_DRAWN = ('shots_round', SHOTS_IN_THE_ROUND, 'shots drawn')
+SECTOR_NEW_DETERMINANTS = ('new_dets_round', 'New determinants in the round', 'new determinants added to the bag')
+
+
+def sector_round_axis(ax: Axes, ylabel: str) -> None:
+    """Set the axes of a per-round sector panel: integer rounds, and a symmetric log y axis, linear below 1, so a zero is drawn at zero."""
+    ax.set_yscale('symlog', linthresh=1)
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set(xlabel='Adaptive round', ylabel=ylabel)
+
+
+def final_error_star(ax: Axes, x: float, final: pd.Series, color: ColorType, **line: Any) -> None:
+    """Draw the figure mean of the final reported errors, Ha, as an open star at ``x`` with its one-SD bar; ``line``: more plot options."""
+    end = stats.figure_error_mean(final.to_numpy(float))
+    ax.plot([x], [end['error_mean']], ls='', marker='*', mfc='none', color=color, **line)
+    plots.error_bars(ax, [x], [end['error_mean']], ylow=[end['error_low']], yhigh=[end['error_high']], color=color)
 
 
 def hilbert_space_dimension(study: Study, system: str) -> int:

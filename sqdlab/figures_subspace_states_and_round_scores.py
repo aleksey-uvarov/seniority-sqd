@@ -51,6 +51,15 @@ SCORE_SHORT: dict[str, tuple[str, str]] = {'score': ('exact PT allocation score'
 DISPLAY_FLOOR_LOG10 = -16        # admission scores at or below 1e-16 (numerical zeros: symmetry-forbidden couplings) are counted, not drawn
 
 
+def binned_score_counts(rows: pd.DataFrame) -> tuple[np.ndarray, int]:
+    """A round's histogram rows, seeds pooled, on the contiguous SCORE_BIN_EDGES grid (the table keeps non-empty bins); and their total."""
+    pooled = rows.groupby(['log10_low', 'log10_high'])['count'].sum().reset_index()
+    total = pooled['count'].sum()
+    binned = np.zeros(len(SCORE_BIN_EDGES) - 1)
+    np.add.at(binned, np.rint((pooled.log10_low.to_numpy() - SCORE_BIN_EDGES[0]) / np.diff(SCORE_BIN_EDGES[:2])).astype(int), pooled['count'])
+    return binned, total
+
+
 def budget_color(shots: float) -> tuple[float, float, float, float]:
     """One colour per shot budget, the same in every figure: viridis by log10 of the shots between 1e4 and 1e8."""
     return colormaps['viridis'](.05 + .8 * float(np.clip((np.log10(shots) - 4) / 4, 0, 1)))
@@ -569,10 +578,7 @@ def round_score_distribution(study: Study, output: Path, selection: Mapping[str,
                 ax, rows = axes[i, j], part[part.score == score]
                 thresholds = sorted(admission_thresholds(rows, score))
                 for r, cell in rows.groupby('round'):
-                    pooled = cell.groupby(['log10_low', 'log10_high'])['count'].sum().reset_index()
-                    total = pooled['count'].sum()
-                    binned = np.zeros(len(SCORE_BIN_EDGES) - 1)       # back onto the contiguous grid (the table keeps non-empty bins)
-                    np.add.at(binned, np.rint((pooled.log10_low.to_numpy() - SCORE_BIN_EDGES[0]) / np.diff(SCORE_BIN_EDGES[:2])).astype(int), pooled['count'])
+                    binned, total = binned_score_counts(cell)
                     below = binned[:first].sum() / total
                     above = ', '.join(f'{share_text(binned[int(np.searchsorted(SCORE_BIN_EDGES, np.log10(t) - 1e-9)):].sum() / total)} > {t:g}'
                                       for t in thresholds)
