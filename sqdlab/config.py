@@ -80,6 +80,7 @@ class ConfigError(ValueError):
 
 
 def _frozen(mapping: Mapping[str, Any]) -> Mapping[str, Any]:
+    """A read-only copy of ``mapping``."""
     return MappingProxyType(dict(mapping))
 
 
@@ -923,9 +924,9 @@ def _check_rounds_decided_during_the_run(top: Mapping[str, Any], tags: set[str],
     """Check ``[rounds_decided_during_the_run]``: runs whose rounds and shots per round are decided during the run."""
     section = _check_keys(top["rounds_decided_during_the_run"], "rounds_decided_during_the_run", (), _ROUNDS_DECIDED_DURING_THE_RUN_KEYS)
     _check_rounds_settings(section, top)
-    # arms: a name -> an experiment and run-column values selecting a cell; a decision compares arms, or a factor's levels
     factor_names = _check_factors(section.get("factor", []))
     _check_designs(section.get("design", []), factor_names, conditions)
+    # arms: a name -> an experiment and run-column values selecting a cell; a decision compares arms, or a factor's levels
     arms = section.get("arms", {})
     _check_arms(arms, tags, conditions)
     design_factors = {design["name"]: set(design["factors"]) for design in section.get("design", [])}
