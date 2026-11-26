@@ -550,13 +550,15 @@ by file with the one of the snapshot `50b67baa`):
   remain: `registry -> layout` (`repo_relative`) and `seniority -> dmrg`.
 - Rules of the code since then (owner, 2026-11-25): every function type-hinted; a comment or docstring of about 20 words; cases picked
   by a name in a module-level table of records; no part named by the core.
+- Retired on 2026-11-26 (owner): `inventory.py`, the data audit `python -m sqdlab.inventory <study>`; no report ran it. In git up to
+  `ea75fc26`.
 The function names below are given with the module that defines them now.
 
 - `sqdlab/` (ACTIVE): `registry.py` (single source of truth for knobs/methods), `config.py`, `load.py`,
   `references.py` (FCI per FCIDUMP, frame identity by integrals; PyCI below `MATRIX_FREE_MIN_DETS = 1_000_000` determinants, PySCF
   matrix-free `direct_spin1` above, convergence checked, bug ledger R-42), `analysis.py`, `stats.py`, `benchmark.py`,
   `ablate.py`, `diagnose.py`, `rounds.py`, `power.py`, `figures.py`, `tables.py`, `parity.py`, `report.py`
-  (`python -m sqdlab.report studies/<s>.toml`), `inventory.py`. Output (not tracked): `results/<s>/important_reruns/` (the re-runs, `studies/<s>_important_reruns.toml`), whose `unrotated/` subfolder is the `--energy before` view. A copy with the figure boxes in the captions (`fixed_conditions_in_caption`) is `results/<s>/important_reruns_fixed_conditions_in_caption/` (2026-10-27; made by `experiments/manuscript_datapoints_queue_2026-10-26/report_fixed_conditions_in_caption.py studies/<s>_important_reruns.toml` after the report, from its cache; `unrotated/` has none; with `--only figures_and_tables` it copies the main report's CSVs, `raw/`, README, notes and manifest, not its cache, and draws only the figures and tables).
+  (`python -m sqdlab.report studies/<s>.toml`). Output (not tracked): `results/<s>/important_reruns/` (the re-runs, `studies/<s>_important_reruns.toml`), whose `unrotated/` subfolder is the `--energy before` view. A copy with the figure boxes in the captions (`fixed_conditions_in_caption`) is `results/<s>/important_reruns_fixed_conditions_in_caption/` (2026-10-27; made by `experiments/manuscript_datapoints_queue_2026-10-26/report_fixed_conditions_in_caption.py studies/<s>_important_reruns.toml` after the report, from its cache; `unrotated/` has none; with `--only figures_and_tables` it copies the main report's CSVs, `raw/`, README, notes and manifest, not its cache, and draws only the figures and tables).
   Speed (2026-11-24, owner: a figure change should not wait 7-14 minutes): `--only figures_and_tables` (`report.redraw`) draws the
   figures and tables and writes the README again from the CSVs of the last complete report, recomputing nothing (N2 grid: 40 s against
   437 s); it refuses when that report is incomplete (its README, written last, lists the CSVs: `report.CSV_LINE`), a listed CSV is
@@ -919,7 +921,6 @@ helpers (`get_on_idx`, `get_S_squared`, …).
 | `python experiments/parameter_sweep_standard_sqd.py …` | grid sweeps of `standard_sqd.py` |
 | `python -m sqdlab.sweep studies/<s>_important_reruns.toml <exp> [--dry-run]` | orchestrator; `--dry-run` prints the plan |
 | `python -m sqdlab.report studies/<s>.toml [--compile-tex] [--only power\|figures_and_tables]` | regenerate figures/tables (`figures_and_tables`: from the last complete report's CSVs) |
-| `python -m sqdlab.inventory studies/<s>.toml` | data audit |
 | `python -m sqdlab.prepare_ucj FCIDUMP --reference {hf,input}` | CCSD bundle for UCJ |
 
 `main.py` I/O contract: last stdout line is the energy float; `===== unique SDs ======` blocks carry the
