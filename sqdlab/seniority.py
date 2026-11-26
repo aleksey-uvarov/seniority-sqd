@@ -50,7 +50,7 @@ def dimension_lines(study: Study, system: str, sensets: Iterable[str]) -> list[t
     """(label, dimension) of the Hilbert space and of the sectors of each seniority set in ``sensets``; the same in every frame."""
     spec = study.systems[system]
     norb = norbitals(spec.fcidump(next(iter(spec.frames))))
-    lines = [('Hilbert-space dimension', comb(norb, spec.nelec[0]) * comb(norb, spec.nelec[1]))]
+    lines = [('FCI dimension', comb(norb, spec.nelec[0]) * comb(norb, spec.nelec[1]))]
     for senset in dict.fromkeys(sensets):
         lines.append((f'Seniority-sector dimension ($\\Omega$ = {senset})',
                       sum(sector_dimension(norb, spec.nelec, s) for s in parse_senset(senset))))

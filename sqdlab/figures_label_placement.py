@@ -87,8 +87,8 @@ def label_where_it_leaves(ax: Axes, curves: pd.DataFrame, system: str, study: St
         name = benchmark_curves.SHORT_NAMES.get(baseline, baseline)
         label_a_curve_where_it_leaves(
             ax, g.shots, g.error_mean, color=benchmark_curves.STYLES.get(baseline, ('dimgray',))[0],
-            leaves=f'{name}: the whole Hilbert space\n({space:,} determinants) {where[0]}' if where else f'{name} leaves the frame here',
-            outside=(f'{name} passes outside this range;\nthe whole Hilbert space ({space:,} determinants) {where[0]}' if where
+            leaves=f'{name}: the whole FCI space\n({space:,} determinants) {where[0]}' if where else f'{name} leaves the frame here',
+            outside=(f'{name} passes outside this range;\nthe whole FCI space ({space:,} determinants) {where[0]}' if where
                      else f'{name} passes outside this range'))
 
 

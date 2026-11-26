@@ -1,13 +1,17 @@
 """The benchmark figures after every round: a QSENSE curve per b through its rounds, beside HCI and the block's benchmark curves.
+Every curve lies inside the frame; against the dimension an inset magnifies the region where QSENSE comes nearest HCI.
 """
 from __future__ import annotations
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike
 from matplotlib.axes import Axes
+from matplotlib.ticker import LogFormatterSciNotation, LogLocator, NullFormatter
+from matplotlib.typing import ColorType
+from matplotlib.transforms import Bbox
 from . import benchmark_after_every_round, benchmark_curves
 from . import plots
 from . import stats
@@ -15,18 +19,46 @@ from .config import Study
 from . import rounds_decided_during_the_run as decided
 from .store import read
 from .figures_shared import DIMENSION, dimension_lines, emit, ERROR, figure_hci, hci_curves, hci_options, hilbert_space_dimension, Made
-from .figures_configurations import baseline_short_name, benchmark_curves_drawn, benchmark_curves_text, CONFIGURATION_AXES, CONFIGURATION_STOP_NOTE
-from .figures_label_placement import FRAME_MARGIN, label_a_curve_where_it_leaves, whole_space_text
+from .figures_configurations import benchmark_curves_text, benchmark_curves_drawn, CONFIGURATION_AXES, CONFIGURATION_STOP_NOTE
+from .figures_label_placement import FRAME_MARGIN
 from .extension_points import figure_family
 
 # one colour and marker per b, smallest first; no blue for it: the larger b continues the headline's blue
 AFTER_EVERY_ROUND_STYLES: tuple[tuple[str, str], ...] = (('#FF8C00', 'D'), ('#1F51FF', 'o'), ('#7B2CBF', 's'), ('#E3170A', '^'))
 AFTER_ROTATION_MARKER = '*'
+
+
+class Curve(NamedTuple):
+    """One QSENSE curve of a figure after every round: its key in the round tables' ``b`` column, its legend text and style."""
+    key: float
+    label: str
+    color: ColorType
+    marker: str
+    linestyle: str = '-'
+
 # the box line naming the QSENSE energies drawn, and its replacement in these figures
 QSENSE_ENERGIES_LINE = 'QSENSE energies:'
 AFTER_EVERY_ROUND_ENERGIES = 'QSENSE energies: after every round, before the orbital rotation (the curves); after the rotation at the end of the run (the stars)'
 # thin, capless, half-transparent bars: the curve through ~100 close means stays legible
 AFTER_EVERY_ROUND_BARS: dict[str, float] = dict(elinewidth=.6, capsize=0, alpha=.4)
+# epsilon_1 sets the number of rounds (docs/unsolved/plan_2026-11-24_stop_on_the_estimated_error_and_second_order_corrected_energy.md)
+EPSILON_1_ROLE = '$\\epsilon_1$ sets the number of rounds, not the error, which the admission threshold and $b$ set'
+
+# the inset's window: around the ends of the runs (the stars), around the QSENSE point nearest HCI, or none
+ENDS_OF_THE_RUNS = 'ends_of_the_runs'
+CLOSEST_TO_HCI = 'closest_to_hci'
+NO_INSET = 'none'
+INSET_HALF_WIDTH_DECADES = .35      # the least half width of the window in x, in decades
+INSET_HCI_DECADES = 1.0             # HCI inside the window widens the error range by at most this, in decades, beyond QSENSE's
+INSET_WINDOW_MARGIN = .08           # the window's margin, a share of its log span on each side
+INSET_SIZES = (.44, .34)            # the inset's width and height, a share of the panel's: the larger unless it covers data
+INSET_MARGIN = .035                 # the inset's distance from the panel's right and top edges, a share of the panel's
+INSET_LABEL_MARGIN = (.12, .09)     # its distance from the left and bottom edges: room for its tick labels
+INSET_COVERING_PAD_POINTS = 8.0     # a point this close to the inset counts as covered (the stars are 13 pt wide)
+INSET_COVERS_TOO_MUCH = 40          # no inset when the best place still covers this many drawn points (markers, or a stretch of curve)
+INSET_TICK_LABEL_POINTS = (34.0, 16.0)      # the room its tick labels take left of and below the inset
+
+Window = tuple[tuple[float, float], tuple[float, float]]      # ((x0, x1), (y0, y1)) in data units
 
 
 class AfterEveryRoundAxis(NamedTuple):
@@ -37,26 +69,32 @@ class AfterEveryRoundAxis(NamedTuple):
     label: str
     quantity: str                       # the x axis as the caption names it
     against_the_dimension: bool         # HCI and the Hilbert space drawn, and in the frame
-    random_cr_whole_space: bool         # a leaving random-CR label says where it fills the Hilbert space
+    inset: str                          # CLOSEST_TO_HCI or NO_INSET
 
 
 AFTER_EVERY_ROUND_AXES: dict[str, AfterEveryRoundAxis] = {
     'dimension': AfterEveryRoundAxis('dimension', 'dimension_sd', 'dimension', DIMENSION + ',\nmean over the seeds',
-                                     'the diagonalized dimension', True, False),
+                                     'the diagonalized dimension', True, ENDS_OF_THE_RUNS),
     'shots': AfterEveryRoundAxis('shots_so_far', 'shots_so_far_sd', 'shots_used', 'Total shots so far,\nmean over the seeds',
-                                 'the total shots so far', False, True)}
+                                 'the total shots so far', False, NO_INSET)}
 
 
-def log_span(values: list[ArrayLike]) -> tuple[float, float]:
-    """The range of the positive finite ``values`` (arrays), widened by :data:`FRAME_MARGIN` of its log span on each side."""
+def log_span(values: list[ArrayLike], margin: float = FRAME_MARGIN) -> tuple[float, float]:
+    """The range of the positive finite ``values`` (arrays), widened by ``margin`` of its log span on each side."""
     v = np.concatenate([np.atleast_1d(np.asarray(a, float)) for a in values])
     v = np.log10(v[np.isfinite(v) & (v > 0)])
-    margin = FRAME_MARGIN * max(v.max() - v.min(), 1e-9)
-    return 10 ** (v.min() - margin), 10 ** (v.max() + margin)
+    pad = margin * max(v.max() - v.min(), 1e-9)
+    return 10 ** (v.min() - pad), 10 ** (v.max() + pad)
 
 
-def coincident_stars_text(ends: pd.DataFrame, x: str) -> str:
-    """The caption sentence naming the b levels whose stars coincide (mean ``x`` and error after rotation within 1 %); '' if none."""
+def b_text(b: float) -> str:
+    """A b level as the captions name a curve: ``$b = 10^{3}$``."""
+    return f'$b = {decided.power_of_ten(float(b))}$'
+
+
+def coincident_stars_text(ends: pd.DataFrame, x: str, names: Mapping[float, str] | None = None) -> str:
+    """The caption sentence naming the curves whose stars coincide (mean ``x`` and error after rotation within 1 %); '' if none.
+    ``names``: a curve's key -> its name (``b_text`` when absent)."""
     ends = ends.sort_values('b').reset_index(drop=True)
     groups, placed = [], set()
     for i, a in ends.iterrows():
@@ -65,7 +103,8 @@ def coincident_stars_text(ends: pd.DataFrame, x: str) -> str:
         group = [j for j, c in ends.iterrows() if j not in placed and np.isclose(c[x], a[x], rtol=1e-2) and np.isclose(c.error_after, a.error_after, rtol=1e-2)]
         placed.update(group)
         groups.append(list(ends.b[group]))
-    return ''.join(f'The stars of {" and ".join(f"$b = {decided.power_of_ten(float(b))}$" for b in g)} coincide (the same mean final '
+    name = (lambda key: names[float(key)]) if names else b_text
+    return ''.join(f'The stars of {" and ".join(name(key) for key in g)} coincide (the same mean final '
                    f'{"dimension" if x == "dimension" else "shots"} and error after rotation to 1 %); the last drawn hides the others. '
                    for g in groups if len(g) > 1)
 
@@ -74,15 +113,23 @@ def coincident_stars_text(ends: pd.DataFrame, x: str) -> str:
 SHARED_Y_SHARE = 2 / 3
 
 
-def after_every_round_frame(means: pd.DataFrame, ends: pd.DataFrame, x: str, x_sd: str, end_x: str, extra_x: list[float],
-                            chem: float | None) -> tuple[tuple[float, float], tuple[float, float]]:
-    """A panel's (x, y) limits: the QSENSE points and stars with their bars, chemical accuracy (Ha) and ``extra_x``, with the margin."""
-    xs = [means[x], means[x] - means[x_sd].fillna(0), means[x] + means[x_sd].fillna(0), ends[end_x], np.asarray(extra_x, float)]
-    ys = [means.error_low, means.error_high, ends.error_after_low, ends.error_after_high, np.asarray([chem] if chem else [], float)]
+def _column(frame: pd.DataFrame, name: str) -> pd.Series:
+    """``frame[name]`` as floats, or an empty series when the frame has no such column."""
+    return pd.to_numeric(frame[name], errors='coerce') if name in frame else pd.Series(dtype=float)
+
+
+def frame_of_everything(means: pd.DataFrame, ends: pd.DataFrame, x: str, x_sd: str, end_x: str, hci: pd.DataFrame, curves: pd.DataFrame,
+                        curve_x: str, extra_x: list[float], chem: float | None) -> Window:
+    """A panel's (x, y) limits holding every curve: QSENSE's points with their bars and stars, HCI, the benchmark curves' means,
+    chemical accuracy (Ha) and ``extra_x``, with the frame margin."""
+    xs = [means[x], means[x] - means[x_sd].fillna(0), means[x] + means[x_sd].fillna(0), ends[end_x], _column(hci, 'dim'),
+          _column(curves, curve_x), np.asarray(extra_x, float)]
+    ys = [means.error_low, means.error_high, ends.error_after_low, ends.error_after_high, _column(hci, 'err'), _column(curves, 'error_mean'),
+          np.asarray([chem] if chem else [], float)]
     return log_span(xs), log_span(ys)
 
 
-def shared_y(frames: list[tuple[tuple[float, float], tuple[float, float]]]) -> tuple[float, float] | None:
+def shared_y(frames: list[Window]) -> tuple[float, float] | None:
     """The union of the panels' y ranges if each covers :data:`SHARED_Y_SHARE` of it (in decades), else None."""
     spans = np.log10(np.array([f[1] for f in frames], float))
     low, high = spans[:, 0].min(), spans[:, 1].max()
@@ -91,117 +138,265 @@ def shared_y(frames: list[tuple[tuple[float, float], tuple[float, float]]]) -> t
     return None
 
 
-def after_every_round_figure(study: Study, output: Path, block: Mapping[str, Any], systems: list[str], axis: str, means: pd.DataFrame,
-                             ends: pd.DataFrame, every_curve: pd.DataFrame, hci: pd.DataFrame, rows: pd.DataFrame) -> Made:
-    """One figure of ``block`` against ``axis`` (a key of :data:`AFTER_EVERY_ROUND_AXES`): a panel per system, one legend and one box."""
+def qsense_points(means: pd.DataFrame, ends: pd.DataFrame, x: str, end_x: str) -> pd.DataFrame:
+    """Every QSENSE point of a panel: the round means and the stars, as ``x``, ``y`` (Ha) and the bar ends ``low``, ``high``."""
+    rounds = pd.DataFrame({'x': means[x], 'y': means.error_mean, 'low': means.error_low, 'high': means.error_high})
+    stars = pd.DataFrame({'x': ends[end_x], 'y': ends.error_after, 'low': ends.error_after_low, 'high': ends.error_after_high})
+    points = pd.concat([rounds, stars], ignore_index=True).astype(float)
+    return points[(points.x > 0) & (points.y > 0)].reset_index(drop=True)
+
+
+def hci_curves_in_logs(hci: pd.DataFrame) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """Each HCI curve of a panel (per seed, frame and spin) as its log10 dimensions and errors, in ascending dimension."""
+    keys = [c for c in ('seed', 'frame', 'spin') if c in hci]
+    for _, g in hci.groupby(keys, sort=False) if len(hci) else ():
+        g = g[(g.dim > 0) & (g.err > 0)].sort_values('dim')
+        if len(g) >= 2:
+            yield np.log10(g.dim.to_numpy(float)), np.log10(g.err.to_numpy(float))
+
+
+def hci_error_at(hci: pd.DataFrame, x: ArrayLike) -> np.ndarray:
+    """The smallest HCI error (Ha) over a panel's HCI curves at each dimension ``x``, interpolated in log-log; NaN beyond every curve."""
+    lx = np.log10(np.asarray(x, float))
+    best = np.full(len(lx), np.nan)
+    for gx, gy in hci_curves_in_logs(hci):
+        inside = (lx >= gx.min()) & (lx <= gx.max())
+        best[inside] = np.fmin(best[inside], 10 ** np.interp(lx[inside], gx, gy))
+    return best
+
+
+def window_around(points: pd.DataFrame, hci: pd.DataFrame, centre: float, half_width: float) -> Window:
+    """The window ``half_width`` decades either side of ``centre`` (log10 x): its error range the QSENSE points inside, widened for HCI
+    inside by at most :data:`INSET_HCI_DECADES`, with the window margin."""
+    x0, x1 = 10 ** (centre - half_width), 10 ** (centre + half_width)
+    inside = points[(points.x >= x0) & (points.x <= x1)]
+    q_low, q_high = log_span([inside.y, inside.low, inside.high], 0)
+    hci_inside = hci[(hci.dim >= x0) & (hci.dim <= x1) & (hci.err > 0)] if len(hci) else hci
+    edges = [10 ** np.interp(np.log10([x0, x1]), gx, gy)[(np.log10([x0, x1]) >= gx.min()) & (np.log10([x0, x1]) <= gx.max())]
+             for gx, gy in hci_curves_in_logs(hci)]      # the HCI curves where they cross the window's sides
+    h = np.concatenate([np.atleast_1d(np.asarray(a, float)) for a in (_column(hci_inside, 'err'), *edges)])
+    h = h[np.isfinite(h) & (h > 0)]
+    low = max(min(q_low, h.min()), q_low / 10 ** INSET_HCI_DECADES) if len(h) else q_low
+    high = min(max(q_high, h.max()), q_high * 10 ** INSET_HCI_DECADES) if len(h) else q_high
+    return (x0, x1), log_span([[low, high]], INSET_WINDOW_MARGIN)
+
+
+def ends_of_the_runs_window(points: pd.DataFrame, ends: pd.DataFrame, end_x: str, hci: pd.DataFrame) -> Window | None:
+    """The window around the stars (the ends of the runs): their mean log dimension, at least :data:`INSET_HALF_WIDTH_DECADES` either side
+    and a tenth of a decade beyond the outermost star; None without a star."""
+    stars = np.log10(ends[end_x].to_numpy(float))
+    stars = stars[np.isfinite(stars)]
+    if not len(stars):
+        return None
+    return window_around(points, hci, float(stars.mean()), max(INSET_HALF_WIDTH_DECADES, (stars.max() - stars.min()) / 2 + .1))
+
+
+def closest_to_hci_window(points: pd.DataFrame, hci: pd.DataFrame) -> Window | None:
+    """The window around the QSENSE point nearest HCI (the smallest ratio of its error to HCI's at its dimension),
+    :data:`INSET_HALF_WIDTH_DECADES` either side; None without HCI at a QSENSE point."""
+    ratio = np.log10(points.y.to_numpy(float)) - np.log10(hci_error_at(hci, points.x))
+    if not np.isfinite(ratio).any():
+        return None
+    return window_around(points, hci, float(np.log10(points.x.iloc[int(np.nanargmin(ratio))])), INSET_HALF_WIDTH_DECADES)
+
+
+def inset_window(rule: str, means: pd.DataFrame, ends: pd.DataFrame, x: str, end_x: str, hci: pd.DataFrame,
+                 space: float | None = None) -> Window | None:
+    """The inset's window under ``rule`` (ENDS_OF_THE_RUNS or CLOSEST_TO_HCI), ending just past the Hilbert space ``space`` at most;
+    None under NO_INSET or without one."""
+    points = qsense_points(means, ends, x, end_x)
+    window = (ends_of_the_runs_window(points, ends, end_x, hci) if rule == ENDS_OF_THE_RUNS else
+              closest_to_hci_window(points, hci) if rule == CLOSEST_TO_HCI else None)
+    if window is None or space is None:
+        return window
+    (x0, x1), y = window
+    return (x0, min(x1, space * 10 ** INSET_WINDOW_MARGIN)), y
+
+
+def inset_corners(size: float) -> tuple[tuple[float, float], ...]:
+    """The corners an inset of ``size`` may take, best first: (x, y) of its lower-left corner in axes fraction."""
+    return (INSET_LABEL_MARGIN, (1 - INSET_MARGIN - size, 1 - INSET_MARGIN - size), (1 - INSET_MARGIN - size, INSET_LABEL_MARGIN[1]),
+            (INSET_LABEL_MARGIN[0], 1 - INSET_MARGIN - size))
+
+
+def inset_in_the_emptiest_corner(ax: Axes, window: Window) -> Axes | None:
+    """An inset axes in the corner of ``ax`` that covers the fewest drawn points, never its ``window``, of the largest :data:`INSET_SIZES`
+    that fits; None when every place would hide a stretch of curve (:data:`INSET_COVERS_TOO_MUCH`)."""
+    fig = ax.figure
+    fig.draw_without_rendering()
+    renderer = fig.canvas.get_renderer()
+    points, frame = plots._data_points(ax), ax.get_window_extent(renderer)
+    (x0, x1), (y0, y1) = window
+    shown = Bbox(ax.transData.transform([[x0, y0], [x1, y1]]))
+    scale = fig.dpi / 72
+    pad, (label_width, label_height) = INSET_COVERING_PAD_POINTS * scale, (v * scale for v in INSET_TICK_LABEL_POINTS)
+    references = [(line.reference_vertical, ax.transData.transform((line.reference_value, line.reference_value)))
+                  for line in plots._visible_reference_lines(ax)]
+    best = None
+    for size in INSET_SIZES:
+        for rank, (fx, fy) in enumerate(inset_corners(size)):
+            box = Bbox([[frame.x0 + fx * frame.width, frame.y0 + fy * frame.height],
+                        [frame.x0 + (fx + size) * frame.width, frame.y0 + (fy + size) * frame.height]])
+            with_labels = Bbox([[box.x0 - label_width - pad, box.y0 - label_height - pad], [box.x1 + pad, box.y1 + pad]])
+            covered = int(plots._points_inside(points, with_labels).sum())
+            crossed = sum(box.x0 <= at[0] <= box.x1 if vertical else box.y0 <= at[1] <= box.y1 for vertical, at in references)
+            score = covered + 20 * crossed + 1000 * box.overlaps(shown) + .01 * rank
+            if best is None or score < best[0]:
+                best = (score, (fx, fy, size))
+        if best[0] < INSET_COVERS_TOO_MUCH:
+            break           # the larger inset has a clean place
+    if best[0] >= INSET_COVERS_TOO_MUCH:
+        return None
+    fx, fy, size = best[1]
+    inset = ax.inset_axes([fx, fy, size, size])
+    inset.set_zorder(6)
+    return inset
+
+
+def finish_inset(ax: Axes, inset: Axes, window: Window, chem: float | None, space: float | None) -> None:
+    """Scale the inset to ``window``, draw chemical accuracy and the Hilbert space ``space`` plainly where inside, mark the window on ``ax``."""
+    (x0, x1), (y0, y1) = window
+    if chem and y0 <= chem <= y1:
+        inset.axhline(chem, color='dimgray', ls=':', lw=.9)
+    if space and x0 <= space <= x1:
+        inset.axvline(space, color='black', ls=':', lw=1.3)
+    inset.set(xscale='log', yscale='log', xlim=(x0, x1), ylim=(y0, y1))
+    inset.tick_params(axis='both', which='both', labelsize=plots.REFERENCE_SIZE)
+    for axis, (low, high) in ((inset.xaxis, (x0, x1)), (inset.yaxis, (y0, y1))):
+        if high > 10 * low:
+            axis.set_minor_formatter(NullFormatter())
+        else:       # under a decade: the minor ticks at 2, 3 and 5 labelled (matplotlib takes linear ticks when fewer than two fall inside)
+            axis.set_minor_locator(LogLocator(base=10, subs=(2.0, 3.0, 5.0), numticks=12))
+            axis.set_minor_formatter(LogFormatterSciNotation(labelOnlyBase=False, minor_thresholds=(np.inf, np.inf)))
+    ax.indicate_inset_zoom(inset, edgecolor='0.3', alpha=.8, lw=.8)
+
+
+def after_every_round_figure(study: Study, output: Path, name: str, title: str, systems: list[str], axis: str, means: pd.DataFrame,
+                             ends: pd.DataFrame, curves_drawn: Sequence[Curve], listed: list[str], every_curve: pd.DataFrame, hci: pd.DataFrame,
+                             rows: pd.DataFrame, *, subtitle_text: str | None, setting: str, epsilon_1_text: str, what: str) -> Made:
+    """One figure against ``axis`` (a key of :data:`AFTER_EVERY_ROUND_AXES`): a panel per system, a QSENSE curve per entry of
+    ``curves_drawn`` through its rounds, the ``listed`` benchmark curves, one legend and one box.
+
+    ``name``, ``title``: the figure's file name and the caption's name of what it compares. ``subtitle_text``: the line above the panels.
+    ``setting``: the box line of the setting. ``epsilon_1_text``: the caption sentence on epsilon_1. ``what``: the caption's words for
+    the curves (``a curve per $b$ (...)``)."""
     view = AFTER_EVERY_ROUND_AXES[axis]
     x, x_sd, end_x = view.column, view.sd_column, view.end_column
-    listed = list(block['benchmark_curves'])
+    curve_x = CONFIGURATION_AXES[axis].benchmark_column
     curves = every_curve[every_curve.baseline.isin(listed)] if len(every_curve) else every_curve
     names = {b: benchmark_curves.KIND_NAMES.get(b, benchmark_curves.name(b)) for b in listed}
-    levels = sorted(float(b) for b in block['b_levels'])
     spaces = {s: hilbert_space_dimension(study, s) for s in systems}
     mine = {s: (means[means.system.astype(str) == s], ends[ends.system.astype(str) == s]) for s in systems}
-    frames = [after_every_round_frame(*mine[s], x, x_sd, end_x, [spaces[s]] if view.against_the_dimension else [], study.chem_acc_ha)
-              for s in systems]
+    mine_hci = {s: (hci[hci.system.astype(str) == s] if len(hci) and view.against_the_dimension else hci.iloc[0:0]) for s in systems}
+    mine_curves = {s: (curves[curves.system.astype(str) == s] if len(curves) else curves) for s in systems}
+    frames = [frame_of_everything(*mine[s], x, x_sd, end_x, mine_hci[s], mine_curves[s], curve_x,
+                                  [spaces[s]] if view.against_the_dimension else [], study.chem_acc_ha) for s in systems]
     y_range = shared_y(frames)
     several = len(systems) > 1
     fig, axes = plots.grid(1, len(systems), panel=(5.0, 4.8) if several else (7.0, 5.0), sharey='row' if y_range and several else False)
-    for j, system in enumerate(systems):
-        ax = axes[0, j]
-        _qsense_curves(ax, *mine[system], levels, x, x_sd, end_x)
-        if j == 0:
-            ax.plot([], [], ls='none', marker=AFTER_ROTATION_MARKER, markersize=10, color='dimgray', markeredgecolor='black', markeredgewidth=.6,
-                    label='After the orbital rotation (the end of the run; colour: its $b$)')
-        mine_hci = hci[hci.system.astype(str) == system] if len(hci) else hci
+
+    def draw(ax: Axes, system: str) -> None:
+        """The panel's curves: QSENSE per curve with its stars, HCI against the dimension, the benchmark curves."""
+        _qsense_curves(ax, *mine[system], curves_drawn, x, x_sd, end_x)
         if view.against_the_dimension:
-            hci_curves(ax, mine_hci, ls=':', **hci_options(study))
-            dimension_lines(ax, study, system, pd.DataFrame())
+            hci_curves(ax, mine_hci[system], ls=':', **hci_options(study))
         if len(curves):
             benchmark_curves_drawn(ax, curves, system, axis, names=names)
+
+    for j, system in enumerate(systems):
+        ax = axes[0, j]
+        draw(ax, system)
+        if j == 0:
+            ax.plot([], [], ls='none', marker=AFTER_ROTATION_MARKER, markersize=10, color='dimgray', markeredgecolor='black', markeredgewidth=.6,
+                    label='After the orbital rotation (the end of the run; colour: its curve)')
+        if view.against_the_dimension:
+            dimension_lines(ax, study, system, pd.DataFrame())
         plots.loglog(ax, view.label, ERROR if j == 0 else '', chem=study.chem_acc_ha)
         ax.set_xlim(*frames[j][0])
         ax.set_ylim(*(y_range or frames[j][1]))
         ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
-    held = benchmark_after_every_round.held_levels(block, study)
-    epsilon_1, epsilon_2 = held['epsilon_1_ha'], held['epsilon_2_ha2']
-    if epsilon_2 is not None:
-        plots.subtitle(fig, f'Admission: {decided.admission_text(study, epsilon_2)}' if decided.admission_named_by_its_symbol(study)
-                       else f'Admission: $\\sqrt{{D_\\mathrm{{res}}}} > {decided.square_root(epsilon_2)}$ Ha')
+    if subtitle_text:
+        plots.subtitle(fig, subtitle_text)
     plots.legend_below(fig, axes, columns=3 if several else 2)
-    # label the leaving curves once the titles and the legend have taken their room: the layout is final
+    # the insets once the frames are final: each in the corner of its panel that covers the fewest drawn points
+    windows = {}
     for j, system in enumerate(systems):
-        _label_the_leaving_curves(axes[0, j], curves, hci, system, axis, names, spaces[system])
+        window = inset_window(view.inset, *mine[system], x, end_x, mine_hci[system], spaces[system] if view.against_the_dimension else None)
+        if window is None:
+            continue
+        inset = inset_in_the_emptiest_corner(axes[0, j], window)
+        if inset is None:
+            continue
+        draw(inset, system)
+        finish_inset(axes[0, j], inset, window, study.chem_acc_ha, spaces[system] if view.against_the_dimension else None)
+        windows[system] = window
     seeds = int(ends[ends.system.astype(str).isin(systems)].seeds.max()) if len(ends) else 0
+    curve_names = {float(c.key): c.label.removeprefix('QSENSE, ') for c in curves_drawn}      # the caption names a curve briefly
     per_system = '; '.join(
         (f'{plots.system_title(study, s)}: ' if several else '')
-        + ', '.join(f'$b = {decided.power_of_ten(float(r.b))}$ after rounds {", ".join(map(str, r.rounds))}' for r in mine[s][1].sort_values('b').itertuples())
+        + ', '.join(f'{curve_names[float(r.b)] if float(r.b) in curve_names else b_text(r.b)} after rounds {", ".join(map(str, r.rounds))}'
+                    for r in mine[s][1].sort_values('b').itertuples())
         for s in systems)
-    coincident = {s: coincident_stars_text(mine[s][1], end_x) for s in systems}
+    coincident = {s: coincident_stars_text(mine[s][1], end_x, curve_names) for s in systems}
     stars = ''.join((f'{plots.system_title(study, s)}: ' if several and text else '') + text for s, text in coincident.items())
     panels = (f'a panel per system ({", ".join(plots.system_title(study, s) for s in systems)}), '
               + ('one y axis for all (each panel\'s own range covers at least two thirds of it)' if y_range else
                  'each with its own y axis (one would squeeze a panel)') + ', ') if several else ''
     caption, counts, note = benchmark_curves_text(study, every_curve, systems, axis, frame='', chosen=listed, names=names) \
-        if benchmark_curves.declared(study) else ('', (), ())
-    title = ', '.join(plots.system_title(study, s) for s in systems)
-    description = (f'{title}, {block["title"]}: QSENSE\'s error (Ha) after every round against {view.quantity}, {panels}a curve '
-                   f'per $b$ ({" and ".join(f"$b = {decided.power_of_ten(b)}$" for b in levels)}) through its rounds; a point: over the seeds '
-                   f'({seeds}), the {stats.figure_error_mean_text()} of the error and the mean of the x value, with one-SD bars. QSENSE is '
+        if listed and benchmark_curves.declared(study) else ('', (), ())
+    description = (f'{", ".join(plots.system_title(study, s) for s in systems)}, {title}: QSENSE\'s error (Ha) after every round against '
+                   f'{view.quantity}, {panels}{what} through its rounds; a point: over the seeds ({seeds}), the '
+                   f'{stats.figure_error_mean_text()} of the error and the mean of the x value, with one-SD bars. QSENSE is '
                    'diagonalized in the span of its sampled determinants (no product of strings). A round\'s error is before the orbital '
                    'rotation, which runs once, at the end of a run; the star: the end of the runs after it (with its one-SD bar). ' + stars
-                   + (f'The runs at the smallest $\\epsilon_1$ (${decided.power_of_ten(float(epsilon_1))}$ Ha), the longest: a larger $\\epsilon_1$ '
-                      'stops the same run after one of these rounds. ' if epsilon_1 is not None else '')
-                   + f'A run that has ended keeps its last point; the runs end: {per_system}. The frame of a panel: the QSENSE points with their '
-                   'bars and stars, chemical accuracy' + (' and the Hilbert space' if view.against_the_dimension else '')
-                   + '; a baseline that leaves it is labelled where it leaves. A baseline\'s product of strings is U x U, U the sampled alpha '
-                   'and beta strings pooled.' + caption)
-    replicates = (f'Seeds, QSENSE: {seeds} per $b$' + (' and system' if several else ''), *counts)
-    # the setting names epsilon_1, which ends the runs, when the title does not
-    setting = block['title'] + (f', $\\epsilon_1 = {decided.power_of_ten(float(epsilon_1))}$ Ha'
-                                if epsilon_1 is not None and '\\epsilon_1' not in block['title'] else '')
-    return emit(fig, output, f'rounds_decided_during_the_run/{block["name"]}_vs_{axis}', description, rows,
+                   + epsilon_1_text
+                   + f'A run that has ended keeps its last point; the runs end: {per_system}. The frame of a panel holds every curve: the '
+                   'QSENSE points with their bars and stars, the benchmark curves, chemical accuracy'
+                   + (', HCI and the FCI dimension' if view.against_the_dimension else '') + '. ' + inset_text(study, windows, several, view.inset)
+                   + ('A baseline\'s product of strings is U x U, U the sampled alpha and beta strings pooled.' if listed else '') + caption)
+    replicates = (f'Seeds, QSENSE: {seeds} per curve' + (' and system' if several else ''), *counts)
+    return emit(fig, output, f'rounds_decided_during_the_run/{name}_vs_{axis}', description, rows,
                 notes=(f'Setting: {setting}', CONFIGURATION_STOP_NOTE, *note), replicates=replicates,
                 replaced={QSENSE_ENERGIES_LINE: AFTER_EVERY_ROUND_ENERGIES})
 
 
-def _qsense_curves(ax: Axes, means: pd.DataFrame, ends: pd.DataFrame, levels: list[float], x: str, x_sd: str, end_x: str) -> None:
-    """Draw a QSENSE curve per b through its rounds, with its bars, and its star after the rotation."""
-    for k, level in enumerate(levels):
-        color, marker = AFTER_EVERY_ROUND_STYLES[k % len(AFTER_EVERY_ROUND_STYLES)]
-        g, end = means[np.isclose(means.b, level)].sort_values('round'), ends[np.isclose(ends.b, level)]
+# what each inset rule magnifies, as the caption says it
+INSET_RULE_TEXT: dict[str, str] = {
+    ENDS_OF_THE_RUNS: f'the ends of the runs: at least {2 * INSET_HALF_WIDTH_DECADES:g} decades of dimension around the stars (a tenth of a '
+                      'decade beyond the outermost), where QSENSE comes nearest HCI at high dimension',
+    CLOSEST_TO_HCI: f'{2 * INSET_HALF_WIDTH_DECADES:g} decades of dimension around the QSENSE point (a round mean or a star) with the '
+                    'smallest ratio of its error to HCI\'s at the same dimension (HCI interpolated in log-log, the better seed where there are two)'}
+
+
+def inset_text(study: Study, windows: Mapping[str, Window], several: bool, rule: str) -> str:
+    """The caption sentences of the insets: their rule, their error range, and each panel's window; '' without an inset."""
+    if not windows:
+        return ''
+    where = '; '.join((f'{plots.system_title(study, s)}: ' if several else '') + f'{x0:,.0f} to {x1:,.0f} determinants'
+                      for s, ((x0, x1), _) in windows.items())
+    return (f'The inset of a panel (its window the rectangle in the panel, its place the corner that covers the fewest drawn points; none '
+            f'where every corner would hide a curve) magnifies {INSET_RULE_TEXT[rule]}; its error range holds the QSENSE points inside, '
+            f'widened for HCI inside by at most {INSET_HCI_DECADES:g} decade; the windows: {where}. ')
+
+
+def _qsense_curves(ax: Axes, means: pd.DataFrame, ends: pd.DataFrame, curves: Sequence[Curve], x: str, x_sd: str, end_x: str) -> None:
+    """Draw each QSENSE curve through its rounds, with its bars, and its star after the rotation."""
+    for curve in curves:
+        g, end = means[np.isclose(means.b, curve.key)].sort_values('round'), ends[np.isclose(ends.b, curve.key)]
         if g.empty:
             continue
-        ax.plot(g[x], g.error_mean, color=color, lw=.8, marker=marker, markersize=3, markeredgewidth=0, zorder=4,
-                label=f'QSENSE, $b = {decided.power_of_ten(level)}$: after every round (before the orbital rotation)')
-        plots.error_bars(ax, g[x], g.error_mean, ylow=g.error_low, yhigh=g.error_high, xerr=g[x_sd], color=color, style=AFTER_EVERY_ROUND_BARS)
-        ax.plot(end[end_x], end.error_after, ls='none', marker=AFTER_ROTATION_MARKER, markersize=13, color=color, markeredgecolor='black',
+        ax.plot(g[x], g.error_mean, color=curve.color, lw=.8, ls=curve.linestyle, marker=curve.marker, markersize=3, markeredgewidth=0, zorder=4,
+                label=curve.label)
+        plots.error_bars(ax, g[x], g.error_mean, ylow=g.error_low, yhigh=g.error_high, xerr=g[x_sd], color=curve.color, style=AFTER_EVERY_ROUND_BARS)
+        ax.plot(end[end_x], end.error_after, ls='none', marker=AFTER_ROTATION_MARKER, markersize=13, color=curve.color, markeredgecolor='black',
                 markeredgewidth=.6, zorder=5)
-        plots.error_bars(ax, end[end_x], end.error_after, ylow=end.error_after_low, yhigh=end.error_after_high, color=color)
+        plots.error_bars(ax, end[end_x], end.error_after, ylow=end.error_after_low, yhigh=end.error_after_high, color=curve.color)
 
 
-def _label_the_leaving_curves(ax: Axes, curves: pd.DataFrame, hci: pd.DataFrame, system: str, axis: str, names: Mapping[str, str],
-                              space: int) -> None:
-    """Label each baseline of ``system`` and, against the dimension, each HCI curve where it leaves the panel's frame."""
-    view = AFTER_EVERY_ROUND_AXES[axis]
-    for baseline, g in curves[curves.system.astype(str) == system].groupby('baseline', sort=False) if len(curves) else ():
-        g = g.sort_values('shots')
-        bx = g[CONFIGURATION_AXES[axis].benchmark_column]
-        good = (bx > 0) & (g.error_mean > 0)
-        name = baseline_short_name(baseline, names)
-        where = whole_space_text(g[good], space) if baseline in benchmark_curves.RANDOM_CR and view.random_cr_whole_space else None
-        label_a_curve_where_it_leaves(
-            ax, bx[good], g.error_mean[good], color=benchmark_curves.STYLES.get(baseline, ('dimgray',))[0],
-            leaves=f'{name}:\nthe whole Hilbert space ({space:,})\n{where[0]}' if where else f'{name}\nleaves the frame here',
-            outside=f'{name}\npasses outside this range' + (f';\nthe whole Hilbert space ({space:,})\n{where[0]}' if where else ''),
-            among_labels=True)
-    mine_hci = hci[hci.system.astype(str) == system] if len(hci) else hci
-    if view.against_the_dimension and len(mine_hci):
-        for (seed, _), g in mine_hci.groupby(['seed', 'frame'], sort=False):
-            g = g[(g.dim > 0) & (g.err > 0)].sort_values('dim')
-            label_a_curve_where_it_leaves(ax, g.dim, g.err, color=plots.style.CB_PURPLE if seed == 'hf' else 'gray',
-                                          leaves=f'HCI ({str(seed).upper()} seed)\nleaves the frame here',
-                                          outside=f'HCI ({str(seed).upper()} seed)\npasses outside this range', among_labels=True)
+def b_curves(levels: Sequence[float]) -> list[Curve]:
+    """A curve per b level, smallest first, in :data:`AFTER_EVERY_ROUND_STYLES`."""
+    return [Curve(float(level), f'QSENSE, {b_text(level)}', *AFTER_EVERY_ROUND_STYLES[k % len(AFTER_EVERY_ROUND_STYLES)])
+            for k, level in enumerate(sorted(float(b) for b in levels))]
 
 
 @figure_family(position=180)
@@ -223,6 +418,17 @@ def rounds_decided_during_the_run_benchmark_after_every_round(study: Study, data
         means, ends = benchmark_after_every_round.round_means(values), benchmark_after_every_round.end_points(chosen)
         rows = data.merge(chosen[['jsonl', 'line']], on=['jsonl', 'line'], how='inner')
         systems = [s for s in study.systems if s in set(chosen.system.astype(str))]
+        held = benchmark_after_every_round.held_levels(block, study)
+        epsilon_1, epsilon_2 = held['epsilon_1_ha'], held['epsilon_2_ha2']
+        curves = b_curves(block['b_levels'])
+        # the setting names epsilon_1, which ends the runs, when the title does not
+        setting = block['title'] + (f', $\\epsilon_1 = {decided.power_of_ten(float(epsilon_1))}$ Ha'
+                                    if epsilon_1 is not None and '\\epsilon_1' not in block['title'] else '')
+        epsilon_1_text = (f'The runs at the smallest $\\epsilon_1$ (${decided.power_of_ten(float(epsilon_1))}$ Ha), the longest: a larger $\\epsilon_1$ '
+                          f'stops the same run after one of these rounds; {EPSILON_1_ROLE}. ' if epsilon_1 is not None else '')
         for axis in AFTER_EVERY_ROUND_AXES:
-            made.append(after_every_round_figure(study, output, block, systems, axis, means, ends, every_curve, hci, rows))
+            made.append(after_every_round_figure(
+                study, output, block['name'], block['title'], systems, axis, means, ends, curves, list(block['benchmark_curves']), every_curve,
+                hci, rows, subtitle_text=f'Admission: {decided.admission_text(study, epsilon_2)}' if epsilon_2 is not None else None,
+                setting=setting, epsilon_1_text=epsilon_1_text, what=f'a curve per $b$ ({" and ".join(c.label.split(", ")[1] for c in curves)})'))
     return made

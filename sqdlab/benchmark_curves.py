@@ -58,20 +58,25 @@ RATIO_AXES = (("dimension", "dim", "mean_dim"), ("shots", "shots_used", "shots")
 ENERGY_TOLERANCE_HA = 1e-8      # a table's error must be its energy minus the report's exact energy of the system to this
 
 
+def curves_section(study: Study) -> Mapping[str, object]:
+    """Where a study declares its benchmark curves: ``[rounds_decided_during_the_run]`` when it has one, else ``[benchmark]``."""
+    sections = study.sections
+    return sections["rounds_decided_during_the_run"] if "rounds_decided_during_the_run" in sections else sections.get("benchmark", {})
+
+
 def declared(study: Study) -> dict[str, str]:
     """The declared curves in order, baseline -> source (``ucj_variants`` or a table's repository-relative path); empty when none."""
-    return dict(study.sections.get("rounds_decided_during_the_run", {}).get("benchmark_curves", {}))
+    return dict(curves_section(study).get("benchmark_curves", {}))
 
 
 def drawn(study: Study) -> list[str]:
     """The declared curves the figures draw (``benchmark_curves_drawn``, every declared one when absent); the others are in csv only."""
-    section = study.sections.get("rounds_decided_during_the_run", {})
-    return list(section.get("benchmark_curves_drawn", list(declared(study))))
+    return list(curves_section(study).get("benchmark_curves_drawn", list(declared(study))))
 
 
 def smallest_shots(study: Study) -> dict[str, float]:
     """Baseline -> the smallest shot budget its figures and ratios keep (``benchmark_curves_smallest_shots``); every budget when absent."""
-    return {b: float(v) for b, v in study.sections.get("rounds_decided_during_the_run", {}).get("benchmark_curves_smallest_shots", {}).items()}
+    return {b: float(v) for b, v in curves_section(study).get("benchmark_curves_smallest_shots", {}).items()}
 
 
 def ucj_curve_reps(study: Study) -> list[int]:

@@ -133,7 +133,7 @@ def test_the_n2_curves_end_at_the_run_tables_and_are_drawn_from_the_report(tmp_p
     assert sorted(made) == [f'rounds_decided_during_the_run/after_every_round_vs_{axis}_en_csf' for axis in ('dimension', 'shots')]
     text = made['rounds_decided_during_the_run/after_every_round_vs_dimension_en_csf'].description
     assert ('N$_2$ 1.10 Å: $b = 100$ after rounds 8, 11, 13, 13, 16, 16, 20, $b = 10^{5}$ after rounds 34, 36, 39, 39, 47, 50, 56; '
-            'N$_2$ 1.50 Å:') in text
+            'N$_2$ 1.50 Å:') in text, text[:400]
     assert 'a panel per system (N$_2$ 1.10 Å, N$_2$ 1.50 Å, N$_2$ 2.50 Å), one y axis for all' in text
     assert 'QSENSE is diagonalized in the span of its sampled determinants' in text
     # the two sampled-determinants baselines are listed but have no rows in this report yet: named, not drawn, no error
@@ -266,10 +266,14 @@ def test_the_admission_threshold_is_written_as_epsilon_2_in_ha_when_the_study_sa
     assert decided.level_label(factor, 1e-6) == '$\\epsilon_2 = 10^{-3}$ Ha' and decided.axis_label(factor) == '$\\epsilon_2$ (Ha)'
     assert decided.admission_symbol(study) == '$\\epsilon_2$' and decided.admission_text(study, 1e-8) == '$\\epsilon_2 = 10^{-4}$ Ha'
     (tmp_path / 'old.toml').write_text(text.replace(switch, ''))
-    old = load_study(tmp_path / 'old.toml')          # without the switch: the square root, as every other report writes it
+    old = load_study(tmp_path / 'old.toml')          # without the switch: epsilon_2 in Ha too, the default since 2026-11-25
     factor = decided.admission_factor(old)
+    assert decided.level_label(factor, 1e-6) == '$\\epsilon_2 = 10^{-3}$ Ha' and decided.admission_symbol(old) == '$\\epsilon_2$'
+    (tmp_path / 'older.toml').write_text(text.replace(switch, 'symbol_names_the_square_root = false\n'))
+    older = load_study(tmp_path / 'older.toml')      # false: the older notation, the square root written out
+    factor = decided.admission_factor(older)
     assert decided.level_label(factor, 1e-6) == '$\\sqrt{\\epsilon_2} = 10^{-3}$ Ha' and decided.axis_label(factor) == '$\\sqrt{\\epsilon_2}$ (Ha)'
-    assert decided.admission_symbol(old) == '$\\sqrt{\\epsilon_2}$'
+    assert decided.admission_symbol(older) == '$\\sqrt{\\epsilon_2}$'
     (tmp_path / 'bad.toml').write_text(text.replace('square_root_unit = "Ha"', '', 1))
     with pytest.raises(ConfigError, match='symbol_names_the_square_root'):
         load_study(tmp_path / 'bad.toml')

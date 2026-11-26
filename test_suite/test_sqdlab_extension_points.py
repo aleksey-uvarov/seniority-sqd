@@ -8,7 +8,7 @@ from sqdlab.extension_points import ReportInputs, analysis_step, analysis_steps,
 def test_a_report_runs_the_registered_analysis_steps_in_the_order_of_their_positions() -> None:
     modules = [step.__module__.removeprefix('sqdlab.') for step in analysis_steps()]
     assert modules == ['benchmark', 'parity', 'ablate', 'diagnose', 'rounds', 'round_states', 'baseline_states', 'preparation_states',
-                       'seniority', 'dimension_comparison', 'rounds_decided_during_the_run']
+                       'seniority', 'dimension_comparison', 'benchmark_against_the_baselines', 'rounds_decided_during_the_run']
 
 
 def test_a_new_analysis_step_joins_without_an_edit_of_the_report(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -32,11 +32,12 @@ def test_two_analysis_steps_cannot_take_one_position(monkeypatch: pytest.MonkeyP
 
 def test_a_report_draws_the_registered_figure_families_in_the_order_of_their_positions() -> None:
     families = [(family.__module__.removeprefix('sqdlab.figures_'), family.__name__) for family in figure_families()]
-    assert families[:5] == [('benchmark', 'benchmark_of_a_fixed_round_study'), ('diagnostics', 'diagnostics_of_the_headline'),
+    assert families[:7] == [('benchmark', 'benchmark_of_a_fixed_round_study'), ('benchmark_against_the_baselines', 'benchmark_against_the_baselines'),
+                            ('ablation_of_the_method', 'ablation_of_the_method'), ('diagnostics', 'diagnostics_of_the_headline'),
                             ('subspace_states_and_round_scores', 'states_and_round_scores_of_the_headline'),
                             ('ablations_and_comparisons', 'ablations'), ('ablations_and_comparisons', 'comparisons')]
-    assert [module for module, _ in families[5:]] == [*['rounds_decided_during_the_run'] * 8, *['configurations'] * 3, 'setting_diagnostics',
-                                                      'benchmark_after_every_round']
+    assert [module for module, _ in families[7:]] == [*['rounds_decided_during_the_run'] * 8, *['configurations'] * 3, 'setting_diagnostics',
+                                                      'benchmark_after_every_round', 'policies_after_every_round']
 
 
 def test_a_report_writes_the_registered_table_families_under_their_sections_in_order() -> None:

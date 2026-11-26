@@ -40,7 +40,7 @@ def test_sector_dimensions_are_the_known_ones_and_sum_to_the_hilbert_space():
 def test_dimension_lines_use_the_set_in_use():
     study = load_study_or_skip('studies/old_adhoc_and_neg/n2.toml')
     lines = dict(seniority.dimension_lines(study, '1.10', ['0-2-4-6', '0-2-4-6', '8-10']))
-    assert lines['Hilbert-space dimension'] == comb(10, 5) ** 2
+    assert lines['FCI dimension'] == comb(10, 5) ** 2
     assert lines[r'Seniority-sector dimension ($\Omega$ = 0-2-4-6)'] == 252 + 6300 + 25200 + 25200
     assert lines[r'Seniority-sector dimension ($\Omega$ = 8-10)'] == 6300 + 252 and len(lines) == 3
 
@@ -549,9 +549,9 @@ def test_on_the_shots_axis_random_cr_leaves_a_frame_kept_to_the_other_curves_and
     figures_label_placement.label_where_it_leaves(axes[0, 0], _random_cr_curve(), '1.10', study)
     texts = [t.get_text() for t in axes[0, 0].texts]
     plt.close(fig)
-    assert texts == ['Random-CR: the whole Hilbert space\n(63,504 determinants) from 5,000 draws']
+    assert texts == ['Random-CR: the whole FCI space\n(63,504 determinants) from 5,000 draws']
     sentence = figures_configurations.random_cr_text(study, _random_cr_curve(), ['1.10'], 'shots')
-    assert '53,823 determinants at 1,000 draws, the whole Hilbert space (63,504) from 5,000 draws (mean 63,468)' in sentence
+    assert '53,823 determinants at 1,000 draws, the whole FCI space (63,504) from 5,000 draws (mean 63,468)' in sentence
     assert figures_configurations.random_cr_text(study, _random_cr_curve(), ['1.10'], 'dimension') == ''
 
 
@@ -584,11 +584,11 @@ def test_a_random_cr_curve_that_passes_outside_the_panel_is_labelled_in_a_corner
     fig, ax = plt.subplots()
     ax.set(xscale='log', yscale='log', xlim=(750, 4e7), ylim=(1e-4, 3e-2))
     figures_label_placement.label_where_it_leaves(ax, outside, '1.10', study)
-    assert [t.get_text() for t in ax.texts] == ['Random-CR passes outside this range;\nthe whole Hilbert space (63,504 determinants) from 2,000 draws']
+    assert [t.get_text() for t in ax.texts] == ['Random-CR passes outside this range;\nthe whole FCI space (63,504 determinants) from 2,000 draws']
     plt.close(fig)
     crossing = outside.assign(error_mean=[.4, .04, 5e-3, 1.5e-5, 6e-8, 1e-8])       # in through the left edge, out through the bottom
     fig, ax = plt.subplots()
     ax.set(xscale='log', yscale='log', xlim=(750, 4e7), ylim=(1e-4, 3e-2))
     figures_label_placement.label_where_it_leaves(ax, crossing, '1.10', study)
-    assert [t.get_text() for t in ax.texts] == ['Random-CR: the whole Hilbert space\n(63,504 determinants) from 2,000 draws']
+    assert [t.get_text() for t in ax.texts] == ['Random-CR: the whole FCI space\n(63,504 determinants) from 2,000 draws']
     plt.close(fig)

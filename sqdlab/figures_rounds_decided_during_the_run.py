@@ -105,7 +105,7 @@ def rounds_decided_during_the_run(study: Study, data: pd.DataFrame, output: Path
             f'the replicates; the stored headline at its total budget N). {lines_note} {error_bar_note()}',
             error_vs('shots'), xlabel=SHOTS_OF_THE_RUN, ylabel=ERROR, chem=True)
         one('error_vs_dimension', f'{title}: error after the rotation against the diagonalized dimension (each point at the mean over the '
-            f'replicates), with HCI and the dimension of the Hilbert space (dotted, vertical). {lines_note} '
+            f'replicates), with HCI and the FCI dimension (dotted, vertical). {lines_note} '
             f'{error_bar_note()}', error_vs('mean_dim'), xlabel=DIMENSION, ylabel=ERROR, chem=True)
         rounds = decided.trajectories(round_runs, metrics, group['conditions'])
         if rounds.empty:
@@ -290,7 +290,7 @@ def rounds_decided_during_the_run_trajectories(study: Study, data: pd.DataFrame,
                            'once some had stopped; a curve joins the rounds of the same runs. Open markers: the error after the final rotation, '
                            f'{stats.figure_error_mean_text()} over every seed, at the mean {x_end_text}. The stored headline at fixed N (after '
                            'rotation, dashed, at its total budget N' + (' and its mean dimension' if quantity == 'determinants' else '') + ') is the '
-                           'reference' + ('; HCI dotted, the dimension of the Hilbert space the vertical line' if quantity == 'determinants' else '')
+                           'reference' + ('; HCI dotted, the FCI dimension the vertical line' if quantity == 'determinants' else '')
                            + '; chemical accuracy: the horizontal line. ' + stop_caption(study)
                            + (f' A curve whose seeds all stopped on {STOP_TEXTS.get(common, common)}, as most curves\' did, is not labelled.' if common else '')
                            + (f' Held: {", ".join(held)}.' if held else '')
@@ -419,7 +419,7 @@ def rounds_decided_during_the_run_smallest_and_largest_b(study: Study, data: pd.
                        f'({seeds}), the {stats.figure_error_mean_text()} of the error and the arithmetic mean of the shots or the dimension, with '
                        'one-SD error bars, faded once some had stopped. Open markers: the error after the final rotation, over every seed, at the '
                        'mean total shots of the run or the mean final dimension. The stored headline at fixed N (dashed) and, on the dimension '
-                       'row, HCI (dotted) and the dimension of the Hilbert space are references; chemical accuracy: the dotted horizontal line. '
+                       'row, HCI (dotted) and the FCI dimension are references; chemical accuracy: the dotted horizontal line. '
                        'Black horizontal lines (owner, 2026-11-24), for scale: $\\epsilon_1$ (dashed), the energy lowering per round below which a run '
                        f'stops, and {decided.admission_symbol(study)} (dash-dotted), the threshold on $\\sqrt{{D_\\mathrm{{res}}}}$ of a sector at admission; both in Ha, '
                        'neither an error. ' + stop_caption(study)
@@ -527,7 +527,7 @@ def _paired_decision_figure(study: Study, output: Path, decision: Mapping[str, A
                    + ('A bar per series at each level: the levels are different runs that share the seed. A log scale: a bar starts at '
                       'the panel\'s bottom, so its top, not its length, is the value.' if bars else
                       'A line joins a series\' levels (' + '; '.join(f'{name}: {what}' for name, what in joined.items()) + ').')
-                   + ' Error bars: one standard deviation over the seeds. The dimension of the Hilbert space: dotted.'
+                   + ' Error bars: one standard deviation over the seeds. The FCI dimension: dotted.'
                    + (f' Dashed black: the error $\\sqrt{{{promised[0]}}}$ that setting {promised[0]} = $\\delta^2$ promises for a wanted error '
                       '$\\delta$ (a heuristic: $\\epsilon_1$ is in Ha; an arm below it keeps the promise).'
                       if promised is not None and promised[0] == EPSILON_1 else '')
@@ -571,7 +571,7 @@ def _trade_off_decision_figure(study: Study, decision: Mapping[str, Any], series
                    f'the diagonalized dimension (bottom), a curve per series through its arms, labelled by b ({arms}); a curve joins '
                    'different runs (one per b). Each point at the mean over its replicates of the total shots of the run or of the dimension; '
                    'the declared headline at fixed N (at its total budget N) as the reference; HCI; the '
-                   'dimension of the Hilbert space (dotted, vertical). '
+                   'FCI dimension (dotted, vertical). '
                    f'{error_bar_note()}')
     return fig, axes, description
 
@@ -665,7 +665,7 @@ def rounds_decided_during_the_run_factor_decisions(study: Study, data: pd.DataFr
                        + 'The stored headline at fixed N (dashed, at its total budget N) and HCI '
                        '(dotted) are reference curves; where a point lies below the headline at its own shots used, it beats it there (the '
                        'table lists, per level, over which b it does, with the seeds\' 95 % interval). Chemical accuracy: the horizontal line; '
-                       f'the dimension of the Hilbert space: the dotted vertical line. Error bars: one standard deviation over the runs of the point.'
+                       f'the FCI dimension: the dotted vertical line. Error bars: one standard deviation over the runs of the point.'
                        + (f' Dashed, in each level\'s colour: the error $\\sqrt{{{symbol}}}$ that setting ${symbol} = \\delta^2$ promises for a wanted '
                           'error $\\delta$ (a heuristic: $\\epsilon_1$ is in Ha); a curve below its own line keeps the promise.' if symbol == EPSILON_1 else '')
                        + (f' {bound_text(bounds)}' if bounded else ''))
@@ -789,7 +789,7 @@ def rounds_decided_during_the_run_factor_bars(study: Study, data: pd.DataFrame, 
                            f'block per {decided.axis_label(declared[second])}, with {held_text}: each bar one configuration over its seeds. Each bar: the {stats.figure_error_mean_text()} over the '
                            'runs of the error, the arithmetic means of the dimension and the shots; error bars: one standard deviation over the runs. '
                            'Log scales: a bar starts at the panel\'s bottom, so its top, not its length, is the value. Chemical accuracy and the '
-                           'dimension of the Hilbert space: dotted. The paired tests are in the decision\'s table.')
+                           'FCI dimension: dotted. The paired tests are in the decision\'s table.')
             made.append(emit(fig, output, f'rounds_decided_during_the_run/factor_bars_{decision["name"]}_{design["name"]}', description + not_drawn,
                              decided.drawn(data[data.condition == design['condition']], study),
                              notes=(decision['title'], labels_of(study, design), f'Held: {held_text}', 'shot allocation scorers without amplitude access'),
@@ -1137,7 +1137,7 @@ def rounds_decided_during_the_run_policy_decisions(study: Study, data: pd.DataFr
                        f'the shots, along one curve of each policy); each point is, over the seeds ({decided.seeds_text(runs, study)}) and the {combinations} combinations of '
                        f'the factors both policies vary ({", ".join(decided.factors(study)[f]["label"] for f in shared)}), the {stats.figure_error_mean_text()} of the error '
                        'and the arithmetic mean of the total shots of the run and of the dimension, with one-SD error bars over those runs. A curve joins different runs (one set per b). The '
-                       'stored headline at fixed N (dashed, at its total budget N), HCI (dotted) and the dimension of the Hilbert space (dotted, '
+                       'stored headline at fixed N (dashed, at its total budget N), HCI (dotted) and the FCI dimension (dotted, '
                        'vertical) are references. D4 (which b) reads the points of one curve. Chemical '
                        'accuracy: the horizontal line.' + not_drawn)
         plots.place_point_labels(fig)

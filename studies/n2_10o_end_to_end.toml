@@ -126,7 +126,7 @@ replicates = 1
 seed_salt = "n2"
 cache_dir = "experiments/N2_sweep_end_to_end_no_seniority_cap_2026-10-31/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-6_angleref_fixed_reference"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, fixed-reference angles"
+label = "Sector admission $\\epsilon_2 = 10^{-3}$ Ha, fixed-reference angles"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -187,7 +187,7 @@ replicates = 3     # 2 and 3: exact PT only (chain: --only en), R = 3 and 5, eve
 seed_salt = "n2"
 cache_dir = "experiments/N2_sweep_end_to_end_no_seniority_cap_2026-10-31/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles, donors: the round's candidates"
+label = "Sector admission $\\epsilon_2 = 10^{-3}$ Ha, $\\psi_0$ angles, donors: the round's candidates"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -253,7 +253,7 @@ replicates = 1
 seed_salt = "n2"
 cache_dir = "experiments/N2_sweep_end_to_end_no_seniority_cap_2026-10-31/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-7_angleref_fixed_reference"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-7, fixed-reference angles"
+label = "Sector admission $\\epsilon_2 = 3.2 \\times 10^{-4}$ Ha, fixed-reference angles"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -311,7 +311,7 @@ replicates = 1
 seed_salt = "n2"
 cache_dir = "experiments/N2_sweep_end_to_end_no_seniority_cap_2026-10-31/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-7_angleref_previous_round_psi0_donors_round_candidates"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-7, $\\psi_0$ angles, donors: the round's candidates"
+label = "Sector admission $\\epsilon_2 = 3.2 \\times 10^{-4}$ Ha, $\\psi_0$ angles, donors: the round's candidates"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -539,7 +539,7 @@ replicates = 3
 seed_salt = "n2"
 cache_dir = "experiments/N2_sweep_end_to_end_no_seniority_cap_2026-10-31/ucsf_cache"
 suffix = "spin_admission_Dres_1e-6_psi0_angles_flat_draws_within_each_state"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles, donors: the round's candidates, flat draws within each state"
+label = "Sector admission $\\epsilon_2 = 10^{-3}$ Ha, $\\psi_0$ angles, donors: the round's candidates, flat draws within each state"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -699,7 +699,13 @@ label = "UCJ-SQD, HF frame, split spins on (runs of the important reruns)"
 [benchmark]
 exact_pt_amplitude_access = false
 uniform_senset = "0-2-4-6"     # owner, 2026-10-31: not the headline's set
-label = "Headline: spin-targeted, sector admission scorer D$_\\mathrm{res}$ > 1e-6 Ha$^2$ from {0}, EN-CSF angles referenced to the previous round's $\\psi_0$, donors from the round's candidates, every angle capped at $\\pi/4$, shot allocation scorer exact PT without amplitude access, every seniority allowed, W = 1, R = 3 and 5, final analytical rotation (20)."
+label = "Headline: spin-targeted, sector admission $\\epsilon_2 = 10^{-3}$ Ha from {0}, EN-CSF angles referenced to the previous round's $\\psi_0$, donors from the round's candidates, every angle capped at $\\pi/4$, shot allocation scorer exact PT without amplitude access, every seniority allowed, W = 1, R = 3 and 5, final analytical rotation (20)."
+
+# the benchmark figure against the baselines (owner, 2026-11-26: the fixed-round algorithm gets its own benchmark and ablation figures): the
+# baseline agent's table, UCJ-SQD and random-CR each diagonalized in U x U (the sampled alpha and beta strings pooled, the published SQD recipe)
+# and in the span of the sampled determinants only; UCJ-SQD from 1e3 shots (owner, 2026-11-25); sqdlab.benchmark_against_the_baselines
+benchmark_curves = { ucj_sqd_pooled_alpha_and_beta_strings = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv", ucj_sqd_sampled_determinants_only = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv", random_cr_pooled_alpha_and_beta_strings = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv", random_cr_sampled_determinants_only = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv" }
+benchmark_curves_smallest_shots = { ucj_sqd_pooled_alpha_and_beta_strings = 1000, ucj_sqd_sampled_determinants_only = 1000 }
 
 [benchmark.qsense]
 experiment = ["n2_10o_end_to_end_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"]
@@ -763,7 +769,7 @@ af_valid_frames = []
 
 [[ablation]]
 name = "sector_selection_exact_pt"
-description = "Sector selection with exact PT allocation and fixed-reference angles: every state of 0-2-4-6 from round 1 (reference), D_res > 1e-6, D_res > 1e-7 and D_2state > 1e-6 admission from {0} over every seniority."
+description = "Sector selection with exact PT allocation and fixed-reference angles: every state of 0-2-4-6 from round 1 (reference), $\\epsilon_2 = 10^{-3}$ Ha, $\\epsilon_2 = 3.2 \\times 10^{-4}$ Ha and D_2state > 1e-6 admission from {0} over every seniority."
 factor = "sector_selection"
 reference = "all_states"
 levels = ["all_states", "support_residual_norm_1e-06", "support_residual_norm_1e-07", "two_state_energy_lowering_1e-06"]
@@ -774,7 +780,7 @@ dimension = true
 
 [[ablation]]
 name = "allocation_within_selection"
-description = "Inside each sector admission arm and angle reference, shots uniform over the admitted states (uniform_sectors, reference) against exact PT and the residual norm, both without amplitude access (the residual norm in the D_res > 1e-6 arm only)."
+description = "Inside each sector admission arm and angle reference, shots uniform over the admitted states (uniform_sectors, reference) against exact PT and the residual norm, both without amplitude access (the residual norm in the $\\epsilon_2 = 10^{-3}$ Ha arm only)."
 factor = "scorer"
 reference = "uniform_sectors"
 levels = ["uniform_sectors", "en_noamp", "residual_norm_noamp"]
@@ -810,7 +816,7 @@ dimension = true
 
 [[ablation]]
 name = "admission_threshold_exact_pt"
-description = "Looser sector admission from {0}: D_res > 1e-6 Ha^2 (reference) against 1e-7, exact PT without amplitude access, fixed-reference angles, R = 3."
+description = "Looser sector admission from {0}: $\\epsilon_2 = 10^{-3}$ Ha (reference) against $3.2 \\times 10^{-4}$ Ha, exact PT without amplitude access, fixed-reference angles, R = 3."
 factor = "sector_selection"
 reference = "support_residual_norm_1e-06"
 levels = ["support_residual_norm_1e-06", "support_residual_norm_1e-07"]
@@ -844,7 +850,7 @@ dimension = true
 # Flat draws within each state (2026-11-04): |c|^2 draws (reference) against 1/n over every determinant a state lists, nothing else changed.
 [[ablation]]
 name = "sampling_law_exact_pt"
-description = "Draws within each state, |c|^2 (reference) against flat (1/n over every determinant the state lists), in the headline (D_res > 1e-6 from {0}, psi_0 angles) and with fixed sectors (every state of 0-2-4-6 from round 1), exact PT without amplitude access, R = 3."
+description = "Draws within each state, |c|^2 (reference) against flat (1/n over every determinant the state lists), in the headline ($\\epsilon_2 = 10^{-3}$ Ha from {0}, psi_0 angles) and with fixed sectors (every state of 0-2-4-6 from round 1), exact PT without amplitude access, R = 3."
 factor = "flat_sampling_within_each_state"
 reference = false
 levels = [false, true]

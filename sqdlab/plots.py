@@ -257,14 +257,28 @@ DERIVED_FACTORS: dict[str, tuple[str, dict[Any, str]]] = {
 }
 
 
-# the admission scorer of a sector_selection level <scorer>_<threshold> -> (its legend name, the unit of the threshold)
-ADMISSION_SCORER_TEXT = {'support_residual_norm': ('support residual norm D_res', 'Ha^2'),
-                         'two_state_energy_lowering': ('two-state lowering D_2state', 'Ha')}
+# the admission scorer of a sector_selection level <scorer>_<threshold> -> (its legend name, the unit of the threshold); the residual
+# norm's threshold is written as epsilon_2 in Ha on the norm itself (owner, 2026-11-25), never in Ha^2
+ADMISSION_SCORER_TEXT = {'two_state_energy_lowering': ('two-state lowering D_2state', 'Ha')}
+
+
+def power_of_ten(value: float) -> str:
+    """``10^{-3}`` for 1e-3, ``3.2 \\times 10^{-4}`` for 3.2e-4 (math, without the dollars)."""
+    exponent = int(np.floor(np.log10(abs(value))))
+    mantissa = value / 10 ** exponent
+    return f'10^{{{exponent}}}' if np.isclose(mantissa, 1) else f'{mantissa:g} \\times 10^{{{exponent}}}'
+
+
+def admission_threshold_text(threshold_ha2: float) -> str:
+    """A D_res threshold (Ha^2, as the runs record it) as the texts write it: ``$\\epsilon_2 = 10^{-3}$ Ha``, its root to two figures."""
+    return f'$\\epsilon_2 = {power_of_ten(float(f"{np.sqrt(threshold_ha2):.2g}"))}$ Ha'
 
 
 def level_label(value: Any, factor: str | None = None) -> str:
     """A factor level as legend text. Scorer names apply only to levels of the scorer factor: ``en`` is also an angle source."""
     admission = selection_admission_scorer(value) if factor == 'sector_selection' else None
+    if admission == 'support_residual_norm':
+        return f'sector admission {admission_threshold_text(float(str(value)[len(admission) + 1:]))}'
     if admission is not None:
         text, unit = ADMISSION_SCORER_TEXT[admission]
         return f'sector admission scorer: {text} > {str(value)[len(admission) + 1:]} {unit}'
@@ -532,6 +546,7 @@ def name_reference_lines(fig: Figure) -> None:
         blocked = [text.get_window_extent(renderer) for text in ax.texts if text.get_visible()]
         if ax.get_legend() is not None:
             blocked.append(ax.get_legend().get_window_extent(renderer))
+        blocked += [inset.get_window_extent(renderer) for inset in ax.child_axes if inset.get_visible()]      # an inset covers its place
         positions = {id(line): ax.transData.transform((line.reference_value, line.reference_value)) for line in lines}
         for line in sorted(lines, key=lambda l: not l.reference_vertical):        # vertical names first: they have fewer places to go
             best = None

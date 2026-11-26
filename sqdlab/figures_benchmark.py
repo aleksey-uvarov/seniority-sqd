@@ -195,7 +195,7 @@ def all_scorer_figures(study: Study, output: Path, curves: BenchmarkCurves, cell
                 f'Error of every scorer at every round count of the main-analysis subset{of} '
                 f'(colour: scorer; {style_note(admission)}), with the UCJ-SQD '
                 f'baseline' + (' and HCI (dashed vertical line: the dimension of the full seniority sectors; '
-                               'dotted: the Hilbert space)' if x == 'mean_dim' else '')
+                               'dotted: the FCI dimension)' if x == 'mean_dim' else '')
                 + f', against {what}. {error_bar_note()}')
             made.append(error_figure(study, output, curves.systems, f'diagnostics/error_vs_{file_word}_all_scorers{suffix}', description,
                                      scorer_panels(study, curves, x, group), xlabel=axis,
@@ -277,5 +277,5 @@ def hci_seeds(study: Study, hci: pd.DataFrame, systems: list[str], output: Path)
         plots.loglog(axes[0, j], DIMENSION, ERROR, chem=study.chem_acc_ha)
     plots.legend_below(fig, axes)
     return [emit(fig, output, 'benchmark/hci_seeds', 'HCI error against dimension for each seed and orbital frame; points are the declared thresholds. '
-                 'The dimension of the Hilbert space: dotted.', hci,
+                 'The FCI dimension: dotted.', hci,
                  'declared HCI grid (benchmark.hci)')]

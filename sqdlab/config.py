@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from .benchmark_curves import FROM_THE_REPORT, NAMES
+from .benchmark_curves import FROM_THE_REPORT, NAMES, UCJ_SQD
 from .columns import LEGACY_COLUMNS, REFERENCE, RESERVED, RUN_COLUMNS, UCJ_COLUMNS
 from .layout import REPO_ROOT, repo_relative
 from en_csf_angle_options import en_csf_angle_option_errors
@@ -509,7 +509,8 @@ def _check_columns(names: Iterable[str], allowed: frozenset[str], where: str) ->
 
 EXACT_PT_VARIANTS = (False, True, "both")      # exact PT without amplitude access, with it, or both
 _BENCHMARK_KEYS = ("label", "qsense", "ucj", "hci", "figures", "variants", "exact_pt_amplitude_access", "fixed_sectors",
-                   "flat_draws_within_each_state", "uniform_shots_over_active_states", "uniform_senset", "headline_caption_note")
+                   "flat_draws_within_each_state", "uniform_shots_over_active_states", "uniform_senset", "headline_caption_note",
+                   "benchmark_curves", "benchmark_curves_drawn", "benchmark_curves_smallest_shots")
 # the curves the headline figures draw beside the headline, and the experiment each needs
 _CURVES_BESIDE_THE_HEADLINE = (("fixed_sectors", "the experiment that funds every sector of its seniority set from round 1"),
                                ("flat_draws_within_each_state", "the experiment run with flat draws within each state"),
@@ -521,7 +522,7 @@ _DIAGNOSTICS_FLAGS = ("baseline_state_analyses", "preparation_state_analyses", "
 _ROUNDS_DECIDED_DURING_THE_RUN_KEYS = ("figure", "arms", "decision", "factor", "design", "trajectory", "surface", "error_bound_lines",
                                        "allocation_scorers_drawn", "benchmark_curves", "every_setting_table", "configurations_figures",
                                        "benchmark_curves_drawn", "setting_diagnostics", "benchmark_curves_smallest_shots",
-                                       "benchmark_after_every_round")
+                                       "benchmark_after_every_round", "policies_after_every_round")
 # the factor columns a surface figure draws over: b, epsilon_1 and epsilon_2
 _SURFACE_COLUMNS = ("shots_per_round_policy_fixed_shots", "rounds_policy_energy_lowering_threshold", "sector_admission_threshold")
 
@@ -643,6 +644,7 @@ def _check_benchmark(raw: Mapping[str, Any], frames: set[str], tags: set[str], c
         _check_benchmark_variants(benchmark["variants"], tags)
     _check_columns(benchmark.get("qsense", {}), _RUN_COLUMNS | {"experiment"}, "benchmark.qsense")
     _check_curves_beside_the_headline(benchmark, conditions)
+    _check_benchmark_curves(benchmark, {"benchmark": benchmark}, "benchmark")     # a fixed-round study's benchmark against the baselines
     _check_benchmark_ucj(benchmark)
     if "hci" in benchmark:
         _check_benchmark_hci(benchmark["hci"], frames)
@@ -706,28 +708,33 @@ def _check_diagnostics(raw: Mapping[str, Any]) -> None:
         raise ConfigError("diagnostics.dmrg_bond_dims must be a list of bond dimensions (integers >= 2)")
 
 
-def _check_rounds_settings(section: Mapping[str, Any], top: Mapping[str, Any]) -> None:
-    """Check the plain settings of ``[rounds_decided_during_the_run]``: its flags, benchmark curves and scorers drawn."""
-    # error_bound_lines: the epsilon_2 figures draw each run's bound instead of sqrt(epsilon_2); off by default, it costs a computation
-    _check_true_or_false(section, "error_bound_lines", "rounds_decided_during_the_run")
+def _check_benchmark_curves(section: Mapping[str, Any], top: Mapping[str, Any], where: str) -> None:
+    """Check the benchmark curves a section declares (``benchmark_curves``, ``_drawn``, ``_smallest_shots``); ``top`` holds [benchmark]."""
     # benchmark_curves: a baseline -> the report's UCJ-SQD curve or the path of a table of its runs, which need not exist yet
     curves = section.get("benchmark_curves", {})
     if not isinstance(curves, Mapping) or any(b not in NAMES or not isinstance(s, str) or not s for b, s in curves.items()):
-        raise ConfigError(f"rounds_decided_during_the_run.benchmark_curves: a baseline ({', '.join(NAMES)}) -> \"{FROM_THE_REPORT}\" or "
+        raise ConfigError(f"{where}.benchmark_curves: a baseline ({', '.join(NAMES)}) -> \"{FROM_THE_REPORT}\" or "
                           "the path of a table of baseline runs")
     if any(s == FROM_THE_REPORT and b != "ucj_sqd" for b, s in curves.items()):
-        raise ConfigError(f"rounds_decided_during_the_run.benchmark_curves: only ucj_sqd comes from \"{FROM_THE_REPORT}\"")
-    if "ucj_sqd" in curves and not top.get("benchmark", {}).get("ucj", {}).get("curve", {}).get("reps"):
-        raise ConfigError("rounds_decided_during_the_run.benchmark_curves.ucj_sqd: [benchmark.ucj.curve] reps names the declared curve")
-    # benchmark_curves_drawn: the declared curves the configurations figures draw; every one when absent
+        raise ConfigError(f"{where}.benchmark_curves: only ucj_sqd comes from \"{FROM_THE_REPORT}\"")
+    if any(b in UCJ_SQD for b in curves) and not top.get("benchmark", {}).get("ucj", {}).get("curve", {}).get("reps"):
+        raise ConfigError(f"{where}.benchmark_curves: a UCJ-SQD curve needs [benchmark.ucj.curve] reps, the repetitions it is drawn at")
+    # benchmark_curves_drawn: the declared curves the figures draw; every one when absent
     drawn_curves = section.get("benchmark_curves_drawn", list(curves))
     if not isinstance(drawn_curves, list) or set(drawn_curves) - set(curves):
-        raise ConfigError("rounds_decided_during_the_run.benchmark_curves_drawn: a list of declared benchmark curves")
+        raise ConfigError(f"{where}.benchmark_curves_drawn: a list of declared benchmark curves")
     # benchmark_curves_smallest_shots: a declared curve -> the smallest shot budget its figures and ratios keep
     smallest = section.get("benchmark_curves_smallest_shots", {})
     if not isinstance(smallest, Mapping) or set(smallest) - set(curves) or any(
             isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0 for v in smallest.values()):
-        raise ConfigError("rounds_decided_during_the_run.benchmark_curves_smallest_shots: a declared benchmark curve -> a positive shot count")
+        raise ConfigError(f"{where}.benchmark_curves_smallest_shots: a declared benchmark curve -> a positive shot count")
+
+
+def _check_rounds_settings(section: Mapping[str, Any], top: Mapping[str, Any]) -> None:
+    """Check the plain settings of ``[rounds_decided_during_the_run]``: its flags, benchmark curves and scorers drawn."""
+    # error_bound_lines: the epsilon_2 figures draw each run's bound instead of sqrt(epsilon_2); off by default, it costs a computation
+    _check_true_or_false(section, "error_bound_lines", "rounds_decided_during_the_run")
+    _check_benchmark_curves(section, top, "rounds_decided_during_the_run")
     # every_setting_table: one table of every setting without a score floor; off when absent
     _check_true_or_false(section, "every_setting_table", "rounds_decided_during_the_run")
     # configurations_figures: one figure, or one per system with the epsilon_1 labels by their power of ten
@@ -748,7 +755,8 @@ def _check_factors(factors: Iterable[Mapping[str, Any]]) -> set[str]:
         # kept out of everything that reads the complete factorial
         factor = _check_keys(raw, where, ("name", "column", "label", "unit", "levels", "reference"),
                              ("values", "rank_by_least_work", "square_root_unit", "extension_levels", "symbol_names_the_square_root"))
-        # symbol_names_the_square_root: the label's symbol names the level's square root, in square_root_unit
+        # symbol_names_the_square_root: the label's symbol names the level's square root, in square_root_unit (absent: true; false for the
+        # older notation with the square root written out)
         if not isinstance(factor.get("symbol_names_the_square_root", False), bool) or (
                 factor.get("symbol_names_the_square_root") and not factor.get("square_root_unit")):
             raise ConfigError(f"{where}.symbol_names_the_square_root must be true or false, and true only with square_root_unit")
@@ -920,6 +928,38 @@ def _check_benchmark_after_every_round(blocks: Iterable[Mapping[str, Any]], desi
             raise ConfigError(f"{where}.benchmark_curves: a list of distinct baselines ({', '.join(NAMES)})")
 
 
+def _check_policies_after_every_round(blocks: Iterable[Mapping[str, Any]], designs_by_name: Mapping[str, Mapping[str, Any]],
+                                      declared_factors: Mapping[str, Mapping[str, Any]], conditions: set[str] | None) -> None:
+    """Check every policies-after-every-round block: arms, each a design at one level of each of its factors, and the curves."""
+    names: set[str] = set()
+    for i, raw in enumerate(blocks):
+        where = f"rounds_decided_during_the_run.policies_after_every_round[{i}]"
+        block = _check_keys(raw, where, ("name", "title", "arms", "benchmark_curves"))
+        if not re.fullmatch(r"[a-z0-9_]+", str(block["name"])) or block["name"] in names:
+            raise ConfigError(f"{where}.name must be lowercase letters, digits and underscores (it names the figure files), one per block")
+        names.add(block["name"])
+        if not isinstance(block["arms"], list) or len(block["arms"]) < 2:
+            raise ConfigError(f"{where}.arms: a list of two or more arms")
+        for k, raw_arm in enumerate(block["arms"]):
+            if "experiment" in raw_arm:
+                # an arm of any declared experiment (the ablation arms to come), selected by run-column values
+                arm = _check_keys(raw_arm, f"{where}.arms[{k}]", ("label", "experiment"), ("knobs",))
+                if conditions is not None and arm["experiment"] not in conditions:
+                    raise ConfigError(f"{where}.arms[{k}].experiment: not a declared experiment ({arm['experiment']})")
+                _check_columns(arm.get("knobs", {}), _RUN_COLUMNS, f"{where}.arms[{k}].knobs")
+                continue
+            arm = _check_keys(raw_arm, f"{where}.arms[{k}]", ("label", "design", "held"))
+            design = designs_by_name.get(arm["design"])
+            held = arm["held"]
+            if design is None or not isinstance(held, Mapping) or set(held) != set(design["factors"]) or any(
+                    v not in _declared_and_extension_levels(declared_factors[n]) for n, v in held.items()):
+                raise ConfigError(f"{where}.arms[{k}]: a declared design and, in held, one level (declared or extension) for each of its "
+                                  "factors, or an experiment with knobs")
+        listed = block["benchmark_curves"]
+        if not isinstance(listed, list) or len(set(map(str, listed))) != len(listed) or any(c not in NAMES for c in listed):
+            raise ConfigError(f"{where}.benchmark_curves: a list of distinct baselines ({', '.join(NAMES)}), possibly empty")
+
+
 def _check_rounds_decided_during_the_run(top: Mapping[str, Any], tags: set[str], conditions: set[str] | None) -> None:
     """Check ``[rounds_decided_during_the_run]``: runs whose rounds and shots per round are decided during the run."""
     section = _check_keys(top["rounds_decided_during_the_run"], "rounds_decided_during_the_run", (), _ROUNDS_DECIDED_DURING_THE_RUN_KEYS)
@@ -938,6 +978,7 @@ def _check_rounds_decided_during_the_run(top: Mapping[str, Any], tags: set[str],
     _check_surfaces(section.get("surface", []), designs_by_name, declared_factors)
     _check_setting_diagnostics(section.get("setting_diagnostics", []), designs_by_name, declared_factors)
     _check_benchmark_after_every_round(section.get("benchmark_after_every_round", []), designs_by_name, declared_factors)
+    _check_policies_after_every_round(section.get("policies_after_every_round", []), designs_by_name, declared_factors, conditions)
 
 
 def _check_power(raw: Mapping[str, Any]) -> None:

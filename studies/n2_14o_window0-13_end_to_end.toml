@@ -108,7 +108,7 @@ replicates = 1
 seed_salt = "n2_14o_window0-13_growth"
 cache_dir = "experiments/N2_14o_sweep_end_to_end_no_seniority_cap_2026-10-31/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-6_angleref_fixed_reference"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, fixed-reference angles"
+label = "Sector admission $\\epsilon_2 = 10^{-3}$ Ha, fixed-reference angles"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -171,7 +171,7 @@ replicates = 3     # 2 and 3 added 2026-10-23: exact PT at 1e7 (R = 3 and 5), an
 seed_salt = "n2_14o_window0-13_growth"
 cache_dir = "experiments/N2_14o_sweep_end_to_end_no_seniority_cap_2026-10-31/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles, donors: the round's candidates"
+label = "Sector admission $\\epsilon_2 = 10^{-3}$ Ha, $\\psi_0$ angles, donors: the round's candidates"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -453,7 +453,7 @@ replicates = 1
 seed_salt = "n2_14o_window0-13_growth"
 cache_dir = "experiments/N2_14o_sweep_end_to_end_no_seniority_cap_2026-10-31/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-7_angleref_fixed_reference"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-7, fixed-reference angles"
+label = "Sector admission $\\epsilon_2 = 3.2 \\times 10^{-4}$ Ha, fixed-reference angles"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -512,7 +512,7 @@ replicates = 3     # 2 and 3: every budget since 2026-10-31 (capped runs: 1e7 on
 seed_salt = "n2_14o_window0-13_growth"
 cache_dir = "experiments/N2_14o_sweep_end_to_end_no_seniority_cap_2026-10-31/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-7_angleref_previous_round_psi0_donors_round_candidates"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-7, $\\psi_0$ angles, donors: the round's candidates"
+label = "Sector admission $\\epsilon_2 = 3.2 \\times 10^{-4}$ Ha, $\\psi_0$ angles, donors: the round's candidates"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -572,7 +572,7 @@ replicates = 3
 seed_salt = "n2_14o_window0-13_growth"
 cache_dir = "experiments/N2_14o_sweep_end_to_end_no_seniority_cap_2026-10-31/ucsf_cache"
 suffix = "spin_admission_Dres_1e-6_psi0_angles_flat_draws_within_each_state"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles, donors: the round's candidates, flat draws within each state"
+label = "Sector admission $\\epsilon_2 = 10^{-3}$ Ha, $\\psi_0$ angles, donors: the round's candidates, flat draws within each state"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -746,7 +746,11 @@ label = "UCJ-SQD, HF frame, split spins on (runs of the window 0-9 study)"
 [benchmark]
 exact_pt_amplitude_access = false
 uniform_senset = "0-2-4-6"     # owner, 2026-10-31: not the headline's set
-label = "Headline: spin-targeted, sector admission scorer D$_\\mathrm{res}$ > 1e-6 Ha$^2$ from {0}, EN-CSF angles referenced to the previous round's $\\psi_0$, donors from the round's candidates, every angle capped at $\\pi/4$, shot allocation scorer exact PT without amplitude access, every seniority allowed, window 0-13 (CSF-span screen 1e-12), W = 1, R = 3 and 5, final analytical rotation (20)."
+label = "Headline: spin-targeted, sector admission $\\epsilon_2 = 10^{-3}$ Ha from {0}, EN-CSF angles referenced to the previous round's $\\psi_0$, donors from the round's candidates, every angle capped at $\\pi/4$, shot allocation scorer exact PT without amplitude access, every seniority allowed, window 0-13 (CSF-span screen 1e-12), W = 1, R = 3 and 5, final analytical rotation (20)."
+
+# the benchmark figure against the baselines (owner, 2026-11-26): no table of baseline runs at 14 orbitals, so the report's own declared
+# UCJ-SQD curve ([benchmark.ucj.curve]) alone; sqdlab.benchmark_against_the_baselines
+benchmark_curves = { ucj_sqd = "ucj_variants" }
 
 # R = 3 and 5 both drawn (owner, 2026-10-26): R = 5 has the lower error at every geometry and budget (3 seeds) but the larger subspace (x1.07-1.69),
 # and only R = 5 reaches chemical accuracy at 2.50 A (1e8: 1.24 against 1.90 mHa). Every other figure holds R = 3 (held_fixed).
@@ -823,7 +827,7 @@ preparation_state_analyses = true
 
 [[ablation]]
 name = "sector_selection_exact_pt"
-description = "Sector selection with exact PT allocation and fixed-reference angles: every state of 0-2-4-6 from round 1 (reference), D_res > 1e-6 and D_2state > 1e-6 admission from {0} over every seniority."
+description = "Sector selection with exact PT allocation and fixed-reference angles: every state of 0-2-4-6 from round 1 (reference), $\\epsilon_2 = 10^{-3}$ Ha and D_2state > 1e-6 admission from {0} over every seniority."
 factor = "sector_selection"
 reference = "all_states"
 levels = ["all_states", "support_residual_norm_1e-06", "two_state_energy_lowering_1e-06"]
@@ -881,7 +885,7 @@ dimension = true
 
 [[ablation]]
 name = "admission_threshold_exact_pt"
-description = "Looser sector admission from {0}: D_res > 1e-6 Ha^2 (reference) against 1e-7, exact PT without amplitude access, fixed-reference angles."
+description = "Looser sector admission from {0}: $\\epsilon_2 = 10^{-3}$ Ha (reference) against $3.2 \\times 10^{-4}$ Ha, exact PT without amplitude access, fixed-reference angles."
 factor = "sector_selection"
 reference = "support_residual_norm_1e-06"
 levels = ["support_residual_norm_1e-06", "support_residual_norm_1e-07"]
@@ -892,7 +896,7 @@ dimension = true
 
 [[ablation]]
 name = "rounds"
-description = "R = 3 (reference) against R = 5 in both D_res > 1e-6 arms, per angle reference, and with fixed sectors (every state from round 1, fixed-reference angles; added 2026-10-27), exact PT without amplitude access (added 2026-10-23; R = 5 has no residual norm or uniform_sectors cells)."
+description = "R = 3 (reference) against R = 5 in both $\\epsilon_2 = 10^{-3}$ Ha arms, per angle reference, and with fixed sectors (every state from round 1, fixed-reference angles; added 2026-10-27), exact PT without amplitude access (added 2026-10-23; R = 5 has no residual norm or uniform_sectors cells)."
 factor = "rounds"
 reference = 3
 levels = [3, 5]
@@ -903,7 +907,7 @@ dimension = true
 
 [[ablation]]
 name = "admission_threshold_exact_pt_psi0_angles"
-description = "Looser sector admission from {0} with psi_0 angles: D_res > 1e-6 Ha^2 (reference) against 1e-7, exact PT without amplitude access, R = 3 (added 2026-10-23 with replicates 2 and 3 at 1e7)."
+description = "Looser sector admission from {0} with psi_0 angles: $\\epsilon_2 = 10^{-3}$ Ha (reference) against $3.2 \\times 10^{-4}$ Ha, exact PT without amplitude access, R = 3 (added 2026-10-23 with replicates 2 and 3 at 1e7)."
 factor = "sector_selection"
 reference = "support_residual_norm_1e-06"
 levels = ["support_residual_norm_1e-06", "support_residual_norm_1e-07"]
@@ -916,7 +920,7 @@ dimension = true
 # the headline only (added 2026-11-09; fixed sectors have no 1e8 under either law).
 [[ablation]]
 name = "sampling_law_exact_pt"
-description = "Draws within each state, |c|^2 (reference) against flat (1/n over every determinant the state lists), in the headline (D_res > 1e-6 from {0}, psi_0 angles; 1e5-1e8) and with fixed sectors (every state of 0-2-4-6 from round 1; 1e5-1e7), exact PT without amplitude access, R = 3."
+description = "Draws within each state, |c|^2 (reference) against flat (1/n over every determinant the state lists), in the headline ($\\epsilon_2 = 10^{-3}$ Ha from {0}, psi_0 angles; 1e5-1e8) and with fixed sectors (every state of 0-2-4-6 from round 1; 1e5-1e7), exact PT without amplitude access, R = 3."
 factor = "flat_sampling_within_each_state"
 reference = false
 levels = [false, true]

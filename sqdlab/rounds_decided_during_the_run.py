@@ -194,7 +194,7 @@ def factors(study: Study) -> dict[str, Mapping[str, Any]]:
 
 
 ADMISSION_COLUMN = "sector_admission_threshold"
-# with symbol_names_the_square_root, epsilon_2 names the threshold in Ha on the residual norm, defined once in each caption or box
+# epsilon_2 names the threshold in Ha on the residual norm (owner, 2026-11-25), defined once in each caption or box that uses it
 ADMISSION_DEFINITION ='$\\epsilon_2$: a sector is admitted when its residual norm, $\\sqrt{D_\\mathrm{res}}$, is above $\\epsilon_2$ (Ha)'
 
 
@@ -204,9 +204,10 @@ def admission_factor(study: Study) -> Mapping[str, Any] | None:
 
 
 def admission_named_by_its_symbol(study: Study) -> bool:
-    """Whether the texts write the admission threshold as $\\epsilon_2$ in Ha (``symbol_names_the_square_root``), not $\\sqrt{\\epsilon_2}$."""
+    """Whether the texts write the admission threshold as $\\epsilon_2$ in Ha (the default), not $\\sqrt{\\epsilon_2}$: a study's admission
+    factor may set ``symbol_names_the_square_root = false`` for the older notation."""
     factor = admission_factor(study)
-    return bool(factor and factor.get("symbol_names_the_square_root"))
+    return factor is None or bool(factor.get("symbol_names_the_square_root", True))
 
 
 def admission_symbol(study: Study) -> str:
@@ -287,11 +288,11 @@ def level_label(factor: Mapping[str, Any], level: Any) -> str:
     if "values" in factor or not isinstance(level, (int, float)):
         return f"{level} {factor['label'].lower()}"
     symbol = factor["label"].strip("$") if factor["label"].startswith("$") else None
-    if factor.get("square_root_unit") and factor.get("symbol_names_the_square_root"):
+    if factor.get("square_root_unit") and factor.get("symbol_names_the_square_root", True):
         # the symbol names the threshold in that unit: $\epsilon_2 = 10^{-3}$ Ha
         return f"${symbol} = {square_root(level)}$ {factor['square_root_unit']}"
     if factor.get("square_root_unit"):
-        # epsilon_2 by its square root alone, in Ha, not Ha^2
+        # the older notation: epsilon_2 by its square root alone, in Ha, not Ha^2
         return f"$\\sqrt{{{symbol}}} = {square_root(level)}$ {factor['square_root_unit']}"
     number = power_of_ten(float(level))
     unit = f" {factor['unit']}" if factor.get("unit") and factor["unit"] != "shots" else ""
@@ -689,7 +690,7 @@ def picks(effects: pd.DataFrame, study: Study, decision: Mapping[str, Any]) -> p
         winners = [level for level in factor["levels"]
                    if all(choice == level for (a, b), (choice, _) in chosen.items() if level in (a, b))]
         # a level as the study writes it: epsilon_2 in Ha when its symbol names the square root, else as stored
-        named = (lambda v: tick_label(factor, v)) if factor.get("symbol_names_the_square_root") else str
+        named = (lambda v: tick_label(factor, v)) if factor.get("square_root_unit") and factor.get("symbol_names_the_square_root", True) else str
         rows.append({"decision": decision["name"], "design": design, "system": system, "pick": winners[0] if winners else None,
                      "pairwise": "; ".join(f"{named(a)} vs {named(b)}: {'the owner chooses' if c is None else named(c)} (step {s})"
                                            for (a, b), (c, s) in chosen.items())})
@@ -1280,7 +1281,7 @@ def surface_cells(runs: pd.DataFrame, study: Study, group: Mapping[str, Any]) ->
 def axis_label(factor: Mapping[str, Any]) -> str:
     """A factor as an axis names it, label and unit: ``$\\epsilon_1$ (Ha)``, ``$\\sqrt{\\epsilon_2}$ (Ha)``; a score floor without a unit."""
     unit = factor.get("unit", "")
-    if factor.get("square_root_unit") and factor.get("symbol_names_the_square_root"):
+    if factor.get("square_root_unit") and factor.get("symbol_names_the_square_root", True):
         return f"{factor['label']} ({factor['square_root_unit']})"
     if factor.get("square_root_unit"):
         return f"$\\sqrt{{{factor['label'].strip('$')}}}$ ({factor['square_root_unit']})"

@@ -121,7 +121,7 @@ replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2): exa
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-6_angleref_fixed_reference"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, fixed-reference angles"
+label = "Sector admission $\\epsilon_2 = 10^{-3}$ Ha, fixed-reference angles"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -182,7 +182,7 @@ replicates = 3     # 2 and 3 added 2026-10-24 (pending experiments entry 2): exa
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles, donors: the round's candidates"
+label = "Sector admission $\\epsilon_2 = 10^{-3}$ Ha, $\\psi_0$ angles, donors: the round's candidates"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -455,7 +455,7 @@ replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every singl
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-7_angleref_fixed_reference"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-7, fixed-reference angles"
+label = "Sector admission $\\epsilon_2 = 3.2 \\times 10^{-4}$ Ha, fixed-reference angles"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -513,7 +513,7 @@ replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every singl
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-7_angleref_previous_round_psi0_donors_round_candidates"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-7, $\\psi_0$ angles, donors: the round's candidates"
+label = "Sector admission $\\epsilon_2 = 3.2 \\times 10^{-4}$ Ha, $\\psi_0$ angles, donors: the round's candidates"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -572,7 +572,7 @@ replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every singl
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-8_angleref_fixed_reference"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-8, fixed-reference angles"
+label = "Sector admission $\\epsilon_2 = 10^{-4}$ Ha, fixed-reference angles"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -630,7 +630,7 @@ replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every singl
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-8_angleref_previous_round_psi0_donors_round_candidates"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-8, $\\psi_0$ angles, donors: the round's candidates"
+label = "Sector admission $\\epsilon_2 = 10^{-4}$ Ha, $\\psi_0$ angles, donors: the round's candidates"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -689,7 +689,7 @@ replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every singl
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-10_angleref_fixed_reference"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-10, fixed-reference angles"
+label = "Sector admission $\\epsilon_2 = 10^{-5}$ Ha, fixed-reference angles"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -747,7 +747,7 @@ replicates = 3     # 2 and 3 added 2026-10-25 (owner: replicates for every singl
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "spin_admission_support_residual_norm_1e-10_angleref_previous_round_psi0_donors_round_candidates"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-10, $\\psi_0$ angles, donors: the round's candidates"
+label = "Sector admission $\\epsilon_2 = 10^{-5}$ Ha, $\\psi_0$ angles, donors: the round's candidates"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -806,7 +806,7 @@ replicates = 3
 seed_salt = "fe2s2"
 cache_dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/ucsf_cache"
 suffix = "spin_admission_Dres_1e-6_psi0_angles_flat_draws_within_each_state"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6, $\\psi_0$ angles, donors: the round's candidates, flat draws within each state"
+label = "Sector admission $\\epsilon_2 = 10^{-3}$ Ha, $\\psi_0$ angles, donors: the round's candidates, flat draws within each state"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -981,7 +981,13 @@ cores = 10
 
 [benchmark]
 exact_pt_amplitude_access = false
-label = "Headline: spin-targeted, sector admission scorer D$_\\mathrm{res}$ > 1e-6 Ha$^2$ from {10}, EN-CSF angles referenced to the previous round's $\\psi_0$, donors from the round's candidates, every angle capped at $\\pi/4$, shot allocation scorer exact PT without amplitude access, W = 1, R = 3 and 5, final analytical rotation (20)."
+label = "Headline: spin-targeted, sector admission $\\epsilon_2 = 10^{-3}$ Ha from {10}, EN-CSF angles referenced to the previous round's $\\psi_0$, donors from the round's candidates, every angle capped at $\\pi/4$, shot allocation scorer exact PT without amplitude access, W = 1, R = 3 and 5, final analytical rotation (20)."
+
+# the benchmark figure against the baselines (owner, 2026-11-26: the fixed-round algorithm gets its own benchmark and ablation figures): the
+# baseline agent's table, UCJ-SQD and random-CR each diagonalized in U x U (the sampled alpha and beta strings pooled, the published SQD recipe)
+# and in the span of the sampled determinants only; UCJ-SQD from 1e3 shots (owner, 2026-11-25); sqdlab.benchmark_against_the_baselines
+benchmark_curves = { ucj_sqd_pooled_alpha_and_beta_strings = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv", ucj_sqd_sampled_determinants_only = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv", random_cr_pooled_alpha_and_beta_strings = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv", random_cr_sampled_determinants_only = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv" }
+benchmark_curves_smallest_shots = { ucj_sqd_pooled_alpha_and_beta_strings = 1000, ucj_sqd_sampled_determinants_only = 1000 }
 # Why the uniform curve is flat (owner, 2026-11-10; bug ledger O-36, numbers from experiments/but_why_2026-10-29/tables_2026-10-30/missing_determinant_split.csv)
 headline_caption_note = "Uniform shot allocation curve: 3,500 of the 63,504 determinants (1.06e-3 of the FCI weight) have exactly zero amplitude in the state that lists them (cancellation at the $\\pi/4$ angle cap, bug ledger O-36), so no number of shots draws them; adding them to the 1e7 space takes the error from 0.283 to 0.006-0.007 mHa (replicates 2 and 3, before the rotation). With flat draws within each state instead of $|c|^2$ (probability 1/n per determinant a state lists; not drawn here), the same uniform shot allocation reaches the FCI energy from 1e6 shots."
 
@@ -1070,7 +1076,7 @@ preparation_state_analyses = true
 
 [[ablation]]
 name = "sector_selection_exact_pt"
-description = "Sector selection with exact PT allocation and fixed-reference angles: every state from round 1 (reference), D_res > 1e-6 and D_2state > 1e-6 admission from {10}."
+description = "Sector selection with exact PT allocation and fixed-reference angles: every state from round 1 (reference), $\\epsilon_2 = 10^{-3}$ Ha and D_2state > 1e-6 admission from {10}."
 factor = "sector_selection"
 reference = "all_states"
 levels = ["all_states", "support_residual_norm_1e-06", "two_state_energy_lowering_1e-06"]
@@ -1139,7 +1145,7 @@ dimension = true
 
 [[ablation]]
 name = "admission_threshold_exact_pt"
-description = "Looser sector admission from {10}: D_res > 1e-6 Ha^2 (reference) against 1e-7, 1e-8 and 1e-10, exact PT without amplitude access, fixed-reference angles, R = 3."
+description = "Looser sector admission from {10}: $\\epsilon_2 = 10^{-3}$ Ha (reference) against $3.2 \\times 10^{-4}$, $10^{-4}$ and $10^{-5}$ Ha, exact PT without amplitude access, fixed-reference angles, R = 3."
 factor = "sector_selection"
 reference = "support_residual_norm_1e-06"
 levels = ["support_residual_norm_1e-06", "support_residual_norm_1e-07", "support_residual_norm_1e-08", "support_residual_norm_1e-10"]
@@ -1150,7 +1156,7 @@ dimension = true
 
 [[ablation]]
 name = "rounds"
-description = "R = 3 (reference) against R = 5 in every D_res admission arm, per allocation and angle reference (only D_res > 1e-6 has the residual norm and uniform_sectors). From {10}, s0 opens first in round 4."
+description = "R = 3 (reference) against R = 5 in every D_res admission arm, per allocation and angle reference (only $\\epsilon_2 = 10^{-3}$ Ha has the residual norm and uniform_sectors). From {10}, s0 opens first in round 4."
 factor = "rounds"
 reference = 3
 levels = [3, 5]
@@ -1162,7 +1168,7 @@ dimension = true
 # Flat draws within each state (2026-11-04): |c|^2 draws (reference) against 1/n over every determinant a state lists, nothing else changed.
 [[ablation]]
 name = "sampling_law_exact_pt"
-description = "Draws within each state, |c|^2 (reference) against flat (1/n over every determinant the state lists), in the headline (D_res > 1e-6 from {10}, psi_0 angles) and with fixed sectors (every state from round 1), exact PT without amplitude access, R = 3."
+description = "Draws within each state, |c|^2 (reference) against flat (1/n over every determinant the state lists), in the headline ($\\epsilon_2 = 10^{-3}$ Ha from {10}, psi_0 angles) and with fixed sectors (every state from round 1), exact PT without amplitude access, R = 3."
 factor = "flat_sampling_within_each_state"
 reference = false
 levels = [false, true]

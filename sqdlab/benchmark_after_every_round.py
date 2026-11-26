@@ -24,6 +24,26 @@ def blocks(study: Study) -> list[Mapping[str, Any]]:
     return list(study.sections.get('rounds_decided_during_the_run', {}).get('benchmark_after_every_round', []))
 
 
+def policy_blocks(study: Study) -> list[Mapping[str, Any]]:
+    """The declared policy figures after every round, none when absent: ``name``, ``title``, ``arms`` (label, design, held: a level per
+    factor of the design) and ``benchmark_curves``."""
+    return list(study.sections.get('rounds_decided_during_the_run', {}).get('policies_after_every_round', []))
+
+
+def arm_runs(runs: pd.DataFrame, arm: Mapping[str, Any], study: Study, data: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The runs of one arm: a grid design at the held level of every factor (``runs``: both run tables), or any declared experiment at
+    the given run-column values (``experiment`` and ``knobs``, read from ``data``, every run of the study): the ablation arms to come."""
+    if 'experiment' in arm:
+        rows = data[data['condition'] == study.experiment(arm['experiment']).name] if data is not None and len(data) else pd.DataFrame()
+        for column, value in arm.get('knobs', {}).items():
+            rows = rows[is_level(rows[column], value) if isinstance(value, (int, float)) and not isinstance(value, bool) else rows[column] == value]
+        return rows
+    rows = runs[runs['design'] == arm['design']] if len(runs) else runs
+    for factor, level in arm['held'].items():
+        rows = rows[is_level(rows[factor], level)]
+    return rows
+
+
 def held_levels(block: Mapping[str, Any], study: Study) -> dict[str, Any]:
     """The block's held ``scorer``, ``epsilon_1_ha`` and ``epsilon_2_ha2`` as the every-setting table names them; None where not varied."""
     declared = factors(study)

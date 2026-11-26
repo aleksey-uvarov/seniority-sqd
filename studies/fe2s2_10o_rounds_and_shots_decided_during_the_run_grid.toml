@@ -1,0 +1,548 @@
+# The factorial grid of the loop whose rounds and shots per round are decided during the run (owner, 2026-11-20, after the first runs:
+# "every arm have all values of b", four values of b, at least three score floors, five replicates, a factorial on decade grids, three
+# levels of epsilon_1 and epsilon_2, the lowest-scored rule without a no-floor level). Declared in experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/grid_2026-11-20/README.md before the first run.
+#
+# Factors (every combination; 432 configurations per system):
+#   shots-per-round rule   the highest-scored state gets b (b = 1e2, 1e3, 1e4, 1e5), or the lowest-scored funded state gets b
+#                          (b = 1, 10, 100, 1000) with a score floor (three levels, in the allocation score's unit)
+#   allocation scorer      exact PT, the residual norm, its square root (all without amplitude access)
+#   score floors           exact PT 1e-7, 1e-6, 1e-5 Ha; residual norm 1e-7, 1e-6, 1e-5 Ha^2; its square root 0.000316, 0.001, 0.00316 Ha
+#                          (the square roots of the residual norm's, so the same states pass)
+#   epsilon_1              1e-4, 1e-5, 1e-6 Ha (a run ends after the first round that lowers E0 by less)
+#   epsilon_2              1e-6, 1e-7, 1e-8 Ha^2 (sector admission by D_res)
+# Replicates 1-7 (6 and 7 added 2026-11-21, owner, before any effect of the grid was looked at) with the final studies' seeds (seed_salt "fe2s2"). Everything else is the final configuration (sector admission from
+# the fully open-shell sector, states built at admission with psi_0-referenced EN-CSF angles capped at pi/5, Fermi-distance pair order, spin targeting,
+# spin completion between rounds, analytical rotation (20) after sampling). Run through the sweep driver (python -m sqdlab.sweep).
+
+[study]
+export_subspace_ground_states = true
+name = "fe2s2_10o_rounds_and_shots_decided_during_the_run_grid"
+label = "[2Fe--2S] (10e,10o): the factorial grid of the rounds and the shots of each round decided during the run (2026-11-20)"
+chem_acc_ha = 0.0016
+min_shots = 1000
+fixed_conditions = ["[Fe$_2$S$_2$(SCH$_3$)$_4$]$^{2-}$, (30e,20o) model of Li and Chan (2017): TZP-DKH basis, sf-X2C Hamiltonian", "(10e,10o) CASSCF active space within it", "sector admission over every seniority, starting from the fully open-shell sector, states built at admission with EN-CSF angles referenced to the previous round's $\\psi_0$", "every EN-CSF angle capped at $\\pi/5$, pair rotations ordered by Fermi-level distance (an orbital-index distance in this frame)", "QSENSE energies: after the orbital rotation"]
+output_dir = "results/fe2s2/rounds_and_shots_decided_during_the_run_grid"
+sweep_root = "experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/grid_2026-11-20/sweep_root_fe2s2"
+name_knobs = ["senset", "angles", "pp_rot"]
+held_fixed = { window = 1, flat_sampling_within_each_state = false }
+
+[systems."fe2s2"]
+geometry = "fe2s2"
+label = "[2Fe--2S]"
+nelec = [5, 5]
+af_blocks = [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]
+[systems."fe2s2".frames]
+# the grid runs read an identical copy under a shorter name (sha256 equal; README of the grid folder): main.py's export names
+# pass 255 characters with the original name at b >= 100 and the residual norm's floor token
+CASSCF = ["experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/grid_2026-11-20/fcidump_copy/fe2s2_10e10o_casscf_FCIDUMP", "hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805"]
+# reopt: the same Hamiltonian in the orbital basis of an RHF re-optimized inside the active space; only UCJ-SQD uses it
+reopt = "hamiltonians/Fe2S2/CASSF_ROHF_orbenes/fe2s2_10e10o_casscf_20260827_reopt_FCIDUMP"
+
+# ── the grid: one experiment per shots-per-round rule ─────────────────────────────────────────────────────────────────────────────
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+seed_salt = "fe2s2"
+cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/grid_2026-11-20/ucsf_cache"
+replicates = 7
+methods = ["en", "residual_norm", "residual_norm_not_squared"]
+suffix = "grid_highest_scored_state_gets_b"
+label = "Highest-scored state gets $b$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "10"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06, 1e-07, 1e-08]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [0.0001, 1e-05, 1e-06]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [100, 1000, 10000, 100000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.method_knobs.residual_norm]
+amp_access = [false]
+
+[experiment.method_knobs.residual_norm_not_squared]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 1
+cores = 2
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+seed_salt = "fe2s2"
+cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/grid_2026-11-20/ucsf_cache"
+replicates = 7
+methods = ["en", "residual_norm", "residual_norm_not_squared"]
+suffix = "grid_lowest_scored_state_gets_b"
+label = "Lowest-scored funded state gets $b$ (score floor)"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "10"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06, 1e-07, 1e-08]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [0.0001, 1e-05, 1e-06]
+shots_per_round_policy = "fixed_shots_to_lowest_scored_state"
+shots_per_round_policy_fixed_shots = [1, 10, 100, 1000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+shots_per_round_policy_score_floor = [1e-07, 1e-06, 1e-05]
+
+[experiment.method_knobs.residual_norm]
+amp_access = [false]
+shots_per_round_policy_score_floor = [1e-07, 1e-06, 1e-05]
+
+[experiment.method_knobs.residual_norm_not_squared]
+amp_access = [false]
+shots_per_round_policy_score_floor = [0.000316, 0.001, 0.00316]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 1
+cores = 2
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+# ── the extension of the grid (owner, 2026-11-24): exact PT and (added after its stage 1) the residual norm not squared under the
+#    highest-scored policy at three larger epsilon_1 and two larger admission thresholds, generated by studies/fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_larger_thresholds.toml into a sweep
+#    root of its own (declared in experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/larger_energy_lowering_and_admission_thresholds_on_the_grid_2026-11-24/README.md). Its levels are the factors' extension_levels; the configurations figures draw its runs
+#    hollow beside the complete grid's, D6 and D7 read its pairs in tables of their own, everything else reads the complete factorial only.
+
+[[experiment]]
+dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/larger_energy_lowering_and_admission_thresholds_on_the_grid_2026-11-24/sweep_root_fe2s2/fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_larger_thresholds_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b_exact_pt_three_larger_energy_lowering_thresholds"
+generate = false
+label = "Highest-scored state gets $b$, exact PT: $\\epsilon_1$ = 1e-1, 1e-2, 1e-3 Ha (extension, 2026-11-24)"
+
+[[experiment]]
+dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/larger_energy_lowering_and_admission_thresholds_on_the_grid_2026-11-24/sweep_root_fe2s2/fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_larger_thresholds_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b_exact_pt_two_larger_admission_thresholds"
+generate = false
+label = "Highest-scored state gets $b$, exact PT: $\\epsilon_2 = 10^{-2}$, $3.2 \\times 10^{-3}$ Ha (extension, 2026-11-24)"
+
+[[experiment]]
+dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/larger_energy_lowering_and_admission_thresholds_on_the_grid_2026-11-24/sweep_root_fe2s2/fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_larger_thresholds_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b_residual_norm_not_squared_three_larger_energy_lowering_thresholds"
+generate = false
+label = "Highest-scored state gets $b$, residual norm not squared: $\\epsilon_1$ = 1e-1, 1e-2, 1e-3 Ha (extension, 2026-11-24)"
+
+[[experiment]]
+dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/larger_energy_lowering_and_admission_thresholds_on_the_grid_2026-11-24/sweep_root_fe2s2/fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_larger_thresholds_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b_residual_norm_not_squared_two_larger_admission_thresholds"
+generate = false
+label = "Highest-scored state gets $b$, residual norm not squared: $\\epsilon_2 = 10^{-2}$, $3.2 \\times 10^{-3}$ Ha (extension, 2026-11-24)"
+
+# the extension at epsilon_1 = 1e-12 Ha (owner, 2026-11-25: "something absurd that will stretch the limits of what this parameter can do"):
+#    exact PT and the residual norm not squared under the highest-scored policy at the five admission levels and four b, 7 seeds, generated by
+#    studies/fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_energy_lowering_threshold_1e-12.toml into a sweep root of its own (declared in
+#    experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/energy_lowering_threshold_1e-12_on_the_grid_2026-11-25/README.md); a run may end with no_score_left
+
+[[experiment]]
+dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/energy_lowering_threshold_1e-12_on_the_grid_2026-11-25/sweep_root_fe2s2/fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_energy_lowering_threshold_1e-12_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b_exact_pt_energy_lowering_threshold_1e-12"
+generate = false
+label = "Highest-scored state gets $b$, exact PT: $\\epsilon_1$ = 1e-12 Ha (extension, 2026-11-25)"
+
+[[experiment]]
+dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/energy_lowering_threshold_1e-12_on_the_grid_2026-11-25/sweep_root_fe2s2/fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_energy_lowering_threshold_1e-12_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b_residual_norm_not_squared_energy_lowering_threshold_1e-12"
+generate = false
+label = "Highest-scored state gets $b$, residual norm not squared: $\\epsilon_1$ = 1e-12 Ha (extension, 2026-11-25)"
+
+# ── references read from the stored final study and earlier studies ───────────────────────────────────────────────────────────
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep_final_improved_supercharged_end_to_end_2026-11-18/fe2s2_10o_final_improved_supercharged_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dres_1e-6_states_built_at_admission"
+generate = false
+label = "Sector admission scorer: $\\epsilon_2 = 10^{-3}$ Ha, $N$ fixed, R = 5 (the stored final study)"
+
+[[experiment]]
+dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none"
+generate = false
+driver = "ucj"
+frame = "reopt"
+label = "UCJ-SQD, RHF-CCSD in the RHF basis (literature recipe; runs of the 2026-10-21 end-to-end study)"
+
+# ── analysis ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+[benchmark]
+exact_pt_amplitude_access = false
+label = "Reference curve: the stored final study's headline (sector admission at $\\epsilon_2 = 10^{-3}$ Ha from {10}, states built at admission, $\\psi_0$ angles capped at $\\pi/5$, Fermi-distance pair order, exact PT without amplitude access, $N$ fixed, R = 5, final analytical rotation (20))."
+
+[benchmark.qsense]
+experiment = ["fe2s2_10o_final_improved_supercharged_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dres_1e-6_states_built_at_admission"]
+method = ["en"]
+rounds = [5]
+pp_rot = "analytical_max20"
+
+[benchmark.ucj]
+reps = [1, 2, 3]
+frame = "reopt"
+include_legacy = true
+rotated = false
+every_frame_in_figures = true
+
+[benchmark.ucj.curve]
+reps = [3]
+split_spins = [true]
+
+[benchmark.figures]
+font_scale = 1.4
+by_angles = true
+by_scorer = false
+
+[benchmark.hci]
+tol = 1e-8
+frames = ["CASSCF"]
+seeds = ["hf", "af"]
+af_valid_frames = ["CASSCF"]
+labelled_eps = [1e-3, 1e-4]
+
+[benchmark.hci.eps]
+hf = [0.001, 0.0002, 0.0001779609281282, 0.0001573940331691, 0.00015, 0.0001324701300313, 0.00012, 0.0001147608381262, 0.00010177665412714506, 0.0001]
+af = [0.00012, 0.0001, 9e-05, 8.069768403005823e-05, 8.069719410696352e-05, 7e-05, 5e-05, 3e-05]
+
+# ── the decisions read from the grid (sqdlab.rounds_decided_during_the_run; plan
+#    docs/unsolved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md, sections 2 and 3) ─────────────────────────────
+# A factor: the run column it reads, its levels in order, and the reference level, which is only the B of "A / B" in the tables; every two
+# levels are compared, and no level is a default. rank_by_least_work: the owner's step 3 (plan 3.5), 0 for the least work or new formalism. The score floor is
+# declared by level, its values per allocation scorer (the same states pass under the residual norm and its square root). A design: one
+# experiment of the grid and the factors that vary in it (every combination, seven seeds shared by every configuration of a system).
+
+[rounds_decided_during_the_run]
+# the epsilon_2 figures draw the bound's lines, every run's own estimate (sqdlab.error_bound_runs), instead of sqrt(epsilon_2) (owner, 2026-11-23)
+error_bound_lines = true
+# the figures draw exact PT and the residual norm not squared, both in Ha; the squared residual norm (a score in Ha^2) is not drawn (owner,
+# 2026-11-23: the square goes, exact PT allocates); the tables keep its runs
+allocation_scorers_drawn = ["en_noamp", "residual_norm_not_squared_noamp"]
+# the configurations figures one per system, their epsilon_1 levels labelled by the power of ten alone (owner, 2026-11-25: the labels of
+# the 15-panel N2 figure could not be read; "more figures, not more panels")
+configurations_figures = "one_figure_per_system"
+# one table of every setting without a score floor (system, scorer, epsilon_2, b, epsilon_1; the grid and its extension together): seeds,
+# seeds at chemical accuracy, errors after and before rotation, dimension, shots, rounds, and the ratios to every reference
+# (csv/factorial_every_setting.csv, tables/.../every_setting; 2026-11-25: the main session picks the best setting from it)
+every_setting_table = true
+# the benchmark curves the configurations figures draw: the two arms diagonalized in U x U, U the sampled alpha and beta strings
+# pooled as in the published SQD recipe (owner, 2026-11-25: "did you also do the union+cartesian prod diag for UCJ samples? if not,
+# you should, and rerun the figures"); the A x B arms are in csv/benchmark_curves.csv and the ratio csv only
+benchmark_curves_drawn = ["ucj_sqd_pooled_alpha_and_beta_strings", "random_cr_pooled_alpha_and_beta_strings"]
+# the UCJ-SQD curves from 1e3 shots, both arms, in the figures and the ratios (owner, 2026-11-25: the 1e2-shot UCJ-SQD point removed);
+# the runs stay in the baseline table; random-CR keeps every draw level
+benchmark_curves_smallest_shots = { ucj_sqd = 1000, ucj_sqd_pooled_alpha_and_beta_strings = 1000 }
+
+# the benchmark curves the configurations figures draw beside HCI, and each run's error over theirs at the same dimension and shots
+# (owner, 2026-11-25: "benchmarks against UCJ and against noise plus configuration recovery"; sqdlab.benchmark_curves): a baseline -> its
+# runs, "ucj_variants" (this report's declared UCJ-SQD curve, [benchmark.ucj.curve]: three repetitions, split spins on) or a table of
+# baseline runs (the baseline agent's, experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/TASK.md, section 7);
+# random-CR at its last recovery iteration; a baseline without data yet is not drawn, and the captions say so
+[rounds_decided_during_the_run.benchmark_curves]
+# UCJ-SQD from the baseline table since 2026-11-25 (main session): its stored runs and the new ones pooled, 7 seeds, from 1e2 shots; the
+# report's own [benchmark.ucj] section and csv/ucj_variants.csv are unchanged (benchmark.run picks one source per budget, it does not pool)
+ucj_sqd = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv"
+random_cr = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv"
+# the arms diagonalized in U x U, U the sampled alpha and beta strings pooled (drawn: benchmark_curves_drawn)
+ucj_sqd_pooled_alpha_and_beta_strings = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv"
+random_cr_pooled_alpha_and_beta_strings = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv"
+# the arms diagonalized in the span of the sampled determinants only, no product of strings (owner, 2026-11-25: "can we try actually
+# just diagonalizing in the span of sampled determinants?"); drawn in the benchmark figures after every round, not in the configurations ones
+ucj_sqd_sampled_determinants_only = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv"
+random_cr_sampled_determinants_only = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv"
+
+[[rounds_decided_during_the_run.factor]]
+name = "allocation_scorer"
+column = "scorer"
+label = "Shot allocation scorer"
+unit = ""
+levels = ["en_noamp", "residual_norm_noamp", "residual_norm_not_squared_noamp"]
+reference = "en_noamp"
+rank_by_least_work = [0, 0, 1]      # plan 3.5, step 3: exact PT and the residual norm are both in the draft (the owner chooses between them); its square root is not
+
+[[rounds_decided_during_the_run.factor]]
+name = "fixed_shots_to_highest_scored_state"
+column = "shots_per_round_policy_fixed_shots"
+label = "$b$"
+unit = "shots"
+levels = [100, 1000, 10000, 100000]
+reference = 10000
+rank_by_least_work = [0, 1, 2, 3]      # plan 3.5, step 3: the smallest b first
+
+[[rounds_decided_during_the_run.factor]]
+name = "fixed_shots_to_lowest_scored_state"
+column = "shots_per_round_policy_fixed_shots"
+label = "$b$"
+unit = "shots"
+levels = [1, 10, 100, 1000]
+reference = 10
+rank_by_least_work = [0, 1, 2, 3]      # plan 3.5, step 3: the smallest b first
+
+[[rounds_decided_during_the_run.factor]]
+name = "score_floor"
+column = "shots_per_round_policy_score_floor"
+label = "Score floor"
+unit = "the allocation score's: Ha (exact PT, residual norm not squared), Ha$^2$ (residual norm)"
+levels = ["low", "middle", "high"]
+reference = "middle"
+rank_by_least_work = [2, 1, 0]      # plan 3.5, step 3: the highest floor first
+values = { en_noamp = [1e-07, 1e-06, 1e-05], residual_norm_noamp = [1e-07, 1e-06, 1e-05], residual_norm_not_squared_noamp = [0.000316, 0.001, 0.00316] }
+
+[[rounds_decided_during_the_run.factor]]
+name = "energy_lowering_threshold"
+column = "rounds_policy_energy_lowering_threshold"
+label = "$\\epsilon_1$"
+unit = "Ha"
+levels = [0.0001, 1e-05, 1e-06]
+reference = 1e-05
+rank_by_least_work = [0, 1, 2]      # plan 3.5, step 3: the largest epsilon_1 first
+extension_levels = [0.1, 0.01, 0.001, 1e-12]      # the extensions (2026-11-24; 1e-12 on 2026-11-25): exact PT and the residual norm not squared, highest-scored policy only
+
+[[rounds_decided_during_the_run.factor]]
+name = "admission_threshold"
+column = "sector_admission_threshold"
+label = "$\\epsilon_2$"
+unit = "Ha$^2$"
+square_root_unit = "Ha"      # written beside each level: admission stated on sqrt(D_res), in Ha (owner, 2026-11-23)
+# the symbol names that threshold in Ha (owner, 2026-11-25: "let's stop showing epsilon2 with the squared root: just epsilon2 now"):
+# "$\\epsilon_2 = 10^{-3}$ Ha", a sector admitted when its residual norm sqrt(D_res) is above it; the levels stay the runs' squares
+symbol_names_the_square_root = true
+levels = [1e-06, 1e-07, 1e-08]
+reference = 1e-06
+rank_by_least_work = [0, 1, 2]      # plan 3.5, step 3: the largest epsilon_2 first
+extension_levels = [0.0001, 1e-05]      # the extension (2026-11-24): sqrt(D_res) > 1e-2, 3.2e-3 Ha; exact PT and the residual norm not squared, highest-scored policy only
+
+[[rounds_decided_during_the_run.design]]
+name = "highest_scored_state_gets_b"
+experiment = "fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b"
+extension_experiments = ["fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_larger_thresholds_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b_exact_pt_three_larger_energy_lowering_thresholds", "fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_larger_thresholds_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b_exact_pt_two_larger_admission_thresholds", "fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_larger_thresholds_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b_residual_norm_not_squared_three_larger_energy_lowering_thresholds", "fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_larger_thresholds_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b_residual_norm_not_squared_two_larger_admission_thresholds", "fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_energy_lowering_threshold_1e-12_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b_exact_pt_energy_lowering_threshold_1e-12", "fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_energy_lowering_threshold_1e-12_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b_residual_norm_not_squared_energy_lowering_threshold_1e-12"]
+factors = ["allocation_scorer", "fixed_shots_to_highest_scored_state", "energy_lowering_threshold", "admission_threshold"]
+
+[[rounds_decided_during_the_run.design]]
+name = "lowest_scored_state_gets_b"
+experiment = "fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_lowest_scored_state_gets_b"
+factors = ["allocation_scorer", "fixed_shots_to_lowest_scored_state", "score_floor", "energy_lowering_threshold", "admission_threshold"]
+
+# D1 (plan section 2): the allocation scorer; split by the factors section 4 pairs it with: b (each rule's) and the score floor
+[[rounds_decided_during_the_run.decision]]
+name = "allocation_scorer"
+title = "D1: the shot allocation scorer"
+kind = "factor"
+factor = "allocation_scorer"
+split_by = ["fixed_shots_to_highest_scored_state", "fixed_shots_to_lowest_scored_state", "score_floor"]
+
+# D3: which state gets the fixed shots b; the two policies share no b, so each is read over every b and at its best b (plan 3.2), the
+# lowest-scored policy at each score floor separately. rank_by_least_work: the highest-scored policy adds one parameter (b), the
+# lowest-scored one b and a score floor (plan 3.5, the table of what each option adds)
+[[rounds_decided_during_the_run.decision]]
+name = "shot_policy"
+title = "D3: which state gets the fixed shots $b$: the highest-scored or the lowest-scored funded one"
+kind = "policy"
+designs = ["highest_scored_state_gets_b", "lowest_scored_state_gets_b"]
+each_level_of = "score_floor"
+rank_by_least_work = [0, 1]
+
+# D4: b within each policy; split by the allocation scorer, the score floor and epsilon_1 (section 4)
+[[rounds_decided_during_the_run.decision]]
+name = "fixed_shots_to_highest_scored_state"
+title = "D4: the fixed shots $b$ the highest-scored state gets"
+kind = "factor"
+factor = "fixed_shots_to_highest_scored_state"
+split_by = ["allocation_scorer", "energy_lowering_threshold"]
+
+[[rounds_decided_during_the_run.decision]]
+name = "fixed_shots_to_lowest_scored_state"
+title = "D4: the fixed shots $b$ the lowest-scored funded state gets"
+kind = "factor"
+factor = "fixed_shots_to_lowest_scored_state"
+split_by = ["allocation_scorer", "score_floor", "energy_lowering_threshold"]
+
+# D5: the score floor of the lowest-scored policy (low / middle / high; "none" is read from the first runs); split by the scorer and b
+[[rounds_decided_during_the_run.decision]]
+name = "score_floor"
+title = "D5: the score floor of the lowest-scored policy"
+kind = "factor"
+factor = "score_floor"
+split_by = ["allocation_scorer", "fixed_shots_to_lowest_scored_state"]
+
+# D6 (plan section 2); split by the factors section 4 pairs it with: b (each rule's) and epsilon_2
+[[rounds_decided_during_the_run.decision]]
+name = "energy_lowering_threshold"
+title = "D6: the energy-lowering threshold $\\epsilon_1$ that ends a run"
+kind = "factor"
+factor = "energy_lowering_threshold"
+split_by = ["fixed_shots_to_highest_scored_state", "fixed_shots_to_lowest_scored_state", "admission_threshold"]
+
+# D7: the sector admission threshold epsilon_2; split by epsilon_1 (section 4)
+[[rounds_decided_during_the_run.decision]]
+name = "admission_threshold"
+title = "D7: the sector admission threshold $\\epsilon_2$"
+kind = "factor"
+factor = "admission_threshold"
+split_by = ["energy_lowering_threshold"]
+
+# the error of each round's solve against the shots drawn so far, one point per round, a curve per b and allocation scorer, each point the
+# geometric mean over the seeds that reached the round (owner, 2026-11-21); the other factors at the results page's picks (owner: "at the
+# page's picks"; docs/unsolved/2026-11-20_decisions_from_the_factorial_grid_of_the_new_loop.md); epsilon_1 drawn at its smallest level, the
+# larger levels' stops marked (their runs replay its rounds)
+[[rounds_decided_during_the_run.trajectory]]
+name = "highest_scored_state_gets_b"
+title = "The highest-scored state gets b shots each round"
+experiments = ["fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_highest_scored_state_gets_b"]
+held = { admission_threshold = 1e-06 }
+stops_marked = "energy_lowering_threshold"
+
+[[rounds_decided_during_the_run.trajectory]]
+name = "lowest_scored_state_gets_b"
+title = "The lowest-scored funded state gets b shots each round"
+experiments = ["fe2s2_10o_rounds_and_shots_decided_during_the_run_grid_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_grid_lowest_scored_state_gets_b"]
+held = { admission_threshold = 1e-06, score_floor = "high" }
+stops_marked = "energy_lowering_threshold"
+
+# the error after rotation over the three settings of the loop, b, epsilon_1 and epsilon_2 (owner, 2026-11-23: "one axis epsilon 1 and the
+# other epsilon 2 and the other b"), as heat maps and as a 3-D scatter; the allocation scorer held at exact PT and the score floor at the
+# per-round figures' level, so that each cell is one configuration's seeds
+# the diagnostics of one setting (owner, 2026-11-25: "a set of diagnostic plots for these runs as well, like the previous sqdlab runs ... the
+# number of shots per state per run and the remaining CI weight per state per run"): the setting that reaches chemical accuracy at all four
+# systems (2026-11-24 extension runs, 7 seeds); the older reports' round and sector diagnostics as means over its seeds, the shots per UCSF
+# state, and (remaining_exact_weight) the FCI ground state's weight per state that the run never diagonalized (sqdlab.setting_diagnostics)
+# epsilon_1 = 1e-4 Ha (owner, 2026-11-25: more informative than 1e-2 Ha, which ends after 3 rounds; this setting too is at chemical accuracy
+# in 7 of 7 seeds at all four systems)
+[[rounds_decided_during_the_run.setting_diagnostics]]
+name = "chemical_accuracy_at_every_system"
+title = "highest-scored state gets $b$, exact PT, $\\epsilon_2 = 10^{-2}$ Ha, $b = 10^{4}$, $\\epsilon_1 = 10^{-4}$ Ha"
+design = "highest_scored_state_gets_b"
+held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 10000, energy_lowering_threshold = 0.0001, admission_threshold = 0.0001 }
+remaining_exact_weight = true
+# the same weight after every round (owner, 2026-11-25: "the remaining CI weight per state per round averaged over all replicates"),
+# per state and round the mean over the seeds with one-SD bars ("points"; "heat_map": the mean share still missing, state against round)
+remaining_exact_weight_per_round = "points"
+
+# benchmark figures with a QSENSE point after every round (owner, 2026-11-25: "generate another cleaner benchmark plot with just the
+# largest and smallest value of b, only the most insightful value of epsilon2 ... I also think I want to draw a datapoint after each round";
+# "point per round, no epsilon1 (just use the smallest epsilon) and also only show PT scorer"; "all three geometries of N2 in the same
+# figure"; "UCJ-SQD and random+CR with and without cartesian prod diagonalization"); sqdlab.benchmark_after_every_round. Admission
+# sqrt(D_res) > 1e-3 Ha and > 1e-4 Ha, one figure each (owner, 2026-11-25); benchmark_curves: the baselines these figures draw (a
+# listed one without data is not drawn)
+# HEADLINE of the variable-rounds algorithm (owner, 2026-11-26): exact PT shot allocation, epsilon_1 = 1e-12 Ha, epsilon_2 = 1e-3 Ha (b not named;
+# N2 takes b = 1e4)
+[[rounds_decided_during_the_run.benchmark_after_every_round]]
+name = "highest_scored_state_gets_b_exact_pt_admission_above_1e_3_ha"
+title = "highest-scored state gets $b$, exact PT, $\\epsilon_2 = 10^{-3}$ Ha"
+design = "highest_scored_state_gets_b"
+held = { allocation_scorer = "en_noamp", energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 }
+b_levels = [1000, 10000, 100000]      # owner, 2026-11-25: "plot b=1000 instead of the b=100"; 1e4 added the same day ("I want to see b equals 10 to the fourth")
+benchmark_curves = ["ucj_sqd_pooled_alpha_and_beta_strings", "ucj_sqd_sampled_determinants_only", "random_cr_pooled_alpha_and_beta_strings", "random_cr_sampled_determinants_only"]
+
+[[rounds_decided_during_the_run.benchmark_after_every_round]]
+name = "highest_scored_state_gets_b_exact_pt_admission_above_1e_4_ha"
+title = "highest-scored state gets $b$, exact PT, $\\epsilon_2 = 10^{-4}$ Ha"
+design = "highest_scored_state_gets_b"
+held = { allocation_scorer = "en_noamp", energy_lowering_threshold = 1e-12, admission_threshold = 1e-8 }
+b_levels = [1000, 10000, 100000]      # owner, 2026-11-25: "plot b=1000 instead of the b=100"; 1e4 added the same day ("I want to see b equals 10 to the fourth")
+benchmark_curves = ["ucj_sqd_pooled_alpha_and_beta_strings", "ucj_sqd_sampled_determinants_only", "random_cr_pooled_alpha_and_beta_strings", "random_cr_sampled_determinants_only"]
+
+# the policy comparison after every round (owner, 2026-11-25: "a separate plot for comparing policies"; 2026-11-26: a set of figures for the
+# variable-rounds algorithm too): the shot allocation scorers (exact PT, the residual norm not squared) under each shot policy (the
+# highest-scored state gets b = 1e4; the lowest-scored funded state gets b = 10 above the high score floor), each arm at the smallest
+# epsilon_1 it ran at (the lowest-scored policy has no 1e-12 extension), admission at epsilon_2 = 1e-3 Ha, no baseline curve (the
+# benchmark figures hold them); sqdlab.figures_policies_after_every_round
+[[rounds_decided_during_the_run.policies_after_every_round]]
+name = "policies_exact_pt_and_residual_norm_highest_and_lowest_scored_admission_above_1e_3_ha"
+title = "the shot allocation scorer and the shot policy, $\\epsilon_2 = 10^{-3}$ Ha"
+arms = [
+    { label = "Exact PT; highest-scored state gets $b = 10^{4}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 10000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },
+    { label = "Residual norm, not squared; highest-scored state gets $b = 10^{4}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "residual_norm_not_squared_noamp", fixed_shots_to_highest_scored_state = 10000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },
+    { label = "Exact PT; lowest-scored funded state gets $b = 10$, high score floor", design = "lowest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_lowest_scored_state = 10, score_floor = "high", energy_lowering_threshold = 1e-6, admission_threshold = 1e-6 } },
+    { label = "Residual norm, not squared; lowest-scored funded state gets $b = 10$, high score floor", design = "lowest_scored_state_gets_b", held = { allocation_scorer = "residual_norm_not_squared_noamp", fixed_shots_to_lowest_scored_state = 10, score_floor = "high", energy_lowering_threshold = 1e-6, admission_threshold = 1e-6 } },
+]
+benchmark_curves = []
+
+# The ablation of the variable-rounds algorithm (owner, 2026-11-26: "I will run the ablations for the variable rounds one right after this
+# figure refactoring is done"): once those runs exist as [[experiment]] entries of this study, declare them as arms of a second
+# policies-after-every-round block by experiment and knob values (any run column; the figure reads every run of the study, not only the
+# grid's). What the loop allows under the energy-lowering stop (adaptive_round_policies.validate): uniform allocation over the admitted
+# states (adaptive_sampling_scorer uniform_sectors) only with sector admission; fixed sectors (no sector admission, every state of the set
+# from round 1) only with a score-driven shots-per-round policy (even_split needs a total shot count, which a run that ends by a threshold
+# has not). Template, to fill in with the experiments' names:
+#
+# [[rounds_decided_during_the_run.policies_after_every_round]]
+# name = "ablation_of_the_method_admission_above_1e_3_ha"
+# title = "the parts of the method under the variable-rounds loop, $\\epsilon_2 = 10^{-3}$ Ha"
+# arms = [
+#     { label = "Adaptive sector admission; exact PT, highest-scored state gets $b = 10^{4}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 10000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },
+#     { label = "Adaptive sector admission; uniform shots over the admitted states, $b = 10^{4}$ per state", experiment = "<the uniform_sectors experiment>", knobs = { scorer = "uniform_sectors", shots_per_round_policy_fixed_shots = 10000, rounds_policy_energy_lowering_threshold = 1e-12, sector_admission_threshold = 1e-6 } },
+#     { label = "Fixed sectors; exact PT, highest-scored state gets $b = 10^{4}$", experiment = "<the fixed-sector experiment>", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 10000, rounds_policy_energy_lowering_threshold = 1e-12 } },
+# ]
+# benchmark_curves = []
+
+[[rounds_decided_during_the_run.surface]]
+name = "highest_scored_state_gets_b"
+title = "The highest-scored state gets b shots each round"
+design = "highest_scored_state_gets_b"
+held = { allocation_scorer = "en_noamp" }
+
+[[rounds_decided_during_the_run.surface]]
+name = "lowest_scored_state_gets_b"
+title = "The lowest-scored funded state gets b shots each round"
+design = "lowest_scored_state_gets_b"
+held = { allocation_scorer = "en_noamp", score_floor = "high" }

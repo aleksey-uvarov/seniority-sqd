@@ -744,7 +744,7 @@ def rounds_decided_during_the_run_factor_tables(study: Study, output: Path, out:
         for _, p in picks.iterrows():
             here = beats[(beats.design == p.design) & (beats.system.astype(str) == str(p.system))]
             pick = escape_outside_math(level(p.pick)) if p.pick is not None and not pd.isna(p.pick) else 'none preferred to every other'
-            pairwise = escape_outside_math(p.pairwise) if factor.get('symbol_names_the_square_root') else escape(p.pairwise)
+            pairwise = escape_outside_math(p.pairwise) if factor.get('symbol_names_the_square_root', True) else escape(p.pairwise)
             beats_by_level = '; '.join(f'{level(b.level)}: {b.beats_the_headline}' + (f' (not compared: {b.not_compared})' if b.not_compared else '')
                                        for b in here.itertuples())
             table.append({'Shots-per-round rule': escape_outside_math(designs.get(p.design, p.design)),

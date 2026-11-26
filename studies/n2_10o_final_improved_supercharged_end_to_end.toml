@@ -70,7 +70,7 @@ cache_dir = "experiments/N2_sweep_final_improved_supercharged_end_to_end_2026-11
 replicates = 5     # 4 and 5 added 2026-11-18 12:00 (the owner expected 5 replicates, as the UCJ-SQD baseline has)
 methods = ["en", "residual_norm", "uniform_sectors"]
 suffix = "spin_admission_Dres_1e-6_states_built_at_admission"
-label = "Sector admission scorer: D$_\\mathrm{res}$ > 1e-6 Ha$^2$, states built at admission, $\\psi_0$ angles"
+label = "Sector admission $\\epsilon_2 = 10^{-3}$ Ha, states built at admission, $\\psi_0$ angles"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -233,7 +233,7 @@ label = "UCJ-SQD, HF frame, split spins on (runs of the important reruns)"
 [benchmark]
 exact_pt_amplitude_access = false
 uniform_senset = "0-2-4-6"
-label = "Headline: spin-targeted, sector admission scorer D$_\\mathrm{res}$ > 1e-6 Ha$^2$ from {0}, states built at admission, EN-CSF angles referenced to the previous round's $\\psi_0$, every angle capped at $\\pi/5$, pair rotations ordered by Fermi-level distance, shot allocation scorer exact PT without amplitude access, every seniority allowed, W = 1, R = 5, final analytical rotation (20)."
+label = "Headline: spin-targeted, sector admission $\\epsilon_2 = 10^{-3}$ Ha from {0}, states built at admission, EN-CSF angles referenced to the previous round's $\\psi_0$, every angle capped at $\\pi/5$, pair rotations ordered by Fermi-level distance, shot allocation scorer exact PT without amplitude access, every seniority allowed, W = 1, R = 5, final analytical rotation (20)."
 
 [benchmark.qsense]
 experiment = ["n2_10o_final_improved_supercharged_end_to_end_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dres_1e-6_states_built_at_admission"]

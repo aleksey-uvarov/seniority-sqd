@@ -13,6 +13,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.colors import Colormap
 from matplotlib.figure import Figure
+from matplotlib.text import Text
 from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import blended_transform_factory
 from matplotlib.typing import ColorType
@@ -168,8 +169,8 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
     if study is not None:
         plots.mark_sector_kinds(fig, study, kinds)
     fixed = [next((new for start, new in (replaced or {}).items() if line.startswith(start)), line) for line in fixed_conditions_lines(study, data)]
-    if study is not None and decided.admission_named_by_its_symbol(study):
-        fixed.append(decided.ADMISSION_DEFINITION)          # the admission symbol is defined once in every box
+    if study is not None and decided.admission_named_by_its_symbol(study) and mentions(fig, fixed + list(notes), '\\epsilon_2'):
+        fixed.append(decided.ADMISSION_DEFINITION)          # the admission symbol is defined once in every box that uses it
     moved = getattr(fig, 'shared_legend_parts', [])
     counts = (*replicates, *count_lines(moved))
     lines = [*fixed, *notes, *shared_lines(moved, fixed)]
@@ -181,6 +182,11 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
     plots.name_reference_lines(fig)
     plots.save(fig, Path(output) / 'figures' / name)
     return Made(name, description, data, selection, result, conditions, counts)
+
+
+def mentions(fig: Figure, lines: list[str], token: str) -> bool:
+    """Whether ``token`` occurs in ``lines`` or in any text of the figure (titles, legends, labels, names on lines)."""
+    return any(token in line for line in lines) or any(token in text.get_text() for text in fig.findobj(Text))
 
 
 def shared_lines(moved: list[tuple[str, str, str]], fixed: list[str]) -> list[str]:
@@ -530,7 +536,7 @@ def dimension_lines(ax: Axes, study: Study, system: str, frame: pd.DataFrame, *,
     ``colors``: a set's colour, else a distinct one; ``vertical`` False: horizontal lines, for the dimension on the y axis."""
     sensets = list(dict.fromkeys(frame['senset'].dropna().astype(str))) if 'senset' in frame else []
     (_, space), *sectors = sector_dimension_lines(study, system, sensets)
-    hilbert = 'Hilbert space'          # short: named on the line (plots.name_reference_lines)
+    hilbert = 'FCI dimension'          # short: named on the line (plots.name_reference_lines); owner 2026-11-26, was 'Hilbert space'
     palette = itertools.cycle(DIMENSION_COLORS)
     drawn = []
     for senset, (_, value) in zip(sensets, sectors):

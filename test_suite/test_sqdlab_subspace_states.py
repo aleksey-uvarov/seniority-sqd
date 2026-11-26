@@ -337,7 +337,7 @@ def test_the_state_figures_split_by_sector_admission_and_keep_the_headline_score
     parts = figures_subspace_states_and_round_scores.admission_parts(tmp_path, frame)
     assert [(token, len(rows)) for token, _, rows in parts] == [('_admission_support_residual_norm_1e-6', 2), ('_admission_support_residual_norm_1e-10', 1),
                                                                 ('_admission_two_state_energy_lowering_1e-6', 1), ('', 1)]   # fixed sectors: no token
-    assert 'D_res > 1e-6' in parts[0][1] and parts[3][1] == ', no sector admission'
+    assert '$\\epsilon_2 = 10^{-3}$ Ha' in parts[0][1] and parts[3][1] == ', no sector admission'       # the threshold in Ha (owner, 2026-11-25)
     assert [token for token, _, _ in figures_subspace_states_and_round_scores.admission_parts(tmp_path, frame[frame.condition == 'a'])] == ['']           # one admission: no split
     rows = pd.DataFrame({'condition': ['a', 'a', 'b', 'c', 'd'], 'method': ['en', 'uniform_sectors', 'en', 'en', 'en'], 'amp_access': False})
     kept = figures_subspace_states_and_round_scores.headline_arms(tmp_path, rows, {'condition': ['a'], 'method': ['en'], 'amp_access': [False], 'rounds': [3]})

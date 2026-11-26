@@ -358,7 +358,7 @@ def random_cr_text(study: Study, curves: pd.DataFrame, systems: list[str], axis:
             where = whole_space_text(g, space)
             parts.append(f'{plots.system_title(study, system)}, {baseline_short_name(baseline, names)}: '
                          + (f'{quoted.mean_dim.iloc[0]:,.0f} determinants at {RANDOM_CR_QUOTED_DRAWS:,} draws, ' if len(quoted) else '')
-                         + (f'the whole Hilbert space ({space:,}) {where[0]} (mean {where[1]:,.0f})' if where else 'never the whole Hilbert space'))
+                         + (f'the whole FCI space ({space:,}) {where[0]} (mean {where[1]:,.0f})' if where else 'never the whole FCI space'))
     frame = (' On the shots axis the panels keep the range of the QSENSE, stored-headline and UCJ-SQD points (main session, '
              '2026-11-25); random-CR leaves it where labelled.') if frame is None else frame
     return frame + ' At 10 orbitals random-CR diagonalizes (means over its seeds) ' + '; '.join(parts) + '.'
@@ -367,9 +367,10 @@ def random_cr_text(study: Study, curves: pd.DataFrame, systems: list[str], axis:
 CONFIGURATION_LINES_TEXT = ('A thin line joins the $\\epsilon_1$ levels of one setting (every other setting at one level): they are the same '
                             'runs stopped at different rounds, the largest $\\epsilon_1$ first; its levels are labelled along one line per '
                             'panel, the one whose points lie farthest apart. The stored headline at fixed N (dashed, at its total budget N) '
-                            'and, against the dimension, HCI (dotted) and the dimension of the Hilbert space (dotted, vertical) are '
+                            'and, against the dimension, HCI (dotted) and the FCI dimension (dotted, vertical) are '
                             'references. Chemical accuracy: the horizontal line.')
-CONFIGURATION_STOP_NOTE = 'A run ends after the first round that lowers $E_0$ by less than $\\epsilon_1$; the shots it used are an outcome'
+CONFIGURATION_STOP_NOTE = ('A run ends after the first round that lowers $E_0$ by less than $\\epsilon_1$, which sets the number of rounds, not the '
+                          'error; the shots it used are an outcome')
 EXTENSION_REPEATS_TEXT = (' Some of its configurations repeat another one exactly (two $\\epsilon_1$ levels that end a run after the same round): '
                           'they are drawn on top of each other. The other figures and tables of the grid read the complete factorial only; the '
                           'effects of the extension levels are in their own tables.')
@@ -653,61 +654,79 @@ def _rounds_run_figure(study: Study, output: Path, runs: pd.DataFrame, declared:
 
 @figure_family(position=160)
 def rounds_decided_during_the_run_surfaces(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
-    """Per declared surface, heat maps of the error after rotation (mHa): a row per system, a panel per epsilon_1, b against epsilon_2."""
-    runs = read(output, 'factorial_runs')
+    """Per declared surface and system, heat maps of the error after rotation (mHa): a panel per epsilon_1, b against epsilon_2, the grid's
+    and the extension's levels together."""
+    runs = pd.concat([read(output, 'factorial_runs'), read(output, 'factorial_extension_runs')], ignore_index=True)
     groups = decided.surface_groups(study)
     if runs.empty or not groups:
         return []
-    declared, by_name, made = decided.factors(study), {d['name']: d for d in decided.designs(study)}, []
+    declared = {name: decided.with_extension_levels(f) for name, f in decided.factors(study).items()}
+    by_name, made = {d['name']: d for d in decided.designs(study)}, []
     chem = 1e3 * study.chem_acc_ha
     for group in groups:
         design = by_name[group['design']]
         b, eps1, eps2 = decided.surface_factors(design, study)
         cells = decided.surface_cells(runs, study, group)
-        systems = systems_of(study, cells)
-        if not systems:
-            continue
-        mha = 1e3 * cells['error_after_rotation'].to_numpy(float)
-        norm, cmap = LogNorm(vmin=float(np.nanmin(mha)), vmax=float(np.nanmax(mha))), colormaps['Purples']
         held = ', '.join(decided.level_label(declared[name], level) for name, level in group.get('held', {}).items())
         mine = runs[runs.design == design['name']]
         for name, level in group.get('held', {}).items():
             mine = mine[decided.is_level(mine[name], level)]
         seeds = f'Seeds: {decided.seeds_text(mine, study)}'
-        rows = data[data.condition == design['condition']]
-        notes = (group['title'], f'Held: {held}', 'A run ends after the first round that lowers $E_0$ by less than $\\epsilon_1$')
-        marked = norm.vmin <= chem <= norm.vmax
-        b_levels, eps1_levels, eps2_levels = declared[b]['levels'], declared[eps1]['levels'], declared[eps2]['levels']
-        fig, axes = plots.grid(len(systems), len(eps1_levels), panel=(3.3, 2.9))
-        for i, system in enumerate(systems):
-            for k, level in enumerate(eps1_levels):
-                ax = axes[i, k]
-                values = np.full((len(b_levels), len(eps2_levels)), np.nan)
-                for (r, c), _ in np.ndenumerate(values):
-                    g = rows_at(cells, {'system': system, b: b_levels[r], eps1: level, eps2: eps2_levels[c]})
-                    values[r, c] = 1e3 * g['error_after_rotation'].iloc[0] if len(g) else np.nan
-                ax.imshow(values, origin='lower', cmap=cmap, norm=norm, aspect='auto')
-                for (r, c), v in np.ndenumerate(values):
-                    if np.isfinite(v):
-                        ax.text(c, r, f'{v:.2g}', ha='center', va='center', fontsize=0.8 * plots.LEGEND_SIZE,
-                                color='white' if norm(v) > .6 else 'black')
-                # turned as the two-settings heat maps' ticks: the square roots under the levels overlap on a narrow panel
-                ax.set_xticks(range(len(eps2_levels)), [decided.tick_label(declared[eps2], v) for v in eps2_levels], rotation=25, ha='right')
-                ax.set_yticks(range(len(b_levels)), [decided.tick_label(declared[b], v) for v in b_levels])
-                ax.set(xlabel=decided.axis_label(declared[eps2]), ylabel=decided.axis_label(declared[b]) if k == 0 else '')
-                ax.set_title(f'{plots.system_title(study, system)}: {decided.level_label(declared[eps1], level)}', fontsize=plots.TITLE_SIZE)
-        bar = fig.colorbar(ScalarMappable(norm=norm, cmap=cmap), ax=axes, shrink=.7,
-                           label=colour_bar_label(f'Error after rotation (mHa), {stats.figure_error_mean_text()} over the seeds', len(systems)))
-        if marked:
-            bar.ax.axhline(chem, color='black', lw=1.6)
-            bar.ax.annotate('Chemical\naccuracy', (0, chem), xytext=(-3, 0), textcoords='offset points', ha='right', va='center',
-                            fontsize=plots.REFERENCE_SIZE, annotation_clip=False)
-        what = (f'the {stats.figure_error_mean_text()} over the seeds of the error after rotation (mHa) at every combination of the fixed shots b, the '
-                f'energy-lowering threshold $\\epsilon_1$ and the sector admission threshold $\\epsilon_2$, with {held}; the colour is the '
-                'error on one scale for the figure' + (', chemical accuracy the black line on the colour bar' if marked
-                                                       else f' (every cell below chemical accuracy, {chem:g} mHa)'))
-        made.append(emit(fig, output, f'rounds_decided_during_the_run/error_over_b_epsilon_1_and_epsilon_2_{group["name"]}',
-                         f'{group["title"]}: per system (a row) and energy-lowering threshold (a panel), {what}; in each panel b (rows) against '
-                         '$\\epsilon_2$ (columns), the error written in the cell. The $\\epsilon_1$ levels at one b and $\\epsilon_2$ are the '
-                         'same runs stopped at different rounds.', rows, notes=notes, replicates=(seeds,)))
+        rows = data[data.condition.isin([design['condition'], *design['extension_conditions']])]
+        notes = (group['title'], f'Held: {held}', CONFIGURATION_STOP_NOTE)
+        b_levels, eps2_levels = declared[b]['levels'], declared[eps2]['levels']
+        eps1_levels = [level for level in declared[eps1]['levels'] if len(rows_at(cells, {eps1: level}))]
+        systems = systems_of(study, cells)
+        for system in systems:
+            made.append(_surface_figure(study, output, group, cells[cells.system.astype(str) == system], system, declared, (b, eps1, eps2),
+                                        (b_levels, eps1_levels, eps2_levels), chem, held, rows[rows.system.astype(str) == system], notes, seeds,
+                                        view=f'_{slug(system)}' if len(systems) > 1 else ''))
     return made
+
+
+SURFACE_COLUMNS = 4      # panels per row of a surface figure
+
+
+def _surface_figure(study: Study, output: Path, group: Mapping[str, Any], cells: pd.DataFrame, system: str,
+                    declared: Mapping[str, Mapping[str, Any]], factors: tuple[str, str, str], levels: tuple[list[Any], list[Any], list[Any]],
+                    chem: float, held: str, rows: pd.DataFrame, notes: tuple[str, ...], seeds: str, view: str) -> Made:
+    """One system's heat maps: a panel per epsilon_1 level (:data:`SURFACE_COLUMNS` per row), b (rows) against epsilon_2 (columns), the colour
+    the error after rotation (mHa) on one scale for the figure, chemical accuracy marked on the colour bar."""
+    b, eps1, eps2 = factors
+    b_levels, eps1_levels, eps2_levels = levels
+    mha = 1e3 * cells['error_after_rotation'].to_numpy(float)
+    norm, cmap = LogNorm(vmin=float(np.nanmin(mha)), vmax=float(np.nanmax(mha))), colormaps['Purples']
+    marked = norm.vmin <= chem <= norm.vmax
+    columns = min(SURFACE_COLUMNS, len(eps1_levels))
+    fig, axes = plots.grid(-(-len(eps1_levels) // columns), columns, panel=(3.3, 2.9))
+    for k, level in enumerate(eps1_levels):
+        ax = axes[k // columns, k % columns]
+        values = np.full((len(b_levels), len(eps2_levels)), np.nan)
+        for (r, c), _ in np.ndenumerate(values):
+            g = rows_at(cells, {b: b_levels[r], eps1: level, eps2: eps2_levels[c]})
+            values[r, c] = 1e3 * g['error_after_rotation'].iloc[0] if len(g) else np.nan
+        ax.imshow(values, origin='lower', cmap=cmap, norm=norm, aspect='auto')
+        for (r, c), v in np.ndenumerate(values):
+            if np.isfinite(v):
+                ax.text(c, r, f'{v:.2g}', ha='center', va='center', fontsize=0.8 * plots.LEGEND_SIZE, color='white' if norm(v) > .6 else 'black')
+        # turned as the two-settings heat maps' ticks: the square roots under the levels overlap on a narrow panel
+        ax.set_xticks(range(len(eps2_levels)), [decided.tick_label(declared[eps2], v) for v in eps2_levels], rotation=25, ha='right')
+        ax.set_yticks(range(len(b_levels)), [decided.tick_label(declared[b], v) for v in b_levels])
+        ax.set(xlabel=decided.axis_label(declared[eps2]), ylabel=decided.axis_label(declared[b]) if k % columns == 0 else '')
+        ax.set_title(f'{plots.system_title(study, system)}: {decided.level_label(declared[eps1], level)}', fontsize=plots.TITLE_SIZE)
+    plots.hide_unused(axes, len(eps1_levels))
+    bar = fig.colorbar(ScalarMappable(norm=norm, cmap=cmap), ax=axes, shrink=.7,
+                       label=colour_bar_label(f'Error after rotation (mHa), {stats.figure_error_mean_text()} over the seeds', axes.shape[0]))
+    if marked:
+        bar.ax.axhline(chem, color='black', lw=1.6)
+        bar.ax.annotate('Chemical\naccuracy', (0, chem), xytext=(-3, 0), textcoords='offset points', ha='right', va='center',
+                        fontsize=plots.REFERENCE_SIZE, annotation_clip=False)
+    what = (f'the {stats.figure_error_mean_text()} over the seeds of the error after rotation (mHa) at every combination of the fixed shots b, the '
+            f'energy-lowering threshold $\\epsilon_1$ and the sector admission threshold $\\epsilon_2$ (the grid\'s levels and the '
+            f'extension\'s together), with {held}; the colour is the error on one scale for the figure'
+            + (', chemical accuracy the black line on the colour bar' if marked else f' (every cell below chemical accuracy, {chem:g} mHa)'))
+    return emit(fig, output, f'rounds_decided_during_the_run/error_over_b_epsilon_1_and_epsilon_2_{group["name"]}',
+                f'{group["title"]}, {plots.system_title(study, system)}: per energy-lowering threshold (a panel), {what}; in each panel b (rows) '
+                f'against $\\epsilon_2$ (columns), the error written in the cell. The $\\epsilon_1$ levels at one b and $\\epsilon_2$ are the '
+                f'same runs stopped at different rounds: $\\epsilon_1$ sets the number of rounds, not the error.', rows, notes=notes,
+                replicates=(seeds,), view=view)
