@@ -111,7 +111,7 @@ def ablation_of_the_method(study: Study, data: pd.DataFrame, output: Path) -> li
                           'lists instead of $|c|^2$)' if 'flat_draws_within_each_state' in rows else '')
                        + f'. Arms: {arms_text}. The headline at R = {", ".join(map(str, rounds))}, the round count of the other adaptive '
                        f'arms (the benchmark figures hold its other round counts). {error_bar_note()}')
-        made.append(emit(fig, output, f'{FAMILY}_vs_{file_word}', description, drawn,
+        made.append(emit(fig, output, f'{FAMILY}_vs_{file_word}', description, drawn, plain_titles=True,
                          notes=(admission_note(adaptive), *short_scorer_notes(drawn),
                                 *allocation_and_draw_notes(rows.get('uniform', drawn.iloc[0:0]), rows.get('flat_draws_within_each_state', drawn.iloc[0:0]),
                                                            rows.get('uniform_shots_over_active_states')))))

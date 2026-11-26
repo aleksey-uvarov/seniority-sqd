@@ -14,7 +14,7 @@ from .store import headline_selection, read
 from .figures_shared import (DIMENSION, dimension_lines, emit, ERROR, error_bar_note, figure_hci, hci_curves, hci_options,
                              headline_text, hilbert_space_dimension, Made, panels, systems_of)
 from .figures_benchmark import COST_AXES, system_rows
-from .figures_benchmark_after_every_round import (finish_inset, INSET_HALF_WIDTH_DECADES, inset_in_the_emptiest_corner, INSET_WINDOW_MARGIN,
+from .figures_benchmark_after_every_round import (finish_inset, HCI_INSIDE, INSET_HALF_WIDTH_DECADES, inset_in_the_emptiest_corner, INSET_WINDOW_MARGIN,
                                                   log_span, window_around, Window)
 from .figures_configurations import benchmark_curves_drawn, benchmark_curves_text
 from .extension_points import figure_family
@@ -111,7 +111,7 @@ def _figure(study: Study, output: Path, headline: pd.DataFrame, curves: pd.DataF
             ax.set_xlim(*frames[j][0])
             ax.set_ylim(*frames[j][1])
         plots.place_point_labels(fig)
-        plots.legend_below(fig, axes, columns=3 if len(systems) > 1 else 2)
+        plots.legend_below(fig, axes, columns=3 if len(systems) > 1 else 2, inside=HCI_INSIDE)
         windows = {}
         for j, system in enumerate(systems):
             window = (largest_runs_window(headline_points(system_rows(headline, system), x), mine_hci[system], spaces[system])
@@ -137,4 +137,4 @@ def _figure(study: Study, output: Path, headline: pd.DataFrame, curves: pd.DataF
                        'without the product of strings. QSENSE is diagonalized in the span of its sampled determinants (no product of '
                        f'strings). {error_bar_note()} The frame of a panel holds every curve.' + inset_text + caption)
         return emit(fig, output, FAMILY.format(axis=file_word) + ('' if with_inset else '_no_inset'), description, headline,
-                    headline_text(headline_selection(output)), notes=note, replicates=counts)
+                    headline_text(headline_selection(output)), notes=note, replicates=counts, plain_titles=True)

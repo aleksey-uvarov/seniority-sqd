@@ -849,6 +849,23 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   (`figures.colour_bar_label`; it ran off the figure). The results page is built from the reports by
   `experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/grid_2026-11-20/readout_decisions.py`.
 
+  Two figure sets, one per algorithm (owner, 2026-11-26; new families register through `extension_points`, the core unchanged):
+  fixed rounds and shots get `figures_benchmark_against_the_baselines` (the headline alone against HCI and the baseline curves declared under
+  `[benchmark] benchmark_curves`, written by the analysis step `benchmark_against_the_baselines`; the 14o study declares the report's own
+  UCJ-SQD curve) and `figures_ablation_of_the_method` (the four arms adaptive/fixed sectors x adaptive/uniform shots, plus flat draws, from
+  the roles of cells.csv, under `figures/ablations/`); variable rounds and shots get `figures_benchmark_after_every_round` (the headline b
+  alone, under `figures/benchmark/`) and `figures_policies_after_every_round` (`[[rounds_decided_during_the_run.policies_after_every_round]]`,
+  an arm a grid design at a level of each factor or any experiment at run-column values, under `figures/ablations/`), both drawing a
+  `Curve` list through `after_every_round_figure`; the heat maps span the grid's and the extension's levels, one figure per system. Rules of
+  these figures: every curve inside the frame; against the dimension an inset at the ends of the runs (the headline's largest runs for fixed
+  rounds), in the corner covering the fewest drawn points, 44 % then 34 % of the panel, none where every corner hides a curve, and a
+  `_no_inset` twin of every inset figure; the method's curve "SQuAD" (spelled out once in the box) in electric blue with its b, epsilon_1 and
+  epsilon_2 in the legend (`plots.part_kind` keys a math part by its symbol, `plots.LEGEND_KEEPS`); the after-rotation star 10 % larger than
+  the largest marker; HCI points labelled by their threshold and HCI's legend entry inside the first panel (`plots.legend_below(inside=)`);
+  panel titles the system name alone (`emit(plain_titles=True)`), no subtitle; the vertical dimension line "FCI dimension". epsilon_2 is
+  written in Ha on the residual norm everywhere (`rounds_decided_during_the_run.admission_named_by_its_symbol`, default true;
+  `symbol_names_the_square_root = false` restores the root); the box defines it only where it appears (`figures_shared.mentions`).
+
 ### 3.15 Physics primitives — ACTIVE
 
 `utilcsf.py` (4458 lines): `Helm_between_SDs` (Slater–Condon, interleaved spin-orbital order, `:1694`),

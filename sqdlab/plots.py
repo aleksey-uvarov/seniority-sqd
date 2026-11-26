@@ -782,9 +782,11 @@ def shared_legend_parts(labels: list[str]) -> tuple[list[str], list[tuple[str, s
     return shortened, moved
 
 
-def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, min_columns: int = 1, title: str | None = None) -> None:
+def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, min_columns: int = 1, title: str | None = None,
+                 inside: tuple[str, ...] = ()) -> None:
     """One legend under the figure, no wider than it, naming only what tells the curves apart (the rest goes to the box).
-    Too wide: the reference curves move into the first panel, then fewer columns down to ``min_columns``, then wrapped entries."""
+    Too wide: the reference curves move into the first panel, then fewer columns down to ``min_columns``, then wrapped entries.
+    ``inside``: label prefixes (``('HCI',)``) whose entries always go into a small legend in the first panel."""
     entries = _legend_entries(axes)
     one_panel = sum(ax.get_visible() for ax in np.ravel(axes)) == 1
     size = ONE_PANEL_LEGEND_FACTOR * LEGEND_SIZE if one_panel else LEGEND_SIZE
@@ -804,6 +806,11 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, min_columns
     labels, moved = shared_legend_parts(list(entries))      # what every curve shares goes to the box (figures.emit reads it from the figure)
     entries = dict(zip(labels, entries.values()))
     fig.shared_legend_parts = [*getattr(fig, 'shared_legend_parts', []), *moved]
+    if inside:
+        chosen = {label: handle for label, handle in entries.items() if label.startswith(inside)}
+        entries = _into_the_first_panel(fig, axes, entries, chosen, even_over_data=True)
+    if not entries:
+        return
     legend, fits, _ = fitted(entries)
     if fits:
         return
@@ -835,16 +842,26 @@ def _is_reference(handle: Any) -> bool:
 
 def _references_into_the_first_panel(fig: Figure, axes: np.ndarray, entries: dict[str, Any]) -> dict[str, Any]:
     """The entries left for the legend below once the reference curves have a small legend in the first panel, where it hides no data."""
-    references = {label: handle for label, handle in entries.items() if _is_reference(handle)}
-    if not references:
+    return _into_the_first_panel(fig, axes, entries, {label: handle for label, handle in entries.items() if _is_reference(handle)})
+
+
+def _into_the_first_panel(fig: Figure, axes: np.ndarray, entries: dict[str, Any], chosen: dict[str, Any], *,
+                          even_over_data: bool = False) -> dict[str, Any]:
+    """The entries left for the legend below once ``chosen`` have a small legend in the first panel (added to one already there);
+    unless ``even_over_data``, only where it hides no data."""
+    if not chosen:
         return entries
     panel = next(ax for ax in np.ravel(axes) if ax.get_visible())
-    inner = panel.legend(list(references.values()), [wrap_text(fig, label, .45 * panel.bbox.width, REFERENCE_SIZE) for label in references],
+    earlier = panel.get_legend()
+    if earlier is not None:
+        chosen = {**{t.get_text(): h for h, t in zip(earlier.legend_handles, earlier.get_texts())}, **chosen}
+        earlier.remove()
+    inner = panel.legend(list(chosen.values()), [wrap_text(fig, label, .45 * panel.bbox.width, REFERENCE_SIZE) for label in chosen],
                          loc='best', fontsize=REFERENCE_SIZE, framealpha=.85)
-    if covers_data(fig, panel, inner):
+    if not even_over_data and covers_data(fig, panel, inner):
         inner.remove()
         return entries
-    return {label: handle for label, handle in entries.items() if label not in references}
+    return {label: handle for label, handle in entries.items() if label not in chosen}
 
 
 def _wrapped_legend(fig: Figure, entries: dict[str, Any], ncol: int, title: str | None, size: float, options: dict[str, Any]) -> None:

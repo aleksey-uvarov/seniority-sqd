@@ -17,7 +17,6 @@ from . import plots
 from . import stats
 from .config import Study
 from . import rounds_decided_during_the_run as decided
-from .seniority import active_space
 from .store import read
 from .figures_shared import DIMENSION, dimension_lines, emit, ERROR, figure_hci, hci_curves, hci_options, hilbert_space_dimension, Made
 from .figures_configurations import benchmark_curves_text, benchmark_curves_drawn, CONFIGURATION_AXES, CONFIGURATION_STOP_NOTE
@@ -27,6 +26,7 @@ from .extension_points import figure_family
 # one colour and marker per b, smallest first; no blue for it: the larger b continues the headline's blue
 AFTER_EVERY_ROUND_STYLES: tuple[tuple[str, str], ...] = (('#1F51FF', 'o'), ('#FF8C00', 'D'), ('#7B2CBF', 's'), ('#E3170A', '^'))   # electric blue first (owner, 2026-11-26)
 AFTER_ROTATION_MARKER = '*'
+HCI_INSIDE: tuple[str, ...] = ('HCI',)      # legend entries drawn inside the first panel, not below the figure
 LARGEST_MARKER_SIZE = 5.0           # the benchmark curves' markers (figures_configurations.benchmark_curves_drawn)
 AFTER_ROTATION_MARKER_SIZE = 1.1 * LARGEST_MARKER_SIZE      # the star 10 % larger than the largest marker (owner, 2026-11-26)
 
@@ -322,9 +322,10 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
         ax.set_xlim(*frames[j][0])
         ax.set_ylim(*(y_range or frames[j][1]))
         ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
-    plots.subtitle(fig, subtitle_text or molecule_and_dimension(study, systems))
+    if subtitle_text:
+        plots.subtitle(fig, subtitle_text)
     plots.place_point_labels(fig)
-    plots.legend_below(fig, axes, columns=3 if several else 2)
+    plots.legend_below(fig, axes, columns=3 if several else 2, inside=HCI_INSIDE)      # HCI's legend inside the panel (owner, 2026-11-26)
     # the insets once the frames are final: each in the corner of its panel that covers the fewest drawn points
     windows = {}
     for j, system in enumerate(systems):
@@ -365,7 +366,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
     replicates = (f'Seeds, {SQUAD}: {seeds} per curve' + (' and system' if several else ''), *counts)
     return emit(fig, output, f'{folder}/{name}_vs_{axis}' + ('' if with_inset else '_no_inset'), description, rows,
                 notes=(f'Setting: {setting}', CONFIGURATION_STOP_NOTE, *note), replicates=replicates,
-                replaced={QSENSE_ENERGIES_LINE: AFTER_EVERY_ROUND_ENERGIES})
+                replaced={QSENSE_ENERGIES_LINE: AFTER_EVERY_ROUND_ENERGIES}, plain_titles=True)
 
 
 # what each inset rule magnifies, as the caption says it
@@ -374,14 +375,6 @@ INSET_RULE_TEXT: dict[str, str] = {
                       'decade beyond the outermost), where QSENSE comes nearest HCI at high dimension',
     CLOSEST_TO_HCI: f'{2 * INSET_HALF_WIDTH_DECADES:g} decades of dimension around the QSENSE point (a round mean or a star) with the '
                     'smallest ratio of its error to HCI\'s at the same dimension (HCI interpolated in log-log, the better seed where there are two)'}
-
-
-def molecule_and_dimension(study: Study, systems: list[str]) -> str:
-    """The figure's subtitle (owner, 2026-11-26): the molecule, its active space and its FCI dimension, e.g. ``N$_2$ (10e, 10o), FCI dimension 63,504``."""
-    molecule = study.label.split(' (')[0].replace('--', '–')
-    norb, nelec = active_space(next(path for paths in study.systems[systems[0]].frames.values() for path in paths))
-    spaces = sorted({hilbert_space_dimension(study, s) for s in systems})
-    return f'{molecule} ({nelec}e, {norb}o), FCI dimension ' + ', '.join(f'{d:,}' for d in spaces)
 
 
 def inset_text(study: Study, windows: Mapping[str, Window], several: bool, rule: str) -> str:

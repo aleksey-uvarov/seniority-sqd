@@ -485,3 +485,9 @@ The reading ($\epsilon_2$ = the threshold on $\sqrt{D_\mathrm{res}}$) follows th
 Tests: `test_suite/test_sqdlab_figures_of_the_two_algorithms.py` (13); the ordering, notation, label and subspace-state tests
 updated. Known failures not of this work (the other session's uncommitted main.py/standard_sqd.py edits, pre-existing): the
 registry flags test, the scorer file tokens test (`res_norm`), the rebuilt UCJ-SQD run test. Nothing committed.
+
+Later the same day (owner's nitpicks, all committed and redrawn in place): the new figures under `figures/benchmark/` and
+`figures/ablations/`; the variable-rounds benchmark follows the headline alone (exact PT, eps1 1e-12 Ha, eps2 1e-3 Ha; N2 b = 1e4,
+[2Fe-2S] b = 1e3); the star 10 % larger than the largest marker; HCI points labelled by eps and HCI's legend inside the first panel;
+the curve "SQuAD" (spelled out once in the box) in electric blue with b, eps1, eps2 in the legend; a `_no_inset` twin of every inset
+figure; no subtitle; panel titles the system name alone. Polishing handoff: `docs/handoff_2026-11-26_figure_polishing.md`.

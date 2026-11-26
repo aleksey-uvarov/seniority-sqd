@@ -159,14 +159,15 @@ def _budget_lines(data: pd.DataFrame) -> list[str]:
 
 def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFrame | None = None, selection: str = '', view: str = '',
          result: bool = True, notes: tuple[str, ...] = (), replicates: tuple[str, ...] = (), box: bool = True,
-         replaced: Mapping[str, str] | None = None) -> Made:
+         replaced: Mapping[str, str] | None = None, plain_titles: bool = False) -> Made:
     """Save ``figures/<name>`` (``<family>/<figure>``, given the report prefix, the data's tokens and ``view``) with its box; return its record.
     ``notes``: box lines after the fixed conditions; ``replicates``: exact counts the legend does not carry; ``box`` False: the box lines go
-    to the caption; ``replaced``: a study line starting with a key becomes its value."""
+    to the caption; ``replaced``: a study line starting with a key becomes its value; ``plain_titles``: the panel titles keep the system
+    name alone, without the sector kinds (owner, 2026-11-26)."""
     study = _STUDY[-1] if _STUDY else None
     kinds = sector_kinds(data, _SECTOR_KINDS) if data is not None else set()
     name = plots.prefixed(plots.tagged(name, data) + view, plots.name_prefix(study, kinds) if study is not None else '')
-    if study is not None:
+    if study is not None and not plain_titles:
         plots.mark_sector_kinds(fig, study, kinds)
     fixed = [next((new for start, new in (replaced or {}).items() if line.startswith(start)), line) for line in fixed_conditions_lines(study, data)]
     if study is not None and decided.admission_named_by_its_symbol(study) and mentions(fig, fixed + list(notes), '\\epsilon_2'):
