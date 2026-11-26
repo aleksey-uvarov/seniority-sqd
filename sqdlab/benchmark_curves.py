@@ -53,7 +53,9 @@ STYLES = {"ucj_sqd_pooled_alpha_and_beta_strings": ("black", "s", "-"), "random_
 HOLLOW = SAMPLED_DETERMINANTS_ONLY      # the baselines drawn with open markers
 CURVE_COLUMNS = ["baseline", "system", "frame", "shots", "seeds", "geom_mean", "error_mean", "error_low", "error_high", "mean_dim",
                  "std_dim", "source"]
-ENERGY_TOLERANCE_HA = 1e-8       # a table's error must be its energy minus the report's exact energy of the system to this
+# the axes of the ratios: (axis, the run's column, the curve's column)
+RATIO_AXES = (("dimension", "dim", "mean_dim"), ("shots", "shots_used", "shots"))
+ENERGY_TOLERANCE_HA = 1e-8      # a table's error must be its energy minus the report's exact energy of the system to this
 
 
 def declared(study: Study) -> dict[str, str]:
@@ -164,26 +166,33 @@ def ucj_from_the_report(output: Path) -> pd.DataFrame:
 
 def curves(study: Study, output: str | Path, exact: Mapping[str, float] | None = None) -> pd.DataFrame:
     """Every declared curve's points in order, none for a baseline without data. ``exact``: system -> E_ref (Ha) the errors are checked on."""
+    floors = smallest_shots(study)
     parts = []
     for baseline, source in declared(study).items():
-        if source == FROM_THE_REPORT:
-            part = ucj_from_the_report(Path(output))
-        else:
-            table = read_baseline_runs(source)
-            if table is None:
-                continue
-            rows = baseline_rows(table, baseline, study)
-            if exact:
-                checked_errors(rows, exact, baseline)
-            # as every error of the report: |E - E_ref|, at least the solver's tolerance
-            rows = rows.assign(error=rows["error"].astype(float).abs().clip(lower=DEFAULT_SOLVER_TOL_HA))
-            part = points(rows, baseline, str(source))
+        part = _source_points(baseline, source, study, Path(output), exact)
+        if part is None:
+            continue
         part = part[part["system"].isin(list(study.systems))]
-        if baseline in smallest_shots(study):
-            part = part[part["shots"].astype(float) >= smallest_shots(study)[baseline]]
+        if baseline in floors:
+            part = part[part["shots"].astype(float) >= floors[baseline]]
         parts.append(part)
     present = [p for p in parts if len(p)]
     return pd.concat(present, ignore_index=True) if present else pd.DataFrame(columns=CURVE_COLUMNS)
+
+
+def _source_points(baseline: str, source: str, study: Study, output: Path, exact: Mapping[str, float] | None) -> pd.DataFrame | None:
+    """One baseline's curve points from its declared source, the report's UCJ-SQD curve or a baseline table; None before the table exists."""
+    if source == FROM_THE_REPORT:
+        return ucj_from_the_report(output)
+    table = read_baseline_runs(source)
+    if table is None:
+        return None
+    rows = baseline_rows(table, baseline, study)
+    if exact:
+        checked_errors(rows, exact, baseline)
+    # as every error of the report: |E - E_ref|, at least the solver's tolerance
+    rows = rows.assign(error=rows["error"].astype(float).abs().clip(lower=DEFAULT_SOLVER_TOL_HA))
+    return points(rows, baseline, str(source))
 
 
 def ratios(runs: pd.DataFrame, curves_: pd.DataFrame, baselines: list[str]) -> pd.DataFrame:
@@ -192,7 +201,7 @@ def ratios(runs: pd.DataFrame, curves_: pd.DataFrame, baselines: list[str]) -> p
     out = runs[["jsonl", "line"]].copy()
     system = runs["system"].astype(str).to_numpy()
     for baseline in baselines:
-        for axis, x, curve_x in (("dimension", "dim", "mean_dim"), ("shots", "shots_used", "shots")):
+        for axis, x, curve_x in RATIO_AXES:
             values = np.full(len(runs), np.nan)
             for name_, curve in curves_[curves_["baseline"] == baseline].groupby("system"):
                 at = system == str(name_)
