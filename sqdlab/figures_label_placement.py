@@ -15,7 +15,7 @@ from matplotlib.typing import ColorType
 from . import benchmark_curves
 from . import plots
 from .config import Study
-from .seniority import dimension_lines as sector_dimension_lines
+from .figures_shared import hilbert_space_dimension
 
 FRAME_MARGIN = .04          # margin of a kept frame: this share of each log span, on either side
 # a leaving curve's label places, by the side it leaves through: (dx, dy) in points, horizontal and vertical alignment
@@ -79,7 +79,7 @@ def _clipped(p: np.ndarray, q: np.ndarray, low: np.ndarray, high: np.ndarray) ->
 
 def label_where_it_leaves(ax: Axes, curves: pd.DataFrame, system: str, study: Study) -> None:
     """Label each random-CR curve of ``system`` where it leaves the kept frame, with where it reaches the whole Hilbert space."""
-    space = int(sector_dimension_lines(study, system, [])[0][1])
+    space = hilbert_space_dimension(study, system)
     mine = curves[(curves.system.astype(str) == system) & curves.baseline.isin(benchmark_curves.RANDOM_CR)]
     for baseline, g in mine.groupby('baseline', sort=False):
         g = g[(g.shots > 0) & (g.error_mean > 0)].sort_values('shots')

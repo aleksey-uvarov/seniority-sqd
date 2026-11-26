@@ -20,10 +20,9 @@ from .analysis import shots_label
 from .benchmark import role_curves
 from .config import Study
 from . import rounds_decided_during_the_run as decided
-from .seniority import dimension_lines as sector_dimension_lines
 from .store import read
-from .figures_shared import (colour_bar_label, DIMENSION, emit, ERROR, experiment_labels, figure_hci, labels_of, Made, panels, SHOTS_OF_THE_RUN,
-                             slug, systems_of)
+from .figures_shared import (colour_bar_label, DIMENSION, emit, ERROR, experiment_labels, figure_hci, hilbert_space_dimension, labels_of, Made,
+                             panels, ramp_color, SHOTS_OF_THE_RUN, slug, systems_of)
 from .figures_rounds_decided_during_the_run import POLICY_RAMPS, RATIO_DENOMINATORS, _reference_curves, rows_at
 from .figures_label_placement import keep_the_frame, label_where_it_leaves, LABEL_WITH_A_LEADER, place_labels_with_leaders, whole_space_text
 from .extension_points import figure_family
@@ -353,7 +352,7 @@ def random_cr_text(study: Study, curves: pd.DataFrame, systems: list[str], axis:
         return ''
     parts = []
     for system in systems:
-        space = int(sector_dimension_lines(study, system, [])[0][1])
+        space = hilbert_space_dimension(study, system)
         for baseline, g in mine[mine.system.astype(str) == system].groupby('baseline', sort=False):
             quoted = g[np.isclose(g.shots.astype(float), RANDOM_CR_QUOTED_DRAWS)]
             where = whole_space_text(g, space)
@@ -402,7 +401,7 @@ def rounds_decided_during_the_run_configurations(study: Study, data: pd.DataFram
         b, eps1 = decided.shots_factor(design, study), decided.epsilon_1_factor(design, study)
         levels = declared[b]['levels']
         ramp = colormaps[POLICY_RAMPS[k % len(POLICY_RAMPS)]]
-        colors = {level: ramp(0.45 + 0.5 * i / max(len(levels) - 1, 1)) for i, level in enumerate(levels)}
+        colors = {level: ramp_color(ramp, i, len(levels)) for i, level in enumerate(levels)}
         legend += [(f'{labels.get(design["experiment"], design["name"])}: $b = {decided.power_of_ten(float(level))}$', colors[level]) for level in levels]
         mine = configs[configs.design == design['name']]
         mine = mine.merge(configuration_spreads(pd.concat([runs, extension], ignore_index=True), design), on=['system', *design['factors']],
@@ -484,7 +483,7 @@ def rounds_decided_during_the_run_arm_configurations(study: Study, data: pd.Data
                        epsilon_2=rows.sector_admission_threshold.astype(float))
     levels = sorted(rows.b.unique())
     ramp = colormaps[POLICY_RAMPS[0]]
-    colors = {level: ramp(0.45 + 0.5 * i / max(len(levels) - 1, 1)) for i, level in enumerate(levels)}
+    colors = {level: ramp_color(ramp, i, len(levels)) for i, level in enumerate(levels)}
     points = []
     for (system, *key), g in rows.groupby(['system', *keys], sort=False):
         g = g.drop_duplicates(['jsonl', 'line']) if {'jsonl', 'line'} <= set(g) else g       # a run in two arms counts once

@@ -9,7 +9,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from matplotlib import colormaps
-from matplotlib.ticker import MaxNLocator
 from scipy.stats import probplot
 from . import plots
 from . import stats
@@ -19,8 +18,9 @@ from .dmrg import describe as describe_dmrg
 from .config import Study
 from .rounds import sector_share_summary
 from .store import headline_selection, read, read_rounds
-from .figures_shared import (admission_scorers, curve_linestyle, emit, ERROR, experiment_labels, figure_means, HATCHES, headline_text, line_styles,
-                             Made, RUNTIME, RUNTIME_CAVEAT, scorer_curves, SHOTS, SHOTS_IN_THE_ROUND, slug, subset_selection, systems_of)
+from .figures_shared import (admission_scorers, curve_linestyle, emit, ERROR, experiment_labels, figure_means, final_error_star, HATCHES,
+                             headline_text, line_styles, Made, RUNTIME, RUNTIME_CAVEAT, scorer_curves, SECTOR_NEW_DETERMINANTS, sector_round_axis,
+                             SECTOR_SHOTS_DRAWN, SHOTS, slug, subset_selection, systems_of)
 from .extension_points import figure_family
 from . import rounds_decided_during_the_run as decided
 from .figures_shared import statistical_and_sampling_figures
@@ -96,9 +96,7 @@ def error_vs_funded_ucsf_states(study: Study, output: Path, selection: Mapping[s
             plots.error_bars(ax, mean.funded, mean.error_mean, ylow=mean.error_low, yhigh=mean.error_high, color=color)
             final = links[links.history_file.isin(rows.history_file)].final_error.dropna() if len(links) else pd.Series(dtype=float)
             if len(final):
-                end = stats.figure_error_mean(final.to_numpy(float))
-                ax.plot([mean.funded.iloc[-1]], [end['error_mean']], ls='', marker='*', mfc='none', color=color, markersize=8)
-                plots.error_bars(ax, [mean.funded.iloc[-1]], [end['error_mean']], ylow=[end['error_low']], yhigh=[end['error_high']], color=color)
+                final_error_star(ax, mean.funded.iloc[-1], final, color, markersize=8)
         plots.loglog(ax, 'UCSF states funded so far', ERROR, chem=study.chem_acc_ha)
         totals = sorted(here.n_states.dropna().unique())
         for total in totals:       # every UCSF state of a run's seniority set, the set named when there are several
@@ -148,8 +146,7 @@ def sector_rounds(study: Study, output: Path, selection: Mapping[str, Any]) -> l
             budgets = experiment.groupby('system', sort=False).shots.first()
             budget = (f'{shots_label(budgets.iloc[0])} shots' if budgets.nunique() == 1 else
                       'the largest budget of each system (' + ', '.join(f'{plots.system_title(study, sy)}: {shots_label(n)}' for sy, n in budgets.items()) + ')')
-            for column, ylabel, what in (('new_dets_round', 'New determinants in the round', 'new determinants added to the bag'),
-                                         ('shots_round', SHOTS_IN_THE_ROUND, 'shots drawn')):
+            for column, ylabel, what in (SECTOR_NEW_DETERMINANTS, SECTOR_SHOTS_DRAWN):
                 fig, axes = plots.grid(-(-len(cells) // columns), columns, panel=(4.2, 3.2))
                 for ax, (system, arm) in zip(np.ravel(axes), cells):
                     if arm.empty:
@@ -160,9 +157,7 @@ def sector_rounds(study: Study, output: Path, selection: Mapping[str, Any]) -> l
                         mean = rows.groupby('round')[column].agg(['mean', 'std'])
                         ax.plot(mean.index, mean['mean'], color=colors[sen], marker='o', markersize=3, label=f'Seniority {int(sen)}')
                         plots.error_bars(ax, mean.index, mean['mean'], yerr=mean['std'], color=colors[sen])
-                    ax.set_yscale('symlog', linthresh=1)
-                    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-                    ax.set(xlabel='Adaptive round', ylabel=ylabel)
+                    sector_round_axis(ax, ylabel)
                     ax.set_title(textwrap.fill(f'{plots.system_title(study, system)}: {plots.allocation_label(first.scorer)}' + plots.knobs_text(first, extra), 52),
                                  fontsize=plots.TITLE_SIZE * .7)
                 plots.hide_unused(axes, len(cells))

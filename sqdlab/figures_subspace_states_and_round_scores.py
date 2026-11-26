@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 import re
 import textwrap
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
@@ -37,18 +37,44 @@ EXPECTED_TERMS = ('Expected subspace energy E_alloc[E_0] of round r: the mean, o
 EXPECTED_ERROR = r'$E_\mathrm{alloc}[E_0] - E_\mathrm{FCI}$ (Ha)'
 NO_STATES_NOTE = ('Only runs since 2026-10-24 (and the reruns of [diagnostics] subspace_state_roots) saved their states: a budget missing '
                   'from a panel has no saved states, not no result (the energies of every run are in the benchmark figures).')
-ROUND_SCORE_TEXT: dict[str, tuple[str, str]] = {'score': ('Shot allocation score', 'the shot allocation score of every active state (rounds 2..R; the run\'s allocation scorer, '
-                              'exact PT here: the Epstein-Nesbet lowering, against psi_0 of the previous round, of the state\'s determinants not yet drawn), Ha'),
-                    'admission_support_residual_norm': ('Sector admission score D_res', 'the sector admission score D_res of every candidate state: the sum, '
-                                                        'over its determinants d outside the bag, of <d|H|psi_0>^2 against psi_0 of the previous round '
-                                                        '(a quarter of the squared energy gradient over its support), Ha^2'),
-                    'admission_two_state_energy_lowering': ('Two-state lowering D_2state', 'the two-state energy lowering D_2state of every candidate '
-                                                            'state (the lowering of a 2 x 2 diagonalization of psi_0 with the candidate\'s residual direction), Ha')}
 
 
-SCORE_SHORT: dict[str, tuple[str, str]] = {'score': ('exact PT allocation score', 'Ha'), 'admission_support_residual_norm': (r'$D_\mathrm{res}$', 'Ha$^2$'),
-               'admission_two_state_energy_lowering': (r'$D_\mathrm{2state}$', 'Ha')}
+class RoundScoreText(NamedTuple):
+    """How the round-score figures and their captions name one round score."""
+    title: str
+    description: str        # the caption's clause on it, ending with its unit
+    short: str              # the name on an axis or in a panel title
+    unit: str
+
+
+ROUND_SCORE_TEXT: dict[str, RoundScoreText] = {
+    'score': RoundScoreText(
+        'Shot allocation score',
+        'the shot allocation score of every active state (rounds 2..R; the run\'s allocation scorer, '
+        'exact PT here: the Epstein-Nesbet lowering, against psi_0 of the previous round, of the state\'s determinants not yet drawn), Ha',
+        'exact PT allocation score', 'Ha'),
+    'admission_support_residual_norm': RoundScoreText(
+        'Sector admission score D_res',
+        'the sector admission score D_res of every candidate state: the sum, '
+        'over its determinants d outside the bag, of <d|H|psi_0>^2 against psi_0 of the previous round '
+        '(a quarter of the squared energy gradient over its support), Ha^2',
+        r'$D_\mathrm{res}$', 'Ha$^2$'),
+    'admission_two_state_energy_lowering': RoundScoreText(
+        'Two-state lowering D_2state',
+        'the two-state energy lowering D_2state of every candidate '
+        'state (the lowering of a 2 x 2 diagonalization of psi_0 with the candidate\'s residual direction), Ha',
+        r'$D_\mathrm{2state}$', 'Ha'),
+}
 DISPLAY_FLOOR_LOG10 = -16        # admission scores at or below 1e-16 (numerical zeros: symmetry-forbidden couplings) are counted, not drawn
+
+
+def binned_score_counts(rows: pd.DataFrame) -> tuple[np.ndarray, int]:
+    """A round's histogram rows, seeds pooled, on the contiguous SCORE_BIN_EDGES grid (the table keeps non-empty bins); and their total."""
+    pooled = rows.groupby(['log10_low', 'log10_high'])['count'].sum().reset_index()
+    total = pooled['count'].sum()
+    binned = np.zeros(len(SCORE_BIN_EDGES) - 1)
+    np.add.at(binned, np.rint((pooled.log10_low.to_numpy() - SCORE_BIN_EDGES[0]) / np.diff(SCORE_BIN_EDGES[:2])).astype(int), pooled['count'])
+    return binned, total
 
 
 def budget_color(shots: float) -> tuple[float, float, float, float]:
@@ -536,10 +562,10 @@ def round_score_statistics(study: Study, output: Path, selection: Mapping[str, A
                         mean_line(ax, cell, 'round', column, color=color, ls=ls, marker=marker, markersize=3.5, hollow=column == 'median')
                     ax.plot([], [], ls='-', color=color, label=f'{shots_label(shots)} shots')
                 for column in ('mean', 'median'):
-                    gaps[f'{" ".join(title.split())}, {SCORE_SHORT[score][0]} {column}'] = gaps_of(rows, ['shots', 'round'], column)
+                    gaps[f'{" ".join(title.split())}, {ROUND_SCORE_TEXT[score].short} {column}'] = gaps_of(rows, ['shots', 'round'], column)
                 for threshold in admission_thresholds(rows, score):
                     plots.reference_line(ax, threshold, 'admission threshold', vertical=False)
-                short, unit = SCORE_SHORT[score]
+                short, unit = ROUND_SCORE_TEXT[score].short, ROUND_SCORE_TEXT[score].unit
                 ax.set(yscale='log', xlabel='Adaptive round' if i == len(cells) - 1 else '',
                        ylabel=f'Mean or median ({unit})')        # over the states: the legend says so; short enough for a row
                 ax.xaxis.set_major_locator(MaxNLocator(integer=True))
@@ -569,10 +595,7 @@ def round_score_distribution(study: Study, output: Path, selection: Mapping[str,
                 ax, rows = axes[i, j], part[part.score == score]
                 thresholds = sorted(admission_thresholds(rows, score))
                 for r, cell in rows.groupby('round'):
-                    pooled = cell.groupby(['log10_low', 'log10_high'])['count'].sum().reset_index()
-                    total = pooled['count'].sum()
-                    binned = np.zeros(len(SCORE_BIN_EDGES) - 1)       # back onto the contiguous grid (the table keeps non-empty bins)
-                    np.add.at(binned, np.rint((pooled.log10_low.to_numpy() - SCORE_BIN_EDGES[0]) / np.diff(SCORE_BIN_EDGES[:2])).astype(int), pooled['count'])
+                    binned, total = binned_score_counts(cell)
                     below = binned[:first].sum() / total
                     above = ', '.join(f'{share_text(binned[int(np.searchsorted(SCORE_BIN_EDGES, np.log10(t) - 1e-9)):].sum() / total)} > {t:g}'
                                       for t in thresholds)
@@ -585,7 +608,7 @@ def round_score_distribution(study: Study, output: Path, selection: Mapping[str,
                         ax.plot([], [], color=color, label=label)
                 for t in thresholds:
                     plots.reference_line(ax, t, 'admission threshold', vertical=True)
-                short, unit = SCORE_SHORT[score]
+                short, unit = ROUND_SCORE_TEXT[score].short, ROUND_SCORE_TEXT[score].unit
                 ax.set(xscale='log', ylabel='Fraction of the round\'s rows' if j == 0 else '')        # the title names the score: no x label under the legend
                 ax.set_title(f'{title}: {short} ({unit})', fontsize=plots.TITLE_SIZE * .8)
                 below_axes = offset_copy(ax.transAxes, fig=fig, y=-24 if i == len(cells) - 1 else -4, units='points')     # the last row: under its tick labels

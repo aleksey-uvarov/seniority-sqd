@@ -19,9 +19,11 @@ from . import stats
 from .config import Study
 from .rounds import SCORE_BIN_EDGES
 from .store import read
-from .figures_shared import csv_file, emit, ERROR, figure_means, Made, mean_line, SHOTS_IN_THE_ROUND, slug, systems_of
+from .figures_shared import (csv_file, emit, ERROR, figure_means, final_error_star, Made, mean_line, SECTOR_NEW_DETERMINANTS, sector_round_axis,
+                             SECTOR_SHOTS_DRAWN, slug, systems_of)
 from .figures_diagnostics import seniority_weights
-from .figures_subspace_states_and_round_scores import DISPLAY_FLOOR_LOG10, ROUND_SCORE_TEXT, SCORE_SHORT, seeds_mean_text, share_text
+from .figures_subspace_states_and_round_scores import (binned_score_counts, DISPLAY_FLOOR_LOG10, ROUND_SCORE_TEXT, seeds_mean_text,
+                                                       share_text)
 from .figures_configurations import CONFIGURATION_STOP_NOTE
 from .extension_points import figure_family
 
@@ -41,8 +43,7 @@ ROUND_SCORE_VIEWS: dict[str, RoundScoreView] = {
     'admission_support_residual_norm': RoundScoreView(r'$\sqrt{D_\mathrm{res}}$', 'Ha', True),
     'admission_two_state_energy_lowering': RoundScoreView(r'$D_\mathrm{2state}$', 'Ha', False)}
 # the sector figures: the sector_shots column, its axis label and the caption's words for it
-SECTOR_QUANTITIES: tuple[tuple[str, str, str], ...] = (('shots_round', SHOTS_IN_THE_ROUND, 'shots drawn'),
-                                                       ('new_dets_round', 'New determinants in the round', 'new determinants added to the bag'))
+SECTOR_QUANTITIES: tuple[tuple[str, str, str], ...] = (SECTOR_SHOTS_DRAWN, SECTOR_NEW_DETERMINANTS)
 
 
 def seniority_color(sen: float, seniorities: list[float]) -> np.ndarray:
@@ -315,9 +316,11 @@ def setting_round_scores(study: Study, output: Path, group: Mapping[str, Any], s
     axes[0, 0].plot([], [], ls='--', marker='s', mfc='none', color='gray', label='median over the states of the round')
     plots.legend_below(fig, axes, columns=2)
     description = (f'{plots.system_title(study, system)}, {group["title"]}: the round scores per adaptive round, the mean (solid) and the median (dashed) '
-                   'over the states of the round: ' + '; '.join(ROUND_SCORE_TEXT[s][1] for s in scores) + '. D_res is drawn as its square root (Ha): '
+                   'over the states of the round: ' + '; '.join(ROUND_SCORE_TEXT[s].description for s in scores)
+                   + '. D_res is drawn as its square root (Ha): '
                    'the median exactly, the mean as the square root of the mean D_res; the admission threshold on it is the dotted line. '
-                   + (f'A median of {SCORE_SHORT["admission_support_residual_norm"][0]} at or below 1e-8 Ha (D_res at or below 1e-16 Ha$^2$) is a numerical '
+                   + (f'A median of {ROUND_SCORE_TEXT["admission_support_residual_norm"].short} at or below 1e-8 Ha '
+                      '(D_res at or below 1e-16 Ha$^2$) is a numerical '
                       'zero: more than half the round\'s candidates are symmetry-forbidden couplings. ' if (statistics.loc[rooted, 'median'] <= 1e-8).any() else '')
                    + f'{seeds_mean_text().capitalize()}; a seed stops after its own last round, so a later round is a mean over the seeds still running. '
                    f'Per run and round: {csv_file("round_score_statistics")}.')
@@ -341,10 +344,7 @@ def setting_score_distribution(study: Study, output: Path, group: Mapping[str, A
         short, unit, square_root = ROUND_SCORE_VIEWS[score]
         cell, factor = histogram[histogram.score == score], .5 if square_root else 1.0
         for r, rounds in cell.groupby('round'):
-            pooled = rounds.groupby(['log10_low', 'log10_high'])['count'].sum().reset_index()
-            total = pooled['count'].sum()
-            binned = np.zeros(len(SCORE_BIN_EDGES) - 1)
-            np.add.at(binned, np.rint((pooled.log10_low.to_numpy() - SCORE_BIN_EDGES[0]) / np.diff(SCORE_BIN_EDGES[:2])).astype(int), pooled['count'])
+            binned, total = binned_score_counts(rounds)
             hidden[(score, int(r))] = binned[:first].sum() / total
             shown = np.flatnonzero(binned[first:]) + first
             color = round_color(int(r), last)
@@ -358,7 +358,8 @@ def setting_score_distribution(study: Study, output: Path, group: Mapping[str, A
     counted = '; '.join(f'{ROUND_SCORE_VIEWS[s].name} round {r}: {share_text(v)}' for (s, r), v in hidden.items() if v)
     description = (f'{plots.system_title(study, system)}, {group["title"]}: the distribution of each round score over the states of each adaptive round '
                    '(the rows of every seed pooled; bins of a quarter decade; a line per round, early rounds dark): '
-                   + '; '.join(ROUND_SCORE_TEXT[s][1] for s in scores) + '. D_res as its square root (Ha); the dotted line: the admission threshold on it. '
+                   + '; '.join(ROUND_SCORE_TEXT[s].description for s in scores)
+                   + '. D_res as its square root (Ha); the dotted line: the admission threshold on it. '
                    f'Scores at or below 1e-16 (numerical zeros) are not drawn' + (f': {counted}' if counted else '') + '. '
                    f'Counts per run and round: {csv_file("setting_diagnostics_score_histogram")}.')
     return emit(fig, output, f'diagnostics/{group["name"]}_round_score_distribution_{slug(system)}', description, rows, notes=notes,
@@ -382,9 +383,7 @@ def setting_sector_rounds(study: Study, output: Path, group: Mapping[str, Any], 
             color = seniority_color(sen, seniorities)
             ax.plot(mean.index, mean['mean'], color=color, marker='o', markersize=3.5, label=f'Seniority {int(sen)}')
             plots.error_bars(ax, mean.index, mean['mean'], yerr=mean['std'].fillna(0), color=color)
-        ax.set_yscale('symlog', linthresh=1)
-        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-        ax.set(xlabel='Adaptive round', ylabel=ylabel)
+        sector_round_axis(ax, ylabel)
         ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
         plots.legend_below(fig, axes, columns=min(len(seniorities), 4))
         made.append(emit(fig, output, f'diagnostics/{group["name"]}_sector_{column}_{slug(system)}',
@@ -411,9 +410,7 @@ def setting_error_vs_funded(study: Study, output: Path, group: Mapping[str, Any]
     plots.error_bars(ax, mean.funded, mean.error_mean, ylow=mean.error_low, yhigh=mean.error_high, xerr=mean.funded_sd.fillna(0), color=color)
     final = links[links.run.isin(run_ids)].final_error.dropna() if len(links) else pd.Series(dtype=float)
     if len(final):
-        end = stats.figure_error_mean(final.to_numpy(float))
-        ax.plot([mean.funded.iloc[-1]], [end['error_mean']], ls='', marker='*', mfc='none', color=color, markersize=9, label='Final reported error (after the rotation)')
-        plots.error_bars(ax, [mean.funded.iloc[-1]], [end['error_mean']], ylow=[end['error_low']], yhigh=[end['error_high']], color=color)
+        final_error_star(ax, mean.funded.iloc[-1], final, color, markersize=9, label='Final reported error (after the rotation)')
     plots.loglog(ax, 'UCSF states funded so far (mean over the seeds)', ERROR, chem=study.chem_acc_ha)
     listed = read(output, 'setting_diagnostics_runs')
     listed = listed[listed.run.isin(run_ids)].states.mean() if len(listed) else np.nan

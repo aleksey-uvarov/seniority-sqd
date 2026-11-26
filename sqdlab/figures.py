@@ -1,36 +1,6 @@
-"""The curated figures of a study: a handful of families, each one function over the run table or the
-CSVs the analysis modules wrote, faceted only by the knobs that vary in the data.
-
-    figures/benchmark/     the declared headline scorer (exact PT at the study's default R) against UCJ-SQD, HCI and non-adaptive uniform
-                           shot allocation over every state (in every benchmark error figure), with adaptive sampling over a fixed set of
-                           sectors when ``[benchmark.fixed_sectors]`` declares it, the headline with flat draws within each state when
-                           ``[benchmark.flat_draws_within_each_state]`` declares it and the headline's sector admission with shots uniform
-                           over the active states when ``[benchmark.uniform_shots_over_active_states]`` declares it, error against shots and
-                           against dimension, one panel per system; the same against every QSENSE configuration [benchmark.variants] keeps
-                           (the variants figures); UCJ reps, HCI seeds
-    figures/ablations/     one figure per declared ``[[ablation]]`` (one knob switched on/off; ``curves_by`` draws e.g. the scorers as curves)
-    figures/diagnostics/   every scorer at every round count (error against shots and dimension), one figure per declared ``[[comparison]]``
-                           (categorical variants of one knob); one figure per system (owner, 2026-10-24: more figures, not more panels) of the
-                           wrong-spin heatmap, seniority weights, round errors against funded states (and the number of UCSF states), the
-                           per-round sector shots and new determinants; one figure per number of rounds R (a row per system, a column per score)
-                           of the round scores (mean and median of the allocation and the two admission scores per round) and their
-                           distribution; with ``[diagnostics] statistical_and_sampling_figures = true`` also round shares, seniority shot share,
-                           runtime, log-normality and residual Q-Q; with ``[diagnostics] subspace_state_analyses = true`` (sqdlab.round_states)
-                           one figure per R (a panel per system on one scale) of the infidelity of psi_0 by round, the expected subspace energy by
-                           round and the infidelity against it, the final state after the rotation as stars; with ``[diagnostics]
-                           baseline_state_analyses = true`` (sqdlab.baseline_states) the first two also draw the UCJ circuit state, the UCJ-SQD
-                           final states and the HCI state nearest each final subspace in size
-
-Most figures have systems as columns; each is written as PDF and PNG, with a ``.tex`` next to it (``sqdlab.provenance``). Curves are
-means over independent replicates (the geometric mean of an error, ``stats.FIGURE_ERROR_MEAN``; the arithmetic mean of shots and
-dimensions) with one-SD error bars, and no replicate is drawn (owner, 2026-11-23); a legend names what tells its curves apart,
-and what they share (rounds, angle source, replicate counts, ...) goes to the box above the figure and to the caption (``plots.legend_below``).
-Every dimension plot draws a dotted line for the Hilbert-space dimension and a dashed one for the full seniority sectors of each set in use,
-named on the line. Line styles follow one convention: the smallest round count is solid, the next dashed (``line_styles``); in a figure of
-sector-admission runs the line style is the admission score instead, and the round count is told apart by colour (one scorer) or open
-markers (the variants figure); several uniform-sampling seniority sets differ by line style; UCJ-SQD is a solid black line, HCI dotted. The
-two headline figures give every curve its own colour and marker (``plots.HEADLINE_STYLES``, :func:`headline_curve_styles`). Nothing
-is pooled across settings: a setting that varies inside a panel is an error in the declaration, not something the figure averages over.
+"""The curated figures of a study: :func:`run` draws every family registered with ``@figure_family`` (the ``figures_*`` modules) and
+writes each figure's ``.tex``. Curves are means over replicates with one-SD error bars; legends name what tells curves apart, the box what
+they share.
 """
 from __future__ import annotations
 from pathlib import Path
@@ -42,9 +12,10 @@ from .config import Study
 from .provenance import Provenance, all_figures_tex, write_figure_tex
 from .store import read
 from .extension_points import figure_families
-from .figures_shared import _REPORT_PREFIX, _SECTOR_KINDS, _SPIN_TARGETED, _STUDY
-# read as sqdlab.figures.<name> by scripts under experiments/ (the figures of 2026-11-24)
-from .figures_shared import DIMENSION, ERROR, SHOTS_OF_THE_RUN, SHOTS_UP_TO_THE_ROUND, dimension_lines, figure_hci, hci_curves, hci_options  # noqa: F401
+from .figures_shared import _REPORT_PREFIX, _SECTOR_KINDS, _SPIN_TARGETED, _STUDY, Made
+# read as sqdlab.figures.<name> by scripts under experiments/
+from .figures_shared import (DIMENSION, ERROR, SHOTS_OF_THE_RUN, SHOTS_UP_TO_THE_ROUND, dimension_lines, figure_hci, hci_curves,  # noqa: F401
+                             hci_options)
 
 
 def all_figures_name(prefix: str) -> str:
@@ -54,33 +25,47 @@ def all_figures_name(prefix: str) -> str:
 
 def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None, provenance: Provenance | None = None,
         prefix: str | None = None) -> pd.DataFrame:
-    """Draw every family and write the ``.tex`` next to each figure and ``figures/<prefix>_all_figures.tex``; returns the index (figure,
-    description) the README lists. ``provenance`` (built by the report) states the code regimes of the data in the captions; ``prefix`` is the
-    report's file prefix (``plots.report_prefix``, computed here when not given). The module state the figure families read (the study, its spin
-    targeting and sector kinds, the prefix, the angle source the legends leave unnamed) holds for this call only."""
+    """Draw every registered family, write each figure's ``.tex`` and the collecting ``all_figures.tex``; return the README's index.
+    ``provenance``: the captions' provenance (built here when absent); ``prefix``: the report's file prefix (computed when absent)."""
     output = Path(output_dir or study.output_dir)
     data = prepare(runs, study)
-    headline_angles = role_curves(read(output, 'cells'), 'headline').get('angles', pd.Series(dtype=str)).dropna().unique()
-    study_angles = data['angles'].dropna().unique() if 'angles' in data else []
+    unnamed_angles = _unnamed_angles(data, output)
     try:
         _STUDY[:] = [study]
         plots.set_font_scale(study.sections.get('benchmark', {}).get('figures', {}).get('font_scale', plots.DEFAULT_FONT_SCALE))
-        plots.UNNAMED_ANGLES = next(iter(headline_angles if len(headline_angles) == 1 else study_angles if len(study_angles) == 1 else []), None)
-        if 'enforce_spin_symmetry' in data:
-            _SPIN_TARGETED.update(data.groupby('condition')['enforce_spin_symmetry'].agg(lambda v: bool(v.fillna(False).astype(bool).all())))
+        plots.UNNAMED_ANGLES = unnamed_angles
+        _SPIN_TARGETED.update(_spin_targeting(data))
         _SECTOR_KINDS.update(sector_kind_by_condition(data))
         _REPORT_PREFIX[:] = [prefix or plots.report_prefix(study, data, output)]
         made = [figure for family in figure_families() for figure in family(study, data, output)]
-        provenance = provenance or Provenance.build(study, {})
-        (output / 'figures').mkdir(parents=True, exist_ok=True)
-        (output / 'csv').mkdir(parents=True, exist_ok=True)
-        for entry in made:
-            write_figure_tex(output / 'figures' / entry.name, entry.description, provenance.caption(entry.data, entry.selection, entry.result),
-                             entry.conditions, entry.replicates)
-        (output / 'figures' / f'{all_figures_name(_REPORT_PREFIX[-1])}.tex').write_text(all_figures_tex([entry.name for entry in made]))
+        _write_tex_files(output, made, provenance or Provenance.build(study, {}), _REPORT_PREFIX[-1])
     finally:
         for state in (_STUDY, _SPIN_TARGETED, _SECTOR_KINDS, _REPORT_PREFIX):
             state.clear()
         plots.UNNAMED_ANGLES = None
         plots.set_font_scale()
     return pd.DataFrame([(entry.name, entry.description) for entry in made], columns=['figure', 'description'])
+
+
+def _unnamed_angles(data: pd.DataFrame, output: Path) -> str | None:
+    """The angle source legends leave unnamed: the headline's only one, else the study's only one, else None."""
+    headline_angles = role_curves(read(output, 'cells'), 'headline').get('angles', pd.Series(dtype=str)).dropna().unique()
+    study_angles = data['angles'].dropna().unique() if 'angles' in data else []
+    return next(iter(headline_angles if len(headline_angles) == 1 else study_angles if len(study_angles) == 1 else []), None)
+
+
+def _spin_targeting(data: pd.DataFrame) -> pd.Series:
+    """Experiment -> whether every one of its runs had spin-targeted solves; empty when the runs do not record it."""
+    if 'enforce_spin_symmetry' not in data:
+        return pd.Series(dtype=bool)
+    return data.groupby('condition')['enforce_spin_symmetry'].agg(lambda v: bool(v.fillna(False).astype(bool).all()))
+
+
+def _write_tex_files(output: Path, made: list[Made], provenance: Provenance, prefix: str) -> None:
+    """Write each figure's ``.tex`` next to it, its caption ending with its provenance, and the document that collects them all."""
+    (output / 'figures').mkdir(parents=True, exist_ok=True)
+    (output / 'csv').mkdir(parents=True, exist_ok=True)
+    for entry in made:
+        write_figure_tex(output / 'figures' / entry.name, entry.description, provenance.caption(entry.data, entry.selection, entry.result),
+                         entry.conditions, entry.replicates)
+    (output / 'figures' / f'{all_figures_name(prefix)}.tex').write_text(all_figures_tex([entry.name for entry in made]))
