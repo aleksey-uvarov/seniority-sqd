@@ -690,6 +690,29 @@ def block_axis(ax: Axes, blocks: list[tuple[float, str]], label: str) -> None:
     under.set_xlabel(label)
 
 
+def factor_bar_heights(ax: Axes, runs: pd.DataFrame, name: str, factor: Mapping[str, Any], levels: list[Any],
+                       groups: list[tuple[float, str, dict[str, Any]]], column: str, width: float) -> list[tuple[np.ndarray, np.ndarray, Any, str]]:
+    """Draws a bar panel's error bars, a bar per level of ``factor`` in each group; returns its bars for bars_from_the_bottom.
+
+    runs: one system's runs. name: the factor's run column. column: the quantity drawn.
+    """
+    heights = []
+    for k, level in enumerate(levels):
+        points = [decided.figure_point(g) if len(g := rows_at(runs, {name: level, **cell})) else {} for _, _, cell in groups]
+        x = np.array([p for p, _, _ in groups]) + (k - (len(levels) - 1) / 2) * width
+        top = np.array([p.get(column, np.nan) for p in points])
+        if column == 'error_after_rotation':
+            low, high = (np.array([p.get(f'{column}_{end}', np.nan) for p in points]) for end in ('low', 'high'))
+        else:
+            spread = np.array([p.get(f'{column}_sd', np.nan) for p in points])
+            low, high = top - spread, top + spread
+        plots.error_bars(ax, x, top, ylow=low, yhigh=high, color='black')
+        # the scorer named without its amplitude access: none has it, and the box says so
+        name_of = decided.tick_label(factor, level) if factor['column'] == 'scorer' else decided.level_label(factor, level)
+        heights.append((x, top, OPTION_COLORS[factor['levels'].index(level) % len(OPTION_COLORS)], name_of))
+    return heights
+
+
 def rounds_decided_during_the_run_factor_bars(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws per factor decision whose levels are different runs a bar figure per design: error, dimension and shots per configuration."""
     every_scorer = read(output, 'factorial_runs')
@@ -722,20 +745,8 @@ def rounds_decided_during_the_run_factor_bars(study: Study, data: pd.DataFrame, 
             for i, system in enumerate(systems):
                 here = mine[mine.system.astype(str) == system]
                 for j, (column, label) in enumerate(quantities):
-                    ax, heights = axes[j, i], []
-                    for k, level in enumerate(levels):
-                        points = [decided.figure_point(g) if len(g := rows_at(here, {name: level, **cell})) else {} for _, _, cell in groups]
-                        x = np.array([p for p, _, _ in groups]) + (k - (len(levels) - 1) / 2) * width
-                        top = np.array([p.get(column, np.nan) for p in points])
-                        if column == 'error_after_rotation':
-                            low, high = (np.array([p.get(f'{column}_{end}', np.nan) for p in points]) for end in ('low', 'high'))
-                        else:
-                            spread = np.array([p.get(f'{column}_sd', np.nan) for p in points])
-                            low, high = top - spread, top + spread
-                        plots.error_bars(ax, x, top, ylow=low, yhigh=high, color='black')
-                        # the scorer named without its amplitude access: none has it, and the box says so
-                        name_of = decided.tick_label(factor, level) if factor['column'] == 'scorer' else decided.level_label(factor, level)
-                        heights.append((x, top, OPTION_COLORS[factor['levels'].index(level) % len(OPTION_COLORS)], name_of))
+                    ax = axes[j, i]
+                    heights = factor_bar_heights(ax, here, name, factor, levels, groups, column, width)
                     if column == 'error_after_rotation':
                         plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=False)
                     if column == 'dimension':
@@ -827,6 +838,21 @@ def scorer_ratio_levels(study: Study) -> tuple[str, str] | None:
     return next(s for s in drawn if s != b), b
 
 
+def scorer_ratio_effects(runs: pd.DataFrame, design: Mapping[str, Any], scorer: str, configuration: list[str], a: str,
+                         b: str) -> pd.DataFrame:
+    """The seed-paired effect A / B of each RATIO_QUANTITIES criterion, per system and configuration of ``design``.
+
+    scorer: the design's scorer factor. configuration: its other factors.
+    """
+    effects = []
+    for criterion, _ in RATIO_QUANTITIES:
+        pairs = decided.matched_pairs(runs, design, scorer, a, b, criterion)
+        for key, g in pairs.groupby(['system', *configuration], sort=False):
+            effect, _ = decided.paired_effect_of_levels(g, ['seed'])
+            effects.append({'criterion': criterion, **dict(zip(['system', *configuration], key)), **effect})
+    return pd.DataFrame(effects)
+
+
 def rounds_decided_during_the_run_scorer_ratios(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws bars of the seed-paired ratio A / B of two scorers' error, shots and dimension: per grid design, else from the arms."""
     levels = scorer_ratio_levels(study)
@@ -848,13 +874,7 @@ def rounds_decided_during_the_run_scorer_ratios(study: Study, data: pd.DataFrame
         runs = every_scorer[every_scorer.design == design['name']]
         systems = systems_of(study, runs)
         configuration = [f for f in design['factors'] if f != scorer]
-        effects = []
-        for criterion, _ in RATIO_QUANTITIES:
-            pairs = decided.matched_pairs(runs, design, scorer, a, b, criterion)
-            for key, g in pairs.groupby(['system', *configuration], sort=False):
-                effect, _ = decided.paired_effect_of_levels(g, ['seed'])
-                effects.append({'criterion': criterion, **dict(zip(['system', *configuration], key)), **effect})
-        effects = pd.DataFrame(effects)
+        effects = scorer_ratio_effects(runs, design, scorer, configuration, a, b)
         eps1_levels = declared[epsilon_1]['levels'] if epsilon_1 in design['factors'] else [None]
         ramp = colormaps['Purples']
         colors = [ramp(0.45 + 0.5 * i / max(len(eps1_levels) - 1, 1)) for i in range(len(eps1_levels))]
