@@ -239,8 +239,6 @@ def spin(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]
     """Which replicates report the target spin state: one heatmap per system, a row per scorer, round count and angle source of the
     main-analysis subset, a column per shot budget; the colour is the fraction of replicates in the target spin state, the cell reads ``k/n``."""
     cells = read(output, 'spin_fractions')
-    if cells.empty:
-        return []
     systems = systems_of(study, cells)
     if not systems:
         return []
