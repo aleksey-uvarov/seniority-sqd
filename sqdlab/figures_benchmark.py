@@ -15,6 +15,8 @@ from .figures_shared import (admission_scorers, allocation_and_draw_notes, color
                              experiment_labels, figure_hci, filter_text, hci_curves, hci_options, headline_text, line_styles, Made, panels,
                              scorer_curves, seniority_sets, short_scorer_notes, SHOTS, slug, stacked, style_note, subset_cells, subset_selection,
                              systems_of, ucj_best, ucj_draw, ucj_names, uniform_curve, variant_curves)
+from .extension_points import figure_family
+from . import rounds_decided_during_the_run as decided
 
 
 class CostAxis(NamedTuple):
@@ -72,6 +74,12 @@ class BenchmarkCurves(NamedTuple):
     labels: dict[str, str]           # experiment -> its label
     admission: dict[str, str]        # experiment -> admission score: its line style in every curve figure
     ucj_label: dict[Any, str]
+
+
+@figure_family(position=10)
+def benchmark_of_a_fixed_round_study(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
+    """The benchmark figures; none for a study of runs decided during the run, which draws the stored references in its own figures."""
+    return [] if decided.is_a_study_of_these_runs(study) else benchmark(study, data, output)
 
 
 def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:

@@ -17,6 +17,7 @@ from .provenance import contrast_text
 from .store import read
 from .figures_shared import (AXES, curve_linestyle, dimension_lines, emit, ERROR, error_bar_note, filter_text, HATCHES, line_styles, Made, SHOTS,
                              slug, statistical_and_sampling_figures, systems_of)
+from .extension_points import figure_family
 
 
 def level_text(level: Any, factor: str, rows: pd.DataFrame, counts: pd.Series) -> str:
@@ -173,11 +174,13 @@ def contrast_figures(study: Study, section: str, data: pd.DataFrame, output: Pat
     return made
 
 
+@figure_family(position=40)
 def ablations(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """One figure per declared ablation, then the residual Q-Q plots when asked for (effect sizes: ``tables/ablation_tests``)."""
     return [*contrast_figures(study, 'ablation', data, output), *(residual_qq(output) if statistical_and_sampling_figures(study) else [])]
 
 
+@figure_family(position=50)
 def comparisons(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """One figure per declared comparison (categorical variants of one knob), in the diagnostics."""
     return contrast_figures(study, 'comparison', data, output)

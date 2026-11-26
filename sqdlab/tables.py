@@ -24,6 +24,7 @@ from .figures_subspace_states_and_round_scores import baseline_seed_lines, neare
 from .provenance import Provenance, contrast_text
 from .store import headline_selection, read
 from .latex import escape, escape_outside_math, write_table
+from .extension_points import table_families, table_family
 
 CONFIG: list[str] = ['scorer', *(c for c in CELL if c not in ('condition', 'system', 'frame', 'group', 'shots', 'method', 'amp_access', 'senset'))]
 SCORER_ORDER: list[str] = list(plots.SCORERS)
@@ -526,34 +527,83 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
     out = TableDir(output / 'tables', provenance or Provenance.build(study, {}), prefix or plots.report_prefix(study, data, output),
                    definitions=(('\\epsilon_2', decided.ADMISSION_DEFINITION),) if decided.admission_named_by_its_symbol(study) else ())
     out.path.mkdir(parents=True, exist_ok=True)
-    subset = main_subset(study, data)
-    cells = read(output, 'cells')
-    best = ucj_role(read(output, 'ucj_variants'), 'headline_best')
-    accuracy = read(output, 'dimension_at_accuracy')
+    made: dict[str, list[str]] = {}
+    for name, family in table_families():
+        made.setdefault(name, []).extend(family(study, data, output, out))
+    (out.path / f'{all_tables_name(out.prefix)}.tex').write_text(all_tables(made))
+    return made
+
+
+def headline_best_ucj(output: Path) -> pd.DataFrame:
+    """The UCJ-SQD rows of the declared curve at its best repetitions."""
+    return ucj_role(read(output, 'ucj_variants'), 'headline_best')
+
+
+def accuracy_of_the_main_subset(study: Study, output: Path) -> pd.DataFrame:
+    """csv/dimension_at_accuracy; with a ``[power]`` subset, QSENSE rows of that subset only."""
+    accuracy, cells = read(output, 'dimension_at_accuracy'), read(output, 'cells')
     if len(accuracy) and len(cells) and 'power' in study.sections:
         main_ids = set(main_subset(study, cells).curve_id)
         accuracy = accuracy[(accuracy.method != 'QSENSE') | accuracy.curve_id.isin(main_ids)]
-    made = {
-        'benchmark': headline(read(output, 'headline_comparison'), study, out),
-        'configurations': [*scorer_comparison(subset, best, study, out),
-                           *per_seniority_best(data, best, study, out), *accuracy_tables(subset, study, out)],
-        'ablations': ablation_tables(study, data, read(output, 'ablation_tests'), read(output, 'ablation_by_shots'), out),
-        'comparisons': comparison_tables(study, data, out),
-        'baselines': [*baseline_tables(ucj_role(read(output, 'ucj_variants'), 'declared_frame'), accuracy, study, out),
-                      *matched_dimension_table(study, output, cells, out)],
-        'diagnostics': [*diagnostic_tables(study, output, out), *final_state_table(study, output, out), *software(out)],
-        'power': power_table(output, out),
-        'rounds_decided_during_the_run': [*rounds_decided_during_the_run_tables(study, data, output, out),
-                                          *rounds_decided_during_the_run_factor_tables(study, output, out),
-                                          *rounds_decided_during_the_run_factor_extension_tables(study, output, out),
-                                          *rounds_decided_during_the_run_policy_tables(study, output, out),
-                                          *rounds_decided_during_the_run_arm_tables(study, output, out),
-                                          *rounds_decided_during_the_run_configuration_tables(study, output, out),
-                                          *rounds_decided_during_the_run_every_setting_table(study, output, out),
-                                          *rounds_decided_during_the_run_supporting_tables(study, output, out)],
-    }
-    (out.path / f'{all_tables_name(out.prefix)}.tex').write_text(all_tables(made))
-    return made
+    return accuracy
+
+
+@table_family('benchmark', position=10)
+def benchmark_family(study: Study, data: pd.DataFrame, output: Path, out: TableDir) -> list[str]:
+    """The headline comparison."""
+    return headline(read(output, 'headline_comparison'), study, out)
+
+
+@table_family('configurations', position=20)
+def configurations_family(study: Study, data: pd.DataFrame, output: Path, out: TableDir) -> list[str]:
+    """Every scorer of the main subset, the best per seniority set, and the accuracy tables."""
+    subset, best = main_subset(study, data), headline_best_ucj(output)
+    return [*scorer_comparison(subset, best, study, out), *per_seniority_best(data, best, study, out), *accuracy_tables(subset, study, out)]
+
+
+@table_family('ablations', position=30)
+def ablations_family(study: Study, data: pd.DataFrame, output: Path, out: TableDir) -> list[str]:
+    """One table per declared ablation, and their tests."""
+    return ablation_tables(study, data, read(output, 'ablation_tests'), read(output, 'ablation_by_shots'), out)
+
+
+@table_family('comparisons', position=40)
+def comparisons_family(study: Study, data: pd.DataFrame, output: Path, out: TableDir) -> list[str]:
+    """One table per declared comparison."""
+    return comparison_tables(study, data, out)
+
+
+@table_family('baselines', position=50)
+def baselines_family(study: Study, data: pd.DataFrame, output: Path, out: TableDir) -> list[str]:
+    """UCJ-SQD and HCI against the headline."""
+    declared_frame = ucj_role(read(output, 'ucj_variants'), 'declared_frame')
+    return [*baseline_tables(declared_frame, accuracy_of_the_main_subset(study, output), study, out),
+            *matched_dimension_table(study, output, read(output, 'cells'), out)]
+
+
+@table_family('diagnostics', position=60)
+def diagnostics_family(study: Study, data: pd.DataFrame, output: Path, out: TableDir) -> list[str]:
+    """The diagnostics, the final-state fidelities and the software versions."""
+    return [*diagnostic_tables(study, output, out), *final_state_table(study, output, out), *software(out)]
+
+
+@table_family('power', position=70)
+def power_family(study: Study, data: pd.DataFrame, output: Path, out: TableDir) -> list[str]:
+    """The pilot power analysis, when one was run."""
+    return power_table(output, out)
+
+
+@table_family('rounds_decided_during_the_run', position=80)
+def rounds_decided_during_the_run_family(study: Study, data: pd.DataFrame, output: Path, out: TableDir) -> list[str]:
+    """Every table of the runs that end by a threshold."""
+    return [*rounds_decided_during_the_run_tables(study, data, output, out),
+            *rounds_decided_during_the_run_factor_tables(study, output, out),
+            *rounds_decided_during_the_run_factor_extension_tables(study, output, out),
+            *rounds_decided_during_the_run_policy_tables(study, output, out),
+            *rounds_decided_during_the_run_arm_tables(study, output, out),
+            *rounds_decided_during_the_run_configuration_tables(study, output, out),
+            *rounds_decided_during_the_run_every_setting_table(study, output, out),
+            *rounds_decided_during_the_run_supporting_tables(study, output, out)]
 
 
 def rounds_decided_during_the_run_tables(study: Study, data: pd.DataFrame, output: Path, out: TableDir) -> list[str]:

@@ -1,6 +1,7 @@
 """How sqdlab grows without an edit of its core: a part registers itself here, and the core runs what is registered.
 
-A new analysis step of a report is a function with ``@analysis_step(position=...)`` in any module of the package.
+A new analysis step, figure family or table family is a function with ``@analysis_step(position=...)``,
+``@figure_family(position=...)`` or ``@table_family(name, position=...)`` in any module of the package.
 """
 from __future__ import annotations
 
@@ -15,8 +16,10 @@ import pandas as pd
 
 if TYPE_CHECKING:
     from .config import Study
+    from .figures_shared import Made
     from .load import LoadReport
     from .references import SystemReference
+    from .tables import TableDir
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,56 @@ def analysis_steps() -> list[AnalysisStep]:
     """Every registered analysis step, in the order a report runs them."""
     import_every_module()
     return [ANALYSIS_STEPS[position] for position in sorted(ANALYSIS_STEPS)]
+
+
+class FigureFamily(Protocol):
+    """Draws its figures of a study into ``output``; none when the study declares none."""
+
+    def __call__(self, study: Study, data: pd.DataFrame, output: Path) -> list[Made]: ...
+
+
+FIGURE_FAMILIES: dict[int, FigureFamily] = {}      # position -> family
+
+
+def figure_family(position: int) -> Callable[[FigureFamily], FigureFamily]:
+    """Register a figure family. A report lists its figures in ascending position of their families."""
+    def register(family: FigureFamily) -> FigureFamily:
+        if position in FIGURE_FAMILIES:
+            raise ValueError(f'figure families {FIGURE_FAMILIES[position].__name__} and {family.__name__} both take position {position}')
+        FIGURE_FAMILIES[position] = family
+        return family
+    return register
+
+
+def figure_families() -> list[FigureFamily]:
+    """Every registered figure family, in the order a report draws them."""
+    import_every_module()
+    return [FIGURE_FAMILIES[position] for position in sorted(FIGURE_FAMILIES)]
+
+
+class TableFamily(Protocol):
+    """Writes its tables into ``out``; returns the names written."""
+
+    def __call__(self, study: Study, data: pd.DataFrame, output: Path, out: TableDir) -> list[str]: ...
+
+
+TABLE_FAMILIES: dict[int, tuple[str, TableFamily]] = {}      # position -> (section of all_tables.tex, family)
+
+
+def table_family(name: str, position: int) -> Callable[[TableFamily], TableFamily]:
+    """Register a table family under the section ``name`` of all_tables.tex. Sections and tables follow ascending position."""
+    def register(family: TableFamily) -> TableFamily:
+        if position in TABLE_FAMILIES:
+            raise ValueError(f'table families {TABLE_FAMILIES[position][1].__name__} and {family.__name__} both take position {position}')
+        TABLE_FAMILIES[position] = (name, family)
+        return family
+    return register
+
+
+def table_families() -> list[tuple[str, TableFamily]]:
+    """Every registered table family with its section, in the order a report writes them."""
+    import_every_module()
+    return [TABLE_FAMILIES[position] for position in sorted(TABLE_FAMILIES)]
 
 
 def import_every_module() -> None:

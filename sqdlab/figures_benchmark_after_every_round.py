@@ -18,6 +18,7 @@ from .store import read
 from .figures_shared import DIMENSION, dimension_lines, emit, ERROR, figure_hci, hci_curves, hci_options, Made
 from .figures_configurations import baseline_short_name, benchmark_curves_drawn, benchmark_curves_text, CONFIGURATION_AXES, CONFIGURATION_STOP_NOTE
 from .figures_label_placement import FRAME_MARGIN, label_a_curve_where_it_leaves, whole_space_text
+from .extension_points import figure_family
 
 # one colour and marker per b, smallest first; no blue for it: the larger b continues the headline's blue
 AFTER_EVERY_ROUND_STYLES: tuple[tuple[str, str], ...] = (('#FF8C00', 'D'), ('#1F51FF', 'o'), ('#7B2CBF', 's'), ('#E3170A', '^'))
@@ -204,6 +205,7 @@ def _label_the_leaving_curves(ax: Axes, curves: pd.DataFrame, hci: pd.DataFrame,
                                           outside=f'HCI ({str(seed).upper()} seed)\npasses outside this range', among_labels=True)
 
 
+@figure_family(position=180)
 def rounds_decided_during_the_run_benchmark_after_every_round(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Per declared block and x axis (dimension, shots so far): a figure of QSENSE per b through its rounds, HCI and benchmark curves."""
     blocks = benchmark_after_every_round.blocks(study)

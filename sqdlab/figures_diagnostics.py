@@ -18,9 +18,12 @@ from .diagnose import SPIN_CELL
 from .dmrg import describe as describe_dmrg
 from .config import Study
 from .rounds import sector_share_summary
-from .store import read, read_rounds
+from .store import headline_selection, read, read_rounds
 from .figures_shared import (admission_scorers, curve_linestyle, emit, ERROR, experiment_labels, figure_means, HATCHES, headline_text, line_styles,
                              Made, RUNTIME, RUNTIME_CAVEAT, scorer_curves, SHOTS, SHOTS_IN_THE_ROUND, slug, subset_selection, systems_of)
+from .extension_points import figure_family
+from . import rounds_decided_during_the_run as decided
+from .figures_shared import statistical_and_sampling_figures
 
 
 def largest_budget(frame: pd.DataFrame) -> pd.DataFrame:
@@ -329,3 +332,14 @@ def seniority_weights(study: Study, output: Path, selection: Mapping[str, Any]) 
                          f'{plots.system_title(study, system)}, per orbital frame (bars; linear scale left, logarithmic right). ' + describe_dmrg(', '.join(versions) or None),
                          g, 'every declared frame; DMRG bond dimensions from [diagnostics]'))
     return made
+
+
+@figure_family(position=20)
+def diagnostics_of_the_headline(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
+    """The diagnostics figures of the declared headline; none for a study of runs decided during the run, which draws the stored references in its own figures."""
+    if decided.is_a_study_of_these_runs(study):
+        return []
+    selection = headline_selection(output)
+    optional = (round_shares, seniority_shares, runtime, lognormality) if statistical_and_sampling_figures(study) else ()
+    return [figure for draw in (*optional, spin, seniority_weights, error_vs_funded_ucsf_states, sector_rounds)
+            for figure in draw(study, output, selection)]

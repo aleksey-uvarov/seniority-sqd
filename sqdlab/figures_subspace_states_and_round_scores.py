@@ -18,9 +18,11 @@ from . import stats
 from .analysis import add_scorer, restrict, shots_label
 from .config import Study
 from .rounds import SCORE_BIN_EDGES
-from .store import read, read_rounds
+from .store import headline_selection, read, read_rounds
 from .figures_shared import (csv_file, emit, experiment_labels, figure_means, headline_text, Made, mean_line, nonpositive_marks, seed_lines, slug,
                              systems_of)
+from .extension_points import figure_family
+from . import rounds_decided_during_the_run as decided
 
 STATE_TERMS = ('psi_0 of round r: the ground state of H projected onto the determinants the round has collected (the bag), the state the next '
                'round scores against. Fidelity F = |<psi|Psi_FCI>|^2 with the FCI ground state (psi normalized on its determinants, zero outside); '
@@ -598,3 +600,14 @@ def round_score_distribution(study: Study, output: Path, selection: Mapping[str,
                          f'Per run and round in {csv_file("round_score_histogram")} and {csv_file("round_score_statistics")}.',
                          at, headline_text(score_selection(selection)), result=False, replicates=tuple(seed_lines(cells, 'history_file', 'Pooled runs'))))
     return made
+
+
+@figure_family(position=30)
+def states_and_round_scores_of_the_headline(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
+    """The round-score and subspace-state figures of the declared headline; none for a study of runs decided during the run, which draws the stored references in its own figures."""
+    if decided.is_a_study_of_these_runs(study):
+        return []
+    selection = headline_selection(output)
+    return [figure for draw in (round_score_statistics, round_score_distribution, infidelity_by_round, expected_energy_by_round,
+                                infidelity_vs_expected_energy)
+            for figure in draw(study, output, selection)]

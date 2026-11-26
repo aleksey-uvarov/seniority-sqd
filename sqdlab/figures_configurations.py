@@ -26,6 +26,7 @@ from .figures_shared import (colour_bar_label, DIMENSION, emit, ERROR, experimen
                              slug, systems_of)
 from .figures_rounds_decided_during_the_run import POLICY_RAMPS, RATIO_DENOMINATORS, _reference_curves, rows_at
 from .figures_label_placement import keep_the_frame, label_where_it_leaves, LABEL_WITH_A_LEADER, place_labels_with_leaders, whole_space_text
+from .extension_points import figure_family
 
 # the two thresholds as the configurations figures label them (a grid study declares the same as factors)
 EPSILON_1_FACTOR: dict[str, str] = {'column': decided.EPSILON_1, 'label': '$\\epsilon_1$', 'unit': 'Ha'}
@@ -375,6 +376,7 @@ EXTENSION_REPEATS_TEXT = (' Some of its configurations repeat another one exactl
                           'effects of the extension levels are in their own tables.')
 
 
+@figure_family(position=140)
 def rounds_decided_during_the_run_configurations(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """The configurations figures of a grid without its score-floor runs, or of a first-runs study's arms when it has no grid runs."""
     every_scorer = read(output, 'factorial_runs')
@@ -518,6 +520,7 @@ def rounds_decided_during_the_run_arm_configurations(study: Study, data: pd.Data
 SHARE_COLORS = {'seed': '#7f7f7f', 'two-factor interactions': '#c7c7c7', 'rest': '#ececec'}
 
 
+@figure_family(position=150)
 def rounds_decided_during_the_run_supporting_measures(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """The grid's supporting figures: variance shares per factor, heat maps of two settings at a time, rounds run against epsilon_1."""
     every_scorer = read(output, 'factorial_runs')
@@ -649,6 +652,7 @@ def _rounds_run_figure(study: Study, output: Path, runs: pd.DataFrame, declared:
                 'state (no_score_left; the table gives the stop reasons).' + not_drawn, rows, replicates=(seeds,))
 
 
+@figure_family(position=160)
 def rounds_decided_during_the_run_surfaces(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Per declared surface, heat maps of the error after rotation (mHa): a row per system, a panel per epsilon_1, b against epsilon_2."""
     runs = read(output, 'factorial_runs')

@@ -23,6 +23,7 @@ from .figures_shared import csv_file, emit, ERROR, figure_means, Made, mean_line
 from .figures_diagnostics import seniority_weights
 from .figures_subspace_states_and_round_scores import DISPLAY_FLOOR_LOG10, ROUND_SCORE_TEXT, SCORE_SHORT, seeds_mean_text, share_text
 from .figures_configurations import CONFIGURATION_STOP_NOTE
+from .extension_points import figure_family
 
 SENIORITY_COLORS = 'viridis'        # a state's or sector's lead seniority, as the sector figures colour it
 STATE_RANK = 'UCSF state, ranked by its exact weight (largest first)'
@@ -444,6 +445,7 @@ REMAINING_WEIGHT_PER_ROUND_FIGURES: dict[str, SettingStatesFigure] = {'points': 
 SETTING_ROUNDS_FIGURES: tuple[SettingRoundsFigure, ...] = (setting_round_scores, setting_score_distribution, setting_error_vs_funded)
 
 
+@figure_family(position=170)
 def rounds_decided_during_the_run_setting_diagnostics(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Per declared setting and system, the diagnostics of its runs as means over its seeds; then the FCI and DMRG seniority weights."""
     groups = setting_diagnostics.groups(study)

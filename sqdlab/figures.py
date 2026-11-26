@@ -40,35 +40,11 @@ from .analysis import prepare, sector_kind_by_condition
 from .benchmark import role_curves
 from .config import Study
 from .provenance import Provenance, all_figures_tex, write_figure_tex
-from . import rounds_decided_during_the_run as decided
-from .store import headline_selection, read
-from .figures_shared import Made, _REPORT_PREFIX, _SECTOR_KINDS, _SPIN_TARGETED, statistical_and_sampling_figures, _STUDY
+from .store import read
+from .extension_points import figure_families
+from .figures_shared import _REPORT_PREFIX, _SECTOR_KINDS, _SPIN_TARGETED, _STUDY
 # read as sqdlab.figures.<name> by scripts under experiments/ (the figures of 2026-11-24)
 from .figures_shared import DIMENSION, ERROR, SHOTS_OF_THE_RUN, SHOTS_UP_TO_THE_ROUND, dimension_lines, figure_hci, hci_curves, hci_options  # noqa: F401
-from .figures_benchmark import benchmark
-from .figures_ablations_and_comparisons import ablations, comparisons
-from .figures_diagnostics import (error_vs_funded_ucsf_states, lognormality, round_shares, runtime, sector_rounds, seniority_shares,
-                                  seniority_weights, spin)
-from .figures_subspace_states_and_round_scores import (expected_energy_by_round, infidelity_by_round, infidelity_vs_expected_energy,
-                                                       round_score_distribution, round_score_statistics)
-from .figures_rounds_decided_during_the_run import (rounds_decided_during_the_run, rounds_decided_during_the_run_decisions,
-                                                    rounds_decided_during_the_run_factor_bars, rounds_decided_during_the_run_factor_decisions,
-                                                    rounds_decided_during_the_run_policy_decisions, rounds_decided_during_the_run_scorer_ratios,
-                                                    rounds_decided_during_the_run_smallest_and_largest_b, rounds_decided_during_the_run_trajectories)
-from .figures_configurations import (rounds_decided_during_the_run_configurations, rounds_decided_during_the_run_supporting_measures,
-                                     rounds_decided_during_the_run_surfaces)
-from .figures_setting_diagnostics import rounds_decided_during_the_run_setting_diagnostics
-from .figures_benchmark_after_every_round import rounds_decided_during_the_run_benchmark_after_every_round
-
-
-def diagnostics(study: Study, output: Path) -> list[Made]:
-    selection = headline_selection(output)
-    extra = (round_shares, seniority_shares, runtime, lognormality) if statistical_and_sampling_figures(study) else ()
-    made = []
-    for draw in (*extra, spin, seniority_weights, error_vs_funded_ucsf_states, sector_rounds, round_score_statistics,
-                 round_score_distribution, infidelity_by_round, expected_energy_by_round, infidelity_vs_expected_energy):
-        made += draw(study, output, selection)
-    return made
 
 
 def all_figures_name(prefix: str) -> str:
@@ -94,20 +70,7 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
             _SPIN_TARGETED.update(data.groupby('condition')['enforce_spin_symmetry'].agg(lambda v: bool(v.fillna(False).astype(bool).all())))
         _SECTOR_KINDS.update(sector_kind_by_condition(data))
         _REPORT_PREFIX[:] = [prefix or plots.report_prefix(study, data, output)]
-        # a study of runs whose rounds and shots are decided during the run: its benchmark and diagnostics figures would hold only the stored
-        # references at a definite N and R (the fixed-N headline, UCJ-SQD); they are drawn inside its own figures instead (plan
-        # docs/unsolved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md, section 6)
-        references_only = () if decided.is_a_study_of_these_runs(study) else (*benchmark(study, data, output), *diagnostics(study, output))
-        made = [*references_only, *ablations(study, data, output), *comparisons(study, data, output),
-                *rounds_decided_during_the_run(study, data, output), *rounds_decided_during_the_run_trajectories(study, data, output),
-                *rounds_decided_during_the_run_smallest_and_largest_b(study, data, output),
-                *rounds_decided_during_the_run_decisions(study, data, output),
-                *rounds_decided_during_the_run_factor_decisions(study, data, output), *rounds_decided_during_the_run_factor_bars(study, data, output),
-                *rounds_decided_during_the_run_scorer_ratios(study, data, output),
-                *rounds_decided_during_the_run_policy_decisions(study, data, output),
-                *rounds_decided_during_the_run_configurations(study, data, output), *rounds_decided_during_the_run_supporting_measures(study, data, output),
-                *rounds_decided_during_the_run_surfaces(study, data, output), *rounds_decided_during_the_run_setting_diagnostics(study, data, output),
-                *rounds_decided_during_the_run_benchmark_after_every_round(study, data, output)]
+        made = [figure for family in figure_families() for figure in family(study, data, output)]
         provenance = provenance or Provenance.build(study, {})
         (output / 'figures').mkdir(parents=True, exist_ok=True)
         (output / 'csv').mkdir(parents=True, exist_ok=True)

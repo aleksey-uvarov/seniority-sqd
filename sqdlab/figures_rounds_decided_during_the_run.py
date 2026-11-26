@@ -24,8 +24,10 @@ from .store import read
 from .figures_shared import (DIMENSION, dimension_lines, DIMENSION_OF_THE_ROUND, emit, ERROR, error_bar_note, experiment_labels, figure_hci,
                              figure_mean, hci_curves, hci_options, labels_of, Made, nonpositive_marks, panels, SHOTS_IN_THE_ROUND, SHOTS_OF_THE_RUN,
                              SHOTS_UP_TO_THE_ROUND, systems_of)
+from .extension_points import figure_family
 
 
+@figure_family(position=60)
 def rounds_decided_during_the_run(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws five figures per declared group: the error against shots and dimension, then the lowering, shots and error by round."""
     groups = decided.figure_groups(study)
@@ -194,6 +196,7 @@ def round_curve(ax: Axes, means: pd.DataFrame, ends: pd.DataFrame, at: Mapping[s
     return [(point[x_end], point['err']) for point in points]
 
 
+@figure_family(position=70)
 def rounds_decided_during_the_run_trajectories(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws per trajectory group the error of each round's solve against shots so far and against dimension: a curve per b and scorer."""
     groups = decided.trajectory_groups(study)
@@ -355,6 +358,7 @@ def threshold_lines(ax: Axes, rows: pd.DataFrame, study: Study) -> None:
         plots.reference_line(ax, value, f'${decided.admission_symbol(study).strip("$")} = {text}$ Ha', vertical=False, color='black', ls='-.', lw=.9)
 
 
+@figure_family(position=80)
 def rounds_decided_during_the_run_smallest_and_largest_b(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws per trajectory group, at its smallest and largest b only, the round errors against shots (top) and dimension (bottom)."""
     groups = decided.trajectory_groups(study)
@@ -431,6 +435,7 @@ def rounds_decided_during_the_run_smallest_and_largest_b(study: Study, data: pd.
     return made
 
 
+@figure_family(position=90)
 def rounds_decided_during_the_run_decisions(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws one figure per declared decision: paired (a bar or line per level and series) or trade_off (error against shots and dimension)."""
     made = []
@@ -608,6 +613,7 @@ def factor_level_curves(ax: Axes, curves: pd.DataFrame, factor: Mapping[str, Any
                 point_label(ax, f'$b = {decided.power_of_ten(float(point.b))}$', (point[x], point['error_after_rotation']), colors[k])
 
 
+@figure_family(position=100)
 def rounds_decided_during_the_run_factor_decisions(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws per factor decision the error after rotation against shots and dimension: a curve per design and level through b."""
     every_scorer = read(output, 'factorial_runs')
@@ -731,6 +737,7 @@ def factor_bar_heights(ax: Axes, runs: pd.DataFrame, name: str, factor: Mapping[
     return heights
 
 
+@figure_family(position=110)
 def rounds_decided_during_the_run_factor_bars(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws per factor decision whose levels are different runs a bar figure per design: error, dimension and shots per configuration."""
     every_scorer = read(output, 'factorial_runs')
@@ -871,6 +878,7 @@ def scorer_ratio_effects(runs: pd.DataFrame, design: Mapping[str, Any], scorer: 
     return pd.DataFrame(effects)
 
 
+@figure_family(position=120)
 def rounds_decided_during_the_run_scorer_ratios(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws bars of the seed-paired ratio A / B of two scorers' error, shots and dimension: per grid design, else from the arms."""
     levels = scorer_ratio_levels(study)
@@ -1088,6 +1096,7 @@ def _reference_curves(ax: Axes, study: Study, reference: pd.DataFrame, hci: pd.D
         dimension_lines(ax, study, system, pd.DataFrame())
 
 
+@figure_family(position=130)
 def rounds_decided_during_the_run_policy_decisions(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws per policy decision the error after rotation against shots and dimension: a curve per policy through its b."""
     every_scorer = read(output, 'factorial_runs')
