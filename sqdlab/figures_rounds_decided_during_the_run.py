@@ -1,6 +1,6 @@
 """Figures of runs whose rounds and shots per round are decided during the run: error curves, trajectories, decisions, bars and ratios."""
 from __future__ import annotations
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 import textwrap
 from pathlib import Path
 from typing import Any
@@ -12,6 +12,7 @@ from matplotlib import colormaps, rcParams
 from matplotlib.font_manager import FontProperties
 from matplotlib.colors import to_rgb
 from matplotlib.ticker import FuncFormatter, LogLocator, MaxNLocator, NullFormatter
+from matplotlib.typing import ColorType
 from . import plots
 from . import stats
 from .analysis import add_scorer, summarize
@@ -171,8 +172,8 @@ TRAJECTORY_AXES: tuple[tuple[str, str, str, str, str, str, str], ...] = (
      'dimension of the final solve'))
 
 
-def round_curve(ax: Axes, means: pd.DataFrame, ends: pd.DataFrame, at: Mapping[str, Any], x: str, x_end: str, color: Any,
-                **line: Any) -> list[tuple[float, float]] | None:
+def round_curve(ax: Axes, means: pd.DataFrame, ends: pd.DataFrame, at: Mapping[str, Any], x: str, x_end: str, color: ColorType,
+                **line: str | float | None) -> list[tuple[float, float]] | None:
     """Draws one trajectory curve at ``at`` and its open final error; returns the open markers' (x, error), None without rounds.
 
     means: decided.mean_trajectories rows, drawn against ``x``, faded once seeds stopped. ends: final errors, drawn at ``x_end``.
@@ -329,12 +330,12 @@ def stop_caption(study: Study) -> str:
             'fund no state because every score was below the floor.')
 
 
-def point_label(ax: Axes, text: str, xy: tuple[float, float], color: Any) -> None:
+def point_label(ax: Axes, text: str, xy: tuple[float, float], color: ColorType | np.ndarray) -> None:
     """Writes ``text`` beside the point ``xy``, small, in ``color``, as a point label (plots.place_point_labels moves it off the points)."""
     ax.annotate(text, xy, xytext=(4, 3), textcoords='offset points', color=color, fontsize=0.7 * plots.LEGEND_SIZE, gid=plots.POINT_LABEL)
 
 
-def stop_label(ax: Axes, runs: pd.DataFrame, x: float, y: float, color: Any) -> None:
+def stop_label(ax: Axes, runs: pd.DataFrame, x: float, y: float, color: ColorType) -> None:
     """Writes :func:`stop_text` of ``runs`` beside a curve's end at (x, y), in a darker shade of the curve's colour."""
     point_label(ax, stop_text(runs), (x, y), .6 * np.asarray(to_rgb(color)))
 
@@ -580,7 +581,7 @@ DECISION_AXES: tuple[tuple[str, str, str], ...] = (('shots_used', 'shots', SHOTS
 
 
 def factor_level_curves(ax: Axes, curves: pd.DataFrame, factor: Mapping[str, Any], x: str, style: tuple[str, str],
-                        colors: Mapping[int, Any], *, grey_lines: bool, bounded: bool, b_labels: bool, legend_name: str | None) -> None:
+                        colors: Mapping[int, ColorType], *, grey_lines: bool, bounded: bool, b_labels: bool, legend_name: str | None) -> None:
     """Draws one design's curves on a panel, a curve per level of ``factor`` through b, with error bars.
 
     curves: the design's decided.level_curves rows of the panel. style: (line style, marker). legend_name: None leaves them unnamed.
@@ -706,7 +707,8 @@ def block_axis(ax: Axes, blocks: list[tuple[float, str]], label: str) -> None:
 
 
 def factor_bar_heights(ax: Axes, runs: pd.DataFrame, name: str, factor: Mapping[str, Any], levels: list[Any],
-                       groups: list[tuple[float, str, dict[str, Any]]], column: str, width: float) -> list[tuple[np.ndarray, np.ndarray, Any, str]]:
+                       groups: list[tuple[float, str, dict[str, Any]]], column: str,
+                       width: float) -> list[tuple[np.ndarray, np.ndarray, ColorType, str]]:
     """Draws a bar panel's error bars, a bar per level of ``factor`` in each group; returns its bars for bars_from_the_bottom.
 
     runs: one system's runs. name: the factor's run column. column: the quantity drawn.
@@ -813,7 +815,7 @@ def ratio_axis(ax: Axes, ylabel: str) -> None:
     ax.set_ylabel(ylabel)
 
 
-def ratio_limits(axes: Any) -> None:
+def ratio_limits(axes: Sequence[Axes] | np.ndarray) -> None:
     """Sets one y range over ``axes``, every bar and 1 inside, with number ticks denser the narrower the range."""
     lows = [a.dataLim.y0 for a in axes if np.isfinite(a.dataLim.y0) and a.dataLim.y0 > 0]
     highs = [a.dataLim.y1 for a in axes if np.isfinite(a.dataLim.y1) and a.dataLim.y1 > 0]
@@ -827,7 +829,7 @@ def ratio_limits(axes: Any) -> None:
         a.yaxis.set_minor_formatter(NullFormatter())
 
 
-def ratio_bars(ax: Axes, x: Any, effects: pd.DataFrame, width: float, color: Any, label: str | None) -> None:
+def ratio_bars(ax: Axes, x: np.ndarray, effects: pd.DataFrame, width: float, color: ColorType, label: str | None) -> None:
     """Draws bars from 1 to each paired effect A / B (``effect``), with its 95 % interval (``low``, ``high``) as the error bar."""
     effect = effects['effect'].to_numpy(float)
     ax.bar(x, effect - 1, bottom=1, width=width, color=color, label=label, zorder=2)
@@ -991,7 +993,7 @@ EPSILON_1, EPSILON_2 = '\\epsilon_1', '\\epsilon_2'
 THRESHOLD_SYMBOLS: dict[str, str] = {decided.EPSILON_1: EPSILON_1, 'sector_admission_threshold': EPSILON_2}
 
 
-def bound_lines(ax: Axes, runs: pd.DataFrame, name: str, factor: Mapping[str, Any], colors: Mapping[int, Any]) -> None:
+def bound_lines(ax: Axes, runs: pd.DataFrame, name: str, factor: Mapping[str, Any], colors: Mapping[int, ColorType]) -> None:
     """Draws the admission term per epsilon_2 level of ``factor``, dotted in its colour; terms below 1e-8 Ha share a black line.
 
     name: the factor's run column. colors: a colour per level index.
@@ -1053,7 +1055,7 @@ def admission_line(ax: Axes, arms_at_levels: list[pd.DataFrame], system: str, *,
                 zorder=2.7, bbox={'boxstyle': 'square,pad=0.1', 'facecolor': 'white', 'edgecolor': 'none', 'alpha': .7} if bars else None)
 
 
-def bars_from_the_bottom(ax: Axes, heights: list[tuple[Any, np.ndarray, Any, str]], width: float) -> None:
+def bars_from_the_bottom(ax: Axes, heights: list[tuple[np.ndarray, np.ndarray, ColorType, str]], width: float) -> None:
     """Draws each (x, tops, colour, label) as bars on a log axis from the panel's bottom, a quarter decade below all drawn."""
     tops = np.concatenate([np.asarray(top, float) for _, top, _, _ in heights]) if heights else np.array([])
     drawn = [ax.dataLim.y0] if np.isfinite(ax.dataLim.y0) and ax.dataLim.y0 > 0 else []
