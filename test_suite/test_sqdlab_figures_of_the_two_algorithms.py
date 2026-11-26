@@ -174,7 +174,9 @@ def test_the_ablation_and_the_benchmark_against_the_baselines_are_drawn_from_a_f
     assert 'The headline at R = 5, the round count of the other adaptive arms' in text.description
     assert any(line.startswith('Adaptive sector admission: every seniority allowed, from the sectors {0}, $\\epsilon_2 = 10^{-3}$ Ha') for line in text.conditions)
     assert any(line.startswith('$\\epsilon_2$: a sector is admitted') for line in text.conditions)       # defined once where it appears
-    assert sorted(n.split('error_vs_')[-1] for n in benchmark) == ['dimension_headline_against_the_baselines_en_csf', 'shots_headline_against_the_baselines_en_csf']
+    assert sorted(n.split('error_vs_')[-1] for n in benchmark) == ['dimension_headline_against_the_baselines_en_csf',
+                                                                   'dimension_headline_against_the_baselines_no_inset_en_csf',
+                                                                   'shots_headline_against_the_baselines_en_csf']
     text = _by_suffix(benchmark, 'error_vs_dimension_headline_against_the_baselines_en_csf').description
     assert 'magnifies the headline\'s largest runs' in text
     assert 'Not drawn (no data yet): UCJ-SQD (sampled determinants only), Random-CR (product of strings), Random-CR (sampled determinants only).' in text
@@ -269,7 +271,7 @@ def test_the_policy_figure_draws_the_declared_arms_through_their_rounds(tmp_path
     finally:
         figures_shared._STUDY[:] = []
         plt.close('all')
-    assert sorted(n.split('_vs_')[-1] for n in made) == ['dimension_en_csf', 'shots_en_csf']
+    assert sorted(n.split('_vs_')[-1] for n in made) == ['dimension_en_csf', 'dimension_no_inset_en_csf', 'shots_en_csf']
     text = _by_suffix(made, '_vs_dimension_en_csf')
     assert 'a curve per arm (Exact PT; highest-scored state gets $b = 10^{4}$; Residual norm' in text.description
     assert 'Each arm at the smallest $\\epsilon_1$ it ran at ($10^{-6}$ Ha, $10^{-12}$ Ha)' in text.description

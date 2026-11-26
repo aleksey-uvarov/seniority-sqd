@@ -56,7 +56,7 @@ def headline_curves(ax: Axes, headline: pd.DataFrame, x: str) -> None:
         color, marker = palette[k % len(palette)]
         plots.curve(ax, g[x], g['error_mean'], **plots.uncertainty(g, x, 'error_mean'), color=color, marker=marker,
                     ls=plots.LINESTYLES[k % len(plots.LINESTYLES)],
-                    label=plots.curve_label('QSENSE (the headline: adaptive sector admission and shot allocation)', g))
+                    label=plots.curve_label('SQuAD (the headline: adaptive sector admission and shot allocation)', g))
 
 
 @figure_family(position=12)
@@ -75,6 +75,16 @@ def benchmark_against_the_baselines(study: Study, data: pd.DataFrame, output: Pa
     hci = figure_hci(output)
     made = []
     for x, axis_label, what, file_word in COST_AXES:
+        made += [_figure(study, output, headline, curves, every_curve, listed, names, hci, systems, x, axis_label, what, file_word, with_inset)
+                 for with_inset in ((True, False) if x == 'mean_dim' else (True,))]
+    return made
+
+
+def _figure(study: Study, output: Path, headline: pd.DataFrame, curves: pd.DataFrame, every_curve: pd.DataFrame, listed: list[str],
+            names: dict[str, str], hci: pd.DataFrame, systems: list[str], x: str, axis_label: str, what: str, file_word: str,
+            with_inset: bool) -> Made:
+    """One figure against ``x``; ``with_inset`` False: without the inset, named ``_no_inset``."""
+    if True:
         against_the_dimension = x == 'mean_dim'
         curve_x = benchmark_curves.RATIO_AXES[0][2] if against_the_dimension else 'shots'
         axis = 'dimension' if against_the_dimension else 'shots'
@@ -88,7 +98,7 @@ def benchmark_against_the_baselines(study: Study, data: pd.DataFrame, output: Pa
         def draw(ax: Axes, system: str) -> None:
             headline_curves(ax, system_rows(headline, system), x)
             if against_the_dimension:
-                hci_curves(ax, mine_hci[system], ls=':', **hci_options(study))
+                hci_curves(ax, mine_hci[system], ls=':', label_eps=ax in axes, **hci_options(study))
             if len(curves):
                 benchmark_curves_drawn(ax, curves, system, axis, names=names)
 
@@ -100,11 +110,12 @@ def benchmark_against_the_baselines(study: Study, data: pd.DataFrame, output: Pa
             plots.loglog(ax, axis_label, ERROR if j == 0 else '', chem=study.chem_acc_ha)
             ax.set_xlim(*frames[j][0])
             ax.set_ylim(*frames[j][1])
+        plots.place_point_labels(fig)
         plots.legend_below(fig, axes, columns=3 if len(systems) > 1 else 2)
         windows = {}
         for j, system in enumerate(systems):
             window = (largest_runs_window(headline_points(system_rows(headline, system), x), mine_hci[system], spaces[system])
-                      if against_the_dimension else None)
+                      if against_the_dimension and with_inset else None)
             if window is None:
                 continue
             inset = inset_in_the_emptiest_corner(axes[0, j], window)
@@ -120,10 +131,10 @@ def benchmark_against_the_baselines(study: Study, data: pd.DataFrame, output: Pa
                       f'points; none where every corner would hide a curve) magnifies the headline\'s largest runs: {2 * INSET_HALF_WIDTH_DECADES:g} decades of dimension around its '
                       'largest mean dimension, the error range holding the headline\'s points inside, widened for HCI inside by at most a '
                       f'decade; the windows: {where}.' if windows else '')
-        description = (f'The headline (QSENSE with adaptive sector admission and adaptive shot allocation, at each of its round counts) '
+        description = (f'The headline (SQuAD, Sample-Based Adaptive Quantum Diagonalization, with adaptive sector admission and adaptive shot '
+                       'allocation, at each of its round counts) '
                        f'against {what}, beside' + (' HCI,' if against_the_dimension else '') + ' UCJ-SQD and random-CR, each with and '
                        'without the product of strings. QSENSE is diagonalized in the span of its sampled determinants (no product of '
                        f'strings). {error_bar_note()} The frame of a panel holds every curve.' + inset_text + caption)
-        made.append(emit(fig, output, FAMILY.format(axis=file_word), description, headline,
-                         headline_text(headline_selection(output)), notes=note, replicates=counts))
-    return made
+        return emit(fig, output, FAMILY.format(axis=file_word) + ('' if with_inset else '_no_inset'), description, headline,
+                    headline_text(headline_selection(output)), notes=note, replicates=counts)

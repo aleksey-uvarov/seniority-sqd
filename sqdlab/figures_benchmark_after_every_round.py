@@ -17,6 +17,7 @@ from . import plots
 from . import stats
 from .config import Study
 from . import rounds_decided_during_the_run as decided
+from .seniority import active_space
 from .store import read
 from .figures_shared import DIMENSION, dimension_lines, emit, ERROR, figure_hci, hci_curves, hci_options, hilbert_space_dimension, Made
 from .figures_configurations import benchmark_curves_text, benchmark_curves_drawn, CONFIGURATION_AXES, CONFIGURATION_STOP_NOTE
@@ -24,7 +25,7 @@ from .figures_label_placement import FRAME_MARGIN
 from .extension_points import figure_family
 
 # one colour and marker per b, smallest first; no blue for it: the larger b continues the headline's blue
-AFTER_EVERY_ROUND_STYLES: tuple[tuple[str, str], ...] = (('#FF8C00', 'D'), ('#1F51FF', 'o'), ('#7B2CBF', 's'), ('#E3170A', '^'))
+AFTER_EVERY_ROUND_STYLES: tuple[tuple[str, str], ...] = (('#1F51FF', 'o'), ('#FF8C00', 'D'), ('#7B2CBF', 's'), ('#E3170A', '^'))   # electric blue first (owner, 2026-11-26)
 AFTER_ROTATION_MARKER = '*'
 LARGEST_MARKER_SIZE = 5.0           # the benchmark curves' markers (figures_configurations.benchmark_curves_drawn)
 AFTER_ROTATION_MARKER_SIZE = 1.1 * LARGEST_MARKER_SIZE      # the star 10 % larger than the largest marker (owner, 2026-11-26)
@@ -40,7 +41,9 @@ class Curve(NamedTuple):
 
 # the box line naming the QSENSE energies drawn, and its replacement in these figures
 QSENSE_ENERGIES_LINE = 'QSENSE energies:'
-AFTER_EVERY_ROUND_ENERGIES = 'QSENSE energies: after every round, before the orbital rotation (the curves); after the rotation at the end of the run (the stars)'
+SQUAD = 'SQuAD'      # the method's name in the legends (owner, 2026-11-26); the box spells it out once
+AFTER_EVERY_ROUND_ENERGIES = ('SQuAD (Sample-Based Adaptive Quantum Diagonalization) energies: after every round, before the orbital rotation '
+                              '(the curves); after the rotation at the end of the run (the stars)')
 # thin, capless, half-transparent bars: the curve through ~100 close means stays legible
 AFTER_EVERY_ROUND_BARS: dict[str, float] = dict(elinewidth=.6, capsize=0, alpha=.4)
 # epsilon_1 sets the number of rounds (docs/unsolved/plan_2026-11-24_stop_on_the_estimated_error_and_second_order_corrected_energy.md)
@@ -276,11 +279,12 @@ def finish_inset(ax: Axes, inset: Axes, window: Window, chem: float | None, spac
 def after_every_round_figure(study: Study, output: Path, name: str, title: str, systems: list[str], axis: str, means: pd.DataFrame,
                              ends: pd.DataFrame, curves_drawn: Sequence[Curve], listed: list[str], every_curve: pd.DataFrame, hci: pd.DataFrame,
                              rows: pd.DataFrame, *, subtitle_text: str | None, setting: str, epsilon_1_text: str, what: str,
-                             folder: str = 'benchmark') -> Made:
+                             folder: str = 'benchmark', with_inset: bool = True) -> Made:
     """One figure against ``axis`` (a key of :data:`AFTER_EVERY_ROUND_AXES`): a panel per system, a QSENSE curve per entry of
     ``curves_drawn`` through its rounds, the ``listed`` benchmark curves, one legend and one box.
 
-    ``name``, ``title``: the figure's file name (under ``folder``) and the caption's name of what it compares. ``subtitle_text``: the line above the panels.
+    ``name``, ``title``: the figure's file name (under ``folder``) and the caption's name of what it compares. ``with_inset`` False: the
+    same figure without the inset, named ``_no_inset``. ``subtitle_text``: the line above the panels.
     ``setting``: the box line of the setting. ``epsilon_1_text``: the caption sentence on epsilon_1. ``what``: the caption's words for
     the curves (``a curve per $b$ (...)``)."""
     view = AFTER_EVERY_ROUND_AXES[axis]
@@ -302,7 +306,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
         """The panel's curves: QSENSE per curve with its stars, HCI against the dimension, the benchmark curves."""
         _qsense_curves(ax, *mine[system], curves_drawn, x, x_sd, end_x)
         if view.against_the_dimension:
-            hci_curves(ax, mine_hci[system], ls=':', **hci_options(study))
+            hci_curves(ax, mine_hci[system], ls=':', label_eps=ax in axes, **hci_options(study))      # the thresholds labelled in the panels
         if len(curves):
             benchmark_curves_drawn(ax, curves, system, axis, names=names)
 
@@ -318,13 +322,14 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
         ax.set_xlim(*frames[j][0])
         ax.set_ylim(*(y_range or frames[j][1]))
         ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
-    if subtitle_text:
-        plots.subtitle(fig, subtitle_text)
+    plots.subtitle(fig, subtitle_text or molecule_and_dimension(study, systems))
+    plots.place_point_labels(fig)
     plots.legend_below(fig, axes, columns=3 if several else 2)
     # the insets once the frames are final: each in the corner of its panel that covers the fewest drawn points
     windows = {}
     for j, system in enumerate(systems):
-        window = inset_window(view.inset, *mine[system], x, end_x, mine_hci[system], spaces[system] if view.against_the_dimension else None)
+        window = (inset_window(view.inset, *mine[system], x, end_x, mine_hci[system], spaces[system] if view.against_the_dimension else None)
+                  if with_inset else None)
         if window is None:
             continue
         inset = inset_in_the_emptiest_corner(axes[0, j], window)
@@ -334,7 +339,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
         finish_inset(axes[0, j], inset, window, study.chem_acc_ha, spaces[system] if view.against_the_dimension else None)
         windows[system] = window
     seeds = int(ends[ends.system.astype(str).isin(systems)].seeds.max()) if len(ends) else 0
-    curve_names = {float(c.key): c.label.removeprefix('QSENSE, ') for c in curves_drawn}      # the caption names a curve briefly
+    curve_names = {float(c.key): c.label.removeprefix(f'{SQUAD}, ').split(', $\\epsilon')[0] for c in curves_drawn}      # a curve's brief name
     per_system = '; '.join(
         (f'{plots.system_title(study, s)}: ' if several else '')
         + ', '.join(f'{curve_names[float(r.b)] if float(r.b) in curve_names else b_text(r.b)} after rounds {", ".join(map(str, r.rounds))}'
@@ -357,8 +362,8 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
                    'QSENSE points with their bars and stars, the benchmark curves, chemical accuracy'
                    + (', HCI and the FCI dimension' if view.against_the_dimension else '') + '. ' + inset_text(study, windows, several, view.inset)
                    + ('A baseline\'s product of strings is U x U, U the sampled alpha and beta strings pooled.' if listed else '') + caption)
-    replicates = (f'Seeds, QSENSE: {seeds} per curve' + (' and system' if several else ''), *counts)
-    return emit(fig, output, f'{folder}/{name}_vs_{axis}', description, rows,
+    replicates = (f'Seeds, {SQUAD}: {seeds} per curve' + (' and system' if several else ''), *counts)
+    return emit(fig, output, f'{folder}/{name}_vs_{axis}' + ('' if with_inset else '_no_inset'), description, rows,
                 notes=(f'Setting: {setting}', CONFIGURATION_STOP_NOTE, *note), replicates=replicates,
                 replaced={QSENSE_ENERGIES_LINE: AFTER_EVERY_ROUND_ENERGIES})
 
@@ -369,6 +374,14 @@ INSET_RULE_TEXT: dict[str, str] = {
                       'decade beyond the outermost), where QSENSE comes nearest HCI at high dimension',
     CLOSEST_TO_HCI: f'{2 * INSET_HALF_WIDTH_DECADES:g} decades of dimension around the QSENSE point (a round mean or a star) with the '
                     'smallest ratio of its error to HCI\'s at the same dimension (HCI interpolated in log-log, the better seed where there are two)'}
+
+
+def molecule_and_dimension(study: Study, systems: list[str]) -> str:
+    """The figure's subtitle (owner, 2026-11-26): the molecule, its active space and its FCI dimension, e.g. ``N$_2$ (10e, 10o), FCI dimension 63,504``."""
+    molecule = study.label.split(' (')[0].replace('--', '–')
+    norb, nelec = active_space(next(path for paths in study.systems[systems[0]].frames.values() for path in paths))
+    spaces = sorted({hilbert_space_dimension(study, s) for s in systems})
+    return f'{molecule} ({nelec}e, {norb}o), FCI dimension ' + ', '.join(f'{d:,}' for d in spaces)
 
 
 def inset_text(study: Study, windows: Mapping[str, Window], several: bool, rule: str) -> str:
@@ -398,7 +411,7 @@ def _qsense_curves(ax: Axes, means: pd.DataFrame, ends: pd.DataFrame, curves: Se
 
 def b_curves(levels: Sequence[float]) -> list[Curve]:
     """A curve per b level, smallest first, in :data:`AFTER_EVERY_ROUND_STYLES`."""
-    return [Curve(float(level), f'QSENSE, {b_text(level)}', *AFTER_EVERY_ROUND_STYLES[k % len(AFTER_EVERY_ROUND_STYLES)])
+    return [Curve(float(level), f'{SQUAD}, {b_text(level)}', *AFTER_EVERY_ROUND_STYLES[k % len(AFTER_EVERY_ROUND_STYLES)])
             for k, level in enumerate(sorted(float(b) for b in levels))]
 
 
@@ -423,15 +436,20 @@ def rounds_decided_during_the_run_benchmark_after_every_round(study: Study, data
         systems = [s for s in study.systems if s in set(chosen.system.astype(str))]
         held = benchmark_after_every_round.held_levels(block, study)
         epsilon_1, epsilon_2 = held['epsilon_1_ha'], held['epsilon_2_ha2']
-        curves = b_curves(block['b_levels'])
+        # the legend states the setting with the curve: b, epsilon_1 and epsilon_2 (owner, 2026-11-26)
+        thresholds = ''.join(f', $\\epsilon_1 = {decided.power_of_ten(float(epsilon_1))}$ Ha' if epsilon_1 is not None else ''
+                             for _ in [0]) + (f', {decided.admission_text(study, epsilon_2)}' if epsilon_2 is not None else '')
+        curves = [c._replace(label=c.label + thresholds) for c in b_curves(block['b_levels'])]
         # the setting names epsilon_1, which ends the runs, when the title does not
         setting = block['title'] + (f', $\\epsilon_1 = {decided.power_of_ten(float(epsilon_1))}$ Ha'
                                     if epsilon_1 is not None and '\\epsilon_1' not in block['title'] else '')
         epsilon_1_text = (f'The runs at the smallest $\\epsilon_1$ (${decided.power_of_ten(float(epsilon_1))}$ Ha), the longest: a larger $\\epsilon_1$ '
                           f'stops the same run after one of these rounds; {EPSILON_1_ROLE}. ' if epsilon_1 is not None else '')
         for axis in AFTER_EVERY_ROUND_AXES:
-            made.append(after_every_round_figure(
-                study, output, block['name'], block['title'], systems, axis, means, ends, curves, list(block['benchmark_curves']), every_curve,
-                hci, rows, subtitle_text=f'Admission: {decided.admission_text(study, epsilon_2)}' if epsilon_2 is not None else None,
-                setting=setting, epsilon_1_text=epsilon_1_text, what=f'a curve per $b$ ({" and ".join(c.label.split(", ")[1] for c in curves)})'))
+            for with_inset in (True, False) if AFTER_EVERY_ROUND_AXES[axis].inset != NO_INSET else (True,):
+                made.append(after_every_round_figure(
+                    study, output, block['name'], block['title'], systems, axis, means, ends, curves, list(block['benchmark_curves']), every_curve,
+                    hci, rows, subtitle_text=None,
+                    setting=setting, epsilon_1_text=epsilon_1_text, what=f'a curve per $b$ ({" and ".join(c.label.split(", ")[1] for c in curves)})',
+                    with_inset=with_inset))
     return made

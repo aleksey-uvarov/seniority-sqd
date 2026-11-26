@@ -130,7 +130,8 @@ def test_the_n2_curves_end_at_the_run_tables_and_are_drawn_from_the_report(tmp_p
     made = {m.name: m for m in figures_benchmark_after_every_round.rounds_decided_during_the_run_benchmark_after_every_round(study, data, tmp_path)}
     plt.close('all')
     # one figure per axis, a panel per geometry (owner, 2026-11-25: "all three geometries of N2 in the same figure")
-    assert sorted(made) == [f'benchmark/after_every_round_vs_{axis}_en_csf' for axis in ('dimension', 'shots')]
+    assert sorted(made) == ['benchmark/after_every_round_vs_dimension_en_csf', 'benchmark/after_every_round_vs_dimension_no_inset_en_csf',
+                            'benchmark/after_every_round_vs_shots_en_csf']
     text = made['benchmark/after_every_round_vs_dimension_en_csf'].description
     assert ('N$_2$ 1.10 Å: $b = 100$ after rounds 8, 11, 13, 13, 16, 16, 20, $b = 10^{5}$ after rounds 34, 36, 39, 39, 47, 50, 56; '
             'N$_2$ 1.50 Å:') in text, text[:400]
@@ -147,7 +148,7 @@ def test_the_n2_curves_end_at_the_run_tables_and_are_drawn_from_the_report(tmp_p
         figures_shared._STUDY[:] = []
         plt.close('all')
     for m in made:
-        energies = [line for line in m.conditions if line.startswith('QSENSE energies:')]
+        energies = [line for line in m.conditions if 'energies:' in line]
         assert energies == [figures_benchmark_after_every_round.AFTER_EVERY_ROUND_ENERGIES]
         assert 'Setting: t, $\\epsilon_1 = 10^{-12}$ Ha' in m.conditions
 

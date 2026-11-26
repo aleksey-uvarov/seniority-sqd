@@ -734,7 +734,7 @@ def part_kind(part: str) -> str:
     return part.strip()
 
 
-LEGEND_KEEPS = ('shot allocation scorer',)          # always stays in the legend
+LEGEND_KEEPS = ('shot allocation scorer', '$b', '$\\epsilon_1', '$\\epsilon_2')      # always stay in the legend (the loop's settings: owner, 2026-11-26)
 REPLICATE_KINDS = ('# replicate', '# seed')          # replicate counts never stay: the box and the caption state them per curve
 
 

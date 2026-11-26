@@ -12,7 +12,7 @@ from .config import Study
 from . import rounds_decided_during_the_run as decided
 from .store import read
 from .figures_shared import figure_hci, Made
-from .figures_benchmark_after_every_round import AFTER_EVERY_ROUND_AXES, after_every_round_figure, Curve, EPSILON_1_ROLE
+from .figures_benchmark_after_every_round import AFTER_EVERY_ROUND_AXES, after_every_round_figure, Curve, EPSILON_1_ROLE, NO_INSET
 from .extension_points import figure_family
 
 # marker and line style by design (the shot policy), in the order the study declares the designs
@@ -75,7 +75,7 @@ def rounds_decided_during_the_run_policies_after_every_round(study: Study, data:
         epsilon_1 = arm_levels(block, study, decided.EPSILON_1)
         epsilon_2 = arm_levels(block, study, decided.ADMISSION_COLUMN)
         one_epsilon_2 = len(set(epsilon_2.values())) == 1
-        subtitle_text = f'Admission: {decided.admission_text(study, next(iter(epsilon_2.values())))}' if one_epsilon_2 and epsilon_2 else None
+        subtitle_text = None        # the subtitle is the molecule and its dimension; the admission is in the setting line
         levels = sorted(set(epsilon_1.values()), reverse=True)
         setting = block['title'] + (f', $\\epsilon_1 = {decided.power_of_ten(float(levels[0]))}$ Ha' if len(levels) == 1 else
                                     ', $\\epsilon_1$ per arm: ' + '; '.join(f'{label}: ${decided.power_of_ten(float(v))}$ Ha' for label, v in epsilon_1.items()))
@@ -84,7 +84,9 @@ def rounds_decided_during_the_run_policies_after_every_round(study: Study, data:
                           + EPSILON_1_ROLE + '. ') if levels else ''
         what = 'a curve per arm (' + '; '.join(c.label for c in curves) + ')'
         for axis in AFTER_EVERY_ROUND_AXES:
-            made.append(after_every_round_figure(study, output, block['name'], block['title'], systems, axis, means, ends, curves,
-                                                 list(block['benchmark_curves']), every_curve, hci, rows, subtitle_text=subtitle_text,
-                                                 setting=setting, epsilon_1_text=epsilon_1_text, what=what, folder='ablations'))
+            for with_inset in (True, False) if AFTER_EVERY_ROUND_AXES[axis].inset != NO_INSET else (True,):
+                made.append(after_every_round_figure(study, output, block['name'], block['title'], systems, axis, means, ends, curves,
+                                                     list(block['benchmark_curves']), every_curve, hci, rows, subtitle_text=subtitle_text,
+                                                     setting=setting, epsilon_1_text=epsilon_1_text, what=what, folder='ablations',
+                                                     with_inset=with_inset))
     return made
