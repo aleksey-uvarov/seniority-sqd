@@ -618,9 +618,14 @@ def factor_level_label(factor: Mapping[str, Any], value: Any) -> str:
     return decided.level_label(factor, next(v for v in factor['levels'] if decided.is_level(pd.Series([value]), v)[0]))
 
 
+def in_criterion_order(rows: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
+    """``rows`` sorted stably by ``keys``, then in the declared order of the criteria."""
+    return rows.assign(order=rows.criterion.map(list(decided.CRITERIA).index)).sort_values([*keys, 'order'], kind='stable')
+
+
 def factor_effect_table(study: Study, rows: pd.DataFrame, designs: Mapping[str, str], level: Callable[[Any], str]) -> pd.DataFrame:
     """The table of one factor decision's unsplit effects, by design and criterion order; ``level`` writes a level."""
-    rows = rows.assign(order=rows.criterion.map(list(decided.CRITERIA).index)).sort_values(['design', 'order'], kind='stable')
+    rows = in_criterion_order(rows, ['design'])
     return pd.DataFrame([{'Shots-per-round rule': escape_outside_math(designs.get(r.design, r.design)),
                           'Criterion': escape_outside_math(decided.CRITERIA[r.criterion][1]),
                           'A / B': escape_outside_math(f'{level(r.level_a)} / {level(r.level_b)}'), 'System': system_cell(study, r),
@@ -719,11 +724,10 @@ def rounds_decided_during_the_run_policy_tables(study: Study, output: Path, out:
 
     written = []
     for decision in decided.policy_decisions(study):
-        rows = effects[effects.decision == decision['name']].copy()
+        rows = effects[effects.decision == decision['name']]
         if rows.empty:
             continue
-        rows['order'] = rows.criterion.map(list(decided.CRITERIA).index)
-        rows = rows.sort_values(['comparison', 'level_b', 'order'], kind='stable')
+        rows = in_criterion_order(rows, ['comparison', 'level_b'])
         table = [{'Comparison of b': r.comparison, 'A / B': escape_outside_math(f'{option(r.level_a)} / {option(r.level_b)}'),
                   'Criterion': escape_outside_math(decided.CRITERIA[r.criterion][1]), 'System': system_cell(study, r), **effect_cells(r)}
                  for _, r in rows.iterrows()]
@@ -754,13 +758,12 @@ def rounds_decided_during_the_run_arm_tables(study: Study, output: Path, out: Ta
     if len(effects):
         one_seed = effects[effects.system != decided.POOLED].units.max() <= 1
         for decision in [d for d in decided.decisions(study) if d['kind'] == 'paired']:
-            rows = effects[effects.decision == decision['name']].copy()
+            rows = effects[effects.decision == decision['name']]
             if one_seed:
                 rows = rows[rows.system != decided.POOLED]
             if rows.empty:
                 continue
-            rows['order'] = rows.criterion.map(list(decided.CRITERIA).index)
-            rows = rows.sort_values(['series', 'level_b', 'level_a', 'order'], kind='stable')
+            rows = in_criterion_order(rows, ['series', 'level_b', 'level_a'])
             table = []
             for _, r in rows.iterrows():
                 row = {'Series': escape_outside_math(r.series), 'A / B': escape_outside_math(f'{r.level_a} ({r.arm_a}) / {r.level_b} ({r.arm_b})'),
