@@ -35,17 +35,8 @@ def spin_fractions(spins: pd.DataFrame) -> pd.DataFrame:
     return table
 
 
-def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Path | None = None, issues: pd.DataFrame | None = None
-        ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Write the diagnostics tables and ``diagnostics.md``; returns the normality and runtime tables."""
-    output = Path(output_dir or study.output_dir)
-    csv = output / 'csv'
-    csv.mkdir(parents=True, exist_ok=True)
-    if runs is None:
-        runs, _, report = load_runs(study)
-        runs = attach_errors(runs, study_references(study))
-        issues = report.frame()
-    runs = prepare(runs, study)
+def _cell_diagnostics(runs: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """(log-normality, runtime, standardized values for the Q-Q panels) of every cell of ``runs``, over its replicates."""
     cols = [c for c in CELL if c in runs]
     normal, runtime, qq_values = [], [], []
     for key, group in runs.groupby(cols, dropna=False, sort=False):
@@ -64,15 +55,21 @@ def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Pat
     normals, times = pd.DataFrame(normal), pd.DataFrame(runtime)
     if len(normals):
         normals['shapiro_log_q'] = bh_adjust(normals.shapiro_log_p)
-    times.to_csv(csv / 'runtime_summary.csv', index=False)
-    pd.DataFrame(qq_values, columns=[*cols, 'scale', 'standardized_value']).to_csv(csv / 'normality_qq_values.csv', index=False)
+    return normals, times, pd.DataFrame(qq_values, columns=[*cols, 'scale', 'standardized_value'])
+
+
+def _spins(study: Study, runs: pd.DataFrame) -> pd.DataFrame:
+    """The spin columns of ``runs``, with whether each reported energy's spin is unknown or not the system's."""
     spin_cols = [*CELL, 'scorer', 'replicate', 'seed', 'E_before', 'E_after', 'S2_before', 'S2_after', 'S2_headline']
     spins = runs[spin_cols].copy()
     spins['spin_unknown'] = spins.S2_headline.isna()
     spins['spin_mismatch'] = [bool(abs(s2 - study.systems[system].spin * (study.systems[system].spin + 1)) > 1e-3)
                               if pd.notna(s2) else False for s2, system in zip(spins.S2_headline, spins.system)]
-    subset = main_subset(study, spins)         # the rows of the benchmark figures (all rows when no [power] subset is declared)
-    spin_fractions(subset if len(subset) else spins).to_csv(csv / 'spin_fractions.csv', index=False)
+    return spins
+
+
+def _messages(normals: pd.DataFrame, spins: pd.DataFrame, issues: pd.DataFrame | None) -> tuple[list[str], list[str]]:
+    """(the paragraphs of diagnostics.md, those also raised as warnings)."""
     messages, flagged = [], []
     if len(normals):
         low = int(normals.paired_warning.ne('').sum())
@@ -88,6 +85,27 @@ def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Pat
     if issues is not None and len(issues):          # what the loader could not use; no csv file of its own
         messages.append('Load issues (scope, event, count): ' + '; '.join(f'{scope}: {event} ({count})' for scope, event, count
                                                                        in issues[['scope', 'event', 'count']].itertuples(index=False)) + '.')
+    return messages, flagged
+
+
+def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Path | None = None, issues: pd.DataFrame | None = None
+        ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Write the diagnostics tables and ``diagnostics.md``; returns the normality and runtime tables."""
+    output = Path(output_dir or study.output_dir)
+    csv = output / 'csv'
+    csv.mkdir(parents=True, exist_ok=True)
+    if runs is None:
+        runs, _, report = load_runs(study)
+        runs = attach_errors(runs, study_references(study))
+        issues = report.frame()
+    runs = prepare(runs, study)
+    normals, times, qq_values = _cell_diagnostics(runs)
+    times.to_csv(csv / 'runtime_summary.csv', index=False)
+    qq_values.to_csv(csv / 'normality_qq_values.csv', index=False)
+    spins = _spins(study, runs)
+    subset = main_subset(study, spins)         # the rows of the benchmark figures (all rows when no [power] subset is declared)
+    spin_fractions(subset if len(subset) else spins).to_csv(csv / 'spin_fractions.csv', index=False)
+    messages, flagged = _messages(normals, spins, issues)
     (output / 'diagnostics.md').write_text('\n\n'.join(messages) + '\n')
     for message in flagged:
         warnings.warn(message, stacklevel=2)
