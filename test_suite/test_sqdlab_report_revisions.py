@@ -6,7 +6,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
-from sqdlab import ablate, benchmark, diagnose, figures, plots, report
+from sqdlab import ablate, benchmark, diagnose, figures_ablations_and_comparisons, figures_shared, plots, report
 from sqdlab.analysis import exact_pt_filter, prepare, rotation_before_after
 from sqdlab.columns import RUN_COLUMNS
 from sqdlab.config import ConfigError, contrast_specs, load_study
@@ -99,7 +99,7 @@ def test_ablation_residuals_say_what_they_pool(tmp_path):
     ablate.run(replace(study('fe2s2'), sections={'ablation': [spec]}, held_fixed={}), frame, output_dir=tmp_path)     # the runs are R = 3, the study's default R = 9
     residuals = pd.read_csv(tmp_path / 'csv' / 'ablation_residuals.csv')
     assert {'ablation', 'residual', 'system', 'rounds', 'scorer', 'senset', 'shots'} <= set(residuals)
-    assert figures.residual_label(residuals) == 'R=3; scorer Exact PT, amplitude access/Exact PT, no amplitude access; system fe2s2; set 0-2-4-6-8-10'
+    assert figures_ablations_and_comparisons.residual_label(residuals) == 'R=3; scorer Exact PT, amplitude access/Exact PT, no amplitude access; system fe2s2; set 0-2-4-6-8-10'
 
 
 def test_an_ablation_without_data_prints_a_note_instead_of_skipping_silently(tmp_path, capsys):
@@ -197,9 +197,9 @@ def test_geometric_summary_reports_the_sd_of_the_logs_and_replicate_points_keep_
 
 def test_ucj_legend_states_the_fixed_configuration_or_that_the_best_was_taken():
     rows = pd.DataFrame({'source': 'u', 'frame': 'CASSCF', 'reps': [3, 3], 'split_spins': [True, True], 'n': 5, 'system': 's'})
-    assert figures.ucj_names(rows)['u'] == 'UCJ-SQD, reps = 3, split spins on, 5 replicates'      # no CCSD angles or status: that is in the caption
+    assert figures_shared.ucj_names(rows)['u'] == 'UCJ-SQD, reps = 3, split spins on, 5 replicates'      # no CCSD angles or status: that is in the caption
     mixed = rows.assign(reps=[2, 3])
-    assert 'best reps and split spins (reps annotated)' in figures.ucj_names(mixed)['u']
+    assert 'best reps and split spins (reps annotated)' in figures_shared.ucj_names(mixed)['u']
 
 
 def test_cache_warm_up_samples_the_smallest_declared_budget(tmp_path):

@@ -256,10 +256,10 @@ def test_rebuilt_states_of_a_run_with_another_pair_order_are_that_orders_states(
 
 def test_state_and_score_figures_are_one_per_round_count_with_every_stretch(tmp_path, monkeypatch):
     from test_suite.study_data import load_study_or_skip
-    from sqdlab import figures
+    from sqdlab import figures_shared, figures_subspace_states_and_round_scores
     study = load_study_or_skip('studies/n2_14o_window0-13_end_to_end.toml')
     condition = next(iter(study.experiments))
-    monkeypatch.setattr(figures, '_STUDY', [study])        # emit's study, restored after the test (it names every file)
+    monkeypatch.setattr(figures_shared, '_STUDY', [study])        # emit's study, restored after the test (it names every file)
     cells = [dict(system=system, condition=condition, method='en', rounds=rounds, shots=shots, seed=seed, replicate=seed, amp_access=False,
                   sector_admission_scorer='support_residual_norm', sector_admission_threshold=1e-6, history_file=f'h_{system}_{rounds}_{shots}_{seed}')
              for system in ('1.10', '2.50') for rounds in (3, 5) for shots in (100000, 1000000) for seed in (2, 3)]
@@ -279,9 +279,9 @@ def test_state_and_score_figures_are_one_per_round_count_with_every_stretch(tmp_
                         ('round_score_histogram', histogram), ('round_runs', runs)):
         table.to_csv(tmp_path / 'csv' / f'{name}.csv', index=False)
     selection = {'condition': [condition], 'method': ['en'], 'rounds': [3]}
-    made = [*figures.infidelity_by_round(study, tmp_path, selection), *figures.expected_energy_by_round(study, tmp_path, selection),
-            *figures.infidelity_vs_expected_energy(study, tmp_path, selection),
-            *figures.round_score_statistics(study, tmp_path, selection), *figures.round_score_distribution(study, tmp_path, selection)]
+    made = [*figures_subspace_states_and_round_scores.infidelity_by_round(study, tmp_path, selection), *figures_subspace_states_and_round_scores.expected_energy_by_round(study, tmp_path, selection),
+            *figures_subspace_states_and_round_scores.infidelity_vs_expected_energy(study, tmp_path, selection),
+            *figures_subspace_states_and_round_scores.round_score_statistics(study, tmp_path, selection), *figures_subspace_states_and_round_scores.round_score_distribution(study, tmp_path, selection)]
     names = {m.name: m for m in made}
     for family in ('infidelity_by_round', 'expected_energy_by_round', 'infidelity_vs_expected_energy', 'round_scores', 'round_score_distribution'):
         figures_of = {n for n in names if n.startswith(f'diagnostics/n2_14o10e_expandingsectors_{family}_rounds')}
@@ -289,44 +289,44 @@ def test_state_and_score_figures_are_one_per_round_count_with_every_stretch(tmp_
         for name in figures_of:          # every stretch in each figure, one round count each (owner, 2026-10-24)
             assert set(names[name].data.system) == {'1.10', '2.50'} and names[name].data['rounds'].nunique() == 1, name
     assert all((tmp_path / 'figures' / f'{n}.png').exists() for n in names)
-    assert figures.round_score_statistics(study, tmp_path, {}) == []           # no headline: no curves pooled over experiments
+    assert figures_subspace_states_and_round_scores.round_score_statistics(study, tmp_path, {}) == []           # no headline: no curves pooled over experiments
     distribution = names['diagnostics/n2_14o10e_expandingsectors_round_score_distribution_rounds5_en_csf']
     assert set(distribution.data['rounds']) == {5}                  # the R = 5 runs of the headline experiment, though its headline R is 3
 
 
 def test_the_estimate_check_is_stated_per_panel_not_pooled():
-    from sqdlab import figures
+    from sqdlab import figures_subspace_states_and_round_scores
     def rows(z, miss):
         return pd.DataFrame({'energy': np.array(z) * .002, 'expected_energy': 0., 'first_order_sd': .002, 'realized_first_order_error': miss})
     cells = [('1.1', None, 'N$_2$ 1.10 Å', rows([-1., .5], [.001, .004])), ('2.5', None, 'N$_2$\n2.50 Å', rows([2., 3.], [.06, .062]))]
-    text = figures.estimate_check_text(cells)
+    text = figures_subspace_states_and_round_scores.estimate_check_text(cells)
     assert 'N$_2$ 1.10 Å: -1 and +0.5; N$_2$ 2.50 Å: +2 and +3 first-order standard deviations' in text
     assert 'N$_2$ 1.10 Å: 0.001 and 0.004 Ha; N$_2$ 2.50 Å: 0.06 and 0.062 Ha' in text
-    assert figures.estimate_check_text([('1.1', None, 'N$_2$', rows([], []))]) == ''
+    assert figures_subspace_states_and_round_scores.estimate_check_text([('1.1', None, 'N$_2$', rows([], []))]) == ''
 
 
 def test_a_point_with_a_seed_at_or_below_zero_has_no_geometric_mean():
-    from sqdlab import figures
-    assert np.isnan(figures.figure_mean([1e-3, 0.])) and np.isnan(figures.figure_mean([1e-3, -1e-5])) and np.isnan(figures.figure_mean([]))
-    assert figures.figure_mean([1e-2, 1e-4, np.nan]) == pytest.approx(1e-3)          # a missing value is not a seed
+    from sqdlab import figures_shared, figures_subspace_states_and_round_scores
+    assert np.isnan(figures_shared.figure_mean([1e-3, 0.])) and np.isnan(figures_shared.figure_mean([1e-3, -1e-5])) and np.isnan(figures_shared.figure_mean([]))
+    assert figures_shared.figure_mean([1e-2, 1e-4, np.nan]) == pytest.approx(1e-3)          # a missing value is not a seed
     rows = pd.DataFrame({'shots': [1e5, 1e5, 1e5, 1e5, 1e6], 'round': [2, 2, 3, 3, 2], 'y': [1., 0., 1., 2., -1.]})
-    assert figures.gaps_of(rows, ['shots', 'round'], 'y') == 2
-    assert figures.gap_text({'A': 2, 'B': 0}).endswith('Points without one, per panel: A: 2.') and figures.gap_text({'A': 0}) == ''
+    assert figures_subspace_states_and_round_scores.gaps_of(rows, ['shots', 'round'], 'y') == 2
+    assert figures_subspace_states_and_round_scores.gap_text({'A': 2, 'B': 0}).endswith('Points without one, per panel: A: 2.') and figures_subspace_states_and_round_scores.gap_text({'A': 0}) == ''
 
 
 def test_state_figures_split_by_the_angle_reference_of_their_experiments(tmp_path):
-    from sqdlab import figures
+    from sqdlab import figures_subspace_states_and_round_scores
     (tmp_path / 'csv').mkdir()
     pd.DataFrame({'condition': ['a', 'b', 'c'], 'en_csf_angle_reference': ['fixed_reference', 'previous_round_psi0', 'fixed_reference']}).to_csv(
         tmp_path / 'csv' / 'round_runs.csv', index=False)
     frame = pd.DataFrame({'condition': ['a', 'b', 'c', 'a']})
-    parts = figures.angle_reference_parts(tmp_path, frame)
+    parts = figures_subspace_states_and_round_scores.angle_reference_parts(tmp_path, frame)
     assert [(token, len(rows)) for token, _, rows in parts] == [('_angleref_fixed_reference', 3), ('_angleref_previous_round_psi0', 1)]
-    assert [token for token, _, _ in figures.angle_reference_parts(tmp_path, frame[frame.condition != 'b'])] == ['']       # one reference: no split
+    assert [token for token, _, _ in figures_subspace_states_and_round_scores.angle_reference_parts(tmp_path, frame[frame.condition != 'b'])] == ['']       # one reference: no split
 
 
 def test_the_state_figures_split_by_sector_admission_and_keep_the_headline_scorer_and_angle_reference(tmp_path):
-    from sqdlab import figures
+    from sqdlab import figures_subspace_states_and_round_scores
     (tmp_path / 'csv').mkdir()
     pd.DataFrame({'condition': ['a', 'b', 'c', 'd'],
                   'sector_admission_scorer': ['support_residual_norm', 'support_residual_norm', 'two_state_energy_lowering', np.nan],
@@ -334,27 +334,28 @@ def test_the_state_figures_split_by_sector_admission_and_keep_the_headline_score
                   'en_csf_angle_reference': ['previous_round_psi0', 'previous_round_psi0', 'fixed_reference', 'fixed_reference']}).to_csv(
         tmp_path / 'csv' / 'round_runs.csv', index=False)
     frame = pd.DataFrame({'condition': ['a', 'b', 'c', 'd', 'a']})
-    parts = figures.admission_parts(tmp_path, frame)
+    parts = figures_subspace_states_and_round_scores.admission_parts(tmp_path, frame)
     assert [(token, len(rows)) for token, _, rows in parts] == [('_admission_support_residual_norm_1e-6', 2), ('_admission_support_residual_norm_1e-10', 1),
                                                                 ('_admission_two_state_energy_lowering_1e-6', 1), ('', 1)]   # fixed sectors: no token
     assert 'D_res > 1e-6' in parts[0][1] and parts[3][1] == ', no sector admission'
-    assert [token for token, _, _ in figures.admission_parts(tmp_path, frame[frame.condition == 'a'])] == ['']           # one admission: no split
+    assert [token for token, _, _ in figures_subspace_states_and_round_scores.admission_parts(tmp_path, frame[frame.condition == 'a'])] == ['']           # one admission: no split
     rows = pd.DataFrame({'condition': ['a', 'a', 'b', 'c', 'd'], 'method': ['en', 'uniform_sectors', 'en', 'en', 'en'], 'amp_access': False})
-    kept = figures.headline_arms(tmp_path, rows, {'condition': ['a'], 'method': ['en'], 'amp_access': [False], 'rounds': [3]})
+    kept = figures_subspace_states_and_round_scores.headline_arms(tmp_path, rows, {'condition': ['a'], 'method': ['en'], 'amp_access': [False], 'rounds': [3]})
     assert kept[['condition', 'method']].values.tolist() == [['a', 'en'], ['b', 'en']]        # psi_0 angles, exact PT: no uniform, no fixed reference
-    assert figures.headline_arms(tmp_path, rows, {}).equals(rows)                              # no headline: every row
+    assert figures_subspace_states_and_round_scores.headline_arms(tmp_path, rows, {}).equals(rows)                              # no headline: every row
 
 
 def test_the_round_score_legend_names_every_budget(monkeypatch):
     from pathlib import Path
-    from sqdlab import config, figures
+    from sqdlab import config, figures_shared, figures_subspace_states_and_round_scores
+    from sqdlab.store import headline_selection
     output = Path('results/fe2s2/old_adhoc_and_neg/end_to_end')
     if not (output / 'csv').exists():
         pytest.skip('needs the Fe2S2 (10e,10o) end-to-end report')
     study = config.load_study('studies/fe2s2_10o_end_to_end.toml')
     captured = []
-    monkeypatch.setattr(figures, 'emit', lambda fig, *a, **k: captured.append(fig))
-    monkeypatch.setattr(figures, '_STUDY', [study])
-    figures.round_score_statistics(study, output, figures.headline_selection(output))
+    monkeypatch.setattr(figures_subspace_states_and_round_scores, 'emit', lambda fig, *a, **k: captured.append(fig))
+    monkeypatch.setattr(figures_shared, '_STUDY', [study])
+    figures_subspace_states_and_round_scores.round_score_statistics(study, output, headline_selection(output))
     budgets = [t.get_text() for t in captured[0].legends[0].get_texts() if t.get_text().endswith(' shots')]
     assert budgets == ['$10^{4}$ shots', '$10^{5}$ shots', '$10^{6}$ shots', '$10^{7}$ shots']

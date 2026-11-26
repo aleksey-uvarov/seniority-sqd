@@ -93,34 +93,34 @@ def test_the_setting_is_declared_explicitly(tmp_path):
 
 def test_a_zero_goes_to_the_band_labelled_0_below_every_drawn_value():
     import matplotlib.pyplot as plt
-    from sqdlab import figures
+    from sqdlab import figures_setting_diagnostics
     fig, ax = plt.subplots()
     ax.plot([1, 2, 3], [1e2, 1e3, 1e4])
     ax.set(xscale='log', yscale='log')
-    figures.at_the_bottom(ax, [4, 5], marker='x', color='gray', label='zero')
-    figures.zero_band(ax)
+    figures_setting_diagnostics.at_the_bottom(ax, [4, 5], marker='x', color='gray', label='zero')
+    figures_setting_diagnostics.zero_band(ax)
     low, high = np.log10(ax.get_ylim())
-    assert (2 - low) / (high - low) >= figures.ZERO_BAND          # the smallest value lies above the band
+    assert (2 - low) / (high - low) >= figures_setting_diagnostics.ZERO_BAND          # the smallest value lies above the band
     assert [t.get_text() for t in ax.texts] == ['0']
     plt.close(fig)
-    ranked = figures.ranked_states(pd.DataFrame({'open_shell_orbitals': ['', '0-1', '', '0-1'], 'exact_weight': [.9, .1, .9, .1],
+    ranked = figures_setting_diagnostics.ranked_states(pd.DataFrame({'open_shell_orbitals': ['', '0-1', '', '0-1'], 'exact_weight': [.9, .1, .9, .1],
                                                  'lead_sen': [0, 2, 0, 2], 'seed': [1, 1, 2, 2], 'shots_total': [10, 0, 30, 0],
                                                  'exact_weight_missing': [0.0, .1, .01, .1], 'listed_by_the_run': [True] * 4}))
     assert ranked['rank'].tolist() == [1, 2] and ranked.shots.tolist() == [20.0, 0.0] and ranked.missing_zero.tolist() == [1, 0]
 
 
 def test_a_seniority_has_one_colour_in_every_figure():
-    from sqdlab import figures
-    assert np.allclose(figures.seniority_color(4, [4, 6, 8, 10]), figures.seniority_color(4, [0, 2, 4]))
-    assert not np.allclose(figures.seniority_color(4, [0, 4]), figures.seniority_color(6, [0, 6]))
+    from sqdlab import figures_setting_diagnostics
+    assert np.allclose(figures_setting_diagnostics.seniority_color(4, [4, 6, 8, 10]), figures_setting_diagnostics.seniority_color(4, [0, 2, 4]))
+    assert not np.allclose(figures_setting_diagnostics.seniority_color(4, [0, 4]), figures_setting_diagnostics.seniority_color(6, [0, 6]))
 
 
 def test_the_mean_missing_weight_after_a_round_keeps_an_ended_seed_at_its_last_round():
-    from sqdlab import figures
+    from sqdlab import figures_setting_diagnostics
     by_round = pd.DataFrame({'run': [1, 1, 1, 1, 2, 2], 'round': [1, 1, 2, 2, 1, 1], 'open_shell_orbitals': [np.nan, '0-1'] * 3,
                              'exact_weight_missing': [.1, .05, .02, .05, .3, 0.0]})
     ranked = pd.DataFrame({'open_shell_orbitals': [np.nan, '0-1'], 'rank': [1, 2], 'exact_weight': [.9, .1], 'lead_sen': [0, 2]})
-    means, running = figures.missing_by_round(by_round, ranked)
+    means, running = figures_setting_diagnostics.missing_by_round(by_round, ranked)
     assert running.to_dict() == {1: 2, 2: 1}
     round_2 = means[means['round'] == 2].set_index('rank')
     assert round_2.loc[1, 'missing'] == pytest.approx((.02 + .3) / 2) and round_2.loc[2, 'missing'] == pytest.approx(.025)

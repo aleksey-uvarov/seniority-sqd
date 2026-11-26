@@ -6,7 +6,7 @@ import numpy as np
 from test_suite.study_data import load_study_or_skip
 import pandas as pd
 import pytest
-from sqdlab import ablate, dimension_comparison, figures, parity, power, rounds, tables
+from sqdlab import ablate, dimension_comparison, figures_diagnostics, parity, power, rounds, tables
 from sqdlab.analysis import ablation_grid, main_subset, prepare, restrict, select, summarize_cells, unpooled_knobs
 from sqdlab.columns import RUN_COLUMNS
 from sqdlab.config import ConfigError, _check_analysis, load_study
@@ -115,7 +115,7 @@ def test_removing_the_parity_declaration_removes_its_report(tmp_path):
 
 def test_the_largest_budget_is_each_systems_own():
     frame = pd.DataFrame({'system': ['a', 'a', 'b', 'b'], 'shots': [1, 10, 1, 100]})
-    assert figures.largest_budget(frame).shots.tolist() == [10, 100]
+    assert figures_diagnostics.largest_budget(frame).shots.tolist() == [10, 100]
 
 
 def test_round_shares_leave_missing_counts_missing():

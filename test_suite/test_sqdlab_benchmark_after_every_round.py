@@ -97,16 +97,16 @@ def test_the_block_is_declared_explicitly(tmp_path):
 
 
 def test_stars_that_lie_on_each_other_are_named_in_the_caption():
-    from sqdlab import figures
+    from sqdlab import figures_benchmark_after_every_round
     ends = pd.DataFrame({'b': [100.0, 1e5], 'dimension': [2732.0, 2732.0], 'shots_used': [685.0, 5.7e5], 'error_after': [9.99e-4, 9.99e-4]})
-    assert 'The stars of $b = 100$ and $b = 10^{5}$ coincide' in figures.coincident_stars_text(ends, 'dimension')
-    assert figures.coincident_stars_text(ends, 'shots_used') == ''
+    assert 'The stars of $b = 100$ and $b = 10^{5}$ coincide' in figures_benchmark_after_every_round.coincident_stars_text(ends, 'dimension')
+    assert figures_benchmark_after_every_round.coincident_stars_text(ends, 'shots_used') == ''
 
 
 @pytest.mark.skipif(not os.path.isdir(REPORT), reason='the N2 grid report is not here')
 def test_the_n2_curves_end_at_the_run_tables_and_are_drawn_from_the_report(tmp_path):
     import matplotlib.pyplot as plt
-    from sqdlab import figures
+    from sqdlab import figures_benchmark_after_every_round, figures_shared
     study = load_study_or_skip(GRID)
     study = replace(study, sections={**study.sections, 'rounds_decided_during_the_run': {
         **study.sections['rounds_decided_during_the_run'], 'benchmark_after_every_round': [dict(BLOCK, held={**BLOCK['held'], 'admission_threshold': 0.0001})]}})
@@ -127,7 +127,7 @@ def test_the_n2_curves_end_at_the_run_tables_and_are_drawn_from_the_report(tmp_p
     curves = pd.read_csv(tmp_path / 'csv' / 'benchmark_curves.csv', dtype={'system': str})
     curves[~curves.baseline.str.contains('sampled_determinants_only')].to_csv(tmp_path / 'csv' / 'benchmark_curves.csv', index=False)
     data = chosen[['jsonl', 'line', 'system', 'condition']].assign(angles='en-csf')
-    made = {m.name: m for m in figures.rounds_decided_during_the_run_benchmark_after_every_round(study, data, tmp_path)}
+    made = {m.name: m for m in figures_benchmark_after_every_round.rounds_decided_during_the_run_benchmark_after_every_round(study, data, tmp_path)}
     plt.close('all')
     # one figure per axis, a panel per geometry (owner, 2026-11-25: "all three geometries of N2 in the same figure")
     assert sorted(made) == [f'rounds_decided_during_the_run/after_every_round_vs_{axis}_en_csf' for axis in ('dimension', 'shots')]
@@ -140,15 +140,15 @@ def test_the_n2_curves_end_at_the_run_tables_and_are_drawn_from_the_report(tmp_p
     assert 'Not drawn (no data yet): UCJ-SQD (sampled determinants only), Random-CR (sampled determinants only).' in text
     assert 'The runs at the smallest $\\epsilon_1$ ($10^{-12}$ Ha)' in text and 'the star: the end of the runs after it' in text
     # the box (here in the caption): the energies these figures draw, not the study's line, and the setting with its epsilon_1
-    figures._STUDY[:] = [replace(study, fixed_conditions_in_caption=True)]
+    figures_shared._STUDY[:] = [replace(study, fixed_conditions_in_caption=True)]
     try:
-        made = figures.rounds_decided_during_the_run_benchmark_after_every_round(figures._STUDY[0], data, tmp_path)
+        made = figures_benchmark_after_every_round.rounds_decided_during_the_run_benchmark_after_every_round(figures_shared._STUDY[0], data, tmp_path)
     finally:
-        figures._STUDY[:] = []
+        figures_shared._STUDY[:] = []
         plt.close('all')
     for m in made:
         energies = [line for line in m.conditions if line.startswith('QSENSE energies:')]
-        assert energies == [figures.AFTER_EVERY_ROUND_ENERGIES]
+        assert energies == [figures_benchmark_after_every_round.AFTER_EVERY_ROUND_ENERGIES]
         assert 'Setting: t, $\\epsilon_1 = 10^{-12}$ Ha' in m.conditions
 
 
@@ -157,20 +157,20 @@ def test_a_leaving_label_keeps_off_the_data_and_another_label():
     # is in axes fraction), not onto the label already in the lower left corner
     import matplotlib.pyplot as plt
     from matplotlib.text import Text
-    from sqdlab import figures
+    from sqdlab import figures_label_placement
     fig, ax = plt.subplots(figsize=(7, 5))
     ax.set(xscale='log', yscale='log', xlim=(1, 1e4), ylim=(1e-4, 1))
     xs = np.logspace(2.5, 4, 60)
     for y in np.logspace(-4, -1.5, 25):
         ax.plot(xs, np.full_like(xs, y), color='k', lw=.5)
     taken = ax.annotate('Another curve passes outside this range', (.02, .03), xycoords='axes fraction')
-    figures.label_a_curve_where_it_leaves(ax, [3e3, 3e3], [1e-1, 1e-6], color='g', leaves='Random-CR leaves the frame here',
+    figures_label_placement.label_a_curve_where_it_leaves(ax, [3e3, 3e3], [1e-1, 1e-6], color='g', leaves='Random-CR leaves the frame here',
                                           outside='-', among_labels=True)
     label = ax.texts[-1]
     fig.draw_without_rendering()
     renderer = fig.canvas.get_renderer()
     label.update_positions(renderer)
-    box, points = Text.get_window_extent(label, renderer), figures._drawn_points(ax)
+    box, points = Text.get_window_extent(label, renderer), figures_label_placement._drawn_points(ax)
     covered = ((points[:, 0] >= box.x0) & (points[:, 0] <= box.x1) & (points[:, 1] >= box.y0) & (points[:, 1] <= box.y1)).sum()
     assert label.get_text() == 'Random-CR leaves the frame here' and label.anncoords == 'axes fraction' and covered == 0
     assert not box.overlaps(Text.get_window_extent(taken, renderer))
@@ -178,19 +178,19 @@ def test_a_leaving_label_keeps_off_the_data_and_another_label():
 
 
 def test_stars_within_one_percent_coincide():
-    from sqdlab import figures
+    from sqdlab import figures_benchmark_after_every_round
     ends = pd.DataFrame({'b': [100.0, 1e5], 'dimension': [2732.0, 2732.0], 'shots_used': [685.0, 5.7e5],
                          'error_after': [9.990702570475496e-4, 9.990964717729001e-4]})       # [2Fe-2S] at sqrt(D_res) > 1e-2 Ha
-    assert 'coincide' in figures.coincident_stars_text(ends, 'dimension')
-    assert figures.coincident_stars_text(ends.assign(error_after=[9.99e-4, 1.2e-3]), 'dimension') == ''
+    assert 'coincide' in figures_benchmark_after_every_round.coincident_stars_text(ends, 'dimension')
+    assert figures_benchmark_after_every_round.coincident_stars_text(ends.assign(error_after=[9.99e-4, 1.2e-3]), 'dimension') == ''
 
 
 def test_the_panels_share_the_y_axis_unless_one_would_be_squeezed():
-    from sqdlab import figures
+    from sqdlab import figures_benchmark_after_every_round
     near = [((1, 10), (1e-4, 1e-1)), ((1, 10), (1e-3, 2e-1))]          # 3.0 and 2.3 of 3.3 decades
-    assert figures.shared_y(near) == pytest.approx((1e-4, 2e-1))
-    assert figures.shared_y([((1, 10), (1e-6, 1e-1)), ((1, 10), (1e-2, 2e-1))]) is None      # 1.3 of 5.3 decades
-    assert figures.shared_y([((1, 10), (1e-3, 1e-1))]) == pytest.approx((1e-3, 1e-1))       # one panel: its own
+    assert figures_benchmark_after_every_round.shared_y(near) == pytest.approx((1e-4, 2e-1))
+    assert figures_benchmark_after_every_round.shared_y([((1, 10), (1e-6, 1e-1)), ((1, 10), (1e-2, 2e-1))]) is None      # 1.3 of 5.3 decades
+    assert figures_benchmark_after_every_round.shared_y([((1, 10), (1e-3, 1e-1))]) == pytest.approx((1e-3, 1e-1))       # one panel: its own
 
 
 def _both_kinds(system='1.10'):
@@ -208,10 +208,10 @@ def _both_kinds(system='1.10'):
 
 def test_each_baseline_is_drawn_with_and_without_the_product_of_strings():
     import matplotlib.pyplot as plt
-    from sqdlab import benchmark_curves, figures
+    from sqdlab import benchmark_curves, figures_configurations
     names = {b: benchmark_curves.KIND_NAMES[b] for b in BLOCK['benchmark_curves']}
     fig, ax = plt.subplots()
-    figures.benchmark_curves_drawn(ax, _both_kinds(), '1.10', 'dimension', names=names)
+    figures_configurations.benchmark_curves_drawn(ax, _both_kinds(), '1.10', 'dimension', names=names)
     lines = {line.get_label(): line for line in ax.get_lines()}
     plt.close(fig)
     product, sampled = lines['UCJ-SQD (product of strings)'], lines['UCJ-SQD (sampled determinants only)']
@@ -231,26 +231,26 @@ def test_the_sampled_determinants_baselines_are_read_as_their_methods_are():
     assert list(random_cr.recovery_iteration) == [2]                    # its last recovery iteration
     ucj = benchmark_curves.baseline_rows(table, 'ucj_sqd_sampled_determinants_only', study)
     assert list(ucj.ucj_repetitions) == benchmark_curves.ucj_curve_reps(study)     # the declared curve's repetitions
-    assert 'sampled determinants only' in __import__('sqdlab.figures', fromlist=['x']).product_text('ucj_sqd_sampled_determinants_only')
+    assert 'sampled determinants only' in __import__('sqdlab.figures_configurations', fromlist=['x']).product_text('ucj_sqd_sampled_determinants_only')
 
 
 def test_the_seeds_of_a_baseline_are_said_once_when_every_system_has_the_same():
-    from sqdlab import benchmark_curves, figures
+    from sqdlab import benchmark_curves, figures_configurations
     study = load_study_or_skip(GRID)
     curves = pd.concat([_both_kinds(s) for s in ('1.10', '1.50', '2.50')], ignore_index=True)
     names = {b: benchmark_curves.KIND_NAMES[b] for b in BLOCK['benchmark_curves']}
-    caption, counts, note = figures.benchmark_curves_text(study, curves, ['1.10', '1.50', '2.50'], 'dimension', frame='',
+    caption, counts, note = figures_configurations.benchmark_curves_text(study, curves, ['1.10', '1.50', '2.50'], 'dimension', frame='',
                                                           chosen=BLOCK['benchmark_curves'], names=names)
     # one line for the baselines that share their seeds (main session, 2026-11-25: the box said it once per geometry and baseline)
     assert counts == ('Seeds, UCJ-SQD (with and without the product of strings), Random-CR (product of strings): 7 at each shot budget and system',)
     assert not any('1.50' in line for line in counts)
     assert note == ('UCJ-SQD, Random-CR and HCI: energies without orbital rotation',)       # by method, the two kinds once
     uneven = curves[~((curves.system == '1.50') & (curves.shots == 1e5))]
-    _, counts, _ = figures.benchmark_curves_text(study, uneven.assign(seeds=np.where(uneven.system == '2.50', 5, 7)), ['1.10', '1.50', '2.50'],
+    _, counts, _ = figures_configurations.benchmark_curves_text(study, uneven.assign(seeds=np.where(uneven.system == '2.50', 5, 7)), ['1.10', '1.50', '2.50'],
                                                  'dimension', frame='', chosen=BLOCK['benchmark_curves'], names=names)
     assert any('N$_2$ 1.10 Å: 7 at each shot budget; N$_2$ 1.50 Å' in line for line in counts)
     both = pd.concat([curves, curves[curves.baseline == 'random_cr_pooled_alpha_and_beta_strings'].assign(baseline='random_cr_sampled_determinants_only')])
-    _, counts, _ = figures.benchmark_curves_text(study, both, ['1.10', '1.50', '2.50'], 'dimension', frame='', chosen=BLOCK['benchmark_curves'],
+    _, counts, _ = figures_configurations.benchmark_curves_text(study, both, ['1.10', '1.50', '2.50'], 'dimension', frame='', chosen=BLOCK['benchmark_curves'],
                                                  names=names)
     assert counts == ('Seeds, UCJ-SQD and Random-CR, each with and without the product of strings: 7 at each shot budget and system',)
 

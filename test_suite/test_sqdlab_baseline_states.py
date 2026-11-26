@@ -1,5 +1,5 @@
 """sqdlab.baseline_states (the UCJ circuit, UCJ-SQD and HCI states rebuilt from their records) and the baselines of the per-round state
-figures (sqdlab.figures.nearest_hci).
+figures (sqdlab.figures_subspace_states_and_round_scores.nearest_hci).
 
 Checked:
 - a UCJ-SQD run rebuilt from its seed is standard_sqd.py's run (H4, random CCSD-like amplitudes, split spins on and off): the same drawn
@@ -20,7 +20,7 @@ import pytest
 
 from sqdlab import baseline_states
 from sqdlab import subspace_states as kernel
-from sqdlab.figures import nearest_hci
+from sqdlab.figures_subspace_states_and_round_scores import nearest_hci
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BENCH_H4 = os.path.join(ROOT, 'benchmark_parallelizations', 'bench_h4.fcidump')

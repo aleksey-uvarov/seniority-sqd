@@ -31,6 +31,8 @@ from .analysis import (ablation_grid, contrast_rows, main_subset, panel_rows, pr
                        summarize_cells, varying)
 from .columns import CELL
 from .config import Study, contrast_name, contrast_specs
+from .figures_shared import figure_mean
+from .figures_subspace_states_and_round_scores import baseline_seed_lines, nearest_hci
 from .provenance import Provenance, contrast_text
 from .store import headline_selection, read
 from .latex import escape, escape_outside_math, write_table
@@ -381,7 +383,6 @@ def final_state_table(study: Study, output: Path, out: TableDir) -> list[str]:
     """1 - F with the FCI ground state of the final states of the headline experiment (every R it ran) and of the baselines, a row per
     system, R and shot budget: the states the per-round infidelity figure draws at R (owner, 2026-10-27), each the geometric mean over its
     seeds; from csv round_state_fidelity, preparation_state_fidelity and baseline_state_fidelity."""
-    from .figures import baseline_seed_lines, figure_mean, nearest_hci        # the figure's matching and means, so table and figure agree
     selection = {k: v for k, v in headline_selection(output).items() if k != 'rounds'}
     states = read(output, 'round_state_fidelity')
     if 'condition' not in selection or states.empty:

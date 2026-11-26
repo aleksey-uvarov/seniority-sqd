@@ -6,7 +6,7 @@ import numpy as np
 from test_suite.study_data import load_study_or_skip
 import pandas as pd
 import pytest
-from sqdlab import ablate, benchmark, figures, plots, seniority
+from sqdlab import ablate, benchmark, figures, figures_ablations_and_comparisons, figures_benchmark, figures_configurations, figures_diagnostics, figures_label_placement, figures_rounds_decided_during_the_run, figures_shared, plots, seniority
 from sqdlab.analysis import prepare
 from sqdlab.columns import RUN_COLUMNS, UCJ_COLUMNS
 from sqdlab.references import attach_errors
@@ -75,7 +75,7 @@ def test_comparisons_get_a_figure_and_a_table_but_no_tests(tmp_path):
     assert set(pd.read_csv(tmp_path / 'csv' / 'ablation_tests.csv').ablation) == {'rounds_on_off'}
     assert set(pd.read_csv(tmp_path / 'csv' / 'ablation_by_shots.csv').ablation) == {'rounds_on_off'}
     data_ = prepare(frame, study)
-    made = figures.ablations(study, data_, tmp_path) + figures.comparisons(study, data_, tmp_path)
+    made = figures_ablations_and_comparisons.ablations(study, data_, tmp_path) + figures_ablations_and_comparisons.comparisons(study, data_, tmp_path)
     names = {m.name for m in made}
     assert 'ablations/ablation_rounds_on_off_en_csf_vs_shots' in names and 'diagnostics/comparison_rounds_en_csf_vs_shots' in names     # angle source and view in every name
     assert 'ablations/comparison_rounds' not in names and not (tmp_path / 'figures' / 'ablations' / 'comparison_rounds.png').exists()
@@ -175,19 +175,19 @@ def test_headline_curves_each_get_their_own_colour_and_marker():
     """2026-10-26 (owner): one colour and one marker per curve in the headline figures, uniform sampling among them."""
     q = pd.DataFrame({'condition': ['admission'] * 4, 'scorer': 'en_noamp', 'rounds': [5, 5, 3, 3]})
     fixed = pd.DataFrame({'condition': ['every_state'] * 2, 'scorer': 'en_noamp', 'rounds': [3, 3]})
-    styles = figures.headline_curve_styles(q, fixed)
+    styles = figures_benchmark.headline_curve_styles(q, fixed)
     assert styles[('admission', 'en_noamp', 3)] == plots.HEADLINE_STYLES['headline'][0]         # the smallest round count first
     drawn = [*styles.values(), plots.HEADLINE_STYLES['uniform'][0]]
     assert len(styles) == 3 and len({c for c, _ in drawn}) == len({m for _, m in drawn}) == 4
     # 2026-11-10: the headline with flat draws within each state, R = 3 and 5, gets two more (none of them UCJ-SQD's)
     flat = pd.DataFrame({'condition': ['admission_flat'] * 2, 'scorer': 'en_noamp', 'rounds': [5, 3]})
-    styles = figures.headline_curve_styles(q, fixed, flat)
+    styles = figures_benchmark.headline_curve_styles(q, fixed, flat)
     assert styles[('admission_flat', 'en_noamp', 3)] == plots.HEADLINE_STYLES['flat_draws_within_each_state'][0]
     drawn = [*styles.values(), plots.HEADLINE_STYLES['uniform'][0], plots.UCJ_STYLES[0]]
     assert len(styles) == 5 and len({c for c, _ in drawn}) == len({m for _, m in drawn}) == 7
     # 2026-11-12: uniform over the active states in the headline's own experiment at R = 5: its own colour and marker, the headline's R = 5 kept
     active = pd.DataFrame({'condition': ['admission'], 'scorer': 'uniform_sectors', 'rounds': [5]})
-    styles = figures.headline_curve_styles(q, fixed, flat, active)
+    styles = figures_benchmark.headline_curve_styles(q, fixed, flat, active)
     assert styles[('admission', 'uniform_sectors', 5)] == plots.HEADLINE_STYLES['uniform_shots_over_active_states'][0]
     assert styles[('admission', 'en_noamp', 5)] == plots.HEADLINE_STYLES['headline'][1]
     drawn = [*styles.values(), plots.HEADLINE_STYLES['uniform'][0], plots.UCJ_STYLES[0]]
@@ -204,7 +204,7 @@ def test_rounds_as_curves_keep_one_colour_per_level_and_draw_r_as_line_style():
                       ignore_index=True)
     spec = {'factor': 'cap', 'levels': ['quarter_pi', 'sixth_pi'], 'curves_by': 'rounds'}
     fig, ax = plt.subplots()
-    figures.contrast_panel(ax, frame, spec, SimpleNamespace(sections={}, chem_acc_ha=1.6e-3), as_bars=False)
+    figures_ablations_and_comparisons.contrast_panel(ax, frame, spec, SimpleNamespace(sections={}, chem_acc_ha=1.6e-3), as_bars=False)
     drawn = {line.get_label().removesuffix(', 5 replicates'): (line.get_color(), line.get_linestyle())
              for line in ax.lines if not line.get_label().startswith('_')}
     plt.close(fig)
@@ -254,7 +254,7 @@ def test_dmrg_seniority_weights_approach_the_fci_ones(tmp_path):
 def test_hci_curves_are_one_per_seed_and_frame():
     fig, axes = plots.grid(1, 1)
     hci = pd.DataFrame({'dim': [10, 20, 30, 12, 24, 36], 'err': [.1, .01, .001, .2, .02, .002], 'seed': 'hf', 'frame': ['HF'] * 3 + ['DMRG'] * 3})
-    figures.hci_curves(axes[0, 0], hci)
+    figures_shared.hci_curves(axes[0, 0], hci)
     lines = axes[0, 0].get_lines()
     eps = r' (points: selection threshold $\epsilon$)'
     assert [line.get_label() for line in lines] == ['HCI, HF seed, HF frame' + eps, 'HCI, HF seed, DMRG frame' + eps]
@@ -266,7 +266,7 @@ def test_a_point_label_moves_off_the_points_of_another_curve():
     fig, axes = plots.grid(1, 1)
     ax = axes[0, 0]
     hci = pd.DataFrame({'dim': [1000., 1e4, 1e5], 'err': [1e-2, 1e-3, 1e-4], 'eps': [1e-3, 1e-4, 1e-5], 'seed': 'af', 'frame': 'CASSCF'})
-    figures.hci_curves(ax, hci, label_eps=True, lines=False, labelled=[1e-4])
+    figures_shared.hci_curves(ax, hci, label_eps=True, lines=False, labelled=[1e-4])
     ax.set(xscale='log', yscale='log', xlim=(500, 2e5), ylim=(5e-5, 2e-2))
     label, = ax.texts
     fig.draw_without_rendering()
@@ -282,19 +282,19 @@ def test_a_point_label_moves_off_the_points_of_another_curve():
 def test_line_styles_follow_the_round_count_not_the_order_of_appearance():
     """R ascending: the smallest round count is solid, the next dashed, wherever it first appears; a missing one (uniform sampling) is solid."""
     frame = pd.DataFrame({'condition': ['a', 'a', 'b', 'b'], 'rounds': [9., 3., np.nan, 9.]})
-    assert figures.line_styles(frame) == {3.: 0, 9.: 1}
-    assert plots.LINESTYLES == ('-', '--', '-.') and figures.line_styles(frame.drop(columns='rounds')) == {}
+    assert figures_shared.line_styles(frame) == {3.: 0, 9.: 1}
+    assert plots.LINESTYLES == ('-', '--', '-.') and figures_shared.line_styles(frame.drop(columns='rounds')) == {}
 
 
 def test_line_style_tells_the_admission_score_in_a_figure_with_admission_runs():
     """Dashed for the residual norm, dotted for the two-state lowering, solid without admission; the round count only when no run admits."""
     frame = pd.DataFrame({'condition': ['dres', 'd2', 'growth'], 'rounds': [3., 9., 3.],
                           'sector_admission_scorer': ['support_residual_norm', 'two_state_energy_lowering', np.nan]})
-    admission = figures.admission_scorers(frame)
+    admission = figures_shared.admission_scorers(frame)
     assert admission == {'dres': 'support_residual_norm', 'd2': 'two_state_energy_lowering'}
-    styles = figures.line_styles(frame)
-    assert [figures.curve_linestyle(r, styles, admission, c) for c, r in zip(frame.condition, frame.rounds)] == ['--', ':', '-']
-    assert figures.curve_linestyle(9., styles, {}, 'd2') == '--'          # no admission run: the round count again
+    styles = figures_shared.line_styles(frame)
+    assert [figures_shared.curve_linestyle(r, styles, admission, c) for c, r in zip(frame.condition, frame.rounds)] == ['--', ':', '-']
+    assert figures_shared.curve_linestyle(9., styles, {}, 'd2') == '--'          # no admission run: the round count again
     assert [plots.selection_admission_scorer(s) for s in ('support_residual_norm_1e-06', 'two_state_energy_lowering_1e-05', 'growth')] == \
         ['support_residual_norm', 'two_state_energy_lowering', None]
 
@@ -306,7 +306,7 @@ def test_subset_cells_refuse_a_filter_that_keeps_several_frames():
     frame['angles'] = 'en-csf'
     study = study_with({'power': {'filter': {'system': 'fe2s2'}, 'pp_rot': ['none']}})
     with pytest.raises(ValueError, match='several frames'):
-        figures.subset_cells(study, prepare(frame, study))
+        figures_shared.subset_cells(study, prepare(frame, study))
 
 
 def test_figures_run_without_any_figure_and_captions_separate_ucj_from_qsense(tmp_path):
@@ -328,11 +328,11 @@ def test_ols_level_names_are_cleaned_in_one_place():
 
 def test_fixed_conditions_box_lists_constants_and_per_system_constants():
     from dataclasses import replace
-    from sqdlab import figures
+    from sqdlab import figures_shared
     study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml'), fixed_conditions=('Fe2S2 (30e, 20o)',))
     frame = pd.DataFrame({'system': ['a', 'a', 'b', 'b'], 'shots': [1e4, 1e5, 1e4, 1e5], 'angles': ['en-csf'] * 4, 'rounds': [3, 9, 3, 9],
                           'initial_sectors': ['0', '0', '0-2-4', '0-2-4'], 'senset': ['0-2-4-6'] * 4, 'round1_budget_share': [1 / 3, 1 / 9, 1 / 3, 1 / 9]})
-    text = ' | '.join(figures.fixed_conditions_lines(study, frame))
+    text = ' | '.join(figures_shared.fixed_conditions_lines(study, frame))
     assert text.startswith('Fe2S2 (30e, 20o)')
     assert 'pair angles: EN-CSF angles' in text
     assert 'initial sectors:' in text and '{0}' in text and '{0, 2, 4}' in text
@@ -340,7 +340,7 @@ def test_fixed_conditions_box_lists_constants_and_per_system_constants():
     assert '$R$:' not in text          # rounds vary: they are drawn, not fixed
     assert text.endswith('shots: $10^{4}$ to $10^{5}$')
     arms = frame.assign(round1_budget_share=[0.25, 0.25, 1 / 3, 1 / 9])
-    assert 'R = 3: 0.25, 0.333' in ' | '.join(figures.fixed_conditions_lines(study, arms))
+    assert 'R = 3: 0.25, 0.333' in ' | '.join(figures_shared.fixed_conditions_lines(study, arms))
 
 
 def test_a_contrast_figure_with_too_many_panels_is_drawn_once_per_system(tmp_path, monkeypatch):
@@ -349,18 +349,18 @@ def test_a_contrast_figure_with_too_many_panels_is_drawn_once_per_system(tmp_pat
     frame = pd.concat([frame.assign(system=s, group=s, rounds=r, angles='en-csf') for s in systems for r in (3, 9)], ignore_index=True)
     spec = {'name': 'rounds', 'factor': 'rounds', 'reference': 3, 'levels': [3, 9], 'blocks': ['system'], 'filter': {'method': ['en']}}
     study = replace(load_study_or_skip('studies/old_adhoc_and_neg/n2.toml'), sections={'comparison': [spec]})
-    monkeypatch.setattr(figures, 'MAX_PANELS', 2)          # three systems x one block: 3 panels, more than 2
-    names = {m.name for m in figures.comparisons(study, prepare(frame, study), tmp_path)}
+    monkeypatch.setattr(figures_ablations_and_comparisons, 'MAX_PANELS', 2)          # three systems x one block: 3 panels, more than 2
+    names = {m.name for m in figures_ablations_and_comparisons.comparisons(study, prepare(frame, study), tmp_path)}
     assert {n.replace('n2_10o10e_fixedsectors_', '') for n in names} >= {f'diagnostics/comparison_rounds_{s}_en_csf_vs_shots' for s in ('1_10', '1_50', '2_50')}
-    monkeypatch.setattr(figures, 'MAX_PANELS', 6)
-    assert len({m.name for m in figures.comparisons(study, prepare(frame, study), tmp_path)}) == 1
+    monkeypatch.setattr(figures_ablations_and_comparisons, 'MAX_PANELS', 6)
+    assert len({m.name for m in figures_ablations_and_comparisons.comparisons(study, prepare(frame, study), tmp_path)}) == 1
 
 
 def test_split_figures_name_their_experiment_by_what_tells_it_apart():
     long = 'n2_14o_window0-13_end_to_end_HF_sen0-2-4-6-8_angles-en-csf_window1_enrichrounds_enrich_nosplitspins_pprot-analytical_max20_spin_'
-    tokens = figures.experiment_tokens([long + 'admission_support_residual_norm_1e-6_angleref_fixed_reference', long + 'all_states_from_round1'])
+    tokens = figures_diagnostics.experiment_tokens([long + 'admission_support_residual_norm_1e-6_angleref_fixed_reference', long + 'all_states_from_round1'])
     assert list(tokens.values()) == ['_admission_support_residual_norm_1e_6_angleref_fixed_reference', '_all_states_from_round1']
-    assert figures.experiment_tokens(['only']) == {'only': ''}
+    assert figures_diagnostics.experiment_tokens(['only']) == {'only': ''}
 
 
 def test_one_font_scale_sets_every_text_size_and_the_default_keeps_todays(tmp_path):
@@ -399,11 +399,11 @@ def test_a_decision_between_threshold_levels_names_the_threshold_and_its_levels(
                              'sector_admission_scorer': [admission] * 2})
 
     eps1 = [('a', [arm(1e-4, 1e-6), arm(1e-6, 1e-6)]), ('b', [arm(1e-4, 1e-6), arm(1e-6, 1e-6)])]
-    assert figures.promised_errors(eps1) == ('\\epsilon_1', [pytest.approx(1e-4), pytest.approx(1e-6)])
-    assert figures.promised_errors([('a', [arm(1e-6, 1e-6), arm(1e-6, 1e-8)])]) == ('\\epsilon_2', [pytest.approx(1e-6), pytest.approx(1e-8)])
+    assert figures_rounds_decided_during_the_run.promised_errors(eps1) == ('\\epsilon_1', [pytest.approx(1e-4), pytest.approx(1e-6)])
+    assert figures_rounds_decided_during_the_run.promised_errors([('a', [arm(1e-6, 1e-6), arm(1e-6, 1e-8)])]) == ('\\epsilon_2', [pytest.approx(1e-6), pytest.approx(1e-8)])
     # D_res against its square root: two thresholds in different units, no promise; the same levels in every arm (the scorer): none either
-    assert figures.promised_errors([('a', [arm(1e-6, 1e-6), arm(1e-6, 1e-3, 'not squared')])]) is None
-    assert figures.promised_errors([('a', [arm(1e-5, 1e-6), arm(1e-5, 1e-6)])]) is None
+    assert figures_rounds_decided_during_the_run.promised_errors([('a', [arm(1e-6, 1e-6), arm(1e-6, 1e-3, 'not squared')])]) is None
+    assert figures_rounds_decided_during_the_run.promised_errors([('a', [arm(1e-5, 1e-6), arm(1e-5, 1e-6)])]) is None
 
 
 def test_hci_is_drawn_with_and_without_the_singlet_enforced_and_the_any_spin_cache_key_is_unchanged(tmp_path):
@@ -419,10 +419,10 @@ def test_hci_is_drawn_with_and_without_the_singlet_enforced_and_the_any_spin_cac
                            'E': [-1., -1.1], 'err': [1e-2, 1e-3]})
     points.to_csv(tmp_path / 'csv' / 'hci.csv', index=False)
     points.assign(dim=[150, 1600], err=[2e-2, 2e-3]).to_csv(tmp_path / 'csv' / 'hci_singlet.csv', index=False)
-    drawn = figures.figure_hci(tmp_path)
+    drawn = figures_shared.figure_hci(tmp_path)
     assert sorted(drawn.spin.unique()) == ['any', 'singlet'] and len(drawn) == 4
     fig, ax = plt.subplots()
-    figures.hci_curves(ax, drawn, label_eps=True)
+    figures_shared.hci_curves(ax, drawn, label_eps=True)
     labels = [t for t in ax.get_legend_handles_labels()[1]]
     plt.close(fig)
     assert any('lowest root of any spin' in t for t in labels) and any('singlet enforced' in t for t in labels)
@@ -480,7 +480,7 @@ def test_the_configurations_figures_draw_the_benchmark_curves_and_one_figure_per
                                                      benchmark_curves_drawn=['ucj_sqd_pooled_alpha_and_beta_strings', 'random_cr_pooled_alpha_and_beta_strings'],
                                                      benchmark_curves_smallest_shots={'ucj_sqd_pooled_alpha_and_beta_strings': 1000})
     data = runs[['condition', 'system', 'scorer']].assign(angles='en-csf')
-    made = figures.rounds_decided_during_the_run_configurations(replace(study, sections=sections), data, tmp_path)
+    made = figures_configurations.rounds_decided_during_the_run_configurations(replace(study, sections=sections), data, tmp_path)
     plt.close('all')
     names = sorted(m.name for m in made)
     assert names == [f'rounds_decided_during_the_run/configurations_vs_{axis}_en_csf_{s}' for axis in ('dimension', 'shots') for s in ('1_10', '2_50')]
@@ -494,7 +494,7 @@ def test_the_configurations_figures_draw_the_benchmark_curves_and_one_figure_per
     sections['rounds_decided_during_the_run'] = {k: v for k, v in sections['rounds_decided_during_the_run'].items()
                                                  if k not in ('configurations_figures', 'benchmark_curves', 'every_setting_table', 'benchmark_curves_drawn',
                                                               'benchmark_curves_smallest_shots', 'setting_diagnostics')}
-    made = figures.rounds_decided_during_the_run_configurations(replace(study, sections=sections), data, tmp_path)
+    made = figures_configurations.rounds_decided_during_the_run_configurations(replace(study, sections=sections), data, tmp_path)
     plt.close('all')
     assert sorted(m.name for m in made) == [f'rounds_decided_during_the_run/configurations_vs_{axis}_en_csf' for axis in ('dimension', 'shots')]
     assert all('Benchmark curves' not in m.description and 'per system (a row) and' in m.description for m in made)
@@ -508,7 +508,7 @@ def test_a_benchmark_curve_is_drawn_against_its_mean_dimension_or_its_shot_budge
                            'mean_dim': [4e3, 5e2, 264.4], 'std_dim': [100., 20., 24.6]})
     for axis, xs in (('dimension', [5e2, 4e3]), ('shots', [1e2, 1e3])):
         fig, ax = plt.subplots()
-        figures.benchmark_curves_drawn(ax, curves, '1.10', axis)
+        figures_configurations.benchmark_curves_drawn(ax, curves, '1.10', axis)
         line = next(l for l in ax.get_lines() if l.get_label().startswith('Random-CR'))
         assert list(line.get_xdata()) == xs and line.get_color() == '#009E73' and line.get_gid() == plots.REFERENCE
         assert [l.get_label() for l in ax.get_lines() if not l.get_label().startswith('_')] == [
@@ -517,10 +517,10 @@ def test_a_benchmark_curve_is_drawn_against_its_mean_dimension_or_its_shot_budge
 
 
 def test_the_short_epsilon_1_labels_name_the_power_of_ten_alone():
-    assert figures.epsilon_1_text([1e-2], short=True) == '$10^{-2}$'
-    assert figures.epsilon_1_text([1e-1, 1e-2, 1e-3], short=True) == '$10^{-1}$–$10^{-3}$'
-    assert figures.epsilon_1_text([1e-2], short=False) == '$\\epsilon_1 = 10^{-2}$ Ha'
-    assert figures.epsilon_1_text([1e-1, 1e-3], short=False) == '$\\epsilon_1 = 10^{-1}$ to $10^{-3}$ Ha'
+    assert figures_configurations.epsilon_1_text([1e-2], short=True) == '$10^{-2}$'
+    assert figures_configurations.epsilon_1_text([1e-1, 1e-2, 1e-3], short=True) == '$10^{-1}$–$10^{-3}$'
+    assert figures_configurations.epsilon_1_text([1e-2], short=False) == '$\\epsilon_1 = 10^{-2}$ Ha'
+    assert figures_configurations.epsilon_1_text([1e-1, 1e-3], short=False) == '$\\epsilon_1 = 10^{-1}$ to $10^{-3}$ Ha'
 
 
 def _random_cr_curve(baseline='random_cr_pooled_alpha_and_beta_strings'):
@@ -542,17 +542,17 @@ def test_on_the_shots_axis_random_cr_leaves_a_frame_kept_to_the_other_curves_and
         ax.set(xscale='log', yscale='log')
         ax.plot([300, 3e4, 1e7], [1e-2, 1e-3, 4e-5])
         frames[ax] = ((ax.dataLim.x0, ax.dataLim.x1, ax.dataLim.y0, ax.dataLim.y1), '1.10')
-        figures.benchmark_curves_drawn(ax, _random_cr_curve(), '1.10', 'shots')
-    figures.keep_the_frame(axes, frames)
+        figures_configurations.benchmark_curves_drawn(ax, _random_cr_curve(), '1.10', 'shots')
+    figures_label_placement.keep_the_frame(axes, frames)
     low, high = axes[0, 0].get_ylim()
     assert low < 4e-5 < high < 2e-2 and low > 1e-5          # kept to the other curve's range plus a small margin
-    figures.label_where_it_leaves(axes[0, 0], _random_cr_curve(), '1.10', study)
+    figures_label_placement.label_where_it_leaves(axes[0, 0], _random_cr_curve(), '1.10', study)
     texts = [t.get_text() for t in axes[0, 0].texts]
     plt.close(fig)
     assert texts == ['Random-CR: the whole Hilbert space\n(63,504 determinants) from 5,000 draws']
-    sentence = figures.random_cr_text(study, _random_cr_curve(), ['1.10'], 'shots')
+    sentence = figures_configurations.random_cr_text(study, _random_cr_curve(), ['1.10'], 'shots')
     assert '53,823 determinants at 1,000 draws, the whole Hilbert space (63,504) from 5,000 draws (mean 63,468)' in sentence
-    assert figures.random_cr_text(study, _random_cr_curve(), ['1.10'], 'dimension') == ''
+    assert figures_configurations.random_cr_text(study, _random_cr_curve(), ['1.10'], 'dimension') == ''
 
 
 def test_a_benchmark_curve_left_out_of_the_drawn_list_is_named_in_the_caption_and_not_drawn(tmp_path):
@@ -568,7 +568,7 @@ def test_a_benchmark_curve_left_out_of_the_drawn_list_is_named_in_the_caption_an
                                                      benchmark_curves={'random_cr': 'x.csv', 'random_cr_pooled_alpha_and_beta_strings': 'x.csv'},
                                                      benchmark_curves_smallest_shots={})
     data = runs[['condition', 'system', 'scorer']].assign(angles='en-csf')
-    made = {m.name: m for m in figures.rounds_decided_during_the_run_configurations(replace(study, sections=sections), data, tmp_path)}
+    made = {m.name: m for m in figures_configurations.rounds_decided_during_the_run_configurations(replace(study, sections=sections), data, tmp_path)}
     plt.close('all')
     shots = made['rounds_decided_during_the_run/configurations_vs_shots_en_csf_1_10'].description
     assert ('In csv/benchmark_curves.csv and the ratio csv only, not drawn: Random-CR, A x B (alpha and beta strings apart; uniform random '
@@ -583,12 +583,12 @@ def test_a_random_cr_curve_that_passes_outside_the_panel_is_labelled_in_a_corner
     outside = _random_cr_curve().assign(shots=[10., 100., 500., 1000., 2000., 5000.], error_mean=[.4, .04, 3.6e-4, 1.5e-5, 6e-8, 1e-8])
     fig, ax = plt.subplots()
     ax.set(xscale='log', yscale='log', xlim=(750, 4e7), ylim=(1e-4, 3e-2))
-    figures.label_where_it_leaves(ax, outside, '1.10', study)
+    figures_label_placement.label_where_it_leaves(ax, outside, '1.10', study)
     assert [t.get_text() for t in ax.texts] == ['Random-CR passes outside this range;\nthe whole Hilbert space (63,504 determinants) from 2,000 draws']
     plt.close(fig)
     crossing = outside.assign(error_mean=[.4, .04, 5e-3, 1.5e-5, 6e-8, 1e-8])       # in through the left edge, out through the bottom
     fig, ax = plt.subplots()
     ax.set(xscale='log', yscale='log', xlim=(750, 4e7), ylim=(1e-4, 3e-2))
-    figures.label_where_it_leaves(ax, crossing, '1.10', study)
+    figures_label_placement.label_where_it_leaves(ax, crossing, '1.10', study)
     assert [t.get_text() for t in ax.texts] == ['Random-CR: the whole Hilbert space\n(63,504 determinants) from 2,000 draws']
     plt.close(fig)
