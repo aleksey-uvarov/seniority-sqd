@@ -486,7 +486,7 @@ def ucj_systems(study: Study, frame: str, systems: tuple[str, ...] | None = None
 def load_ucj(study: Study, report: LoadReport | None = None) -> pd.DataFrame:
     """UCJ-SQD rows of every UCJ experiment's ``standard_sqd.py`` CSVs, resolved to (system, frame) by FCIDUMP base name."""
     report = report if report is not None else LoadReport()
-    rows = []
+    rows: list[dict[str, Any]] = []
     for exp in study.experiments.values():
         if exp.driver != "ucj":
             continue
@@ -496,22 +496,28 @@ def load_ucj(study: Study, report: LoadReport | None = None) -> pd.DataFrame:
             continue
         systems = ucj_systems(study, exp.frame, exp.systems)
         for path in walk_files(root, (".csv",), study.exclude_dirs, partial(report.add, exp.name)):
-            if not path.name.startswith("standard_sqd_results_"):
-                continue
-            rel = display_path(path)
-            table = _read_ucj_csv(path, partial(report.add, exp.name, detail=rel))
-            if table is None:
-                continue
-            report.add(exp.name, "files")
-            replicate = replicate_of(path)
-            for _, rec in table.iterrows():
-                report.add(exp.name, "records")
-                line = int(rec["_line"])
-                row = _parse_ucj_row(rec, systems, replicate, partial(report.add, exp.name, detail=f"{rel}:{line}"))
-                if row is not None:
-                    molecule = row.pop("molecule")
-                    dump = next((p for p in study.systems[row["system"]].frames[exp.frame] if Path(p).name == molecule), None)
-                    status, source = ccsd_status(row["ccsd_converged"], dump)
-                    rows.append({**row, "ccsd_status": status, "ccsd_status_source": source, "source": exp.name, "frame": exp.frame,
-                                 "legacy": not exp.generate, "csv": rel, "line": line})
+            if path.name.startswith("standard_sqd_results_"):
+                rows += _ucj_rows_of_file(study, exp, path, systems, report)
     return pd.DataFrame(rows, columns=list(UCJ_COLUMNS))
+
+
+def _ucj_rows_of_file(study: Study, exp: Experiment, path: Path, systems: Mapping[str, str], report: LoadReport) -> list[dict[str, Any]]:
+    """The UCJ-SQD rows of one results CSV of ``exp``, with their CCSD status and provenance; skipped records are counted."""
+    rel = display_path(path)
+    table = _read_ucj_csv(path, partial(report.add, exp.name, detail=rel))
+    if table is None:
+        return []
+    report.add(exp.name, "files")
+    replicate = replicate_of(path)
+    rows = []
+    for _, rec in table.iterrows():
+        report.add(exp.name, "records")
+        line = int(rec["_line"])
+        row = _parse_ucj_row(rec, systems, replicate, partial(report.add, exp.name, detail=f"{rel}:{line}"))
+        if row is not None:
+            molecule = row.pop("molecule")
+            dump = next((p for p in study.systems[row["system"]].frames[exp.frame] if Path(p).name == molecule), None)
+            status, source = ccsd_status(row["ccsd_converged"], dump)
+            rows.append({**row, "ccsd_status": status, "ccsd_status_source": source, "source": exp.name, "frame": exp.frame,
+                         "legacy": not exp.generate, "csv": rel, "line": line})
+    return rows
