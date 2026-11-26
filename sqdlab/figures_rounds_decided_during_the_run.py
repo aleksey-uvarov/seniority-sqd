@@ -460,6 +460,15 @@ def rounds_decided_during_the_run_decisions(study: Study, data: pd.DataFrame, ou
     return made
 
 
+def level_point(values: pd.Series, error: bool) -> dict[str, float]:
+    """A paired decision's point: an error's figure mean and one-SD range, else the arithmetic mean and one SD (NaN when empty)."""
+    if error:
+        return stats.figure_error_mean(values.to_numpy(float))
+    if not len(values):
+        return {'error_mean': np.nan, 'error_low': np.nan, 'error_high': np.nan}
+    return {'error_mean': values.mean(), 'error_low': values.mean() - values.std(ddof=1), 'error_high': values.mean() + values.std(ddof=1)}
+
+
 def _paired_decision_figure(study: Study, output: Path, decision: Mapping[str, Any], series: list[tuple[str, list[pd.DataFrame]]],
                             kept: list[int], systems: list[str], colors: dict[str, str], markers: dict[str, str],
                             arms: str) -> tuple[Figure, np.ndarray, str]:
@@ -481,12 +490,8 @@ def _paired_decision_figure(study: Study, output: Path, decision: Mapping[str, A
             ax = axes[i, j]
             heights = []        # drawn last: they start at the panel's bottom (bars_from_the_bottom)
             for k, (name, frames) in enumerate(series):
-                # the figure mean for the error, the arithmetic mean for the dimension and the shots; one-SD error bars
                 here = [f[f.system == system] for f in frames]
-                points = pd.DataFrame([stats.figure_error_mean(f[column].to_numpy(float)) if error else
-                                       {'error_mean': f[column].mean(), 'error_low': f[column].mean() - f[column].std(ddof=1),
-                                        'error_high': f[column].mean() + f[column].std(ddof=1)} if len(f) else
-                                       {'error_mean': np.nan, 'error_low': np.nan, 'error_high': np.nan} for f in here])
+                points = pd.DataFrame([level_point(f[column], error) for f in here])
                 x = np.arange(len(levels)) + ((k - (len(series) - 1) / 2) * width if bars else 0)
                 if bars:
                     heights.append((x, points.error_mean.to_numpy(float), colors[name], name))
@@ -574,6 +579,33 @@ DECISION_AXES: tuple[tuple[str, str, str], ...] = (('shots_used', 'shots', SHOTS
                                                    ('dimension', 'mean_dim', DIMENSION + ' (mean)'))
 
 
+def factor_level_curves(ax: Axes, curves: pd.DataFrame, factor: Mapping[str, Any], x: str, style: tuple[str, str],
+                        colors: Mapping[int, Any], *, grey_lines: bool, bounded: bool, b_labels: bool, legend_name: str | None) -> None:
+    """Draws one design's curves on a panel, a curve per level of ``factor`` through b, with error bars.
+
+    curves: the design's decided.level_curves rows of the panel. style: (line style, marker). legend_name: None leaves them unnamed.
+    """
+    ls, marker = style
+    if grey_lines:
+        # the same runs at each b, joined by a thin grey line through the levels
+        for _, g in curves.groupby('b', sort=False):
+            g = g.sort_values('level', key=lambda v: -v.astype(float))
+            ax.plot(g[x], g['error_after_rotation'], color='dimgray', lw=.8, alpha=.7, zorder=1.5)
+    for k, level in enumerate(factor['levels']):
+        g = curves[decided.is_level(curves.level, level)].sort_values('b')
+        if g.empty:
+            continue
+        ax.plot(g[x], g['error_after_rotation'], color=colors[k], ls=ls, marker=marker, lw=1.6, markersize=6,
+                label=f'{decided.level_label(factor, level)}; {legend_name}' if legend_name is not None else None)
+        plots.error_bars(ax, g[x], g['error_after_rotation'], ylow=g['error_after_rotation_low'],
+                         yhigh=g['error_after_rotation_high'], xerr=g[f'{x}_sd'], color=colors[k])
+        if bounded:
+            ax.plot(g[x], g['error_bound'], color=colors[k], ls='--', marker=marker, mfc='none', lw=1.0, markersize=5)
+        if b_labels and level == factor['reference']:
+            for _, point in g.iterrows():       # b along the reference level's curve (the other curves run through the same b)
+                point_label(ax, f'$b = {decided.power_of_ten(float(point.b))}$', (point[x], point['error_after_rotation']), colors[k])
+
+
 def rounds_decided_during_the_run_factor_decisions(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws per factor decision the error after rotation against shots and dimension: a curve per design and level through b."""
     every_scorer = read(output, 'factorial_runs')
@@ -604,27 +636,10 @@ def rounds_decided_during_the_run_factor_decisions(study: Study, data: pd.DataFr
             for j, (x, reference_x, xlabel) in enumerate(DECISION_AXES):
                 ax = axes[i, j]
                 for design in series:
-                    ls, marker = styles[design['name']]
-                    if prefixes:
-                        # the same runs at each b, joined by a thin grey line through the levels
-                        mine = curves[(curves.design == design['name']) & (curves.system.astype(str) == system)]
-                        for _, g in mine.groupby('b', sort=False):
-                            g = g.sort_values('level', key=lambda v: -v.astype(float))
-                            ax.plot(g[x], g['error_after_rotation'], color='dimgray', lw=.8, alpha=.7, zorder=1.5)
-                    for k, level in enumerate(factor['levels']):
-                        g = curves[(curves.design == design['name']) & (curves.system.astype(str) == system)
-                                   & decided.is_level(curves.level, level)].sort_values('b')
-                        if g.empty:
-                            continue
-                        ax.plot(g[x], g['error_after_rotation'], color=colors[k], ls=ls, marker=marker, lw=1.6, markersize=6,
-                                label=f'{decided.level_label(factor, level)}; {labels.get(design["experiment"], design["name"])}' if i == j == 0 else None)
-                        plots.error_bars(ax, g[x], g['error_after_rotation'], ylow=g['error_after_rotation_low'],
-                                         yhigh=g['error_after_rotation_high'], xerr=g[f'{x}_sd'], color=colors[k])
-                        if bounded:
-                            ax.plot(g[x], g['error_bound'], color=colors[k], ls='--', marker=marker, mfc='none', lw=1.0, markersize=5)
-                        if j == 0 and level == factor['reference'] and decision['factor'] != decided.shots_factor(design, study):
-                            for _, point in g.iterrows():       # b along the reference level's curve (the other curves run through the same b)
-                                point_label(ax, f'$b = {decided.power_of_ten(float(point.b))}$', (point[x], point['error_after_rotation']), colors[k])
+                    mine = curves[(curves.design == design['name']) & (curves.system.astype(str) == system)]
+                    factor_level_curves(ax, mine, factor, x, styles[design['name']], colors, grey_lines=prefixes, bounded=bounded,
+                                        b_labels=j == 0 and decision['factor'] != decided.shots_factor(design, study),
+                                        legend_name=labels.get(design['experiment'], design['name']) if i == j == 0 else None)
                 _reference_curves(ax, study, reference, hci, system, reference_x, label=i == j == 0)
                 for k, level in enumerate(factor['levels'] if symbol == EPSILON_1 else ()):
                     plots.reference_line(ax, float(np.sqrt(level)), f'$\\sqrt{{{symbol}}} = {decided.power_of_ten(float(f"{np.sqrt(level):.2g}"))}$ Ha',
