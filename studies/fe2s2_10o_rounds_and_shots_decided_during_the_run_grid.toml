@@ -489,15 +489,7 @@ name = "highest_scored_state_gets_b_exact_pt_admission_above_1e_3_ha"
 title = "highest-scored state gets $b$, exact PT, $\\epsilon_2 = 10^{-3}$ Ha"
 design = "highest_scored_state_gets_b"
 held = { allocation_scorer = "en_noamp", energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 }
-b_levels = [1000, 10000, 100000]      # owner, 2026-11-25: "plot b=1000 instead of the b=100"; 1e4 added the same day ("I want to see b equals 10 to the fourth")
-benchmark_curves = ["ucj_sqd_pooled_alpha_and_beta_strings", "ucj_sqd_sampled_determinants_only", "random_cr_pooled_alpha_and_beta_strings", "random_cr_sampled_determinants_only"]
-
-[[rounds_decided_during_the_run.benchmark_after_every_round]]
-name = "highest_scored_state_gets_b_exact_pt_admission_above_1e_4_ha"
-title = "highest-scored state gets $b$, exact PT, $\\epsilon_2 = 10^{-4}$ Ha"
-design = "highest_scored_state_gets_b"
-held = { allocation_scorer = "en_noamp", energy_lowering_threshold = 1e-12, admission_threshold = 1e-8 }
-b_levels = [1000, 10000, 100000]      # owner, 2026-11-25: "plot b=1000 instead of the b=100"; 1e4 added the same day ("I want to see b equals 10 to the fourth")
+b_levels = [10000]      # the headline b alone (owner, 2026-11-26: "follow the headline config only", the plots not crowded)
 benchmark_curves = ["ucj_sqd_pooled_alpha_and_beta_strings", "ucj_sqd_sampled_determinants_only", "random_cr_pooled_alpha_and_beta_strings", "random_cr_sampled_determinants_only"]
 
 # the policy comparison after every round (owner, 2026-11-25: "a separate plot for comparing policies"; 2026-11-26: a set of figures for the

@@ -114,7 +114,7 @@ def test_the_benchmark_after_every_round_draws_three_b_levels_with_the_inset(tmp
     from sqdlab.store import read
     study = load_study_or_skip(GRID)
     blocks = study.sections['rounds_decided_during_the_run']['benchmark_after_every_round']
-    assert all(block['b_levels'] == [1000, 10000, 100000] for block in blocks)      # owner, 2026-11-25: b = 1e4 too
+    assert [block['b_levels'] for block in blocks] == [[10000]]      # owner, 2026-11-26: the headline b alone, one block
     block = dict(blocks[0], name='t')
     study = replace(study, sections={**study.sections, 'rounds_decided_during_the_run': {
         **study.sections['rounds_decided_during_the_run'], 'benchmark_after_every_round': [block]}}, fixed_conditions_in_caption=True)
@@ -129,7 +129,7 @@ def test_the_benchmark_after_every_round_draws_three_b_levels_with_the_inset(tmp
         figures_shared._STUDY[:] = []
         plt.close('all')
     text = _by_suffix(made, 't_vs_dimension_en_csf').description
-    assert 'a curve per $b$ ($b = 10^{3}$ and $b = 10^{4}$ and $b = 10^{5}$)' in text
+    assert 'a curve per $b$ ($b = 10^{4}$)' in text
     assert 'The frame of a panel holds every curve' in text and 'magnifies the ends of the runs' in text and 'the windows: N$_2$ 1.10 Å:' in text
     assert 'sets the number of rounds, not the error' in text
     shots = _by_suffix(made, 't_vs_shots_en_csf').description
