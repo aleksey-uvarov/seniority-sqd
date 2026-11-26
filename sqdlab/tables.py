@@ -171,9 +171,8 @@ def scorer_comparison(subset: pd.DataFrame, best: pd.DataFrame, study: Study, ou
 
     def add(system, condition, rounds, shots, found):
         best_error = min((r.geom_mean for r in found.values() if pd.notna(r.geom_mean)), default=np.nan)
-        head = {'System': system_label(study, system), 'Experiment': escape_outside_math(study.experiments[condition].label),
-                'R': '--' if pd.isna(rounds) else plots.level_label(rounds), '$N$': shots_label(shots)}
-        error_row = dict(head)
+        error_row = {'System': system_label(study, system), 'Experiment': escape_outside_math(study.experiments[condition].label),
+                     'R': '--' if pd.isna(rounds) else plots.level_label(rounds), '$N$': shots_label(shots)}
         for s in scorers:
             r = found.get(s)
             error_row[scorer_name(s)] = error_cell(r.geom_mean, r.geom_sem_factor, study.chem_acc_ha, floor=getattr(r, 'err_floor', np.nan),
@@ -560,8 +559,7 @@ def rounds_decided_during_the_run_tables(study: Study, data: pd.DataFrame, outpu
                       'Error before rotation, geometric mean (mHa)': 1e3 * float(np.exp(np.log(g['err_before'].clip(lower=1e-12)).mean())),
                       'Error after rotation, geometric mean (mHa)': 1e3 * float(np.exp(np.log(g['err_after'].clip(lower=1e-12)).mean())),
                       'Stop reasons (runs)': escape(', '.join(f'{reason} ({n})' for reason, n in stops.items()))})
-    frame = pd.DataFrame(table)
-    return write(out, 'rounds_decided_during_the_run', frame, escape_outside_math(
+    return write(out, 'rounds_decided_during_the_run', pd.DataFrame(table), escape_outside_math(
                  'Runs whose number of rounds and shots per round are decided during the run: per system and level of b or $\\epsilon_1$ '
                  '(the levels an experiment lists), the replicates, the medians over them of the rounds used and of the sectors admitted by the '
                  'last round, the means over them of the shots used and of the determinants diagonalized, and the geometric means over them of the error against the reference '
@@ -882,9 +880,9 @@ def rounds_decided_during_the_run_every_setting_table(study: Study, output: Path
     table = read(output, 'factorial_every_setting')
     if table.empty:
         return []
-    designs = design_labels(study)
+    designs, drawn = design_labels(study), benchmark_curves.drawn(study)
     ratios = {c: h for c, h in EVERY_SETTING_RATIOS.items() if c in table}
-    for baseline in benchmark_curves.drawn(study):          # the curves the figures draw; the others' ratios are in the csv file
+    for baseline in drawn:          # the curves the figures draw; the others' ratios are in the csv file
         for axis, short in (('dimension', 'dim.'), ('shots', 'shots')):
             if benchmark_curves.column(baseline, axis) in table:
                 ratios[benchmark_curves.column(baseline, axis)] = f'{benchmark_curves.SHORT_NAMES.get(baseline, baseline)}, {short}'
@@ -917,12 +915,11 @@ def rounds_decided_during_the_run_every_setting_table(study: Study, output: Path
                      'Dimension': spread(r, 'dimension', 4), 'Shots': spread(r, 'shots_used', 3), 'Rounds': spread(r, 'rounds_run', 3),
                      **{h: ratio(r, c) for c, h in ratios.items()}})
     policies = ', '.join(dict.fromkeys(designs.get(d, d) for d in table.design))
-    declared = benchmark_curves.drawn(study)
-    in_the_csv_only = [benchmark_curves.name(b) for b in benchmark_curves.declared(study) if b not in declared]
-    drawn = [benchmark_curves.name(b) for b in declared
-             if benchmark_curves.column(b, 'dimension') in table and table[[benchmark_curves.column(b, a) for a in ('dimension', 'shots')
-                                                                             if benchmark_curves.column(b, a) in table]].notna().any().any()]
-    missing = [benchmark_curves.name(b) for b in declared if benchmark_curves.name(b) not in drawn]
+    in_the_csv_only = [benchmark_curves.name(b) for b in benchmark_curves.declared(study) if b not in drawn]
+    scored = [benchmark_curves.name(b) for b in drawn
+              if benchmark_curves.column(b, 'dimension') in table and table[[benchmark_curves.column(b, a) for a in ('dimension', 'shots')
+                                                                              if benchmark_curves.column(b, a) in table]].notna().any().any()]
+    missing = [benchmark_curves.name(b) for b in drawn if benchmark_curves.name(b) not in scored]
     seeds = (f'{int(table.seeds.iloc[0])} per setting' if table.seeds.nunique() == 1 else
              f'{int(table.seeds.min())} to {int(table.seeds.max())} per setting')
     caption = (f'Every setting of the shot policy without a score floor ({policies}): a row per system, shot allocation scorer (without '
@@ -935,7 +932,7 @@ def rounds_decided_during_the_run_every_setting_table(study: Study, output: Path
                'shots (interpolated in log-log between the reference\'s stored points), the geometric mean over the seeds it scores, their '
                'number in brackets when fewer than all (a run outside the reference\'s stored points is not scored); below 1: more accurate '
                'than the reference there. HCI: no orbital rotation.'
-               + (f' Benchmark curves: {"; ".join(drawn)} (sqdlab.benchmark_curves; their points in csv/benchmark_curves.csv).' if drawn else '')
+               + (f' Benchmark curves: {"; ".join(scored)} (sqdlab.benchmark_curves; their points in csv/benchmark_curves.csv).' if scored else '')
                + (f' Not scored (no data yet): {", ".join(missing)}.' if missing else '')
                + (f' The ratios to {", ".join(in_the_csv_only)} are in csv/factorial_every_setting.csv only.' if in_the_csv_only else '')
                + ' The stored fixed-$N$ headline\'s ratios and the counts behind every ratio are in csv/factorial_every_setting.csv. The '
@@ -949,8 +946,7 @@ def rounds_decided_during_the_run_supporting_tables(study: Study, output: Path, 
     runs = read(output, 'factorial_runs')
     if runs.empty:
         return []
-    declared = decided.factors(study)
-    designs = design_labels(study)
+    declared, designs = decided.factors(study), design_labels(study)
     seeds = decided.seeds_text(runs, study)
 
     def term(name):
@@ -958,8 +954,8 @@ def rounds_decided_during_the_run_supporting_tables(study: Study, output: Path, 
 
     shares = decided.variance_shares(runs, study)
     table = []
-    for (design, sys_, name), g in shares[shares.term.notna()].groupby(['design', 'system', 'term'], sort=False):
-        table.append({'Shots-per-round rule': escape_outside_math(designs.get(design, design)), 'System': braced_system_label(study, sys_),
+    for (design, system, name), g in shares[shares.term.notna()].groupby(['design', 'system', 'term'], sort=False):
+        table.append({'Shots-per-round rule': escape_outside_math(designs.get(design, design)), 'System': braced_system_label(study, system),
                       'Term': escape_outside_math(term(name)),
                       **{f'{decided.CRITERIA[o][1].split(" (")[0]}, log$_{{10}}$ (share, \\%)': f'{100 * float(g.loc[g.outcome == o, "share"].sum()):.1f}'
                          for o in decided.VARIANCE_OUTCOMES}})
