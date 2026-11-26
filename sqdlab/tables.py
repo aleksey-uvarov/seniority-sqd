@@ -446,7 +446,7 @@ def final_state_table(study: Study, output: Path, out: TableDir) -> list[str]:
     return write(out, 'final_state_fidelity', table, escape_outside_math(caption), long=False, raw=True, source=states, result=False)
 
 
-# (package as the software table names it, its distribution names to look up in order, its role); a new package is a new entry
+# (name in the table, distribution names to try in order, role); a new package is a new entry
 SOFTWARE_PACKAGES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ('PySCF', ('pyscf',), 'Integrals, RHF/CASCI/CASSCF, FCI reference states'),
     ('ffsim', ('ffsim',), 'UCJ benchmark circuits; orbital rotations; CI linear operators'),
