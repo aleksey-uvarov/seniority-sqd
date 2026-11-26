@@ -2,6 +2,7 @@
 A file whose name matches no run or several is listed as an issue, never attached to a guessed run."""
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 import warnings
@@ -101,53 +102,52 @@ def history_metrics(history: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
         if (scores < 0).any():
             raise ValueError('Negative allocation score')
         funded = group[group.shots_round_total > 0]
+        has_new_counts = 'new_dets_this_round' in funded and funded.new_dets_this_round.notna().any()
         row = dict(round=int(number), n_states=len(group), n_scored=len(scores), n_active=len(funded),
                    score_max=float(scores.max()) if len(scores) else np.nan,
                    zero_score_share=float((scores == 0).mean()) if len(scores) else np.nan,
-                   funded_zero_new_share=float((funded.new_dets_this_round.dropna() == 0).mean())
-                       if 'new_dets_this_round' in funded and funded.new_dets_this_round.notna().any() else np.nan,
+                   funded_zero_new_share=float((funded.new_dets_this_round.dropna() == 0).mean()) if has_new_counts else np.nan,
                    shots_round=float(group.shots_round_total.sum()),
                    shots_cumulative=float(group.shots_cumulative.sum()),
                    n_funded_cumulative=int((group.shots_cumulative > 0).sum()))
         rows.append(row)
         tagged = group.assign(lead_sen=pd.to_numeric(group.uid.astype(str).str.extract(r'lead_sen=(\d+)', expand=False)))
         for sen, sector in tagged.groupby('lead_sen', dropna=False):
+            cumulative_share = float(sector.shots_cumulative.sum() / row['shots_cumulative']) if row['shots_cumulative'] > 0 else np.nan
             sectors.append(dict(round=int(number), lead_sen=sen, n_states=len(sector),
                                 n_funded_states=int((sector.shots_round_total > 0).sum()),
                                 shots_round=float(sector.shots_round_total.sum()),
                                 new_dets_round=float(sector.new_dets_this_round.sum()) if 'new_dets_this_round' in sector else np.nan,
                                 uniform_share=len(sector) / len(group),
-                                shots_cumulative=float(sector.shots_cumulative.sum()),
-                                cumulative_share=float(sector.shots_cumulative.sum() / row['shots_cumulative'])
-                                    if row['shots_cumulative'] > 0 else np.nan))
+                                shots_cumulative=float(sector.shots_cumulative.sum()), cumulative_share=cumulative_share))
     return pd.DataFrame(rows), pd.DataFrame(sectors)
+
+
+def _round_score_values(history: pd.DataFrame) -> Iterator[tuple[int, str, pd.Series]]:
+    """(round, score column, its non-missing values) of every score of ROUND_SCORES that a round holds, in round order."""
+    for number, group in history.groupby('round', sort=True):
+        for column in ROUND_SCORES:
+            values = pd.to_numeric(group[column], errors='coerce').dropna() if column in group else pd.Series(dtype=float)
+            if not values.empty:
+                yield int(number), column, values
 
 
 def score_statistics(history: pd.DataFrame) -> pd.DataFrame:
     """Per round and score of ROUND_SCORES, over the states: count, exact zeros, mean, SD (ddof = 1), minimum, quartiles, median, maximum."""
-    rows = []
-    for number, group in history.groupby('round', sort=True):
-        for column in ROUND_SCORES:
-            values = pd.to_numeric(group[column], errors='coerce').dropna() if column in group else pd.Series(dtype=float)
-            if values.empty:
-                continue
-            rows.append(dict(round=int(number), score=column, n_states=len(values), n_zero=int((values == 0).sum()), mean=values.mean(),
-                             std=values.std(ddof=1), min=values.min(), q25=values.quantile(.25), median=values.median(),
-                             q75=values.quantile(.75), max=values.max()))
+    rows = [dict(round=number, score=column, n_states=len(values), n_zero=int((values == 0).sum()), mean=values.mean(),
+                 std=values.std(ddof=1), min=values.min(), q25=values.quantile(.25), median=values.median(),
+                 q75=values.quantile(.75), max=values.max())
+            for number, column, values in _round_score_values(history)]
     return pd.DataFrame(rows)
 
 
 def score_histogram(history: pd.DataFrame) -> pd.DataFrame:
     """Per round and score (ROUND_SCORES): the counts in SCORE_BIN_EDGES of log10 max(score, SCORE_FLOOR), non-empty bins only."""
     rows = []
-    for number, group in history.groupby('round', sort=True):
-        for column in ROUND_SCORES:
-            values = pd.to_numeric(group[column], errors='coerce').dropna() if column in group else pd.Series(dtype=float)
-            if values.empty:
-                continue
-            counts, _ = np.histogram(np.log10(values.clip(lower=SCORE_FLOOR)), bins=SCORE_BIN_EDGES)
-            rows += [dict(round=int(number), score=column, log10_low=SCORE_BIN_EDGES[k], log10_high=SCORE_BIN_EDGES[k + 1], count=int(c))
-                     for k, c in enumerate(counts) if c]
+    for number, column, values in _round_score_values(history):
+        counts, _ = np.histogram(np.log10(values.clip(lower=SCORE_FLOOR)), bins=SCORE_BIN_EDGES)
+        rows += [dict(round=number, score=column, log10_low=SCORE_BIN_EDGES[k], log10_high=SCORE_BIN_EDGES[k + 1], count=int(c))
+                 for k, c in enumerate(counts) if c]
     return pd.DataFrame(rows)
 
 
