@@ -1,12 +1,6 @@
-"""Declared knob comparisons with explicit pairs and replicate-aware inference.
+"""The tests of the declared ablations: a paired Wilcoxon test per level and a log-error OLS with replicate-clustered errors.
 
-Each ``[[ablation]]`` names a factor, its levels and the reference level. A ``pp_rot`` ablation compares each rotated run's
-``err_before`` with its ``err_after`` (analysis.rotation_before_after). Only the replicates present at every level are read,
-in each cell (analysis.matched_units; ``unpaired_runs`` counts the runs left out). Cells that agree on every other knob form pairs (shared seed), and one
-number per independent replicate enters a paired Wilcoxon test and, with the declared ``blocks``, a log-error OLS with replicate-clustered errors.
-Writes ``csv/ablation_tests.csv``, ``ablation_by_shots.csv`` (fold, win rate and runtime fold at each
-shot budget) and ``ablation_residuals.csv`` (each fitted row's system, angle source, rounds, scorer, seniority set and shots).
-An ablation with nothing to compare (no rows, or the reference or a second level missing) is reported on stdout; without any rows it is skipped.
+Writes ``csv/ablation_tests.csv``, ``ablation_by_shots.csv`` and ``ablation_residuals.csv``; one with nothing to compare is reported on stdout.
 """
 from __future__ import annotations
 import re
@@ -27,7 +21,7 @@ EFFECT_COLUMNS = ('ablation', 'factor', 'reference', 'level', 'system', 'shots',
                   'win_rate', 'runtime_fold')          # what ``effects_by_shots`` writes; any other column of the table is a row knob
 RESIDUAL_COLUMNS = ('system', 'angles', 'rounds', 'scorer', 'senset', 'shots')     # what ``ablation_residuals.csv`` records of each fitted row
 LEVEL_UNAVAILABLE = 'unavailable'
-LEVEL_TERM = re.compile(r"C\(Q\('.*?'\).*?\)\[T\.(.*?)\]")
+LEVEL_TERM = re.compile(r"C\(Q\('.*?'\).*?\)\[T\.(.*?)\]")      # the level inside an OLS coefficient name
 
 
 def clean_level(term: str) -> str:
@@ -37,17 +31,13 @@ def clean_level(term: str) -> str:
 
 
 def factor_terms(exog_names: list[str], factor: str) -> list[int]:
-    """Positions of the coefficients that belong to ``factor``: its own ``C(Q('<factor>'), ...)``
-    term and interactions with it. A substring test on the bare name would also take another
-    factor that contains it (``rounds`` in ``enrich_between_rounds``)."""
+    """Positions of ``factor``'s coefficients, its term and its interactions, found by ``C(Q('<factor>')`` and not by a substring."""
     marker = f'C(Q({factor!r})'
     return [i for i, name in enumerate(exog_names) if marker in name]
 
 
 def paired_cells(frame: pd.DataFrame, factor: str, reference: Any, level: Any, keys: list[str]) -> tuple[pd.DataFrame, int, int]:
-    """Cells at ``reference`` and ``level`` of ``factor`` that agree on ``keys``. A replicate folder
-    number does not establish a random pair, so only rows with a recorded seed pair; duplicate rows
-    inside a cell never become extra pairs. Errors that differ by no more than the eigensolver tolerance (``err_floor``) are a tie."""
+    """(pairs, reference cells, level cells): seeded cells at ``reference`` and ``level`` agreeing on ``keys``; errors within ``err_floor`` tie."""
     seeded = frame[frame.seed.notna()]
     columns = {'err': ('err', 'mean'), **({'floor': ('err_floor', 'max')} if 'err_floor' in frame else {})}
     if 't_end_to_end' in frame:
@@ -63,9 +53,8 @@ def paired_cells(frame: pd.DataFrame, factor: str, reference: Any, level: Any, k
     return pairs, len(a), len(b)
 
 
-def effects_by_shots(pairs: pd.DataFrame, facets: Sequence[str] = ()) -> list[dict]:
-    """Fold (geometric mean of level/reference errors) with its 95% interval over independent replicates, win rate and
-    runtime fold at each system, shot budget and row knob (``facets``) of the declaration."""
+def effects_by_shots(pairs: pd.DataFrame, facets: Sequence[str] = ()) -> list[dict[str, Any]]:
+    """Fold (geometric mean of level/reference errors) with its 95% interval, win rate and runtime fold per system, budget and facet."""
     rows = []
     for key, group in pairs.groupby(['system', 'shots', *facets], dropna=False):
         per_unit = group.groupby('unit').log_difference.mean()
@@ -82,8 +71,7 @@ def effects_by_shots(pairs: pd.DataFrame, facets: Sequence[str] = ()) -> list[di
 
 
 def fit_ols(frame: pd.DataFrame, spec: Mapping[str, Any]) -> tuple[tuple[Any, bool, str] | None, pd.DataFrame]:
-    """``((fit, infer, formula), rows)`` of the log-error OLS of one declaration; ``(None, rows)`` when the reference or a second
-    level is missing. ``infer`` is whether there are enough independent clusters for inferential (clustered) output."""
+    """((fit, enough clusters for inference, formula), fitted rows) of a declaration's log-error OLS; (None, rows) without two levels."""
     import statsmodels.formula.api as smf
     factor, reference, blocks = spec['factor'], spec['reference'], spec.get('blocks', [])
     positive = frame[(frame.err > 0) & np.isfinite(frame.err) & (frame.shots > 0)].copy()
@@ -107,10 +95,9 @@ def fit_ols(frame: pd.DataFrame, spec: Mapping[str, Any]) -> tuple[tuple[Any, bo
     return (fit, infer, formula), positive
 
 
-def contrast_tests(spec: Mapping[str, Any], frame: pd.DataFrame, every: pd.DataFrame, tagged: Mapping[str, Any], tests: list,
-                   by_shots: list, residuals: list) -> None:
-    """The paired Wilcoxon per level, the per-budget effects and the OLS of one declaration (or of one ``curves_by`` value of it, ``tagged``
-    onto every row it adds), appended to the three lists."""
+def contrast_tests(spec: Mapping[str, Any], frame: pd.DataFrame, every: pd.DataFrame, tagged: Mapping[str, Any], tests: list[dict[str, Any]],
+                   by_shots: list[dict[str, Any]], residuals: list[pd.DataFrame]) -> None:
+    """Append the paired Wilcoxon tests, per-budget effects and OLS of one declaration, or of its ``curves_by`` value ``tagged``."""
     factor, name, reference = spec['factor'], spec['name'], spec['reference']
     model = {**spec, 'blocks': [b for b in spec.get('blocks', []) if b not in tagged]}       # a knob held at one value is no block
     unpaired = len(every) - len(frame)          # runs whose replicate lacks a level of their cell: left out of everything
@@ -153,6 +140,7 @@ def contrast_tests(spec: Mapping[str, Any], frame: pd.DataFrame, every: pd.DataF
 
 
 def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None) -> pd.DataFrame:
+    """Write the tests of every declared ablation; returns the tests table."""
     output = Path(output_dir or study.output_dir)
     csv = output / 'csv'
     csv.mkdir(parents=True, exist_ok=True)
@@ -187,6 +175,7 @@ def step_of_a_report(inputs: ReportInputs) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """``python -m sqdlab.ablate <study> [--output-dir DIR]``."""
     from .config import load_study
     from .layout import report_lock
     from .load import load_runs

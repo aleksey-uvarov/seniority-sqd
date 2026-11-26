@@ -1,8 +1,6 @@
-"""Spin, log-normality, sample-size warnings and runtime diagnostics, as CSVs and a note.
+"""The diagnostics of the runs: log-normality per cell, runtimes, spin fractions and the load issues.
 
-Writes ``csv/normality_qq_values.csv``, ``runtime_summary.csv``, ``spin_fractions.csv`` (replicates in the target spin state per scorer and
-budget, the table of the wrong-spin heatmap) and ``diagnostics.md`` (with the per-cell log-normality result, the spin counts and the load
-issues); ``figures.py`` draws them.
+Writes ``csv/normality_qq_values.csv``, ``runtime_summary.csv``, ``spin_fractions.csv`` and ``diagnostics.md``.
 """
 from __future__ import annotations
 import argparse
@@ -23,9 +21,9 @@ SPIN_CELL = ['system', 'condition', 'angles', 'scorer', 'rounds', 'shots']      
 
 
 def spin_fractions(spins: pd.DataFrame) -> pd.DataFrame:
-    """Per ``SPIN_CELL`` and every knob that separates its rows (``separating_knobs``: e.g. a sector-growth arm): the replicates whose reported energy
-    has a known spin (``n``), those in the target spin state (``n_target``) and their fraction. A replicate with any run in a wrong spin state counts
-    as wrong; rows with unknown spin are left out (``spin_mismatch`` is false for them)."""
+    """Per ``SPIN_CELL`` and separating knob: replicates of known spin ``n``, those in the target spin ``n_target``, and the fraction.
+
+    A replicate with any run in a wrong spin state counts as wrong."""
     known = spins[~spins.spin_unknown.astype(bool)]
     cell = [*SPIN_CELL, *separating_knobs(known, SPIN_CELL)]
     rows = []
@@ -39,6 +37,7 @@ def spin_fractions(spins: pd.DataFrame) -> pd.DataFrame:
 
 def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Path | None = None, issues: pd.DataFrame | None = None
         ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Write the diagnostics tables and ``diagnostics.md``; returns the normality and runtime tables."""
     output = Path(output_dir or study.output_dir)
     csv = output / 'csv'
     csv.mkdir(parents=True, exist_ok=True)
@@ -86,7 +85,7 @@ def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Pat
     messages.append(f'{int(spins.spin_unknown.sum())} reported energies have unknown spin; {int(spins.spin_mismatch.sum())} have a recorded spin mismatch.')
     messages.append('Runtime is per-cell subprocess wall time, not sweep makespan. End-to-end pp time includes the matched sampling invocation; unmatched samples remain missing. Shared cache warmup is not allocated across cells.')
     messages.append('Raw/log QQ panels pool values standardized separately within each complete experimental cell. They are descriptive displays; normality tests remain per cell and the pooled points are not treated as independent replicates.')
-    if issues is not None and len(issues):          # what the loader could not use (no CSV of its own: owner, 2026-10-26)
+    if issues is not None and len(issues):          # what the loader could not use; no csv file of its own
         messages.append('Load issues (scope, event, count): ' + '; '.join(f'{scope}: {event} ({count})' for scope, event, count
                                                                        in issues[['scope', 'event', 'count']].itertuples(index=False)) + '.')
     (output / 'diagnostics.md').write_text('\n\n'.join(messages) + '\n')
@@ -102,6 +101,7 @@ def step_of_a_report(inputs: ReportInputs) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """``python -m sqdlab.diagnose <study> [--output-dir DIR]``."""
     from .layout import report_lock
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('study')

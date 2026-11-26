@@ -1,11 +1,9 @@
-"""Numerical parity of the regenerated per-cell summaries with the notebooks' summary CSVs.
+"""The parity of the per-cell summaries with each ``[[parity]]`` notebook CSV: ``parity_report.md`` and ``csv/parity_<name>.csv``.
 
-Each ``[[parity]]`` names a notebook CSV, the selection of ``csv/cells.csv`` it corresponds to, and how their key
-columns map. Rows are joined on the keys (missing matches missing); the geometric mean and the mean dimension are
-compared relatively, the replicate count exactly. Writes ``parity_report.md`` and ``csv/parity_<name>.csv``.
-A deviation is listed with the declared ``note``, or as unexplained.
+Geometric means and mean dimensions are compared relatively, replicate counts exactly.
 """
 from __future__ import annotations
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 import pandas as pd
@@ -14,8 +12,8 @@ from .config import Study
 from .layout import REPO_ROOT
 from .extension_points import ReportInputs, analysis_step
 
-TOLERANCE = 1e-10
-DEFAULT_VALUES = {'geom_mean': 'geom_mean', 'n': 'n', 'mean_sds': 'mean_dim'}
+TOLERANCE = 1e-10       # relative
+DEFAULT_VALUES = {'geom_mean': 'geom_mean', 'n': 'n', 'mean_sds': 'mean_dim'}      # notebook column -> compared cells.csv column
 
 
 def _key(value: Any) -> str:
@@ -28,7 +26,7 @@ def _key(value: Any) -> str:
         return str(value)
 
 
-def compare(cells: pd.DataFrame, spec: dict) -> pd.DataFrame:
+def compare(cells: pd.DataFrame, spec: Mapping[str, Any]) -> pd.DataFrame:
     """The notebook rows joined to ours, with the relative difference of every compared value."""
     theirs = pd.read_csv(REPO_ROOT / spec['notebook'])
     ours = select(cells, spec.get('filter', {}))
@@ -64,13 +62,13 @@ def differing(matched: pd.DataFrame) -> pd.DataFrame:
 
 
 def reaches_parity(table: pd.DataFrame) -> bool:
+    """Whether every notebook row matched, agrees within TOLERANCE and has the same replicate count."""
     matched = table[table.matched]
     return len(table) == len(matched) and differing(matched).empty and bool((matched.n_notebook == matched.n_ours).all())
 
 
-def summarize(name: str, table: pd.DataFrame, spec: dict) -> list[str]:
-    """The comparison in words. Rows that differ are split into those with another replicate count (a different
-    replicate rule) and those with the same count (a numerical difference, quantified by its absolute size)."""
+def summarize(name: str, table: pd.DataFrame, spec: Mapping[str, Any]) -> list[str]:
+    """The Markdown lines of one comparison; a differing row has another replicate count or a numerical difference."""
     matched = table[table.matched]
     lines = [f'## {name}', '', f'`{spec["notebook"]}`; selection `{spec.get("filter", {})}`; keys `{spec["keys"]}`.', '',
              f'{len(table)} notebook rows, {len(matched)} matched, {len(table) - len(matched)} without a counterpart.']

@@ -1,8 +1,6 @@
-"""Orbital-rotation optimization logs of the declared frames, for the rotation table.
+"""The optimizer logs of the frames the seniority-commutator rotation wrote, for the rotation table.
 
-A frame FCIDUMP written by the seniority-commutator rotation (``..._rotated_FCIDUMP``) has a sibling
-``..._result.json`` written by the optimizer for its last attempt. Chains of attempts (chained L-BFGS-B invocations)
-leave one such file per attempt; only the last is kept next to the frame, so chain totals are not recoverable.
+A frame's ``..._result.json`` holds the last attempt of a chain only, so chain totals are not recoverable.
 """
 from __future__ import annotations
 import json
@@ -16,6 +14,7 @@ COLUMNS = ['system', 'frame', 'reference', 'bond_dim', 'multiply_bond_dim', 'cos
 
 
 def rotation_logs(study: Study) -> pd.DataFrame:
+    """One row per rotated frame with an optimizer log: its settings, iterations, cost before and after, and hours."""
     rows = []
     for system in study.systems.values():
         for frame, paths in system.frames.items():

@@ -1,25 +1,6 @@
-"""Declared QSENSE headline against best-reps UCJ and HCI, and the per-configuration summaries.
+"""The benchmark tables: the declared QSENSE headline and its companion curves against UCJ-SQD and HCI, and every configuration's summary.
 
-Existing UCJ data is legacy. -f explicitly regenerates the declared UCJ recipes
-through the original UCJ sweep wrapper before producing the report.
-
-The headline (``[benchmark.qsense]``) is declared before the data: it selects one experiment's
-rows, in which only the scorer (``method``, ``amp_access``) and ``rounds`` may still differ; every other
-setting must be single-valued, so no curve is chosen after the fact. A headline may also list several
-seniority sets (``senset``, e.g. the full set and 6-8-10 of Fe2S2, owner 2026-10-25), from one experiment
-or one each: one configuration per set.
-
-``[benchmark.fixed_sectors]`` (optional, the same keys) declares the same way an adaptive curve over a fixed set of sectors: every
-sector of the seniority set from round 1, adaptive shot allocation only (owner, 2026-10-26); the headline figures draw it beside the
-headline. Absent: no such curve.
-
-``[benchmark.flat_draws_within_each_state]`` (optional, the same keys) declares the same way the headline with flat draws within each state:
-each state's shots drawn with probability 1/n over the n determinants it lists instead of |c|^2 (``main.py --flat_sampling_within_each_state``),
-drawn in the headline figures beside the headline (owner, 2026-11-10). Absent: no such curve.
-
-``[benchmark.uniform_shots_over_active_states]`` (optional, the same keys) declares the same way the headline's sector admission with
-the shots of every round split equally over the active states (``method = "uniform_sectors"``), drawn in the headline figures beside the
-headline (owner, 2026-11-12). Absent: no such curve.
+Existing UCJ data is legacy; ``-f`` regenerates the declared UCJ recipes through the UCJ sweep wrapper first.
 """
 from __future__ import annotations
 import argparse
@@ -36,7 +17,7 @@ from .config import Study, load_study
 from .load import load_runs, load_ucj
 from .plots import identity_name
 from .registry import KNOBS
-from .references import attach_errors, study_references
+from .references import SystemReference, attach_errors, study_references
 from .store import MANIFEST
 from .extension_points import ReportInputs, analysis_step
 
@@ -46,14 +27,9 @@ CURVE = ['system', 'condition', 'frame', 'senset', 'scorer', 'rounds', 'angles',
 UCJ_VARIANT = ['system', 'frame', 'source', 'reps', 'split_spins', 'pool_alpha_and_beta_strings', 'pp_rot', 'tol']      # pooled (U x U) and A x B rows never share a curve
 UCJ_SUMMARY = [*UCJ_VARIANT, 'shots']
 SUMMARY_STATS = ['n', 'geom_mean', 'geom_sem_factor', 'geom_sd_factor', 'error_mean', 'error_low', 'error_high', 'mean_dim', 'std_dim', 'n_spin_unknown', 'err_floor']     # analysis.summarize
-# The QSENSE curves a benchmark figure draws are rows of csv/cells.csv marked by role (owner, 2026-10-26: no CSV that another one holds): the
-# declared headline, non-adaptive uniform shot allocation at its settings, the [benchmark.variants], adaptive sampling over a fixed set of
-# sectors ([benchmark.fixed_sectors]), the headline with flat draws within each state ([benchmark.flat_draws_within_each_state]) and the
-# headline's sector admission with shots uniform over the active states ([benchmark.uniform_shots_over_active_states]); their replicates
-# are rows of csv/replicates.csv
+# the boolean columns of csv/cells.csv that mark the QSENSE curves a benchmark figure draws; their replicates are in csv/replicates.csv
 CURVE_ROLES = ('headline', 'uniform', 'variant', 'fixed_sectors', 'flat_draws_within_each_state', 'uniform_shots_over_active_states')
-# The UCJ-SQD rows are csv/ucj_variants.csv: every orbital frame, marked as in the declared frame ([benchmark.ucj] frame: the tables and the
-# dimension comparison), the headline's best reps at each budget, and each UCJ experiment's best (the benchmark figures)
+# the marks of the UCJ-SQD rows of csv/ucj_variants.csv: in the declared frame, the headline's best reps, each experiment's best
 UCJ_ROLES = ('declared_frame', 'headline_best', 'best_by_source')
 
 
@@ -64,12 +40,11 @@ def role_curves(cells: pd.DataFrame, role: str) -> pd.DataFrame:
     return cells[cells[role].astype(bool)][[*CURVE, 'shots', *SUMMARY_STATS]].reset_index(drop=True)
 
 
-POOLED = 'pool_alpha_and_beta_strings'       # UCJ_VARIANT's column for the U x U solve (2026-11-25); a table written before it has no such column
+POOLED = 'pool_alpha_and_beta_strings'       # UCJ_VARIANT's column of the U x U solve; a table written before it lacks the column
 
 
 def with_ucj_pooling(ucj: pd.DataFrame) -> pd.DataFrame:
-    """A UCJ-SQD table (csv/ucj_variants.csv, the ucj points of csv/replicates.csv) with :data:`POOLED`: a report written before the
-    column existed holds A x B rows only, so the column reads False there (``--only figures_and_tables`` on such a folder)."""
+    """A UCJ-SQD table with :data:`POOLED` as a boolean, False where a table written before the column lacks it."""
     if ucj.empty and not len(ucj.columns):
         return ucj
     if POOLED not in ucj:
@@ -81,8 +56,7 @@ def with_ucj_pooling(ucj: pd.DataFrame) -> pd.DataFrame:
 
 
 def ucj_curve_name(row: Mapping[str, Any]) -> str:
-    """A UCJ-SQD curve's name (plots.identity_name over UCJ_VARIANT): the pooling only when on, as the token ``poolalphaandbetastrings``
-    of its experiment name after the spin splitting, so that no A x B curve's name changes."""
+    """A UCJ-SQD curve's name over UCJ_VARIANT, with the token ``poolalphaandbetastrings`` only when pooled, so A x B names stay."""
     from .plots import identity_name
     before = [c for c in UCJ_VARIANT[:UCJ_VARIANT.index(POOLED)]]
     after = [c for c in UCJ_VARIANT[UCJ_VARIANT.index(POOLED) + 1:]]
@@ -92,8 +66,7 @@ def ucj_curve_name(row: Mapping[str, Any]) -> str:
 
 
 def pooling_pinned(name: str, ucj: pd.DataFrame, selection: Mapping[str, Any]) -> None:
-    """The U x U and the A x B solve of the same samples are two curves: a study whose UCJ experiments (``ucj``, its eligible rows) hold
-    both must name the one it draws in ``[benchmark.ucj.curve]`` (or ``[benchmark.ucj]``; ``selection``), or the report stops here."""
+    """Raise unless ``selection`` pins :data:`POOLED` where the eligible UCJ rows ``ucj`` hold both the U x U and the A x B solve."""
     if POOLED in ucj and ucj[POOLED].astype(bool).nunique() > 1 and POOLED not in selection:
         raise ValueError(f'{name}: the UCJ-SQD experiments hold runs with the alpha and beta strings pooled (U x U) and without (A x B); '
                          f'pin one in [benchmark.ucj.curve] ({POOLED} = [true] or [false])')
@@ -118,8 +91,7 @@ def ucj_role(ucj: pd.DataFrame, role: str) -> pd.DataFrame:
 
 
 def mark(table: pd.DataFrame, rows: pd.DataFrame, keys: list[str], role: str) -> pd.DataFrame:
-    """``table`` with a boolean column ``role``: true on the rows ``rows`` holds (by ``keys``), each of which must be one row of ``table`` with
-    the same replicate count ``n`` (a role is whole cells: a selection that keeps some replicates of a cell would be drawn as the whole cell)."""
+    """``table`` with a boolean column ``role``, true on the rows ``rows`` holds by ``keys``; each must be one whole cell of ``table``."""
     table = table.copy()
     if rows.empty:
         table[role] = False
@@ -133,6 +105,8 @@ def mark(table: pd.DataFrame, rows: pd.DataFrame, keys: list[str], role: str) ->
         raise ValueError(f'{role}: a curve point keeps only some replicates of its cell (a selection inside a cell, e.g. by replicate)')
     table[role] = table.index.isin(matched['index'])
     return table
+
+
 CCSD_COLUMNS = ['ccsd_status', 'ccsd_status_source']
 
 
@@ -143,6 +117,7 @@ def with_ccsd_status(summary: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
 
 
 def regenerate_ucj(study: Study, *, dry_run: bool = False) -> None:
+    """Run every declared UCJ generation recipe again (``-f``); ``dry_run`` prints the commands."""
     from .sweep import plan, execute
     recipes = [e for e in study.experiments.values() if e.generate and e.driver == 'ucj']
     if not recipes:
@@ -152,8 +127,7 @@ def regenerate_ucj(study: Study, *, dry_run: bool = False) -> None:
 
 
 def experiments_as_conditions(study: Study, settings: Mapping[str, Any]) -> dict[str, Any]:
-    """``settings`` with ``experiment`` (one experiment name, or a list of them: e.g. one per group of systems when each group ran its own
-    experiment) replaced by the ``condition`` column it selects."""
+    """``settings`` with ``experiment`` (a name or a list of names) replaced by the ``condition`` column it selects."""
     selection = dict(settings)
     if 'experiment' in selection:
         names = selection.pop('experiment')
@@ -162,19 +136,16 @@ def experiments_as_conditions(study: Study, settings: Mapping[str, Any]) -> dict
 
 
 def headline_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame, *, what: str = 'Headline') -> tuple[pd.DataFrame, dict[str, Any]]:
-    """The declared headline's rows, checked to differ only in the scorer and the rounds within each seniority set it lists. Exact PT is
-    limited to the variant that ``[benchmark] exact_pt_amplitude_access`` names; the returned selection records it. ``what`` names the
-    declaration in the errors."""
+    """(rows, selection) of the declared headline, checked to vary only in scorer and rounds per seniority set; ``what`` names it in errors."""
     selection = experiments_as_conditions(study, settings)
-    selection.update(exact_pt_filter(study))       # exact PT without (default) or with amplitude access, or both: [benchmark] exact_pt_amplitude_access
+    selection.update(exact_pt_filter(study))       # the exact-PT variant [benchmark] exact_pt_amplitude_access names
     q = select(data, selection)
     if q.empty:
         return q, selection
     spans = [HEADLINE_SETS] if isinstance(settings.get(HEADLINE_SETS), list) and len(settings[HEADLINE_SETS]) > 1 else []
     fixed = [c for c in CELL if c not in ('shots', 'system', 'condition', 'group', *HEADLINE_VARIES, *spans)]
     for system, group in q.groupby(['system', *spans]):
-        # the values a knob takes across scorers must agree (missing: the scorer has no such knob), and each scorer must be
-        # single-valued in its own
+        # a knob takes one value across scorers (missing: not a knob of that scorer) and within each scorer
         shared = [c for c in fixed if group[c].dropna().nunique() > 1]
         own = [c for c in fixed if any(g[c].nunique(dropna=False) > 1 for _, g in group.groupby('scorer'))]
         if shared or own or group['condition'].nunique() > 1:
@@ -185,8 +156,7 @@ def headline_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame,
 
 
 def fixed_sector_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """The rows of ``[benchmark.fixed_sectors]``: adaptive sampling over a fixed set of sectors (every sector of the seniority set from round 1,
-    no sector growth or admission), selected and checked as the headline is (:func:`headline_rows`)."""
+    """The rows of ``[benchmark.fixed_sectors]``, selected as the headline; they must fund every sector from round 1."""
     rows, selection = headline_rows(study, settings, data, what='benchmark.fixed_sectors')
     if len(rows) and sector_kinds(rows) != {'fixed'}:
         raise ValueError(f'benchmark.fixed_sectors selects runs that grow or admit sectors ({sorted(rows.condition.unique())}); '
@@ -195,8 +165,7 @@ def fixed_sector_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFr
 
 
 def flat_draw_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """The rows of ``[benchmark.flat_draws_within_each_state]``: runs whose states drew each listed determinant with probability 1/n instead
-    of |c|^2 (``flat_sampling_within_each_state``), selected and checked as the headline is (:func:`headline_rows`)."""
+    """The rows of ``[benchmark.flat_draws_within_each_state]``, selected as the headline; their states draw each determinant with probability 1/n."""
     rows, selection = headline_rows(study, settings, data, what='benchmark.flat_draws_within_each_state')
     if len(rows) and not rows.get('flat_sampling_within_each_state', pd.Series(False, index=rows.index)).eq(True).all():
         raise ValueError(f'benchmark.flat_draws_within_each_state selects runs with |c|^2 draws ({sorted(rows.condition.unique())}); '
@@ -205,8 +174,7 @@ def flat_draw_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame
 
 
 def uniform_over_active_state_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """The rows of ``[benchmark.uniform_shots_over_active_states]``: adaptive runs whose shots each round are split equally over the active
-    states (``method`` ``uniform_sectors``), selected and checked as the headline is (:func:`headline_rows`)."""
+    """The rows of ``[benchmark.uniform_shots_over_active_states]``, selected as the headline; method ``uniform_sectors``."""
     rows, selection = headline_rows(study, settings, data, what='benchmark.uniform_shots_over_active_states')
     if len(rows) and not rows['method'].eq('uniform_sectors').all():
         raise ValueError(f'benchmark.uniform_shots_over_active_states selects runs of {sorted(rows.method.unique())}; '
@@ -215,11 +183,7 @@ def uniform_over_active_state_rows(study: Study, settings: Mapping[str, Any], da
 
 
 def uniform_rows(data: pd.DataFrame, q: pd.DataFrame, senset: str | None = None) -> pd.DataFrame:
-    """Non-adaptive uniform sampling (method ``uniform``: every state of the seniority set, no rounds, no sector growth) at each headline system's
-    settings: every knob the headline fixes takes the headline's value, or does not apply to uniform sampling (the registry says so: rounds, window,
-    sector growth; or the value is missing), so a sector-growth headline gets the uniform runs of its no-growth experiment. The headline's own experiment
-    is preferred when several experiments ran it; a system without such rows has no uniform curve. ``senset`` (``[benchmark] uniform_senset``; owner, 2026-10-31):
-    the uniform curve's seniority set, when it is not the headline's."""
+    """Non-adaptive uniform sampling at each headline system's settings, the headline's experiment first; ``senset`` replaces its seniority set."""
     uniform = data[data['method'].eq('uniform') & data['system'].isin(q['system'])]
     fixed = [c for c in CELL if c not in ('shots', 'system', 'condition', 'group', *HEADLINE_VARIES) and c in data
              and (c not in KNOBS or KNOBS[c].applies({'method': 'uniform'}))]
@@ -240,10 +204,9 @@ def uniform_rows(data: pd.DataFrame, q: pd.DataFrame, senset: str | None = None)
 
 
 def variant_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame, q: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Rows of the variants figure (``[benchmark.variants]``): every QSENSE configuration on the headline's systems and frame, at the headline's
-    rotation and exact-PT variant, the headline among them; uniform sampling is left to its own curve (:func:`uniform_rows`). ``knobs_held_at_headline`` keeps only the headline's value of each knob it names (a row
-    the knob does not apply to passes, as in :func:`analysis.select`); ``excluded_values`` drops the listed values of a knob. Further keys would
-    narrow the same selection. Every remaining knob must be single-valued within a curve (system, experiment, scorer, rounds, angles)."""
+    """(rows, selection) of ``[benchmark.variants]``: the adaptive QSENSE configurations at the headline's systems, frame and rotation.
+
+    ``knobs_held_at_headline`` keeps the headline's values; ``excluded_values`` drops values."""
     held = ['pp_rot', *settings.get('knobs_held_at_headline', [])]
     excluded = dict(settings.get('excluded_values', {}))
     rows = select(data[data['system'].isin(q['system']) & data['frame'].isin(q['frame']) & ~data['method'].eq('uniform')], exact_pt_filter(study))
@@ -258,8 +221,9 @@ def variant_rows(study: Study, settings: Mapping[str, Any], data: pd.DataFrame, 
     return rows, {'knobs_held_at_headline': held, 'excluded_values': excluded}
 
 
-def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, Any] | None = None, output_dir: str | Path | None = None,
-        force: bool = False, dry_run: bool = False, energy: str = "after") -> None:
+def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, SystemReference] | None = None,
+        output_dir: str | Path | None = None, force: bool = False, dry_run: bool = False, energy: str = "after") -> pd.DataFrame | None:
+    """Write the benchmark tables and the fairness manifest; returns the cells table, or None after a dry run."""
     if force:
         regenerate_ucj(study, dry_run=dry_run)
         if dry_run:
@@ -268,8 +232,7 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     csv, tables = output / 'csv', output / 'tables'
     csv.mkdir(parents=True, exist_ok=True)
     tables.mkdir(parents=True, exist_ok=True)
-    # These outputs are optional. Never leave a previous headline looking current
-    # after its declaration is removed or its new results are unavailable.
+    # optional outputs: a stale headline must not outlive its declaration or its results
     for name in ('headline_comparison', 'ucj_variants', 'replicates'):
         (csv / f'{name}.csv').unlink(missing_ok=True)
     refs = refs or study_references(study)
@@ -281,14 +244,12 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     cells.insert(0, 'curve_id', [identity_name({c: row[c] for c in CELL if c != 'shots'}) for _, row in cells.iterrows()])
     for role in CURVE_ROLES:
         cells[role] = False
-    points = []         # the replicates behind the uniform, variant and UCJ-SQD curves (the headline's: the figures take them from the runs)
+    points = []         # the replicates behind the companion and UCJ-SQD curves; the figures read the headline's from the runs
     ucj = prepare(attach_errors(load_ucj(study), refs), study)
     settings = study.sections.get('benchmark', {})
     hci_variants = hci(study, settings.get('hci'), refs, output)
     hci_variants.to_csv(csv / 'hci.csv', index=False)
-    # [benchmark.hci] singlet = true: the same grid with the singlet enforced, drawn beside it (an option, off by default and in every
-    # study: owner, 2026-11-23); a table of its own, so every comparison with HCI (criteria, matched dimension, baseline states) still
-    # reads hci.csv
+    # the singlet-enforced grid is a table of its own, so every comparison with HCI still reads hci.csv
     (csv / 'hci_singlet.csv').unlink(missing_ok=True)
     if (settings.get('hci') or {}).get('singlet', False):
         hci(study, settings['hci'], refs, output, singlet=True).to_csv(csv / 'hci_singlet.csv', index=False)
@@ -357,8 +318,7 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
                     manifest['warnings'].append('Declared benchmark.uniform_shots_over_active_states curve has no processed results yet.')
                 cells = mark(cells, summarize(rows, [*CURVE, 'shots']), [*CURVE, 'shots'], 'uniform_shots_over_active_states')
                 points.append(replicate_points(rows, [*CURVE, 'shots']).assign(curves='uniform_shots_over_active_states'))
-            # UCJ is not given the headline's rotation: its best ``reps`` at each budget, reported before rotation unless
-            # ``[benchmark.ucj] rotated = true`` (then the rotation ``pp_rot`` pins); recorded in the comparison as ``pp_rot_ucj``.
+            # UCJ's best reps at each budget, at its own rotation (``pp_rot_ucj`` in the comparison)
             variants = with_ccsd_status(summarize(candidates[candidates.system.isin(q.system)], UCJ_SUMMARY), candidates)
             best = select(variants, curve_filter).sort_values('geom_mean').drop_duplicates(['system', 'shots'])
             ucj_table = mark(ucj_table, best, UCJ_SUMMARY, 'headline_best')
@@ -394,6 +354,7 @@ def step_of_a_report(inputs: ReportInputs) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """``python -m sqdlab.benchmark <study> [-f [--dry-run]] [--output-dir DIR]``."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('study')
     parser.add_argument('-f', '--force', action='store_true', help='Regenerate UCJ baseline results')

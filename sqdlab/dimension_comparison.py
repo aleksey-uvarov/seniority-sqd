@@ -1,7 +1,6 @@
-"""Bracketed log-log dimension comparisons; no extrapolated accuracy claims.
+"""The dimension at which every QSENSE, UCJ-SQD and HCI curve reaches chemical accuracy, interpolated log-log, never extrapolated.
 
-Writes ``csv/dimension_at_accuracy.csv`` (dimension at chemical accuracy of every QSENSE, UCJ and HCI curve); :func:`compare` gives the
-QSENSE error interpolated at each HCI dimension, which ``tables.matched_dimension_table`` prints."""
+Writes ``csv/dimension_at_accuracy.csv``; :func:`compare` also gives the QSENSE error at each HCI dimension."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -12,7 +11,7 @@ import pandas as pd
 from .benchmark import ucj_curve_name, ucj_role
 from .config import Study
 from .analysis import separating_knobs
-from .plots import identity_name, knobs_text, level_label, scorer_style
+from .plots import knobs_text, level_label, scorer_style
 from .store import read
 from .extension_points import ReportInputs, analysis_step
 
@@ -31,9 +30,8 @@ def interpolate_error(curve: pd.DataFrame, dimension: float) -> float:
     return float(np.exp(np.interp(np.log(dimension), np.log(good.index), good.values)))
 
 
-def accuracy_dimension(curve: pd.DataFrame, threshold: float) -> dict:
-    """The dimension at which a curve first reaches ``threshold``: interpolated between the bracketing observations, an
-    upper bound if the smallest observed dimension is already accurate, never extrapolated."""
+def accuracy_dimension(curve: pd.DataFrame, threshold: float) -> dict[str, float | str]:
+    """The dimension at which a curve first reaches ``threshold`` (Ha): interpolated between bracketing points, or an upper bound."""
     good = positive(curve).sort_values('dim')
     below = good[good.err <= threshold]
     if below.empty:
@@ -93,7 +91,7 @@ def compare(study: Study, output: str | Path) -> tuple[pd.DataFrame, pd.DataFram
 
 
 def run(study: Study, output: str | Path) -> pd.DataFrame:
-    """Write csv/dimension_at_accuracy.csv (the tables read it); the matched-dimension comparison is a table (tables.matched_dimension_table)."""
+    """Write csv/dimension_at_accuracy.csv, which the tables read, and return it."""
     threshold_table, _ = compare(study, output)
     threshold_table.to_csv(Path(output) / 'csv' / 'dimension_at_accuracy.csv', index=False)
     return threshold_table
