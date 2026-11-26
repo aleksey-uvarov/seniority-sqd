@@ -493,16 +493,36 @@ def score_selection(selection: Mapping[str, Any]) -> dict:
     return {k: v for k, v in selection.items() if k != 'rounds'}
 
 
+def round_score_tables(study: Study, output: Path, selection: Mapping[str, Any],
+                       name: str) -> list[tuple[float, pd.DataFrame, list[tuple[str, tuple, str, pd.DataFrame]], list[str]]]:
+    """Per round count R of the headline experiment: (R, its rows of ``name``, its panel rows, its scores); none without a headline."""
+    table = restrict(read_rounds(output, name), score_selection(selection)) if 'condition' in selection else pd.DataFrame()
+    if table.empty:
+        return []
+    table = add_scorer(table)
+    figures = []
+    for count in sorted(table['rounds'].dropna().unique()):
+        at = table[table['rounds'] == count]
+        figures.append((count, at, score_rows(study, at), [c for c in ROUND_SCORE_TEXT if c in set(at.score)]))
+    return figures
+
+
+def admission_thresholds(rows: pd.DataFrame, score: str) -> np.ndarray:
+    """The admission thresholds of the runs in ``rows`` that gate on ``score``, in order of appearance."""
+    gating = rows[rows.sector_admission_scorer == score.removeprefix('admission_')] if 'sector_admission_scorer' in rows else rows.iloc[:0]
+    return gating.sector_admission_threshold.dropna().unique()
+
+
+def score_columns_text(scores: list[str]) -> str:
+    """The caption clause on a round-score figure's columns and what each score is, ending a sentence."""
+    columns = ' and a column per score (each column on one scale)' if len(scores) > 1 else ''
+    return columns + ': ' + '; '.join(ROUND_SCORE_TEXT[score][1] for score in scores) + '. '
+
+
 def round_score_statistics(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
     """Per round, the mean and median over the states of each round score of the headline experiment; a figure per R, a column per score."""
-    statistics = restrict(read_rounds(output, 'round_score_statistics'), score_selection(selection)) if 'condition' in selection else pd.DataFrame()
-    if statistics.empty:
-        return []
-    statistics = add_scorer(statistics)
     made = []
-    for count in sorted(statistics['rounds'].dropna().unique()):
-        at = statistics[statistics['rounds'] == count]
-        cells, scores = score_rows(study, at), [c for c in ROUND_SCORE_TEXT if c in set(at.score)]
+    for count, at, cells, scores in round_score_tables(study, output, selection, 'round_score_statistics'):
         fig, axes = plots.grid(len(cells), len(scores), panel=(4.2, 3.2), sharex=True, sharey='col')
         gaps: dict[str, int] = {}
         for i, (_, _, title, part) in enumerate(cells):
@@ -515,8 +535,7 @@ def round_score_statistics(study: Study, output: Path, selection: Mapping[str, A
                     ax.plot([], [], ls='-', color=color, label=f'{shots_label(shots)} shots')
                 for column in ('mean', 'median'):
                     gaps[f'{" ".join(title.split())}, {SCORE_SHORT[score][0]} {column}'] = gaps_of(rows, ['shots', 'round'], column)
-                gating = rows[rows.sector_admission_scorer == score.removeprefix('admission_')] if 'sector_admission_scorer' in rows else rows.iloc[:0]
-                for threshold in gating.sector_admission_threshold.dropna().unique():
+                for threshold in admission_thresholds(rows, score):
                     plots.reference_line(ax, threshold, 'admission threshold', vertical=False)
                 short, unit = SCORE_SHORT[score]
                 ax.set(yscale='log', xlabel='Adaptive round' if i == len(cells) - 1 else '',
@@ -528,9 +547,8 @@ def round_score_statistics(study: Study, output: Path, selection: Mapping[str, A
         plots.legend_below(fig, axes, columns=4)
         made.append(emit(fig, output, f'diagnostics/round_scores_rounds{int(count)}',
                          f'Round scores per adaptive round at R = {int(count)} rounds: the mean (solid) and median (dashed) over the states of the round, a row '
-                         'per system and configuration of the headline' + (' and a column per score (each column on one scale)' if len(scores) > 1 else '') + ': '
-                         + '; '.join(ROUND_SCORE_TEXT[score][1] for score in scores) + '. '
-                         f'Colour: the shot budget; {seeds_mean_text()}. A candidate is scored again every '
+                         'per system and configuration of the headline' + score_columns_text(scores)
+                         + f'Colour: the shot budget; {seeds_mean_text()}. A candidate is scored again every '
                          'round until admitted. ' + gap_text(gaps).replace('those seeds are triangles', 'those seeds are triangles (hollow: a median)')
                          + ' Values per run and round, with the counts, exact zeros, standard deviation (ddof = 1), quartiles and extremes, '
                          f'in {csv_file("round_score_statistics")}.', at, headline_text(score_selection(selection)), result=False,
@@ -540,21 +558,14 @@ def round_score_statistics(study: Study, output: Path, selection: Mapping[str, A
 
 def round_score_distribution(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
     """The distribution over the states of each round score, a line per round, headline experiment; a figure per R, a column per score."""
-    counts_table = restrict(read_rounds(output, 'round_score_histogram'), score_selection(selection)) if 'condition' in selection else pd.DataFrame()
-    if counts_table.empty:
-        return []
-    counts_table = add_scorer(counts_table)
     first = int(np.searchsorted(SCORE_BIN_EDGES, DISPLAY_FLOOR_LOG10 - 1e-9))      # the first bin above the display floor
     made = []
-    for count in sorted(counts_table['rounds'].dropna().unique()):
-        at = counts_table[counts_table['rounds'] == count]
-        cells, scores = score_rows(study, at), [c for c in ROUND_SCORE_TEXT if c in set(at.score)]
+    for count, at, cells, scores in round_score_tables(study, output, selection, 'round_score_histogram'):
         fig, axes = plots.grid(len(cells), len(scores), panel=(4.4, 3.4), sharex='col', sharey='col')
         for i, (_, _, title, part) in enumerate(cells):
             for j, score in enumerate(scores):
                 ax, rows = axes[i, j], part[part.score == score]
-                gating = rows[rows.sector_admission_scorer == score.removeprefix('admission_')] if 'sector_admission_scorer' in rows else rows.iloc[:0]
-                thresholds = sorted(gating.sector_admission_threshold.dropna().unique())
+                thresholds = sorted(admission_thresholds(rows, score))
                 for r, cell in rows.groupby('round'):
                     pooled = cell.groupby(['log10_low', 'log10_high'])['count'].sum().reset_index()
                     total = pooled['count'].sum()
@@ -579,9 +590,8 @@ def round_score_distribution(study: Study, output: Path, selection: Mapping[str,
                 ax.legend(fontsize=plots.text_size(6.5), frameon=False, loc='upper left', bbox_to_anchor=(0, 0), bbox_transform=below_axes)
         made.append(emit(fig, output, f'diagnostics/round_score_distribution_rounds{int(count)}',
                          f'Distribution of the round scores over the states of each adaptive round at R = {int(count)} rounds, a row per system and '
-                         'configuration of the headline' + (' and a column per score (each column on one scale)' if len(scores) > 1 else '') + ': '
-                         + '; '.join(ROUND_SCORE_TEXT[score][1] for score in scores) + '. '
-                         'The rows of every shot budget and seed of the headline experiment are pooled (bins of a quarter decade; '
+                         'configuration of the headline' + score_columns_text(scores)
+                         + 'The rows of every shot budget and seed of the headline experiment are pooled (bins of a quarter decade; '
                          'dotted: the admission threshold of the runs that gate on the score; scores at or below 1e-16, numerical zeros of symmetry-forbidden '
                          'couplings or states with nothing left to draw, are counted in the legend and not drawn). A candidate is scored again every round '
                          'until admitted, so the admission rows of a round are the candidates still outside; the allocation rows are the admitted states. '
