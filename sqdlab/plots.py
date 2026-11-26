@@ -723,6 +723,9 @@ def part_kind(part: str) -> str:
         at = _top_level(part, token)
         if at > 0:
             return part[:at].strip().lower()
+    symbol = re.match(r'\$\s*([^=$]+?)\s*=', part.strip())      # a math setting, ``$b = 10^{4}$``: its symbol
+    if symbol:
+        return '$' + symbol[1].strip().lower()
     count = re.match(r'[\d.]+(?:[-\u2013][\d.]+)?\s+([A-Za-z]+)\b', part.strip())     # also '3 replicates (5 at 1e8)'
     if count:
         return '# ' + count[1].rstrip('s')
