@@ -62,8 +62,7 @@ def certain_cost(costs: np.ndarray, log_miss: np.ndarray) -> float:
 
 def union_bound_quantile(costs: np.ndarray, log_miss: np.ndarray, gamma: float, order: str = 'ratio') -> dict[str, float]:
     """The union bound on the (1 - gamma) quantile of E_samp (Ha), with |K| (``costly``) and the smallest -log pi_C over K.
-    K: the longest leading run, in ``order``, whose miss probabilities sum to at most gamma, whatever the dependence between misses.
-    ``order``: 'ratio' (e_C / pi_C, largest first) or 'cost' (costliest first, the declared form)."""
+    K: the longest leading run in ``order`` with sum pi_C <= gamma, 'ratio' (e_C / pi_C, largest first) or 'cost' (costliest first)."""
     if order == 'ratio':
         with np.errstate(divide='ignore'):
             order = np.argsort(-(np.log(np.maximum(costs, 1e-300)) - log_miss), kind='stable')

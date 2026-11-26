@@ -59,7 +59,8 @@ class FrameWeights:
         self.vector = reference.civec().ravel()
         norb = active_space(fcidump)[0]
         if cistring.num_strings(norb, nelec[0]) * cistring.num_strings(norb, nelec[1]) != self.vector.size:
-            raise ValueError(f'{fcidump}: the FCI vector has {self.vector.size} entries, not the determinants of {norb} orbitals and {nelec} electrons')
+            raise ValueError(f'{fcidump}: the FCI vector has {self.vector.size} entries, '
+                             f'not the determinants of {norb} orbitals and {nelec} electrons')
         self.norb, self.nelec = norb, tuple(nelec)
         alpha = cistring.make_strings(range(norb), nelec[0]).astype(np.int64)[:, None]
         beta = cistring.make_strings(range(norb), nelec[1]).astype(np.int64)[None, :]
@@ -146,7 +147,8 @@ def compute(study: Study, runs: pd.DataFrame, output: str | Path) -> tuple[pd.Da
                                         'run': int(row['run']), 'listed_by_the_run': listed, 'uid': rows['uid'],
                                         'lead_sen': [bin(int(m)).count('1') for m in every], 'open_shell_orbitals': [orbitals_text(m) for m in every],
                                         'ndets': space.pattern_size[every], 'first_active_round': rows['first_active_round'],
-                                        'shots_total': rows['shots_total'].fillna(0).astype(int), 'dets_seen': rows['dets_seen'].fillna(0).astype(int),
+                                        'shots_total': rows['shots_total'].fillna(0).astype(int),
+                                        'dets_seen': rows['dets_seen'].fillna(0).astype(int),
                                         'exact_weight': space.pattern_weight[every], 'exact_weight_missing': rows['exact_weight_missing']}))
             if group.get('remaining_exact_weight_per_round'):
                 by_round, round_check = states_by_round(group, row, table, masks, space, missing)
@@ -158,8 +160,8 @@ def compute(study: Study, runs: pd.DataFrame, output: str | Path) -> tuple[pd.Da
     histogram = (pd.concat(histograms, ignore_index=True) if histograms else pd.DataFrame(
         columns=['setting', 'run', 'round', 'score', 'log10_low', 'log10_high', 'count']))
     by_round_table = pd.concat(by_rounds, ignore_index=True) if by_rounds else pd.DataFrame(columns=BY_ROUND_COLUMNS)
-    return (state_table[STATE_COLUMNS], with_verdicts(pd.DataFrame(checks)), histogram[['setting', 'run', 'round', 'score', 'log10_low', 'log10_high', 'count']],
-            by_round_table)
+    return (state_table[STATE_COLUMNS], with_verdicts(pd.DataFrame(checks)),
+            histogram[['setting', 'run', 'round', 'score', 'log10_low', 'log10_high', 'count']], by_round_table)
 
 
 def states_by_round(group: Mapping[str, Any], row: Mapping[str, Any], table: pd.DataFrame, masks: np.ndarray, space: FrameWeights,
@@ -208,9 +210,11 @@ def states_by_round(group: Mapping[str, Any], row: Mapping[str, Any], table: pd.
         uids[at] = rounds['uid'].to_numpy()
         listed = np.zeros(len(every), dtype=bool)
         listed[at] = True
-        frames.append(pd.DataFrame({'setting': group['name'], 'system': str(row['system']), 'seed': int(row['seed']), 'replicate': int(row['replicate']),
+        frames.append(pd.DataFrame({'setting': group['name'], 'system': str(row['system']), 'seed': int(row['seed']),
+                                    'replicate': int(row['replicate']),
                                     'run': int(row['run']), 'round': number, 'space_of_round': exported_rounds[k], 'listed_in_round': listed,
-                                    'uid': uids, 'lead_sen': [bin(int(m)).count('1') for m in every], 'open_shell_orbitals': [orbitals_text(m) for m in every],
+                                    'uid': uids, 'lead_sen': [bin(int(m)).count('1') for m in every],
+                                    'open_shell_orbitals': [orbitals_text(m) for m in every],
                                     'ndets': space.pattern_size[every], **{n: v.astype(int) for n, v in values.items()},
                                     'exact_weight': space.pattern_weight[every], 'exact_weight_missing': missing}))
     by_round = pd.concat(frames, ignore_index=True)[BY_ROUND_COLUMNS]
@@ -235,7 +239,8 @@ def with_verdicts(checks: pd.DataFrame) -> pd.DataFrame:
     names = ['ok_partition', 'ok_exact_weights_sum_to_one', 'ok_shots', 'ok_funded_states']
     if 'missing_weight_sum' in out:
         listed_inside = out['exact_weight_sum'] - out['missing_weight_sum']
-        out['ok_missing_weights'] = (out['missing_weight_sum'] - (1.0 - out['weight_inside'] - out['weight_on_unlisted_patterns'])).abs() <= CHECK_TOLERANCE
+        out['ok_missing_weights'] = ((out['missing_weight_sum'] - (1.0 - out['weight_inside'] - out['weight_on_unlisted_patterns'])).abs()
+                                     <= CHECK_TOLERANCE)
         out['ok_every_diagonalized_determinant_has_a_state'] = out['diagonalized_determinants_without_a_state'] == 0
         out['ok_frame'] = out['final_state_in_the_sampling_frame'].astype(bool)
         out['inside_weight_on_listed_states'] = listed_inside

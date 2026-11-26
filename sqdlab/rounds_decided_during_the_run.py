@@ -1,26 +1,9 @@
-"""Runs whose number of rounds and shots per round are decided during the run (main.py --rounds_policy until_energy_lowering_below_threshold
-with a score-driven --shots_per_round_policy; adaptive_round_policies): what the ``[rounds_decided_during_the_run]`` figures and table read.
-
-Such a run has neither N nor R: it ends after the first round r >= 2 with E0_{r-1} - E0_r < epsilon_1, and the highest-scored state (b_max) or
-the lowest-scored funded state (b_min, above the score floor when one is set) gets b shots in each round, every other funded state in
-proportion to its score. A declared figure group (``[[rounds_decided_during_the_run.figure]]``: ``name``, ``title``, ``experiments``) draws
-one curve per (experiment, scorer) whose points are the levels of the knobs the experiment lists (b, epsilon_1, ...), each cell at the mean
-of its replicates' shots used (analysis.prepare) and each replicate at its own. Over seeds, an error is averaged geometrically and a shot
-count or a dimension arithmetically (owner, 2026-11-23: a cost adds up).
-
-A factorial grid of such runs (plan docs/unsolved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md) declares its factors
-(``[[rounds_decided_during_the_run.factor]]``: ``name``, the run ``column``, ``label``, ``unit``, the ``levels`` in order, the ``reference``
-level, ``rank_by_least_work`` (the owner's step 3, plan 3.5: per level, 0 for the least work or new formalism; equal ranks are the owner's
-choice); the score floor by level, low / middle / high, with its ``values`` per allocation scorer) and its sub-designs
-(``[[rounds_decided_during_the_run.design]]``: ``name``, ``experiment``, the ``factors`` that vary in it). A decision of ``kind = "factor"``
-compares the levels of one factor in every design that varies it. :func:`factorial_runs` is the run table with the criteria (CRITERIA);
-:func:`factor_effects` the paired effects (plan section 3.2) and their verdicts (3.3): the seed is the independent unit, and two runs pair
-when they share the seed and the level of every other factor of their design.
-"""
+"""The analysis of runs whose rounds and shots per round are decided during the run: figure groups, factors, designs, paired effects,
+verdicts, picks and configurations. Over seeds, an error is averaged geometrically, a shot count or a dimension arithmetically."""
 from __future__ import annotations
 
 import itertools
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +14,7 @@ from scipy import stats
 from . import benchmark_curves, setting_diagnostics
 from .analysis import is_level, prepare
 from .benchmark import role_curves
+from .config import Study
 from .error_bound_runs import FIGURE_BOUND, report_bounds
 from .layout import REPO_ROOT
 from .plots import scorer_style
@@ -38,22 +22,19 @@ from .stats import bh_adjust, figure_error_mean, log_log_interpolation, sign_fli
 from .store import read
 from .extension_points import ReportInputs, analysis_step
 
-# the knobs whose levels an experiment of these runs can list in one sampling call (main.py writes them into its file names), as the
-# legends and the table write them
+# the knobs an experiment can list levels of in one sampling call, as the legends and tables write them
 LEVEL_KNOBS = {"shots_per_round_policy_fixed_shots": "$b$", "rounds_policy_energy_lowering_threshold": r"$\epsilon_1$",
                "shots_per_round_policy_score_floor": "score floor", "sector_admission_threshold": r"$\epsilon_2$"}
 RULES = {"fixed_shots_to_highest_scored_state": "highest-scored state gets $b$", "fixed_shots_to_lowest_scored_state":
          "lowest-scored funded state gets $b$", "fixed_shots_to_highest_scored_state_only": "only the highest-scored state gets $b$"}
 EPSILON_1 = "rounds_policy_energy_lowering_threshold"
-# the settings that make two runs of one seed different runs; two that differ in epsilon_1 alone are one run stopped at different rounds
+# the settings that make two runs of one seed different runs; two that differ in epsilon_1 alone are one run stopped at different
+# rounds, the larger epsilon_1 replaying the smaller one's rounds
 SETTINGS_OF_A_RUN = ("scorer", "shots_per_round_policy", "sector_admission_scorer", *LEVEL_KNOBS)
 
 
 def one_run_stopped_at_each_level(rows: pd.DataFrame, by: str) -> bool:
-    """Whether the runs of ``rows`` at the levels of ``by`` (the arms of a decision) that share a system and seed are one run stopped at
-    different rounds: they differ in epsilon_1 and in no other setting (SETTINGS_OF_A_RUN). A run at a larger epsilon_1 replays the rounds of
-    the run at a smaller one, round for round (8,064 of 8,064 grid pairs at 10 orbitals, 2026-11-21; replicate 1 at 14 orbitals, 2026-11-22),
-    so a line through such points joins the points of one run (owner, 2026-11-22: the points of one run are joined by a line)."""
+    """Whether the runs at ``by``'s levels that share a system and seed differ in epsilon_1 alone: one run, stopped at different rounds."""
     if EPSILON_1 not in rows or rows[by].nunique() < 2:
         return False
     settings = [c for c in SETTINGS_OF_A_RUN if c in rows and c != EPSILON_1]
@@ -63,8 +44,8 @@ def one_run_stopped_at_each_level(rows: pd.DataFrame, by: str) -> bool:
     return True
 
 
-def figure_groups(study: Any) -> list[Mapping[str, Any]]:
-    """The declared figure groups, each with the experiments' conditions (run-table names)."""
+def figure_groups(study: Study) -> list[Mapping[str, Any]]:
+    """The declared figure groups (``name``, ``title``, ``experiments``), each with its experiments' run-table names (``conditions``)."""
     spec = study.sections.get("rounds_decided_during_the_run", {})
     return [dict(group, conditions=[study.experiment(name).name for name in group["experiments"]]) for group in spec.get("figure", [])]
 
@@ -99,9 +80,8 @@ def varying_levels(frame: pd.DataFrame, by: list[str]) -> list[str]:
 
 
 def trajectories(round_runs: pd.DataFrame, round_metrics: pd.DataFrame, conditions: list[str]) -> pd.DataFrame:
-    """One row per (run, round) of the runs of ``conditions``: the round's shots and their running total, E0 of its solve, its error against
-    E_ref (``err_E0``, Ha, before any rotation) and the lowering of E0 from the round before (``lowering``, Ha; missing in round 1). A round
-    that funds no state (stop reason no_score_left) repeats the round before's E0 and is kept with 0 shots."""
+    """One row per run of ``conditions`` and round: shots, E0, its error ``err_E0`` against E_ref and its ``lowering`` from the round before (Ha).
+    A round that funds no state repeats the round before's E0 and is kept with 0 shots."""
     if round_runs.empty or round_metrics.empty:
         return pd.DataFrame()
     runs = round_runs[round_runs["condition"].isin(conditions)]
@@ -111,19 +91,15 @@ def trajectories(round_runs: pd.DataFrame, round_metrics: pd.DataFrame, conditio
     return rows.reset_index(drop=True)
 
 
-def trajectory_groups(study: Any) -> list[Mapping[str, Any]]:
-    """The declared per-round figures (``[[rounds_decided_during_the_run.trajectory]]``: ``name``, ``title``, ``experiments``; in a
-    factorial grid also ``held``, the level each other declared factor is held at, and ``stops_marked``, the factor of epsilon_1), each with
-    the experiments' conditions."""
+def trajectory_groups(study: Study) -> list[Mapping[str, Any]]:
+    """The declared per-round figures (``name``, ``title``, ``experiments``; in a grid ``held`` and ``stops_marked``), with their conditions."""
     spec = study.sections.get("rounds_decided_during_the_run", {})
     return [dict(group, conditions=[study.experiment(name).name for name in group["experiments"]]) for group in spec.get("trajectory", [])]
 
 
-def trajectory_selection(frame: pd.DataFrame, study: Any, group: Mapping[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """The rows of ``frame`` (runs or rounds, with ``scorer``) that a per-round figure draws, and those whose stops it marks: the group's
-    experiments at its ``held`` levels; with ``stops_marked``, the drawn rows are at the smallest epsilon_1 and the marked ones at the other
-    levels. A run at a larger epsilon_1 replays the rounds of the run at the smallest one that shares its seed and other settings, and stops
-    earlier (every one of the 8,064 such grid runs, 2026-11-21), so the smallest level's curves carry every level's rounds."""
+def trajectory_selection(frame: pd.DataFrame, study: Study, group: Mapping[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The rows a per-round figure draws and those whose stops it marks: the group's experiments at its ``held`` levels.
+    With ``stops_marked``, drawn at the smallest epsilon_1, whose runs replay every larger level's rounds, and marked at the others."""
     declared = factors(study)
     rows = frame[frame["condition"].isin(group["conditions"])]
     for name, level in group.get("held", {}).items():
@@ -136,11 +112,9 @@ def trajectory_selection(frame: pd.DataFrame, study: Any, group: Mapping[str, An
     return rows[drawn], rows[~drawn & at.notna().to_numpy()]
 
 
-def means_over_seeds(frame: pd.DataFrame, keys: list[str], errors: list[str], arithmetic: list[str] = ()) -> pd.DataFrame:
-    """Per group of ``keys`` (the figures' points): the figure mean of each of ``errors`` (sqdlab.stats.figure_error_mean: the geometric
-    mean, owner 2026-11-23) with the ends of its one-SD error bar (``<column>_low``, ``<column>_high``), the arithmetic mean of each of
-    ``arithmetic`` (shots and dimensions; owner, 2026-11-23) with its SD (``<column>_sd``), and the seeds they are over (``seeds``). A
-    geometric mean over a value at or below zero is missing, never taken over the other seeds (owner, 2026-10-26)."""
+def means_over_seeds(frame: pd.DataFrame, keys: list[str], errors: list[str], arithmetic: Sequence[str] = ()) -> pd.DataFrame:
+    """Per group of ``keys``: each of ``errors``'s figure mean with its one-SD bar, each of ``arithmetic``'s mean and SD, and ``seeds``.
+    A geometric mean over a value at or below zero is missing, never taken over the other seeds."""
     def summary(g: pd.DataFrame) -> pd.Series:
         out = {}
         for c in errors:
@@ -155,24 +129,20 @@ def means_over_seeds(frame: pd.DataFrame, keys: list[str], errors: list[str], ar
 
 
 def mean_trajectories(rounds: pd.DataFrame, curve_keys: list[str]) -> pd.DataFrame:
-    """Per curve (``curve_keys``) and round of :func:`trajectories` rows, over the seeds that reached the round: the figure mean of the
-    error of the round's solve (``err_E0``, Ha, before any rotation) and the arithmetic means of the shots drawn so far and of the
-    determinants the round diagonalized (``cumulative_unique_dets``: spin partners included; at the last round, the run's dimension)
-    (:func:`means_over_seeds`), with the seeds still running (``seeds``) and the curve's seeds (``seeds_of_curve``, those of round 1)."""
+    """Per curve and round over the seeds that reached it: ``err_E0``'s figure mean, the means of the shots so far and the dimension.
+    ``seeds``: the seeds still running; ``seeds_of_curve``: those of round 1."""
     means = means_over_seeds(rounds, [*curve_keys, "round"], ["err_E0"], [c for c in ("shots_cumulative", "cumulative_unique_dets") if c in rounds])
     means["seeds_of_curve"] = means.groupby(curve_keys, dropna=False)["seeds"].transform("max")
     return means
 
 
-def decisions(study: Any) -> list[Mapping[str, Any]]:
-    """The declared decisions between arms (``[[rounds_decided_during_the_run.decision]]``, kind paired or trade_off): one figure each.
-    Those of kind factor are :func:`factor_decisions`, those of kind policy :func:`policy_decisions`."""
+def decisions(study: Study) -> list[Mapping[str, Any]]:
+    """The declared decisions between arms (kind paired or trade_off), one figure each; the factor and policy kinds are read apart."""
     return [d for d in study.sections.get("rounds_decided_during_the_run", {}).get("decision", []) if d["kind"] in ("paired", "trade_off")]
 
 
-def arm_rows(study: Any, data: pd.DataFrame, arm: str) -> pd.DataFrame:
-    """The runs of one declared arm (``[rounds_decided_during_the_run.arms]``: its experiment and the values of the run columns that
-    select it), with the arm's name in ``arm``."""
+def arm_rows(study: Study, data: pd.DataFrame, arm: str) -> pd.DataFrame:
+    """The runs of one declared arm (its experiment and the run-column values that select it), with its name in ``arm``."""
     spec = dict(study.sections["rounds_decided_during_the_run"]["arms"][arm])
     rows = data[data["condition"] == study.experiment(spec.pop("experiment")).name]
     for column, value in spec.items():
@@ -180,13 +150,11 @@ def arm_rows(study: Any, data: pd.DataFrame, arm: str) -> pd.DataFrame:
     return rows.assign(arm=arm)
 
 
-# ── the factorial grid: factors, designs, the run table with its criteria, paired effects and verdicts ─────────────────────────────
+# ── the factorial grid: factors, designs, the run table with its criteria, paired effects and verdicts ──
 
-# The criteria a decision is read on (plan section 3.1), each lower-is-better: name -> (run-table column, label with its unit). The first
-# four put a run on the scale of a reference at its own shots or dimension (the reference curve interpolated in log-log between its stored
-# points; a run outside them is not scored on that criterion and is counted); the others are the raw outcomes. HCI from the AF seed is a
-# second dimension reference where the study has it ([2Fe-2S]; owner, 2026-11-20: "both HCI curves"); a study without it has no such rows.
-CRITERIA = {
+# the criteria, each lower-is-better: name -> (run column, label); the first four are ratios to a reference curve at the run's shots
+# or dimension, interpolated in log-log, missing outside its stored points; the AF-seeded HCI curve only where the study has it
+CRITERIA: dict[str, tuple[str, str]] = {
     "energy_for_the_shots": ("error_over_headline_error_at_the_same_shots",
                              "Error after rotation / fixed-$N$ headline error at the same shots"),
     "energy_for_the_dimension": ("error_over_hci_error_at_the_same_dimension",
@@ -203,77 +171,69 @@ CRITERIA = {
     "wall_time_with_every_state_rebuild_charged": ("t_end_to_end_with_every_state_rebuild_charged",
                                                    "Wall time, every state rebuild charged, one-off setup not (s)"),
 }
-HCI_SEEDS = {"error_over_hci_error_at_the_same_dimension": "hf", "error_over_af_seeded_hci_error_at_the_same_dimension": "af"}
-WITHIN_TEN_PERCENT = (0.9, 1.11)      # an effect A / B inside this range is "within 10 %" (plan 3.3), beside every verdict
+HCI_SEEDS = {"error_over_hci_error_at_the_same_dimension": "hf", "error_over_af_seeded_hci_error_at_the_same_dimension": "af"}   # -> HCI seed
+WITHIN_TEN_PERCENT = (0.9, 1.11)      # an effect A / B inside this range is "within 10 %", beside every verdict
 RELATIVE_TIE = 1e-9      # two runs whose criterion agrees to this (relative) are a tie: the same run, which stopped alike at both levels
 POOLED = "pooled"        # the `system` of a line pooled over the study's systems (N2: its three geometries, 21 seeds)
 
 
-def factors(study: Any) -> dict[str, Mapping[str, Any]]:
-    """The declared factors by name."""
+def factors(study: Study) -> dict[str, Mapping[str, Any]]:
+    """The declared factors by name: ``column``, ``label``, ``unit``, ``levels`` in order, ``reference`` and optional keys."""
     return {f["name"]: f for f in study.sections.get("rounds_decided_during_the_run", {}).get("factor", [])}
 
 
 ADMISSION_COLUMN = "sector_admission_threshold"
-# the admission threshold as the figures and tables write it when the study's factor of it has ``symbol_names_the_square_root`` (owner,
-# 2026-11-25: "let's stop showing epsilon2 with the squared root: just epsilon2 now"): the symbol names the threshold in Ha on the residual
-# norm, and every caption or box that uses it defines it once
-ADMISSION_DEFINITION = '$\\epsilon_2$: a sector is admitted when its residual norm, $\\sqrt{D_\\mathrm{res}}$, is above $\\epsilon_2$ (Ha)'
+# with symbol_names_the_square_root, epsilon_2 names the threshold in Ha on the residual norm, defined once in each caption or box
+ADMISSION_DEFINITION ='$\\epsilon_2$: a sector is admitted when its residual norm, $\\sqrt{D_\\mathrm{res}}$, is above $\\epsilon_2$ (Ha)'
 
 
-def admission_factor(study: Any) -> Mapping[str, Any] | None:
+def admission_factor(study: Study) -> Mapping[str, Any] | None:
     """The declared factor of the sector admission threshold, if any."""
     return next((f for f in factors(study).values() if f["column"] == ADMISSION_COLUMN), None)
 
 
-def admission_named_by_its_symbol(study: Any) -> bool:
-    """Whether the figures and tables write the admission threshold as $\\epsilon_2$ in Ha (its factor's ``symbol_names_the_square_root``)
-    rather than as $\\sqrt{\\epsilon_2}$."""
+def admission_named_by_its_symbol(study: Study) -> bool:
+    """Whether the texts write the admission threshold as $\\epsilon_2$ in Ha (``symbol_names_the_square_root``), not $\\sqrt{\\epsilon_2}$."""
     factor = admission_factor(study)
     return bool(factor and factor.get("symbol_names_the_square_root"))
 
 
-def admission_symbol(study: Any) -> str:
+def admission_symbol(study: Study) -> str:
     """The admission threshold's symbol in Ha as the texts write it: ``$\\epsilon_2$`` or ``$\\sqrt{\\epsilon_2}$``."""
     return "$\\epsilon_2$" if admission_named_by_its_symbol(study) else "$\\sqrt{\\epsilon_2}$"
 
 
-def admission_text(study: Any, level: float) -> str:
-    """A level of the admission threshold (Ha^2, as the runs record it) as the texts write it: ``$\\epsilon_2 = 10^{-3}$ Ha`` or
-    ``$\\sqrt{\\epsilon_2} = 10^{-3}$ Ha``."""
+def admission_text(study: Study, level: float) -> str:
+    """An admission level (Ha^2, as the runs record it) as the texts write it: ``$\\epsilon_2 = 10^{-3}$ Ha`` or with the square root."""
     return f"${admission_symbol(study).strip('$')} = {square_root(level)}$ Ha"
 
 
 def with_extension_levels(factor: Mapping[str, Any]) -> dict[str, Any]:
-    """``factor`` with its ``extension_levels`` (levels only a design's extension experiments have) among its levels, in descending order
-    of value like the declared ones (both thresholds are declared largest first)."""
+    """``factor`` with its ``extension_levels`` among its levels, largest value first like the declared thresholds."""
     levels = [*factor["levels"], *factor.get("extension_levels", [])]
     return dict(factor, levels=sorted(levels, key=float, reverse=True) if factor.get("extension_levels") else levels)
 
 
-def allocation_scorers_drawn(study: Any) -> list[str] | None:
-    """The shot allocation scorers the figures draw (``allocation_scorers_drawn`` of ``[rounds_decided_during_the_run]``; owner,
-    2026-11-23: the squared residual norm, a score in Ha^2, is not drawn, exact PT allocates); None, every scorer, when the study lists
-    none. The tables keep every scorer."""
+def allocation_scorers_drawn(study: Study) -> list[str] | None:
+    """The shot allocation scorers the figures draw (``allocation_scorers_drawn``); None for every scorer. The tables keep every scorer."""
     return study.sections.get("rounds_decided_during_the_run", {}).get("allocation_scorers_drawn")
 
 
-def drawn(frame: pd.DataFrame, study: Any) -> pd.DataFrame:
-    """The rows of ``frame`` (runs or rounds, with ``scorer``) whose shot allocation scorer the figures draw (:func:`allocation_scorers_drawn`)."""
+def drawn(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
+    """The rows of ``frame`` (runs or rounds, with ``scorer``) whose shot allocation scorer the figures draw."""
     scorers = allocation_scorers_drawn(study)
     return frame if scorers is None or "scorer" not in frame else frame[frame["scorer"].isin(scorers)]
 
 
-def figure_factors(study: Any) -> dict[str, Mapping[str, Any]]:
+def figure_factors(study: Study) -> dict[str, Mapping[str, Any]]:
     """:func:`factors` as the figures read them: the allocation scorer at the levels they draw (:func:`allocation_scorers_drawn`)."""
     scorers = allocation_scorers_drawn(study)
     return {name: dict(f, levels=[level for level in f["levels"] if level in scorers]) if scorers is not None and f["column"] == "scorer" else f
             for name, f in factors(study).items()}
 
 
-def scorers_not_drawn_text(study: Any, frame: pd.DataFrame) -> str:
-    """The caption sentence of a figure whose runs ``frame`` (before :func:`drawn`) include a shot allocation scorer it does not draw;
-    empty when they include none."""
+def scorers_not_drawn_text(study: Study, frame: pd.DataFrame) -> str:
+    """The caption sentence naming the scorers of ``frame`` (before :func:`drawn`) a figure does not draw; empty when there are none."""
     scorers = allocation_scorers_drawn(study)
     left_out = sorted(set(frame["scorer"].dropna()) - set(scorers)) if scorers is not None and "scorer" in frame else []
     if not left_out:
@@ -282,23 +242,20 @@ def scorers_not_drawn_text(study: Any, frame: pd.DataFrame) -> str:
             "the squared residual norm, a score in Ha$^2$; the tables keep them.")
 
 
-def designs(study: Any) -> list[Mapping[str, Any]]:
-    """The declared sub-designs, each with its experiment's run-table name (``condition``) and those of its extension experiments
-    (``extension_conditions``)."""
+def designs(study: Study) -> list[Mapping[str, Any]]:
+    """The declared sub-designs (``name``, ``experiment``, ``factors``) with their run-table names, ``condition`` and ``extension_conditions``."""
     spec = study.sections.get("rounds_decided_during_the_run", {})
     return [dict(d, condition=study.experiment(d["experiment"]).name,
                  extension_conditions=[study.experiment(e).name for e in d.get("extension_experiments", [])]) for d in spec.get("design", [])]
 
 
-def factor_decisions(study: Any) -> list[Mapping[str, Any]]:
-    """The declared decisions of ``kind = "factor"`` (the others are the first runs' arm decisions, :func:`decisions`)."""
+def factor_decisions(study: Study) -> list[Mapping[str, Any]]:
+    """The declared decisions of ``kind = "factor"``: the levels of one factor compared in every design that varies it."""
     return [d for d in study.sections.get("rounds_decided_during_the_run", {}).get("decision", []) if d["kind"] == "factor"]
 
 
 def factor_level(frame: pd.DataFrame, factor: Mapping[str, Any]) -> pd.Series:
-    """Each run's level of ``factor``, as declared (a run whose value is no declared level: missing). A factor with ``values`` (the score
-    floor) is declared by level, its values per allocation scorer (the ``scorer`` column): the level is the one whose value for the run's
-    scorer it is."""
+    """Each run's declared level of ``factor``, missing for an undeclared value; a factor with ``values`` has one value per level and scorer."""
     values = frame[factor["column"]]
     out = pd.Series(None, index=frame.index, dtype=object)
     if "values" in factor:
@@ -320,11 +277,10 @@ def level_label(factor: Mapping[str, Any], level: Any) -> str:
         return f"{level} {factor['label'].lower()}"
     symbol = factor["label"].strip("$") if factor["label"].startswith("$") else None
     if factor.get("square_root_unit") and factor.get("symbol_names_the_square_root"):
-        # the symbol names the threshold in that unit (owner, 2026-11-25: "just epsilon2 now"): $\epsilon_2 = 10^{-3}$ Ha
+        # the symbol names the threshold in that unit: $\epsilon_2 = 10^{-3}$ Ha
         return f"${symbol} = {square_root(level)}$ {factor['square_root_unit']}"
     if factor.get("square_root_unit"):
-        # epsilon_2 by its square root alone, in Ha (owner, 2026-11-23: admission stated on sqrt(D_res), in Ha; 2026-11-24: "just put it in
-        # Hartrees", not Ha^2 with the root beside it)
+        # epsilon_2 by its square root alone, in Ha, not Ha^2
         return f"$\\sqrt{{{symbol}}} = {square_root(level)}$ {factor['square_root_unit']}"
     number = power_of_ten(float(level))
     unit = f" {factor['unit']}" if factor.get("unit") and factor["unit"] != "shots" else ""
@@ -336,13 +292,10 @@ def square_root(level: float) -> str:
     return power_of_ten(float(f"{np.sqrt(float(level)):.2g}"))
 
 
-def factorial_runs(study: Any, data: pd.DataFrame, headline: pd.DataFrame, hci: pd.DataFrame, *, extension: bool = False) -> pd.DataFrame:
-    """The run table of the declared designs: one row per run, with its ``design``, ``system``, ``seed`` (the independent unit, shared by
-    every configuration of a system), the level of each factor its design varies (a column named by the factor), the outcomes and the
-    criteria (CRITERIA). ``headline``: the stored fixed-N headline curve (``benchmark.role_curves(cells, 'headline')``: per system, the
-    geometric-mean error at each budget and its mean dimension); ``hci``: the HCI table, of which the HF-seeded curve in the run's frame is
-    the reference on the dimension axis. ``extension``: the runs of the designs' extension experiments instead, each at an extension level
-    of at least one factor (a run at declared levels only would repeat a configuration of the complete grid)."""
+def factorial_runs(study: Study, data: pd.DataFrame, headline: pd.DataFrame, hci: pd.DataFrame, *, extension: bool = False
+                   ) -> pd.DataFrame:
+    """The run table of the declared designs: per run its design, system, seed, factor levels (a column per factor), outcomes and CRITERIA.
+    ``headline``: the stored fixed-N headline curve; ``hci``: the HCI table; ``extension``: the extension experiments' runs instead."""
     declared = {name: with_extension_levels(f) for name, f in factors(study).items()} if extension else factors(study)
     parts = []
     for design in designs(study):
@@ -370,7 +323,7 @@ def factorial_runs(study: Any, data: pd.DataFrame, headline: pd.DataFrame, hci: 
             for name in design["factors"]:
                 for level in factors(study)[name].get("extension_levels", []):
                     at_an_extension_level |= is_level(mine[name], level)
-            if not at_an_extension_level.all():
+            if not at_an_extension_level.all():     # a run at declared levels only repeats a configuration of the complete grid
                 raise ValueError(f"{design['name']}: {int((~at_an_extension_level).sum())} runs of its extension experiments at declared "
                                  "levels only (a configuration of the complete grid run again)")
     runs = with_criteria(runs, headline, hci)
@@ -380,9 +333,7 @@ def factorial_runs(study: Any, data: pd.DataFrame, headline: pd.DataFrame, hci: 
 
 
 def with_criteria(runs: pd.DataFrame, headline: pd.DataFrame, hci: pd.DataFrame) -> pd.DataFrame:
-    """``runs`` with the criteria of CRITERIA: the error after rotation over the stored fixed-N headline's at the run's shots used and at
-    its dimension, and over HCI's at its dimension, from each HCI seed the study has in the run's frame (HCI_SEEDS); missing where the run
-    lies outside the reference's stored points."""
+    """``runs`` with CRITERIA's ratios: the error after rotation over the headline's at its shots and dimension, over HCI's at its dimension."""
     runs = runs.copy()
     runs["system"] = runs["system"].astype(str)
     over = {"error_over_headline_error_at_the_same_shots": ("shots_used", "shots"),
@@ -420,14 +371,13 @@ def level_pairs(factor: Mapping[str, Any]) -> list[tuple[Any, Any]]:
 
 
 def matched_pairs(runs: pd.DataFrame, design: Mapping[str, Any], factor: str, a: Any, b: Any, criterion: str) -> pd.DataFrame:
-    """One row per system, seed and combination of the design's other factors that has a run at ``a`` or at ``b``: the criterion's value
-    at each (``a``, ``b``; missing where that run is missing or the criterion does not score it), and ``present`` (both runs exist). When
-    ``runs`` has an ``extension`` column (:func:`factor_effects` with extension runs): ``extension``, whether either run is one."""
+    """Per system, seed and combination of the design's other factors: the criterion at levels ``a`` and ``b``, and ``present`` (both ran).
+    With an ``extension`` column in ``runs``: ``extension``, whether either run is an extension run."""
     column = CRITERIA[criterion][0]
     rows = runs[runs["design"] == design["name"]]
     keys = ["system", "seed", *(f for f in design["factors"] if f != factor)]
 
-    def at(level, value=column):
+    def at(level: Any, value: str = column) -> pd.Series:
         side = rows[rows[factor] == level]
         if side.duplicated(keys).any():
             raise ValueError(f"{design['name']}: several runs share {keys} at {factor} = {level}; one run per seed and configuration")
@@ -443,12 +393,8 @@ def matched_pairs(runs: pd.DataFrame, design: Mapping[str, Any], factor: str, a:
 
 
 def paired_effect_of_levels(pairs: pd.DataFrame, units: list[str]) -> tuple[dict[str, Any], pd.Series]:
-    """The effect of A against B over ``pairs`` (:func:`matched_pairs`), and the log difference of each independent unit (``units``: system
-    and seed). Per unit, d = the mean over its matched combinations of log(A) - log(B); effect A / B = exp(mean d), its 95 % interval by
-    Student t on the d (units - 1 degrees of freedom), the exact two-sided sign-flip p over the units with its floor. Counts over the
-    matched pairs: A lower, equal (RELATIVE_TIE), higher; a combination with a run missing at one level, and a pair the criterion does not
-    score, are left out and counted. A value at or below zero leaves the effect not computable (counted in ``nonpositive``). ``spread``:
-    the 10th, 50th and 90th percentile over the matched combinations of each one's own A / B (its geometric mean over the seeds)."""
+    """The effect A / B = exp(mean over units of d), d a unit's mean log(A) - log(B), its Student t interval and sign-flip p; and each d.
+    ``units``: the independent unit's columns. Ties, missing and unscored pairs are counted; a value at or below zero leaves no effect."""
     scored = pairs[pairs["present"] & pairs["a"].notna() & pairs["b"].notna()]
     nonpositive = int(((scored["a"] <= 0) | (scored["b"] <= 0)).sum())
     out = {"pairs": len(scored), "missing_combinations": int((~pairs["present"]).sum()),
@@ -465,6 +411,7 @@ def paired_effect_of_levels(pairs: pd.DataFrame, units: list[str]) -> tuple[dict
     n, mean = len(per_unit), float(per_unit.mean())
     half = float(stats.t.ppf(.975, n - 1) * per_unit.std(ddof=1) / np.sqrt(n)) if n > 1 else np.nan
     combinations = [c for c in scored.columns if c not in ("seed", "a", "b", "present")]
+    # the spread: percentiles over the matched combinations of each one's own A / B, its geometric mean over the seeds
     per_combination = np.exp(difference.groupby([scored[c] for c in combinations]).mean()) if combinations else np.exp(difference)
     test = sign_flip_p(per_unit.to_numpy())
     out.update({"units": n, "effect": float(np.exp(mean)), "low": float(np.exp(mean - half)), "high": float(np.exp(mean + half)),
@@ -474,8 +421,7 @@ def paired_effect_of_levels(pairs: pd.DataFrame, units: list[str]) -> tuple[dict
 
 
 def verdict(effect: Mapping[str, Any]) -> str:
-    """Plan 3.3: "A better" when the interval of A / B lies below 1, "B better" above 1, else "not separated". Without an interval: "not
-    computable" (a value at or below zero), "no pair scored" (every pair outside the reference curve), "one seed"."""
+    """"A better" when the interval of A / B lies below 1, "B better" above, else "not separated"; or why there is no interval."""
     low, high = effect.get("low", np.nan), effect.get("high", np.nan)
     if effect.get("nonpositive"):
         return "not computable"
@@ -487,8 +433,7 @@ def verdict(effect: Mapping[str, Any]) -> str:
 
 
 def verdict_over_systems(by_system: Mapping[str, str]) -> str:
-    """The verdicts of one comparison over the systems (plan 3.3): "A better everywhere", "A better or not separated everywhere", the same
-    for B, "not separated everywhere", or "depends on the system" with each system's verdict."""
+    """One comparison's verdict over the systems: better, better or not separated, or not separated everywhere; else each system's."""
     found = set(by_system.values())
     for side in ("A", "B"):
         if found == {f"{side} better"}:
@@ -501,18 +446,10 @@ def verdict_over_systems(by_system: Mapping[str, str]) -> str:
     return "depends on the system: " + "; ".join(f"{system}: {v}" for system, v in by_system.items())
 
 
-def factor_effects(runs: pd.DataFrame, study: Any, decision: Mapping[str, Any], *, extension: pd.DataFrame | None = None
+def factor_effects(runs: pd.DataFrame, study: Study, decision: Mapping[str, Any], *, extension: pd.DataFrame | None = None
                    ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """The effects of one factor decision: for every design that varies the factor, every two of its levels (:func:`level_pairs`), every
-    criterion and every system, one row (:func:`paired_effect_of_levels`, :func:`verdict`), then the same pooled over the study's systems
-    when it has several (``system`` = POOLED), then, per factor of the decision's ``split_by`` the design varies, the same within each of
-    that factor's levels (``split_factor``, ``split_level``: what the verdict depends on). Benjamini-Hochberg within the decision (``p_bh``),
-    over its unsplit rows, and separately over its split rows. Also returns each unit's log difference (the figure's seed lines).
-
-    ``extension``: the runs of the designs' extension experiments (:func:`factorial_runs` with ``extension``). The rows are then those of
-    the pairs at least one of whose runs is an extension run, alone (a row of the complete grid's pairs is the row without ``extension``),
-    over every two levels and split levels including the extension levels; a row without such a pair is left out. Benjamini-Hochberg
-    within these rows."""
+    """One factor decision's effects per design, pair of levels, criterion and system, then pooled, then within each ``split_by`` level;
+    and each unit's log difference. ``p_bh`` over the unsplit and the split rows apart; ``extension``: only pairs holding an extension run."""
     declared = factors(study)
     name = decision["factor"]
     if extension is not None:
@@ -561,7 +498,7 @@ def factor_effects(runs: pd.DataFrame, study: Any, decision: Mapping[str, Any], 
 def verdicts_over_systems(effects: pd.DataFrame) -> pd.DataFrame:
     """One row per design, comparison and criterion of ``effects`` (unsplit, per system): each system's verdict and the verdict over them."""
     main = effects[effects["split_factor"].isna() & (effects["system"] != POOLED)]
-    keys = [k for k in ("decision", "design", "comparison", "level_a", "level_b", "criterion") if k in main]      # comparison: D3's
+    keys = [k for k in ("decision", "design", "comparison", "level_a", "level_b", "criterion") if k in main]      # comparison: policy's
     rows = []
     for key, g in main.groupby(keys, sort=False, dropna=False):
         rows.append({**dict(zip(keys, key)), "over_the_systems": verdict_over_systems(dict(zip(g["system"], g["verdict"])))})
@@ -569,12 +506,8 @@ def verdicts_over_systems(effects: pd.DataFrame) -> pd.DataFrame:
 
 
 def with_every_state_rebuild_charged(data: pd.DataFrame, output: Path) -> pd.DataFrame:
-    """``data`` with ``t_end_to_end_with_every_state_rebuild_charged``: the wall time (``t_end_to_end``) plus the seconds of every state
-    rebuild its sampling call read from the cache (a "hit" round of round_summary keeps the seconds of the call that built it) and minus
-    the one-off setup that call built for later ones (``t_setup_not_read_from_the_cache``). The cache is shared by the runs of a study, so
-    the first run to reach a rebuild pays for it and the measured wall time depends on the order the runs ran in (results page
-    docs/unsolved/2026-11-20_decisions_from_the_factorial_grid_of_the_new_loop.md, section 1a; owner's option (c), 2026-11-21). From the
-    round tables sqdlab.rounds wrote before (round_metrics, round_run_links); missing for a run without matched round files."""
+    """``data`` with the wall time plus the state rebuilds read from the shared cache, minus the one-off setup built for later calls (s).
+    Unlike the measured time, it does not depend on the order the runs ran in."""
     column = CRITERIA["wall_time_with_every_state_rebuild_charged"][0]
     metrics, links = read(output, "round_metrics"), read(output, "round_run_links")
     if metrics.empty or links.empty or "rebuild_cache" not in metrics or "t_setup_not_read_from_the_cache" not in data:
@@ -587,19 +520,9 @@ def with_every_state_rebuild_charged(data: pd.DataFrame, output: Path) -> pd.Dat
     return data
 
 
-def run(study: Any, runs: pd.DataFrame, *, output_dir: str | Path | None = None) -> None:
-    """The decisions of a report, after the benchmark (its ``cells``, the headline curve, and ``hci``). A factorial grid (declared designs):
-    ``csv/factorial_runs.csv`` (:func:`factorial_runs`; the figures and the configuration, front, variance and two-setting tables are
-    computed from it) and ``csv/factorial_decision_effects.csv`` (the factor decisions, :func:`factor_effects`, and the policy decision,
-    :func:`policy_effects`; the tables read it). With a design's extension experiments: ``csv/factorial_extension_runs.csv`` (their runs,
-    which the configurations figures draw beside the complete grid's) and ``csv/factorial_extension_decision_effects.csv`` (the decisions of
-    a factor with extension levels on the pairs that hold an extension run, :func:`factor_effects`). Declared arms (the first runs): ``csv/arm_decision_effects.csv`` (:func:`arm_effects`) and,
-    for a decision that asks whether two arms sampled the same determinants, ``csv/arm_decision_same_samples.csv``
-    (:func:`same_sampled_determinants`, from the sampled-determinant files). With ``error_bound_lines``: ``csv/error_bound_runs.csv``, every
-    run's bound for the epsilon_2 figures (sqdlab.error_bound_runs.report_bounds). With ``benchmark_curves`` (2026-11-25):
-    ``csv/benchmark_curves.csv``, the baselines' curve points the configurations figures draw, and ``csv/factorial_benchmark_ratios.csv``,
-    each run's (of both run tables, by ``jsonl`` and ``line``) error over each baseline's at its own dimension and shots
-    (sqdlab.benchmark_curves). With ``every_setting_table``: ``csv/factorial_every_setting.csv`` (:func:`every_setting`)."""
+def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None) -> None:
+    """Writes a report's decision tables after the benchmark: the grid's runs and effects, benchmark curves, every setting, setting
+    diagnostics, arm decisions and error bounds, each when declared."""
     spec = study.sections.get("rounds_decided_during_the_run", {})
     if not designs(study) and not spec.get("arms"):
         return
@@ -616,8 +539,7 @@ def run(study: Any, runs: pd.DataFrame, *, output_dir: str | Path | None = None)
                                                                                      index=False)
         extension = pd.DataFrame()
         if any(d["extension_conditions"] for d in designs(study)):
-            # the runs at extension levels (owner, 2026-11-24): their own table and, for the decisions of a factor with extension levels, the
-            # effects of the pairs that hold one of them; everything else reads the complete grid above
+            # the extension runs: their own table, and the effects of their pairs for a factor with extension levels
             extension = factorial_runs(study, data, headline, hci, extension=True)
             extension.to_csv(output / "csv" / "factorial_extension_runs.csv", index=False)
             results = [factor_effects(table, study, decision, extension=extension)[0] for decision in factor_decisions(study)
@@ -627,8 +549,7 @@ def run(study: Any, runs: pd.DataFrame, *, output_dir: str | Path | None = None)
         every_run = pd.concat([table.assign(extension=False), extension.assign(extension=True)], ignore_index=True)
         ratios = pd.DataFrame()
         if benchmark_curves.declared(study):
-            # the benchmark curves of the configurations figures (owner, 2026-11-25: UCJ-SQD and random-CR beside HCI) and each run's error
-            # over theirs at its own dimension and shots; a table's errors checked against the exact energies of this report
+            # a baseline table's errors are checked against this report's exact energies
             exact = runs.groupby(runs["system"].astype(str))["E_ref"].first().to_dict() if "E_ref" in runs else None
             curves = benchmark_curves.curves(study, output, exact)
             curves.to_csv(output / "csv" / "benchmark_curves.csv", index=False)
@@ -637,8 +558,6 @@ def run(study: Any, runs: pd.DataFrame, *, output_dir: str | Path | None = None)
         if spec.get("every_setting_table"):
             every_setting(study, every_run, ratios).to_csv(output / "csv" / "factorial_every_setting.csv", index=False)
         if setting_diagnostics.groups(study):
-            # the diagnostics of one setting (owner, 2026-11-25): per run and UCSF state its shots and, with remaining_exact_weight, the FCI
-            # weight it never diagonalized; the per-run checks; the round-score histograms of its runs
             states, checks, histogram, by_round = setting_diagnostics.compute(study, every_run, output)
             states.to_csv(output / "csv" / "setting_diagnostics_states.csv", index=False)
             checks.to_csv(output / "csv" / "setting_diagnostics_runs.csv", index=False)
@@ -653,7 +572,7 @@ def run(study: Any, runs: pd.DataFrame, *, output_dir: str | Path | None = None)
         if same:
             pd.concat(same, ignore_index=True).to_csv(output / "csv" / "arm_decision_same_samples.csv", index=False)
     if spec.get("error_bound_lines"):
-        # the bound's lines of the epsilon_2 figures (owner, 2026-11-23), every run's own estimate, cached per run under the report's cache
+        # each run's own bound for the epsilon_2 figures, cached per run under the report's cache
         report_bounds(study, output).to_csv(output / "csv" / "error_bound_runs.csv", index=False)
 
 
@@ -663,13 +582,12 @@ def step_of_a_report(inputs: ReportInputs) -> None:
     run(inputs.study, inputs.runs, output_dir=inputs.output)
 
 
-# ── the owner's rule from the verdicts to a pick (plan 3.5), and each option against the stored headline ─────────────────────────
+# ── the rule from the verdicts to a pick, and each option against the stored headline ──
 
 # step 1: they must agree (a conflict is not separated); against both HCI curves where the study has two ([2Fe-2S]), each one counts
 ENERGY_CRITERIA = ("energy_for_the_shots", "energy_for_the_dimension", "energy_for_the_dimension_against_af_seeded_hci")
-# step 2: quantum cost and classical cost, likewise; the classical cost free of the order the runs ran in (owner, 2026-11-21, option (c)):
-# the measured wall time stays a criterion to read, not to pick by
-COST_CRITERIA = ("shots_used", "wall_time_with_every_state_rebuild_charged")
+# step 2: the quantum and the classical cost, likewise; the measured wall time depends on the run order, so it is read, not picked by
+COST_CRITERIA =("shots_used", "wall_time_with_every_state_rebuild_charged")
 
 
 def _side(verdicts: list[str]) -> str | None:
@@ -679,10 +597,8 @@ def _side(verdicts: list[str]) -> str | None:
 
 
 def preferred_level(effects: pd.DataFrame, factor: Mapping[str, Any], a: Any, b: Any) -> tuple[Any, int]:
-    """The owner's rule (plan 3.5) between levels ``a`` and ``b`` of ``factor`` on the unsplit rows of one system and design: (the
-    preferred level, the step that chose it). 1: the energy separates them (energy for the shots and for the dimension; opposite
-    directions are not separated); 2: else the cost does (shots used and wall time, likewise); 3: else the level with the least work or
-    new formalism (the factor's ``rank_by_least_work``, lowest first; levels of equal rank: None, the owner chooses)."""
+    """(The preferred level of ``a`` and ``b``, the step that chose it) on one system's and design's unsplit rows of ``effects``.
+    1: the energy criteria separate them; 2: else the cost criteria; 3: else the lower ``rank_by_least_work``, None for equal ranks."""
     rows = effects[decided_pair(effects, a, b)]
     flipped = rows.empty
     if flipped:
@@ -701,9 +617,8 @@ def decided_pair(effects: pd.DataFrame, a: Any, b: Any) -> np.ndarray:
     return is_level(effects["level_a"], a) & is_level(effects["level_b"], b)
 
 
-def picks(effects: pd.DataFrame, study: Any, decision: Mapping[str, Any]) -> pd.DataFrame:
-    """Per design and system (no pooled pick), the rule's choice between every two levels (``pairwise``: "A vs B: pick (step)") and
-    the ``pick``: the level preferred to every other one, or missing when none is."""
+def picks(effects: pd.DataFrame, study: Study, decision: Mapping[str, Any]) -> pd.DataFrame:
+    """Per design and system: the rule's choice between every two levels (``pairwise``) and the level preferred to all others (``pick``)."""
     factor = factors(study)[decision["factor"]]
     main = effects[(effects["decision"] == decision["name"]) & effects["split_factor"].isna() & (effects["system"] != POOLED)]
     rows = []
@@ -711,7 +626,7 @@ def picks(effects: pd.DataFrame, study: Any, decision: Mapping[str, Any]) -> pd.
         chosen = {(a, b): preferred_level(g, factor, a, b) for a, b in level_pairs(factor)}
         winners = [level for level in factor["levels"]
                    if all(choice == level for (a, b), (choice, _) in chosen.items() if level in (a, b))]
-        # a level as the study writes it: epsilon_2 in Ha when its symbol names the square root (owner, 2026-11-25), else as stored
+        # a level as the study writes it: epsilon_2 in Ha when its symbol names the square root, else as stored
         named = (lambda v: tick_label(factor, v)) if factor.get("symbol_names_the_square_root") else str
         rows.append({"decision": decision["name"], "design": design, "system": system, "pick": winners[0] if winners else None,
                      "pairwise": "; ".join(f"{named(a)} vs {named(b)}: {'the owner chooses' if c is None else named(c)} (step {s})"
@@ -719,13 +634,13 @@ def picks(effects: pd.DataFrame, study: Any, decision: Mapping[str, Any]) -> pd.
     return pd.DataFrame(rows)
 
 
-def shots_factor(design: Mapping[str, Any], study: Any) -> str:
-    """The design's factor of the fixed shots b (the shots a policy gives one state per round): the variable each figure curve runs through."""
+def shots_factor(design: Mapping[str, Any], study: Study) -> str:
+    """The design's factor of b, the shots its policy gives one state per round: the variable each figure curve runs through."""
     declared = factors(study)
     return next(f for f in design["factors"] if declared[f]["column"] == "shots_per_round_policy_fixed_shots")
 
 
-def epsilon_1_factor(design: Mapping[str, Any], study: Any) -> str | None:
+def epsilon_1_factor(design: Mapping[str, Any], study: Study) -> str | None:
     """The design's factor of epsilon_1, if it varies it: its levels of one setting are the same runs stopped at different rounds."""
     declared = factors(study)
     return next((f for f in design["factors"] if declared[f]["column"] == EPSILON_1), None)
@@ -748,9 +663,7 @@ def with_error_bounds(runs: pd.DataFrame, output: Path) -> pd.DataFrame:
 
 
 def figure_point(runs: pd.DataFrame) -> dict[str, float]:
-    """One point of a decision figure over ``runs``: the figure mean of the error after rotation with the ends of its one-SD error bar
-    (sqdlab.stats.figure_error_mean), the arithmetic means of the shots used and the dimension with their SDs, and with
-    :func:`with_error_bounds`, the figure mean of the runs' bounds (``error_bound``) and how many runs have one."""
+    """One decision-figure point over ``runs``: the error's figure mean with its one-SD bar, shots and dimension means with SDs, bounds."""
     error = figure_error_mean(runs["err_after"].to_numpy(float))
     point = {"error_after_rotation": error["error_mean"], "error_after_rotation_low": error["error_low"],
              "error_after_rotation_high": error["error_high"], "shots_used": float(runs["shots_used"].mean()),
@@ -762,13 +675,9 @@ def figure_point(runs: pd.DataFrame) -> dict[str, float]:
     return point
 
 
-def level_curves(runs: pd.DataFrame, study: Any, decision: Mapping[str, Any]) -> pd.DataFrame:
-    """Per design that varies the decision's factor, system, level of the factor and b (:func:`shots_factor`), over the seeds and the
-    combinations of the other factors: :func:`figure_point` (the design is balanced, so two levels' geometric means differ by the mean
-    paired difference); and the point against the stored headline: per seed, the mean
-    over its runs of log(error / headline error at the run's shots), over the seeds ``headline_ratio`` with its 95 % interval and
-    ``against_headline`` (``below``: the interval lies below 1; ``above``; ``not separated``; ``no headline data``: no run inside the
-    headline's budgets, which is not compared)."""
+def level_curves(runs: pd.DataFrame, study: Study, decision: Mapping[str, Any]) -> pd.DataFrame:
+    """Per design varying the decision's factor, system, level and b: :func:`figure_point`, and the ratio to the headline at the run's shots
+    over the seeds (``headline_ratio``, its 95 % interval, and ``against_headline``: below, above, not separated or not compared)."""
     name = decision["factor"]
     rows = []
     for design in designs(study):
@@ -793,9 +702,7 @@ def level_curves(runs: pd.DataFrame, study: Any, decision: Mapping[str, Any]) ->
 
 
 def beats_the_headline(curves: pd.DataFrame) -> pd.DataFrame:
-    """Per design, system and level (one figure curve), where it beats the stored headline (owner, 2026-11-20: "over some range, never,
-    or always"), over its points with headline data: ``always`` (every such point below), ``never`` (none below), or ``over b = ...``
-    (the points below, with their shots used); the points without headline data are listed apart, not compared."""
+    """Per design, system and level (a curve): where it beats the stored headline, ``always``, ``never`` or ``over b = ...``; uncompared apart."""
     rows = []
     for (design, system, level), g in curves.groupby(["design", "system", "level"], sort=False):
         compared = g[g["against_headline"] != "no headline data"]
@@ -807,17 +714,15 @@ def beats_the_headline(curves: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-# ── D3: the two shot policies, which share no b (plan 3.2) ────────────────────────────────────────────────────────────────────────
+# ── the policy decision: two shot policies, which share no b ──
 
-# "every b": every b of one policy against every b of the other, at the same seed and levels of the factors both vary; "best b": each policy
-# at its b with the lowest median over the seeds of the criterion (the cost criteria at the b of the energy for the shots), per system and
-# combination. Only the reference scales put the two on one scale over every b; the cost is compared at the best b.
+# "every b": every b of one policy against every b of the other, on the reference scales only; "best b": each policy at its b of the
+# lowest median criterion (the cost criteria at the b of the energy for the shots)
 POLICY_COMPARISONS = {"every b": ENERGY_CRITERIA, "best b": (*ENERGY_CRITERIA, *COST_CRITERIA, "wall_time")}     # the measured one: read only
 
 
-def policy_decisions(study: Any) -> list[Mapping[str, Any]]:
-    """The declared decisions of ``kind = "policy"``: two designs (``designs``) that differ in their shot policy and share no b, the second
-    one's ``each_level_of`` factor (the score floor) compared level by level (plan section 2, D3)."""
+def policy_decisions(study: Study) -> list[Mapping[str, Any]]:
+    """The declared decisions of kind policy: two designs (``designs``) differing in shot policy, the second at each ``each_level_of`` level."""
     return [d for d in study.sections.get("rounds_decided_during_the_run", {}).get("decision", []) if d["kind"] == "policy"]
 
 
@@ -828,22 +733,21 @@ def best_b(rows: pd.DataFrame, keys: list[str], by: str) -> pd.DataFrame:
     return medians.loc[medians.groupby(keys, dropna=False)[by].idxmin(), [*keys, "b"]]
 
 
-def policy_pairs(runs: pd.DataFrame, study: Any, decision: Mapping[str, Any], criterion: str, comparison: str,
+def policy_pairs(runs: pd.DataFrame, study: Study, decision: Mapping[str, Any], criterion: str, comparison: str,
                  level: Any = None) -> pd.DataFrame:
-    """The pairs of one policy comparison (:data:`POLICY_COMPARISONS`) as :func:`matched_pairs` gives them: one row per system, seed and
-    combination of the factors both designs vary (with "every b", per b of each policy too: ``b_a``, ``b_b``), the second design at
-    ``level`` of its ``each_level_of`` factor."""
+    """One policy comparison's pairs as :func:`matched_pairs` gives them, with each side's b; the second design at ``level``."""
     by_name = {d["name"]: d for d in designs(study)}
     first, second = (by_name[name] for name in decision["designs"])
     shared = [f for f in first["factors"] if f in second["factors"]]
     column, chooser = CRITERIA[criterion][0], CRITERIA[criterion if criterion in ENERGY_CRITERIA else "energy_for_the_shots"][0]
     keys = ["system", "seed", *shared]
 
-    def side(design, at):
+    def side(design: Mapping[str, Any], at: Any) -> pd.DataFrame:
         rows = runs[runs["design"] == design["name"]]
         if at is not None:
             rows = rows[is_level(rows[decision["each_level_of"]], at)]
-        rows = rows[[*dict.fromkeys([*keys, shots_factor(design, study), column, chooser])]].rename(columns={shots_factor(design, study): "b"})
+        rows = rows[[*dict.fromkeys([*keys, shots_factor(design, study), column, chooser])]].rename(
+            columns={shots_factor(design, study): "b"})
         if comparison == "best b":
             rows = rows.merge(best_b(rows, ["system", *shared], chooser), on=["system", *shared, "b"])
         return rows.rename(columns={column: "value"})[[*keys, "b", "value"]]
@@ -855,11 +759,9 @@ def policy_pairs(runs: pd.DataFrame, study: Any, decision: Mapping[str, Any], cr
     return pairs[[*keys, "b_a", "b_b", "a", "b", "present"]]
 
 
-def policy_effects(runs: pd.DataFrame, study: Any, decision: Mapping[str, Any]) -> pd.DataFrame:
-    """The effects of the policy decision, in the rows of :func:`factor_effects`: per comparison (:data:`POLICY_COMPARISONS`, in
-    ``comparison``), level of the second design's ``each_level_of`` factor, criterion and system (then pooled), the first design (A)
-    against the second (B; ``level_b`` names its level, e.g. ``lowest_scored_state_gets_b at the low score floor``), with the verdict.
-    Benjamini-Hochberg within the decision (``p_bh``)."""
+def policy_effects(runs: pd.DataFrame, study: Study, decision: Mapping[str, Any]) -> pd.DataFrame:
+    """The policy decision's effects in :func:`factor_effects`'s rows, first design (A) against second (B), per comparison, level,
+    criterion and system, then pooled; ``p_bh`` within the decision."""
     each = decision.get("each_level_of")
     levels = factors(study)[each]["levels"] if each else [None]
     systems = [s for s in study.systems if s in set(runs["system"])] if len(runs) else []
@@ -883,9 +785,7 @@ def policy_effects(runs: pd.DataFrame, study: Any, decision: Mapping[str, Any]) 
 
 
 def policy_picks(effects: pd.DataFrame, decision: Mapping[str, Any]) -> pd.DataFrame:
-    """The owner's rule (plan 3.5) between the two policies, per system and level of the second one's ``each_level_of`` factor, at the
-    best b (where the cost is compared; over every b only the energy is, and a pick there would skip step 2). Step 3: the declared
-    ``rank_by_least_work`` of the two designs."""
+    """The rule between the two policies per system and level, at the best b, where the cost is compared; step 3 by the decision's ranks."""
     mine = effects[(effects["decision"] == decision["name"]) & (effects["comparison"] == "best b") & (effects["system"] != POOLED)]
     option = {"levels": list(decision["designs"]), "rank_by_least_work": decision.get("rank_by_least_work", [0, 0])}
     rows = []
@@ -897,11 +797,10 @@ def policy_picks(effects: pd.DataFrame, decision: Mapping[str, Any]) -> pd.DataF
     return pd.DataFrame(rows)
 
 
-# ── the first runs: the declared arms with the criteria, their paired effects (D2, D5 "none", D10), and D2's identity ─────────────
+# ── the first runs: the declared arms, their paired effects, and whether two arms sampled the same determinants ──
 
-def arm_runs(study: Any, data: pd.DataFrame, headline: pd.DataFrame, hci: pd.DataFrame) -> pd.DataFrame:
-    """The runs of every declared arm with the criteria (:func:`with_criteria`): one row per arm and run (a run in two arms, as A2, is in
-    both), with the sampled-determinant file of its sampling call (``sds_file``, beside ``sample_jsonl``)."""
+def arm_runs(study: Study, data: pd.DataFrame, headline: pd.DataFrame, hci: pd.DataFrame) -> pd.DataFrame:
+    """The runs of every declared arm with the criteria, one row per arm and run, and their sampling call's ``sds_file``."""
     arms = study.sections.get("rounds_decided_during_the_run", {}).get("arms", {})
     rows = pd.concat([arm_rows(study, data, arm) for arm in arms], ignore_index=True) if arms else pd.DataFrame()
     if rows.empty:
@@ -914,7 +813,7 @@ def arm_runs(study: Any, data: pd.DataFrame, headline: pd.DataFrame, hci: pd.Dat
 
 def arm_pairs(arms: pd.DataFrame, arm_a: str, arm_b: str, column: str) -> pd.DataFrame:
     """Two arms' runs paired by system and seed (the first runs' arms share their seeds), as :func:`matched_pairs` gives them."""
-    def side(arm):
+    def side(arm: str) -> pd.Series:
         rows = arms[arms["arm"] == arm]
         if rows.duplicated(["system", "seed"]).any():
             raise ValueError(f"arm {arm}: several runs share a system and seed")
@@ -927,16 +826,14 @@ def arm_pairs(arms: pd.DataFrame, arm_a: str, arm_b: str, column: str) -> pd.Dat
 
 
 def direction(effect: float) -> str | None:
-    """What one seed can say (plan D10, the 14-orbital first runs): A lower, equal (RELATIVE_TIE) or higher than B."""
+    """What one seed can say: A lower, equal (to RELATIVE_TIE) or higher than B; None without an effect."""
     if not np.isfinite(effect):
         return None
     return "equal" if abs(np.log(effect)) <= RELATIVE_TIE else "A lower" if effect < 1 else "A higher"
 
 
-def arm_effects(arms: pd.DataFrame, study: Any, decision: Mapping[str, Any]) -> pd.DataFrame:
-    """A paired decision of the first runs (plan 3.2 on its arms): per series, every two of its levels (B the earlier declared, A the later:
-    "No score floor / Score floor 1e-6 Ha"), criterion and system, then pooled, the effect A / B over the seeds both arms ran, its verdict
-    and ``direction`` (:func:`direction`; with one seed, at 14 orbitals, the only reading)."""
+def arm_effects(arms: pd.DataFrame, study: Study, decision: Mapping[str, Any]) -> pd.DataFrame:
+    """A paired arm decision per series, two arms (A the later declared), criterion and system, then pooled: effect, verdict, direction."""
     systems = [s for s in study.systems if s in set(arms["system"])] if len(arms) else []
     rows = []
     for series in decision["series"]:
@@ -966,9 +863,7 @@ def sampled_determinants_file(row: Mapping[str, Any]) -> Path | None:
 
 
 def same_sampled_determinants(arms: pd.DataFrame, decision: Mapping[str, Any]) -> pd.DataFrame:
-    """D2 (plan section 2): per series, every two arms, system and seed, whether the two runs sampled the same determinants, read from their
-    sampled-determinant files (one determinant per line): ``identical_files`` (byte for byte), ``same_determinants`` (the same set), the
-    determinants of each and those of one only. A pair with a run or a file missing is listed with ``present`` False."""
+    """Per series, two arms, system and seed: whether their sampled-determinant files are identical, hold the same set, and the counts."""
     rows = []
     for series in decision["series"]:
         for i, j in itertools.combinations(range(len(series["arms"])), 2):
@@ -987,17 +882,17 @@ def same_sampled_determinants(arms: pd.DataFrame, decision: Mapping[str, Any]) -
     return pd.DataFrame(rows)
 
 
-# ── D8 and D9: the configurations (plan 3.4) ──────────────────────────────────────────────────────────────────────────────────────
+# ── the configurations: which reach a target error, and the fronts ──
 
-TARGET_ERRORS_HA = (1.6e-3, 1e-4, 1e-5)      # plan 3.4: chemical accuracy, 0.1 mHa and 0.01 mHa, after rotation
-FRONT_AXES = {"shots": ("mean_shots_used", ("energy_for_the_shots",)),
+TARGET_ERRORS_HA = (1.6e-3, 1e-4, 1e-5)      # chemical accuracy, 0.1 mHa and 0.01 mHa, after rotation
+# axis -> (the configurations' column, the criteria read on it)
+FRONT_AXES: dict[str, tuple[str, tuple[str, ...]]] = {"shots": ("mean_shots_used", ("energy_for_the_shots",)),
               "dimension": ("mean_dimension", ("energy_for_the_dimension", "energy_for_the_dimension_against_af_seeded_hci",
                                                  "energy_for_the_dimension_against_the_headline"))}
 
 
 def geometric_interval(values: pd.Series) -> tuple[float, float, float, int]:
-    """The geometric mean of ``values`` over the seeds (one each) with its 95 % interval by Student t on the logs, and the seeds it rests
-    on; missing where a value is not positive."""
+    """The geometric mean over the seeds, its 95 % Student t interval on the logs, and the seeds; missing where a value is not positive."""
     x = values.dropna().to_numpy(float)
     if not len(x) or (x <= 0).any():
         return np.nan, np.nan, np.nan, len(x)
@@ -1007,16 +902,13 @@ def geometric_interval(values: pd.Series) -> tuple[float, float, float, int]:
 
 
 def configuration_text(row: Mapping[str, Any], design: Mapping[str, Any]) -> str:
-    """A configuration as one string, the same in every study (its design and the declared level of each factor): it matches a
-    configuration of N2 with the same one of [2Fe-2S]."""
+    """A configuration as one string, its design and factor levels: the same in every study, so systems' configurations match."""
     return "; ".join([design["name"], *(f"{f} = {row[f]}" for f in design["factors"])])
 
 
-def configurations(runs: pd.DataFrame, study: Any) -> pd.DataFrame:
-    """One row per design, system and configuration (a combination of the levels of the design's factors), over its seeds (one run each):
-    their number; the means of the shots used and the dimension, the median of the rounds run; the geometric mean of the error after rotation (missing
-    when one is not positive); per reference scale (the energy criteria of CRITERIA) its geometric mean over the seeds it scores, with the
-    95 % interval and that number of seeds; per target error (TARGET_ERRORS_HA) the seeds that reach it after rotation."""
+def configurations(runs: pd.DataFrame, study: Study) -> pd.DataFrame:
+    """Per design, system and configuration over its seeds: mean shots and dimension, median rounds, the error's and each reference
+    scale's geometric mean with its interval, and the seeds reaching each of TARGET_ERRORS_HA."""
     rows = []
     for design in designs(study):
         mine = runs[runs["design"] == design["name"]]
@@ -1037,13 +929,12 @@ def configurations(runs: pd.DataFrame, study: Any) -> pd.DataFrame:
 
 
 def reaches(configs: pd.DataFrame, target: float) -> pd.Series:
-    """D8: the configurations whose seeds reach ``target`` after rotation in all but at most one (6 of 7)."""
+    """The configurations whose seeds reach ``target`` (Ha) after rotation in all but at most one (6 of 7)."""
     return (configs["seeds"] >= 2) & (configs[f"seeds_reaching_{target:g}_ha"] >= configs["seeds"] - 1)
 
 
 def target_configurations(configs: pd.DataFrame, target: float, *, top: int = 5) -> pd.DataFrame:
-    """D8 per system: among the configurations that reach ``target`` (:func:`reaches`; ``every_seed``: all of them do), the ``top`` with
-    the fewest mean shots used (``ranked_by`` shots) and the ``top`` with the smallest mean dimension (``dimension``)."""
+    """Per system, of the configurations reaching ``target``, the ``top`` cheapest by mean shots and by mean dimension (``ranked_by``)."""
     reached = configs[reaches(configs, target)].assign(target_ha=target)
     reached["every_seed"] = reached[f"seeds_reaching_{target:g}_ha"] == reached["seeds"]
     parts = [g.sort_values(column, kind="stable").head(top).assign(ranked_by=by)
@@ -1053,10 +944,8 @@ def target_configurations(configs: pd.DataFrame, target: float, *, top: int = 5)
 
 
 def serving_every_system(configs: pd.DataFrame, target: float) -> pd.DataFrame:
-    """D8's verdict: the configurations that reach ``target`` in every system of ``configs`` (the studies' configurations stacked; N2 at
-    each geometry and [2Fe-2S] are systems), with the geometric mean over the systems of their mean shots used and mean dimension
-    (each system counted once), cheapest first by shots (``rank_by_shots``) and by dimension (``rank_by_dimension``); empty: none serves
-    all."""
+    """The configurations reaching ``target`` in every system, ranked by the geometric means over the systems of mean shots and dimension.
+    ``configs``: the studies' configurations stacked; empty when none serves every system."""
     systems = configs["system"].nunique()
     reached = configs[reaches(configs, target)]
     served = reached.groupby("configuration").filter(lambda g: g["system"].nunique() == systems)
@@ -1079,17 +968,14 @@ def on_the_front(x: pd.Series, y: pd.Series) -> np.ndarray:
 
 
 def fronts(configs: pd.DataFrame) -> pd.DataFrame:
-    """D9 (plan 3.4): per system and axis (FRONT_AXES), the configurations of every design on the front of the geometric-mean error after
-    rotation against the mean shots used, or against the mean dimension, with their reference scales (:func:`configurations`)."""
+    """Per system and axis of FRONT_AXES, the configurations on the front of the error after rotation against mean shots or dimension."""
     parts = [g[on_the_front(g[x], g["error_after_rotation"])].assign(axis=axis).sort_values(x)
              for _, g in configs.groupby("system", sort=False) for axis, (x, _) in FRONT_AXES.items()]
     return pd.concat(parts, ignore_index=True) if parts else configs.iloc[0:0]
 
 
 def front_verdicts(front: pd.DataFrame) -> pd.DataFrame:
-    """D9's verdict per system, axis and reference scale: the front's configurations, those the scale compares (some seeds inside the
-    reference's stored points), the share of them below 1 and the share whose interval lies below 1, and the smallest value with its
-    interval and configuration."""
+    """Per system, axis and reference scale: the front's size, those compared, those below 1 and with interval below 1, and the smallest."""
     rows = []
     for (system, axis), g in front.groupby(["system", "axis"], sort=False):
         for criterion in FRONT_AXES[axis][1]:
@@ -1104,18 +990,17 @@ def front_verdicts(front: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-# ── supporting measures (plan section 4: they explain verdicts, they are not verdicts) ───────────────────────────────────────────────
+# ── supporting measures: they explain verdicts, they are not verdicts ──
 
 VARIANCE_OUTCOMES = ("error_after_rotation", "shots_used", "dimension", "rounds_run", "wall_time_with_every_state_rebuild_charged")
-# the two-setting tables of plan section 4, by the run columns of their factors: (policy and b, scorer), (scorer, floor), (b, floor),
-# (b, epsilon_1), (epsilon_1, epsilon_2); a design that does not vary both has none of that pair
-TWO_SETTINGS = (("shots_per_round_policy_fixed_shots", "scorer"), ("scorer", "shots_per_round_policy_score_floor"),
+# the run columns of the factor pairs the two-setting tables cross; a design that does not vary both has none of that pair
+TWO_SETTINGS =(("shots_per_round_policy_fixed_shots", "scorer"), ("scorer", "shots_per_round_policy_score_floor"),
                 ("shots_per_round_policy_fixed_shots", "shots_per_round_policy_score_floor"),
                 ("shots_per_round_policy_fixed_shots", "rounds_policy_energy_lowering_threshold"),
                 ("rounds_policy_energy_lowering_threshold", "sector_admission_threshold"))
 
 
-def balance(runs: pd.DataFrame, design: Mapping[str, Any], study: Any) -> dict[str, int]:
+def balance(runs: pd.DataFrame, design: Mapping[str, Any], study: Study) -> dict[str, int]:
     """The design's cells (every combination of its factors' levels, per seed) and those without exactly one run."""
     declared = factors(study)
     seeds = runs["seed"].nunique()
@@ -1124,12 +1009,9 @@ def balance(runs: pd.DataFrame, design: Mapping[str, Any], study: Any) -> dict[s
     return {"cells": expected, "cells_not_one_run": int(expected - (counts == 1).sum())}
 
 
-def variance_shares(runs: pd.DataFrame, study: Any) -> pd.DataFrame:
-    """Which factor moves an outcome most (plan section 4): per design, system and outcome (VARIANCE_OUTCOMES, log10), least squares with
-    the seed as a block, every main effect and every two-factor interaction; the share of the total sum of squares of each term, of the seed
-    and of the rest (the higher interactions and the scatter). Balanced (every cell one run), the shares do not depend on the order of the
-    terms; ``cells_not_one_run`` says when a cell breaks the balance. No p-values. An outcome with a missing or non-positive value is
-    listed with its count and no shares."""
+def variance_shares(runs: pd.DataFrame, study: Study) -> pd.DataFrame:
+    """Per design, system and outcome (log10): each term's share of the sum of squares, least squares with the seed as a block.
+    Main effects and two-factor interactions; order-free when balanced. An outcome with a value missing or not positive gets no shares."""
     import statsmodels.formula.api as smf
     from statsmodels.stats.anova import anova_lm
     rows = []
@@ -1157,10 +1039,8 @@ def variance_shares(runs: pd.DataFrame, study: Any) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def two_settings(runs: pd.DataFrame, study: Any) -> pd.DataFrame:
-    """Two settings at a time (plan section 4): per design, system, pair of TWO_SETTINGS the design varies and energy criterion, at each
-    pair of levels the geometric mean over the seeds and the combinations of the other factors of the criterion, with the runs it scores
-    and the runs there are."""
+def two_settings(runs: pd.DataFrame, study: Study) -> pd.DataFrame:
+    """Per design, system, pair of TWO_SETTINGS and energy criterion, at each pair of levels: the criterion's geometric mean over its runs."""
     declared = factors(study)
     rows = []
     for design in designs(study):
@@ -1178,10 +1058,8 @@ def two_settings(runs: pd.DataFrame, study: Any) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def rounds_and_endings(runs: pd.DataFrame, study: Any) -> pd.DataFrame:
-    """Rounds and endings (plan section 4): per design, system, epsilon_1 and epsilon_2, over the runs of every other setting: the rounds
-    run (median, 10th and 90th percentile), the runs ended by each stop reason, the share ended by no_score_left (no state left above the
-    score floor), and the median wall time."""
+def rounds_and_endings(runs: pd.DataFrame, study: Study) -> pd.DataFrame:
+    """Per design, system, epsilon_1 and epsilon_2: the rounds run (median, 10th, 90th percentile), the stop reasons, the median wall time."""
     declared = factors(study)
     rows = []
     for design in designs(study):
@@ -1207,16 +1085,9 @@ EVERY_SETTING_ERRORS = (("error_after_rotation", "err_after"), ("error_before_ro
 EVERY_SETTING_MEANS = (("dimension", "dim"), ("shots_used", "shots_used"), ("rounds_run", "rounds_used"))
 
 
-def every_setting(study: Any, runs: pd.DataFrame, ratios: pd.DataFrame | None = None) -> pd.DataFrame:
-    """One table of every setting (2026-11-25: the main session picks the best setting from it): one row per design without a score floor
-    (the settings the configurations figures draw), system, allocation scorer, epsilon_2, b and epsilon_1, the complete grid and its
-    extension together (``runs``: both run tables, ``extension`` true for the latter's runs), over the setting's seeds: their number, those
-    at chemical accuracy (error after rotation at most the study's ``chem_acc_ha``), the figure mean of the error after and before rotation
-    with the ends of its one-SD bar (sqdlab.stats.figure_error_mean: geometric, owner 2026-11-23), the arithmetic mean and SD of the
-    dimension, the shots used and the rounds run, and per reference scale (the energy criteria of CRITERIA, and with ``ratios`` the
-    benchmark curves' ratios, sqdlab.benchmark_curves) the geometric mean over the seeds it scores and their number (a run outside the
-    reference's stored points has no ratio). Rows in the declared order of the designs, the systems and the scorers, then epsilon_2 and
-    epsilon_1 largest first and b smallest first."""
+def every_setting(study: Study, runs: pd.DataFrame, ratios: pd.DataFrame | None = None) -> pd.DataFrame:
+    """One row per setting without a score floor, over its seeds: chemical accuracy, errors, means and each reference scale's geometric mean.
+    ``runs``: both run tables (``extension`` marks the second); ``ratios``: the benchmark curves' ratios, if any."""
     if runs.empty:
         return pd.DataFrame()
     if ratios is not None and len(ratios):
@@ -1259,16 +1130,13 @@ def every_setting(study: Any, runs: pd.DataFrame, ratios: pd.DataFrame | None = 
     return table.drop(columns=[c for c in table if c.startswith("_")]).reset_index(drop=True)
 
 
-def is_a_study_of_these_runs(study: Any) -> bool:
-    """A study that declares ``[rounds_decided_during_the_run]``: its benchmark and diagnostics figures would hold only the stored references
-    at a definite N and R, and are not drawn (plan 2026-11-20, section 6); the references appear inside its own figures."""
+def is_a_study_of_these_runs(study: Study) -> bool:
+    """Whether the study declares ``[rounds_decided_during_the_run]``: its fixed N and R benchmark and diagnostics figures are not drawn."""
     return bool(study.sections.get("rounds_decided_during_the_run"))
 
 
-def seeds_text(runs: pd.DataFrame, study: Any) -> str:
-    """The seeds a table or figure of the grid rests on, from its runs: ``7 per system, shared by every configuration of it`` (a range when
-    the systems differ); when some configuration (design and levels of its factors) lacks a seed of its system, the range over the
-    configurations as well."""
+def seeds_text(runs: pd.DataFrame, study: Study) -> str:
+    """The seeds a table or figure rests on: ``7 per system, shared by every configuration of it``, or the range per configuration too."""
     counts = runs.groupby("system")["seed"].nunique()
     if counts.empty:
         return "none"
@@ -1285,10 +1153,8 @@ def smallest_p(seeds: int) -> float:
     return 2 / 2 ** seeds if seeds else np.nan
 
 
-def policy_curves(runs: pd.DataFrame, study: Any, decision: Mapping[str, Any]) -> pd.DataFrame:
-    """D3's figure (and D4's: b within each policy): per policy (the second at each level of its ``each_level_of`` factor, named as
-    :func:`policy_effects` names it), system and b, over the seeds and the combinations of the factors both policies vary:
-    :func:`figure_point`."""
+def policy_curves(runs: pd.DataFrame, study: Study, decision: Mapping[str, Any]) -> pd.DataFrame:
+    """The policy figure's points: per policy (the second at each ``each_level_of`` level), system and b, :func:`figure_point`."""
     by_name = {d["name"]: d for d in designs(study)}
     each = decision.get("each_level_of")
     rows = []
@@ -1306,23 +1172,20 @@ def policy_curves(runs: pd.DataFrame, study: Any, decision: Mapping[str, Any]) -
     return pd.DataFrame(rows).sort_values("option_order", kind="stable") if rows else pd.DataFrame()
 
 
-def surface_groups(study: Any) -> list[Mapping[str, Any]]:
-    """The declared figures of the error over b, epsilon_1 and epsilon_2 (``[[rounds_decided_during_the_run.surface]]``: ``name``,
-    ``title``, ``design``, and ``held``, a level for every other factor of the design; owner, 2026-11-23)."""
+def surface_groups(study: Study) -> list[Mapping[str, Any]]:
+    """The declared surfaces of the error over b, epsilon_1 and epsilon_2: ``name``, ``title``, ``design``, ``held`` for the other factors."""
     return list(study.sections.get("rounds_decided_during_the_run", {}).get("surface", []))
 
 
-def surface_factors(design: Mapping[str, Any], study: Any) -> list[str]:
+def surface_factors(design: Mapping[str, Any], study: Study) -> list[str]:
     """The three factors a surface spans: b, epsilon_1 and epsilon_2 (the factor of the sector admission threshold)."""
     declared = factors(study)
     eps2 = next(f for f in design["factors"] if declared[f]["column"] == "sector_admission_threshold")
     return [shots_factor(design, study), epsilon_1_factor(design, study), eps2]
 
 
-def surface_cells(runs: pd.DataFrame, study: Any, group: Mapping[str, Any]) -> pd.DataFrame:
-    """Per system and combination of b, epsilon_1 and epsilon_2 of the group's design, its other factors at the ``held`` levels: the
-    figure mean over the seeds of the error after rotation (``error_after_rotation``, Ha; :func:`means_over_seeds`) and the seeds it is over
-    (``seeds``)."""
+def surface_cells(runs: pd.DataFrame, study: Study, group: Mapping[str, Any]) -> pd.DataFrame:
+    """Per system, b, epsilon_1 and epsilon_2, other factors held: the figure mean over the seeds of the error after rotation (Ha)."""
     design = next(d for d in designs(study) if d["name"] == group["design"])
     rows = runs[runs["design"] == design["name"]]
     for name, level in group.get("held", {}).items():
@@ -1332,8 +1195,7 @@ def surface_cells(runs: pd.DataFrame, study: Any, group: Mapping[str, Any]) -> p
 
 
 def axis_label(factor: Mapping[str, Any]) -> str:
-    """A factor as an axis names it: its label with its unit (``$\\epsilon_1$ (Ha)``; with a ``square_root_unit``, its square root in that
-    unit, as the ticks write it: ``$\\sqrt{\\epsilon_2}$ (Ha)``); a score floor's unit differs by scorer."""
+    """A factor as an axis names it, label and unit: ``$\\epsilon_1$ (Ha)``, ``$\\sqrt{\\epsilon_2}$ (Ha)``; a score floor without a unit."""
     unit = factor.get("unit", "")
     if factor.get("square_root_unit") and factor.get("symbol_names_the_square_root"):
         return f"{factor['label']} ({factor['square_root_unit']})"
@@ -1343,8 +1205,7 @@ def axis_label(factor: Mapping[str, Any]) -> str:
 
 
 def tick_label(factor: Mapping[str, Any], level: Any) -> str:
-    """A level as a tick writes it, the axis naming the factor: ``$10^{-5}$``, ``low``, a scorer by its name without the amplitude access
-    (every scorer of the grid has none; the caption says so)."""
+    """A level as a tick writes it: ``$10^{-5}$``, ``low``, a scorer by name without the amplitude access, which no grid scorer has."""
     if factor["column"] == "scorer":
         return scorer_style(level)[0].replace(", no amplitude access", "")
     if "values" in factor or not isinstance(level, (int, float)):

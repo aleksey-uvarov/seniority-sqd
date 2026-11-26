@@ -522,7 +522,8 @@ def second_order_check(core: pd.DataFrame) -> pd.DataFrame:
                          runs_with_E_samp=len(sampling),
                          second_order_E_samp_over_exact=geometric_mean(sampling['E_samp_second_order_realized'] / sampling['E_samp_exact']),
                          run_estimate_E_samp_over_exact=geometric_mean(sampling['E_samp_run_estimate_realized'] / sampling['E_samp_exact']),
-                         second_order_E_samp_over_err_after_minus_E_adm=geometric_mean(group['E_samp_second_order_realized'] / after.where(after > 0)),
+                         second_order_E_samp_over_err_after_minus_E_adm=geometric_mean(group['E_samp_second_order_realized']
+                                                                                       / after.where(after > 0)),
                          rotation_lowered=int((group['E_after'] <= group['E_before'] + 1e-12).sum()),
                          largest_E0_bag_minus_E_before=float(group['E0_bag_minus_E_before'].abs().max()),
                          largest_recorded_d_res_difference=float(group['recorded_d_res_largest_relative_difference'].max())))
