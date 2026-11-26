@@ -526,10 +526,14 @@ def _legacy(knob: Knob, *, declared_by_stored_studies: bool = False) -> Knob:
     return replace(knob, encode=None, legacy=True, default=Default.OMIT, flag=None, declared_by_stored_studies=declared_by_stored_studies)
 
 
+# the config flag of each sampling prior other than uniform, in the order a record's flags are read
+_PRIOR_OF_CONFIG_FLAG: tuple[tuple[str, str], ...] = (("clairvoyant", "clairvoyant"), ("approx_clairvoyance_exp", "exp"),
+                                                      ("approx_clairvoyance_boltzmann", "boltzmann"))
+
+
 def _read_prior(cfg: Config) -> str:
     """The sampling prior a record's flags select; uniform when none is set."""
-    for key, label in (("clairvoyant", "clairvoyant"), ("approx_clairvoyance_exp", "exp"),
-                       ("approx_clairvoyance_boltzmann", "boltzmann")):
+    for key, label in _PRIOR_OF_CONFIG_FLAG:
         if parse_bool(cfg.get(key), missing=False):
             return label
     return "uniform"
