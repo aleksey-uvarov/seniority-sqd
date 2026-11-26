@@ -190,9 +190,14 @@ def exported_fcidump(exported: Any) -> str | None:
     return path if (REPO_ROOT / path).exists() else None
 
 
-def _identity(source: dict[str, Any] | pd.Series) -> dict[str, Any]:
+def cell_identity(source: dict[str, Any] | pd.Series) -> dict[str, Any]:
     """The cell columns of a run's identity or row."""
     return {c: source[c] for c in CELL_COLUMNS if c in source}
+
+
+def round_psi0_name(history: Path) -> str:
+    """The file name of the round_psi0 export next to a round_history file."""
+    return history.with_name(history.name.replace('round_history_', 'round_psi0_', 1)).with_suffix('.npz').name
 
 
 def state_roots(study: Study) -> list[str]:
@@ -253,12 +258,12 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
                     return
                 rows = _cached(cache_path(cache, state_file, fcidump),
                                lambda: final_file_rows(exported, references(fcidump, row['system'])))['fidelity']
-            fidelity.extend({**_identity(row), 'enrich': row.get('enrich'), 'pp_rot': row.get('pp_rot'), **r, 'file': display_path(state_file),
+            fidelity.extend({**cell_identity(row), 'enrich': row.get('enrich'), 'pp_rot': row.get('pp_rot'), **r, 'file': display_path(state_file),
                              'source': source} for r in rows)
 
         matches, _ = matched_histories(study, runs, samples)
         for path, found, identity in sorted(matches, key=lambda m: str(m.identity['system'])):
-            name = path.with_name(path.name.replace('round_history_', 'round_psi0_', 1)).with_suffix('.npz').name
+            name = round_psi0_name(path)
             folder, source, config = path.parent, 'record', None
             if (folder / name).exists():
                 config = _sample_config(found)
@@ -278,7 +283,7 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
                     continue
                 target = cache_path(cache, state_file, fcidump)
                 result = _cached(target, lambda: round_file_rows(exported, references(fcidump, identity['system']), pd.read_csv(path), config))
-            cell = {**_identity(identity), 'history_file': identity['history_file']}
+            cell = {**cell_identity(identity), 'history_file': identity['history_file']}
             fidelity += [{**cell, **row, 'file': display_path(state_file), 'source': source} for row in result['fidelity']]
             expected += [{**cell, **row, 'source': source} for row in result['expected']]
             if result['issue']:

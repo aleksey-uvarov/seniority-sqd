@@ -17,8 +17,9 @@ from .benchmark import with_ucj_pooling, UCJ_SUMMARY, ucj_role
 from .config import Study
 from .layout import REPO_ROOT, display_path, repo_relative
 from .load import _read_ucj_csv, load_ucj
-from .round_states import ENERGY_CHECK_HA, Reference, References, _cached, file_hash, state_row
-from .store import read
+from .prepare_ucj import load_preparation
+from .round_states import ENERGY_CHECK_HA, Reference, References, state_row
+from .store import _cached, file_hash, read
 from .extension_points import ReportInputs, analysis_step
 
 CACHE_VERSION = 1
@@ -51,7 +52,6 @@ def spin_square(vector: np.ndarray, norb: int, nelec: tuple[int, int]) -> float:
 def ucj_amplitudes(bundle: Any, fcidump: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[Path]]:
     """(t1, t2, reference-to-FCIDUMP rotation, source files) of a UCJ-SQD run: its CCSD ``bundle`` if named, else the files beside the FCIDUMP."""
     if isinstance(bundle, str) and bundle.strip():
-        from .prepare_ucj import load_preparation
         path = REPO_ROOT / repo_relative(bundle)
         with warnings.catch_warnings():         # an unconverged CCSD: the run accepted it (--allow-nonconverged-ccsd)
             warnings.simplefilter('ignore', RuntimeWarning)

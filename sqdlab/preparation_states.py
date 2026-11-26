@@ -18,9 +18,10 @@ from . import subspace_states as kernel
 from .config import Study
 from .layout import REPO_ROOT, display_path, repo_relative
 from .registry import KNOBS
-from .round_states import CELL_COLUMNS, Reference, References, _cached, _sample_config, exported_fcidump, file_hash, rerun_folder, rerun_record
+from .round_states import (Reference, References, _sample_config, cell_identity, exported_fcidump, rerun_folder, rerun_record,
+                           round_psi0_name)
 from .rounds import matched_histories
-from .store import read
+from .store import _cached, file_hash, read
 from .ucsf_states import RunStates, StateCacheMiss
 from .extension_points import ReportInputs, analysis_step
 
@@ -37,7 +38,7 @@ def enabled(study: Study) -> bool:
 def exported_states(study: Study, path: Path, found: pd.DataFrame, identity: dict[str, Any]
                     ) -> tuple[Path | None, dict[str, Any] | None, str]:
     """(round_psi0 file, main.py arguments, source) of a matched run: its own export ('record'), a rerun's ('rerun'), else none ('none')."""
-    name = path.with_name(path.name.replace('round_history_', 'round_psi0_', 1)).with_suffix('.npz').name
+    name = round_psi0_name(path)
     if (path.parent / name).exists():
         return path.parent / name, _sample_config(found), 'record'
     folder = rerun_folder(study, path, identity['condition'])
@@ -214,7 +215,7 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
             finally:
                 if exported is not None:
                     exported.close()
-            cell = {**{c: identity[c] for c in CELL_COLUMNS if c in identity}, 'history_file': identity['history_file']}
+            cell = {**cell_identity(identity), 'history_file': identity['history_file']}
             rows += [{**cell, **row, 'export': source} for row in result['rows']]
             if result['issue']:
                 issues.append(dict(file=display_path(path), issue=result['issue']))

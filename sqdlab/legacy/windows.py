@@ -21,6 +21,7 @@ from ..layout import REPO_ROOT, display_path, repo_relative, run_tag_start
 from ..load import LoadReport
 from ..registry import KNOBS, is_contiguous, parse_senset, parse_space
 from .history import CLOCKS, CODE_CHANGES, regime, stale_tags, window_cols
+from .probes import mp2_clip_sensitive
 
 RESUME_SLACK = timedelta(minutes=10)   # driver start-up before its first config's main.py starts
 ANGLE_GEN_SLACK = timedelta(hours=1)   # a UCSF cache entry's generating main.py started at most this early
@@ -245,8 +246,6 @@ class _CacheIndex:
 
 def _mp2_clip_sensitivity(runs: pd.DataFrame) -> pd.Series:
     """``probes.mp2_clip_sensitive`` for MP2-angle rows (None elsewhere, and where the orbital-energy source can no longer be read)."""
-    from .probes import mp2_clip_sensitive
-
     out = pd.Series(None, index=runs.index, dtype=object)
     mp2 = runs["angles"].eq("mp2")
     for (fcidump, orbene, orbene_file, csf), idx in runs[mp2].groupby(
