@@ -36,6 +36,7 @@ from .registry import KNOBS
 from .rounds import matched_histories
 from .store import _cached, file_hash
 from .ucsf_states import RunStates, StateCacheMiss
+from .extension_points import ReportInputs, analysis_step
 
 CACHE_VERSION = 2       # 1: inclusion probabilities NaN for active states without shots (never reported)
 ENERGY_CHECK_HA = 1e-8        # |<psi|H|psi> through the PySCF layout - exported E_0|: above it the layout (phases) is wrong
@@ -319,6 +320,12 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
         listed = ''.join(f'\n- `{issue["file"]}`: {issue["issue"]}' for issue in issues)
         with diagnostics.open('a') as handle:
             handle.write(f'\n## Subspace-state files not (fully) analysed ({len(issues)})\n{listed}\n')
+
+
+@analysis_step(position=60)
+def step_of_a_report(inputs: ReportInputs) -> None:
+    """The fidelity and expected energy of the subspace states by round."""
+    run(inputs.study, inputs.runs, samples=inputs.samples, output_dir=inputs.output)
 
 
 def final_file_rows(exported: Any, reference: Reference) -> dict:

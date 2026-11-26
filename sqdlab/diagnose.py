@@ -16,6 +16,7 @@ from .config import Study, load_study
 from .load import load_runs
 from .references import attach_errors, study_references
 from .stats import geometric_summary, lognormality, power_warning, bh_adjust
+from .extension_points import ReportInputs, analysis_step
 
 RUNTIME_METRICS = ('t_end_to_end', 't_processing', 't_sample_total', 't_sampling', 't_diag')
 SPIN_CELL = ['system', 'condition', 'angles', 'scorer', 'rounds', 'shots']      # one heatmap cell: a scorer's replicates at one shot budget
@@ -92,6 +93,12 @@ def run(study: Study, runs: pd.DataFrame | None = None, *, output_dir: str | Pat
     for message in flagged:
         warnings.warn(message, stacklevel=2)
     return normals, times
+
+
+@analysis_step(position=40)
+def step_of_a_report(inputs: ReportInputs) -> None:
+    """The diagnostics notes and tables of the runs."""
+    run(inputs.study, inputs.runs, output_dir=inputs.output, issues=inputs.issues.frame())
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -14,6 +14,7 @@ from .config import Study
 from .analysis import separating_knobs
 from .plots import identity_name, knobs_text, level_label, scorer_style
 from .store import read
+from .extension_points import ReportInputs, analysis_step
 
 
 def positive(curve: pd.DataFrame) -> pd.DataFrame:
@@ -96,3 +97,9 @@ def run(study: Study, output: str | Path) -> pd.DataFrame:
     threshold_table, _ = compare(study, output)
     threshold_table.to_csv(Path(output) / 'csv' / 'dimension_at_accuracy.csv', index=False)
     return threshold_table
+
+
+@analysis_step(position=100)
+def step_of_a_report(inputs: ReportInputs) -> None:
+    """The dimension each method needs for an accuracy."""
+    run(inputs.study, inputs.output)

@@ -38,6 +38,7 @@ from .plots import identity_name
 from .registry import KNOBS
 from .references import attach_errors, study_references
 from .store import MANIFEST
+from .extension_points import ReportInputs, analysis_step
 
 HEADLINE_VARIES = ('method', 'amp_access', 'rounds')      # what a headline may span; everything else is fixed
 HEADLINE_SETS = 'senset'      # a headline may also span the seniority sets it lists, one configuration each
@@ -384,6 +385,12 @@ def run(study: Study, *, runs: pd.DataFrame | None = None, refs: Mapping[str, An
     (pd.concat(points, ignore_index=True) if points else pd.DataFrame(columns=['curves'])).to_csv(csv / 'replicates.csv', index=False)
     (output / MANIFEST).write_text(json.dumps(manifest, indent=2, default=str) + '\n')
     return cells
+
+
+@analysis_step(position=10)
+def step_of_a_report(inputs: ReportInputs) -> None:
+    """The benchmark tables: cells, headline comparison, UCJ-SQD and HCI."""
+    run(inputs.study, runs=inputs.runs, refs=inputs.references, output_dir=inputs.output, energy=inputs.energy)
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -20,6 +20,7 @@ from scipy import stats
 from .analysis import contrast_rows, contrasted, has_contrast, no_data_note, pairing_keys, panel_rows, prepare
 from .config import Study, contrast_name, contrast_specs
 from .stats import paired_effect, bh_adjust
+from .extension_points import ReportInputs, analysis_step
 
 
 EFFECT_COLUMNS = ('ablation', 'factor', 'reference', 'level', 'system', 'shots', 'n_pairs', 'n_units', 'fold', 'fold_low', 'fold_high',
@@ -177,6 +178,12 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
     (pd.concat(residuals, ignore_index=True) if residuals else pd.DataFrame(columns=['ablation', 'residual'])
      ).to_csv(csv / 'ablation_residuals.csv', index=False)
     return table
+
+
+@analysis_step(position=30)
+def step_of_a_report(inputs: ReportInputs) -> None:
+    """The tests of the declared ablations."""
+    run(inputs.study, inputs.runs, output_dir=inputs.output)
 
 
 def main(argv: list[str] | None = None) -> None:

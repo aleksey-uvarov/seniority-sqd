@@ -54,6 +54,7 @@ from .round_states import CELL_COLUMNS, Reference, References, _cached, _sample_
 from .rounds import matched_histories
 from .store import read
 from .ucsf_states import RunStates, StateCacheMiss
+from .extension_points import ReportInputs, analysis_step
 
 CACHE_VERSION = 1
 PHASE_CHECK_TOL = 1e-8          # |recomputed - recorded capture fraction| above it: the PySCF phases of the states are wrong
@@ -254,6 +255,12 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
             warnings.warn(f'{len(issues)} runs\' preparations not (fully) analysed; see the report\'s round_diagnostics.md', stacklevel=2)
         with (output / 'round_diagnostics.md').open('a') as handle:
             handle.write(coverage_text(frame, pd.DataFrame(costs), issues))
+
+
+@analysis_step(position=80)
+def step_of_a_report(inputs: ReportInputs) -> None:
+    """The fidelity of the sampled preparations."""
+    run(inputs.study, inputs.runs, samples=inputs.samples, output_dir=inputs.output)
 
 
 def with_reference_fidelity(frame: pd.DataFrame, states: pd.DataFrame) -> pd.DataFrame:

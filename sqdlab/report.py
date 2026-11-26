@@ -26,8 +26,8 @@ from .references import study_references, attach_errors
 from .layout import REPO_ROOT, display_path, report_lock
 from .provenance import Provenance
 from .store import MANIFEST, manifest as headline_manifest
-from . import (ablate, baseline_states, benchmark, benchmark_curves, diagnose, dimension_comparison, figures, parity, plots, power, preparation_states, raw, round_states,
-               rounds, rounds_decided_during_the_run, seniority, tables)
+from .extension_points import ReportInputs, analysis_steps
+from . import benchmark, benchmark_curves, figures, plots, power, raw, tables
 
 GENERATED = ('csv', 'figures', 'tables', 'raw')
 NOTES = ('diagnostics.md', 'round_diagnostics.md', 'parity_report.md')      # the text reports the analysis modules write; prefixed by prefix_files
@@ -80,19 +80,12 @@ def _run(study: Study, *, output_dir: str | Path | None, force: bool, dry_run: b
         (output / 'README.md').write_text('\n\n'.join(note) + '\n')
         prefix_files(output, plots.file_prefix(study))
         return runs
-    benchmark.run(study, runs=runs, refs=refs, output_dir=output, energy=energy)
-    prefix = plots.report_prefix(study, prepare(runs, study), output)      # the headline's sector kinds: known once the benchmark has recorded it
-    parity.run(study, output_dir=output)
-    ablate.run(study, runs, output_dir=output)
-    diagnose.run(study, runs, output_dir=output, issues=issues.frame())
-    rounds.run(study, runs, samples=samples, output_dir=output, prefix=prefix)
-    round_states.run(study, runs, samples=samples, output_dir=output)
-    baseline_states.run(study, output_dir=output)
-    preparation_states.run(study, runs, samples=samples, output_dir=output)
-    seniority.run(study, refs, output_dir=output)
-    dimension_comparison.run(study, output)
-    # the decisions of the runs whose rounds and shots are decided during the run (the benchmark's headline curve and HCI are their references)
-    rounds_decided_during_the_run.run(study, runs, output_dir=output)
+    def file_prefix() -> str:       # the headline's sector kinds: known once the benchmark step has recorded them
+        return plots.report_prefix(study, prepare(runs, study), output)
+    inputs = ReportInputs(study, runs, samples, refs, issues, output, energy, file_prefix)
+    for step in analysis_steps():
+        step(inputs)
+    prefix = file_prefix()
     provenance = Provenance.build(study, refs, runs, issues)
     figures_made = figures.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
     tables_made = tables.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)

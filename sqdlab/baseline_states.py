@@ -46,6 +46,7 @@ from .layout import REPO_ROOT, display_path, repo_relative
 from .load import _read_ucj_csv, load_ucj
 from .round_states import ENERGY_CHECK_HA, References, _cached, file_hash, state_row
 from .store import read
+from .extension_points import ReportInputs, analysis_step
 
 CACHE_VERSION = 1
 HCI_RECORD_TOL_HA = 1e-8       # |rebuilt - csv/hci.csv| HCI energy above it: not the same calculation
@@ -269,3 +270,9 @@ def run(study: Study, *, output_dir: str | Path | None = None) -> None:
         listed = ''.join(f'\n- `{issue["file"]}`: {issue["issue"]}' for issue in issues)
         with (output / 'round_diagnostics.md').open('a') as handle:
             handle.write(f'\n## Baseline states not analysed ({len(issues)})\n{listed}\n')
+
+
+@analysis_step(position=70)
+def step_of_a_report(inputs: ReportInputs) -> None:
+    """The fidelity of the UCJ-SQD and HCI states."""
+    run(inputs.study, output_dir=inputs.output)

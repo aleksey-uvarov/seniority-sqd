@@ -12,6 +12,7 @@ import pandas as pd
 from .analysis import select
 from .config import Study
 from .layout import REPO_ROOT
+from .extension_points import ReportInputs, analysis_step
 
 TOLERANCE = 1e-10
 DEFAULT_VALUES = {'geom_mean': 'geom_mean', 'n': 'n', 'mean_sds': 'mean_dim'}
@@ -105,3 +106,9 @@ def run(study: Study, output_dir: str | Path | None = None) -> int:
         lines += summarize(spec['name'], table, spec)
     report.write_text('\n'.join(lines) + '\n')
     return failures
+
+
+@analysis_step(position=20)
+def step_of_a_report(inputs: ReportInputs) -> None:
+    """The parity of the declared notebook summaries."""
+    run(inputs.study, output_dir=inputs.output)

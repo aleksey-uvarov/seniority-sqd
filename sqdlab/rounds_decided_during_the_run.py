@@ -36,6 +36,7 @@ from .layout import REPO_ROOT
 from .plots import scorer_style
 from .stats import bh_adjust, figure_error_mean, log_log_interpolation, sign_flip_p
 from .store import read
+from .extension_points import ReportInputs, analysis_step
 
 # the knobs whose levels an experiment of these runs can list in one sampling call (main.py writes them into its file names), as the
 # legends and the table write them
@@ -654,6 +655,12 @@ def run(study: Any, runs: pd.DataFrame, *, output_dir: str | Path | None = None)
     if spec.get("error_bound_lines"):
         # the bound's lines of the epsilon_2 figures (owner, 2026-11-23), every run's own estimate, cached per run under the report's cache
         report_bounds(study, output).to_csv(output / "csv" / "error_bound_runs.csv", index=False)
+
+
+@analysis_step(position=110)
+def step_of_a_report(inputs: ReportInputs) -> None:
+    """The decisions of the runs that end by a threshold."""
+    run(inputs.study, inputs.runs, output_dir=inputs.output)
 
 
 # ── the owner's rule from the verdicts to a pick (plan 3.5), and each option against the stored headline ─────────────────────────

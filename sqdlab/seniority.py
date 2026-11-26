@@ -13,6 +13,7 @@ import pandas as pd
 from .config import Study
 from .layout import REPO_ROOT
 from .registry import parse_senset
+from .extension_points import ReportInputs, analysis_step
 
 FCI = 'FCI'
 
@@ -102,3 +103,9 @@ def run(study: Study, refs: Mapping[str, Any], *, output_dir: str | Path | None 
     (output / 'csv').mkdir(parents=True, exist_ok=True)
     table.to_csv(output / 'csv' / 'seniority_weights.csv', index=False)
     return table
+
+
+@analysis_step(position=90)
+def step_of_a_report(inputs: ReportInputs) -> None:
+    """The seniority weights of the FCI and DMRG states."""
+    run(inputs.study, inputs.references, output_dir=inputs.output)

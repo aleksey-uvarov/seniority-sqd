@@ -17,6 +17,7 @@ from .config import Study
 from .layout import REPO_ROOT, ROUND_FILE, display_path, parse_round_file
 from .registry import KNOBS, growth_step_beyond_sector_admission, parse_senset
 from .store import _cached, file_hash
+from .extension_points import ReportInputs, analysis_step
 
 SCORE_FLOOR = 1e-30       # scores are often exactly 0 (the absorbing-state failure mode); their logs need a floor
 # The per-round scores of round_history ("gradients"): the shot allocation score of every active state (rounds 2..R) and the two
@@ -329,3 +330,9 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
         'counted in bins of log10 max(score, 1e-30) (exact zeros at -30).\n'
         + (f'\n## Round files not used ({len(issues)}: ambiguous or unmatched names, unreadable files)\n{listed}\n' if len(issues) else ''))
     return tables.metrics, tables.sectors
+
+
+@analysis_step(position=50)
+def step_of_a_report(inputs: ReportInputs) -> None:
+    """The round tables of every matched history file."""
+    run(inputs.study, inputs.runs, samples=inputs.samples, output_dir=inputs.output, prefix=inputs.file_prefix())
