@@ -130,8 +130,8 @@ def test_the_n2_curves_end_at_the_run_tables_and_are_drawn_from_the_report(tmp_p
     made = {m.name: m for m in figures_benchmark_after_every_round.rounds_decided_during_the_run_benchmark_after_every_round(study, data, tmp_path)}
     plt.close('all')
     # one figure per axis, a panel per geometry (owner, 2026-11-25: "all three geometries of N2 in the same figure")
-    assert sorted(made) == [f'rounds_decided_during_the_run/after_every_round_vs_{axis}_en_csf' for axis in ('dimension', 'shots')]
-    text = made['rounds_decided_during_the_run/after_every_round_vs_dimension_en_csf'].description
+    assert sorted(made) == [f'benchmark/after_every_round_vs_{axis}_en_csf' for axis in ('dimension', 'shots')]
+    text = made['benchmark/after_every_round_vs_dimension_en_csf'].description
     assert ('N$_2$ 1.10 Å: $b = 100$ after rounds 8, 11, 13, 13, 16, 16, 20, $b = 10^{5}$ after rounds 34, 36, 39, 39, 47, 50, 56; '
             'N$_2$ 1.50 Å:') in text, text[:400]
     assert 'a panel per system (N$_2$ 1.10 Å, N$_2$ 1.50 Å, N$_2$ 2.50 Å), one y axis for all' in text

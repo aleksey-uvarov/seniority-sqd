@@ -273,11 +273,12 @@ def finish_inset(ax: Axes, inset: Axes, window: Window, chem: float | None, spac
 
 def after_every_round_figure(study: Study, output: Path, name: str, title: str, systems: list[str], axis: str, means: pd.DataFrame,
                              ends: pd.DataFrame, curves_drawn: Sequence[Curve], listed: list[str], every_curve: pd.DataFrame, hci: pd.DataFrame,
-                             rows: pd.DataFrame, *, subtitle_text: str | None, setting: str, epsilon_1_text: str, what: str) -> Made:
+                             rows: pd.DataFrame, *, subtitle_text: str | None, setting: str, epsilon_1_text: str, what: str,
+                             folder: str = 'benchmark') -> Made:
     """One figure against ``axis`` (a key of :data:`AFTER_EVERY_ROUND_AXES`): a panel per system, a QSENSE curve per entry of
     ``curves_drawn`` through its rounds, the ``listed`` benchmark curves, one legend and one box.
 
-    ``name``, ``title``: the figure's file name and the caption's name of what it compares. ``subtitle_text``: the line above the panels.
+    ``name``, ``title``: the figure's file name (under ``folder``) and the caption's name of what it compares. ``subtitle_text``: the line above the panels.
     ``setting``: the box line of the setting. ``epsilon_1_text``: the caption sentence on epsilon_1. ``what``: the caption's words for
     the curves (``a curve per $b$ (...)``)."""
     view = AFTER_EVERY_ROUND_AXES[axis]
@@ -355,7 +356,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
                    + (', HCI and the FCI dimension' if view.against_the_dimension else '') + '. ' + inset_text(study, windows, several, view.inset)
                    + ('A baseline\'s product of strings is U x U, U the sampled alpha and beta strings pooled.' if listed else '') + caption)
     replicates = (f'Seeds, QSENSE: {seeds} per curve' + (' and system' if several else ''), *counts)
-    return emit(fig, output, f'rounds_decided_during_the_run/{name}_vs_{axis}', description, rows,
+    return emit(fig, output, f'{folder}/{name}_vs_{axis}', description, rows,
                 notes=(f'Setting: {setting}', CONFIGURATION_STOP_NOTE, *note), replicates=replicates,
                 replaced={QSENSE_ENERGIES_LINE: AFTER_EVERY_ROUND_ENERGIES})
 

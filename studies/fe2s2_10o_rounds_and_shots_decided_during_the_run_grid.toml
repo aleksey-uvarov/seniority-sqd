@@ -483,8 +483,7 @@ remaining_exact_weight_per_round = "points"
 # figure"; "UCJ-SQD and random+CR with and without cartesian prod diagonalization"); sqdlab.benchmark_after_every_round. Admission
 # sqrt(D_res) > 1e-3 Ha and > 1e-4 Ha, one figure each (owner, 2026-11-25); benchmark_curves: the baselines these figures draw (a
 # listed one without data is not drawn)
-# HEADLINE of the variable-rounds algorithm (owner, 2026-11-26): exact PT shot allocation, epsilon_1 = 1e-12 Ha, epsilon_2 = 1e-3 Ha (b not named;
-# N2 takes b = 1e4)
+# HEADLINE of the variable-rounds algorithm (owner, 2026-11-26): exact PT shot allocation, epsilon_1 = 1e-12 Ha, epsilon_2 = 1e-3 Ha, b = 1e4 (the pre-defined headline b)
 [[rounds_decided_during_the_run.benchmark_after_every_round]]
 name = "highest_scored_state_gets_b_exact_pt_admission_above_1e_3_ha"
 title = "highest-scored state gets $b$, exact PT, $\\epsilon_2 = 10^{-3}$ Ha"

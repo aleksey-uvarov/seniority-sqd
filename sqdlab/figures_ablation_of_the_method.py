@@ -32,7 +32,7 @@ ARMS: tuple[Arm, ...] = (
     Arm('uniform', 'fixed', 'uniform', 'Fixed sectors {sectors}; uniform shot allocation (non-adaptive, no rounds)'),
     Arm('flat_draws_within_each_state', 'adaptive', 'adaptive',
         'Adaptive sector admission; shot allocation scorer: PT; flat draws within each state'))
-FAMILY = 'benchmark/ablation_of_the_method'
+FAMILY = 'ablations/ablation_of_the_method'
 
 
 def arm_rows(cells: pd.DataFrame) -> dict[str, pd.DataFrame]:
