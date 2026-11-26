@@ -18,9 +18,7 @@ run). Results are cached per state file (its content hash) in ``<report output>/
 """
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 import warnings
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
@@ -36,6 +34,7 @@ from .layout import REPO_ROOT, display_path, fci_cache_dir, repo_relative
 from .references import fci_reference
 from .registry import KNOBS
 from .rounds import matched_histories
+from .store import _cached, file_hash
 from .ucsf_states import RunStates, StateCacheMiss
 
 CACHE_VERSION = 2       # 1: inclusion probabilities NaN for active states without shots (never reported)
@@ -81,21 +80,6 @@ class References:
 
 
 @lru_cache(maxsize=None)
-def file_hash(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-
-
-def _cached(path: Path, compute) -> dict:
-    """The JSON a computation wrote at ``path``, else compute it and keep it (written to a temporary file and renamed, so a report
-    running at the same time never reads half a file)."""
-    if path.exists():
-        return json.loads(path.read_text())
-    result = compute()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
-    temporary.write_text(json.dumps(result))
-    os.replace(temporary, path)
-    return result
 
 
 def cache_path(cache: Path, state_file: Path, fcidump: str) -> Path:

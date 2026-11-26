@@ -29,8 +29,8 @@ import numpy as np
 import pandas as pd
 
 from .layout import REPO_ROOT
-from .references import DEFAULT_SOLVER_TOL_HA
-from .stats import figure_error_mean, geometric_summary
+from .registry import DEFAULT_SOLVER_TOL_HA
+from .stats import figure_error_mean, geometric_summary, log_log_interpolation
 from .store import read
 
 # the columns of the baseline agent's table (experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/TASK.md,
@@ -212,13 +212,6 @@ def curves(study: Any, output: str | Path, exact: Mapping[str, float] | None = N
         parts.append(part)
     present = [p for p in parts if len(p)]
     return pd.concat(present, ignore_index=True) if present else pd.DataFrame(columns=CURVE_COLUMNS)
-
-
-def log_log_interpolation(x: Any, points_x: Any, points_y: Any) -> np.ndarray:
-    """``points_y`` at ``x``, linear in log x and log y between the stored points; missing outside them (as the HCI and headline ratios,
-    sqdlab.rounds_decided_during_the_run.log_log_interpolation, which this calls)."""
-    from .rounds_decided_during_the_run import log_log_interpolation as interpolation
-    return interpolation(x, points_x, points_y)
 
 
 def ratios(runs: pd.DataFrame, curves_: pd.DataFrame, baselines: list[str]) -> pd.DataFrame:

@@ -29,11 +29,12 @@ import pandas as pd
 from scipy import stats
 
 from . import benchmark_curves, setting_diagnostics
-from .analysis import prepare
+from .analysis import is_level, prepare
 from .benchmark import role_curves
+from .error_bound_runs import FIGURE_BOUND, report_bounds
 from .layout import REPO_ROOT
 from .plots import scorer_style
-from .stats import bh_adjust, figure_error_mean, sign_flip_p
+from .stats import bh_adjust, figure_error_mean, log_log_interpolation, sign_flip_p
 from .store import read
 
 # the knobs whose levels an experiment of these runs can list in one sampling call (main.py writes them into its file names), as the
@@ -309,13 +310,6 @@ def factor_level(frame: pd.DataFrame, factor: Mapping[str, Any]) -> pd.Series:
     return out
 
 
-def is_level(values: pd.Series, level: Any) -> np.ndarray:
-    """Where ``values`` are ``level``: a number to 1e-9 relative (as written back from a CSV too), a name exactly."""
-    if isinstance(level, (int, float)) and not isinstance(level, bool):
-        return np.isclose(pd.to_numeric(values, errors="coerce"), level, rtol=1e-9, atol=0)
-    return (values.astype(str) == str(level)).to_numpy()
-
-
 def level_label(factor: Mapping[str, Any], level: Any) -> str:
     """A level as tables and legends write it: ``$\\epsilon_1 = 10^{-5}$ Ha``, ``$b = 100$``, a scorer by its name, a level declared by
     name (the score floor) as ``low score floor``."""
@@ -339,23 +333,6 @@ def level_label(factor: Mapping[str, Any], level: Any) -> str:
 def square_root(level: float) -> str:
     """The square root of a level to two figures, as :func:`power_of_ten` writes it: ``10^{-3}`` for 1e-6, ``3.2 \\times 10^{-4}`` for 1e-7."""
     return power_of_ten(float(f"{np.sqrt(float(level)):.2g}"))
-
-
-def log_log_interpolation(x: pd.Series | np.ndarray, points_x: Any, points_y: Any) -> np.ndarray:
-    """``points_y`` at ``x``, linear in log x and log y between the stored points (sorted by x); missing outside their range or where a
-    stored value is not positive."""
-    px, py = np.asarray(points_x, float), np.asarray(points_y, float)
-    good = np.isfinite(px) & np.isfinite(py) & (px > 0) & (py > 0)
-    px, py = px[good], py[good]
-    x = np.asarray(x, float)
-    if not len(px):
-        return np.full(x.shape, np.nan)
-    order = np.argsort(px)
-    px, py = px[order], py[order]
-    inside = np.isfinite(x) & (x >= px[0]) & (x <= px[-1])
-    out = np.full(x.shape, np.nan)
-    out[inside] = np.exp(np.interp(np.log(x[inside]), np.log(px), np.log(py)))
-    return out
 
 
 def factorial_runs(study: Any, data: pd.DataFrame, headline: pd.DataFrame, hci: pd.DataFrame, *, extension: bool = False) -> pd.DataFrame:
@@ -676,7 +653,6 @@ def run(study: Any, runs: pd.DataFrame, *, output_dir: str | Path | None = None)
             pd.concat(same, ignore_index=True).to_csv(output / "csv" / "arm_decision_same_samples.csv", index=False)
     if spec.get("error_bound_lines"):
         # the bound's lines of the epsilon_2 figures (owner, 2026-11-23), every run's own estimate, cached per run under the report's cache
-        from .error_bound_runs import report_bounds
         report_bounds(study, output).to_csv(output / "csv" / "error_bound_runs.csv", index=False)
 
 
@@ -758,7 +734,6 @@ def with_error_bounds(runs: pd.DataFrame, output: Path) -> pd.DataFrame:
     bounds = read(output, "error_bound_runs")
     if bounds.empty or not {"jsonl", "line"} <= set(runs):
         return runs
-    from .error_bound_runs import FIGURE_BOUND
     columns = bounds[["jsonl", "line", FIGURE_BOUND, "E_adm_certificate"]].rename(columns={FIGURE_BOUND: ERROR_BOUND,
                                                                                             "E_adm_certificate": "admission_certificate"})
     return runs.drop(columns=[ERROR_BOUND, "admission_certificate"], errors="ignore").merge(columns, on=["jsonl", "line"], how="left",

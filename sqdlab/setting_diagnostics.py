@@ -35,6 +35,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .analysis import is_level
 from .layout import REPO_ROOT, fci_cache_dir
 from .store import read
 
@@ -56,7 +57,6 @@ def groups(study: Any) -> list[Mapping[str, Any]]:
 
 def selected_runs(runs: pd.DataFrame, group: Mapping[str, Any]) -> pd.DataFrame:
     """The runs of the setting: its design's runs (``runs``: both run tables of the grid) with every held factor at its level."""
-    from .rounds_decided_during_the_run import is_level
     rows = runs[runs['design'] == group['design']] if len(runs) else runs
     for factor, level in group['held'].items():
         rows = rows[is_level(rows[factor], level)]

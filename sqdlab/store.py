@@ -1,7 +1,9 @@
 """Reading what the analysis modules wrote into a study's output directory: ``csv/<name>.csv`` and the fairness manifest."""
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -50,3 +52,20 @@ def read_rounds(output: str | Path, name: str) -> pd.DataFrame:
         runs = runs[runs['rounds_policy'].isna()]
         table = table[table['run'].isin(runs['run'])]
     return table.merge(runs, on='run', how='left', validate='many_to_one')
+
+
+def file_hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
+def _cached(path: Path, compute) -> dict:
+    """The JSON a computation wrote at ``path``, else compute it and keep it (written to a temporary file and renamed, so a report
+    running at the same time never reads half a file)."""
+    if path.exists():
+        return json.loads(path.read_text())
+    result = compute()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
+    temporary.write_text(json.dumps(result))
+    os.replace(temporary, path)
+    return result

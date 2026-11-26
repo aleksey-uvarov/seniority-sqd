@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 from scipy import stats
@@ -183,4 +184,21 @@ def paired_effect(a: Values, b: Values) -> dict:
             out['p'] = 1.0
         else:
             out['p'] = float(stats.wilcoxon(d, method=stats.PermutationMethod(n_resamples=9999, random_state=0)).pvalue)
+    return out
+
+
+def log_log_interpolation(x: Any, points_x: Any, points_y: Any) -> np.ndarray:
+    """``points_y`` at ``x``, linear in log x and log y between the stored points (sorted by x); missing outside their range or where a
+    stored value is not positive."""
+    px, py = np.asarray(points_x, float), np.asarray(points_y, float)
+    good = np.isfinite(px) & np.isfinite(py) & (px > 0) & (py > 0)
+    px, py = px[good], py[good]
+    x = np.asarray(x, float)
+    if not len(px):
+        return np.full(x.shape, np.nan)
+    order = np.argsort(px)
+    px, py = px[order], py[order]
+    inside = np.isfinite(x) & (x >= px[0]) & (x <= px[-1])
+    out = np.full(x.shape, np.nan)
+    out[inside] = np.exp(np.interp(np.log(x[inside]), np.log(px), np.log(py)))
     return out

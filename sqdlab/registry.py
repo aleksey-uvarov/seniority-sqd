@@ -40,6 +40,7 @@ Stage = Literal["sampling", "processing"]              # when a knob acts
 RecordKind = Literal["sample", "pp", "full"]            # which driver pass wrote a record
 Call = Literal["sample_only", "full", "processing"]     # which driver pass to launch
 KnobValues = Mapping[str, Sequence[Any]]
+DEFAULT_SOLVER_TOL_HA = 1e-8       # main.py's eigensolver tolerance when a run records none (--eigensolver-tol)
 
 
 class SchemaError(ValueError):

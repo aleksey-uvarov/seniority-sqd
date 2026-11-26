@@ -33,6 +33,7 @@ import pandas as pd
 
 from .config import Study, System
 from .layout import REPO_ROOT, display_path, fci_cache_dir, repo_relative
+from .registry import DEFAULT_SOLVER_TOL_HA
 
 # Files of one frame agree to ~1e-6 (Fe2S2 CASSCF dumps: 9.7e-7 in H1, 3.4e-6 in ECORE, from
 # slightly different CASSCF convergence; FCI equal to 2e-10); distinct frames differ by >= 0.24.
@@ -41,7 +42,6 @@ FRAME_AGREEMENT_HA = 1e-8
 MAPPING_AGREEMENT_HA = 1e-9
 SPIN_TOL = 1e-6
 PYCI_TOL = 1e-15
-DEFAULT_SOLVER_TOL_HA = 1e-8       # main.py's eigensolver tolerance when a run records none (--eigensolver-tol)
 SOLVER_TAG = f"pyci-exact/tol{PYCI_TOL:g}/v4"
 # PyCI builds the whole sparse Hamiltonian: fine up to ~1e6 determinants, but (10e,14o) N2 (4,008,004) needed over 100 GB and was killed. Above this
 # size the ground state comes from PySCF's matrix-free direct_spin1 (4,008,004 determinants: 25 s, 1 GB), which also returns the CI vector in PySCF's layout.

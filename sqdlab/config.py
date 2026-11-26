@@ -32,6 +32,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from .benchmark_curves import FROM_THE_REPORT, NAMES
 from .columns import LEGACY_COLUMNS, REFERENCE, RESERVED, RUN_COLUMNS, UCJ_COLUMNS
 from .layout import REPO_ROOT, repo_relative
 from en_csf_angle_options import en_csf_angle_option_errors
@@ -669,7 +670,6 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         # benchmark_curves (owner, 2026-11-25): the baselines the configurations figures draw beside HCI, and each run's error over theirs
         # (sqdlab.benchmark_curves), a baseline -> "ucj_variants" (the report's declared UCJ-SQD curve) or a table of baseline runs (a
         # repository-relative path; it need not exist yet: a baseline without data is not drawn); none when absent
-        from .benchmark_curves import FROM_THE_REPORT, NAMES
         curves = r.get("benchmark_curves", {})
         if not isinstance(curves, Mapping) or any(b not in NAMES or not isinstance(s, str) or not s for b, s in curves.items()):
             raise ConfigError(f"rounds_decided_during_the_run.benchmark_curves: a baseline ({', '.join(NAMES)}) -> \"{FROM_THE_REPORT}\" or "

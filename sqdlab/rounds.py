@@ -16,6 +16,7 @@ from .benchmark import experiments_as_conditions
 from .config import Study
 from .layout import REPO_ROOT, ROUND_FILE, display_path, parse_round_file
 from .registry import KNOBS, growth_step_beyond_sector_admission, parse_senset
+from .store import _cached, file_hash
 
 SCORE_FLOOR = 1e-30       # scores are often exactly 0 (the absorbing-state failure mode); their logs need a floor
 # The per-round scores of round_history ("gradients"): the shot allocation score of every active state (rounds 2..R) and the two
@@ -246,7 +247,6 @@ def load(study: Study, runs: pd.DataFrame, samples: pd.DataFrame | None = None, 
     """The round tables of every matched history file (:func:`matched_histories`). ``cache``: the folder that keeps each file's tables
     (:func:`history_tables`) under the content hashes of the file and its round_summary (owner, 2026-11-24: the report's speed; reading and
     scoring every file again took 330 s of the N2 grid's report); None computes every one."""
-    from .round_states import _cached, file_hash        # round_states imports this module
     rows, metrics, sectors, links, statistics, histograms = [], [], [], [], [], []
     matches, issues = matched_histories(study, runs, samples)
     for path, found, identity in matches:

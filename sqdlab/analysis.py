@@ -455,3 +455,10 @@ def ablation_grid(spec: Mapping[str, Any], data: pd.DataFrame, max_rows: int = 8
                 raise ValueError(f"ablation {name!r}: a level of {factor} at one shot budget comes from several experiments; "
                                  "their replicates would be pooled, so narrow its filter")
     return frame, combos
+
+
+def is_level(values: pd.Series, level: Any) -> np.ndarray:
+    """Where ``values`` are ``level``: a number to 1e-9 relative (as written back from a CSV too), a name exactly."""
+    if isinstance(level, (int, float)) and not isinstance(level, bool):
+        return np.isclose(pd.to_numeric(values, errors="coerce"), level, rtol=1e-9, atol=0)
+    return (values.astype(str) == str(level)).to_numpy()
