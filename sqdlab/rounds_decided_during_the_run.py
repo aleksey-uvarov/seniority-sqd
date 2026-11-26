@@ -392,6 +392,27 @@ def matched_pairs(runs: pd.DataFrame, design: Mapping[str, Any], factor: str, a:
     return pairs.reset_index()
 
 
+def _student_t_half_width(values: pd.Series | np.ndarray) -> float:
+    """The half width of the 95 % Student t interval of the mean of ``values``; NaN for fewer than two."""
+    n = len(values)
+    return float(stats.t.ppf(.975, n - 1) * values.std(ddof=1) / np.sqrt(n)) if n > 1 else np.nan
+
+
+def _systems_with_runs(study: Study, runs: pd.DataFrame) -> list[str]:
+    """The study's systems that have runs in ``runs``, in the declared order."""
+    return [s for s in study.systems if s in set(runs["system"])] if len(runs) else []
+
+
+def _scopes(pairs: pd.DataFrame, systems: list[str]) -> list[tuple[str, pd.DataFrame]]:
+    """The pairs of each system, then all of them as POOLED when there are several systems."""
+    return [(s, pairs[pairs["system"] == s]) for s in systems] + ([(POOLED, pairs)] if len(systems) > 1 else [])
+
+
+def _within_ten_percent(effect: float) -> bool:
+    """Whether an effect A / B lies within WITHIN_TEN_PERCENT."""
+    return bool(WITHIN_TEN_PERCENT[0] <= effect <= WITHIN_TEN_PERCENT[1])
+
+
 def paired_effect_of_levels(pairs: pd.DataFrame, units: list[str]) -> tuple[dict[str, Any], pd.Series]:
     """The effect A / B = exp(mean over units of d), d a unit's mean log(A) - log(B), its Student t interval and sign-flip p; and each d.
     ``units``: the independent unit's columns. Ties, missing and unscored pairs are counted; a value at or below zero leaves no effect."""
@@ -409,8 +430,8 @@ def paired_effect_of_levels(pairs: pd.DataFrame, units: list[str]) -> tuple[dict
     difference = np.log(scored["a"]) - np.log(scored["b"])
     per_unit = difference.groupby([scored[u] for u in units]).mean()
     n, mean = len(per_unit), float(per_unit.mean())
-    half = float(stats.t.ppf(.975, n - 1) * per_unit.std(ddof=1) / np.sqrt(n)) if n > 1 else np.nan
-    combinations = [c for c in scored.columns if c not in ("seed", "a", "b", "present")]
+    half = _student_t_half_width(per_unit)
+    combinations =[c for c in scored.columns if c not in ("seed", "a", "b", "present")]
     # the spread: percentiles over the matched combinations of each one's own A / B, its geometric mean over the seeds
     per_combination = np.exp(difference.groupby([scored[c] for c in combinations]).mean()) if combinations else np.exp(difference)
     test = sign_flip_p(per_unit.to_numpy())
@@ -455,7 +476,7 @@ def factor_effects(runs: pd.DataFrame, study: Study, decision: Mapping[str, Any]
     if extension is not None:
         runs = pd.concat([runs.assign(extension=False), extension.assign(extension=True)], ignore_index=True)
         declared = {n: with_extension_levels(f) for n, f in declared.items()}
-    systems = [s for s in study.systems if s in set(runs["system"])] if len(runs) else []
+    systems = _systems_with_runs(study, runs)
     rows, seeds = [], []
     for design in designs(study):
         if name not in design["factors"] or not (runs["design"] == design["name"]).any():
@@ -472,17 +493,13 @@ def factor_effects(runs: pd.DataFrame, study: Study, decision: Mapping[str, Any]
                 within = pairs[pairs[split] == split_level] if split else pairs
                 if extension is not None and within.empty:
                     continue
-                scopes = [(s, within[within["system"] == s]) for s in systems]
-                if len(systems) > 1:
-                    scopes.append((POOLED, within))
-                for system, these in scopes:
+                for system, these in _scopes(within, systems):
                     if extension is not None and these.empty:
                         continue
                     effect, per_unit = paired_effect_of_levels(these, ["system", "seed"])
                     row = {"decision": decision["name"], "design": design["name"], "factor": name, "level_a": a, "level_b": b,
                            "criterion": criterion, "system": system, "split_factor": split, "split_level": split_level, **effect,
-                           "verdict": verdict(effect)}
-                    row["within_ten_percent"] = bool(WITHIN_TEN_PERCENT[0] <= effect["effect"] <= WITHIN_TEN_PERCENT[1])
+                           "verdict": verdict(effect), "within_ten_percent": _within_ten_percent(effect["effect"])}
                     rows.append(row)
                     if split is None and system != POOLED:
                         seeds.extend({**{k: row[k] for k in ("decision", "design", "factor", "level_a", "level_b", "criterion", "system")},
@@ -646,6 +663,11 @@ def epsilon_1_factor(design: Mapping[str, Any], study: Study) -> str | None:
     return next((f for f in design["factors"] if declared[f]["column"] == EPSILON_1), None)
 
 
+def _factors_by_column(design: Mapping[str, Any], declared: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
+    """The design's factors by their run column."""
+    return {declared[f]["column"]: f for f in design["factors"]}
+
+
 # a run's bound at probability 1 - gamma (sqdlab.error_bound_runs.FIGURE_BOUND), when its report draws the bound's lines
 ERROR_BOUND = "error_bound"
 
@@ -687,18 +709,27 @@ def level_curves(runs: pd.DataFrame, study: Study, decision: Mapping[str, Any]) 
         along = shots_factor(design, study)
         keys = ["system", name] + ([along] if along != name else [])
         for key, g in mine.groupby(keys, sort=False):
+            system, level, b = key[0], key[1], key[-1]      # b is the level itself when the decision's factor is b
             ratio = np.log(g["error_over_headline_error_at_the_same_shots"])
             per_seed = ratio.groupby(g["seed"]).mean().dropna()
             n = len(per_seed)
-            half = float(stats.t.ppf(.975, n - 1) * per_seed.std(ddof=1) / np.sqrt(n)) if n > 1 else np.nan
+            half = _student_t_half_width(per_seed)
             low, high = np.exp(per_seed.mean() - half), np.exp(per_seed.mean() + half)
-            rows.append({"decision": decision["name"], "design": design["name"], **dict(zip(["system", "level", "b"], (*key, key[-1]))),
+            rows.append({"decision": decision["name"], "design": design["name"], "system": system, "level": level, "b": b,
                          "runs": len(g), **figure_point(g),
                          "seeds_against_headline": n, "runs_against_headline": int(ratio.notna().sum()),
                          "headline_ratio": float(np.exp(per_seed.mean())) if n else np.nan, "headline_ratio_low": low, "headline_ratio_high": high,
-                         "against_headline": ("no headline data" if not n else "one seed" if n < 2 else "below" if high < 1
-                                              else "above" if low > 1 else "not separated")})
+                         "against_headline": _against_headline(n, low, high)})
     return pd.DataFrame(rows)
+
+
+def _against_headline(seeds: int, low: float, high: float) -> str:
+    """Where a curve point's interval of the ratio to the headline lies: below or above 1, not separated, or why not compared."""
+    if not seeds:
+        return "no headline data"
+    if seeds < 2:
+        return "one seed"
+    return "below" if high < 1 else "above" if low > 1 else "not separated"
 
 
 def beats_the_headline(curves: pd.DataFrame) -> pd.DataFrame:
@@ -764,20 +795,18 @@ def policy_effects(runs: pd.DataFrame, study: Study, decision: Mapping[str, Any]
     criterion and system, then pooled; ``p_bh`` within the decision."""
     each = decision.get("each_level_of")
     levels = factors(study)[each]["levels"] if each else [None]
-    systems = [s for s in study.systems if s in set(runs["system"])] if len(runs) else []
+    systems = _systems_with_runs(study, runs)
     rows = []
     for comparison, criteria in POLICY_COMPARISONS.items():
         for level, criterion in itertools.product(levels, [c for c in criteria if c in scored_criteria(runs)]):
             pairs = policy_pairs(runs, study, decision, criterion, comparison, level)
-            scopes = [(s, pairs[pairs["system"] == s]) for s in systems] + ([(POOLED, pairs)] if len(systems) > 1 else [])
-            for system, these in scopes:
+            for system, these in _scopes(pairs, systems):
                 effect, _ = paired_effect_of_levels(these, ["system", "seed"])
                 rows.append({"decision": decision["name"], "design": "both", "factor": "shot_policy", "comparison": comparison,
                              "level_a": decision["designs"][0],
                              "level_b": decision["designs"][1] + (f" at the {level} {factors(study)[each]['label'].lower()}" if each else ""),
                              "criterion": criterion, "system": system, "split_factor": None, "split_level": None, **effect,
-                             "verdict": verdict(effect),
-                             "within_ten_percent": bool(WITHIN_TEN_PERCENT[0] <= effect["effect"] <= WITHIN_TEN_PERCENT[1])})
+                             "verdict": verdict(effect), "within_ten_percent": _within_ten_percent(effect["effect"])})
     effects = pd.DataFrame(rows)
     if len(effects):
         effects["p_bh"] = bh_adjust(effects["p"].to_numpy())
@@ -834,20 +863,19 @@ def direction(effect: float) -> str | None:
 
 def arm_effects(arms: pd.DataFrame, study: Study, decision: Mapping[str, Any]) -> pd.DataFrame:
     """A paired arm decision per series, two arms (A the later declared), criterion and system, then pooled: effect, verdict, direction."""
-    systems = [s for s in study.systems if s in set(arms["system"])] if len(arms) else []
+    systems = _systems_with_runs(study, arms)
     rows = []
     for series in decision["series"]:
         for i, j in itertools.combinations(range(len(series["arms"])), 2):
             arm_a, arm_b = series["arms"][j], series["arms"][i]
             for criterion in scored_criteria(arms[arms["arm"].isin([arm_a, arm_b])]):
                 pairs = arm_pairs(arms, arm_a, arm_b, CRITERIA[criterion][0])
-                scopes = [(s, pairs[pairs["system"] == s]) for s in systems] + ([(POOLED, pairs)] if len(systems) > 1 else [])
-                for system, these in scopes:
+                for system, these in _scopes(pairs, systems):
                     effect, _ = paired_effect_of_levels(these, ["system", "seed"])
                     rows.append({"decision": decision["name"], "series": series["label"], "level_a": decision["levels"][j],
                                  "level_b": decision["levels"][i], "arm_a": arm_a, "arm_b": arm_b, "criterion": criterion, "system": system,
                                  **effect, "verdict": verdict(effect), "direction": direction(effect["effect"]),
-                                 "within_ten_percent": bool(WITHIN_TEN_PERCENT[0] <= effect["effect"] <= WITHIN_TEN_PERCENT[1])})
+                                 "within_ten_percent": _within_ten_percent(effect["effect"])})
     effects = pd.DataFrame(rows)
     if len(effects):
         effects["p_bh"] = bh_adjust(effects["p"].to_numpy())
@@ -897,7 +925,7 @@ def geometric_interval(values: pd.Series) -> tuple[float, float, float, int]:
     if not len(x) or (x <= 0).any():
         return np.nan, np.nan, np.nan, len(x)
     z = np.log(x)
-    half = float(stats.t.ppf(.975, len(z) - 1) * z.std(ddof=1) / np.sqrt(len(z))) if len(z) > 1 else np.nan
+    half = _student_t_half_width(z)
     return float(np.exp(z.mean())), float(np.exp(z.mean() - half)), float(np.exp(z.mean() + half)), len(z)
 
 
@@ -1045,15 +1073,14 @@ def two_settings(runs: pd.DataFrame, study: Study) -> pd.DataFrame:
     rows = []
     for design in designs(study):
         mine = runs[runs["design"] == design["name"]]
-        by_column = {declared[f]["column"]: f for f in design["factors"]}
+        by_column = _factors_by_column(design, declared)
         for first, second in ((by_column[a], by_column[b]) for a, b in TWO_SETTINGS if a in by_column and b in by_column):
             for criterion in (c for c in ENERGY_CRITERIA if c in scored_criteria(mine)):
                 column = CRITERIA[criterion][0]
                 for (system, level_first, level_second), g in mine.groupby(["system", first, second], sort=False):
                     scored = g[column].dropna()
                     rows.append({"design": design["name"], "system": system, "first": first, "second": second, "level_first": level_first,
-                                 "level_second": level_second, "criterion": criterion,
-                                 "geometric_mean": float(np.exp(np.log(scored).mean())) if len(scored) and (scored > 0).all() else np.nan,
+                                 "level_second": level_second, "criterion": criterion, "geometric_mean": geometric_interval(scored)[0],
                                  "runs_scored": len(scored), "runs": len(g)})
     return pd.DataFrame(rows)
 
@@ -1064,7 +1091,7 @@ def rounds_and_endings(runs: pd.DataFrame, study: Study) -> pd.DataFrame:
     rows = []
     for design in designs(study):
         mine = runs[runs["design"] == design["name"]]
-        by_column = {declared[f]["column"]: f for f in design["factors"]}
+        by_column = _factors_by_column(design, declared)
         keys = ["system", by_column["rounds_policy_energy_lowering_threshold"], by_column["sector_admission_threshold"]]
         for (system, eps1, eps2), g in mine.groupby(keys, sort=False):
             stops = g["stop_reason"].fillna("none").value_counts()
@@ -1098,7 +1125,7 @@ def every_setting(study: Study, runs: pd.DataFrame, ratios: pd.DataFrame | None 
                         if c in runs and runs[c].notna().any()]
     rows = []
     for design in designs(study):
-        by_column = {declared[f]["column"]: f for f in design["factors"]}
+        by_column = _factors_by_column(design, declared)
         if "shots_per_round_policy_score_floor" in by_column or not set(EVERY_SETTING_KEYS) <= set(by_column):
             continue
         mine = runs[runs["design"] == design["name"]]
@@ -1106,21 +1133,32 @@ def every_setting(study: Study, runs: pd.DataFrame, ratios: pd.DataFrame | None 
         for (system, *levels), g in mine.groupby(["system", *keys], sort=False):
             if g["seed"].duplicated().any() or g["extension"].nunique() > 1:
                 raise ValueError(f"{design['name']}, {system}, {dict(zip(keys, levels))}: a seed twice, or runs of both run tables")
-            row = {"design": design["name"], "system": str(system), **dict(zip(EVERY_SETTING_KEYS.values(), levels))}
-            row.update(sqrt_epsilon_2_ha=float(np.sqrt(float(row["epsilon_2_ha2"]))), extension=bool(g["extension"].iloc[0]),
-                       seeds=int(g["seed"].nunique()), seeds_at_chemical_accuracy=int((g["err_after"] <= study.chem_acc_ha).sum()))
-            for name, column in EVERY_SETTING_ERRORS:
-                mean = figure_error_mean(g[column].to_numpy(float))
-                row.update({name: mean["error_mean"], f"{name}_low": mean["error_low"], f"{name}_high": mean["error_high"]})
-            for name, column in EVERY_SETTING_MEANS:
-                row.update({name: float(g[column].mean()), f"{name}_sd": float(g[column].std(ddof=1)) if len(g) > 1 else np.nan})
-            for column in reference_scales:
-                value, _, _, n = geometric_interval(g[column])
-                row.update({column: value, f"{column}_seeds": n})
-            rows.append(row)
+            rows.append(_setting_row(design, system, levels, g, study.chem_acc_ha, reference_scales))
     table = pd.DataFrame(rows)
     if table.empty:
         return table
+    return _in_the_declared_order(table, study, declared)
+
+
+def _setting_row(design: Mapping[str, Any], system: str, levels: list[Any], runs: pd.DataFrame, chemical_accuracy_ha: float,
+                 reference_scales: list[str]) -> dict[str, Any]:
+    """One row of :func:`every_setting`: a setting's levels and, over its seeds, the outcomes and the reference scales' geometric means."""
+    row = {"design": design["name"], "system": str(system), **dict(zip(EVERY_SETTING_KEYS.values(), levels))}
+    row.update(sqrt_epsilon_2_ha=float(np.sqrt(float(row["epsilon_2_ha2"]))), extension=bool(runs["extension"].iloc[0]),
+               seeds=int(runs["seed"].nunique()), seeds_at_chemical_accuracy=int((runs["err_after"] <= chemical_accuracy_ha).sum()))
+    for name, column in EVERY_SETTING_ERRORS:
+        mean = figure_error_mean(runs[column].to_numpy(float))
+        row.update({name: mean["error_mean"], f"{name}_low": mean["error_low"], f"{name}_high": mean["error_high"]})
+    for name, column in EVERY_SETTING_MEANS:
+        row.update({name: float(runs[column].mean()), f"{name}_sd": float(runs[column].std(ddof=1)) if len(runs) > 1 else np.nan})
+    for column in reference_scales:
+        value, _, _, n = geometric_interval(runs[column])
+        row.update({column: value, f"{column}_seeds": n})
+    return row
+
+
+def _in_the_declared_order(table: pd.DataFrame, study: Study, declared: Mapping[str, Mapping[str, Any]]) -> pd.DataFrame:
+    """``table`` sorted by the declared designs, systems and scorers, then epsilon_2 and epsilon_1 largest first, b smallest first."""
     order = {"design": [d["name"] for d in designs(study)], "system": [str(s) for s in study.systems],
              "scorer": next((f["levels"] for f in declared.values() if f["column"] == "scorer"), [])}
     rank = {c: table[c].map({v: i for i, v in enumerate(levels)}) for c, levels in order.items()}
