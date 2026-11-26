@@ -1,10 +1,7 @@
-"""The diagnostics figures of the declared headline (``figures/diagnostics/``): round shares, the error against the funded UCSF states,
-the shots and new determinants per round and seniority sector, the seniority shot shares, the runtime, the wrong-spin heat map, the
-log-normality check and the seniority weights of the FCI and DMRG states. ``figures.diagnostics`` draws them with the figures of the
-subspace states and round scores.
-"""
+"""Diagnostics figures of fixed-round studies (``figures/diagnostics/``): round shares, error against funded UCSF states, sector rounds,
+shot shares, runtime, spin, log-normality, seniority weights."""
 from __future__ import annotations
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 import os
 import textwrap
 from pathlib import Path
@@ -32,7 +29,7 @@ def largest_budget(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def round_shares(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """Zero-score states and funded states without new determinants, per adaptive round, at the largest budget; one figure per system."""
+    """Zero-score states and funded states without new determinants per adaptive round, at the largest budget; a figure per system."""
     metrics = largest_budget(restrict(read_rounds(output, 'round_metrics'), selection))
     if metrics.empty:
         return []
@@ -67,7 +64,7 @@ ROUND_CURVE = ['condition', 'scorer', 'rounds']      # one curve per experiment,
 
 
 def error_vs_funded_ucsf_states(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """Error of every round's intermediate diagonalization against the states funded so far, at each system's largest budget; one figure per system."""
+    """Each round's intermediate error against the UCSF states funded so far, at each system's largest budget; a figure per system."""
     metrics = largest_budget(read_rounds(output, 'round_metrics'))
     if metrics.empty or not {'E0', 'E_ref'} <= set(metrics) or (metrics.E0 - metrics.E_ref).isna().all():
         return []
@@ -101,7 +98,7 @@ def error_vs_funded_ucsf_states(study: Study, output: Path, selection: Mapping[s
                 plots.error_bars(ax, [mean.funded.iloc[-1]], [end['error_mean']], ylow=[end['error_low']], yhigh=[end['error_high']], color=color)
         plots.loglog(ax, 'UCSF states funded so far', ERROR, chem=study.chem_acc_ha)
         totals = sorted(here.n_states.dropna().unique())
-        for total in totals:       # the states a round history lists: every UCSF state of the run's set (named when the figure has several)
+        for total in totals:       # every UCSF state of a run's seniority set, the set named when there are several
             sets = here.loc[here.n_states == total, 'senset'] if 'senset' in here else pd.Series(dtype=str)
             named = plots.seniority_set_text(sets) if len(totals) > 1 else None
             plots.reference_line(ax, total, f'every UCSF state of {named or "the seniority set"} ({int(total):,})', vertical=True)
@@ -117,9 +114,8 @@ def error_vs_funded_ucsf_states(study: Study, output: Path, selection: Mapping[s
     return made
 
 
-def experiment_tokens(conditions: Any) -> dict[str, str]:
-    """A file name token per experiment: its name without the start every experiment shares (cut at an underscore), slugged; empty for a
-    single experiment. Full experiment names exceed the 255-character file name limit once prefixed."""
+def experiment_tokens(conditions: Iterable[Any]) -> dict[str, str]:
+    """A file-name token per experiment: its name without the shared start (full names overflow 255 characters), slugged; empty for one."""
     conditions = list(dict.fromkeys(str(c) for c in conditions))
     if len(conditions) < 2:
         return dict.fromkeys(conditions, '')
@@ -129,9 +125,7 @@ def experiment_tokens(conditions: Any) -> dict[str, str]:
 
 
 def sector_rounds(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """Per round and seniority sector: the new determinants and the shots at each system's largest budget, one figure per round count,
-    experiment and quantity (owner, 2026-10-26: a figure per experiment instead of one with every experiment's panels); a column per system
-    and a row per allocation scorer and separating knob (one system: its panels wrapped, at most three a row)."""
+    """New determinants and shots per round and seniority sector at the largest budget; a figure per round count, experiment and quantity."""
     sectors = largest_budget(read_rounds(output, 'sector_shots'))
     if sectors.empty or 'new_dets_round' not in sectors:
         return []
@@ -179,7 +173,7 @@ def sector_rounds(study: Study, output: Path, selection: Mapping[str, Any]) -> l
 
 
 def seniority_shares(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """Share of the final shots each seniority sector received, against the uniform-over-states share."""
+    """Each seniority sector's share of the final shots, against the uniform-over-states share; a figure per system."""
     shares = largest_budget(restrict(sector_share_summary(read_rounds(output, 'sector_shots')), selection))
     if shares.empty:
         return []
@@ -214,8 +208,7 @@ def seniority_shares(study: Study, output: Path, selection: Mapping[str, Any]) -
 
 
 def runtime(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """Wall time of a sample plus its processing against shots for the declared headline scorers (the one runtime figure; the other cuts are in
-    ``csv/runtime_summary.csv``)."""
+    """Wall time of a sample plus its processing against shots for the headline scorers; a figure per system."""
     times = restrict(read(output, 'runtime_summary'), selection)
     times = times[(times.metric == 't_end_to_end') & times.geom_mean.notna()] if len(times) else times
     if times.empty:
@@ -236,8 +229,7 @@ def runtime(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Ma
 
 
 def spin(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """Which replicates report the target spin state: one heatmap per system, a row per scorer, round count and angle source of the
-    main-analysis subset, a column per shot budget; the colour is the fraction of replicates in the target spin state, the cell reads ``k/n``."""
+    """Per system, a heat map of the fraction of replicates in the target spin state: a row per setting, a column per budget."""
     cells = read(output, 'spin_fractions')
     systems = systems_of(study, cells)
     if not systems:
@@ -285,7 +277,7 @@ def spin(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]
 
 
 def lognormality(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """Standardized within-cell errors and log errors against a normal (descriptive, pooled over cells)."""
+    """Pooled normal Q-Q plots of the standardized within-cell errors and log errors; a figure per system."""
     values = read(output, 'normality_qq_values')
     if values.empty:
         return []
@@ -305,8 +297,7 @@ def lognormality(study: Study, output: Path, selection: Mapping[str, Any]) -> li
 
 
 def seniority_weights(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """Probability weight of each seniority sector of the FCI ground state and of the DMRG ground states at the declared bond
-    dimensions, per orbital frame (bars; linear scale above, logarithmic below)."""
+    """Bars of each seniority sector's weight in the FCI and DMRG ground states per orbital frame, linear and logarithmic; a figure per system."""
     weights = read(output, 'seniority_weights')
     if weights.empty:
         return []
