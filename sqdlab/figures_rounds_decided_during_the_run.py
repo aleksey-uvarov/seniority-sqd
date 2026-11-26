@@ -22,8 +22,8 @@ from .error_bound_runs import FIGURE_GAMMA, figure_admission_term
 from . import rounds_decided_during_the_run as decided
 from .store import read
 from .figures_shared import (DIMENSION, dimension_lines, DIMENSION_OF_THE_ROUND, emit, ERROR, error_bar_note, experiment_labels, figure_hci,
-                             figure_mean, hci_curves, hci_options, labels_of, Made, nonpositive_marks, panels, SHOTS_IN_THE_ROUND, SHOTS_OF_THE_RUN,
-                             SHOTS_UP_TO_THE_ROUND, systems_of)
+                             figure_mean, hci_curves, hci_options, labels_of, Made, nonpositive_marks, panels, point_label, ramp_color,
+                             SHOTS_IN_THE_ROUND, SHOTS_OF_THE_RUN, SHOTS_UP_TO_THE_ROUND, systems_of)
 from .extension_points import figure_family
 
 
@@ -226,7 +226,7 @@ def rounds_decided_during_the_run_trajectories(study: Study, data: pd.DataFrame,
         # colour: b on the ramp of the group's shot policy; marker and line style: the allocation scorer
         ramp = colormaps[POLICY_RAMPS[k % len(POLICY_RAMPS)]]
         b_levels = sorted(drawn[b].dropna().unique())
-        color = {level: ramp(0.45 + 0.5 * i / max(len(b_levels) - 1, 1)) for i, level in enumerate(b_levels)}
+        color = {level: ramp_color(ramp, i, len(b_levels)) for i, level in enumerate(b_levels)}
         scorers = [s for s in declared.get('allocation_scorer', {}).get('levels', sorted(drawn.scorer.unique())) if s in set(drawn.scorer)]
         # by scorer, then b, then the group's order of conditions
         curves = sorted(means[keys].drop_duplicates().itertuples(index=False, name=None),
@@ -332,11 +332,6 @@ def stop_caption(study: Study) -> str:
             'than $\\epsilon_1$; "$\\epsilon_2$", the next round would fund no state because every admitted state\'s determinants were all '
             f'drawn and no sector passed {decided.admission_symbol(study)} to be admitted (a run without a score floor); "floor", the next round would '
             'fund no state because every score was below the floor.')
-
-
-def point_label(ax: Axes, text: str, xy: tuple[float, float], color: ColorType | np.ndarray) -> None:
-    """Writes ``text`` beside the point ``xy``, small, in ``color``, as a point label (plots.place_point_labels moves it off the points)."""
-    ax.annotate(text, xy, xytext=(4, 3), textcoords='offset points', color=color, fontsize=0.7 * plots.LEGEND_SIZE, gid=plots.POINT_LABEL)
 
 
 def stop_label(ax: Axes, runs: pd.DataFrame, x: float, y: float, color: ColorType) -> None:
@@ -903,7 +898,7 @@ def rounds_decided_during_the_run_scorer_ratios(study: Study, data: pd.DataFrame
         effects = scorer_ratio_effects(runs, design, scorer, configuration, a, b)
         eps1_levels = declared[epsilon_1]['levels'] if epsilon_1 in design['factors'] else [None]
         ramp = colormaps['Purples']
-        colors = [ramp(0.45 + 0.5 * i / max(len(eps1_levels) - 1, 1)) for i in range(len(eps1_levels))]
+        colors = [ramp_color(ramp, i, len(eps1_levels)) for i in range(len(eps1_levels))]
         groups, blocks, position = bar_groups(declared, shots, epsilon_2 if epsilon_2 in design['factors'] else None, {})
         blocks = [(centre, decided.level_label(declared[epsilon_2], level)) for centre, level in blocks]
         width = .8 / len(eps1_levels)

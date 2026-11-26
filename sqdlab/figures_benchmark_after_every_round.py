@@ -13,9 +13,8 @@ from . import plots
 from . import stats
 from .config import Study
 from . import rounds_decided_during_the_run as decided
-from .seniority import dimension_lines as sector_dimension_lines
 from .store import read
-from .figures_shared import DIMENSION, dimension_lines, emit, ERROR, figure_hci, hci_curves, hci_options, Made
+from .figures_shared import DIMENSION, dimension_lines, emit, ERROR, figure_hci, hci_curves, hci_options, hilbert_space_dimension, Made
 from .figures_configurations import baseline_short_name, benchmark_curves_drawn, benchmark_curves_text, CONFIGURATION_AXES, CONFIGURATION_STOP_NOTE
 from .figures_label_placement import FRAME_MARGIN, label_a_curve_where_it_leaves, whole_space_text
 from .extension_points import figure_family
@@ -101,7 +100,7 @@ def after_every_round_figure(study: Study, output: Path, block: Mapping[str, Any
     curves = every_curve[every_curve.baseline.isin(listed)] if len(every_curve) else every_curve
     names = {b: benchmark_curves.KIND_NAMES.get(b, benchmark_curves.name(b)) for b in listed}
     levels = sorted(float(b) for b in block['b_levels'])
-    spaces = {s: int(sector_dimension_lines(study, s, [])[0][1]) for s in systems}
+    spaces = {s: hilbert_space_dimension(study, s) for s in systems}
     mine = {s: (means[means.system.astype(str) == s], ends[ends.system.astype(str) == s]) for s in systems}
     frames = [after_every_round_frame(*mine[s], x, x_sd, end_x, [spaces[s]] if view.against_the_dimension else [], study.chem_acc_ha)
               for s in systems]

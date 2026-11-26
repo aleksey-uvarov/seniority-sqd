@@ -11,6 +11,7 @@ from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
+from matplotlib.colors import Colormap
 from matplotlib.figure import Figure
 from matplotlib.transforms import blended_transform_factory
 from matplotlib.typing import ColorType
@@ -476,8 +477,7 @@ def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', label_eps: bool 
         if label_eps and not singlet:
             for dim, err, eps in zip(g['dim'], g['err'], g['eps']):
                 if labelled is None or any(np.isclose(eps, e, rtol=1e-9, atol=0) for e in labelled):
-                    ax.annotate(eps_text(eps), (dim, err), xytext=(4, 3), textcoords='offset points', color=color, fontsize=0.7 * plots.LEGEND_SIZE,
-                                gid=plots.POINT_LABEL)      # its corner: plots.place_point_labels
+                    point_label(ax, eps_text(eps), (dim, err), color)
 
 
 def _hci_points_text(labels: bool, labelled: list[float] | None) -> str:
@@ -487,6 +487,21 @@ def _hci_points_text(labels: bool, labelled: list[float] | None) -> str:
     if labelled is None:
         return 'labelled by the selection threshold $\\epsilon$'
     return 'labelled: $\\epsilon$ = ' + ', '.join(eps_text(e) for e in labelled)
+
+
+def point_label(ax: Axes, text: str, xy: tuple[float, float], color: ColorType | np.ndarray) -> None:
+    """Writes ``text`` beside the point ``xy``, small, in ``color``, as a point label (plots.place_point_labels moves it off the points)."""
+    ax.annotate(text, xy, xytext=(4, 3), textcoords='offset points', color=color, fontsize=0.7 * plots.LEGEND_SIZE, gid=plots.POINT_LABEL)
+
+
+def ramp_color(ramp: Colormap, index: int, count: int) -> tuple[float, float, float, float]:
+    """The colour of the ``index``-th of ``count`` levels on the darker part of a colour ramp (0.45 to 0.95)."""
+    return ramp(0.45 + 0.5 * index / max(count - 1, 1))
+
+
+def hilbert_space_dimension(study: Study, system: str) -> int:
+    """The number of determinants of a system's Hilbert space."""
+    return int(sector_dimension_lines(study, system, [])[0][1])
 
 
 def dimension_lines(ax: Axes, study: Study, system: str, frame: pd.DataFrame, *, colors: Mapping[str, str] | None = None,
