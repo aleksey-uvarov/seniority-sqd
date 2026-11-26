@@ -1,37 +1,21 @@
-"""The inputs of the bound on a run's error at probability 1 - gamma (sqdlab.error_bound), per run of a study whose rounds and shots
-are decided during the run (its csv/factorial_runs.csv), and their read-out. Plan: docs/unsolved/plan_2026-11-23_error_bound_delta_gamma.md.
+"""The inputs of the bound on a run's error at probability 1 - gamma (sqdlab.error_bound), per run of a grid, and their read-out.
+It writes into ``--output`` only, per run ``runs/<key>.json`` and ``<key>.npz`` keyed by the run's files, then ``<study>_runs.csv``.
 
     python -m sqdlab.error_bound_runs <study.toml> --output <folder> [--select core|all]
     python -m sqdlab.error_bound_runs <study.toml> [<study.toml> ...] --output <folder> --readout
-
-writes, per run, ``<folder>/runs/<key>.json`` (scalars) and ``<key>.npz`` (per configuration of the admitted sectors: the costs of
-arm A and arm B and log pi_C), the key naming the contents of the run's round_history and final_state files, so a second call reads
-them back, and ``<folder>/<study>_runs.csv``; ``--readout`` writes the tests and prescriptions of the plan (``readout.md`` and its
-CSVs) from those tables. Nothing is written into the study's report or its sweep root.
-
-Per run:
-- the states each round drew from, rebuilt from main.py's caches (sqdlab.ucsf_states.RunStates, bug ledger O-41 for states built at
-  admission) and checked by drawing the run's draws again (per-state seeding: default_rng([seed, round - 1, rank]).multinomial): every
-  state's recorded seen_count in every round must come out; a run that fails is listed and not used;
-- arm A (exact): e_D from the FCI vector; E0(B) and E0(B + X) by error_bound.subspace_ground_energy (B the final bag, X every
-  determinant of the excluded sectors); E0(B) is checked against the run's energy_before_rotation;
-- arm B (the run's own): e_D from the final psi_0 (inside B) and EN-PT2 against it (outside); the admission certificate; the D_res of
-  the last scored round recomputed against the psi_0 it was scored against, checked against round_history;
-- both quantile bounds at the run's own shots (gamma in error_bound.GAMMAS).
-
-Expensive: the subspace solves (two Davidson solves over the whole determinant space, matrix free), the state rebuild (the pair selection
-of every admitted sector; the angles come from the rebuild cache) and H psi_0 twice.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+from numpy.typing import ArrayLike
 
 from . import error_bound as bound
 from . import subspace_states as kernel
@@ -43,17 +27,17 @@ from .store import read
 from .ucsf_states import RunStates, StateCacheMiss, sector_rank_of_uid
 
 CACHE_VERSION = 1
-B_COLUMN = {'highest_scored_state_gets_b': 'fixed_shots_to_highest_scored_state', 'lowest_scored_state_gets_b': 'fixed_shots_to_lowest_scored_state'}
-# main.py arguments that differ between the runs of one grid without changing the states a sector gets: runs that agree on the rest
-# share one RunStates (its pair selections grow with the sectors asked for). The redraw check guards the sharing.
+B_COLUMN = {'highest_scored_state_gets_b': 'fixed_shots_to_highest_scored_state',
+            'lowest_scored_state_gets_b': 'fixed_shots_to_lowest_scored_state'}
+# main.py arguments that differ between the runs of one grid without changing a sector's states: the other arguments key one
+# shared RunStates, and the redraw check guards the sharing
 PER_RUN_ARGUMENTS = ('seed', 'shots', 'shots_per_round_policy', 'shots_per_round_policy_fixed_shots', 'shots_per_round_policy_score_floor',
                      'rounds_policy', 'rounds_policy_energy_lowering_threshold', 'sector_admission_threshold', 'adaptive_sampling_scorer',
                      'explicit_access_to_qsense_amplitudes', 'read_only', 'read_from', 'sample_only', 'nparal')
 
 
 def grid_runs(study: Study, output: Path | None = None) -> pd.DataFrame:
-    """The study's runs (csv/factorial_runs.csv of its report in ``output``, the study's own by default; ``runs_from_raw`` for a report
-    without it) with each run's b, its round_history file and its post-processing record."""
+    """The runs of the report in ``output`` (the study's by default) with each run's b, round history and post-processing record."""
     output = Path(output or study.output_dir)
     runs = read(output, 'factorial_runs')
     if runs.empty:
@@ -67,8 +51,7 @@ def grid_runs(study: Study, output: Path | None = None) -> pd.DataFrame:
 
 
 def runs_from_raw(study: Study, output: Path | None = None) -> pd.DataFrame:
-    """factorial_runs's columns for a report that has no factorial grid (N2 (10e,14o)): its post-processing rows of raw/<experiment>.csv,
-    the errors against the study's FCI references (clamped at the eigensolver tolerance, as references.attach_errors does)."""
+    """factorial_runs's columns from raw/*.csv for a report without a factorial grid; errors floored at the eigensolver tolerance."""
     from .references import DEFAULT_SOLVER_TOL_HA, study_references
     raw = pd.concat([pd.read_csv(path) for path in sorted((Path(output or study.output_dir) / 'raw').glob('*.csv'))], ignore_index=True)
     raw = raw[(raw['kind'] == 'pp') & raw['shots_per_round_policy'].notna()].copy()
@@ -90,13 +73,13 @@ def runs_from_raw(study: Study, output: Path | None = None) -> pd.DataFrame:
 
 
 def select_core(runs: pd.DataFrame) -> pd.DataFrame:
-    """The plan's core set: exact PT, the smallest epsilon_1, every b and epsilon_2; the lowest-scored policy at its high score floor
-    (factorial_runs labels the floors high, middle, low)."""
+    """The core set: exact PT, the smallest epsilon_1, every b and epsilon_2; the lowest-scored policy at its high score floor only."""
     chosen = runs[(runs.allocation_scorer == 'en_noamp') & (runs.energy_lowering_threshold == runs.energy_lowering_threshold.min())]
     return chosen[(chosen.design != 'lowest_scored_state_gets_b') | (chosen.score_floor == 'high')]
 
 
-def record(jsonl: str, line: int) -> dict:
+def record(jsonl: str, line: int) -> dict[str, Any]:
+    """The record at ``line`` (counted from 1) of the repository-relative jsonl file ``jsonl``."""
     with open(REPO_ROOT / jsonl) as handle:
         for number, text in enumerate(handle, 1):
             if number == int(line):
@@ -105,14 +88,14 @@ def record(jsonl: str, line: int) -> dict:
 
 
 def run_files(row: pd.Series) -> dict[str, Any]:
-    """The round_history, round_psi0 and final_state files of a run and its sample record's main.py arguments, from its post-processing
-    record: the sample record is the one in the history's folder whose sampled-determinant file the post-processing read."""
+    """A run's round_history, round_psi0 and final_state files, and ``config``: the main.py arguments of the sample record it read."""
     processing = record(row['jsonl'], row['line'])['config']
     sampled = Path(processing['read_from']).name
     history = REPO_ROOT / row['history_file']
-    # the sample record sits beside the round files, or (runs copied into an sqdlab layout, N2 (10e,14o)) beside the sampled-determinant file
-    # (its recorded path: repo_relative would follow the layout's symlink back to the run folder)
-    folders = dict.fromkeys(f for f in (history.parent, Path(processing['read_from']).parent, (REPO_ROOT / repo_relative(processing['read_from'])).parent)
+    # the sample record sits beside the round files or, for runs copied into an sqdlab layout, beside the recorded sampled-determinant
+    # file (repo_relative would follow the layout's symlink back to the run folder)
+    folders = dict.fromkeys(f for f in (history.parent, Path(processing['read_from']).parent,
+                                        (REPO_ROOT / repo_relative(processing['read_from'])).parent)
                             if f.is_dir())
     configs = [json.loads(text)['config'] for folder in folders for path in sorted(folder.glob('param_sweep_results*sampleonly*.jsonl'))
                for text in open(path) if json.loads(text).get('associated SDs file') == sampled]
@@ -122,7 +105,8 @@ def run_files(row: pd.Series) -> dict[str, Any]:
                               if processing.get('rotate_orbitals') else 'none')
     enrich = 'enrich' if processing.get('enrich_samples') else 'noenrich'
     # main.py names it by the sample file's stem, without its sampled_sds_ prefix when the file has the driver's name
-    names = [f'final_state_{stem}_{enrich}_{rotation}.npz' for stem in dict.fromkeys([Path(sampled).stem.removeprefix('sampled_sds_'), Path(sampled).stem])]
+    names = [f'final_state_{stem}_{enrich}_{rotation}.npz'
+             for stem in dict.fromkeys([Path(sampled).stem.removeprefix('sampled_sds_'), Path(sampled).stem])]
     found = [path for name in names if (path := (REPO_ROOT / row['jsonl']).parent / name).exists()]
     final = found[0] if found else (REPO_ROOT / row['jsonl']).parent / names[0]
     return dict(history=history, psi0=history.with_name(history.name.replace('round_history_', 'round_psi0_', 1)).with_suffix('.npz'),
@@ -130,10 +114,9 @@ def run_files(row: pd.Series) -> dict[str, Any]:
 
 
 class Space:
-    """The full-space quantities of one FCIDUMP that every run on it needs: the FCI reference, H (matrix free) and its diagonal, the
-    configuration and open-shell pattern (sector) of every determinant."""
+    """One FCIDUMP's full-space quantities: the FCI reference, matrix-free H, its diagonal, each determinant's configuration and sector."""
 
-    def __init__(self, study: Study, fcidump: str, system: str):
+    def __init__(self, study: Study, fcidump: str, system: str) -> None:
         spec = study.systems[system]
         reference = fci_reference(fcidump, spec.nelec, spec.spin, fci_cache_dir(study.output_dir))
         self.energy, self.vector = reference.energy, reference.civec().ravel()
@@ -146,13 +129,13 @@ class Space:
         self.sectors = (alpha ^ beta).ravel()            # the open-shell pattern (bit p: orbital p singly occupied)
 
 
-def states_key(config: dict) -> str:
+def states_key(config: Mapping[str, Any]) -> str:
+    """The main.py arguments that fix the states a sector gets, as text: runs that share it share one RunStates."""
     return json.dumps({k: v for k, v in config.items() if k not in PER_RUN_ARGUMENTS}, sort_keys=True, default=str)
 
 
 def redraw_mismatches(states: dict[int, dict[str, Any]], history: pd.DataFrame, seed: int) -> int:
-    """The (round, state) pairs whose seen_count the run's draws, made again from ``states`` (adaptive_sample's per-state stream
-    default_rng([seed, round - 1, rank]) and one multinomial over |amplitude|^2), do not give."""
+    """The (round, state) pairs whose recorded seen_count the run's draws, made again from ``states`` with its seeds, do not give."""
     seen, wrong = {}, 0
     for r, group in history.groupby('round', sort=True):
         group = group.set_index('uid')
@@ -160,15 +143,16 @@ def redraw_mismatches(states: dict[int, dict[str, Any]], history: pd.DataFrame, 
             shots = int(group.loc[uid, 'shots_round_total'])
             if shots > 0:
                 probabilities = np.abs(np.array(state[2])) ** 2
-                counts = np.random.default_rng([seed, int(r) - 1, sector_rank_of_uid(uid)]).multinomial(shots, probabilities / probabilities.sum())
+                # adaptive_sample's per-state stream: one multinomial over |amplitude|^2
+                counts = np.random.default_rng([seed, int(r) - 1, sector_rank_of_uid(uid)]).multinomial(shots,
+                                                                                                         probabilities / probabilities.sum())
                 seen.setdefault(uid, set()).update(np.flatnonzero(counts).tolist())
             wrong += len(seen.get(uid, ())) != int(group.loc[uid, 'seen_count'])
     return wrong
 
 
-def recorded_d_res_difference(history: pd.DataFrame, exported: Any, space: Space) -> dict[str, float]:
-    """The largest relative difference between round_history's D_res (admission_support_residual_norm) of the last scored round and
-    D_res recomputed against the psi_0 that round scored against (the round before's export)."""
+def recorded_d_res_difference(history: pd.DataFrame, exported: Mapping[str, np.ndarray], space: Space) -> dict[str, Any]:
+    """The last scored round's recorded D_res by uid and D_res recomputed against the psi_0 it was scored on, the round before's."""
     scored = history[history['admission_support_residual_norm'].notna()]
     if scored.empty:
         return dict(round=np.nan, sectors=0, largest_relative_difference=np.nan)
@@ -186,9 +170,10 @@ def recorded_d_res_difference(history: pd.DataFrame, exported: Any, space: Space
     return dict(round=last, recorded=recorded, recomputed=d_res)
 
 
-def run_row(row: pd.Series, study: Study, spaces: dict, run_states: dict, exact_admission: bool = True) -> tuple[dict, dict[str, np.ndarray]]:
-    """The scalars and per-configuration arrays of one run (module docstring); without ``exact_admission`` the two subspace solves are
-    skipped (E_adm_exact and E_samp_exact are NaN)."""
+def run_row(row: pd.Series, study: Study, spaces: dict[str, Space], run_states: dict[str, RunStates], exact_admission: bool = True
+            ) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
+    """One run's scalars and per-configuration arrays (arm A from FCI, arm B the run's own); ``exact_admission``: the two subspace solves.
+    ``spaces``, ``run_states``: caches of one entry each, shared by the calls."""
     seconds = {}
     files = run_files(row)
     config = files['config']
@@ -277,7 +262,8 @@ def run_row(row: pd.Series, study: Study, spaces: dict, run_states: dict, exact_
 
     # per configuration of the admitted sectors
     configurations = np.unique(space.configurations[in_admitted])
-    per_configuration = lambda costs: np.bincount(space.configurations[in_admitted], weights=costs[in_admitted], minlength=n_configurations)[configurations]
+    per_configuration = lambda costs: np.bincount(space.configurations[in_admitted], weights=costs[in_admitted],
+                                                  minlength=n_configurations)[configurations]
     arrays = dict(configurations=configurations, log_miss=log_miss[configurations], costs_exact=per_configuration(costs_exact),
                   costs_run=per_configuration(costs_run))
     missed = ~np.isin(configurations, drawn_configurations)
@@ -303,18 +289,20 @@ def run_row(row: pd.Series, study: Study, spaces: dict, run_states: dict, exact_
             union = bound.union_bound_quantile(costs, arrays['log_miss'], gamma)
             scalars[f'union_{arm}_{gamma:g}'] = union['quantile']
             scalars[f'union_costly_{arm}_{gamma:g}'] = union['costly']
-            scalars[f'union_declared_cost_order_{arm}_{gamma:g}'] = bound.union_bound_quantile(costs, arrays['log_miss'], gamma, order='cost')['quantile']
+            scalars[f'union_declared_cost_order_{arm}_{gamma:g}'] = bound.union_bound_quantile(costs, arrays['log_miss'], gamma,
+                                                                                               order='cost')['quantile']
             scalars[f'bernstein_{arm}_{gamma:g}'] = bound.bernstein_quantile(costs, arrays['log_miss'], gamma)
     return scalars, arrays
 
 
 def run_key(row: pd.Series) -> str:
+    """A run's cache key: the hashes of its round_history and final_state files and CACHE_VERSION."""
     files = run_files(row)
     return f'{file_hash(files["history"])}_{file_hash(files["final"])}_v{CACHE_VERSION}'
 
 
 def compute(study: Study, runs: pd.DataFrame, output: Path, exact_admission: bool = True) -> pd.DataFrame:
-    """Every run's scalars (cached in ``output``/runs), with the run's settings; the runs that could not be done, with why, as ``issue``."""
+    """Every run's settings and scalars, cached in ``output``/runs; a run that could not be done has the reason in ``issue``."""
     folder = output / 'runs'
     folder.mkdir(parents=True, exist_ok=True)
     spaces, run_states, rows = {}, {}, []
@@ -334,23 +322,20 @@ def compute(study: Study, runs: pd.DataFrame, output: Path, exact_admission: boo
             rows.append({**base, 'key': key, **json.loads(target.read_text())})
         except (StateCacheMiss, ValueError, OSError) as exc:
             rows.append({**base, 'issue': str(exc)})
-            print(f'not done: {row["system"]} {row["design"]} b={row["b"]} eps2={row["admission_threshold"]} replicate {row["replicate"]}: {exc}', flush=True)
+            print(f'not done: {row["system"]} {row["design"]} b={row["b"]} eps2={row["admission_threshold"]} '
+                  f'replicate {row["replicate"]}: {exc}', flush=True)
     return pd.DataFrame(rows)
 
 
-# ── the report's figures ──────────────────────────────────────────────────────────────────────────────────────────────────────
+# ── the report's figures ──
 
-# the bound's lines of the epsilon_2 figures (owner, 2026-11-23: they replace sqrt(epsilon_2)): every run's own estimate (arm B: what a run
-# knows without FCI), the union bound, at the gamma of the figure the owner was shown
+# the bound's lines of the epsilon_2 figures: each run's own estimate (arm B, known without FCI), the union bound at this gamma
 FIGURE_GAMMA = 0.35
 FIGURE_BOUND = f'P_run_union_{FIGURE_GAMMA:g}'
 
 
 def report_bounds(study: Study, output: Path) -> pd.DataFrame:
-    """Every run of the report in ``output`` (:func:`grid_runs`), for the bound's lines of its figures: the admission certificate
-    ``E_adm_certificate`` and the bound :data:`FIGURE_BOUND` (Ha), or the ``issue`` that kept a run out, by its post-processing record
-    (``jsonl``, ``line``). Each run's scalars are cached in ``output``/cache/error_bound under :func:`run_key`; the exact admission is
-    not computed (its two subspace solves are the expensive part)."""
+    """Per run of the report: E_adm_certificate and FIGURE_BOUND (Ha), or its ``issue``; cached, no subspace solve (the expensive part)."""
     table = compute(study, grid_runs(study, output), output / 'cache' / 'error_bound', exact_admission=False)
     if 'E_adm_certificate' in table:
         table = with_predictions(table)
@@ -359,9 +344,8 @@ def report_bounds(study: Study, output: Path) -> pd.DataFrame:
 
 
 def figure_admission_term(certificates: Any) -> tuple[float, bool]:
-    """The admission term's line of a figure at one epsilon_2 level: the geometric mean of the runs' own certificates (E_adm_certificate, Ha)
-    at or above 1e-8 Ha, measured at that level (not the pooled fit c eps2^p of the prescriptions: a figure's levels may mix admission
-    scorers); 1e-8 Ha and True (an upper bound only) when most runs fall below it; NaN without any run."""
+    """The admission term at one epsilon_2 level: the geometric mean of the certificates (Ha) at or above 1e-8 Ha, and False.
+    (1e-8 Ha, True), an upper bound only, when most runs fall below it; NaN without runs. Measured per level: levels may mix scorers."""
     values = pd.to_numeric(pd.Series(certificates), errors='coerce').dropna()
     if values.empty:
         return np.nan, False
@@ -370,26 +354,27 @@ def figure_admission_term(certificates: Any) -> tuple[float, bool]:
     return geometric_mean(values[values >= MEASURABLE_HA]), False
 
 
-# ── read-out (plan sections 3 and 4) ─────────────────────────────────────────────────────────────────────────────────────────────
+# ── the read-out: tests T1 to T4 and the prescriptions ──
 
 SYSTEM_LABEL = {'1.10': 'N2 1.10 Å', '1.50': 'N2 1.50 Å', '2.50': 'N2 2.50 Å', 'fe2s2': '[2Fe-2S]'}
 POLICY_LABEL = {'highest_scored_state_gets_b': 'highest-scored', 'lowest_scored_state_gets_b': 'lowest-scored (high floor)'}
 DELTAS = (1.6e-3, 1.6e-4)               # the wanted errors of T4 (Ha)
-MEASURABLE_HA = 1e-8                    # below it E_adm or E_samp enters only as a count (plan, T1)
-CONSTANT_C_RATIO = 2.0                  # c is constant across the epsilon_2 levels if largest / smallest <= this (plan, T1)
-CRITICAL_EXCEEDANCES = {0.35: 6, 0.1: 3}    # of 7 seeds: improbable under Binomial(7, gamma) at 5 % (plan, T2)
+MEASURABLE_HA = 1e-8                    # below it E_adm or E_samp enters only as a count
+CONSTANT_C_RATIO = 2.0                  # c is constant across the epsilon_2 levels if largest / smallest <= this
+CRITICAL_EXCEEDANCES = {0.35: 6, 0.1: 3}    # of 7 seeds: improbable under Binomial(7, gamma) at 5 %
 BOUNDS = {'union': 'union', 'union_declared_cost_order': 'union, declared cost order', 'bernstein': 'Bernstein'}
-ADMISSION = {'exact': 'E_adm_exact', 'run': 'E_adm_certificate'}
+ADMISSION = {'exact': 'E_adm_exact', 'run': 'E_adm_certificate'}       # arm -> its E_adm column
 
 
-def geometric_mean(values) -> float:
+def geometric_mean(values: ArrayLike) -> float:
+    """The geometric mean of the finite positive values; NaN when there are none."""
     values = np.asarray(values, dtype=float)
     values = values[np.isfinite(values) & (values > 0)]
     return float(np.exp(np.log(values).mean())) if len(values) else np.nan
 
 
 def with_predictions(table: pd.DataFrame) -> pd.DataFrame:
-    """P_<arm>_<bound>_<gamma> = E_adm (arm A exact, arm B certificate) + the (1 - gamma) quantile bound of E_samp (Ha)."""
+    """``table`` with P_<arm>_<bound>_<gamma> = E_adm (exact or certificate) + the (1 - gamma) quantile bound of E_samp (Ha)."""
     table = table.copy()
     for arm, admission in ADMISSION.items():
         for name in BOUNDS:
@@ -399,8 +384,7 @@ def with_predictions(table: pd.DataFrame) -> pd.DataFrame:
 
 
 def admission_constants(core: pd.DataFrame) -> pd.DataFrame:
-    """T1: per system and arm, c = E_adm / epsilon_2 (1/Ha) as the geometric mean at each epsilon_2 level over the runs with E_adm >= 1e-8 Ha,
-    the largest / smallest level, and the model the prescriptions use: c constant (pooled geometric mean) or E_adm = c eps2^p."""
+    """T1: per system and arm, c = E_adm / epsilon_2 (1/Ha) per level, and the prescriptions' model, c constant or E_adm = c eps2^p."""
     rows = []
     for system, group in core.groupby('system'):
         for arm, column in ADMISSION.items():
@@ -425,7 +409,7 @@ def admission_constants(core: pd.DataFrame) -> pd.DataFrame:
 
 
 def admission_allowance(constants: pd.DataFrame, system: str, arm: str, eps2: float) -> float:
-    """delta_adm = c eps2^p (Ha) from admission_constants; for a system whose E_adm is below 1e-8 Ha in most runs, 1e-8 Ha (the upper bound)."""
+    """delta_adm = c eps2^p (Ha) from :func:`admission_constants`; 1e-8 Ha, an upper bound, where E_adm is mostly below it."""
     row = constants[(constants.system == system) & (constants.arm == arm)].iloc[0]
     if row.upper_bound_only or not np.isfinite(row.model_c):
         return MEASURABLE_HA
@@ -433,7 +417,7 @@ def admission_allowance(constants: pd.DataFrame, system: str, arm: str, eps2: fl
 
 
 def shots_factors(output: Path, key: str, arm: str, gamma: float, target: float) -> dict[str, float]:
-    """b' / b at which each bound of one run (its stored arrays) reaches ``target`` (Ha): union (amended and declared) and Bernstein."""
+    """b' / b at which each bound of one stored run reaches ``target`` (Ha): union (both orders, closed form) and Bernstein."""
     with np.load(output / 'runs' / f'{key}.npz') as data:
         costs, log_miss = data[f'costs_{arm}'], data['log_miss']
     if target <= 0:
@@ -445,9 +429,8 @@ def shots_factors(output: Path, key: str, arm: str, gamma: float, target: float)
 
 
 def prescriptions(core: pd.DataFrame, constants: pd.DataFrame, output: Path) -> pd.DataFrame:
-    """Section 3 of the plan, per system, policy, delta, gamma, arm and bound (union, Bernstein): for each epsilon_2, delta_adm, delta_samp,
-    the smallest grid b at which every seed's bound is at most delta_samp, the largest b' scaled from the runs at that b (worst seed),
-    the seeds of that setting within delta (k/n) and their mean shots."""
+    """Per system, policy, delta, gamma, arm, bound and epsilon_2: delta_adm, delta_samp, the smallest grid b meeting it in every seed,
+    the worst seed's scaled b', and the seeds within delta."""
     rows = []
     for (system, policy), group in core.groupby(['system', 'design']):
         grid = sorted(group['b'].unique())
@@ -464,7 +447,7 @@ def prescriptions(core: pd.DataFrame, constants: pd.DataFrame, output: Path) -> 
                                 rows.append({**row, 'verdict': 'eps2 too large'})
                                 continue
                             at = {b: group[(group.admission_threshold == eps2) & (group.b == b)] for b in grid}
-                            # infeasible: at the largest grid b (the trajectory b' is scaled from) a seed's undrawable configurations cost more than delta_samp
+                            # infeasible: a seed's undrawable configurations at the largest grid b cost more than delta_samp
                             certain = at[grid[-1]][f'certain_cost_{arm}'].max() if len(at[grid[-1]]) else np.nan
                             fits = [b for b in grid if len(at[b]) and (at[b][f'{name}_{arm}_{gamma:g}'] <= target).all()]
                             # T4: the b the fixed-trajectory model scales from the runs at the smallest grid b (worst seed)
@@ -491,14 +474,15 @@ def prescriptions(core: pd.DataFrame, constants: pd.DataFrame, output: Path) -> 
 
 
 def function_value(table: pd.DataFrame) -> pd.DataFrame:
-    """The function's value per system, policy, delta, gamma, arm and bound: the largest epsilon_2 with a grid b, and that b."""
+    """Per system, policy, delta, gamma, arm and bound: the largest epsilon_2 with a grid b, and that b."""
     rows = []
     keys = ['system', 'design', 'delta', 'gamma', 'arm', 'bound']
     for key, group in table.groupby(keys, sort=False):
         found = group[group['b_min'].notna()].sort_values('eps2', ascending=False)
         if len(found):
             best = found.iloc[0]
-            rows.append({**dict(zip(keys, key)), 'eps2': best.eps2, 'b': best.b_min, 'seeds_within_delta': f'{int(best.seeds_within_delta)}/{int(best.seeds)}',
+            rows.append({**dict(zip(keys, key)), 'eps2': best.eps2, 'b': best.b_min,
+                         'seeds_within_delta': f'{int(best.seeds_within_delta)}/{int(best.seeds)}',
                          'meets_1_minus_gamma': best.seeds_within_delta / best.seeds >= 1 - key[3], 'mean_shots': best.mean_shots})
         else:
             rows.append({**dict(zip(keys, key)), 'eps2': np.nan, 'b': np.nan, 'seeds_within_delta': '',
@@ -508,8 +492,7 @@ def function_value(table: pd.DataFrame) -> pd.DataFrame:
 
 
 def calibration(core: pd.DataFrame) -> pd.DataFrame:
-    """T2 (b): per system, policy, arm, bound and gamma: the runs above P_gamma, their fraction against gamma, the configurations
-    (system, policy, eps2, b) whose exceedances are improbable under Binomial(7, gamma), and T3's geometric mean of P_gamma / err_after."""
+    """T2 (b) and T3: per system, policy, arm, bound and gamma, the runs above P_gamma, the improbable settings, the tightness P / error."""
     rows = []
     for (system, policy), group in core.groupby(['system', 'design']):
         for arm in ADMISSION:
@@ -526,15 +509,15 @@ def calibration(core: pd.DataFrame) -> pd.DataFrame:
 
 
 def second_order_check(core: pd.DataFrame) -> pd.DataFrame:
-    """T1 and T2 (a) per system and policy: the certificate against the exact E_adm, the realized second-order E_samp against the exact
-    one and against err_after - E_adm, and the runs whose rotation did not raise the energy."""
+    """T1 and T2 (a): per system and policy, the certificate and the second-order terms over the exact ones, and the rotation checks."""
     rows = []
     for (system, policy), group in core.groupby(['system', 'design']):
         admission = group[group['E_adm_exact'] >= MEASURABLE_HA]
         sampling = group[group['E_samp_exact'] >= MEASURABLE_HA]
         after = group['err_after'] - group['E_adm_exact']
         rows.append(dict(system=system, design=policy, runs=len(group),
-                         runs_with_E_adm=len(admission), certificate_over_exact=geometric_mean(admission['E_adm_certificate'] / admission['E_adm_exact']),
+                         runs_with_E_adm=len(admission),
+                         certificate_over_exact=geometric_mean(admission['E_adm_certificate'] / admission['E_adm_exact']),
                          second_order_E_adm_over_exact=geometric_mean(admission['E_adm_second_order'] / admission['E_adm_exact']),
                          runs_with_E_samp=len(sampling),
                          second_order_E_samp_over_exact=geometric_mean(sampling['E_samp_second_order_realized'] / sampling['E_samp_exact']),
@@ -547,8 +530,8 @@ def second_order_check(core: pd.DataFrame) -> pd.DataFrame:
 
 
 def markdown(frame: pd.DataFrame, digits: int = 3) -> str:
-    """A table as GitHub markdown, numbers to ``digits`` significant figures."""
-    def cell(value):
+    """``frame`` as a GitHub markdown table, numbers to ``digits`` significant figures."""
+    def cell(value: Any) -> str:
         if isinstance(value, (float, np.floating)):
             return '' if not np.isfinite(value) else f'{value:.{digits}g}'
         return str(value)
@@ -558,7 +541,7 @@ def markdown(frame: pd.DataFrame, digits: int = 3) -> str:
 
 
 def readout(output: Path, names: list[str]) -> None:
-    """Every table of the read-out from the run tables ``<output>/<name>_runs.csv``: written to ``<output>/readout.md`` and as CSVs."""
+    """Writes the read-out of the run tables ``<output>/<name>_runs.csv`` into ``<output>``: readout.md and one csv per table."""
     table = pd.concat([pd.read_csv(output / f'{name}_runs.csv', dtype={'system': str}) for name in names], ignore_index=True)
     table['system'] = table['system'].map(lambda s: f'{float(s):.2f}' if s.replace('.', '', 1).isdigit() else s)
     issues = table[table['issue'].notna()] if 'issue' in table else table.iloc[:0]
@@ -584,7 +567,8 @@ def readout(output: Path, names: list[str]) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    """The command line of the module docstring."""
+    parser =argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('study', nargs='+', help='one study to compute, or with --readout the studies whose run tables to read')
     parser.add_argument('--output', required=True, help='where the per-run results go (never the report or the sweep root)')
     parser.add_argument('--readout', action='store_true', help='read the run tables already computed in --output instead of computing')

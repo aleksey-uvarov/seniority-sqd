@@ -1,31 +1,5 @@
-"""The diagnostics of one setting of a factorial grid of the new loop (owner, 2026-11-25: "we should have a set of diagnostic plots for
-these runs as well, like the previous sqdlab runs. I am now also interested in the number of shots per state per run and the remaining CI
-weight per state per run").
-
-A study declares the setting in ``[[rounds_decided_during_the_run.setting_diagnostics]]``, as a surface does (``name``, ``title``, ``design``,
-``held``: one level for every factor of the design, a declared or an extension level) and ``remaining_exact_weight`` (off unless true):
-
-    name = "chemical_accuracy_at_every_system"
-    design = "highest_scored_state_gets_b"
-    held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 10000, energy_lowering_threshold = 0.01,
-             admission_threshold = 0.0001 }
-    remaining_exact_weight = true
-
-The runs of the setting (one per system and seed, from both run tables of the grid) give, per run and UCSF state (every open-shell pattern
-of the space, one state each; the run's ``ucsf_states_*.csv`` beside its round history gives, for the states it lists, the uid, first active
-round, total shots and determinants seen; a state the run does not list, no candidate in that run, has none) and:
-
-- ``exact_weight``: the weight of the FCI ground state of the sampling frame (sum of |c|^2) on the state's determinants. The states' supports
-  partition the determinant space by the set of singly occupied orbitals (alpha XOR beta), so a determinant belongs to the state of its
-  open-shell pattern; the partition is checked (each state's determinant count, one state per pattern).
-- with ``remaining_exact_weight``: ``exact_weight_missing``, the part of it on the state's determinants the run never put into its
-  diagonalized space (the final bag of its post-processing, before the orbital rotation, from its ``final_state_*.npz``).
-
-Per run the checks (one row each): the states' exact weights sum to 1 (up to the FCI weight on patterns the run lists no state for); the
-missing weights sum to 1 minus the weight inside the diagonalized space; the states' shots sum to the run's shots used; the states with shots
-are the run's funded states of its round table; every diagonalized determinant maps to one listed state. Kernel and I/O of the analysis only:
-the report writes the two tables (sqdlab.rounds_decided_during_the_run.run), the figures draw them (sqdlab.figures).
-"""
+"""The diagnostics of one setting of a factorial grid: per run and UCSF state (one per open-shell pattern) its shots and FCI weight,
+the weight it never diagonalized, and the per-run checks; declared in ``[[rounds_decided_during_the_run.setting_diagnostics]]``."""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -36,27 +10,26 @@ import numpy as np
 import pandas as pd
 
 from .analysis import is_level
+from .config import Study
 from .layout import REPO_ROOT, fci_cache_dir
 from .store import read
 
 STATE_COLUMNS = ['setting', 'system', 'seed', 'replicate', 'run', 'listed_by_the_run', 'uid', 'lead_sen', 'open_shell_orbitals', 'ndets',
                  'first_active_round', 'shots_total', 'dets_seen', 'exact_weight', 'exact_weight_missing']
-# per run, round and state (remaining_exact_weight_per_round; owner, 2026-11-25: "the remaining CI weight per state per round averaged over
-# all replicates"): space_of_round, the exported round whose diagonalized space stands after that round (a round without an export, e.g. a
-# last round with nothing left to fund, keeps the space before it); listed_in_round, the state is in the round's history (candidate or admitted)
+# per run, round and state; space_of_round: the last exported round at or before it (a round without an export keeps the space before it)
 BY_ROUND_COLUMNS = ['setting', 'system', 'seed', 'replicate', 'run', 'round', 'space_of_round', 'listed_in_round', 'uid', 'lead_sen',
                     'open_shell_orbitals', 'ndets', 'shots_in_round', 'shots_so_far', 'dets_seen_so_far', 'exact_weight', 'exact_weight_missing']
 EXACT_WEIGHT_FLOOR = 1e-12      # an exact state weight below it is zero to the FCI solve's precision (symmetry-forbidden states scatter 1e-32..1e-15)
 CHECK_TOLERANCE = 1e-9          # a weight sum that should be 1 (or another sum) must agree to this
 
 
-def groups(study: Any) -> list[Mapping[str, Any]]:
-    """The declared settings (``[[rounds_decided_during_the_run.setting_diagnostics]]``); none when absent."""
+def groups(study: Study) -> list[Mapping[str, Any]]:
+    """The declared settings: ``name``, ``title``, ``design``, ``held`` (a level per factor) and the optional remaining-weight flags."""
     return list(study.sections.get('rounds_decided_during_the_run', {}).get('setting_diagnostics', []))
 
 
 def selected_runs(runs: pd.DataFrame, group: Mapping[str, Any]) -> pd.DataFrame:
-    """The runs of the setting: its design's runs (``runs``: both run tables of the grid) with every held factor at its level."""
+    """The setting's runs: its design's runs with every held factor at its level. ``runs``: both run tables of the grid."""
     rows = runs[runs['design'] == group['design']] if len(runs) else runs
     for factor, level in group['held'].items():
         rows = rows[is_level(rows[factor], level)]
@@ -76,10 +49,9 @@ def open_shell_mask(orbitals: Any) -> int:
 
 
 class FrameWeights:
-    """The FCI ground state of one FCIDUMP as the per-state analysis needs it: each determinant's weight |c|^2 and open-shell pattern
-    (PySCF address order), and per pattern the weight and the determinant count."""
+    """One FCIDUMP's FCI ground state: each determinant's |c|^2 and open-shell pattern (PySCF order), each pattern's weight and size."""
 
-    def __init__(self, fcidump: str, nelec: tuple[int, int], spin: int, cache: Path):
+    def __init__(self, fcidump: str, nelec: tuple[int, int], spin: int, cache: Path) -> None:
         from pyscf.fci import cistring
         from .references import fci_reference
         from .seniority import active_space
@@ -91,14 +63,14 @@ class FrameWeights:
         self.norb, self.nelec = norb, tuple(nelec)
         alpha = cistring.make_strings(range(norb), nelec[0]).astype(np.int64)[:, None]
         beta = cistring.make_strings(range(norb), nelec[1]).astype(np.int64)[None, :]
-        self.patterns = (alpha ^ beta).ravel()
+        self.patterns = (alpha ^ beta).ravel()      # the singly occupied orbitals: the states' supports partition the space by them
         self.weights = self.vector ** 2
         self.pattern_weight = np.bincount(self.patterns, weights=self.weights, minlength=1 << norb)
         self.pattern_size = np.bincount(self.patterns, minlength=1 << norb)
 
 
 def run_index(output: Path) -> pd.DataFrame:
-    """Per post-processing record (``jsonl``, ``line``): its run id and round history file (csv/round_run_links.csv, round_runs.csv)."""
+    """Per post-processing record (``jsonl``, ``line``): its run id and round history file."""
     links, runs = read(output, 'round_run_links'), read(output, 'round_runs')
     if links.empty or runs.empty:
         return pd.DataFrame(columns=['jsonl', 'line', 'run', 'history_file'])
@@ -111,13 +83,9 @@ def ucsf_states_file(history_file: str) -> Path:
     return path.with_name(path.name.replace('round_history_', 'ucsf_states_', 1))
 
 
-def compute(study: Any, runs: pd.DataFrame, output: str | Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """(one row per setting, run and state: STATE_COLUMNS; one row per setting and run: its checks; per setting, run, round and round
-    score, the counts in quarter-decade bins of log10 of the score over the round's states, sqdlab.rounds.score_histogram: the round-score
-    distribution of the older reports, whose csv keeps the headline experiment's runs only; with ``remaining_exact_weight_per_round``,
-    one row per setting, run, round and state, BY_ROUND_COLUMNS, :func:`states_by_round`) for every declared setting (:func:`groups`).
-    ``runs``: both run tables of the grid (``design``, the factors, ``system``, ``frame``, ``seed``, ``replicate``, ``shots_used``,
-    ``jsonl``, ``line``)."""
+def compute(study: Study, runs: pd.DataFrame, output: str | Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Per declared setting: the state rows (STATE_COLUMNS), the run checks, the round-score histograms and the rows by round.
+    ``runs``: both run tables of the grid."""
     from .rounds import score_histogram
     output = Path(output)
     index, metrics = run_index(output), read(output, 'round_metrics')
@@ -166,8 +134,7 @@ def compute(study: Any, runs: pd.DataFrame, output: str | Path) -> tuple[pd.Data
                              final_state_in_the_sampling_frame=bool(same_frame), diagonalized_determinants=int(len(bag)),
                              weight_inside=inside_weight, missing_weight_sum=float(missing.sum()),
                              diagonalized_determinants_without_a_state=int((~listed[space.patterns[bag]]).sum()))
-            # every open-shell pattern of the space, one state each: the run's own row where it lists the state; a pattern it lists no
-            # state for (no candidate in that run) has no shots, nothing seen and, with the remaining weight, all of its weight missing
+            # a pattern the run lists no state for (no candidate) has no shots, nothing seen and all of its weight missing
             listed_rows = pd.DataFrame({'mask': masks, 'uid': table['uid'], 'first_active_round': table['first_active_round'],
                                         'shots_total': table['shots_total'], 'dets_seen': table['dets_seen'], 'exact_weight_missing': missing})
             every = np.flatnonzero(space.pattern_size)
@@ -197,13 +164,8 @@ def compute(study: Any, runs: pd.DataFrame, output: str | Path) -> tuple[pd.Data
 
 def states_by_round(group: Mapping[str, Any], row: Mapping[str, Any], table: pd.DataFrame, masks: np.ndarray, space: FrameWeights,
                     end_missing: np.ndarray) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Per round of a run (its round_history) and UCSF state (every open-shell pattern): the shots to the state in the round and so far,
-    its determinants seen so far, and the FCI weight on its determinants outside the space diagonalized after the round (the run's
-    round_psi0 export: the strings in the order they were first drawn, the first bag_size[k] of them the space of exported round k). And
-    the run's checks: the last round's missing weights against the end of the run's (``end_missing``, from final_state, per listed state),
-    a missing weight that rises from one round to the next, the missing weights of the listed states against 1 minus the weight inside the
-    round's space minus the weight on the patterns the run lists no state for, each state's shots per round against its total, and each
-    round's space size against the round summary's cumulative_unique_dets."""
+    """Per round and UCSF state of a run: its shots, determinants seen and FCI weight outside the round's space; and the run's checks.
+    ``end_missing``: each listed state's missing weight at the end of the run, from its final state."""
     from .subspace_states import string_addresses
     history_path = REPO_ROOT / row['history_file']
     history = pd.read_csv(history_path)
@@ -227,7 +189,7 @@ def states_by_round(group: Mapping[str, Any], row: Mapping[str, Any], table: pd.
         k = before[-1]
         if exported_rounds[k] != number:
             without_export.append(number)
-        bag = np.unique(addresses[:sizes[k]])
+        bag = np.unique(addresses[:sizes[k]])       # the strings in the order first drawn: the first bag_size[k] are round k's space
         if number in cumulative.index and int(cumulative[number]) != len(bag):
             size_mismatch += 1
         inside = np.zeros(space.vector.size, dtype=bool)
@@ -262,7 +224,7 @@ def states_by_round(group: Mapping[str, Any], row: Mapping[str, Any], table: pd.
 
 
 def with_verdicts(checks: pd.DataFrame) -> pd.DataFrame:
-    """``checks`` with one boolean per check (``ok_*``) and ``ok`` (all of them)."""
+    """``checks`` with one boolean per check (``ok_*``) and ``ok``, all of them."""
     if checks.empty:
         return checks
     out = checks.copy()

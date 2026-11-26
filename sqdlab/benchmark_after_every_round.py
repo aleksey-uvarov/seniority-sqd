@@ -1,25 +1,5 @@
-"""The benchmark figure with a QSENSE point after every round (owner, 2026-11-25: "generate another cleaner benchmark plot with just the
-largest and smallest value of b, only the most insightful value of epsilon2 ... I also think I want to draw a datapoint after each round";
-"point per round, no epsilon1 (just use the smallest epsilon) and also only show PT scorer").
-
-A study declares each such figure in ``[[rounds_decided_during_the_run.benchmark_after_every_round]]`` (off unless declared): ``name``,
-``title``, ``design``, ``held`` (one level, declared or extension, for every factor of the design but its b) and ``b_levels`` (the b levels
-drawn, a curve each):
-
-    name = "highest_scored_exact_pt_admission_1e_2_ha"
-    design = "highest_scored_state_gets_b"
-    held = { allocation_scorer = "en_noamp", energy_lowering_threshold = 1e-12, admission_threshold = 0.0001 }
-    b_levels = [100, 100000]
-
-Per run of the setting (one per system, seed and b, from both run tables of the grid) and round, from the report's round tables
-(csv/round_metrics.csv, round_runs.csv, round_run_links.csv): the error of the round's solve, |E0 - E_ref| before the orbital rotation (which
-runs once, at the end of a run), floored at the run's eigensolver tolerance as every error of the report (sqdlab.references.attach_errors);
-the diagonalized dimension after the round (its cumulative unique determinants) and the shots so far. Per system, b and round, over the
-seeds: the figure mean of the error with its one-SD bar and the arithmetic means of the dimension and the shots with their SDs, a seed
-whose run has ended keeping the values of its last round (the smallest epsilon_1 gives the longest runs; a larger epsilon_1 stops the same
-run earlier). The end of each curve after the orbital rotation comes from the run tables. Nothing is written: the figures compute these from
-the csv files of the report (sqdlab.figures), so a figures-only redraw draws them.
-"""
+"""The benchmark figure with a QSENSE point after every round: what it draws, per run, round and setting, from the report's tables.
+Nothing is written: the figures compute these from the report's csv files, so a figures-only redraw draws them."""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -28,6 +8,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .config import Study
 from .references import DEFAULT_SOLVER_TOL_HA
 from .stats import figure_error_mean
 
@@ -36,23 +17,21 @@ MEAN_COLUMNS = ['system', 'b', 'round', 'seeds', 'running', 'error_mean', 'error
                 'shots_so_far', 'shots_so_far_sd']
 
 
-def blocks(study: Any) -> list[Mapping[str, Any]]:
-    """The declared figures (``[[rounds_decided_during_the_run.benchmark_after_every_round]]``), none when absent."""
+def blocks(study: Study) -> list[Mapping[str, Any]]:
+    """The declared figures, none when absent: ``name``, ``title``, ``design``, ``held`` (a level per factor but b) and ``b_levels``."""
     return list(study.sections.get('rounds_decided_during_the_run', {}).get('benchmark_after_every_round', []))
 
 
-def held_levels(block: Mapping[str, Any], study: Any) -> dict[str, Any]:
-    """The block's held levels by what they are: ``scorer``, ``epsilon_1_ha`` and ``epsilon_2_ha2`` (None where its design does not vary
-    it), as the every-setting table names them."""
+def held_levels(block: Mapping[str, Any], study: Study) -> dict[str, Any]:
+    """The block's held ``scorer``, ``epsilon_1_ha`` and ``epsilon_2_ha2`` as the every-setting table names them; None where not varied."""
     from .rounds_decided_during_the_run import EPSILON_1, factors
     declared = factors(study)
     by_column = {declared[name]['column']: level for name, level in block['held'].items()}
     return {'scorer': by_column.get('scorer'), 'epsilon_1_ha': by_column.get(EPSILON_1), 'epsilon_2_ha2': by_column.get('sector_admission_threshold')}
 
 
-def selected_runs(runs: pd.DataFrame, block: Mapping[str, Any], study: Any) -> pd.DataFrame:
-    """The runs of the block (``runs``: both run tables of the grid): its design's runs with every held factor at its level and b at one of
-    ``b_levels``, with the run's b in column ``b``."""
+def selected_runs(runs: pd.DataFrame, block: Mapping[str, Any], study: Study) -> pd.DataFrame:
+    """The block's runs, held factors at their levels and b at one of ``b_levels``, b in column ``b``. ``runs``: both run tables."""
     from .rounds_decided_during_the_run import designs, is_level, shots_factor
     design = next(d for d in designs(study) if d['name'] == block['design'])
     b = shots_factor(design, study)
@@ -64,7 +43,7 @@ def selected_runs(runs: pd.DataFrame, block: Mapping[str, Any], study: Any) -> p
 
 
 def round_values(chosen: pd.DataFrame, links: pd.DataFrame, round_runs: pd.DataFrame, metrics: pd.DataFrame) -> pd.DataFrame:
-    """Per run of ``chosen`` (:func:`selected_runs`) and round of its round table: ROUND_COLUMNS. A run without a round history is an error."""
+    """ROUND_COLUMNS per run of ``chosen`` and round; the error is |E0 - E_ref| before rotation (Ha), floored at the run's solver tolerance."""
     runs = chosen.merge(links[['jsonl', 'line', 'run']], on=['jsonl', 'line'], how='left', validate='one_to_one')
     if runs['run'].isna().any():
         raise ValueError(f'{int(runs["run"].isna().sum())} runs without a round history (csv/round_run_links.csv)')
@@ -78,8 +57,7 @@ def round_values(chosen: pd.DataFrame, links: pd.DataFrame, round_runs: pd.DataF
 
 
 def round_means(values: pd.DataFrame) -> pd.DataFrame:
-    """Per system, b and round 1..R (R: the last round of any of its seeds), over every seed: MEAN_COLUMNS, a seed whose run has ended
-    keeping its last round's values; ``running``: the seeds whose runs reached the round."""
+    """MEAN_COLUMNS per system, b and round over every seed, an ended run keeping its last round; ``running``: the seeds still running."""
     rows = []
     for (system, b), g in values.groupby(['system', 'b'], sort=False):
         last = g.groupby('run')['round'].max()
@@ -95,13 +73,12 @@ def round_means(values: pd.DataFrame) -> pd.DataFrame:
 
 
 def end_points(chosen: pd.DataFrame) -> pd.DataFrame:
-    """Per system and b, from the run tables over the seeds: the figure mean of the error after the orbital rotation (``error_after``, with
-    its one-SD bar) and before it (``error_before``), the means of the dimension and the shots used, and the rounds each seed ran (``rounds``,
-    sorted)."""
+    """Per system and b, over the seeds of the run tables: the errors after and before rotation, dimension, shots and each seed's rounds."""
     rows = []
     for (system, b), g in chosen.groupby(['system', 'b'], sort=False):
         after, before = figure_error_mean(g['err_after'].to_numpy(float)), figure_error_mean(g['err_before'].to_numpy(float))
-        rows.append({'system': system, 'b': b, 'seeds': g['seed'].nunique(), 'error_after': after['error_mean'], 'error_after_low': after['error_low'],
+        rows.append({'system': system, 'b': b, 'seeds': g['seed'].nunique(), 'error_after': after['error_mean'],
+                     'error_after_low': after['error_low'],
                      'error_after_high': after['error_high'], 'error_before': before['error_mean'], 'dimension': float(g['dim'].mean()),
                      'dimension_sd': float(g['dim'].std(ddof=1)), 'shots_used': float(g['shots_used'].mean()),
                      'shots_used_sd': float(g['shots_used'].std(ddof=1)), 'rounds': sorted(int(r) for r in g['rounds_used'])})
@@ -110,9 +87,8 @@ def end_points(chosen: pd.DataFrame) -> pd.DataFrame:
 
 def end_checks(means: pd.DataFrame, ends: pd.DataFrame, every_setting: pd.DataFrame | None = None,
                setting: Mapping[str, float] | None = None) -> pd.DataFrame:
-    """Per system and b: the relative differences between the last round's point of the curve and the run tables' end of the runs (error
-    before rotation, dimension, shots), and, with the every-setting table (csv/factorial_every_setting.csv) and the block's ``setting`` (its
-    ``scorer``, ``epsilon_1_ha`` and ``epsilon_2_ha2``), between the after-rotation end and that table's error after rotation."""
+    """Per system and b, the relative differences between the curve's last point and the run tables' end of its runs.
+    ``every_setting``, ``setting``: csv/factorial_every_setting.csv and the block's :func:`held_levels`, to check the after-rotation end."""
     last = means.sort_values('round').groupby(['system', 'b'], sort=False).tail(1)
     rows = []
     for _, end in ends.iterrows():
@@ -122,7 +98,8 @@ def end_checks(means: pd.DataFrame, ends: pd.DataFrame, every_setting: pd.DataFr
                'shots': abs(point.shots_so_far / end.shots_used - 1)}
         if every_setting is not None and setting is not None and len(every_setting):
             table = every_setting[(every_setting.system.astype(str) == str(end.system)) & np.isclose(every_setting.b.astype(float), end.b)
-                                  & (every_setting.scorer == setting['scorer']) & np.isclose(every_setting.epsilon_1_ha.astype(float), setting['epsilon_1_ha'])
+                                  & (every_setting.scorer == setting['scorer'])
+                                  & np.isclose(every_setting.epsilon_1_ha.astype(float), setting['epsilon_1_ha'])
                                   & np.isclose(every_setting.epsilon_2_ha2.astype(float), setting['epsilon_2_ha2'])]
             row['error_after_rotation'] = abs(end.error_after / float(table.error_after_rotation.iloc[0]) - 1) if len(table) == 1 else np.nan
         rows.append(row)
