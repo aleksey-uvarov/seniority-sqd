@@ -1,29 +1,10 @@
-"""The benchmark curves the configurations figures of a factorial grid draw beside HCI (owner, 2026-11-25: "We are benchmarking against
-HCI right now, but I also want benchmarks against UCJ and against noise plus configuration recovery"), and each run's error over
-theirs at the same dimension and at the same shots.
-
-A study declares them in ``[rounds_decided_during_the_run.benchmark_curves]``, a baseline name -> where its runs are:
-
-    ucj_sqd = "ucj_variants"    the report's own declared UCJ-SQD curve: the ``headline_best`` rows of csv/ucj_variants.csv
-                                ([benchmark.ucj.curve]; in the grid studies three repetitions, split spins on), its error before any rotation
-    random_cr = "<table>"       the rows of that ``baseline`` in a table with :data:`BASELINE_RUNS_COLUMNS` (the baseline agent's
-                                ``baseline_runs.csv``, 2026-11-25): random-CR at its last recovery iteration; ``ucj_sqd`` from such a
-                                table at the repetitions [benchmark.ucj.curve] declares; the ``*_pooled_alpha_and_beta_strings`` arms
-                                (:data:`POOLED_ARMS`) the same samples solved in U x U, U the alpha and beta strings pooled; the
-                                ``*_sampled_determinants_only`` arms (:data:`SAMPLED_DETERMINANTS_ONLY`, owner 2026-11-25) solved in
-                                the span of the sampled determinants alone, no product of strings
-
-A curve point is one shot budget of one system: over its seeds, the figure mean of the error (sqdlab.stats.figure_error_mean, with the
-ends of its one-SD bar), the geometric mean (``geom_mean``, what the ratios divide by, as the stored headline's), and the arithmetic mean
-and SD of the diagonalized dimension. A baseline whose table does not exist yet, or holds none of its rows, has no points and is not drawn
-(no error); the figures' captions say so. Kernel functions only: :func:`curves` and :func:`ratios` return frames, the report writes them
-(sqdlab.rounds_decided_during_the_run.run).
-"""
+"""The baseline curves (UCJ-SQD, random-CR) the configurations figures of a factorial grid draw beside HCI, declared in
+``[rounds_decided_during_the_run.benchmark_curves]``, and each run's error over theirs at the same dimension and shots."""
 from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -33,22 +14,21 @@ from .registry import DEFAULT_SOLVER_TOL_HA
 from .stats import figure_error_mean, geometric_summary, log_log_interpolation
 from .store import read
 
-# the columns of the baseline agent's table (experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/TASK.md,
-# section 7): one row per run and, for random-CR, per recovery iteration; energies and errors in Ha, the error above the exact singlet energy
+if TYPE_CHECKING:       # config imports this module
+    from .config import Study
+
+# the baseline table: one row per run and, for random-CR, per recovery iteration; the error (Ha) is above the exact singlet energy
 BASELINE_RUNS_COLUMNS = ("baseline", "system", "frame", "replicate", "seed", "shots", "ucj_repetitions", "recovery_iteration",
                          "is_last_recovery_iteration", "n_alpha_strings", "n_beta_strings", "dim", "energy", "error", "wall_seconds",
                          "source_file")
-FROM_THE_REPORT = "ucj_variants"       # the source of the report's own declared UCJ-SQD curve
+FROM_THE_REPORT = "ucj_variants"       # the source of the report's own declared UCJ-SQD curve, the headline_best rows of ucj_variants.csv
 RANDOM_CR = ("random_cr", "random_cr_pooled_alpha_and_beta_strings", "random_cr_sampled_determinants_only")   # read at the last recovery iteration
 UCJ_SQD = ("ucj_sqd", "ucj_sqd_pooled_alpha_and_beta_strings", "ucj_sqd_sampled_determinants_only")         # read at [benchmark.ucj.curve] reps
-# the arms solved in U x U, U the sampled alpha and beta strings pooled (the published SQD recipe; 2026-11-25), against A x B (apart)
+# solved in U x U, U the sampled alpha and beta strings pooled (the published SQD recipe), against A x B (apart)
 POOLED_ARMS = ("random_cr_pooled_alpha_and_beta_strings", "ucj_sqd_pooled_alpha_and_beta_strings")
-# the arms solved in the span of the sampled determinants only, no product of strings (owner, 2026-11-25: "can we try actually just
-# diagonalizing in the span of sampled determinants?"), as QSENSE is
+# solved in the span of the sampled determinants only, no product of strings, as QSENSE is
 SAMPLED_DETERMINANTS_ONLY = ("random_cr_sampled_determinants_only", "ucj_sqd_sampled_determinants_only")
-# the names the figures and tables write (owner, 2026-11-25: "UCJ-SQD", "Random-CR (uniform random bitstrings + configuration recovery)"
-# for the drawn arms, the pooled ones since 2026-11-25); one colour, marker and line style each, none of HCI's (pink, grey, dotted), the
-# stored headline's (blue, dashed) or the QSENSE settings' (an orange ramp, thin solid lines); Okabe-Ito colours (colour-blind safe)
+# styles: none of HCI's (pink, grey, dotted), the headline's (blue, dashed) or QSENSE's (orange ramp); Okabe-Ito, colour-blind safe
 NAMES = {"ucj_sqd_pooled_alpha_and_beta_strings": "UCJ-SQD",
          "random_cr_pooled_alpha_and_beta_strings": "Random-CR (uniform random bitstrings + configuration recovery)",
          "ucj_sqd": "UCJ-SQD, A x B (alpha and beta strings apart)",
@@ -59,8 +39,7 @@ SHORT_NAMES = {"ucj_sqd_pooled_alpha_and_beta_strings": "UCJ-SQD", "random_cr_po
                "ucj_sqd": "UCJ-SQD (A x B)", "random_cr": "Random-CR (A x B)",
                "ucj_sqd_sampled_determinants_only": "UCJ-SQD (sampled determinants only)",
                "random_cr_sampled_determinants_only": "Random-CR (sampled determinants only)"}
-# the names of a figure that draws a method with and without the product of strings (the benchmark figures after every round; owner,
-# 2026-11-25): what tells the two kinds apart in the name
+# the names of a figure that draws a method with and without the product of strings (the benchmark after every round)
 KIND_NAMES = {"ucj_sqd_pooled_alpha_and_beta_strings": "UCJ-SQD (product of strings)",
               "ucj_sqd_sampled_determinants_only": "UCJ-SQD (sampled determinants only)",
               "random_cr_pooled_alpha_and_beta_strings": "Random-CR (product of strings)",
@@ -69,39 +48,39 @@ KIND_NAMES = {"ucj_sqd_pooled_alpha_and_beta_strings": "UCJ-SQD (product of stri
 STYLES = {"ucj_sqd_pooled_alpha_and_beta_strings": ("black", "s", "-"), "random_cr_pooled_alpha_and_beta_strings": ("#009E73", "^", "-."),
           "ucj_sqd": ("dimgray", "P", "-"), "random_cr": ("#00563F", "v", "-."),
           # one colour and marker per method; the sampled-determinants arm with another line style and hollow markers (HOLLOW)
-          "ucj_sqd_sampled_determinants_only": ("black", "s", (0, (5, 2))), "random_cr_sampled_determinants_only": ("#009E73", "^", (0, (3, 1, 1, 1, 1, 1)))}
+          "ucj_sqd_sampled_determinants_only": ("black", "s", (0, (5, 2))),
+          "random_cr_sampled_determinants_only": ("#009E73", "^", (0, (3, 1, 1, 1, 1, 1)))}
 HOLLOW = SAMPLED_DETERMINANTS_ONLY      # the baselines drawn with open markers
 CURVE_COLUMNS = ["baseline", "system", "frame", "shots", "seeds", "geom_mean", "error_mean", "error_low", "error_high", "mean_dim",
                  "std_dim", "source"]
-ENERGY_TOLERANCE_HA = 1e-8       # a table's error must be its energy minus the report's exact energy of the system to this
+# the axes of the ratios: (axis, the run's column, the curve's column)
+RATIO_AXES = (("dimension", "dim", "mean_dim"), ("shots", "shots_used", "shots"))
+ENERGY_TOLERANCE_HA = 1e-8      # a table's error must be its energy minus the report's exact energy of the system to this
 
 
-def declared(study: Any) -> dict[str, str]:
-    """The declared benchmark curves, baseline name -> source (``ucj_variants`` or a table's repository-relative path), in the
-    declared order; empty when the study declares none."""
+def declared(study: Study) -> dict[str, str]:
+    """The declared curves in order, baseline -> source (``ucj_variants`` or a table's repository-relative path); empty when none."""
     return dict(study.sections.get("rounds_decided_during_the_run", {}).get("benchmark_curves", {}))
 
 
-def drawn(study: Any) -> list[str]:
-    """The declared benchmark curves the configurations figures draw (``benchmark_curves_drawn``; every declared one when absent): the
-    others are in the csv files only (2026-11-25: the pooled random-CR arm)."""
+def drawn(study: Study) -> list[str]:
+    """The declared curves the figures draw (``benchmark_curves_drawn``, every declared one when absent); the others are in csv only."""
     section = study.sections.get("rounds_decided_during_the_run", {})
     return list(section.get("benchmark_curves_drawn", list(declared(study))))
 
 
-def smallest_shots(study: Any) -> dict[str, float]:
-    """The smallest shot budget each benchmark curve keeps (``[rounds_decided_during_the_run] benchmark_curves_smallest_shots``, a
-    baseline -> shots; owner, 2026-11-25: the 1e2-shot UCJ-SQD point removed): its points below it are left out of the figures and the
-    ratios alike (what is compared is what is drawn); the table keeps the runs. Every budget when absent."""
+def smallest_shots(study: Study) -> dict[str, float]:
+    """Baseline -> the smallest shot budget its figures and ratios keep (``benchmark_curves_smallest_shots``); every budget when absent."""
     return {b: float(v) for b, v in study.sections.get("rounds_decided_during_the_run", {}).get("benchmark_curves_smallest_shots", {}).items()}
 
 
-def ucj_curve_reps(study: Any) -> list[int]:
+def ucj_curve_reps(study: Study) -> list[int]:
     """The UCJ repetitions of the declared UCJ-SQD curve (``[benchmark.ucj.curve] reps``)."""
     return [int(r) for r in study.sections.get("benchmark", {}).get("ucj", {}).get("curve", {}).get("reps", [])]
 
 
 def name(baseline: str) -> str:
+    """The baseline's name in figures and tables."""
     return NAMES.get(baseline, baseline)
 
 
@@ -111,8 +90,7 @@ def column(baseline: str, axis: str) -> str:
 
 
 def read_baseline_runs(path: str | Path) -> pd.DataFrame | None:
-    """The table at ``path`` (repository-relative or absolute), its ``system`` and ``frame`` as text (``1.10``, not 1.1); None when it
-    does not exist yet. A table without one of :data:`BASELINE_RUNS_COLUMNS` is an error."""
+    """The baseline table at ``path`` (repository-relative or absolute), ``system`` and ``frame`` as text (``1.10``); None if absent."""
     path = Path(path) if Path(path).is_absolute() else REPO_ROOT / path
     if not path.exists():
         return None
@@ -124,12 +102,12 @@ def read_baseline_runs(path: str | Path) -> pd.DataFrame | None:
 
 
 def _is_true(values: pd.Series) -> np.ndarray:
+    """Which values read as true in a csv column (``True``, ``1``, ``1.0``)."""
     return values.astype(str).str.strip().str.lower().isin(["true", "1", "1.0"]).to_numpy()
 
 
-def baseline_rows(table: pd.DataFrame, baseline: str, study: Any) -> pd.DataFrame:
-    """The runs of ``baseline`` a curve is drawn from: random-CR at its last recovery iteration, UCJ-SQD at the repetitions of the
-    declared curve. One row per system, frame, shot budget and replicate, or an error."""
+def baseline_rows(table: pd.DataFrame, baseline: str, study: Study) -> pd.DataFrame:
+    """The runs a baseline's curve is drawn from: random-CR at its last recovery iteration, UCJ-SQD at the declared repetitions."""
     rows = table[table["baseline"] == baseline]
     if baseline in RANDOM_CR:
         rows = rows[_is_true(rows["is_last_recovery_iteration"])]
@@ -147,8 +125,7 @@ def baseline_rows(table: pd.DataFrame, baseline: str, study: Any) -> pd.DataFram
 
 
 def checked_errors(rows: pd.DataFrame, exact: Mapping[str, float], baseline: str) -> None:
-    """Each row's ``error`` is its ``energy`` minus the report's exact energy of its system (``exact``: system -> E_ref, Ha), so that the
-    baselines and QSENSE are measured from one reference; a system the report has no energy for is not checked."""
+    """Raises unless each row's ``error`` is its ``energy`` minus ``exact`` (system -> the report's E_ref, Ha): one reference for all."""
     reference = rows["system"].map(exact)
     known = reference.notna()
     off = (rows.loc[known, "energy"] - reference[known] - rows.loc[known, "error"]).abs() > ENERGY_TOLERANCE_HA
@@ -160,9 +137,7 @@ def checked_errors(rows: pd.DataFrame, exact: Mapping[str, float], baseline: str
 
 
 def points(rows: pd.DataFrame, baseline: str, source: str) -> pd.DataFrame:
-    """The curve points of one baseline's runs (``system``, ``frame``, ``shots``, ``error``, ``dim``, ``replicate``): per system, frame and
-    shot budget, the seeds, the geometric mean of the error, its figure mean with the ends of the one-SD bar, and the mean and SD of the
-    dimension. A system with runs in several frames is an error (one curve per system)."""
+    """CURVE_COLUMNS per system, frame and shot budget over the seeds: the error's geometric and figure means, the dimension's mean and SD."""
     out = []
     for system, g in rows.groupby("system", sort=False):
         if g["frame"].nunique() > 1:
@@ -177,7 +152,7 @@ def points(rows: pd.DataFrame, baseline: str, source: str) -> pd.DataFrame:
 
 
 def ucj_from_the_report(output: Path) -> pd.DataFrame:
-    """The report's declared UCJ-SQD curve (csv/ucj_variants.csv, ``headline_best``: [benchmark.ucj.curve]) as curve points."""
+    """The report's declared UCJ-SQD curve (the ``headline_best`` rows of csv/ucj_variants.csv) as curve points."""
     ucj = read(output, "ucj_variants")
     if ucj.empty or "headline_best" not in ucj:
         return pd.DataFrame(columns=CURVE_COLUMNS)
@@ -189,40 +164,44 @@ def ucj_from_the_report(output: Path) -> pd.DataFrame:
                         columns=CURVE_COLUMNS).reset_index(drop=True)
 
 
-def curves(study: Any, output: str | Path, exact: Mapping[str, float] | None = None) -> pd.DataFrame:
-    """Every declared benchmark curve's points (:data:`CURVE_COLUMNS`), in the declared order, for the study's systems; a baseline
-    without data yet has no rows. ``exact``: system -> the report's exact energy (Ha), against which a table's errors are checked."""
+def curves(study: Study, output: str | Path, exact: Mapping[str, float] | None = None) -> pd.DataFrame:
+    """Every declared curve's points in order, none for a baseline without data. ``exact``: system -> E_ref (Ha) the errors are checked on."""
+    floors = smallest_shots(study)
     parts = []
     for baseline, source in declared(study).items():
-        if source == FROM_THE_REPORT:
-            part = ucj_from_the_report(Path(output))
-        else:
-            table = read_baseline_runs(source)
-            if table is None:
-                continue
-            rows = baseline_rows(table, baseline, study)
-            if exact:
-                checked_errors(rows, exact, baseline)
-            # measured as every error of the report is (sqdlab.references.attach_errors): |E - E_ref|, at least the solver's tolerance
-            rows = rows.assign(error=rows["error"].astype(float).abs().clip(lower=DEFAULT_SOLVER_TOL_HA))
-            part = points(rows, baseline, str(source))
+        part = _source_points(baseline, source, study, Path(output), exact)
+        if part is None:
+            continue
         part = part[part["system"].isin(list(study.systems))]
-        if baseline in smallest_shots(study):
-            part = part[part["shots"].astype(float) >= smallest_shots(study)[baseline]]
+        if baseline in floors:
+            part = part[part["shots"].astype(float) >= floors[baseline]]
         parts.append(part)
     present = [p for p in parts if len(p)]
     return pd.concat(present, ignore_index=True) if present else pd.DataFrame(columns=CURVE_COLUMNS)
 
 
+def _source_points(baseline: str, source: str, study: Study, output: Path, exact: Mapping[str, float] | None) -> pd.DataFrame | None:
+    """One baseline's curve points from its declared source, the report's UCJ-SQD curve or a baseline table; None before the table exists."""
+    if source == FROM_THE_REPORT:
+        return ucj_from_the_report(output)
+    table = read_baseline_runs(source)
+    if table is None:
+        return None
+    rows = baseline_rows(table, baseline, study)
+    if exact:
+        checked_errors(rows, exact, baseline)
+    # as every error of the report: |E - E_ref|, at least the solver's tolerance
+    rows = rows.assign(error=rows["error"].astype(float).abs().clip(lower=DEFAULT_SOLVER_TOL_HA))
+    return points(rows, baseline, str(source))
+
+
 def ratios(runs: pd.DataFrame, curves_: pd.DataFrame, baselines: list[str]) -> pd.DataFrame:
-    """Per run of ``runs`` (``jsonl``, ``line``, ``system``, ``err_after``, ``dim``, ``shots_used``): its error after rotation over each
-    baseline's at its own dimension (the curve's mean dimension against its geometric-mean error, interpolated in log-log) and at its own
-    shots used (the curve's shot budgets), as the HCI and stored-headline ratios are formed; missing where the run lies outside the
-    baseline's stored points or the baseline has no curve for its system. One column pair per baseline of ``baselines``."""
+    """Per run, its error after rotation over each baseline's geometric mean at its dimension and shots, interpolated in log-log.
+    Missing outside the baseline's points; ``curves_``: :func:`curves`."""
     out = runs[["jsonl", "line"]].copy()
     system = runs["system"].astype(str).to_numpy()
     for baseline in baselines:
-        for axis, x, curve_x in (("dimension", "dim", "mean_dim"), ("shots", "shots_used", "shots")):
+        for axis, x, curve_x in RATIO_AXES:
             values = np.full(len(runs), np.nan)
             for name_, curve in curves_[curves_["baseline"] == baseline].groupby("system"):
                 at = system == str(name_)
@@ -234,11 +213,12 @@ def ratios(runs: pd.DataFrame, curves_: pd.DataFrame, baselines: list[str]) -> p
 
 
 def seeds_text(points_: pd.DataFrame) -> str:
-    """A curve's seeds per shot budget, exact (owner, 2026-10-26): ``5 at each shot budget``, or ``7 (5 at 1e4)``."""
+    """A curve's seeds per shot budget, exactly: ``5 at each shot budget``, or ``7 (5 at 1e4)``."""
     counts = points_["seeds"].astype(int)
     if counts.nunique() == 1:
         return f'{int(counts.iloc[0])} at each shot budget'
     common = int(counts.value_counts().sort_index().idxmax())
-    others = [f'{v} at ' + ', '.join(f'{b:.0e}'.replace('e+0', 'e').replace('e+', 'e') for b in sorted(points_.loc[counts == v, "shots"].unique()))
+    others = [f'{v} at ' + ', '.join(f'{b:.0e}'.replace('e+0', 'e').replace('e+', 'e')
+                                     for b in sorted(points_.loc[counts == v, "shots"].unique()))
               for v in sorted(counts.unique()) if v != common]
     return f'{common} ({"; ".join(others)})'
