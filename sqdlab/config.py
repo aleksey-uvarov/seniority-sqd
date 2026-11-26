@@ -1,30 +1,12 @@
-"""Study configuration: one TOML file per system family (see ``studies/*.toml``).
+"""A study TOML (``studies/*.toml``): its systems and their frames, its experiments (stored data or a knob grid to run), its analyses.
 
-A study names its physical systems, each with its orbital frames, and its experiments.
-A frame is one set of integrals and may list several FCIDUMP files holding it; the first
-one is the file new sweeps use. An experiment is one results directory, and it serves
-both generating data and reading it:
-
-- ``generate = false`` + ``dir``: existing data, read only; named by its directory.
-- otherwise a knob grid the orchestrator (``sqdlab.sweep``) can run. Its directory
-  ``<study.sweep_root>/<name>`` is named by concatenating every knob fixed in the entry
-  (``Experiment.name``). Knobs given as lists are swept; lists one driver call cannot sweep
-  (e.g. ``senset``) become one group subdirectory per value (``Experiment.groups``).
-  An entry that declares a knob main.py no longer has (``Knob.declared_by_stored_studies``:
-  the growth schedule, the donor source) loads and reports its stored
-  records as before; ``sqdlab.sweep.plan`` refuses to run it.
-
-Sections this module does not model (``benchmark``, ``ablation``, ``comparison``, ``power``, ``parity``,
-``diagnostics``) are kept
-verbatim in ``Study.sections`` after their keys are checked (allowed keys, and column names
-against ``sqdlab.columns``); any other unknown key is an error, so a typo cannot silently
-drop a setting. Every knob value is validated against the registry. Paths are repo-relative.
+Every key and knob value is checked on load, so a typo fails instead of dropping a setting; the analysis sections stay as written.
 """
 from __future__ import annotations
 
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from itertools import product
 from pathlib import Path
@@ -43,15 +25,13 @@ DEFAULT_EXCLUDE = ("_STALE_", "_pre_phasefix", "_cache_warmup", "ucsf_cache", "_
 DEFAULT_CHEM_ACC_HA = 1.6e-3
 DEFAULT_TIMEZONE = "America/Toronto"
 ANALYSIS_SECTIONS = ("benchmark", "ablation", "comparison", "power", "parity", "diagnostics", "rounds_decided_during_the_run")
-# An ablation flips one knob on/off (figure, table, tests); a comparison sets categorical variants of one knob (figure, table). Each section's
-# figures go to the ``figures/`` subfolder named here.
+# an ablation turns one knob on and off, a comparison sets variants of one; the figures subfolder of each
 CONTRAST_FAMILY = {"ablation": "ablations", "comparison": "diagnostics"}
 CONTRAST_SECTIONS = tuple(CONTRAST_FAMILY)
 
 
 def contrast_name(section: str, spec: Mapping[str, Any]) -> str:
-    """The file stem of a declaration's figures and table: ``ablation_<name>`` or ``comparison_<name>`` (an expanded ``by_angles``
-    declaration carries its angle source in its name, :func:`angle_suffix`)."""
+    """The file stem of a declaration's figures and table: ``ablation_<name>`` or ``comparison_<name>``."""
     return f"{section}_{spec['name']}"
 
 
@@ -66,8 +46,7 @@ def declared_angle_sources(experiments: Mapping[str, Experiment]) -> list[str]:
 
 
 def held_fixed_in(study: Study, spec: Mapping[str, Any]) -> Mapping[str, Any]:
-    """``spec`` with the study's ``held_fixed`` settings (e.g. R = 3, W = 1): each joins its filter, and leaves its blocks and interaction, unless
-    it is the factor or the declaration's own filter already sets it. One setting varies per figure; the others stay at the study's default."""
+    """``spec`` with each ``held_fixed`` setting that is not its factor or in its filter added to the filter and taken off its blocks."""
     fixed = {k: v for k, v in study.held_fixed.items() if k != spec["factor"] and k not in spec.get("filter", {})}
     if not fixed:
         return spec
@@ -79,9 +58,7 @@ def held_fixed_in(study: Study, spec: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def contrast_specs(study: Study, section: str) -> list[Mapping[str, Any]]:
-    """The declarations of ``section`` with ``by_angles = true`` expanded: one per angle source the experiments declare, named
-    ``<name>_<angle source>`` and filtered to it (by the ``angles`` knob, so no experiment name can go stale). Other declarations pass. Every
-    declaration first gets the study's ``held_fixed`` settings (:func:`held_fixed_in`)."""
+    """The declarations of ``section``, held-fixed settings added, a ``by_angles`` one as one declaration per declared angle source."""
     out: list[Mapping[str, Any]] = []
     for spec in (held_fixed_in(study, spec) for spec in study.sections.get(section, [])):
         if not spec.get("by_angles"):
@@ -91,8 +68,10 @@ def contrast_specs(study: Study, section: str) -> list[Mapping[str, Any]]:
                  "filter": {**spec.get("filter", {}), "angles": [angle]}}
                 for angle in declared_angle_sources(study.experiments)]
     return out
+
+
 POWER_FACTORS = ("scorer", "rounds", "angles")     # the crossed factors of the pilot power analysis
-DEFAULT_JOBS = {"sampling": {"default": 10, "uniform": 5}, "processing": {"default": 4}, "ucj": {"default": 4}}
+DEFAULT_JOBS: dict[str, dict[str, int]] = {"sampling": {"default": 10, "uniform": 5}, "processing": {"default": 4}, "ucj": {"default": 4}}
 Driver = Literal["qsense", "ucj"]
 
 
@@ -106,6 +85,7 @@ def _frozen(mapping: Mapping[str, Any]) -> Mapping[str, Any]:
 
 @dataclass(frozen=True)
 class System:
+    """A physical system: its electrons and its orbital frames, each one set of integrals in one or more FCIDUMPs."""
     name: str
     label: str
     nelec: tuple[int, int]
@@ -122,12 +102,13 @@ class System:
 
 @dataclass(frozen=True)
 class Resources:
-    """``cores``/``max_concurrent`` ``None`` = all cores / one driver per method."""
+    """The machine share of a sweep; ``cores``/``max_concurrent`` None: all cores, one driver per method."""
     cores: int | None
     max_concurrent: int | None
     jobs: Mapping[str, Mapping[str, int]]      # stage -> method (or "default") -> driver --n-jobs target
 
     def jobs_for(self, stage: str, method: str) -> int:
+        """The driver's --n-jobs of ``method`` at ``stage``."""
         table = self.jobs[stage]
         return table.get(method, table["default"])
 
@@ -142,6 +123,7 @@ class Group:
 
 @dataclass(frozen=True)
 class Experiment:
+    """One results directory: stored data (``generate = false``), or a knob grid ``sqdlab.sweep`` runs."""
     name: str
     path: str                               # repo-relative results directory
     label: str
@@ -164,13 +146,13 @@ class Experiment:
     export_subspace_ground_states: bool = False    # main.py --export_subspace_ground_states in the sweep's calls
 
     def cell_knobs(self, group: Group, method: str) -> KnobValues:
-        """Knob values of one (group, method) driver call; method settings override the
-        experiment's, split knobs take the group's value, processing knobs come from ``post``."""
+        """Knob values of one (group, method) driver call: method settings over the experiment's, then the group's, then ``post``."""
         return {**self.knobs, **self.method_knobs.get(method, {}), **group.knobs, **(self.post or {})}
 
 
 @dataclass(frozen=True)
 class Study:
+    """A loaded study TOML."""
     name: str
     label: str
     source: Path
@@ -184,8 +166,8 @@ class Study:
     experiments: Mapping[str, Experiment]
     labels: Mapping[str, str]
     sections: Mapping[str, Any]
-    fixed_conditions: tuple[str, ...] = ()     # lines for the box every figure carries (what the data cannot tell: electrons, orbitals, basis, ...)
-    fixed_conditions_in_caption: bool = False     # the box's lines go to each figure's .tex caption instead of the figure (owner, 2026-10-26)
+    fixed_conditions: tuple[str, ...] = ()     # lines of the box every figure carries: what the data cannot tell
+    fixed_conditions_in_caption: bool = False     # the box's lines go to each figure's caption instead
     held_fixed: Mapping[str, Any] = field(default_factory=dict)     # knob -> the value every figure holds it at unless the figure varies it
 
     def frame_index(self) -> dict[str, tuple[str, str]]:
@@ -205,6 +187,7 @@ class Study:
 
 def _check_keys(table: Mapping[str, Any], where: str, required: tuple[str, ...],
                 optional: tuple[str, ...] = ()) -> dict[str, Any]:
+    """A copy of ``table``, which must hold every ``required`` key and no key outside ``required`` and ``optional``."""
     missing = [k for k in required if k not in table]
     unknown = sorted(set(table) - set(required) - set(optional))
     if missing:
@@ -215,6 +198,7 @@ def _check_keys(table: Mapping[str, Any], where: str, required: tuple[str, ...],
 
 
 def _existing(path: str, where: str) -> str:
+    """The repo-relative form of ``path``, which must exist."""
     rel = repo_relative(path)
     if not (REPO_ROOT / rel).exists():
         raise ConfigError(f"{where}: path {rel!r} does not exist")
@@ -228,10 +212,7 @@ _EN_CSF_ANGLE_RULE_KNOBS = ("angles", "avo", "enforce_spin_symmetry", "sector_ad
 
 
 def _en_csf_angle_option_errors(exp: "Experiment") -> list[str]:
-    """en_csf_angle_options.en_csf_angle_option_errors over every driver call of a generated experiment (each value
-    combination of the knobs it reads). A declared angle-option value that no combination can run is an error, so a
-    misdeclared arm fails at study load instead of running nothing; combinations that are invalid only as a cross product
-    are dropped by the driver, as any other."""
+    """The declared angle-option values that run in no driver call of ``exp``, with why; other invalid combinations the driver drops."""
     defaults = {"angles": ("mp2",), "avo": (False,), "enforce_spin_symmetry": (False,), "sector_admission_scorer": (None,),
                 **{name: (KNOBS[name].read({}),) for name in _EN_CSF_ANGLE_OPTION_KNOBS}}
     usable = {(name, value): False for name in _EN_CSF_ANGLE_OPTION_KNOBS for value in exp.knobs.get(name, ())}
@@ -260,14 +241,14 @@ def _en_csf_angle_option_errors(exp: "Experiment") -> list[str]:
 
 
 def _knob_values(table: Mapping[str, Any], where: str, knobs: Mapping[str, Knob] = KNOBS) -> KnobValues:
+    """The checked canonical values of a declared knob table, a single value as a one-element tuple."""
     out = {}
     for name, value in table.items():
         if name not in knobs:
             raise ConfigError(f"{where}: unknown knob {name!r}; known {sorted(knobs)}")
         values = value if isinstance(value, list) else [value]
         if name in _EN_CSF_ANGLE_OPTION_KNOBS and knobs is KNOBS:
-            # the knobs read legacy values from records as current ones; a declaration must name a current one, since a
-            # legacy value names runs made under an older pi/4 cap rule (en_csf_angle_options.LEGACY_EN_CSF_ANGLE_REFERENCES)
+            # records may hold legacy values; a declaration must name a current one, a legacy one ran under an older cap rule
             not_current = [v for v in values if v not in knobs[name].choices]
             if not_current:
                 raise ConfigError(f"{where}.{name}: {not_current} not among the current values "
@@ -285,6 +266,7 @@ def _knob_values(table: Mapping[str, Any], where: str, knobs: Mapping[str, Knob]
 
 
 def _parse_system(name: str, raw: Mapping[str, Any]) -> System:
+    """The system ``[systems.<name>]`` declares; its FCIDUMPs must exist."""
     t = _check_keys(raw, f"systems.{name}", ("label", "nelec", "frames"),
                     ("spin", "reference_energy", "af_blocks", "geometry"))
     if len(t["nelec"]) != 2:
@@ -307,6 +289,7 @@ def _parse_system(name: str, raw: Mapping[str, Any]) -> System:
 
 
 def _parse_resources(raw: Mapping[str, Any], where: str) -> Resources:
+    """The declared resources, job counts over ``DEFAULT_JOBS``."""
     r = _check_keys(raw, where, (), ("cores", "max_concurrent", "jobs"))
     jobs = {stage: dict(table) for stage, table in DEFAULT_JOBS.items()}
     for stage, table in r.get("jobs", {}).items():
@@ -326,6 +309,7 @@ def _parse_resources(raw: Mapping[str, Any], where: str) -> Resources:
 
 
 def _parse_replicates(value: Any, where: str) -> tuple[int, ...]:
+    """The replicate numbers of a count (``1..n``) or of a list of distinct positive numbers."""
     replicates = tuple(range(1, int(value) + 1)) if isinstance(value, int) else tuple(int(r) for r in value)
     if not replicates or min(replicates) < 1 or len(set(replicates)) != len(replicates):
         raise ConfigError(f"{where} must be a positive count or a list of distinct positive ints")
@@ -342,8 +326,7 @@ def _check_stage_placement(where: str, layers: list[tuple[str, KnobValues]]) -> 
 
 
 def _split_knobs(knobs: KnobValues, methods: tuple[str, ...]) -> list[str]:
-    """Knobs with several values that one driver call cannot sweep: each value gets its own
-    group. A sampling call sweeps only knobs main.py writes into its round-file names."""
+    """Knobs with several values that one driver call cannot sweep, so each value gets its own group."""
     return [name for name, values in knobs.items() if len(values) > 1 and (
         not KNOBS[name].listable
         or (KNOBS[name].stage == "sampling" and not all(in_round_stem(KNOBS[name], m) for m in methods)))]
@@ -351,6 +334,7 @@ def _split_knobs(knobs: KnobValues, methods: tuple[str, ...]) -> list[str]:
 
 def _groups(systems: tuple[str, ...], knobs: KnobValues, split: list[str], knob_table: Mapping[str, Knob]
             ) -> tuple[Group, ...]:
+    """One group per system and combination of the split knobs' values, named by their tokens."""
     order = [name for name in knob_table if name in split]
     groups = []
     for system in systems:
@@ -367,9 +351,10 @@ def _groups(systems: tuple[str, ...], knobs: KnobValues, split: list[str], knob_
 def experiment_name(study: str, systems: tuple[str, ...], frame: str, driver: Driver, fixed: KnobValues,
                     suffix: str | None, knob_table: Mapping[str, Knob], name_knobs: tuple[str, ...] | None = None,
                     split: KnobValues | None = None) -> str:
-    """``<study>[_<system>+...]_<frame>[_ucj]_<fixed knob tokens in registry order>[_<suffix>]``. With ``name_knobs`` (``[study] name_knobs``)
-    only those knobs are named and the systems are left out; a named knob whose values split the experiment into groups (``split``) is
-    named by all its values, e.g. ``sen6-8-10+8-10``. The run records keep every knob."""
+    """``<study>[_<system>+...]_<frame>[_ucj]_<fixed knob tokens in registry order>[_<suffix>]``.
+
+    With ``name_knobs`` only those knobs are named, and no systems; a named knob that splits groups names all its values (``sen6-8+8``).
+    """
     parts = [study]
     if systems != (study,) and name_knobs is None:
         parts.append("+".join(systems))
@@ -397,6 +382,7 @@ _GENERATED_KEYS = ("label", "tags", "driver", "frame", "system", "systems", "met
 
 
 def _parse_tags(raw: Mapping[str, Any], where: str) -> Mapping[str, Any]:
+    """An experiment's tags, which may not shadow a run-table column."""
     tags = dict(raw)
     clash = sorted(set(tags) & RESERVED)
     if clash:
@@ -406,6 +392,7 @@ def _parse_tags(raw: Mapping[str, Any], where: str) -> Mapping[str, Any]:
 
 def _parse_legacy(raw: Mapping[str, Any], where: str, systems: Mapping[str, System],
                   resources: Resources) -> Experiment:
+    """An experiment of stored data, named by its directory."""
     t = _check_keys(raw, where, ("dir", "generate"), _LEGACY_KEYS)
     if t["generate"] is not False:
         raise ConfigError(f"{where}: an entry with `dir` is existing data; set generate = false")
@@ -428,6 +415,7 @@ def _parse_legacy(raw: Mapping[str, Any], where: str, systems: Mapping[str, Syst
 
 def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any], systems: Mapping[str, System]
                      ) -> Experiment:
+    """An experiment of a knob grid, named by its fixed knobs; lists one driver call cannot sweep split it into groups."""
     required = ("frame", "replicates", "knobs") + (("methods",) if raw.get("driver", "qsense") == "qsense" else ())
     t = _check_keys(raw, where, required, _GENERATED_KEYS)
     if t.get("generate", True) is not True:
@@ -505,25 +493,25 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
     return experiment
 
 
-# columns an analysis section can filter or model on: the run table (with its errors), the UCJ table
-_RUN_COLUMNS = frozenset((*RUN_COLUMNS, *REFERENCE, *LEGACY_COLUMNS, "S2_headline", "scorer", "uniform_budget_share", "round1_share", "round1_budget_share", "sector_selection", "angle_reference", "angle_donor_source", "angle_method"))     # scorer: method, with _noamp for exact PT without amplitude access; uniform_budget_share: analysis.prepare
+# columns an analysis section can filter or model on: the run table with its errors and the columns analysis.prepare adds, the UCJ table
+_RUN_COLUMNS = frozenset((*RUN_COLUMNS, *REFERENCE, *LEGACY_COLUMNS, "S2_headline", "scorer", "uniform_budget_share", "round1_share",
+                          "round1_budget_share", "sector_selection", "angle_reference", "angle_donor_source", "angle_method"))
 _UCJ_COLUMNS = frozenset((*UCJ_COLUMNS, *REFERENCE, "S2_headline"))
 
 
-def _check_columns(names: Any, allowed: frozenset[str], where: str) -> None:
+def _check_columns(names: Iterable[str], allowed: frozenset[str], where: str) -> None:
+    """Raise ConfigError unless every name is an ``allowed`` column."""
     unknown = sorted(set(names) - allowed)
     if unknown:
         raise ConfigError(f"{where}: unknown column(s) {unknown}")
 
 
-EXACT_PT_VARIANTS = (False, True, "both")      # [benchmark] exact_pt_amplitude_access: exact PT without / with amplitude access, or both
+EXACT_PT_VARIANTS = (False, True, "both")      # exact PT without amplitude access, with it, or both
 
 
 def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], conditions: set[str] | None = None,
                     angle_sources: list[str] | None = None) -> None:
-    """Keys of ``[benchmark.*]``, ``[[ablation]]``, ``[[comparison]]``, ``[[parity]]``, ``[diagnostics]`` and ``[power]``; the analysis modules read them
-    unchecked, so a typo would otherwise be ignored. ``tags`` are the experiments' tag columns, which an
-    ablation may use as a factor."""
+    """Check the analysis sections, which the analysis modules read unchecked; ``tags`` are tag columns a contrast may use."""
     if "benchmark" in top:
         b = _check_keys(top["benchmark"], "benchmark", (), ("label", "qsense", "ucj", "hci", "figures", "variants", "exact_pt_amplitude_access",
                                                             "fixed_sectors", "flat_draws_within_each_state",
@@ -554,9 +542,7 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
             _check_columns(v.get("knobs_held_at_headline", []), _RUN_COLUMNS | tags, "benchmark.variants.knobs_held_at_headline")
             _check_columns(v.get("excluded_values", {}), _RUN_COLUMNS | tags, "benchmark.variants.excluded_values")
         _check_columns(b.get("qsense", {}), _RUN_COLUMNS | {"experiment"}, "benchmark.qsense")
-        # curves the headline figures draw beside the headline: adaptive sampling over a fixed set of sectors (owner, 2026-10-26), the
-        # headline with flat draws within each state (owner, 2026-11-10) and the headline's sector admission with shots uniform over the
-        # active states (owner, 2026-11-12)
+        # the curves the headline figures draw beside the headline
         for curve, needs in (("fixed_sectors", "the experiment that funds every sector of its seniority set from round 1"),
                              ("flat_draws_within_each_state", "the experiment run with flat draws within each state"),
                              ("uniform_shots_over_active_states", "the experiment whose uniform_sectors runs it draws")):
@@ -655,7 +641,7 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         if not isinstance(dims, list) or any(isinstance(v, bool) or not isinstance(v, int) or v < 2 for v in dims):
             raise ConfigError("diagnostics.dmrg_bond_dims must be a list of bond dimensions (integers >= 2)")
     if "rounds_decided_during_the_run" in top:
-        # runs whose rounds and shots per round are decided during the run (sqdlab.rounds_decided_during_the_run): one figure group per entry
+        # runs whose rounds and shots per round are decided during the run
         r = _check_keys(top["rounds_decided_during_the_run"], "rounds_decided_during_the_run", (), ("figure", "arms", "decision", "factor",
                                                                                                     "design", "trajectory", "surface",
                                                                                                     "error_bound_lines", "allocation_scorers_drawn",
@@ -663,13 +649,10 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
                                                                                                     "configurations_figures", "benchmark_curves_drawn",
                                                                                                     "setting_diagnostics", "benchmark_curves_smallest_shots",
                                                                                                     "benchmark_after_every_round"))
-        # error_bound_lines: the epsilon_2 figures draw the bound's lines (sqdlab.error_bound_runs, every run's own estimate, cached per run)
-        # instead of sqrt(epsilon_2) (owner, 2026-11-23); off by default, the per-run computation is not free
+        # error_bound_lines: the epsilon_2 figures draw each run's bound instead of sqrt(epsilon_2); off by default, it costs a computation
         if not isinstance(r.get("error_bound_lines", False), bool):
             raise ConfigError("rounds_decided_during_the_run.error_bound_lines must be true or false")
-        # benchmark_curves (owner, 2026-11-25): the baselines the configurations figures draw beside HCI, and each run's error over theirs
-        # (sqdlab.benchmark_curves), a baseline -> "ucj_variants" (the report's declared UCJ-SQD curve) or a table of baseline runs (a
-        # repository-relative path; it need not exist yet: a baseline without data is not drawn); none when absent
+        # benchmark_curves: a baseline -> the report's UCJ-SQD curve or the path of a table of its runs, which need not exist yet
         curves = r.get("benchmark_curves", {})
         if not isinstance(curves, Mapping) or any(b not in NAMES or not isinstance(s, str) or not s for b, s in curves.items()):
             raise ConfigError(f"rounds_decided_during_the_run.benchmark_curves: a baseline ({', '.join(NAMES)}) -> \"{FROM_THE_REPORT}\" or "
@@ -678,44 +661,37 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
             raise ConfigError(f"rounds_decided_during_the_run.benchmark_curves: only ucj_sqd comes from \"{FROM_THE_REPORT}\"")
         if "ucj_sqd" in curves and not top.get("benchmark", {}).get("ucj", {}).get("curve", {}).get("reps"):
             raise ConfigError("rounds_decided_during_the_run.benchmark_curves.ucj_sqd: [benchmark.ucj.curve] reps names the declared curve")
-        # benchmark_curves_drawn (2026-11-25): the declared benchmark curves the configurations figures draw; every declared one when absent
+        # benchmark_curves_drawn: the declared curves the configurations figures draw; every one when absent
         drawn_curves = r.get("benchmark_curves_drawn", list(curves))
         if not isinstance(drawn_curves, list) or set(drawn_curves) - set(curves):
             raise ConfigError("rounds_decided_during_the_run.benchmark_curves_drawn: a list of declared benchmark curves")
-        # benchmark_curves_smallest_shots (owner, 2026-11-25: the 1e2-shot UCJ-SQD point removed): a declared curve -> the smallest shot
-        # budget its figures and ratios keep; every budget when absent
+        # benchmark_curves_smallest_shots: a declared curve -> the smallest shot budget its figures and ratios keep
         smallest = r.get("benchmark_curves_smallest_shots", {})
         if not isinstance(smallest, Mapping) or set(smallest) - set(curves) or any(
                 isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0 for v in smallest.values()):
             raise ConfigError("rounds_decided_during_the_run.benchmark_curves_smallest_shots: a declared benchmark curve -> a positive shot count")
-        # every_setting_table (2026-11-25): one table of every setting without a score floor, csv/factorial_every_setting.csv; off when absent
+        # every_setting_table: one table of every setting without a score floor; off when absent
         if not isinstance(r.get("every_setting_table", False), bool):
             raise ConfigError("rounds_decided_during_the_run.every_setting_table must be true or false")
-        # configurations_figures (owner, 2026-11-25: the epsilon_1 labels of the 15-panel N2 figure could not be read; "more figures, not
-        # more panels"): "one_figure_per_system" draws a figure per system with the epsilon_1 labels by their power of ten; absent: one figure
+        # configurations_figures: one figure, or one per system with the epsilon_1 labels by their power of ten
         if r.get("configurations_figures", "one_figure") not in ("one_figure", "one_figure_per_system"):
             raise ConfigError("rounds_decided_during_the_run.configurations_figures must be \"one_figure\" or \"one_figure_per_system\"")
-        # allocation_scorers_drawn: the shot allocation scorers the figures draw (owner, 2026-11-23: the squared residual norm, a score in
-        # Ha^2, is not drawn); every scorer when absent; the tables keep every scorer
+        # allocation_scorers_drawn: the scorers the figures draw, every one when absent; the tables keep every scorer
         drawn = r.get("allocation_scorers_drawn", [])
         if not isinstance(drawn, list) or not all(isinstance(s, str) for s in drawn):
             raise ConfigError("rounds_decided_during_the_run.allocation_scorers_drawn must be a list of scorer names (e.g. en_noamp)")
-        # arms: a name -> the experiment and the run-column values that select one cell of it (the declared arms of the first runs);
-        # decisions: one figure each, comparing arms (paired: series of arms over the same levels; trade_off: curves of arms) or the
-        # levels of a declared factor (factor: a factorial grid, its factors and sub-designs declared here)
+        # arms: a name -> an experiment and run-column values selecting a cell; a decision compares arms, or a factor's levels
         factor_names = set()
         for i, factor in enumerate(r.get("factor", [])):
             where = f"rounds_decided_during_the_run.factor[{i}]"
-            # square_root_unit: the unit of the level's square root, written beside the level (epsilon_2 in Ha^2 with its square root in Ha)
-            # extension_levels: levels only some runs of a design have (its extension_experiments; owner, 2026-11-24: exact PT at three larger
-            # epsilon_1 and two larger admission thresholds), kept out of everything that reads the complete factorial
+            # square_root_unit: the unit of the level's square root, written beside it; extension_levels: levels only some runs have,
+            # kept out of everything that reads the complete factorial
             f = _check_keys(factor, where, ("name", "column", "label", "unit", "levels", "reference"),
                             ("values", "rank_by_least_work", "square_root_unit", "extension_levels", "symbol_names_the_square_root"))
-            # symbol_names_the_square_root (owner, 2026-11-25: "just epsilon2 now"): the label's symbol names the level's square root, in
-            # square_root_unit (epsilon_2 written in Ha on the residual norm); off when absent (the square root written beside the symbol)
+            # symbol_names_the_square_root: the label's symbol names the level's square root, in square_root_unit
             if not isinstance(f.get("symbol_names_the_square_root", False), bool) or (f.get("symbol_names_the_square_root") and not f.get("square_root_unit")):
                 raise ConfigError(f"{where}.symbol_names_the_square_root must be true or false, and true only with square_root_unit")
-            # the factor's name becomes a column of the run table (sqdlab.rounds_decided_during_the_run.factorial_runs) beside the run columns
+            # the factor's name becomes a column of the run table beside the run columns
             if not re.fullmatch(r"[a-z0-9_]+", str(f["name"])) or f["name"] in _RUN_COLUMNS or f["name"] in factor_names:
                 raise ConfigError(f"{where}.name: lowercase letters, digits and underscores, unique, and no run column's name")
             _check_columns([f["column"]], _RUN_COLUMNS, where)
@@ -732,7 +708,7 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
             factor_names.add(f["name"])
         for i, design in enumerate(r.get("design", [])):
             where = f"rounds_decided_during_the_run.design[{i}]"
-            # extension_experiments: experiments whose every run is at an extension level of one of the design's factors (the others as declared)
+            # extension_experiments: experiments whose every run is at an extension level of one of the design's factors
             d = _check_keys(design, where, ("name", "experiment", "factors"), ("extension_experiments",))
             if d["experiment"] not in (conditions or set()) or not d["factors"] or set(d["factors"]) - factor_names:
                 raise ConfigError(f"{where}: a declared experiment and the declared factors that vary in it "
@@ -750,14 +726,13 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
         for i, decision in enumerate(r.get("decision", [])):
             where = f"rounds_decided_during_the_run.decision[{i}]"
             if decision.get("kind") == "factor":
-                # the levels of one factor in every design that varies it; split_by: factors within whose levels the effect is also read
+                # the levels of one factor in every design that varies it; split_by: factors within whose levels it is also read
                 d = _check_keys(decision, where, ("name", "title", "kind", "factor"), ("split_by",))
                 if not re.fullmatch(r"[a-z0-9_]+", str(d["name"])) or d["factor"] not in factor_names or set(d.get("split_by", [])) - factor_names:
                     raise ConfigError(f"{where}: name in lowercase letters, digits and underscores; factor and split_by among the declared factors")
                 continue
             if decision.get("kind") == "policy":
-                # two designs that differ in their shot policy (no shared b): each_level_of, a factor of the second design compared level by
-                # level (the score floor); rank_by_least_work, per design (the owner's step 3)
+                # two designs of different shot policies; each_level_of: a factor of the second, compared level by level
                 d = _check_keys(decision, where, ("name", "title", "kind", "designs"), ("each_level_of", "rank_by_least_work"))
                 pair = d["designs"]
                 if (not re.fullmatch(r"[a-z0-9_]+", str(d["name"])) or not isinstance(pair, list) or len(pair) != 2
@@ -766,7 +741,7 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
                     raise ConfigError(f"{where}: name in lowercase letters, digits and underscores; two declared designs, one rank each, and "
                                       "each_level_of a factor of the second")
                 continue
-            # same_samples: also read whether every two arms of a series sampled the same determinants (D2, from the sampled-determinant files)
+            # same_samples: also read whether two arms of a series sampled the same determinants
             d = _check_keys(decision, where, ("name", "title", "kind", "series"), ("levels", "same_samples"))
             if not re.fullmatch(r"[a-z0-9_]+", str(d["name"])) or d["kind"] not in ("paired", "trade_off"):
                 raise ConfigError(f"{where}: name in lowercase letters, digits and underscores; kind 'paired', 'trade_off', 'factor' or 'policy'")
@@ -786,9 +761,7 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
                 raise ConfigError(f"{where}.experiments: unknown or empty {unknown}; they name declared experiments")
         declared_factors = {f["name"]: f for f in r.get("factor", [])}
         for i, group in enumerate(r.get("trajectory", [])):
-            # the error of each round's solve against the shots drawn so far, a curve per b and allocation scorer (owner, 2026-11-21); in a
-            # grid, held: a level for each other declared factor; stops_marked: epsilon_1, whose larger levels' runs replay the smallest one's
-            # rounds and stop earlier
+            # each round's error against the shots so far; held: a level of each other factor; stops_marked: the epsilon_1 factor
             where = f"rounds_decided_during_the_run.trajectory[{i}]"
             t = _check_keys(group, where, ("name", "title", "experiments"), ("held", "stops_marked"))
             if not re.fullmatch(r"[a-z0-9_]+", str(t["name"])):
@@ -804,8 +777,7 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
                 raise ConfigError(f"{where}.stops_marked: the declared factor of epsilon_1 (rounds_policy_energy_lowering_threshold)")
         designs_by_name = {d["name"]: d for d in r.get("design", [])}
         for i, group in enumerate(r.get("surface", [])):
-            # the error after rotation over b, epsilon_1 and epsilon_2 of one design (owner, 2026-11-23); held: a level for every other
-            # factor of the design, so that each cell is one configuration's seeds
+            # the error after rotation over b, epsilon_1 and epsilon_2 of a design; held: a level of each other factor
             where = f"rounds_decided_during_the_run.surface[{i}]"
             g = _check_keys(group, where, ("name", "title", "design"), ("held",))
             if not re.fullmatch(r"[a-z0-9_]+", str(g["name"])):
@@ -821,8 +793,7 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
                     or any(v not in declared_factors[n]["levels"] for n, v in held.items())):
                 raise ConfigError(f"{where}.held: one level for each other factor of the design ({sorted(others)})")
         for i, group in enumerate(r.get("setting_diagnostics", [])):
-            # the diagnostics of one setting (owner, 2026-11-25; sqdlab.setting_diagnostics): held, one level (declared or extension) for
-            # every factor of the design; remaining_exact_weight, the FCI weight per state the runs never diagonalized (off unless true)
+            # the diagnostics of one setting, a level of each factor of the design; remaining_exact_weight: FCI weight never diagonalized
             where = f"rounds_decided_during_the_run.setting_diagnostics[{i}]"
             g = _check_keys(group, where, ("name", "title", "design", "held"), ("remaining_exact_weight", "remaining_exact_weight_per_round"))
             if not re.fullmatch(r"[a-z0-9_]+", str(g["name"])):
@@ -834,18 +805,13 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
                 raise ConfigError(f"{where}: a declared design and, in held, one level (declared or extension) for each of its factors")
             if not isinstance(g.get("remaining_exact_weight", False), bool):
                 raise ConfigError(f"{where}.remaining_exact_weight must be true or false")
-            # remaining_exact_weight_per_round (owner, 2026-11-25): the same weight after every round, from the runs' round_psi0 exports,
-            # drawn as "points" (per state and round, the mean over the seeds with one-SD bars) or as a "heat_map" (state against round,
-            # the mean share of the state's weight still missing); off when absent
+            # remaining_exact_weight_per_round: that weight after every round, as points or as a heat map of state against round
             per_round = g.get("remaining_exact_weight_per_round")
             if per_round is not None and (per_round not in ("points", "heat_map") or not g.get("remaining_exact_weight", False)):
                 raise ConfigError(f'{where}.remaining_exact_weight_per_round must be "points" or "heat_map", and only with remaining_exact_weight')
         names = set()
         for i, block in enumerate(r.get("benchmark_after_every_round", [])):
-            # a benchmark figure with a QSENSE point after every round (owner, 2026-11-25; sqdlab.benchmark_after_every_round): one setting
-            # of a design (held: one level, declared or extension, for every factor but its b), the b levels drawn, a curve each, and the
-            # benchmark curves it draws (its own list: the configurations figures keep benchmark_curves_drawn); a listed baseline without
-            # data (not declared in benchmark_curves, or no rows yet) is not drawn and the caption says so
+            # a benchmark figure with a QSENSE point after every round: one setting (a level of every factor but b), a curve per b level
             where = f"rounds_decided_during_the_run.benchmark_after_every_round[{i}]"
             g = _check_keys(block, where, ("name", "title", "design", "held", "b_levels", "benchmark_curves"))
             if not re.fullmatch(r"[a-z0-9_]+", str(g["name"])) or g["name"] in names:
@@ -876,12 +842,14 @@ def _check_analysis(top: Mapping[str, Any], frames: set[str], tags: set[str], co
 
 
 def _parse_exclude(value: Any) -> tuple[str, ...]:
+    """The directory-name tokens a study's loaders skip."""
     if isinstance(value, str) or not all(isinstance(v, str) and v for v in value):
         raise ConfigError("study.exclude_dirs must be a list of non-empty strings")
     return tuple(value)
 
 
 def load_study(path: str | Path) -> Study:
+    """The study a TOML file declares, checked; ConfigError on anything malformed, inconsistent or missing on disk."""
     path = Path(path)
     with path.open("rb") as fh:
         raw = tomllib.load(fh)
