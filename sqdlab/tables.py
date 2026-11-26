@@ -423,25 +423,38 @@ def final_state_table(study: Study, output: Path, out: TableDir) -> list[str]:
     return write(out, 'final_state_fidelity', table, escape_outside_math(caption), long=False, raw=True, source=states, result=False)
 
 
+# (package as the software table names it, its distribution names to look up in order, its role); a new package is a new entry
+SOFTWARE_PACKAGES: tuple[tuple[str, tuple[str, ...], str], ...] = (
+    ('PySCF', ('pyscf',), 'Integrals, RHF/CASCI/CASSCF, FCI reference states'),
+    ('ffsim', ('ffsim',), 'UCJ benchmark circuits; orbital rotations; CI linear operators'),
+    ('PyCI', ('pyci', 'PyCI'), 'Subspace diagonalization; exact reference solves'),
+    ('NumPy', ('numpy',), 'Sampling RNG (default\\_rng)'),
+    ('SciPy', ('scipy',), 'L-BFGS-B; sparse eigensolver; statistics'),
+    ('pandas', ('pandas',), 'Analysis tables'),
+    ('OpenFermion', ('openfermion',), 'Fermionic operator algebra in the rotation driver'),
+    ('statsmodels', ('statsmodels',), 'OLS models'),
+    ('Matplotlib', ('matplotlib',), 'Figures'),
+)
+
+
+def installed_version(*names: str) -> str:
+    """The installed version of the first distribution of ``names`` found, else the first module's ``__version__``."""
+    for name in names:
+        try:
+            return importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    try:
+        module = __import__(names[0])
+        return str(getattr(module, '__version__', 'unknown'))
+    except ImportError:
+        return 'not installed'
+
+
 def software(out: TableDir) -> list[str]:
     """Versions of the packages on the computational path, in the environment that generated the report."""
-    def version(*names: str) -> str:
-        for name in names:
-            try:
-                return importlib.metadata.version(name)
-            except importlib.metadata.PackageNotFoundError:
-                continue
-        try:
-            module = __import__(names[0])
-            return str(getattr(module, '__version__', 'unknown'))
-        except ImportError:
-            return 'not installed'
-    rows = [('Python', platform.python_version(), 'Everything'), ('PySCF', version('pyscf'), 'Integrals, RHF/CASCI/CASSCF, FCI reference states'),
-            ('ffsim', version('ffsim'), 'UCJ benchmark circuits; orbital rotations; CI linear operators'),
-            ('PyCI', version('pyci', 'PyCI'), 'Subspace diagonalization; exact reference solves'),
-            ('NumPy', version('numpy'), 'Sampling RNG (default\\_rng)'), ('SciPy', version('scipy'), 'L-BFGS-B; sparse eigensolver; statistics'),
-            ('pandas', version('pandas'), 'Analysis tables'), ('OpenFermion', version('openfermion'), 'Fermionic operator algebra in the rotation driver'),
-            ('statsmodels', version('statsmodels'), 'OLS models'), ('Matplotlib', version('matplotlib'), 'Figures')]
+    rows = [('Python', platform.python_version(), 'Everything'),
+            *((package, installed_version(*names), role) for package, names, role in SOFTWARE_PACKAGES)]
     frame = pd.DataFrame([(escape(a), escape(b), c) for a, b, c in rows], columns=['Package', 'Version', 'Role'])
     return write(out, 'software', frame, 'Software versions of the environment that generated this report.', long=False, raw=True)
 
@@ -886,9 +899,12 @@ def rounds_decided_during_the_run_every_setting_table(study: Study, output: Path
                      **{h: ratio(r, c) for c, h in ratios.items()}})
     policies = ', '.join(dict.fromkeys(designs.get(d, d) for d in table.design))
     in_the_csv_only = [benchmark_curves.name(b) for b in benchmark_curves.declared(study) if b not in drawn]
-    scored = [benchmark_curves.name(b) for b in drawn
-              if benchmark_curves.column(b, 'dimension') in table and table[[benchmark_curves.column(b, a) for a in ('dimension', 'shots')
-                                                                              if benchmark_curves.column(b, a) in table]].notna().any().any()]
+
+    def has_ratios(baseline: str) -> bool:
+        columns = [benchmark_curves.column(baseline, axis) for axis in ('dimension', 'shots') if benchmark_curves.column(baseline, axis) in table]
+        return benchmark_curves.column(baseline, 'dimension') in table and bool(table[columns].notna().any().any())
+
+    scored = [benchmark_curves.name(b) for b in drawn if has_ratios(b)]
     missing = [benchmark_curves.name(b) for b in drawn if benchmark_curves.name(b) not in scored]
     seeds = (f'{int(table.seeds.iloc[0])} per setting' if table.seeds.nunique() == 1 else
              f'{int(table.seeds.min())} to {int(table.seeds.max())} per setting')
