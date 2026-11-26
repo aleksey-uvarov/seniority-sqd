@@ -18,9 +18,10 @@ from .ablate import EFFECT_COLUMNS
 from .analysis import add_units, cells_of, contrasted, separating_knobs, unpooled_knobs
 from .config import Study
 from .layout import REPO_ROOT
-from .latex import escape, escape_outside_math
+from .latex import escape_outside_math
+from .legacy.windows import annotate
 from .load import LoadReport
-from .plots import knob_title, level_label, replicates_text, values_text
+from .plots import knob_title, level_label, replicates_text, shots_text, values_text
 from .references import SystemReference
 
 SWEEP_MANIFEST = 'sweep_manifest.jsonl'
@@ -54,6 +55,47 @@ def sweep_commits(directory: Path) -> tuple[str, ...]:
     return tuple(commits)
 
 
+# a setting combination of result_text: (geometric-mean error in Ha, multiplicative SEM, replicates, {setting: level})
+Combination = tuple[float, float, float, dict[str, Any]]
+
+
+def _result_keys(data: pd.DataFrame) -> list[str]:
+    """The settings that tell the combinations of result_text apart: the scorer when it varies, and every unpooled knob."""
+    scorer = ['scorer'] if 'scorer' in data and data.scorer.nunique(dropna=False) > 1 else []
+    knobs = [k for k in unpooled_knobs(data, ['system', 'shots'], ('condition', 'frame', 'group', *separating_knobs(data, ['system', 'shots'])))
+             if not (scorer and k in ('method', 'amp_access'))]
+    return [*scorer, *knobs]
+
+
+def _one_error_per_replicate(rows: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
+    """The run errors averaged within each independent replicate (``analysis.add_units``) of each combination."""
+    rows = add_units(rows)
+    if 'unit' in rows:
+        rows = rows.groupby([*keys, 'unit'], dropna=False)['err'].mean().reset_index()
+    return rows
+
+
+def _combinations(rows: pd.DataFrame, keys: list[str], value: str) -> list[Combination]:
+    """Each combination of ``keys`` in ``rows``: its geometric-mean ``value``, multiplicative SEM, replicate count and levels."""
+    combos = []
+    for key, group in (rows.groupby(keys, dropna=False, sort=False) if keys else [((), rows)]):
+        logs = np.log(group[value])
+        if value == 'err':
+            sem, n = (np.exp(logs.std(ddof=1) / np.sqrt(len(logs))) if len(logs) > 1 else np.nan), len(logs)
+        else:
+            sem, n = (group.geom_sem_factor.iloc[0] if 'geom_sem_factor' in group and len(group) == 1 else np.nan,
+                      group.n.iloc[0] if 'n' in group and len(group) == 1 else np.nan)
+        combos.append((float(np.exp(logs.mean())), sem, n, dict(zip(keys, key if isinstance(key, tuple) else (key,)))))
+    return combos
+
+
+def _lowest_text(low: float, sem: float, n: float, floor: float) -> str:
+    """The lowest error in caption text, in mHa with its SEM and count, or as at the solver floor (``floor``, Ha)."""
+    spread = ', '.join(part for part in ((f'x{sem:.3g}' if pd.notna(sem) else ''), (f'n = {int(n)}' if pd.notna(n) else '')) if part)
+    return (f'at the solver floor (<= {floor * 1e3:.1g} mHa, the eigensolver tolerance)' if pd.notna(floor) and low <= floor * (1 + 1e-6)
+            else f'{low * 1e3:.3g} mHa' + (f' ({spread})' if spread else ''))
+
+
 @dataclass
 class Provenance:
     """What a caption states beyond the figure: the report's run, the code of each experiment's data, the reference energies."""
@@ -71,7 +113,6 @@ class Provenance:
         commit, dirty = git_state()
         code = pd.DataFrame(columns=CODE_COLUMNS)
         if runs is not None and issues is not None and len(runs):
-            from .legacy.windows import annotate
             code = annotate(runs[runs['shots'] >= study.min_shots], study, issues)     # the rows the analyses read
             code = code.assign(clip_unknown=code.angles.eq('mp2') & code.mp2_clip_sensitive.isna())[CODE_COLUMNS]
         return cls(study, datetime.now(study.timezone).strftime('%Y-%m-%d'), commit, dirty, refs, code)
@@ -98,35 +139,19 @@ class Provenance:
         value = 'geom_mean' if 'geom_mean' in data else 'err' if 'err' in data else None
         if value is None or data.empty or not {'system', 'shots'} <= set(data):
             return ''
-        scorer = ['scorer'] if 'scorer' in data and data.scorer.nunique(dropna=False) > 1 else []
-        knobs = [k for k in unpooled_knobs(data, ['system', 'shots'], ('condition', 'frame', 'group', *separating_knobs(data, ['system', 'shots'])))
-                 if not (scorer and k in ('method', 'amp_access'))]
-        keys, chem, parts = [*scorer, *knobs], self.study.chem_acc_ha, []
+        keys, chem, parts = _result_keys(data), self.study.chem_acc_ha, []
         for system, rows in data.groupby('system', sort=False):
             budget = rows.shots.max()
             rows = rows[(rows.shots == budget) & (rows[value] > 0)]
             if rows.empty:
                 continue
             if value == 'err':             # one value per independent replicate (seed), as the summaries take it
-                rows = add_units(rows)
-                if 'unit' in rows:
-                    rows = rows.groupby([*keys, 'unit'], dropna=False)[value].mean().reset_index()
-            combos = []
-            for key, group in (rows.groupby(keys, dropna=False, sort=False) if keys else [((), rows)]):
-                logs = np.log(group[value])
-                if value == 'err':
-                    sem, n = (np.exp(logs.std(ddof=1) / np.sqrt(len(logs))) if len(logs) > 1 else np.nan), len(logs)
-                else:
-                    sem, n = (group.geom_sem_factor.iloc[0] if 'geom_sem_factor' in group and len(group) == 1 else np.nan,
-                              group.n.iloc[0] if 'n' in group and len(group) == 1 else np.nan)
-                combos.append((float(np.exp(logs.mean())), sem, n, dict(zip(keys, key if isinstance(key, tuple) else (key,)))))
+                rows = _one_error_per_replicate(rows, keys)
+            combos = _combinations(rows, keys, value)
             low, sem, n, best = min(combos, key=lambda c: c[0])
-            spread = ', '.join(part for part in ((f'x{sem:.3g}' if pd.notna(sem) else ''), (f'n = {int(n)}' if pd.notna(n) else '')) if part)
             close = sum(c[0] <= low * (sem if pd.notna(sem) else 1 + 1e-9) for c in combos)
             floor = data.loc[data.system == system, 'err_floor'].max() if 'err_floor' in data else np.nan
-            lowest = (f'at the solver floor (<= {floor * 1e3:.1g} mHa, the eigensolver tolerance)' if pd.notna(floor) and low <= floor * (1 + 1e-6)
-                      else f'{low * 1e3:.3g} mHa' + (f' ({spread})' if spread else ''))
-            parts.append(f'{system} at {shots_text(budget)} shots: lowest {lowest}'
+            parts.append(f'{system} at {shots_text(budget)} shots: lowest {_lowest_text(low, sem, n, floor)}'
                          + (f', {self.combination_text(best, combos)}' if keys else '')
                          + (f', with {close - 1} other combination(s) within its SEM' if close > 1 else '')
                          + f'; {int(sum(c[0] <= chem for c in combos))} of {len(combos)} have a geometric mean at or below chemical accuracy')
@@ -135,7 +160,7 @@ class Provenance:
         return (f"Result at each system's largest budget (geometric-mean error over replicates, multiplicative SEM, per combination of the "
                 f"settings that differ; chemical accuracy {chem * 1e3:g} mHa): " + '; '.join(parts) + '.')
 
-    def combination_text(self, best: Mapping[str, Any], combos: list[tuple[float, float, float, dict[str, Any]]]) -> str:
+    def combination_text(self, best: Mapping[str, Any], combos: list[Combination]) -> str:
         """One setting combination in words; a setting it leaves unset is named only when another combination of its scorer sets it."""
         words = []
         for key, value in best.items():
@@ -170,8 +195,8 @@ class Provenance:
         ``result``: also state what the errors show (:meth:`result_text`) and the reference energies."""
         study = self.study
         frame = data if data is not None else pd.DataFrame()
-        marked = lambda name: frame[name].notna() if name in frame else pd.Series(False, index=frame.index)     # noqa: E731
-        qsense, ucj = frame[marked('condition')], frame[marked('source') & marked('reps') & ~marked('condition')]
+        qsense = frame[_has(frame, 'condition')]
+        ucj = frame[_has(frame, 'source') & _has(frame, 'reps') & ~_has(frame, 'condition')]
         conditions = list(dict.fromkeys(qsense['condition'].dropna().astype(str))) if 'condition' in qsense else []
         systems = list(dict.fromkeys(frame['system'].dropna().astype(str))) if 'system' in frame else []
         parts = [f'Generated {self.date} by sqdlab.report from {Path(study.source).name} at git commit {self.commit[:10]}'
@@ -191,49 +216,68 @@ class Provenance:
         return ' '.join(part for part in parts if part)
 
 
+def _has(frame: pd.DataFrame, column: str) -> pd.Series:
+    """Which rows of ``frame`` have a value in ``column``; none when there is no such column."""
+    return frame[column].notna() if column in frame else pd.Series(False, index=frame.index)
+
+
+def _key_text(key: Any) -> str:
+    """A groupby key (one value or a tuple) as words separated by spaces."""
+    return ' '.join(map(str, key if isinstance(key, tuple) else (key,)))
+
+
 def ucj_text(ucj: pd.DataFrame) -> str:
     """The CCSD convergence of each system's (and frame's) UCJ amplitudes and, for one row per budget, the reps of each budget."""
     cell = [c for c in ('system', 'frame') if c in ucj]
-    name = lambda key: ' '.join(map(str, key if isinstance(key, tuple) else (key,)))     # noqa: E731
     parts = []
     if 'ccsd_status' in ucj and cell:
         status = ucj[[*cell, 'ccsd_status', *(['ccsd_status_source'] if 'ccsd_status_source' in ucj else [])]].drop_duplicates()
         parts.append('CCSD convergence: ' + '; '.join(
-            f'{name(tuple(getattr(row, c) for c in cell))}: {row.ccsd_status}'
+            f'{_key_text(tuple(getattr(row, c) for c in cell))}: {row.ccsd_status}'
             + (f' (source: {row.ccsd_status_source})' if 'ccsd_status_source' in status and pd.notna(row.ccsd_status_source) else '')
             for row in status.itertuples() if pd.notna(row.ccsd_status)) + '.')
     if cell and {'shots', 'reps'} <= set(ucj) and not ucj.duplicated([*cell, 'shots']).any():
         fixed = ucj.groupby(cell, sort=False).reps.nunique().eq(1).all()
         parts.append(('UCJ-SQD configuration: ' if fixed else 'Best reps by shot budget: ') + '; '.join(
-            f'{name(key)}: ' + (f'reps = {int(group.reps.iloc[0])}'
-                                + (f', split spins {"on" if str(group.split_spins.iloc[0]) == "True" else "off"}' if 'split_spins' in group else '')
-                                if fixed else ', '.join(f'{int(r.reps)} at {int(r.shots):,} shots' for r in group.sort_values('shots').itertuples()))
+            f'{_key_text(key)}: ' + (_ucj_configuration_text(group) if fixed else _best_reps_text(group))
             for key, group in ucj.groupby(cell, sort=False)) + '.')
     return ' '.join(parts)
 
 
+def _ucj_configuration_text(group: pd.DataFrame) -> str:
+    """The one UCJ-SQD configuration of a system's rows: ``reps = 3, split spins on``."""
+    return (f'reps = {int(group.reps.iloc[0])}'
+            + (f', split spins {"on" if str(group.split_spins.iloc[0]) == "True" else "off"}' if 'split_spins' in group else ''))
+
+
+def _best_reps_text(group: pd.DataFrame) -> str:
+    """The reps that won at each shot budget of a system's rows: ``3 at 100,000 shots, ...``."""
+    return ', '.join(f'{int(r.reps)} at {int(r.shots):,} shots' for r in group.sort_values('shots').itertuples())
+
+
+def _column(frame: pd.DataFrame, name: str) -> pd.Series:
+    """``frame[name]``, or an empty column when ``frame`` has none."""
+    return frame[name] if name in frame else pd.Series(dtype=object)
+
+
 def facts_text(frame: pd.DataFrame) -> str:
     """``Data: ...`` for the rows of one method: replicates, rounds, angle source, seniority set, frame and rotation; empty without any."""
-    column = lambda name: frame[name] if name in frame else pd.Series(dtype=object)     # noqa: E731
     facts = []
-    if counts := replicates_text(column('n') if 'n' in frame else column('n_replicates'), column('shots') if 'shots' in frame else None):
+    counts = replicates_text(_column(frame, 'n') if 'n' in frame else _column(frame, 'n_replicates'),
+                             _column(frame, 'shots') if 'shots' in frame else None)
+    if counts:
         facts.append(counts)
-    if rounds := values_text(column('rounds')):
+    if rounds := values_text(_column(frame, 'rounds')):
         facts.append(f'adaptive rounds R = {rounds}')
-    if angles := values_text(column('angles'), 'angles'):
+    if angles := values_text(_column(frame, 'angles'), 'angles'):
         facts.append(f'pair-amplitude (angle) source: {angles.replace(" angles", "")}')
-    facts += [f'{text}: {value}' for name, text in DESCRIBED if (value := values_text(column(name)))]
+    facts += [f'{text}: {value}' for name, text in DESCRIBED if (value := values_text(_column(frame, name)))]
     return 'Data: ' + '; '.join(facts) + '.' if facts else ''
 
 
 # a derived setting that two levels must share unless the factor is (or sets) it: the share of the budget spent in round 1
 ROUND1_FACTORS = ('rounds', 'round1_share', 'round1_budget_share', 'first_round_uniform_frac', 'first_round_share', 'exploration_first_round',
                   'exploration', 'adaptation')
-
-
-def shots_text(shots: float) -> str:
-    """A shot budget in caption text: ``1e6``."""
-    return f'{shots:.0e}'.replace('e+0', 'e').replace('e+', 'e')
 
 
 def plain_title(column: str) -> str:
