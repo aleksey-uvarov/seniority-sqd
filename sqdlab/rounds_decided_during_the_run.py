@@ -25,9 +25,7 @@ from .extension_points import ReportInputs, analysis_step
 # the knobs an experiment can list levels of in one sampling call, as the legends and tables write them
 LEVEL_KNOBS = {"shots_per_round_policy_fixed_shots": "$b$", "rounds_policy_energy_lowering_threshold": r"$\epsilon_1$",
                "shots_per_round_policy_score_floor": "score floor", "sector_admission_threshold": r"$\epsilon_2$"}
-RULES = {"fixed_shots_to_highest_scored_state": "highest-scored state gets $b$", "fixed_shots_to_lowest_scored_state":
-         "lowest-scored funded state gets $b$", "fixed_shots_to_highest_scored_state_only": "only the highest-scored state gets $b$"}
-EPSILON_1 = "rounds_policy_energy_lowering_threshold"
+EPSILON_1 ="rounds_policy_energy_lowering_threshold"
 # the settings that make two runs of one seed different runs; two that differ in epsilon_1 alone are one run stopped at different
 # rounds, the larger epsilon_1 replaying the smaller one's rounds
 SETTINGS_OF_A_RUN = ("scorer", "shots_per_round_policy", "sector_admission_scorer", *LEVEL_KNOBS)

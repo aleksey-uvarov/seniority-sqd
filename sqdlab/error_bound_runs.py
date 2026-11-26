@@ -355,7 +355,6 @@ def figure_admission_term(certificates: Any) -> tuple[float, bool]:
 # ── the read-out: tests T1 to T4 and the prescriptions ──
 
 SYSTEM_LABEL = {'1.10': 'N2 1.10 Å', '1.50': 'N2 1.50 Å', '2.50': 'N2 2.50 Å', 'fe2s2': '[2Fe-2S]'}
-POLICY_LABEL = {'highest_scored_state_gets_b': 'highest-scored', 'lowest_scored_state_gets_b': 'lowest-scored (high floor)'}
 DELTAS = (1.6e-3, 1.6e-4)               # the wanted errors of T4 (Ha)
 MEASURABLE_HA = 1e-8                    # below it E_adm or E_samp enters only as a count
 CONSTANT_C_RATIO = 2.0                  # c is constant across the epsilon_2 levels if largest / smallest <= this
