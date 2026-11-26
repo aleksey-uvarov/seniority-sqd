@@ -576,11 +576,15 @@ PICK_RULE = ('1, the energy separates the two options (energy for the shots and 
              'formalism. The pick is the option the rule prefers to every other one.')
 
 
+def braced_system_label(study: Study, system: Any) -> str:
+    """A system as the tables of the runs decided during the run write it: its label, else its name, braced (a row that starts with
+    ``[``, ``[2Fe--2S]``, would be read as the optional length of the row break before it)."""
+    return '{' + (study.systems[str(system)].label if str(system) in study.systems else str(system)) + '}'
+
+
 def system_cell(study: Study, r: Any) -> str:
     """A system as the decision tables write it: its label, or ``pooled (21 seeds)`` for the line over the study's systems."""
-    system = (f'pooled ({int(r.units)} seeds)' if r.system == decided.POOLED else
-              study.systems[r.system].label if r.system in study.systems else str(r.system))
-    return '{' + system + '}'
+    return f'{{pooled ({int(r.units)} seeds)}}' if r.system == decided.POOLED else braced_system_label(study, r.system)
 
 
 def effect_cells(r: Any) -> dict[str, Any]:
@@ -651,7 +655,7 @@ def rounds_decided_during_the_run_factor_tables(study: Study, output: Path, out:
         for _, p in picks.iterrows():
             here = beats[(beats.design == p.design) & (beats.system.astype(str) == str(p.system))]
             table.append({'Shots-per-round rule': escape_outside_math(designs.get(p.design, p.design)),
-                          'System': '{' + (study.systems[p.system].label if p.system in study.systems else str(p.system)) + '}',
+                          'System': braced_system_label(study, p.system),
                           'Pick (plan 3.5)': escape_outside_math(level(p.pick)) if p.pick is not None and not pd.isna(p.pick)
                           else 'none preferred to every other',
                           'Every two levels: the rule\'s choice (its step)': escape_outside_math(p.pairwise)
@@ -742,7 +746,7 @@ def rounds_decided_during_the_run_policy_tables(study: Study, output: Path, out:
             f'{p_floors(rows)}. Verdict: "A better" when the interval lies below 1, "B better" above 1, else "not separated". Every '
             'criterion is lower-is-better.'), raw=True, result=False)
         picks = decided.policy_picks(effects, decision)
-        table = [{'System': '{' + (study.systems[p.system].label if p.system in study.systems else str(p.system)) + '}',
+        table = [{'System': braced_system_label(study, p.system),
                   'A / B': escape_outside_math(f'{option(decision["designs"][0])} / {option(p.level_b)}'),
                   'Pick (plan 3.5), at the best b': escape_outside_math(option(p.pick)), 'Step': int(p.step)} for p in picks.itertuples()]
         written += write(out, f'rounds_decided_during_the_run/policy_decision_{decision["name"]}_picks', pd.DataFrame(table), escape_outside_math(
@@ -795,8 +799,7 @@ def rounds_decided_during_the_run_arm_tables(study: Study, output: Path, out: Ta
         table = []
         for (series, arm_a, arm_b, system), g in rows.groupby(['series', 'arm_a', 'arm_b', 'system'], sort=False):
             found = g[g.present.astype(bool)]
-            table.append({'Series': escape_outside_math(series), 'Arms A / B': f'{arm_a} / {arm_b}',
-                          'System': '{' + (study.systems[str(system)].label if str(system) in study.systems else str(system)) + '}',
+            table.append({'Series': escape_outside_math(series), 'Arms A / B': f'{arm_a} / {arm_b}', 'System': braced_system_label(study, system),
                           'Seeds (both runs and files found)': f'{len(found)} of {len(g)}',
                           'Identical files (seeds)': int(found.identical_files.astype(bool).sum()),
                           'Same determinants (seeds)': int(found.same_determinants.astype(bool).sum()),
@@ -827,16 +830,12 @@ def rounds_decided_during_the_run_configuration_tables(study: Study, output: Pat
         return []
     configs = decided.configurations(runs, study)
     seeds = decided.seeds_text(runs, study)
-
-    def system(name):
-        return '{' + (study.systems[str(name)].label if str(name) in study.systems else str(name)) + '}'
-
     table = []
     for target in decided.TARGET_ERRORS_HA:
         reached = decided.target_configurations(configs, target)
         counts = configs[decided.reaches(configs, target)].groupby('system').size()
         for _, r in reached.iterrows():
-            table.append({'Target error after rotation (mHa)': f'{1e3 * target:g}', 'System': system(r.system),
+            table.append({'Target error after rotation (mHa)': f'{1e3 * target:g}', 'System': braced_system_label(study, r.system),
                           'Configurations reaching it (of the grid\'s)': f'{int(counts.get(r.system, 0))} of {int((configs.system == r.system).sum())}',
                           'Ranked by': 'fewest mean shots used' if r.ranked_by == 'shots' else 'smallest mean dimension',
                           'Configuration': configuration_label(study, r),
@@ -851,7 +850,7 @@ def rounds_decided_during_the_run_configuration_tables(study: Study, output: Pat
     front = decided.fronts(configs)
     verdicts = decided.front_verdicts(front)
     labels = {f'{r.configuration}': configuration_label(study, r) for _, r in configs.iterrows()}
-    table = [{'System': system(v.system), 'Front against': 'shots used' if v.axis == 'shots' else 'dimension',
+    table = [{'System': braced_system_label(study, v.system), 'Front against': 'shots used' if v.axis == 'shots' else 'dimension',
               'Reference scale': escape_outside_math(decided.CRITERIA[v.criterion][1]), 'Configurations on the front': int(v.front),
               'Compared (some seed inside the reference)': int(v.compared), 'Below 1 (configurations)': int(v.below_one),
               'Interval below 1 (configurations)': int(v.interval_below_one),
@@ -906,7 +905,7 @@ def rounds_decided_during_the_run_every_setting_table(study: Study, output: Path
 
     rows = []
     for _, r in table.iterrows():
-        rows.append({'System': '{' + (study.systems[str(r.system)].label if str(r.system) in study.systems else str(r.system)) + '}',
+        rows.append({'System': braced_system_label(study, r.system),
                      'Scorer': escape_outside_math(plots.scorer_style(r.scorer)[0].replace(', no amplitude access', '')),
                      f'{decided.admission_symbol(study)} (Ha)': escape_outside_math(f'${decided.square_root(r.epsilon_2_ha2)}$'),
                      '$b$': escape_outside_math(f'${decided.power_of_ten(float(r.b))}$'),
@@ -954,16 +953,13 @@ def rounds_decided_during_the_run_supporting_tables(study: Study, output: Path, 
     designs = {d['name']: labels.get(d['experiment'], d['name']) for d in decided.designs(study)}
     seeds = decided.seeds_text(runs, study)
 
-    def system(name):
-        return '{' + (study.systems[str(name)].label if str(name) in study.systems else str(name)) + '}'
-
     def term(name):
         return ' x '.join(declared[p]['label'] if p in declared else p for p in str(name).split(' x '))
 
     shares = decided.variance_shares(runs, study)
     table = []
     for (design, sys_, name), g in shares[shares.term.notna()].groupby(['design', 'system', 'term'], sort=False):
-        table.append({'Shots-per-round rule': escape_outside_math(designs.get(design, design)), 'System': system(sys_),
+        table.append({'Shots-per-round rule': escape_outside_math(designs.get(design, design)), 'System': braced_system_label(study, sys_),
                       'Term': escape_outside_math(term(name)),
                       **{f'{decided.CRITERIA[o][1].split(" (")[0]}, log$_{{10}}$ (share, \\%)': f'{100 * float(g.loc[g.outcome == o, "share"].sum()):.1f}'
                          for o in decided.VARIANCE_OUTCOMES}})
@@ -976,7 +972,7 @@ def rounds_decided_during_the_run_supporting_tables(study: Study, output: Path, 
            else f'Cells without exactly one run: {int(missing.sum())}; the shares then depend on the order of the terms. ')
         + f'Seeds: {seeds}. No p-values.'), raw=True, result=False)
     endings = decided.rounds_and_endings(runs, study)
-    table = [{'Shots-per-round rule': escape_outside_math(designs.get(r.design, r.design)), 'System': system(r.system),
+    table = [{'Shots-per-round rule': escape_outside_math(designs.get(r.design, r.design)), 'System': braced_system_label(study, r.system),
               '$\\epsilon_1$ (Ha)': escape_outside_math(f'${decided.power_of_ten(float(r.energy_lowering_threshold))}$'),
               **({'$\\epsilon_2$ (Ha)': escape_outside_math(f'${decided.square_root(float(r.admission_threshold))}$')}
                  if decided.admission_named_by_its_symbol(study) else
