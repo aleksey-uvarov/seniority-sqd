@@ -12,17 +12,14 @@ ESCAPES = {'\\': r'\textbackslash{}', '_': r'\_', '%': r'\%', '&': r'\&', '#': r
 
 
 def escape(text: str) -> str:
-    """Plain text made safe for LaTeX: its special characters, ``$`` included; the ``<``/``>`` of an expectation value (``<S^2>``, no space
-    inside) as angle brackets, any other one as the comparison sign (``D_res > 1e-6``)."""
+    """Plain text made safe for LaTeX; ``<x>`` without spaces (``<S^2>``) becomes angle brackets, any other ``<`` or ``>`` a comparison."""
     pieces = re.split(r'<([^<>\s]+)>', text)        # odd pieces: the insides of <...>
     chars = lambda piece: ''.join(ESCAPES.get(char, char) for char in piece)     # noqa: E731
     return ''.join(rf'$\langle${chars(piece)}$\rangle$' if i % 2 else chars(piece) for i, piece in enumerate(pieces))
 
 
 def escape_outside_math(text: str) -> str:
-    """Text written for matplotlib (``N$_2$``, ``D$_\\mathrm{res}$``, ``capped at $\\pi/4$``) made safe for LaTeX: escaped outside
-    ``$...$``, its math kept as math; with a lone ``$`` all of it is escaped. Captions and table labels use it, since their labels come from
-    the figures."""
+    """Matplotlib text (``N$_2$``) made safe for LaTeX: escaped outside ``$...$``, its math kept; with a lone ``$``, all escaped."""
     pieces = text.split('$')
     if len(pieces) % 2 == 0:       # an odd number of dollars: no math
         return escape(text)
@@ -30,8 +27,8 @@ def escape_outside_math(text: str) -> str:
 
 
 def write_table(frame: pd.DataFrame, path: str | Path, caption: str, *, long: bool = False, raw: bool = False) -> None:
-    """Write ``frame`` as a LaTeX table; ``long`` tables (``longtable``) break across pages. With ``raw`` the cells
-    , headers and caption are already LaTeX (built with :func:`escape`, ``\\underline``, ...) and are written as they are."""
+    """Write ``frame`` as a LaTeX table with ``caption``.
+    ``long``: a longtable, which breaks across pages; ``raw``: cells, headers and caption are LaTeX already, written as they are."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     caption = caption if raw else escape_outside_math(caption)
@@ -41,9 +38,7 @@ def write_table(frame: pd.DataFrame, path: str | Path, caption: str, *, long: bo
 
 
 def boxed_caption(text: str, caption: str) -> str:
-    """The table's caption as ``\\caption[first sentence]{\\parbox{\\linewidth}{caption}}``: LaTeX first sets a caption on one line to see
-    whether it fits, and a caption of several thousand characters overflows that box ("Dimension too large"); a parbox has the line's width.
-    A longtable's continuation pages get ``(continued)`` instead of the whole caption again."""
+    """The caption in a parbox, since a long caption overflows LaTeX's one-line trial box; longtable continuations read ``(continued)``."""
     end = caption.find('. ')
     short = caption if end < 0 else caption[:end]
     if short.count('$') % 2 or short.count('{') != short.count('}'):          # cut inside math or a group: the list of tables gets the whole caption

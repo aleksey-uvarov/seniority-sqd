@@ -1,19 +1,6 @@
-"""The curated tables of a study, one LaTeX file each (the numbers are in ``csv/``), in the manuscript's conventions:
-errors in mHa with the multiplicative SEM as ``(x1.10)``, entries at or below chemical accuracy underlined, dimensions as
-mean +- standard deviation over replicates, folds against UCJ-SQD as UCJ error / adaptive error (accuracy gain) and
-adaptive dimension / UCJ dimension (cost).
-
-    benchmark        the headline scorers against UCJ-SQD on both cost axes
-    configurations   every scorer of the main-analysis subset; best configuration per seniority set; rankings;
-                     shots and dimension needed for chemical accuracy; dimension growth
-    ablations        one table per declared ablation (a column group per level, ratios to the reference), the tests
-    comparisons      one table per declared comparison (categorical variants of a knob; no tests)
-    baselines        UCJ-SQD by reps; dimension at chemical accuracy
-    diagnostics      FCI seniority weights, shot shares, spin, rotation runtime, rotation logs, software
-
-Tables that list configurations read the *main-analysis subset*: the rows the study's ``[power]`` filter selects (one
-frame, one seniority set, W=1, completion off, the preferred rotation). ``<prefix>_all_tables.tex`` collects them by family.
-"""
+"""The LaTeX tables of a report, one file each under ``tables/``, and ``<prefix>_all_tables.tex`` that collects them by family.
+Errors: geometric means in mHa with the multiplicative SEM, underlined at or below chemical accuracy;
+folds: UCJ / adaptive error, adaptive / UCJ dimension."""
 from __future__ import annotations
 import functools
 import importlib.metadata
@@ -38,8 +25,8 @@ from .provenance import Provenance, contrast_text
 from .store import headline_selection, read
 from .latex import escape, escape_outside_math, write_table
 
-CONFIG = ['scorer', *(c for c in CELL if c not in ('condition', 'system', 'frame', 'group', 'shots', 'method', 'amp_access', 'senset'))]
-SCORER_ORDER = list(plots.SCORERS)
+CONFIG: list[str] = ['scorer', *(c for c in CELL if c not in ('condition', 'system', 'frame', 'group', 'shots', 'method', 'amp_access', 'senset'))]
+SCORER_ORDER: list[str] = list(plots.SCORERS)
 
 
 # ── cells ─────────────────────────────────────────────────────────────────────────────────────
@@ -53,8 +40,8 @@ def sig(value: float, digits: int = 3) -> str:
 
 
 def error_cell(geom_mean: float, sem: float, chem_acc: float, *, bold: bool = False, floor: float = np.nan) -> str:
-    """An error in Ha as ``6.73 (x1.10)`` mHa, underlined at or below chemical accuracy; at the error ``floor`` (the eigensolver tolerance)
-    it reads ``<= 1e-05``: no digits below the solver's precision."""
+    """An error (Ha) as an mHa cell ``6.73 (x1.10)``, underlined at or below ``chem_acc``.
+    ``floor``: the eigensolver tolerance (Ha); an error at it reads ``<= floor``, no digits below it."""
     if pd.isna(geom_mean):
         return '--'
     if pd.notna(floor) and geom_mean <= floor * (1 + 1e-6):
@@ -94,21 +81,19 @@ def labelled(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
 
 @dataclass(frozen=True)
 class TableDir:
-    """Where the tables go (``path``), what every caption states about its data (``provenance``) and how every file name starts
-    (``prefix``: the report's, ``plots.report_prefix``)."""
+    """Where the tables go, the provenance every caption states, and the file-name prefix (``plots.report_prefix``)."""
     path: Path
     provenance: Provenance | None = None
     prefix: str = ''
-    # (symbol, sentence): a table whose caption or columns use the symbol defines it once at the end of its caption (owner, 2026-11-25:
-    # epsilon_2 named in Ha, sqdlab.rounds_decided_during_the_run.ADMISSION_DEFINITION)
+    # (symbol, sentence): a table that uses the symbol ends its caption with the sentence
     definitions: tuple[tuple[str, str], ...] = ()
 
 
 def write(out: TableDir, name: str, frame: pd.DataFrame, caption: str, *, long: bool = True, raw: bool = False,
           source: pd.DataFrame | None = None, result: bool = True) -> list[str]:
-    """Write ``tables/<prefix>_<name>.tex``, the name extended by the angle sources and bandit windows (``plots.tagged``) of ``source``, the rows
-    the table was built from (default: the table itself). The caption ends with the provenance of ``source`` (date, commit, experiments, data, code
-    regimes, reference energies), as a figure's does, and, with ``result`` (a table of errors), what the errors show."""
+    """Write ``tables/<prefix>_<name>.tex``; returns the name written, none for an empty ``frame`` (its old file is removed).
+    ``source``: the rows behind the table (default ``frame``); they tag the name and give the caption's provenance.
+    ``result``: a table of errors, whose caption says what they show."""
     source = frame if source is None else source
     if len(frame):
         name = plots.prefixed(plots.tagged(name, source), out.prefix)          # a ``folder/name`` is written under tables/folder/
@@ -132,7 +117,7 @@ def ordered(scorers: Iterable[str]) -> list[str]:
 # ── benchmark and configurations ─────────────────────────────────────────────────────────────
 
 def headline(comparison: pd.DataFrame, study: Study, out: TableDir) -> list[str]:
-    """Adaptive scorers against best-reps UCJ on both cost axes, with both folds; with the seniority set when the headline spans several."""
+    """The headline scorers against best-reps UCJ-SQD on both cost axes, with both folds (and the seniority set when several)."""
     if comparison.empty:
         return []
     sets = list(dict.fromkeys(comparison['senset'].dropna().astype(str))) if 'senset' in comparison else []
@@ -169,7 +154,7 @@ def scorer_comparison(subset: pd.DataFrame, best: pd.DataFrame, study: Study, ou
     groups = adaptive.groupby(['system', 'condition', 'rounds'], dropna=False, sort=False) if len(adaptive) else []
     errors = []
 
-    def add(system, condition, rounds, shots, found):
+    def add(system: str, condition: str, rounds: float, shots: float, found: Mapping[str, Any]) -> None:
         best_error = min((r.geom_mean for r in found.values() if pd.notna(r.geom_mean)), default=np.nan)
         error_row = {'System': system_label(study, system), 'Experiment': escape_outside_math(study.experiments[condition].label),
                      'R': '--' if pd.isna(rounds) else plots.level_label(rounds), '$N$': shots_label(shots)}
@@ -200,8 +185,7 @@ def scorer_comparison(subset: pd.DataFrame, best: pd.DataFrame, study: Study, ou
 
 
 def per_seniority_best(data: pd.DataFrame, best: pd.DataFrame, study: Study, out: TableDir) -> list[str]:
-    """The lowest-error configuration for each seniority set and shot budget, against UCJ-SQD (everything else at the
-    main-analysis defaults)."""
+    """The lowest-error configuration per seniority set and shot budget against UCJ-SQD, everything else at the main-analysis defaults."""
     settings = study.sections.get('power')
     if not settings or 'senset' not in settings['filter']:
         return []
@@ -251,9 +235,8 @@ def accuracy_tables(subset: pd.DataFrame, study: Study, out: TableDir) -> list[s
 
 def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, out: TableDir, section: str = 'ablation',
                    effects: pd.DataFrame | None = None, tests: pd.DataFrame | None = None) -> list[str]:
-    """One table per declared ablation or comparison (``section``): for every panel (system, and the row knobs that vary) and shot budget, a column group
-    per level (error and dimension) and, for every level but the reference, the ratios of error and of dimension to it. An ablation reads only
-    the replicates present at every level of each cell (``analysis.matched_units``), so its error ratio is the paired fold (``csv/ablation_by_shots.csv``)."""
+    """One ablation or comparison table: each level's error and dimension per panel and shot budget, with ratios to the reference.
+    ``section``: ``ablation`` (only replicates present at every level, so the error ratio is the paired fold) or ``comparison``."""
     paired = section == 'ablation'
     frame, combos = ablation_grid(spec, data, paired=paired)
     if by := spec.get('curves_by'):          # its values share a figure panel, and get their own rows here
@@ -308,7 +291,8 @@ def ablation_tables(study: Study, data: pd.DataFrame, tests: pd.DataFrame, by_sh
                       'the reference, i.e. exp of the mean over independent replicates of the paired log differences. OLS: the level coefficient with '
                       'its replicate-clustered 95% interval (only with at least 10 replicate clusters) and the model r_squared; in a model with an '
                       'interaction knob, a level row is the fold at the reference value of that knob and a level:value row is the ratio of the fold '
-                      'at that value to it. BH correction covers all reported tests of the study.', source=shown.drop(columns=['angles'], errors='ignore'))      # one name
+                      'at that value to it. BH correction covers all reported tests of the study.',
+                      source=shown.drop(columns=['angles'], errors='ignore'))      # no angle tag: one file for every angle source
     return made
 
 
@@ -342,8 +326,7 @@ def baseline_tables(ucj: pd.DataFrame, accuracy: pd.DataFrame, study: Study, out
 
 
 def matched_dimension_table(study: Study, output: Path, cells: pd.DataFrame, out: TableDir) -> list[str]:
-    """HCI against the headline QSENSE curves at equal diagonalized dimension (dimension_comparison.compare): at each HCI point, the QSENSE error
-    log-log interpolated at that dimension and the ratio of the two errors (owner, 2026-10-26: a table, no CSV)."""
+    """HCI against the headline QSENSE curves at equal dimension: per HCI point, the interpolated QSENSE error and the error ratio."""
     _, matched = dimension_comparison.compare(study, output)
     headline = set(cells.loc[cells['headline'].astype(bool), 'curve_id']) if 'headline' in cells else set()
     matched = matched[matched.curve_id.isin(headline)] if len(matched) else matched
@@ -380,9 +363,7 @@ def infidelity_cell(value: float) -> str:
 
 
 def final_state_table(study: Study, output: Path, out: TableDir) -> list[str]:
-    """1 - F with the FCI ground state of the final states of the headline experiment (every R it ran) and of the baselines, a row per
-    system, R and shot budget: the states the per-round infidelity figure draws at R (owner, 2026-10-27), each the geometric mean over its
-    seeds; from csv round_state_fidelity, preparation_state_fidelity and baseline_state_fidelity."""
+    """1 - F with the FCI ground state of the headline's and the baselines' final states, per system, R and shot budget."""
     selection = {k: v for k, v in headline_selection(output).items() if k != 'rounds'}
     states = read(output, 'round_state_fidelity')
     if 'condition' not in selection or states.empty:
@@ -432,7 +413,7 @@ def final_state_table(study: Study, output: Path, out: TableDir) -> list[str]:
 
 def software(out: TableDir) -> list[str]:
     """Versions of the packages on the computational path, in the environment that generated the report."""
-    def version(*names):
+    def version(*names: str) -> str:
         for name in names:
             try:
                 return importlib.metadata.version(name)
@@ -488,9 +469,8 @@ def power_table(output: Path, out: TableDir) -> list[str]:
 
 def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None, provenance: Provenance | None = None,
         prefix: str | None = None) -> dict[str, list[str]]:
-    """Write every table to ``tables/`` and ``tables/<prefix>_all_tables.tex``; returns the names written, by family. ``provenance`` (built by
-    the report) states the data's origin in every caption; ``prefix``: the report's file prefix (``plots.report_prefix``, computed here when
-    not given)."""
+    """Write every table and ``tables/<prefix>_all_tables.tex``; returns the names written, by family.
+    ``provenance``: built by the report (default: from the study); ``prefix``: the report's (default: ``plots.report_prefix``)."""
     output = Path(output_dir or study.output_dir)
     data = prepare(runs, study)
     out = TableDir(output / 'tables', provenance or Provenance.build(study, {}), prefix or plots.report_prefix(study, data, output),
@@ -527,9 +507,7 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
 
 
 def rounds_decided_during_the_run_tables(study: Study, data: pd.DataFrame, output: Path, out: TableDir) -> list[str]:
-    """``[rounds_decided_during_the_run]``: one row per system and level of each experiment the figure groups name (sqdlab.rounds_decided_during_the_run):
-    replicates, the medians over them of the rounds used and the sectors admitted (the last round's), the means of the shots used and the
-    determinants diagonalized, the geometric means of the errors before and after the rotation, and the stop reasons with their counts."""
+    """A row per system, experiment, scorer and level of the runs the figure groups name: rounds, shots, sectors, dimension, errors, stops."""
     groups = decided.figure_groups(study)
     if not groups:
         return []
@@ -549,7 +527,7 @@ def rounds_decided_during_the_run_tables(study: Study, data: pd.DataFrame, outpu
     for (system, condition, scorer, *level), g in rows.groupby(['system', 'condition', 'scorer', *levels], dropna=False, sort=False):
         varying = decided.varying_levels(rows[(rows.condition == condition) & (rows.scorer == scorer)], ['system'])
         stops = g['stop_reason'].fillna('none').value_counts()
-        # braced: a row that starts with "[" ([2Fe--2S]) would be read as the optional length of the row break before it
+        # braced: a row starting with "[" would be read as the length of the row break before it
         table.append({'System': '{' + (study.systems[system].label if system in study.systems else escape(system)) + '}', 'Experiment': escape_outside_math(labels.get(condition, condition)),
                       'Shot allocation scorer': escape(plots.scorer_style(scorer)[0]),
                       'Levels': decided.level_text(dict(zip(levels, level)), varying) or '--', 'Replicates': len(g),
@@ -568,7 +546,7 @@ def rounds_decided_during_the_run_tables(study: Study, data: pd.DataFrame, outpu
                  raw=True, source=rows)
 
 
-# the owner's rule from the verdicts to a pick (plan 3.5), as every picks table states it
+# the rule that turns the verdicts into a pick, as every picks table states it
 PICK_RULE = ('1, the energy separates the two options (energy for the shots and for the dimension, against each HCI curve the study has; '
              'opposite directions do not); 2, else the cost does (shots used and the wall time with every state rebuild charged, '
              'likewise); 3, else the least work or new '
@@ -576,20 +554,17 @@ PICK_RULE = ('1, the energy separates the two options (energy for the shots and 
 
 
 def braced_system_label(study: Study, system: Any) -> str:
-    """A system as the tables of the runs decided during the run write it: its label, else its name, braced (a row that starts with
-    ``[``, ``[2Fe--2S]``, would be read as the optional length of the row break before it)."""
+    """A system's label, else its name, in braces (a row starting with ``[`` would read as a row break's length)."""
     return '{' + (study.systems[str(system)].label if str(system) in study.systems else str(system)) + '}'
 
 
 def system_cell(study: Study, r: Any) -> str:
-    """A system as the decision tables write it: its label, or ``pooled (21 seeds)`` for the line over the study's systems."""
+    """A system as the decision tables write it: its label, or ``pooled (N seeds)`` for the line over the systems."""
     return f'{{pooled ({int(r.units)} seeds)}}' if r.system == decided.POOLED else braced_system_label(study, r.system)
 
 
 def effect_cells(r: Any) -> dict[str, Any]:
-    """The cells of one paired effect (sqdlab.rounds_decided_during_the_run.paired_effect_of_levels) in a decision table: the effect A / B
-    with its 95 % interval, the verdict and whether it is within 10 %, the exact sign-flip p with its floor and adjusted within the
-    decision, the matched pairs where A is lower, equal, higher, the pairs left out, the spread over the matched combinations, the seeds."""
+    """The cells of one paired effect (sqdlab.rounds_decided_during_the_run.paired_effect_of_levels) in a decision table."""
     computable = np.isfinite(r.effect)
     return {'Effect A / B, 95 \\% interval (ratio)': f'{r.effect:.3f} [{r.low:.3f}, {r.high:.3f}]' if computable else '--',
             'Verdict': r.verdict + (', within 10 \\%' if r.within_ten_percent else ''),
@@ -601,7 +576,7 @@ def effect_cells(r: Any) -> dict[str, Any]:
 
 
 def p_floors(rows: pd.DataFrame) -> str:
-    """The smallest p the sign-flip test of a decision table's rows can give, per system and pooled (2 / 2^seeds)."""
+    """The smallest p the sign-flip test of these rows can give (2 / 2^seeds), per system and pooled."""
     seeds = rows[rows.system != decided.POOLED].units.max()
     pooled = rows[rows.system == decided.POOLED].units.max()
     return f'{decided.smallest_p(seeds):.3g} per system' + (f', {decided.smallest_p(pooled):.2g} pooled' if np.isfinite(pooled) else '')
@@ -619,8 +594,7 @@ def factor_level_label(factor: Mapping[str, Any], value: Any) -> str:
 
 
 def factor_effect_table(study: Study, rows: pd.DataFrame, designs: Mapping[str, str], level: Callable[[Any], str]) -> pd.DataFrame:
-    """The table of the unsplit effects of one factor decision (``rows``), a row per design, criterion (in their declared order), two
-    levels A / B (written by ``level``) and system: the shots-per-round rule, the criterion, A / B, the system, then :func:`effect_cells`."""
+    """The table of one factor decision's unsplit effects, by design and criterion order; ``level`` writes a level."""
     rows = rows.assign(order=rows.criterion.map(list(decided.CRITERIA).index)).sort_values(['design', 'order'], kind='stable')
     return pd.DataFrame([{'Shots-per-round rule': escape_outside_math(designs.get(r.design, r.design)),
                           'Criterion': escape_outside_math(decided.CRITERIA[r.criterion][1]),
@@ -629,11 +603,7 @@ def factor_effect_table(study: Study, rows: pd.DataFrame, designs: Mapping[str, 
 
 
 def rounds_decided_during_the_run_factor_tables(study: Study, output: Path, out: TableDir) -> list[str]:
-    """``[[rounds_decided_during_the_run.decision]]`` of kind factor (plan section 5): one table per decision from
-    ``csv/factorial_decision_effects.csv``, a row per design, criterion, two levels A / B and system (then pooled over the systems): the
-    effect A / B with its 95 % interval, the verdict (plan 3.3) and whether the effect is within 10 %, the exact sign-flip p with its floor
-    and adjusted within the decision, the matched pairs where A is lower, equal, higher, the pairs left out, the 10th to 90th percentile
-    over the matched combinations, and the seeds."""
+    """Write each factor decision's effect table and picks table (csv factorial_decision_effects); returns the names written."""
     effects = read(output, 'factorial_decision_effects')
     if effects.empty:
         return []
@@ -656,7 +626,7 @@ def rounds_decided_during_the_run_factor_tables(study: Study, output: Path, out:
             'between 0.9 and 1.11. Every criterion is lower-is-better. A pair whose run lies outside the reference curve\'s stored points '
             '(the fixed-$N$ headline: its stored budgets or dimensions; HCI: its stored dimensions) is not scored on that criterion and is '
             'counted. Equal: the two values agree to 1e-9 relative (the same run).'), raw=True, result=False)
-        # the pick by the owner's rule (plan 3.5) per design and system, and where each level beats the stored headline
+        # the picks table
         picks = decided.picks(effects, study, decision)
         beats = decided.beats_the_headline(decided.level_curves(runs, study, decision))
         table = []
@@ -680,9 +650,7 @@ def rounds_decided_during_the_run_factor_tables(study: Study, output: Path, out:
 
 
 def rounds_decided_during_the_run_factor_extension_tables(study: Study, output: Path, out: TableDir) -> list[str]:
-    """The decisions of a factor with extension levels (owner, 2026-11-24) on the pairs that hold a run of the grid's extension: one table per
-    decision from ``csv/factorial_extension_decision_effects.csv``, its rows as :func:`rounds_decided_during_the_run_factor_tables` writes
-    them (unsplit), apart from the complete grid's table."""
+    """Write each factor decision's effect table over the pairs holding a run of the grid's extension; returns the names written."""
     effects = read(output, 'factorial_extension_decision_effects')
     if effects.empty:
         return []
@@ -695,7 +663,7 @@ def rounds_decided_during_the_run_factor_extension_tables(study: Study, output: 
         if rows.empty:
             continue
 
-        def level(value):
+        def level(value: Any) -> str:
             label = factor_level_label(factor, value)
             return label + (' (extension)' if any(decided.is_level(pd.Series([value]), v)[0] for v in factor['extension_levels']) else '')
 
@@ -714,16 +682,14 @@ def rounds_decided_during_the_run_factor_extension_tables(study: Study, output: 
 
 
 def rounds_decided_during_the_run_policy_tables(study: Study, output: Path, out: TableDir) -> list[str]:
-    """``[[rounds_decided_during_the_run.decision]]`` of kind policy (D3): the effects of the first policy against the second at each level of
-    its ``each_level_of`` factor, over every b and at each policy's best b, a row per comparison, criterion and system; then the pick by
-    the owner's rule per system and level, at the best b."""
+    """Write each policy decision's effect table (every b and best b) and picks table; returns the names written."""
     effects = read(output, 'factorial_decision_effects')
     if effects.empty or 'comparison' not in effects:
         return []
     names = design_labels(study)
     seeds = decided.seeds_text(read(output, 'factorial_runs'), study)
 
-    def option(text):
+    def option(text: str) -> str:
         return next((text.replace(name, label, 1) for name, label in names.items() if text.startswith(name)), text)
 
     written = []
@@ -757,9 +723,7 @@ def rounds_decided_during_the_run_policy_tables(study: Study, output: Path, out:
 
 
 def rounds_decided_during_the_run_arm_tables(study: Study, output: Path, out: TableDir) -> list[str]:
-    """The first runs' paired decisions read by the plan's rule on their arms (D2, D5 "none", D10): per decision, every two levels of each
-    series, criterion and system (then pooled), the effect with its verdict; with one seed per system (N2 (10e,14o)), the ratio and its
-    direction only, and no pooled test (plan D10: one replicate, no test). Then D2: whether the two arms sampled the same determinants."""
+    """Write each paired arm decision's effect table and, where declared, whether its arms sampled the same determinants."""
     effects = read(output, 'arm_decision_effects')
     written = []
     if len(effects):
@@ -814,8 +778,7 @@ def rounds_decided_during_the_run_arm_tables(study: Study, output: Path, out: Ta
 
 
 def configuration_label(study: Study, row: Any) -> str:
-    """A configuration as the tables write it: its policy's experiment label, then each factor's level (``$b = 10^{4}$``, ``low score
-    floor``, ``Exact PT, no amplitude access``)."""
+    """A configuration as the tables write it: its policy's experiment label, then each factor's level."""
     declared = decided.factors(study)
     design = next(d for d in decided.designs(study) if d['name'] == row['design'])
     label = {name: exp.label for name, exp in study.experiments.items()}.get(design['experiment'], design['name'])
@@ -823,8 +786,7 @@ def configuration_label(study: Study, row: Any) -> str:
 
 
 def rounds_decided_during_the_run_configuration_tables(study: Study, output: Path, out: TableDir) -> list[str]:
-    """D8 (which configuration for a target error) and D9 (the fronts against the stored headline and HCI), from every configuration of the
-    grid (sqdlab.rounds_decided_during_the_run.configurations)."""
+    """Write the configurations reaching each target error and the fronts against the references; returns the names written."""
     runs = read(output, 'factorial_runs')
     if runs.empty:
         return []
@@ -866,17 +828,13 @@ def rounds_decided_during_the_run_configuration_tables(study: Study, output: Pat
     return written
 
 
-# the reference scales of the table of every setting, as its columns name them (the run column -> the heading); the stored headline's two
-# are in the csv file only (the table is wide enough with the baselines)
+# run column -> heading; the stored headline's ratios stay in the csv (the table is wide enough)
 EVERY_SETTING_RATIOS = {'error_over_hci_error_at_the_same_dimension': 'HCI (HF), dim.',
                         'error_over_af_seeded_hci_error_at_the_same_dimension': 'HCI (AF), dim.'}
 
 
 def rounds_decided_during_the_run_every_setting_table(study: Study, output: Path, out: TableDir) -> list[str]:
-    """``[rounds_decided_during_the_run] every_setting_table`` (2026-11-25): csv/factorial_every_setting.csv as one table, a row per system,
-    allocation scorer, sqrt(epsilon_2), b and epsilon_1 of each design without a score floor (sqdlab.rounds_decided_during_the_run.every_setting):
-    the seeds (at chemical accuracy), the errors in mHa (figure mean and its one-SD bar), the dimension, shots and rounds (mean and SD), and
-    the geometric-mean ratios to HCI and to each benchmark curve at the same dimension and shots, with the seeds scored where fewer than all."""
+    """Write csv factorial_every_setting as one table, a row per setting of each design without a score floor."""
     table = read(output, 'factorial_every_setting')
     if table.empty:
         return []
@@ -887,16 +845,16 @@ def rounds_decided_during_the_run_every_setting_table(study: Study, output: Path
             if benchmark_curves.column(baseline, axis) in table:
                 ratios[benchmark_curves.column(baseline, axis)] = f'{benchmark_curves.SHORT_NAMES.get(baseline, baseline)}, {short}'
 
-    def millihartree(r, name):
+    def millihartree(r: pd.Series, name: str) -> str:
         if not np.isfinite(r[name]):
             return '--'
         return f'{1e3 * r[name]:.3g} [{1e3 * r[f"{name}_low"]:.3g}, {1e3 * r[f"{name}_high"]:.3g}]'
 
-    def spread(r, name, digits):
+    def spread(r: pd.Series, name: str, digits: int) -> str:
         sd = r[f'{name}_sd']
         return f'{r[name]:.{digits}g}' + (f' $\\pm$ {sd:.2g}' if np.isfinite(sd) else '')
 
-    def ratio(r, column):
+    def ratio(r: pd.Series, column: str) -> str:
         value, seeds = r[column], r[f'{column}_seeds']
         if not np.isfinite(value):
             return '--'
@@ -941,15 +899,14 @@ def rounds_decided_during_the_run_every_setting_table(study: Study, output: Path
 
 
 def rounds_decided_during_the_run_supporting_tables(study: Study, output: Path, out: TableDir) -> list[str]:
-    """Plan section 4: the shares of the total sum of squares per term (which factor moves an outcome most), and the rounds run and the
-    endings per epsilon_1 and epsilon_2."""
+    """Write the variance shares per term, and the rounds and endings per epsilon_1 and epsilon_2; returns the names written."""
     runs = read(output, 'factorial_runs')
     if runs.empty:
         return []
     declared, designs = decided.factors(study), design_labels(study)
     seeds = decided.seeds_text(runs, study)
 
-    def term(name):
+    def term(name: str) -> str:
         return ' x '.join(declared[p]['label'] if p in declared else p for p in str(name).split(' x '))
 
     shares = decided.variance_shares(runs, study)
