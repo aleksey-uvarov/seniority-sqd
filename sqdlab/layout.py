@@ -1,16 +1,10 @@
-"""Directory and filename conventions shared by the sweep orchestrator and the loaders.
+"""Directory and file names shared by the sweep orchestrator and the loaders, laid out as::
 
-An experiment directory is laid out as::
+    <experiment>/<group>/replicate_<N>/<method>/Results_<tag>_stretch/                    samples, round files
+    <experiment>/<group>/replicate_<N>/<method>/Results_<tag>_stretch/[pp_<label>/]Results_<tag>_stretch/   processing
+    <experiment>/<group>/replicate_<N>/Results_<tag>_stretch/standard_sqd_results_*.csv   UCJ-SQD
 
-    <experiment>/<group>/replicate_<N>/<method>/Results_<tag>_stretch/                    samples + round files
-    <experiment>/<group>/replicate_<N>/<method>/Results_<tag>_stretch/[pp_<label>/]Results_<tag>_stretch/
-                                                                                          post-processing JSONL
-    <experiment>/<group>/replicate_<N>/Results_<tag>_stretch/standard_sqd_results_*.csv     UCJ-SQD
-
-``<group>`` is a system plus one value of each split knob (``fe2s2_sen6-8-10``; legacy
-directories use ``n2_1_10`` or ``all_sectors``, and the H2O ones have no group level); ``<tag>`` is the driver's
-``extract_stretch_distance`` of the FCIDUMP (``1.10A`` or ``unknown``). An optional
-``pp_<label>`` directory holds a later re-processing of the same samples.
+``<group>`` is a system and one value of each split knob (absent in the H2O data); ``<tag>`` is the FCIDUMP's stretch (``1.10A``).
 """
 from __future__ import annotations
 
@@ -18,7 +12,7 @@ import os
 import re
 import fcntl
 from contextlib import contextmanager
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 from datetime import datetime, tzinfo
@@ -35,8 +29,8 @@ UCJ_DRIVER = REPO_ROOT / "experiments" / "parameter_sweep_standard_sqd.py"
 
 
 @contextmanager
-def report_lock(output: Path):
-    """Only one analysis command may publish into a report directory at a time."""
+def report_lock(output: Path) -> Iterator[None]:
+    """Hold ``output``'s lock while one analysis command writes into it; RuntimeError when another holds it."""
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     with (output / '.report.lock').open('a') as lock:
@@ -54,11 +48,7 @@ _WORKTREE = re.compile(r"^\.claude/worktrees/[^/]+/")
 
 
 def results_tag(fcidump: Path) -> str:
-    """The driver's per-geometry folder tag; mirrors ``extract_stretch_distance``.
-
-    Kept in lockstep by ``test_sqdlab_layout.py::test_results_tag_matches_driver``
-    (importing the driver here would pull its pyscf/joblib imports into every loader).
-    """
+    """The driver's folder tag of a geometry, a copy of its ``extract_stretch_distance`` (which imports pyscf); a test keeps them equal."""
     parts = Path(fcidump).stem.split("_")
     for part, nxt in zip(parts, parts[1:]):
         if part.isdigit() and nxt.isdigit() and len(nxt) <= 2:
@@ -79,7 +69,7 @@ def samples_dir(condition_dir: Path, group: str, replicate: int, method: str, fc
 
 
 def pp_dir(samples: Path, pp_label: str | None) -> Path:
-    """Where the post-processing pass writes (the driver adds its own ``Results_<tag>_stretch``)."""
+    """Where the post-processing pass writes; the driver adds its own ``Results_<tag>_stretch``."""
     return Path(samples) / f"pp_{pp_label}" if pp_label else Path(samples)
 
 
@@ -90,6 +80,7 @@ def ucj_replicate_dir(experiment_dir: Path, group: str, replicate: int) -> Path:
 
 @dataclass(frozen=True)
 class RunLocation:
+    """Where a result file sits in its experiment directory."""
     group: str
     replicate: int
     method_dir: str
@@ -98,10 +89,7 @@ class RunLocation:
 
 
 def locate(condition_dir: Path, path: Path) -> RunLocation | None:
-    """Parse a result file's position inside ``condition_dir``; ``None`` if off-convention.
-
-    Older experiments (H2O, June 2026) have no ``<group>`` level: ``replicate_<N>/<method>/Results_<tag>_stretch``.
-    Their group is the results tag."""
+    """A result file's position inside ``condition_dir``, None off the convention; without a group level (H2O) the group is the tag."""
     try:
         parts = Path(path).relative_to(condition_dir).parts
     except ValueError:
@@ -138,13 +126,9 @@ def run_tag_start(path: Path, tz: tzinfo) -> datetime | None:
 
 @lru_cache(maxsize=4096)
 def repo_relative(path: str | Path) -> str:
-    """Repo-relative form of a path recorded on any machine, checkout or working directory.
+    """Repo-relative form of a path recorded on any machine or checkout.
 
-    Paths inside this repo (or a ``.claude/worktrees/<name>/`` checkout of it) become
-    repo-relative; any other path through a ``hamiltonians/`` directory is cut there (e.g.
-    ``/workspace/...`` on a cluster, ``../hamiltonians/...`` from a subdirectory), and so is any
-    other absolute path through an ``experiments/`` directory (a sibling git worktree whose sweep
-    data was moved into this checkout, a cluster run); any other foreign path is returned unchanged.
+    A foreign path is cut at ``hamiltonians/``, or, when absolute, at ``experiments/``; any other is returned unchanged.
     """
     path = Path(path)
     text = path.as_posix()
@@ -171,9 +155,10 @@ def display_path(path: Path) -> str:
 
 def walk_files(root: Path, suffixes: tuple[str, ...], exclude: tuple[str, ...],
                on_event: Callable[[str, str], None]) -> Iterator[Path]:
-    """Files under ``root`` ending in ``suffixes``, sorted, skipping directories whose name
-    contains an ``exclude`` token. Unlike ``Path.rglob`` (which swallows OSError), skipped,
-    unreadable or vanished directories are reported through ``on_event(event, detail)``."""
+    """Files under ``root`` ending in ``suffixes``, sorted, outside directories named with an ``exclude`` token.
+
+    Unlike ``Path.rglob``, which swallows OSError, skipped and unreadable directories go to ``on_event(event, detail)``.
+    """
     def report_error(exc: OSError) -> None:
         on_event("unreadable_dir", f"{exc.filename}: {exc.strerror}")
 
@@ -200,14 +185,12 @@ def fci_cache_dir(output_dir: Path) -> Path:
     return Path(output_dir) / "cache" / "fci"
 
 
-# main.py's export stem: _<mol>_csf<a>-<b>[_ucsf<c>-<d>]_sen<sen>_shots<N>_<prior>[<adaptive infix>]; under the score-driven
-# policies (adaptive_round_policies) _shots<bmin|bmax|btop><b>[f<floor>] and _roundsdE<epsilon_1>[E2le<delta>] in place of _shots<N> and _rounds<R>
-# (main.py, `_fname_stem`). This regex is the one place to update when that stem changes;
-# test_sqdlab_layout.py parses every such file on disk to catch drift.
+# The names of main.py's round files (its `_fname_stem`): ROUND_FILE is the one place to update when they change;
+# test_sqdlab_layout parses every such file on disk.
 ROUND_FILE_KINDS = ("round_history", "round_summary", "shot_allocation", "ucsf_states")
 
 
-def _regex_alternation_longest_first(tokens) -> str:
+def _regex_alternation_longest_first(tokens: Iterable[str]) -> str:
     """A regex alternation of file-name tokens, the longest first (``psi0cap`` before ``psi0``)."""
     return "|".join(sorted(map(re.escape, tokens), key=len, reverse=True))
 
@@ -234,16 +217,14 @@ _PRIORS = {"uniform": "uniform", "clairvoyant_cut": "clairvoyant", "exp_g": "exp
 
 
 def _prior(token: str) -> str:
+    """The prior's label of its file token (``exp_g0.5`` -> ``exp``)."""
     return next(label for prefix, label in _PRIORS.items() if token.startswith(prefix))
 
 
 def parse_round_file(name: str) -> dict[str, Any] | None:
-    """Knob values encoded in a round/allocation file name, keyed by registry knob names (per
-    ``Knob.stem``); knobs that do not apply to the file's method are ``None``.
+    """Knob values in a round-file name, by registry knob name; a knob that does not apply to the file's method is None.
 
-    ``sen_tag`` is main.py's ``_sen`` infix: the explicit set when ``--seniorities`` was
-    given, else only ``max_seniority`` (so ``"10"`` is ambiguous with an explicit ``[10]``).
-    The seed is not in the name; joins must use the file's directory as well.
+    ``sen_tag`` is the explicit set, or only the largest seniority (``"10"`` is ambiguous). The seed is in the directory only.
     """
     match = ROUND_FILE.match(name)
     if not match:
@@ -264,6 +245,6 @@ def parse_round_file(name: str) -> dict[str, Any] | None:
             value = knob.canonical(raw) if raw else stem.absent
         out[knob.name] = value if in_round_stem(knob, method) and knob.applies(out) else None
     if out.get("sector_expansions") is not None and out["sector_step"] is None:
-        # a growth file written before --gradual_sector_growth (2026-10-07; recognised by its `_expand`) drops `_step2`
+        # an old growth file, recognised by its `_expand`, leaves out `_step2`
         out["sector_step"] = LEGACY_GROWTH_DEFAULT
     return out
