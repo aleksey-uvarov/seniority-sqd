@@ -22,7 +22,7 @@ from .store import read
 from .figures_shared import (csv_file, emit, ERROR, figure_means, final_error_star, Made, mean_line, SECTOR_NEW_DETERMINANTS, sector_round_axis,
                              SECTOR_SHOTS_DRAWN, slug, systems_of)
 from .figures_diagnostics import seniority_weights
-from .figures_subspace_states_and_round_scores import (binned_score_counts, DISPLAY_FLOOR_LOG10, ROUND_SCORE_TEXT, SCORE_SHORT, seeds_mean_text,
+from .figures_subspace_states_and_round_scores import (binned_score_counts, DISPLAY_FLOOR_LOG10, ROUND_SCORE_TEXT, seeds_mean_text,
                                                        share_text)
 from .figures_configurations import CONFIGURATION_STOP_NOTE
 from .extension_points import figure_family
@@ -316,9 +316,11 @@ def setting_round_scores(study: Study, output: Path, group: Mapping[str, Any], s
     axes[0, 0].plot([], [], ls='--', marker='s', mfc='none', color='gray', label='median over the states of the round')
     plots.legend_below(fig, axes, columns=2)
     description = (f'{plots.system_title(study, system)}, {group["title"]}: the round scores per adaptive round, the mean (solid) and the median (dashed) '
-                   'over the states of the round: ' + '; '.join(ROUND_SCORE_TEXT[s][1] for s in scores) + '. D_res is drawn as its square root (Ha): '
+                   'over the states of the round: ' + '; '.join(ROUND_SCORE_TEXT[s].description for s in scores)
+                   + '. D_res is drawn as its square root (Ha): '
                    'the median exactly, the mean as the square root of the mean D_res; the admission threshold on it is the dotted line. '
-                   + (f'A median of {SCORE_SHORT["admission_support_residual_norm"][0]} at or below 1e-8 Ha (D_res at or below 1e-16 Ha$^2$) is a numerical '
+                   + (f'A median of {ROUND_SCORE_TEXT["admission_support_residual_norm"].short} at or below 1e-8 Ha '
+                      '(D_res at or below 1e-16 Ha$^2$) is a numerical '
                       'zero: more than half the round\'s candidates are symmetry-forbidden couplings. ' if (statistics.loc[rooted, 'median'] <= 1e-8).any() else '')
                    + f'{seeds_mean_text().capitalize()}; a seed stops after its own last round, so a later round is a mean over the seeds still running. '
                    f'Per run and round: {csv_file("round_score_statistics")}.')
@@ -356,7 +358,8 @@ def setting_score_distribution(study: Study, output: Path, group: Mapping[str, A
     counted = '; '.join(f'{ROUND_SCORE_VIEWS[s].name} round {r}: {share_text(v)}' for (s, r), v in hidden.items() if v)
     description = (f'{plots.system_title(study, system)}, {group["title"]}: the distribution of each round score over the states of each adaptive round '
                    '(the rows of every seed pooled; bins of a quarter decade; a line per round, early rounds dark): '
-                   + '; '.join(ROUND_SCORE_TEXT[s][1] for s in scores) + '. D_res as its square root (Ha); the dotted line: the admission threshold on it. '
+                   + '; '.join(ROUND_SCORE_TEXT[s].description for s in scores)
+                   + '. D_res as its square root (Ha); the dotted line: the admission threshold on it. '
                    f'Scores at or below 1e-16 (numerical zeros) are not drawn' + (f': {counted}' if counted else '') + '. '
                    f'Counts per run and round: {csv_file("setting_diagnostics_score_histogram")}.')
     return emit(fig, output, f'diagnostics/{group["name"]}_round_score_distribution_{slug(system)}', description, rows, notes=notes,
