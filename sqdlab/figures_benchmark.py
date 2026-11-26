@@ -83,13 +83,13 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     ucj_label = ucj_names(best, labels)
     made = []
 
-    def one(name, description, draw, *, xlabel, ylabel, source, selection, chem=True, wide=False, title='', notes=(), min_columns=1):
+    def one(name, description, draw, *, xlabel, source, selection, wide=False, title='', notes=(), min_columns=1):
         fig, axes = panels(study, systems, panel=(6.0, 5.0) if wide else (4.0, 3.3))
         if title:
             fig.suptitle(title, fontsize=plots.TITLE_SIZE)
         for j, system in enumerate(systems):
             draw(axes[0, j], system)
-            plots.loglog(axes[0, j], xlabel, ylabel, chem=study.chem_acc_ha if chem else None)
+            plots.loglog(axes[0, j], xlabel, ERROR, chem=study.chem_acc_ha)
         plots.place_point_labels(fig)
         plots.legend_below(fig, axes, columns=2 if wide else 3, min_columns=min_columns)
         made.append(emit(fig, output, name, description, source, selection, notes=notes))
@@ -127,8 +127,8 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
             + (', and the headline\'s sector admission with the shots of every round split equally over the active states '
                '(benchmark.uniform_shots_over_active_states)' if len(uniform_active) else '')
             + f', against {what}. {error_bar_note()}' + (f' {caption_note}' if caption_note else ''),
-            error_vs(x, drawn, with_uniform=True), xlabel=axis, ylabel=ERROR,
-            source=stacked(drawn, uniform, best, *([hci] if x == 'mean_dim' else [])), selection=headline,
+            error_vs(x, drawn, with_uniform=True), xlabel=axis,
+            source=stacked(drawn, uniform, best, hci if x == 'mean_dim' else None), selection=headline,
             wide=q['condition'].nunique() > 1, notes=(*short_scorer_notes(drawn), *allocation_and_draw_notes(uniform, flat, uniform_active)),      # a headline over several experiments names each one in the legend: longer
             # entries; the fixed-sector curve does not widen the panels (owner, 2026-10-26: wider panels shrink the text on the page)
             min_columns=2 if len(systems) > 1 else 1)      # several panels (N2): a two-column legend, its long entries broken (owner, 2026-10-27)
@@ -139,8 +139,8 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
             one(f'diagnostics/error_vs_{"shots" if x == "shots" else "dimension"}_all_scorers{suffix}',
                 f'Error of every scorer at every round count of the main-analysis subset{of} (colour: scorer; {style_note(admission)}), with the UCJ-SQD '
                 f'baseline' + (' and HCI (dashed vertical line: the dimension of the full seniority sectors; dotted: the Hilbert space)' if x == 'mean_dim' else '')
-                + f', against {what}. {error_bar_note()}', error_vs(x, group), xlabel=axis, ylabel=ERROR,
-                source=stacked(group, best, *([hci] if x == 'mean_dim' else [])), selection=subset, wide=True, title=title)
+                + f', against {what}. {error_bar_note()}', error_vs(x, group), xlabel=axis,
+                source=stacked(group, best, hci if x == 'mean_dim' else None), selection=subset, wide=True, title=title)
     variants = role_curves(cells_table, 'variant')
     if len(variants):
         order = {name: i for i, name in enumerate(study.experiments)}
@@ -167,9 +167,8 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
                 f'Error of every QSENSE configuration that [benchmark.variants] keeps, the headline among them (colour: experiment; marker: scorer; '
                 f'{style_note(admission)}' + ('; open markers: every round count but the smallest' if admission and len(styles) > 1 else '')
                 + '), with the UCJ-SQD baseline' + (' and HCI' if x == 'mean_dim' else '') + f', and uniform shot allocation over every '
-                f'state (non-adaptive), against {what}. {error_bar_note()}', variant_vs(x), xlabel=axis, ylabel=ERROR,
-                source=stacked(variants, uniform, best, *([hci] if x == 'mean_dim' else [])),
-                selection=chosen_text, wide=True)
+                f'state (non-adaptive), against {what}. {error_bar_note()}', variant_vs(x), xlabel=axis,
+                source=stacked(variants, uniform, best, hci if x == 'mean_dim' else None), selection=chosen_text, wide=True)
     made += ucj_reps(study, ucj, systems, output)
     made += hci_seeds(study, hci, systems, output)
     return made
