@@ -2,7 +2,7 @@
 means over replicates. ``figures.run`` sets the module state (``_STUDY``, ``_SPIN_TARGETED``, ``_SECTOR_KINDS``, ``_REPORT_PREFIX``) for one call.
 """
 from __future__ import annotations
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import itertools
 import re
 import textwrap
@@ -88,44 +88,70 @@ def fixed_conditions_lines(study: Study | None, data: pd.DataFrame | None) -> li
             continue          # a study without sector growth says nothing of it
         if decided_during_the_run and column in NOT_USED_BY_RUNS_DECIDED_DURING_THE_RUN:
             continue
-        # unset counts as a value: a setting present on some rows only (a growth arm against no growth) is not held fixed
-        per_system = {str(system): list(pd.unique(g[column].dropna() if column in NOT_APPLICABLE_WHEN_MISSING else g[column]))
-                      for system, g in data.groupby('system')}
-        per_system = {k: v for k, v in per_system.items() if v}
-        per_system = {k: v for k, v in per_system.items() if not (len(v) == 1 and pd.isna(v[0]))}
+        per_system = _values_per_system(data, column)
         if any(len(v) > 1 for v in per_system.values()):           # varies (or is unset somewhere) inside a system: drawn, not fixed
-            if column == 'rounds':
-                continue
-            if column == 'angles' and plots.UNNAMED_ANGLES in {a for v in per_system.values() for a in v}:     # the legends leave it unnamed
-                lines.append(f'{plots.knob_title(column)}: {plots.level_label(plots.UNNAMED_ANGLES, column)} '
-                             f'unless a legend entry names another source')
-            if column == 'round1_budget_share':
-                rows = data[['rounds', 'round1_budget_share']].dropna().drop_duplicates()
-                if all(abs(float(a) - 1 / float(r)) < 1e-3 for a, r in zip(rows.round1_budget_share, rows.rounds)):
-                    lines.append('share of the budget in round 1: even split (1/R)')
-                else:      # the arms differ in it (a share contrast): state the values per number of rounds
-                    per_r = '; '.join(f'R = {int(r)}: ' + ', '.join(f'{v:.3g}' for v in sorted(g.round1_budget_share))
-                                      for r, g in rows.groupby('rounds'))
-                    lines.append(f'share of the budget in round 1 ({per_r})')
-            continue
-        values = {k: _fixed_value(column, v[0]) for k, v in per_system.items()}
-        title = {'theta_ref': r'$\psi_\mathrm{ref}$ seniority',
-                 'round1_budget_share': 'share of the budget in round 1'}.get(column, plots.knob_title(column))
-        if len(set(values.values())) == 1:
-            lines.append(f'{title}: {next(iter(values.values()))}')
+            describe = VARYING_SETTING_LINES.get(column)
+            lines += describe(data, per_system) if describe else []
         else:
-            lines.append(f'{title}: ' + '; '.join(f'{plots.system_title(study, system) if study is not None and system in study.systems else system} '
-                                                  f'{value}' for system, value in values.items()))
-    # spin targeting, once for the figure when every QSENSE curve in it has it (UCJ-SQD and HCI rows carry no angle source)
+            lines.append(_held_fixed_line(study, column, per_system))
+    return lines + _spin_targeting_lines(data) + _budget_lines(data)
+
+
+def _values_per_system(data: pd.DataFrame, column: str) -> dict[str, list[Any]]:
+    """System -> the distinct values of ``column`` in its rows; systems with no value at all are left out."""
+    # unset counts as a value: a setting present on some rows only (a growth arm against no growth) is not held fixed
+    per_system = {str(system): list(pd.unique(g[column].dropna() if column in NOT_APPLICABLE_WHEN_MISSING else g[column]))
+                  for system, g in data.groupby('system')}
+    per_system = {k: v for k, v in per_system.items() if v}
+    return {k: v for k, v in per_system.items() if not (len(v) == 1 and pd.isna(v[0]))}
+
+
+def _held_fixed_line(study: Study | None, column: str, per_system: Mapping[str, list[Any]]) -> str:
+    """The box line of a setting with one value per system: ``title: value``, or each system's value when they differ."""
+    values = {k: _fixed_value(column, v[0]) for k, v in per_system.items()}
+    title = FIXED_TITLES.get(column, plots.knob_title(column))
+    if len(set(values.values())) == 1:
+        return f'{title}: {next(iter(values.values()))}'
+    return f'{title}: ' + '; '.join(f'{plots.system_title(study, system) if study is not None and system in study.systems else system} '
+                                    f'{value}' for system, value in values.items())
+
+
+def _unnamed_angles_lines(data: pd.DataFrame, per_system: Mapping[str, list[Any]]) -> list[str]:
+    """The angle source the legends leave unnamed, when the curves use it beside others."""
+    if plots.UNNAMED_ANGLES not in {a for v in per_system.values() for a in v}:
+        return []
+    return [f'{plots.knob_title("angles")}: {plots.level_label(plots.UNNAMED_ANGLES, "angles")} unless a legend entry names another source']
+
+
+def _round1_budget_share_lines(data: pd.DataFrame, per_system: Mapping[str, list[Any]]) -> list[str]:
+    """The share of the budget in round 1: the even split, or its values per number of rounds when the arms differ in it."""
+    rows = data[['rounds', 'round1_budget_share']].dropna().drop_duplicates()
+    if all(abs(float(a) - 1 / float(r)) < 1e-3 for a, r in zip(rows.round1_budget_share, rows.rounds)):
+        return ['share of the budget in round 1: even split (1/R)']
+    per_r = '; '.join(f'R = {int(r)}: ' + ', '.join(f'{v:.3g}' for v in sorted(g.round1_budget_share)) for r, g in rows.groupby('rounds'))
+    return [f'share of the budget in round 1 ({per_r})']
+
+
+# what the box says of a setting that varies inside a system; a setting not listed is drawn and says nothing
+VARYING_SETTING_LINES: dict[str, Callable[[pd.DataFrame, Mapping[str, list[Any]]], list[str]]] = {
+    'angles': _unnamed_angles_lines, 'round1_budget_share': _round1_budget_share_lines}
+# the box's title of a setting whose knob title it does not use
+FIXED_TITLES = {'theta_ref': r'$\psi_\mathrm{ref}$ seniority', 'round1_budget_share': 'share of the budget in round 1'}
+
+
+def _spin_targeting_lines(data: pd.DataFrame) -> list[str]:
+    """Spin targeting, once for the figure when every QSENSE curve has it (UCJ-SQD and HCI rows carry no angle source)."""
     qsense = data[data['angles'].notna()] if 'angles' in data else data.iloc[0:0]
     if len(qsense) and 'condition' in qsense and qsense['condition'].map(_SPIN_TARGETED).eq(True).all():
-        lines.append('spin-targeted solves: singlet (S = 0)')
-    # the declared budgets N: a run that ends at a threshold has none (its shots are its cell's median), so its box states none
+        return ['spin-targeted solves: singlet (S = 0)']
+    return []
+
+
+def _budget_lines(data: pd.DataFrame) -> list[str]:
+    """The range of the declared budgets N; a run that ends at a threshold has none (its shots are its cell's median)."""
     given = data[data['rounds_policy'].isna()] if 'rounds_policy' in data else data
     shots = sorted(given.shots.dropna().unique()) if 'shots' in given else []
-    if len(shots) > 1:
-        lines.append(f'shots: {shots_label(shots[0])} to {shots_label(shots[-1])}')
-    return lines
+    return [f'shots: {shots_label(shots[0])} to {shots_label(shots[-1])}'] if len(shots) > 1 else []
 
 
 def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFrame | None = None, selection: str = '', view: str = '',
@@ -180,12 +206,16 @@ def count_lines(moved: list[tuple[str, str, str]]) -> list[str]:
             groups.setdefault(value, []).append(curve)
         common, *others = sorted(groups, key=lambda value: -len(groups[value]))
         noun = 'Replicates' if kind == '# replicate' else 'Seeds'
-        named = lambda values: '; '.join(f'{value} for ' + ', '.join(f'\u201c{c}\u201d' for c in groups[value]) for value in values)     # noqa: E731
         if others and len(groups[common]) == len(groups[others[0]]):          # no most common count: each with its curves
-            lines.append(f'{noun}: {named([common, *others])}')
+            lines.append(f'{noun}: {_counts_with_curves(groups, [common, *others])}')
         else:
-            lines.append(f'{noun}: {common}' + (f'; {named(others)}' if others else ''))
+            lines.append(f'{noun}: {common}' + (f'; {_counts_with_curves(groups, others)}' if others else ''))
     return lines
+
+
+def _counts_with_curves(groups: Mapping[str, list[str]], counts: list[str]) -> str:
+    """Each of ``counts`` with the curves that have it, quoted since legend entries hold commas: ``5 for “UCJ-SQD”; 3 for “PT”``."""
+    return '; '.join(f'{count} for ' + ', '.join(f'\u201c{c}\u201d' for c in groups[count]) for count in counts)
 
 
 def seed_lines(panels: list[tuple[Any, Any, str, pd.DataFrame]], column: str = 'seed', noun: str = 'Seeds') -> list[str]:
@@ -251,7 +281,12 @@ def curve_linestyle(rounds: Any, styles: Mapping[Any, int], admission: Mapping[s
     """The admission score's line style when the figure holds admission runs (``admission``), else the round count's (``styles``)."""
     if admission:
         return plots.admission_linestyle(admission.get(condition))
-    return plots.LINESTYLES[styles.get(None if pd.isna(rounds) else rounds, 0) % len(plots.LINESTYLES)]
+    return plots.LINESTYLES[style_index(styles, rounds) % len(plots.LINESTYLES)]
+
+
+def style_index(styles: Mapping[Any, int], rounds: Any) -> int:
+    """The index :func:`line_styles` gives a round count; 0 for a missing or unknown one."""
+    return styles.get(None if pd.isna(rounds) else rounds, 0)
 
 
 def style_note(admission: Mapping[str, str] | None) -> str:
@@ -334,7 +369,7 @@ def variant_curves(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, colors: Map
         ls = curve_linestyle(row.get('rounds'), styles, admission, row.get('condition'))
         name = experiments.get(row['condition'], row['condition']) + (' (headline)' if row['condition'] in headline else '')
         color = colors[row['condition']]
-        hollow = bool(admission) and styles.get(None if pd.isna(row.get('rounds')) else row.get('rounds'), 0) > 0
+        hollow = bool(admission) and style_index(styles, row.get('rounds')) > 0
         plots.curve(ax, g[x], g[y], **plots.uncertainty(g, x, y), label=plots.curve_label(f'{name}; {label}', g), color=color, ls=ls, marker=marker,
                     hollow=hollow)
 
@@ -365,18 +400,24 @@ def ucj_best(output: Path, study: Study | None = None) -> pd.DataFrame:
 def ucj_names(best: pd.DataFrame, labels: Mapping[str, str] | None = None) -> dict[Any, str]:
     """The legend entry of each UCJ-SQD experiment (``source``): its fixed configuration or best reps; with several, its label or frame."""
     names = {}
+    several = best.source.nunique() > 1
     for source, rows in best.groupby('source', sort=False):
-        pooled = rows['pool_alpha_and_beta_strings'].astype(bool) if 'pool_alpha_and_beta_strings' in rows else pd.Series(False, index=rows.index)
-        fixed = rows.reps.nunique() == 1 and (rows.split_spins.nunique() == 1 if 'split_spins' in rows else True) and pooled.nunique() == 1
-        config = (f'reps = {int(rows.reps.iloc[0])}'
-                  + (f', split spins {plots.level_label(str(rows.split_spins.iloc[0]) == "True")}' if 'split_spins' in rows else '')
-                  + (', alpha and beta strings pooled' if pooled.iloc[0] else '')
-                  if fixed else 'best reps and split spins (reps annotated)')
-        several = best.source.nunique() > 1
+        config = _ucj_configuration(rows)
         base = (f'{labels[source]}, {config}' if several and labels and source in labels else
                 f'UCJ-SQD, {rows.frame.iloc[0]} frame, {config}' if several else f'UCJ-SQD, {config}')
         names[source] = plots.curve_label(base, rows)
     return names
+
+
+def _ucj_configuration(rows: pd.DataFrame) -> str:
+    """One UCJ-SQD experiment's configuration as legend text: its reps, split spins and pooling when fixed, else the best reps."""
+    pooled = rows['pool_alpha_and_beta_strings'].astype(bool) if 'pool_alpha_and_beta_strings' in rows else pd.Series(False, index=rows.index)
+    fixed = rows.reps.nunique() == 1 and (rows.split_spins.nunique() == 1 if 'split_spins' in rows else True) and pooled.nunique() == 1
+    if not fixed:
+        return 'best reps and split spins (reps annotated)'
+    return (f'reps = {int(rows.reps.iloc[0])}'
+            + (f', split spins {plots.level_label(str(rows.split_spins.iloc[0]) == "True")}' if 'split_spins' in rows else '')
+            + (', alpha and beta strings pooled' if pooled.iloc[0] else ''))
 
 
 def ucj_curve(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, label: str, index: int = 0) -> None:
@@ -427,8 +468,7 @@ def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', label_eps: bool 
     both = spin.nunique() > 1
     for (seed, name, kind), g in frame.assign(spin=spin).groupby(['seed', 'frame', 'spin'], sort=False):
         color, singlet = hf_color if seed == 'hf' else 'gray', kind == 'singlet'
-        points = ('points: selection threshold $\\epsilon$' if not label_eps or singlet else 'labelled by the selection threshold $\\epsilon$'
-                  if labelled is None else 'labelled: $\\epsilon$ = ' + ', '.join(eps_text(e) for e in labelled))
+        points = _hci_points_text(label_eps and not singlet, labelled)
         which = (', singlet enforced' if singlet else ', lowest root of any spin') if both else ''
         plots.curve(ax, g['dim'], g['err'], label=f'HCI, {seed.upper()} seed, {name} frame{which} ({points})', color=color,
                     ls=('--' if singlet else ls) if lines else 'none', hollow=singlet,
@@ -438,6 +478,15 @@ def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', label_eps: bool 
                 if labelled is None or any(np.isclose(eps, e, rtol=1e-9, atol=0) for e in labelled):
                     ax.annotate(eps_text(eps), (dim, err), xytext=(4, 3), textcoords='offset points', color=color, fontsize=0.7 * plots.LEGEND_SIZE,
                                 gid=plots.POINT_LABEL)      # its corner: plots.place_point_labels
+
+
+def _hci_points_text(labels: bool, labelled: list[float] | None) -> str:
+    """What an HCI curve's points are, in its legend entry: thresholds, labelled when ``labels`` (only ``labelled``, when given)."""
+    if not labels:
+        return 'points: selection threshold $\\epsilon$'
+    if labelled is None:
+        return 'labelled by the selection threshold $\\epsilon$'
+    return 'labelled: $\\epsilon$ = ' + ', '.join(eps_text(e) for e in labelled)
 
 
 def dimension_lines(ax: Axes, study: Study, system: str, frame: pd.DataFrame, *, colors: Mapping[str, str] | None = None,
