@@ -172,6 +172,27 @@ def rows_at(frame: pd.DataFrame, at: Mapping[str, Any]) -> pd.DataFrame:
     return frame[mask]
 
 
+def round_curve(ax: Axes, means: pd.DataFrame, ends: pd.DataFrame, at: Mapping[str, Any], x: str, x_end: str, color: Any,
+                **line: Any) -> list[tuple[float, float]] | None:
+    """One curve of a trajectory figure, the rows of ``means`` (sqdlab.rounds_decided_during_the_run.mean_trajectories) at ``at``: the error
+    of each round's solve against ``x``, faded once some seeds had stopped, with one-SD error bars (``line``: its line style, width and
+    label; the marker: the scorer's); at its end, open, the error after the final rotation against ``x_end`` (the rows of ``ends`` at
+    ``at``). Returns the open markers' (x, error); None when ``means`` has no round at ``at``."""
+    rounds = rows_at(means, at).sort_values('round')
+    if rounds.empty:
+        return None
+    every = (rounds['seeds'] == rounds['seeds_of_curve']).to_numpy()
+    style = dict(color=color, marker=plots.scorer_style(at['scorer'])[2], markersize=4)
+    ax.plot(rounds[x], rounds['err_E0'], markevery=list(every), **line, **style)
+    ax.plot(rounds[x][~every], rounds['err_E0'][~every], ls='none', alpha=.35, **style)
+    plots.error_bars(ax, rounds[x], rounds['err_E0'], ylow=rounds['err_E0_low'], yhigh=rounds['err_E0_high'], color=color)
+    points = [] if ends.empty else [point for _, point in rows_at(ends, at).iterrows()]
+    for point in points:
+        ax.plot([point[x_end]], [point['err']], ls='none', markerfacecolor='none', **{**style, 'markersize': 7})
+        plots.error_bars(ax, [point[x_end]], [point['err']], ylow=[point['err_low']], yhigh=[point['err_high']], color=color)
+    return [(point[x_end], point['err']) for point in points]
+
+
 def rounds_decided_during_the_run_trajectories(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """``[[rounds_decided_during_the_run.trajectory]]`` (owner, 2026-11-21): per declared group, the error of each round's solve (before any
     rotation) against the shots drawn so far and (owner, 2026-11-24) against the determinants the round diagonalized, one figure each, one point per round and one curve per b (colour, darker for a larger b) and shot allocation
@@ -239,30 +260,17 @@ def rounds_decided_during_the_run_trajectories(study: Study, data: pd.DataFrame,
                 ax = axes[0, j]
                 for curve, repeated in zip(curves, twice):
                     at = {'system': system, **dict(zip(keys, curve))}
-                    g = rows_at(means, at)
-                    if g.empty:
+                    open_ends = round_curve(ax, means, ends, at, x, x_end, color[at[b]], lw=1.1,
+                                            ls=plots.LINESTYLES[scorers.index(curve[1]) % len(plots.LINESTYLES)],
+                                            label=label(curve, repeated) if curve not in named else None)
+                    if open_ends is None:
                         continue
-                    g = g.sort_values('round')
-                    every = (g['seeds'] == g['seeds_of_curve']).to_numpy()
-                    style = dict(color=color[at[b]], marker=plots.scorer_style(curve[1])[2], markersize=4)
-                    ax.plot(g[x], g['err_E0'], ls=plots.LINESTYLES[scorers.index(curve[1]) % len(plots.LINESTYLES)], lw=1.1,
-                            markevery=list(every), label=label(curve, repeated) if curve not in named else None, **style)
                     named.add(curve)
-                    ax.plot(g[x][~every], g['err_E0'][~every], ls='none', alpha=.35, **style)
-                    plots.error_bars(ax, g[x], g['err_E0'], ylow=g['err_E0_low'], yhigh=g['err_E0_high'], color=style['color'])
-                    for frame, px, y, marks in ((ends, x_end, 'err', None), (stops, x, 'err_E0', stop_levels)):
-                        if frame.empty:
-                            continue
-                        for _, point in rows_at(frame, at).iterrows():
-                            if marks is None:
-                                ax.plot([point[px]], [point[y]], ls='none', markerfacecolor='none', **{**style, 'markersize': 7})
-                            else:
-                                ax.plot([point[px]], [point[y]], ls='none', color='black', markersize=7,
-                                        marker=STOP_MARKERS[marks.index(point[eps1]) % len(STOP_MARKERS)])
-                            plots.error_bars(ax, [point[px]], [point[y]], ylow=[point[f'{y}_low']], yhigh=[point[f'{y}_high']],
-                                             color=style['color'] if marks is None else 'black')
-                            if marks is None:
-                                curve_ends.append((ax, rows_at(finals, at), point[px], point[y], style['color']))
+                    curve_ends += [(ax, rows_at(finals, at), px, py, color[at[b]]) for px, py in open_ends]
+                    for _, point in (() if stops.empty else rows_at(stops, at).iterrows()):
+                        ax.plot([point[x]], [point['err_E0']], ls='none', color='black', markersize=7,
+                                marker=STOP_MARKERS[stop_levels.index(point[eps1]) % len(STOP_MARKERS)])
+                        plots.error_bars(ax, [point[x]], [point['err_E0']], ylow=[point['err_E0_low']], yhigh=[point['err_E0_high']], color='black')
                 _reference_curves(ax, study, reference, hci if x_reference == 'mean_dim' else pd.DataFrame(), system, x_reference, label=j == 0)
                 # the lines are each round's solve, before any rotation; the open markers and the headline, after the final rotation
                 plots.loglog(ax, xlabel, ERROR, chem=study.chem_acc_ha)
@@ -403,20 +411,11 @@ def rounds_decided_during_the_run_smallest_and_largest_b(study: Study, data: pd.
                 for scorer in scorers:
                     for level in extremes:
                         at = {'system': system, 'scorer': scorer, b: level}
-                        g = rows_at(means, at).sort_values('round')
-                        if g.empty:
-                            continue
-                        every = (g['seeds'] == g['seeds_of_curve']).to_numpy()
-                        style = dict(color=colors[scorer], marker=plots.scorer_style(scorer)[2], markersize=4)
                         name = f'{decided.tick_label({"column": "scorer"}, scorer)}; $b = {decided.power_of_ten(level)}$'
-                        ax.plot(g[x], g['err_E0'], ls=styles[level], lw=1.2, markevery=list(every), label=name if i == j == 0 else None, **style)
-                        ax.plot(g[x][~every], g['err_E0'][~every], ls='none', alpha=.35, **style)
-                        plots.error_bars(ax, g[x], g['err_E0'], ylow=g['err_E0_low'], yhigh=g['err_E0_high'], color=style['color'])
-                        for _, point in rows_at(ends, at).iterrows():
-                            ax.plot([point[x_end]], [point['err']], ls='none', markerfacecolor='none', **{**style, 'markersize': 7})
-                            plots.error_bars(ax, [point[x_end]], [point['err']], ylow=[point['err_low']], yhigh=[point['err_high']],
-                                             color=style['color'])
-                            stop_label(ax, rows_at(finals, at), point[x_end], point['err'], style['color'])
+                        open_ends = round_curve(ax, means, ends, at, x, x_end, colors[scorer], ls=styles[level], lw=1.2,
+                                                label=name if i == j == 0 else None)
+                        for px, py in open_ends or ():
+                            stop_label(ax, rows_at(finals, at), px, py, colors[scorer])
                 _reference_curves(ax, study, reference, hci if x_reference == 'mean_dim' else pd.DataFrame(), system, x_reference,
                                   label=i == j == 0)
                 threshold_lines(ax, drawn[drawn.system.astype(str) == system], study)
