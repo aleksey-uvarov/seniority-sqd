@@ -1,36 +1,6 @@
-"""The curated figures of a study: a handful of families, each one function over the run table or the
-CSVs the analysis modules wrote, faceted only by the knobs that vary in the data.
-
-    figures/benchmark/     the declared headline scorer (exact PT at the study's default R) against UCJ-SQD, HCI and non-adaptive uniform
-                           shot allocation over every state (in every benchmark error figure), with adaptive sampling over a fixed set of
-                           sectors when ``[benchmark.fixed_sectors]`` declares it, the headline with flat draws within each state when
-                           ``[benchmark.flat_draws_within_each_state]`` declares it and the headline's sector admission with shots uniform
-                           over the active states when ``[benchmark.uniform_shots_over_active_states]`` declares it, error against shots and
-                           against dimension, one panel per system; the same against every QSENSE configuration [benchmark.variants] keeps
-                           (the variants figures); UCJ reps, HCI seeds
-    figures/ablations/     one figure per declared ``[[ablation]]`` (one knob switched on/off; ``curves_by`` draws e.g. the scorers as curves)
-    figures/diagnostics/   every scorer at every round count (error against shots and dimension), one figure per declared ``[[comparison]]``
-                           (categorical variants of one knob); one figure per system (owner, 2026-10-24: more figures, not more panels) of the
-                           wrong-spin heatmap, seniority weights, round errors against funded states (and the number of UCSF states), the
-                           per-round sector shots and new determinants; one figure per number of rounds R (a row per system, a column per score)
-                           of the round scores (mean and median of the allocation and the two admission scores per round) and their
-                           distribution; with ``[diagnostics] statistical_and_sampling_figures = true`` also round shares, seniority shot share,
-                           runtime, log-normality and residual Q-Q; with ``[diagnostics] subspace_state_analyses = true`` (sqdlab.round_states)
-                           one figure per R (a panel per system on one scale) of the infidelity of psi_0 by round, the expected subspace energy by
-                           round and the infidelity against it, the final state after the rotation as stars; with ``[diagnostics]
-                           baseline_state_analyses = true`` (sqdlab.baseline_states) the first two also draw the UCJ circuit state, the UCJ-SQD
-                           final states and the HCI state nearest each final subspace in size
-
-Most figures have systems as columns; each is written as PDF and PNG, with a ``.tex`` next to it (``sqdlab.provenance``). Curves are
-means over independent replicates (the geometric mean of an error, ``stats.FIGURE_ERROR_MEAN``; the arithmetic mean of shots and
-dimensions) with one-SD error bars, and no replicate is drawn (owner, 2026-11-23); a legend names what tells its curves apart,
-and what they share (rounds, angle source, replicate counts, ...) goes to the box above the figure and to the caption (``plots.legend_below``).
-Every dimension plot draws a dotted line for the Hilbert-space dimension and a dashed one for the full seniority sectors of each set in use,
-named on the line. Line styles follow one convention: the smallest round count is solid, the next dashed (``line_styles``); in a figure of
-sector-admission runs the line style is the admission score instead, and the round count is told apart by colour (one scorer) or open
-markers (the variants figure); several uniform-sampling seniority sets differ by line style; UCJ-SQD is a solid black line, HCI dotted. The
-two headline figures give every curve its own colour and marker (``plots.HEADLINE_STYLES``, :func:`headline_curve_styles`). Nothing
-is pooled across settings: a setting that varies inside a panel is an error in the declaration, not something the figure averages over.
+"""The curated figures of a study: :func:`run` draws every family registered with ``@figure_family`` (the ``figures_*`` modules) and
+writes each figure's ``.tex``. Curves are means over replicates with one-SD error bars; legends name what tells curves apart, the box what
+they share.
 """
 from __future__ import annotations
 from pathlib import Path
@@ -43,8 +13,9 @@ from .provenance import Provenance, all_figures_tex, write_figure_tex
 from .store import read
 from .extension_points import figure_families
 from .figures_shared import _REPORT_PREFIX, _SECTOR_KINDS, _SPIN_TARGETED, _STUDY
-# read as sqdlab.figures.<name> by scripts under experiments/ (the figures of 2026-11-24)
-from .figures_shared import DIMENSION, ERROR, SHOTS_OF_THE_RUN, SHOTS_UP_TO_THE_ROUND, dimension_lines, figure_hci, hci_curves, hci_options  # noqa: F401
+# read as sqdlab.figures.<name> by scripts under experiments/
+from .figures_shared import (DIMENSION, ERROR, SHOTS_OF_THE_RUN, SHOTS_UP_TO_THE_ROUND, dimension_lines, figure_hci, hci_curves,  # noqa: F401
+                             hci_options)
 
 
 def all_figures_name(prefix: str) -> str:
@@ -54,10 +25,8 @@ def all_figures_name(prefix: str) -> str:
 
 def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None, provenance: Provenance | None = None,
         prefix: str | None = None) -> pd.DataFrame:
-    """Draw every family and write the ``.tex`` next to each figure and ``figures/<prefix>_all_figures.tex``; returns the index (figure,
-    description) the README lists. ``provenance`` (built by the report) states the code regimes of the data in the captions; ``prefix`` is the
-    report's file prefix (``plots.report_prefix``, computed here when not given). The module state the figure families read (the study, its spin
-    targeting and sector kinds, the prefix, the angle source the legends leave unnamed) holds for this call only."""
+    """Draw every registered family, write each figure's ``.tex`` and the collecting ``all_figures.tex``; return the README's index.
+    ``provenance``: the captions' provenance (built here when absent); ``prefix``: the report's file prefix (computed when absent)."""
     output = Path(output_dir or study.output_dir)
     data = prepare(runs, study)
     headline_angles = role_curves(read(output, 'cells'), 'headline').get('angles', pd.Series(dtype=str)).dropna().unique()
