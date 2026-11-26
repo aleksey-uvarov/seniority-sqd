@@ -160,6 +160,16 @@ def rows_at(frame: pd.DataFrame, at: Mapping[str, Any]) -> pd.DataFrame:
     return frame[mask]
 
 
+# the x axes of the trajectory figures: (file-name token, the rounds' column, the final runs' column, the headline's column, the axis
+# label, the caption's text of a round's x and of a final run's x)
+TRAJECTORY_AXES: tuple[tuple[str, str, str, str, str, str, str], ...] = (
+    ('error_by_round_vs_shots_so_far', 'shots_cumulative', 'shots_used', 'shots', SHOTS_UP_TO_THE_ROUND,
+     'the shots drawn up to and including the round (summed over rounds 1 to r)', 'total shots of the run'),
+    ('error_by_round_vs_dimension', 'cumulative_unique_dets', 'dim', 'mean_dim', DIMENSION_OF_THE_ROUND,
+     'the determinants the round diagonalized (sampled so far, with their spin partners; at the last round, the run\'s dimension)',
+     'dimension of the final solve'))
+
+
 def round_curve(ax: Axes, means: pd.DataFrame, ends: pd.DataFrame, at: Mapping[str, Any], x: str, x_end: str, color: Any,
                 **line: Any) -> list[tuple[float, float]] | None:
     """Draws one trajectory curve at ``at`` and its open final error; returns the open markers' (x, error), None without rounds.
@@ -202,10 +212,10 @@ def rounds_decided_during_the_run_trajectories(study: Study, data: pd.DataFrame,
             continue
         keys = ['condition', 'scorer', *decided.varying_levels(drawn, ['system', 'condition', 'scorer'])]
         means = decided.mean_trajectories(drawn, ['system', *keys])
-        ends = decided.means_over_seeds(finals, ['system', *keys], ['err'], ['shots_used', 'dim'])
+        ends = decided.means_over_seeds(finals, ['system', *keys], ['err'], [final_x for _, _, final_x, *_ in TRAJECTORY_AXES])
         eps1 = declared[group['stops_marked']]['column'] if 'stops_marked' in group else None
         stops = (decided.means_over_seeds(stopped.sort_values('round').groupby('run').tail(1), ['system', *keys, eps1], ['err_E0'],
-                                          ['shots_cumulative', 'cumulative_unique_dets'])
+                                          [rounds_x for _, rounds_x, *_ in TRAJECTORY_AXES])
                  if eps1 and len(stopped) else pd.DataFrame())
         stop_levels = sorted(stops[eps1].unique(), reverse=True) if len(stops) else []
         # colour: b on the ramp of the group's shot policy; marker and line style: the allocation scorer
@@ -229,13 +239,7 @@ def rounds_decided_during_the_run_trajectories(study: Study, data: pd.DataFrame,
         held = [decided.level_label(declared[name], level) for name, level in group.get('held', {}).items()]
         if eps1:
             held.append(decided.level_label(declared[group['stops_marked']], min(declared[group['stops_marked']]['levels'])))
-        # (name, rounds' x, final runs' x, reference's x, axis label, caption text of a round's x and of a final run's x)
-        for kind, x, x_end, x_reference, xlabel, x_text, x_end_text in (
-                ('error_by_round_vs_shots_so_far', 'shots_cumulative', 'shots_used', 'shots', SHOTS_UP_TO_THE_ROUND,
-                 'the shots drawn up to and including the round (summed over rounds 1 to r)', 'total shots of the run'),
-                ('error_by_round_vs_dimension', 'cumulative_unique_dets', 'dim', 'mean_dim', DIMENSION_OF_THE_ROUND,
-                 'the determinants the round diagonalized (sampled so far, with their spin partners; at the last round, the run\'s dimension)',
-                 'dimension of the final solve')):
+        for kind, x, x_end, x_reference, xlabel, x_text, x_end_text in TRAJECTORY_AXES:
             fig, axes = panels(study, systems, panel=(4.8, 3.9))
             named, curve_ends = set(), []
             for j, system in enumerate(systems):
@@ -371,14 +375,13 @@ def rounds_decided_during_the_run_smallest_and_largest_b(study: Study, data: pd.
         finals = finals[finals[b].astype(float).isin(extremes)]
         keys = ['system', 'scorer', b]
         means = decided.mean_trajectories(drawn, keys)
-        ends = decided.means_over_seeds(finals, keys, ['err'], ['shots_used', 'dim'])
+        ends = decided.means_over_seeds(finals, keys, ['err'], [final_x for _, _, final_x, *_ in TRAJECTORY_AXES])
         scorers = sorted(set(drawn.scorer), key=lambda s: (s != 'en_noamp', s))
         colors = {scorer: OPTION_COLORS[i % len(OPTION_COLORS)] for i, scorer in enumerate(scorers)}
         styles = {level: ('-', '--')[i] for i, level in enumerate(extremes)}
         systems = systems_of(study, drawn)
         fig, axes = plots.grid(2, len(systems), panel=(4.8, 3.9))
-        for i, (x, x_end, x_reference, xlabel) in enumerate((('shots_cumulative', 'shots_used', 'shots', SHOTS_UP_TO_THE_ROUND),
-                                                             ('cumulative_unique_dets', 'dim', 'mean_dim', DIMENSION_OF_THE_ROUND))):
+        for i, (_, x, x_end, x_reference, xlabel, _, _) in enumerate(TRAJECTORY_AXES):
             for j, system in enumerate(systems):
                 ax = axes[i, j]
                 for scorer in scorers:
@@ -546,6 +549,11 @@ def rounds_decided_during_the_run_decisions(study: Study, data: pd.DataFrame, ou
     return made
 
 
+# the x axes of the factor and policy decision figures: (the runs' column, the stored headline's column, the axis label)
+DECISION_AXES: tuple[tuple[str, str, str], ...] = (('shots_used', 'shots', SHOTS_OF_THE_RUN + ' (mean)'),
+                                                   ('dimension', 'mean_dim', DIMENSION + ' (mean)'))
+
+
 def rounds_decided_during_the_run_factor_decisions(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws per factor decision the error after rotation against shots and dimension: a curve per design and level through b."""
     every_scorer = read(output, 'factorial_runs')
@@ -573,8 +581,7 @@ def rounds_decided_during_the_run_factor_decisions(study: Study, data: pd.DataFr
         prefixes = factor['column'] == decided.EPSILON_1      # the levels at one b are the same runs, stopped at different rounds
         fig, axes = plots.grid(len(systems), 2, panel=(4.8, 3.7))
         for i, system in enumerate(systems):
-            for j, (x, reference_x, xlabel) in enumerate((('shots_used', 'shots', SHOTS_OF_THE_RUN + ' (mean)'),
-                                                          ('dimension', 'mean_dim', DIMENSION + ' (mean)'))):
+            for j, (x, reference_x, xlabel) in enumerate(DECISION_AXES):
                 ax = axes[i, j]
                 for design in series:
                     ls, marker = styles[design['name']]
@@ -1038,8 +1045,7 @@ def rounds_decided_during_the_run_policy_decisions(study: Study, data: pd.DataFr
                  for option, design in zip(curves.option, curves.design)}
         fig, axes = plots.grid(len(systems), 2, panel=(4.8, 3.7))
         for i, system in enumerate(systems):
-            for j, (x, reference_x, xlabel) in enumerate((('shots_used', 'shots', SHOTS_OF_THE_RUN + ' (mean)'),
-                                                          ('dimension', 'mean_dim', DIMENSION + ' (mean)'))):
+            for j, (x, reference_x, xlabel) in enumerate(DECISION_AXES):
                 ax = axes[i, j]
                 for option in options:
                     g = curves[(curves.option == option) & (curves.system.astype(str) == system)].sort_values('b')
