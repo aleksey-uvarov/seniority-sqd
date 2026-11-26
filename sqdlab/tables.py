@@ -53,6 +53,7 @@ def error_cell(geom_mean: float, sem: float, chem_acc: float, *, bold: bool = Fa
 
 
 def dim_cell(mean: float, std: float) -> str:
+    """A dimension cell: the mean to four significant figures, +- the standard deviation."""
     if pd.isna(mean):
         return '--'
     return sig(mean, 4) + (rf' $\pm$ {sig(std)}' if pd.notna(std) else '')
@@ -107,6 +108,7 @@ def write(out: TableDir, name: str, frame: pd.DataFrame, caption: str, *, long: 
 
 
 def ordered_index(scorer: str) -> int:
+    """A scorer's place in the declared scorer order; an undeclared scorer comes last."""
     return SCORER_ORDER.index(scorer) if scorer in SCORER_ORDER else len(SCORER_ORDER)
 
 
@@ -284,10 +286,12 @@ def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, ou
 
 
 def comparison_tables(study: Study, data: pd.DataFrame, out: TableDir) -> list[str]:
+    """Write one table per declared comparison; returns the names written."""
     return [name for spec in contrast_specs(study, 'comparison') for name in ablation_table(study, spec, data, out, 'comparison')]
 
 
 def ablation_tables(study: Study, data: pd.DataFrame, tests: pd.DataFrame, by_shots: pd.DataFrame, out: TableDir) -> list[str]:
+    """Write one table per declared ablation and the table of their tests; returns the names written."""
     made = [name for spec in contrast_specs(study, 'ablation') for name in ablation_table(study, spec, data, out, 'ablation', by_shots, tests)]
     if len(tests):
         tested_apart = [c for c in ('scorer', 'angles', 'rounds') if c in tests and tests[c].notna().any()]       # curves_by values, each tested on its own
@@ -305,6 +309,7 @@ def ablation_tables(study: Study, data: pd.DataFrame, tests: pd.DataFrame, by_sh
 # ── baselines and diagnostics ─────────────────────────────────────────────────────────────────
 
 def baseline_tables(ucj: pd.DataFrame, accuracy: pd.DataFrame, study: Study, out: TableDir) -> list[str]:
+    """Write UCJ-SQD's error by repetition layers and the dimension at chemical accuracy; returns the names written."""
     made = []
     if len(ucj):
         rows = []
@@ -460,6 +465,7 @@ def software(out: TableDir) -> list[str]:
 
 
 def diagnostic_tables(study: Study, output: Path, out: TableDir) -> list[str]:
+    """Write the seniority weights and the rotation logs; returns the names written."""
     made = []
     weights = read(output, 'seniority_weights')
     if len(weights):
@@ -720,6 +726,7 @@ def rounds_decided_during_the_run_policy_tables(study: Study, output: Path, out:
     seeds = decided.seeds_text(read(output, 'factorial_runs'), study)
 
     def option(text: str) -> str:
+        """``text`` with the design name it starts with replaced by the design's label."""
         return next((text.replace(name, label, 1) for name, label in names.items() if text.startswith(name)), text)
 
     written = []
@@ -949,6 +956,7 @@ def rounds_decided_during_the_run_supporting_tables(study: Study, output: Path, 
     seeds = decided.seeds_text(runs, study)
 
     def term(name: str) -> str:
+        """A variance term with each factor's label in place of its name."""
         return ' x '.join(declared[p]['label'] if p in declared else p for p in str(name).split(' x '))
 
     shares = decided.variance_shares(runs, study)
@@ -994,6 +1002,7 @@ def all_tables_name(prefix: str) -> str:
 
 
 def all_tables(made: Mapping[str, list[str]]) -> str:
+    """The LaTeX document that inputs every table written, a section per family."""
     text = ('\\documentclass{article}\n\\usepackage[margin=1.5cm,landscape]{geometry}\n\\usepackage{booktabs}\n\\usepackage{longtable}\n'
             '\\usepackage[T1]{fontenc}\n\\begin{document}\n\\scriptsize\n\\setlength{\\tabcolsep}{3pt}\n')
     for family, names in made.items():
