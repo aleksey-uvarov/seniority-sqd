@@ -77,20 +77,7 @@ def contrast_panel(ax: Axes, frame: pd.DataFrame, spec: Mapping[str, Any], study
             xs = summary.index if x == 'shots' else summary[x]
             plots.curve(ax, xs, summary.error_mean, **plots.uncertainty(summary, x, 'error_mean'), color=color, label=label, marker=marker, ls=ls)
     if reference is not None and len(reference) and not as_bars:
-        same = [frame[c].dropna().unique() for c in ('angles', 'senset', 'pp_rot')]
-        if all(len(v) == 1 for v in same):
-            uniform_set = study.sections.get('benchmark', {}).get('uniform_senset', same[1][0])
-            rows = reference[(reference.angles == same[0][0]) & (reference.senset == uniform_set) & (reference.pp_rot == same[2][0])]
-            spin = frame['enforce_spin_symmetry'].dropna().unique() if 'enforce_spin_symmetry' in frame else []
-            if len(spin) == 1 and 'enforce_spin_symmetry' in rows:      # the uniform baseline solved as the drawn runs (spin-targeted or not), when the study has it
-                matching = rows[rows.enforce_spin_symmetry.fillna(False).astype(bool) == bool(spin[0])]
-                rows = matching if len(matching) else rows
-            if len(rows):
-                summary = summarize(rows, ['shots']).sort_values('shots')
-                _, color, marker = plots.scorer_style('uniform')
-                plots.curve(ax, summary['shots'] if x == 'shots' else summary[x], summary.error_mean, **plots.uncertainty(summary, x, 'error_mean'),
-                            color=color, marker=marker, label=plots.curve_label(f'{plots.uniform_label(rows.get("senset"))}, reference',
-                                                                                angles=rows.get('angles'), counts=summary.n))
+        uniform_reference_curve(ax, frame, reference, study, x)
     if as_bars:
         ax.set_xticks(np.arange(len(budgets)) + .4 - .4 / max(len(curves), 1), [shots_label(b) for b in budgets])
         ax.set(yscale='log', xlabel=SHOTS, ylabel=ERROR)
@@ -99,6 +86,26 @@ def contrast_panel(ax: Axes, frame: pd.DataFrame, spec: Mapping[str, Any], study
         if x == 'mean_dim':
             dimension_lines(ax, study, str(frame.system.iloc[0]), frame, colors=level_colors if factor == 'senset' else None)
         plots.loglog(ax, AXES[x], ERROR, chem=study.chem_acc_ha)
+
+
+def uniform_reference_curve(ax: Axes, frame: pd.DataFrame, reference: pd.DataFrame, study: Study, x: str) -> None:
+    """Draws uniform sampling (``reference``) beside a panel's curves when they share one angle source, seniority set and rotation."""
+    same = [frame[c].dropna().unique() for c in ('angles', 'senset', 'pp_rot')]
+    if not all(len(v) == 1 for v in same):
+        return
+    uniform_set = study.sections.get('benchmark', {}).get('uniform_senset', same[1][0])
+    rows = reference[(reference.angles == same[0][0]) & (reference.senset == uniform_set) & (reference.pp_rot == same[2][0])]
+    spin = frame['enforce_spin_symmetry'].dropna().unique() if 'enforce_spin_symmetry' in frame else []
+    if len(spin) == 1 and 'enforce_spin_symmetry' in rows:      # uniform solved as the drawn runs (spin-targeted or not), when the study has it
+        matching = rows[rows.enforce_spin_symmetry.fillna(False).astype(bool) == bool(spin[0])]
+        rows = matching if len(matching) else rows
+    if not len(rows):
+        return
+    summary = summarize(rows, ['shots']).sort_values('shots')
+    _, color, marker = plots.scorer_style('uniform')
+    plots.curve(ax, summary['shots'] if x == 'shots' else summary[x], summary.error_mean, **plots.uncertainty(summary, x, 'error_mean'),
+                color=color, marker=marker, label=plots.curve_label(f'{plots.uniform_label(rows.get("senset"))}, reference',
+                                                                    angles=rows.get('angles'), counts=summary.n))
 
 
 def draw_contrast(study: Study, spec: Mapping[str, Any], frame: pd.DataFrame, combos: list[dict[str, Any]], systems: list[str], *,
