@@ -484,7 +484,7 @@ With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_s
   `singlet = true` (2026-11-23; off by default and in every study, owner) also runs the grid with the singlet enforced
   (`experiments/fe2s2_hci_seed_comparison.grow_pyci_hci_singlet`: spin completion and the lowest root of H + S² at every iteration,
   as main.py's `--enforce_spin_symmetry`; its own cache identity) into `csv/hci_singlet.csv`, which only the figures read
-  (`figures.figure_hci`: drawn dashed beside the any-spin curve); every comparison with HCI reads `csv/hci.csv`.
+  (`figures_shared.figure_hci`: drawn dashed beside the any-spin curve); every comparison with HCI reads `csv/hci.csv`.
 
 ### 3.13 Sweep orchestration — ACTIVE
 
@@ -533,6 +533,25 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
 
 ### 3.14 Analysis and reporting
 
+**Layout since the refactor of 2026-11-25/26** (branch `sqdlab-before-refactor-2026-11-25`; every report drawn again and compared file
+by file with the one of the snapshot `50b67baa`):
+- `figures.py` is split by figure family: `figures_shared.py` (`Made`, `emit`, the shared curve, legend and dimension-line helpers),
+  `figures_benchmark.py`, `figures_ablations_and_comparisons.py`, `figures_diagnostics.py`,
+  `figures_subspace_states_and_round_scores.py`, `figures_rounds_decided_during_the_run.py`, `figures_configurations.py`,
+  `figures_label_placement.py`, `figures_setting_diagnostics.py`, `figures_benchmark_after_every_round.py`; `figures.py` keeps `run`.
+- The core names no part. An analysis step, a figure family and a table family register themselves (`sqdlab/extension_points.py`:
+  `@analysis_step(position)`, `@figure_family(position)`, `@table_family(name, position)`), and `report._run`, `figures.run` and
+  `tables.run` run what is registered, in ascending position (the positions keep the order of the steps, figures and tables of a
+  report). `extension_points.import_every_module` imports each module of the package first, so a new part is a new decorated function
+  in any module. Each analysis module keeps its `run` with explicit arguments; its registered `step_of_a_report(inputs: ReportInputs)`
+  calls it. Tested in `test_sqdlab_extension_points.py`.
+- Moved to break import cycles hidden by imports inside functions: `log_log_interpolation` to `stats`, `is_level` to `analysis`,
+  `_cached` and `file_hash` to `store`, `DEFAULT_SOLVER_TOL_HA` to `registry`; the old modules still give the names. Two such imports
+  remain: `registry -> layout` (`repo_relative`) and `seniority -> dmrg`.
+- Rules of the code since then (owner, 2026-11-25): every function type-hinted; a comment or docstring of about 20 words; cases picked
+  by a name in a module-level table of records; no part named by the core.
+The function names below are given with the module that defines them now.
+
 - `sqdlab/` (ACTIVE): `registry.py` (single source of truth for knobs/methods), `config.py`, `load.py`,
   `references.py` (FCI per FCIDUMP, frame identity by integrals; PyCI below `MATRIX_FREE_MIN_DETS = 1_000_000` determinants, PySCF
   matrix-free `direct_spin1` above, convergence checked, bug ledger R-42), `analysis.py`, `stats.py`, `benchmark.py`,
@@ -576,7 +595,7 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   set from round 1), `expandingsectors` (sector growth or admission) or `fixed_and_expandingsectors`; a figure by the adaptive curves it draws
   (uniform sampling alone: fixed; no QSENSE curve, e.g. UCJ reps or the seniority weights: no kind), every other file by the declared headline
   (`plots.report_prefix`). Panel titles carry the same kind after the system name (`plots.mark_sector_kinds`). Figures and tables are named when
-  written (`figures.emit`, `tables.write`, `<prefix>_all_figures.tex`, `<prefix>_all_tables.tex`), `csv/*.csv` and the `.md` reports renamed by
+  written (`figures_shared.emit`, `tables.write`, `<prefix>_all_figures.tex`, `<prefix>_all_tables.tex`), `csv/*.csv` and the `.md` reports renamed by
   `report.prefix_files` once the analysis modules have read them back (so the modules and their tests keep the bare names); `README.md`, the
   fairness manifest and `raw/<experiment>.csv` keep theirs. Legends: the
   study's headline angle source (`plots.UNNAMED_ANGLES`, EN-CSF) is never named, the box states it (or "unless a legend entry names another
@@ -596,18 +615,18 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   one-panel figure the legend text is 20 % smaller (`plots.ONE_PANEL_LEGEND_FACTOR`, owner 2026-10-27; two-line entries are fine). A log x
   axis spanning less than a decade keeps matplotlib's minor-tick labels (`plots.loglog`).
   Since 2026-10-26 (owner: less cluttered legends and figures) a reference line (`plots.reference_line`: chemical accuracy, the dimension
-  lines, the admission threshold, the number of UCSF states) has no legend entry: `figures.emit` names it on the line itself
+  lines, the admission threshold, the number of UCSF states) has no legend entry: `figures_shared.emit` names it on the line itself
   (`plots.name_reference_lines`, once the figure is drawn: at the end or side where the name covers the fewest data points, no other name and no
   other reference line; dimension lines are named `Hilbert space` and `$\Omega \in \{...\}$ sectors`). The HCI threshold labels go the same
   way, before the legends (`plots.place_point_labels`, 2026-10-27: a corner or side of the point covering the fewest markers, no other text,
   inside the panel). HCI is data and keeps its entry. A
   legend names only what tells its curves apart (`plots.shared_legend_parts`, at legend time): a part of an entry (cut at top-level `, `/`; `)
   goes to the box when every entry stating its kind states the same and no entry of the same family lacks it; the first part never moves,
-  and nothing moves when two entries would read the same (`figures.shared_lines` formats them, e.g. `UCJ-SQD: reps = 3`). Since 2026-10-26
+  and nothing moves when two entries would read the same (`figures_shared.shared_lines` formats them, e.g. `UCJ-SQD: reps = 3`). Since 2026-10-26
   (owner): the shot allocation scorer never moves (`plots.LEGEND_KEEPS`); replicate and seed counts always leave the legend
   (`plots.REPLICATE_KINDS`, kept only when they alone tell two entries apart) and are stated exactly, never as a range, in both the box and
-  the caption (`figures.count_lines`, e.g. `Replicates: 3; 5 for “UCJ-SQD”`, curve names quoted; a count that changes with the budget as `3 (5 at 1e8)`,
-  `plots.replicates_text`). The round-state and round-score figures state their seeds per budget and panel (`figures.seed_lines`, e.g.
+  the caption (`figures_shared.count_lines`, e.g. `Replicates: 3; 5 for “UCJ-SQD”`, curve names quoted; a count that changes with the budget as `3 (5 at 1e8)`,
+  `plots.replicates_text`). The round-state and round-score figures state their seeds per budget and panel (`figures_shared.seed_lines`, e.g.
   `Seeds: 10^8: 1 (N2 1.10 Å), 3 (N2 2.50 Å)`), passed to `emit(..., replicates=...)`; `Made.replicates` carries the lines to the `.tex`.
   `[study] fixed_conditions_in_caption = true` (off by default) puts the box's lines in each figure's `.tex` caption ("Held fixed: ...", math
   kept: `latex.escape_outside_math`) instead of on the figure; the counts are then in the caption once. Captions and table labels go through
@@ -625,14 +644,14 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   `stats.FIGURE_ERROR_MEAN`: `'geometric'` (the owner's choice: the bars a factor exp(SD of the logs)) or `'arithmetic'` (bars +/- SD).
   `analysis.summarize` adds its `error_mean`/`error_low`/`error_high` beside the geometric columns the tables keep. Shots and dimensions
   are arithmetic means. The `[benchmark.figures] drop_replicate_points` key is gone.
-  Figures with too many panels (owner, 2026-10-26) are split along a natural factor: `figures.sector_rounds` draws one figure per
+  Figures with too many panels (owner, 2026-10-26) are split along a natural factor: `figures_diagnostics.sector_rounds` draws one figure per
   experiment (a column per system, a row per allocation scorer and separating knob); the three state figures one per EN-CSF angle reference when the panels hold
-  several (`figures.angle_reference_parts`, via `round_runs.csv`; Fe2S2 (10e,10o): R = 5 6 + 6 panels, R = 3 9 + 8); ablations and
-  comparisons one per system when systems x blocks exceed `figures.MAX_PANELS` (6); each split figure's file name carries the factor
-  (`_angleref_<reference>`, `_<system>`, or the experiment's `figures.experiment_tokens`: its name without the start every experiment of the
+  several (`figures_subspace_states_and_round_scores.angle_reference_parts`, via `round_runs.csv`; Fe2S2 (10e,10o): R = 5 6 + 6 panels, R = 3 9 + 8); ablations and
+  comparisons one per system when systems x blocks exceed `figures_ablations_and_comparisons.MAX_PANELS` (6); each split figure's file name carries the factor
+  (`_angleref_<reference>`, `_<system>`, or the experiment's `figures_diagnostics.experiment_tokens`: its name without the start every experiment of the
   report shares, since full names exceed the 255-character file name limit). The 3 x 3 round-score grids stay. Geometric means over seeds
   (`figures.geometric`) never drop a value: a point with a seed at or below zero has no mean (a gap in the line), those seeds are triangles
-  on the bottom axis (`figures.nonpositive_marks`), and the caption counts such points per panel (`figures.gap_text`).
+  on the bottom axis (`figures_shared.nonpositive_marks`), and the caption counts such points per panel (`figures_subspace_states_and_round_scores.gap_text`).
   Since 2026-10-26 (owner: no CSV that another one holds, nothing nobody reads) a report writes about 22 CSVs (N2 (10e,14o): 58 MB to 5 MB).
   Gone: `figures_index` (the README lists the figures), `load_issues` (now in `diagnostics.md`), `round_issues` and `round_state_issues` (now in
   `round_diagnostics.md`, when there are any), `lognormality` (its result is in `diagnostics.md`), `spin` (per run in `raw/`), `state_allocation`,
@@ -656,7 +675,7 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   `[benchmark] headline_caption_note` (2026-11-10; a string, off unless declared) ends both headline captions, for what the curves cannot show
   (Fe2S2: why the uniform curve is flat, bug ledger O-36).
   The two headline figures give every curve its own colour and marker (owner, 2026-10-26; `plots.HEADLINE_STYLES`,
-  `figures.headline_curve_styles`): the headline electric blue (a further round count navy), the fixed-sector curve purple, the flat-draw
+  `figures_benchmark.headline_curve_styles`): the headline electric blue (a further round count navy), the fixed-sector curve purple, the flat-draw
   headline green (a further round count dark green), uniform shot allocation red, UCJ-SQD black, HCI pink (HF seed) and grey (AF seed); a headline coloured by seniority set keeps those colours. Every other figure keeps the scorer colours.
   The round tables (`round_metrics`, `sector_shots`, `round_run_links`, `round_score_statistics`, `round_score_histogram`) carry a run id only;
   `round_runs.csv` holds each run's history file and settings, and `store.read_rounds` joins them; `round_score_histogram` keeps only the
@@ -697,10 +716,10 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   `subspace_states.ucsf_vector` / `preparation_quality`); `infidelity_by_round` draws 1 - F_prep of each round's shots as a dashed
   line per budget and of the whole run's shots as open pentagons at R + 0.25, for the runs it draws psi_0 of (owner, 2026-10-27: one
   figure, no separate families). The three per-round state families (`infidelity_by_round`, `expected_energy_by_round`,
-  `infidelity_vs_expected_energy`) draw only the headline's shot allocation scorer and angle reference (`figures.headline_arms`) and
-  are one figure per R and sector admission scorer and threshold (`figures.state_figure_parts`; owner, 2026-10-27: too many panels,
+  `infidelity_vs_expected_energy`) draw only the headline's shot allocation scorer and angle reference (`figures_subspace_states_and_round_scores.headline_arms`) and
+  are one figure per R and sector admission scorer and threshold (`figures_subspace_states_and_round_scores.state_figure_parts`; owner, 2026-10-27: too many panels,
   uniform allocation gives nearly the same states, no fixed-reference angles), with no box and no title above the panels (2026-10-28):
-  `emit(box=False)` puts the box's lines and the experiment (`figures.one_experiment_notes`) in the caption. `tables.final_state_table`
+  `emit(box=False)` puts the box's lines and the experiment (`figures_subspace_states_and_round_scores.one_experiment_notes`) in the caption. `tables.final_state_table`
   (`final_state_fidelity.tex`) gives the final 1 - F of each state of that figure at R for the headline experiment. Shots come from `round_history`; the states
   from `ucsf_states.RunStates.round_preparations`, which keeps each state as the round sampled it and lists a state it cannot rebuild
   (a psi_0-referenced state of a run without an export, a cache miss) with the reason, so its shots are counted missing and no F is
@@ -736,7 +755,7 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   the mean `shots_used` of its replicates, so every table and figure finds it on the shot axis, and it counts as adaptive where a row
   with R does. The round diagnostics that compare by R (`store.read_rounds`) leave such runs out; `rounds.match_file` skips knobs that do
   not apply to a file's run. `[rounds_decided_during_the_run]` (`[[...figure]]` with `name`, `title`, `experiments`;
-  `sqdlab/rounds_decided_during_the_run.py`, `figures.rounds_decided_during_the_run`, `tables.rounds_decided_during_the_run_tables`): per
+  `sqdlab/rounds_decided_during_the_run.py`, `figures_rounds_decided_during_the_run.rounds_decided_during_the_run`, `tables.rounds_decided_during_the_run_tables`): per
   figure group, error after the rotation against the shots used and against the dimension (a curve per experiment and scorer through its
   levels of b or epsilon_1, labelled; replicates at their own shots; the declared headline at fixed N as the reference curve; HCI), the
   lowering of E0 per round (epsilon_1 lines), the shots per round, and each round's error against the shots so far; one table of
@@ -763,7 +782,7 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   `factorial_extension_decision_effects` (the pairs that hold an extension run, for a factor with extension levels;
   `tables.rounds_decided_during_the_run_factor_extension_tables`), and only the configurations figures draw them: hollow while the
   extension's (system, seed) pairs differ from the grid's, drawn like the grid once they match (owner, 2026-11-25); every point with
-  several seeds carries one-SD bars on both axes (`figures.configuration_spreads`, grid and extension pooled per configuration). Since
+  several seeds carries one-SD bars on both axes (`figures_configurations.configuration_spreads`, grid and extension pooled per configuration). Since
   2026-11-25 the extension holds seven seeds, both drawn scorers, and epsilon_1 = 1e-12 Ha as a fourth extension level (runs that go
   on until a round adds no determinant; a run may end with `no_score_left`). Benchmark curves (2026-11-25, `sqdlab/benchmark_curves.py`):
   `[rounds_decided_during_the_run.benchmark_curves]` maps a baseline (`ucj_sqd`, `random_cr`,
@@ -776,7 +795,7 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   accuracy, errors after and before rotation, dimension, shots, rounds, ratios to every reference;
   `tables.rounds_decided_during_the_run_every_setting_table`). `configurations_figures = "one_figure_per_system"` writes one
   configurations figure per system (N2: one per geometry). On the shots axis the frame keeps the range of the QSENSE, stored-headline
-  and UCJ-SQD points, and random-CR is labelled where it leaves it (`figures.keep_the_frame`, `label_where_it_leaves`).
+  and UCJ-SQD points, and random-CR is labelled where it leaves it (`figures_label_placement.keep_the_frame`, `label_where_it_leaves`).
   `benchmark_curves_smallest_shots` (baseline → shots) cuts a curve's low end in the figures and the ratios (the UCJ-SQD curves start
   at 1e3 shots; owner, 2026-11-25). Baselines ending `_pooled_alpha_and_beta_strings` are diagonalized in U × U (the pooled alpha and
   beta strings, bug ledger O-47); a UCJ row carries `pool_alpha_and_beta_strings` (`columns.UCJ_COLUMNS`, absent = off), and pooled
@@ -786,16 +805,16 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   runs of one setting and writes `setting_diagnostics_{states, states_by_round, runs, score_histogram}` (per run and UCSF state, and
   per round: shots, determinants seen, the FCI ground state's weight on the state's determinants and the part of it outside the
   diagonalized space; the per-run checks) and the figures of `figures/diagnostics/`
-  (`figures.rounds_decided_during_the_run_setting_diagnostics`: shots per state, remaining exact weight per state at the end and
+  (`figures_setting_diagnostics.rounds_decided_during_the_run_setting_diagnostics`: shots per state, remaining exact weight per state at the end and
   after every round, round scores and their distribution, error against funded states, sector shots and new determinants per
   round), means over the setting's seeds. A study without these keys gives the report it gave before. Seed
   averages (`means_over_seeds`, `figure_point`, owner 2026-11-23): errors by the figure mean (`stats.FIGURE_ERROR_MEAN`), shots and
   dimensions arithmetic, each with its one-SD error bar. `[[rounds_decided_during_the_run.surface]]`
   (`name`, `title`, `design`, `held`: one level for each factor of the design other than b, epsilon_1 and epsilon_2) → `surface_cells` (the
-  error after rotation, the figure mean over the seeds, at each b, epsilon_1, epsilon_2) → `figures.rounds_decided_during_the_run_surfaces`
+  error after rotation, the figure mean over the seeds, at each b, epsilon_1, epsilon_2) → `figures_configurations.rounds_decided_during_the_run_surfaces`
   (heat maps of b × epsilon_2 per epsilon_1; owner, 2026-11-23: heat maps, no 3-D). A decision between epsilon_1 levels draws
-  sqrt(epsilon_1), the error that epsilon = delta² promises (`figures.promised_errors`, dashed; a heuristic, owner 2026-11-23). A decision
-  between epsilon_2 levels draws the bound's lines instead (`figures.bound_lines`, `admission_line`, `bound_text`): the admission
+  sqrt(epsilon_1), the error that epsilon = delta² promises (`figures_rounds_decided_during_the_run.promised_errors`, dashed; a heuristic, owner 2026-11-23). A decision
+  between epsilon_2 levels draws the bound's lines instead (`figures_rounds_decided_during_the_run.bound_lines`, `admission_line`, `bound_text`): the admission
   term per level (the geometric mean of the runs' certificates, `error_bound_runs.figure_admission_term`) and each curve's bound
   E_adm + Q_{1-gamma} at gamma = `error_bound_runs.FIGURE_GAMMA` (0.35), dashed with open markers. A study
   with a `[rounds_decided_during_the_run]` section draws no benchmark or diagnostics figure (`is_a_study_of_these_runs`): they hold only
@@ -808,36 +827,36 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   D9's front stays in its table. Since 2026-11-24 (owner) it has a row per system and a column per epsilon_2 level, labels the epsilon_1
   levels along one line per panel (the one whose points lie farthest apart), draws its points above the reference curves and leaves out
   the runs with a score floor (in the grids, every run of the lowest-scored policy). The first-run studies (10 and 14 orbitals) draw
-  the same figure from their arms of the highest-scored policy (`figures.rounds_decided_during_the_run_arm_configurations`; one-SD bars on
+  the same figure from their arms of the highest-scored policy (`figures_configurations.rounds_decided_during_the_run_arm_configurations`; one-SD bars on
   both axes where a point has several seeds, the seeds per arm in the box; not D1, which admits by the square root of D_res at the same threshold), both
-  through `figures.configuration_figures`. The two shot allocation scorers the figures draw are also compared seed by seed
+  through `figures_configurations.configuration_figures`. The two shot allocation scorers the figures draw are also compared seed by seed
   (owner, 2026-11-24: the scorer bars' error bars are each scorer's spread over seeds the two share): `scorer_ratio_bars_<design>`
-  (`figures.rounds_decided_during_the_run_scorer_ratios`), bars from 1 of the paired ratio A / B (residual norm not squared / exact PT;
-  `paired_effect_of_levels` over the seeds of each configuration, 95 % Student t interval), a row per quantity (`figures.RATIO_QUANTITIES`:
+  (`figures_rounds_decided_during_the_run.rounds_decided_during_the_run_scorer_ratios`), bars from 1 of the paired ratio A / B (residual norm not squared / exact PT;
+  `paired_effect_of_levels` over the seeds of each configuration, 95 % Student t interval), a row per quantity (`figures_rounds_decided_during_the_run.RATIO_QUANTITIES`:
   error, error over the headline's at the same shots and dimension, shots, dimension); the grid a group per b in a block per sqrt(epsilon_2)
   and a bar per epsilon_1 (the design without a score floor); the first runs a bar per system and pooled, from `arm_decision_effects.csv`
   (`scorer_ratios_of_the_arms`; at 14 orbitals the residual-norm scorer ran at one setting). Every figure of a ratio carries a subtitle
   naming its numerator and denominator (`plots.subtitle`; owner, 2026-11-24): the scorer ratio figures and the two-settings heat maps
-  (`figures.RATIO_DENOMINATORS`). The per-round trajectories (`[[rounds_decided_during_the_run.trajectory]]`) are drawn against the shots drawn so
+  (`figures_rounds_decided_during_the_run.RATIO_DENOMINATORS`). The per-round trajectories (`[[rounds_decided_during_the_run.trajectory]]`) are drawn against the shots drawn so
   far and, since 2026-11-24 (owner), against the diagonalized dimension after each round (`error_by_round_vs_dimension_mean_over_seeds_<group>`:
   round_metrics' `cumulative_unique_dets`, the determinants the round's solve diagonalized, spin partners included; at the last round it
   equals the run's `dim` in all 9,072 N2 grid runs), with HCI and the Hilbert-space line on that axis. `error_by_round_smallest_and_largest_b_<group>`
-  (`figures.rounds_decided_during_the_run_smallest_and_largest_b`, owner 2026-11-24): the same per-round points at the group's smallest
+  (`figures_rounds_decided_during_the_run.rounds_decided_during_the_run_smallest_and_largest_b`, owner 2026-11-24): the same per-round points at the group's smallest
   and largest b only, a row against the shots and a row against the dimension, colour the allocation scorer, line style b, with horizontal
-  lines at the runs' epsilon_1 and sqrt(epsilon_2) in Ha (`figures.threshold_lines`; thresholds for scale, not errors). At 14 orbitals the
+  lines at the runs' epsilon_1 and sqrt(epsilon_2) in Ha (`figures_rounds_decided_during_the_run.threshold_lines`; thresholds for scale, not errors). At 14 orbitals the
   residual-norm scorer ran at b = 10^4 only, so that figure holds exact PT alone. Beside each curve's final marker, how its seeds stopped and how many
-  (`figures.stop_text`, owner 2026-11-24): epsilon_1 (`energy_lowering_below_threshold`), epsilon_2 (`no_score_left` in a run without a
+  (`figures_rounds_decided_during_the_run.stop_text`, owner 2026-11-24): epsilon_1 (`energy_lowering_below_threshold`), epsilon_2 (`no_score_left` in a run without a
   score floor: every admitted state's determinants drawn and no sector above sqrt(epsilon_2)), floor (`no_score_left` with a floor). The
-  per-round figures of every b (`error_by_round_vs_*_mean_over_seeds_<group>`) carry the same labels (`figures.stop_label`), but only on the
-  curves that did not all stop the way most curves did (`figures.common_stop`); the legend names that way. Their eight ends bunch on the
+  per-round figures of every b (`error_by_round_vs_*_mean_over_seeds_<group>`) carry the same labels (`figures_rounds_decided_during_the_run.stop_label`), but only on the
+  curves that did not all stop the way most curves did (`figures_rounds_decided_during_the_run.common_stop`); the legend names that way. Their eight ends bunch on the
   dimension axis, where eight labels overlapped. A paired arm decision whose levels are different runs is drawn as bars (2026-11-24, owner), one bar per
   series at each level, on the log scale of every panel (owner, 2026-11-24: "why not keep log scale"; a linear axis had pushed the
   chemical-accuracy line off the panel and the admission term onto zero): each bar starts at the panel's bottom, a decade at least a
-  quarter decade below everything the panel draws (`figures.bars_from_the_bottom`), so its top is the value; the Hilbert-space line is
+  quarter decade below everything the panel draws (`figures_rounds_decided_during_the_run.bars_from_the_bottom`), so its top is the value; the Hilbert-space line is
   back on the dimension panel and the admission term's dashes sit inside the ε2 bars, named on a white ground. One run stopped at
   different rounds (epsilon_1) keeps its line. The grids' factor decisions of different runs (the shot allocation scorer, epsilon_2, the
   score floor) are also drawn as bars (owner, 2026-11-24: "I need to compare two options ... bar plots are the way to go"):
-  `factor_bars_<decision>_<design>` (`figures.rounds_decided_during_the_run_factor_bars`), a column per system and a row per quantity (error,
+  `factor_bars_<decision>_<design>` (`figures_rounds_decided_during_the_run.rounds_decided_during_the_run_factor_bars`), a column per system and a row per quantity (error,
   dimension, shots), a bar per level at every (epsilon_2, b) combination (for the epsilon_2 decision: (scorer, b)), the other factors at
   their reference levels (one configuration, 7 seeds), and last every setting at once; the curves through b stay. Legend entries keep a
   scorer name of three comma pieces whole (`plots.continues_a_comma_name`; until 2026-11-24 the not-squared residual norm's curve read
@@ -846,7 +865,7 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   first-run labels say `$\sqrt{D_\mathrm{res}}$ > 1e-3 Ha` (the D_res-or-its-root decision keeps `D_res > 1e-6 Ha^2`, its point).
   The box of a new-loop figure leaves out exploration and adaptation (`NOT_USED_BY_RUNS_DECIDED_DURING_THE_RUN`: main.py requires 0 and
   1 of these runs) and, from the five studies' `fixed_conditions`, the UCJ-SQD line (no new-loop figure draws UCJ-SQD). A one-row heat map (the [2Fe-2S] grid) wraps its colour-bar label to the short bar
-  (`figures.colour_bar_label`; it ran off the figure). The results page is built from the reports by
+  (`figures_shared.colour_bar_label`; it ran off the figure). The results page is built from the reports by
   `experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/grid_2026-11-20/readout_decisions.py`.
 
 ### 3.15 Physics primitives — ACTIVE
