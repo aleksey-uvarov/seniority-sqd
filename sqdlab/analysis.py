@@ -233,7 +233,8 @@ def main_subset(study: Study, data: pd.DataFrame, free: tuple[str, ...] = ()) ->
     if not settings or data.empty:
         return data.iloc[0:0]
     held = {k: [v] for k, v in study.held_fixed.items() if k not in free}          # as every figure holds them
-    open_filter = {**settings, "filter": {**exact_pt_filter(study), **held, **{k: v for k, v in settings["filter"].items() if k not in ("system", *free)}}}
+    declared = {k: v for k, v in settings["filter"].items() if k not in ("system", *free)}
+    open_filter = {**settings, "filter": {**exact_pt_filter(study), **held, **declared}}
     return pd.concat([select_subset(group, open_filter)[0] for _, group in data.groupby("system", sort=False)])
 
 

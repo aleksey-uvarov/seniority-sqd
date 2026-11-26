@@ -64,10 +64,7 @@ def _run(study: Study, *, output_dir: str | Path | None, force: bool, dry_run: b
         redraw(study, output, runs, samples, refs, issues, compile_tex=compile_tex, energy=energy)
         return runs
     ucj = attach_errors(load_ucj(study, issues), refs)
-    for name in GENERATED:
-        shutil.rmtree(output / name, ignore_errors=True)
-    for path in [*(output / name for name in GENERATED_FILES), *(p for name in NOTES for p in output.glob(f'*_{name}'))]:
-        path.unlink(missing_ok=True)
+    _remove_earlier_outputs(output)
     (output / 'csv').mkdir(parents=True, exist_ok=True)
     raw.write(runs, samples, ucj, output)
     if runs.empty:
@@ -82,12 +79,27 @@ def _run(study: Study, *, output_dir: str | Path | None, force: bool, dry_run: b
     for step in analysis_steps():
         step(inputs)
     prefix = file_prefix()
-    provenance = Provenance.build(study, refs, runs, issues)
-    figures_made = figures.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
-    tables_made = tables.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
+    figures_made, tables_made = _figures_and_tables(study, output, runs, refs, issues, prefix)
     prefix_files(output, prefix)
     finalize(study, output, prefix, len(runs), len(samples), figures_made, tables_made, compile_tex=compile_tex, energy=energy)
     return runs
+
+
+def _remove_earlier_outputs(output: Path) -> None:
+    """Remove what an earlier report wrote into ``output``: its folders, its top-level files and its prefixed notes."""
+    for name in GENERATED:
+        shutil.rmtree(output / name, ignore_errors=True)
+    for path in [*(output / name for name in GENERATED_FILES), *(p for name in NOTES for p in output.glob(f'*_{name}'))]:
+        path.unlink(missing_ok=True)
+
+
+def _figures_and_tables(study: Study, output: Path, runs: pd.DataFrame, refs: Mapping[str, SystemReference], issues: LoadReport,
+                        prefix: str) -> tuple[pd.DataFrame, dict[str, list[str]]]:
+    """(figures made, tables made) of the report in ``output``, every file named with ``prefix``."""
+    provenance = Provenance.build(study, refs, runs, issues)
+    figures_made = figures.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
+    tables_made = tables.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
+    return figures_made, tables_made
 
 
 def redraw(study: Study, output: Path, runs: pd.DataFrame, samples: pd.DataFrame, refs: Mapping[str, SystemReference], issues: LoadReport, *,
@@ -101,9 +113,7 @@ def redraw(study: Study, output: Path, runs: pd.DataFrame, samples: pd.DataFrame
     for name in ('figures', 'tables'):
         shutil.rmtree(output / name, ignore_errors=True)
     prefix = plots.report_prefix(study, prepare(runs, study), output)
-    provenance = Provenance.build(study, refs, runs, issues)
-    figures_made = figures.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
-    tables_made = tables.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
+    figures_made, tables_made = _figures_and_tables(study, output, runs, refs, issues, prefix)
     finalize(study, output, prefix, len(runs), len(samples), figures_made, tables_made, compile_tex=compile_tex, energy=energy)
 
 

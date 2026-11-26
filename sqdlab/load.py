@@ -393,8 +393,8 @@ def _parse_ucj_row(rec: pd.Series, systems: Mapping[str, str], path_replicate: i
         split = parse_bool(rec["split_spins"])
         # U x U strings (--pool_alpha_and_beta_strings); a record without the field ran A x B
         pooled = parse_bool(rec.get("pool_alpha_and_beta_strings"), missing=False)
-        ccsd_converged = (parse_bool(rec['ccsd_converged'])
-                          if pd.notna(rec.get('ccsd_converged')) and str(rec.get('ccsd_converged')).strip() else None)
+        recorded_ccsd = rec.get('ccsd_converged')
+        ccsd_converged = parse_bool(recorded_ccsd) if pd.notna(recorded_ccsd) and str(recorded_ccsd).strip() else None
     except SchemaError:
         note("bad_boolean")
         return None
