@@ -14,8 +14,9 @@ from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.legend import Legend
+from matplotlib.lines import Line2D
 from matplotlib.ticker import NullFormatter
-from matplotlib.transforms import blended_transform_factory, offset_copy
+from matplotlib.transforms import Bbox, blended_transform_factory, offset_copy
 from numpy.typing import ArrayLike
 from en_csf_angle_options import (EN_CSF_ANGLE_CAP_MAGNITUDES, EN_CSF_ANGLE_CAP_RULES, EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES,
                                   en_csf_angle_method)
@@ -153,19 +154,27 @@ def name_tokens(frame: pd.DataFrame | None) -> list[str]:
     if frame is None or not len(frame):
         return []
     names = [str(v) for c in ('condition', 'experiment') if c in frame for v in frame[c].dropna().unique()]
-    if 'angles' in frame:
-        angles = set(frame['angles'].dropna().astype(str))
-    else:
-        angles = {a for n in names for a in re.findall(r'angles-(en-csf|mp2)', n)} | {a for n in names for a, label in
-                  (('en-csf', 'EN-CSF angles'), ('mp2', 'MP2 angles')) if label in n}
-    if 'window' in frame:
-        windows = {int(w) for w in frame['window'].dropna()}
-    else:       # an experiment name carries its window for every method; only the bandit scorers have one
-        kind = next((c for c in ('scorer', 'method') if c in frame), None)
-        rows = frame[frame[kind].astype(str).str.startswith('en_bandit')] if kind else frame
-        windows = {int(w) for n in rows.get('condition', pd.Series(dtype=str)).dropna().astype(str).unique()
-                   for w in re.findall(r'_window(\d+)', n)}
+    angles = _angle_sources(frame, names)
+    windows = _bandit_windows(frame)
     return [a.replace('-', '_') for a in ANGLES if a in angles] + [f'W{w}' for w in sorted(windows)]
+
+
+def _angle_sources(frame: pd.DataFrame, names: list[str]) -> set[str]:
+    """The angle sources of ``frame``'s rows: its ``angles`` column, else those its experiment ``names`` mention."""
+    if 'angles' in frame:
+        return set(frame['angles'].dropna().astype(str))
+    return {a for n in names for a in re.findall(r'angles-(en-csf|mp2)', n)} | {a for n in names for a, label in
+            (('en-csf', 'EN-CSF angles'), ('mp2', 'MP2 angles')) if label in n}
+
+
+def _bandit_windows(frame: pd.DataFrame) -> set[int]:
+    """The bandit windows of ``frame``'s rows: its ``window`` column, else the windows its bandit experiments' names carry."""
+    if 'window' in frame:
+        return {int(w) for w in frame['window'].dropna()}
+    # an experiment name carries its window for every method; only the bandit scorers have one
+    kind = next((c for c in ('scorer', 'method') if c in frame), None)
+    rows = frame[frame[kind].astype(str).str.startswith('en_bandit')] if kind else frame
+    return {int(w) for n in rows.get('condition', pd.Series(dtype=str)).dropna().astype(str).unique() for w in re.findall(r'_window(\d+)', n)}
 
 
 def tagged(name: str, frame: pd.DataFrame | None) -> str:
@@ -290,18 +299,28 @@ def replicates_text(counts: ArrayLike | None, shots: ArrayLike | None = None) ->
     if not good.any():
         return None
     values = counts[good].astype(int)
-    noun = lambda n: 'replicate' if n == 1 else 'replicates'       # noqa: E731
     if values.nunique() == 1:
-        return f'{values.iloc[0]} {noun(values.iloc[0])}'
+        return f'{values.iloc[0]} {_replicate_noun(values.iloc[0])}'
+    each_count = ' or '.join(str(v) for v in sorted(values.unique())) + ' replicates'
     if shots is None or len(np.atleast_1d(shots)) != len(counts):
-        return ' or '.join(str(v) for v in sorted(values.unique())) + ' replicates'
+        return each_count
     budgets = pd.Series(np.atleast_1d(shots)).reset_index(drop=True)[good]
     if values.groupby(budgets).nunique().max() > 1:       # one budget, several counts (systems differ): no budget names them
-        return ' or '.join(str(v) for v in sorted(values.unique())) + ' replicates'
+        return each_count
     common = int(values.value_counts().sort_index().idxmax())
-    others = [f'{v} at ' + '/'.join(f'{b:.0e}'.replace('e+0', 'e').replace('e+', 'e') for b in sorted(budgets[values == v].unique()))
+    others = [f'{v} at ' + '/'.join(shots_text(b) for b in sorted(budgets[values == v].unique()))
               for v in sorted(values.unique()) if v != common]
-    return f'{common} {noun(common)} ({"; ".join(others)})'
+    return f'{common} {_replicate_noun(common)} ({"; ".join(others)})'
+
+
+def _replicate_noun(count: int) -> str:
+    """``replicate`` for one, else ``replicates``."""
+    return 'replicate' if count == 1 else 'replicates'
+
+
+def shots_text(shots: float) -> str:
+    """A shot budget in caption text: ``1e6``."""
+    return f'{shots:.0e}'.replace('e+0', 'e').replace('e+', 'e')
 
 
 def seniority_set_text(sensets: ArrayLike | None) -> str | None:
@@ -321,10 +340,9 @@ def curve_label(base: str, frame: pd.DataFrame | None = None, *, angles: ArrayLi
         shots = frame['shots'] if counts is None and 'n' in frame and 'shots' in frame else None
         counts = frame['n'] if counts is None and 'n' in frame else counts
     named = [a for a in np.atleast_1d(angles) if a != UNNAMED_ANGLES] if angles is not None else []
+    rounds_text = values_text(np.atleast_1d(rounds))
     parts = [base]
-    for text in (values_text(named, 'angles'),
-                 f'{values_text(np.atleast_1d(rounds))} rounds' if values_text(np.atleast_1d(rounds)) else None,
-                 replicates_text(counts, shots)):
+    for text in (values_text(named, 'angles'), f'{rounds_text} rounds' if rounds_text else None, replicates_text(counts, shots)):
         if text:
             parts.append(text)
     return ', '.join(parts)
@@ -402,15 +420,20 @@ def uncertainty(frame: pd.DataFrame, x: str, y: str) -> dict[str, Any]:
 ERROR_BAR: dict[str, float] = dict(elinewidth=.8, capsize=2, capthick=.8)
 
 
+def _as_floats(values: ArrayLike) -> np.ndarray:
+    """``values`` as a float array, anything not a number as nan."""
+    return pd.to_numeric(pd.Series(values), errors='coerce').to_numpy(float)
+
+
 def error_bars(ax: Axes, x: ArrayLike, y: ArrayLike, *, ylow: ArrayLike | None = None, yhigh: ArrayLike | None = None,
                yerr: ArrayLike | None = None, xlow: ArrayLike | None = None, xhigh: ArrayLike | None = None, xerr: ArrayLike | None = None,
                color: str | None = None, style: Mapping[str, Any] | None = None) -> None:
     """Draw one-SD bars around each point, from low to high or +/- the half-width; a bar end at or below zero stops at a thousandth of its point.
     ``style``: the bars' style, ERROR_BAR by default."""
-    x, y = pd.to_numeric(pd.Series(x), errors='coerce').to_numpy(float), pd.to_numeric(pd.Series(y), errors='coerce').to_numpy(float)
+    x, y = _as_floats(x), _as_floats(y)
 
     def values(v: ArrayLike | None) -> np.ndarray | None:
-        return None if v is None else pd.to_numeric(pd.Series(v), errors='coerce').to_numpy(float)
+        return None if v is None else _as_floats(v)
 
     for centre, low, high, half, axis in ((y, values(ylow), values(yhigh), values(yerr), 'yerr'),
                                           (x, values(xlow), values(xhigh), values(xerr), 'xerr')):
@@ -431,7 +454,7 @@ def curve(ax: Axes, x: ArrayLike, y: ArrayLike, *, ylow: ArrayLike | None = None
           marker: str = 'o', hollow: bool = False, gid: str | None = None) -> None:
     """Draw one curve with its error bars on log-log axes, leaving out non-positive and non-finite points.
     ``hollow``: open markers; ``gid``: REFERENCE for a reference curve (HCI)."""
-    xv, yv = pd.to_numeric(pd.Series(x), errors='coerce').to_numpy(float), pd.to_numeric(pd.Series(y), errors='coerce').to_numpy(float)
+    xv, yv = _as_floats(x), _as_floats(y)
     good = np.isfinite(xv) & np.isfinite(yv) & (xv > 0) & (yv > 0)
     order = np.argsort(xv[good])
     ax.plot(xv[good][order], yv[good][order], color=color, ls=ls, marker=marker, markersize=4, markerfacecolor='none' if hollow else None,
@@ -470,13 +493,38 @@ def _data_points(ax: Axes, step: float = 3.0) -> np.ndarray:
     return np.vstack(points) if points else np.empty((0, 2))
 
 
+def _visible_reference_lines(ax: Axes) -> list[Line2D]:
+    """The visible reference lines of ``ax`` (:func:`reference_line`)."""
+    return [line for line in ax.get_lines() if getattr(line, 'reference_name', None) and line.get_visible()]
+
+
+def _points_inside(points: np.ndarray, box: Bbox) -> np.ndarray:
+    """Which of the display ``points`` lie inside ``box``, its edges included."""
+    return (points[:, 0] >= box.x0) & (points[:, 0] <= box.x1) & (points[:, 1] >= box.y0) & (points[:, 1] <= box.y1)
+
+
+def _leaves(frame: Bbox, box: Bbox) -> bool:
+    """Whether ``box`` reaches outside ``frame``."""
+    return not (frame.x0 <= box.x0 and box.x1 <= frame.x1 and frame.y0 <= box.y0 and box.y1 <= frame.y1)
+
+
+def _reference_name_places(ax: Axes, line: Line2D) -> list[dict[str, Any]]:
+    """The places a reference line's name may take, best first: the top or bottom of a vertical line on either side; either end or
+    the middle of a horizontal one, above or below."""
+    if line.reference_vertical:
+        return [dict(x=line.reference_value, y=y, va=va, ha=ha, dx=dx, dy=0, transform=blended_transform_factory(ax.transData, ax.transAxes),
+                     rotation=90) for y, va in ((.98, 'top'), (.02, 'bottom')) for ha, dx in (('right', -2), ('left', 2))]
+    return [dict(x=x, y=line.reference_value, va=va, ha=ha, dx=0, dy=dy, transform=blended_transform_factory(ax.transAxes, ax.transData),
+                 rotation=0) for x, ha in ((.98, 'right'), (.02, 'left'), (.5, 'center')) for va, dy in (('bottom', 1.5), ('top', -1.5))]
+
+
 def name_reference_lines(fig: Figure) -> None:
     """Write each reference line's name on it, at the end or side that covers the fewest data points, names, other lines and legends.
     Call once the figure is complete."""
     fig.draw_without_rendering()
     renderer = fig.canvas.get_renderer()
     for ax in fig.axes:
-        lines = [line for line in ax.get_lines() if getattr(line, 'reference_name', None) and line.get_visible()]
+        lines = _visible_reference_lines(ax)
         if not ax.get_visible() or not lines:
             continue
         points = _data_points(ax)
@@ -486,27 +534,18 @@ def name_reference_lines(fig: Figure) -> None:
             blocked.append(ax.get_legend().get_window_extent(renderer))
         positions = {id(line): ax.transData.transform((line.reference_value, line.reference_value)) for line in lines}
         for line in sorted(lines, key=lambda l: not l.reference_vertical):        # vertical names first: they have fewer places to go
-            if line.reference_vertical:
-                candidates = [dict(x=line.reference_value, y=y, va=va, ha=ha, dx=dx, dy=0,
-                                   transform=blended_transform_factory(ax.transData, ax.transAxes),
-                                   rotation=90) for y, va in ((.98, 'top'), (.02, 'bottom')) for ha, dx in (('right', -2), ('left', 2))]
-            else:
-                candidates = [dict(x=x, y=line.reference_value, va=va, ha=ha, dx=0, dy=dy,
-                                   transform=blended_transform_factory(ax.transAxes, ax.transData),
-                                   rotation=0) for x, ha in ((.98, 'right'), (.02, 'left'), (.5, 'center'))
-                              for va, dy in (('bottom', 1.5), ('top', -1.5))]
             best = None
-            for rank, place in enumerate(candidates):
+            for rank, place in enumerate(_reference_name_places(ax, line)):
                 text = ax.text(place['x'], place['y'], line.reference_name, ha=place['ha'], va=place['va'], rotation=place['rotation'],
                                fontsize=REFERENCE_SIZE, color=line.get_color(),
                                transform=offset_copy(place['transform'], fig=fig, x=place['dx'], y=place['dy'], units='points'),
                                bbox={'boxstyle': 'square,pad=0.1', 'facecolor': 'white', 'edgecolor': 'none', 'alpha': .7})
                 text.set_in_layout(False)
                 box = text.get_window_extent(renderer).padded(1)
-                inside = (points[:, 0] >= box.x0) & (points[:, 0] <= box.x1) & (points[:, 1] >= box.y0) & (points[:, 1] <= box.y1)
+                inside = _points_inside(points, box)
                 crossings = sum(1 for other in lines if other is not line and (
                     box.x0 <= positions[id(other)][0] <= box.x1 if other.reference_vertical else box.y0 <= positions[id(other)][1] <= box.y1))
-                outside = not (frame.x0 <= box.x0 and box.x1 <= frame.x1 and frame.y0 <= box.y0 and box.y1 <= frame.y1)
+                outside = _leaves(frame, box)
                 score = int(inside.sum()) + 1000 * sum(box.overlaps(b) for b in blocked) + 50 * crossings + 500 * outside + .01 * rank
                 if best is None or score < best[0]:
                     if best is not None:
@@ -536,7 +575,7 @@ def place_point_labels(fig: Figure) -> None:
         frame = ax.get_window_extent(renderer)
         blocked = [text.get_window_extent(renderer) for text in ax.texts if text.get_visible() and text.get_gid() != POINT_LABEL]
         references = [(line.reference_vertical, ax.transData.transform((line.reference_value, line.reference_value)))
-                      for line in ax.get_lines() if getattr(line, 'reference_name', None) and line.get_visible()]
+                      for line in _visible_reference_lines(ax)]
         for text in labels:
             best = None
             for rank, (dx, dy, ha, va) in enumerate(POINT_LABEL_PLACES):
@@ -544,9 +583,9 @@ def place_point_labels(fig: Figure) -> None:
                 text.xyann = (dx, dy)
                 box = text.get_window_extent(renderer)
                 near = box.padded(2 * fig.dpi / 72)      # a marker centre within half a marker (curve: 4 pt) of the text covers it
-                inside = (points[:, 0] >= near.x0) & (points[:, 0] <= near.x1) & (points[:, 1] >= near.y0) & (points[:, 1] <= near.y1)
+                inside = _points_inside(points, near)
                 crossings = sum(box.x0 <= x <= box.x1 if vertical else box.y0 <= y <= box.y1 for vertical, (x, y) in references)
-                outside = not (frame.x0 <= box.x0 and box.x1 <= frame.x1 and frame.y0 <= box.y0 and box.y1 <= frame.y1)
+                outside = _leaves(frame, box)
                 score = int(inside.sum()) + 2 * crossings + 1000 * sum(box.overlaps(b) for b in blocked) + 500 * outside + .01 * rank
                 if best is None or score < best[0]:
                     best = (score, (dx, dy, ha, va), box)
@@ -614,8 +653,7 @@ def covers_data(fig: Figure, ax: Axes, legend: Legend) -> bool:
     """Whether ``legend``, inside ``ax``, covers a data point or a text of ``ax`` once laid out; reference lines may pass under it."""
     fig.draw_without_rendering()
     box = legend.get_window_extent().padded(3)
-    points = _data_points(ax)
-    inside = (points[:, 0] >= box.x0) & (points[:, 0] <= box.x1) & (points[:, 1] >= box.y0) & (points[:, 1] <= box.y1)
+    inside = _points_inside(_data_points(ax), box)
     return bool(inside.any()) or any(text.get_visible() and text.get_window_extent().overlaps(box) for text in ax.texts)
 
 
@@ -729,11 +767,7 @@ def shared_legend_parts(labels: list[str]) -> tuple[list[str], list[tuple[str, s
 def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, min_columns: int = 1, title: str | None = None) -> None:
     """One legend under the figure, no wider than it, naming only what tells the curves apart (the rest goes to the box).
     Too wide: the reference curves move into the first panel, then fewer columns down to ``min_columns``, then wrapped entries."""
-    entries: dict[str, Any] = {}
-    for ax in np.ravel(axes):
-        for handle, label in zip(*ax.get_legend_handles_labels()):
-            if not label.startswith('_'):
-                entries.setdefault(label, handle)
+    entries = _legend_entries(axes)
     one_panel = sum(ax.get_visible() for ax in np.ravel(axes)) == 1
     size = ONE_PANEL_LEGEND_FACTOR * LEGEND_SIZE if one_panel else LEGEND_SIZE
     options = dict(loc='upper center', bbox_to_anchor=(0.5, 0.0), fontsize=size, frameon=False)
@@ -756,22 +790,47 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, min_columns
     if fits:
         return
     legend.remove()
-    is_reference = lambda handle: getattr(handle, 'get_gid', lambda: None)() == REFERENCE      # bars: a container
-    references = {label: handle for label, handle in entries.items() if is_reference(handle)}
-    if references:
-        panel = next(ax for ax in np.ravel(axes) if ax.get_visible())
-        inner = panel.legend(list(references.values()), [wrap_text(fig, label, .45 * panel.bbox.width, REFERENCE_SIZE) for label in references],
-                             loc='best', fontsize=REFERENCE_SIZE, framealpha=.85)
-        if covers_data(fig, panel, inner):
-            inner.remove()
-        else:
-            entries = {label: handle for label, handle in entries.items() if label not in references}
+    entries = _references_into_the_first_panel(fig, axes, entries)
     if not entries:
         return
     legend, fits, ncol = fitted(entries)
     if fits:
         return
     legend.remove()
+    _wrapped_legend(fig, entries, ncol, title, size, options)
+
+
+def _legend_entries(axes: np.ndarray) -> dict[str, Any]:
+    """Label -> handle of the labelled artists of every axes, the first of each label; labels starting with ``_`` stay out."""
+    entries: dict[str, Any] = {}
+    for ax in np.ravel(axes):
+        for handle, label in zip(*ax.get_legend_handles_labels()):
+            if not label.startswith('_'):
+                entries.setdefault(label, handle)
+    return entries
+
+
+def _is_reference(handle: Any) -> bool:
+    """Whether a legend handle is a reference curve (gid REFERENCE); a bar container has no gid."""
+    return getattr(handle, 'get_gid', lambda: None)() == REFERENCE
+
+
+def _references_into_the_first_panel(fig: Figure, axes: np.ndarray, entries: dict[str, Any]) -> dict[str, Any]:
+    """The entries left for the legend below once the reference curves have a small legend in the first panel, where it hides no data."""
+    references = {label: handle for label, handle in entries.items() if _is_reference(handle)}
+    if not references:
+        return entries
+    panel = next(ax for ax in np.ravel(axes) if ax.get_visible())
+    inner = panel.legend(list(references.values()), [wrap_text(fig, label, .45 * panel.bbox.width, REFERENCE_SIZE) for label in references],
+                         loc='best', fontsize=REFERENCE_SIZE, framealpha=.85)
+    if covers_data(fig, panel, inner):
+        inner.remove()
+        return entries
+    return {label: handle for label, handle in entries.items() if label not in references}
+
+
+def _wrapped_legend(fig: Figure, entries: dict[str, Any], ncol: int, title: str | None, size: float, options: dict[str, Any]) -> None:
+    """The legend of ``entries`` wrapped to fit the figure: in ``ncol`` columns, ever narrower, else in one column, title wrapped too."""
     for k in range(1, 11) if ncol > 1 else ():      # min_columns: break the entries to fit that many columns, narrower until the legend fits
         room = .9 ** k * fig.bbox.width / ncol
         legend = fig.legend(list(entries.values()), [wrap_text(fig, label, room, size) for label in entries], ncol=ncol, title=title, **options)
@@ -782,7 +841,9 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, min_columns
     room = fig.bbox.width - (width_of(fig, legend)
                              - max(width_of(fig, t) for t in [*legend.get_texts(), legend.get_title()]))   # less handles, padding
     legend.remove()
-    wrap = lambda text: wrap_text(fig, text, room, size) if text else text
+
+    def wrap(text: str | None) -> str | None:
+        return wrap_text(fig, text, room, size) if text else text
     fig.legend(list(entries.values()), [wrap(label) for label in entries], ncol=1, title=wrap(title), **options)
 
 
