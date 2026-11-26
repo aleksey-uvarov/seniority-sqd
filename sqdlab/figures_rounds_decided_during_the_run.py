@@ -225,6 +225,7 @@ def rounds_decided_during_the_run_trajectories(study: Study, data: pd.DataFrame,
         b_levels = sorted(drawn[b].dropna().unique())
         color = {level: ramp(0.45 + 0.5 * i / max(len(b_levels) - 1, 1)) for i, level in enumerate(b_levels)}
         scorers = [s for s in declared.get('allocation_scorer', {}).get('levels', sorted(drawn.scorer.unique())) if s in set(drawn.scorer)]
+        # by scorer, then b, then the group's order of conditions
         curves = sorted(means[keys].drop_duplicates().itertuples(index=False, name=None),
                         key=lambda c: (scorers.index(c[1]), float(dict(zip(keys, c)).get(b, 0)), group['conditions'].index(c[0])))
         twice = pd.Series([(c[1], dict(zip(keys, c)).get(b)) for c in curves]).duplicated(keep=False).to_numpy()
@@ -1117,9 +1118,11 @@ def rounds_decided_during_the_run_policy_decisions(study: Study, data: pd.DataFr
                             label=names[option] if i == j == 0 else None)
                     plots.error_bars(ax, g[x], g['error_after_rotation'], ylow=g['error_after_rotation_low'], yhigh=g['error_after_rotation_high'],
                                      xerr=g[f'{x}_sd'], color=color)
-                    first_of_its_policy = option == next(o for o in options if o.startswith(g.design.iloc[0])) if len(g) else False
-                    for _, point in g.iterrows() if j == 0 and first_of_its_policy else ():     # the floors of one policy share their b
-                        point_label(ax, f'$b = {decided.power_of_ten(float(point.b))}$', (point[x], point['error_after_rotation']), color)
+                    # the floors of one policy share their b: only the policy's first option is labelled
+                    first_of_its_policy = len(g) > 0 and option == next(o for o in options if o.startswith(g.design.iloc[0]))
+                    if j == 0 and first_of_its_policy:
+                        for _, point in g.iterrows():
+                            point_label(ax, f'$b = {decided.power_of_ten(float(point.b))}$', (point[x], point['error_after_rotation']), color)
                 _reference_curves(ax, study, reference, hci, system, reference_x, label=i == j == 0)
                 plots.loglog(ax, xlabel, ERROR, chem=study.chem_acc_ha)
                 ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
