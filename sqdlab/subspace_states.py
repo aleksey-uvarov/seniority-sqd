@@ -26,6 +26,18 @@ Terms:
   (not the distribution of the collected space);
 - distribution fidelity F_dist = (sum_d sqrt(q_d |<d|Psi_FCI>|^2))^2: the classical fidelity (Bhattacharyya coefficient
   squared) of q with the FCI determinant distribution; 1 when q is the FCI distribution, whatever the phases.
+
+What ``expected_round_energy`` returns, with f(S) the summed first-order lowering of S's new determinants:
+- expected_energy = E_0(S_r) + E[f] - f(S_r) (the estimate: the realized energy moved by the first-order difference between
+  the average and the realized draws);
+- first_order_expected_energy = E_0(S_{r-1}) + E[f] (first order alone);
+- realized_first_order_error = E_0(S_{r-1}) + f(S_r) - E_0(S_r) (how far first order is from the variational energy on
+  the realized bag; the estimate neglects only the part of it that differs between draws);
+- first_order_sd = the standard deviation of f over the round's draws and new_determinants_sd that of the number of new
+  determinants, configurations (with spin completion; else determinants) taken as independent (exact between states;
+  within a state the multinomial draws are anticorrelated, so slightly too large);
+- expected / realized new determinants (the inclusion model's check: they must agree to within a few new_determinants_sd),
+  and the realized new determinants the model gives probability zero (must be none).
 """
 from __future__ import annotations
 
@@ -71,6 +83,7 @@ class FullSpaceHamiltonian:
 
     @classmethod
     def from_fcidump(cls, path: str | Path, nelec: tuple[int, int]) -> FullSpaceHamiltonian:
+        """H of the FCIDUMP at ``path`` for ``nelec`` (alpha, beta) electrons."""
         from pyscf import ao2mo
         from pyscf.fci import direct_spin1
         from pyscf.tools import fcidump
@@ -83,11 +96,13 @@ class FullSpaceHamiltonian:
 
     @property
     def shape(self) -> tuple[int, int]:
+        """(alpha strings, beta strings) of the space."""
         from pyscf.fci import cistring
         return cistring.num_strings(self.norb, self.nelec[0]), cistring.num_strings(self.norb, self.nelec[1])
 
     @property
     def size(self) -> int:
+        """The number of determinants."""
         return int(np.prod(self.shape))
 
     def apply(self, vector: np.ndarray) -> np.ndarray:
@@ -119,10 +134,9 @@ def captured_weight(addresses: np.ndarray, reference: np.ndarray) -> float:
 
 
 def ucsf_vector(occupations: np.ndarray, amplitudes: np.ndarray, norb: int, nelec: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
-    """(flat PySCF addresses, normalized amplitudes in PySCF's phase) of a UCSF state: interleaved occupation vectors (alpha_0, beta_0,
-    alpha_1, ...) and amplitudes in their interleaved phase convention (utilcsf's, a0 b0 a1 b1 ...). Moving a determinant's creation
-    operators to alpha-then-beta order costs the sign ``utils_sample_reallocation_optimized.pyci_to_interleaved_phase`` (PyCI's
-    convention is PySCF's); the order of the determinants is kept."""
+    """(flat PySCF addresses, normalized amplitudes in PySCF's phase) of a UCSF state in utilcsf's interleaved occupations and phase.
+
+    Reordering a determinant's operators alpha-then-beta costs the sign ``pyci_to_interleaved_phase``; the determinants keep their order."""
     from utils_sample_reallocation_optimized import pyci_to_interleaved_phase
     occupations = np.asarray(occupations)
     alpha, beta = occupation_strings(occupations)
@@ -131,10 +145,9 @@ def ucsf_vector(occupations: np.ndarray, amplitudes: np.ndarray, norb: int, nele
 
 
 def preparation_quality(preparations: list[tuple[np.ndarray, np.ndarray, int]], reference: np.ndarray) -> dict[str, float]:
-    """F_prep and F_dist of shot batches, each (addresses, amplitudes, shots): a preparation over the determinants at ``addresses``
-    (normalized here) drawn ``shots`` > 0 times; ``reference`` the FCI vector (flat). Sparse: only the preparations' determinants are
-    read; a determinant of several batches (one state in several rounds, or overlapping supports) gets their summed weights. Also the
-    number of determinants with q_d > 0 and the FCI weight on them (an upper bound on F_dist)."""
+    """F_prep, F_dist, the determinants with q_d > 0 and the FCI weight on them, of shot batches (addresses, amplitudes, shots > 0).
+
+    ``reference``: the FCI vector (flat). Only the batches' determinants are read; one in several batches gets their summed weights."""
     shots = np.array([n for _, _, n in preparations], dtype=float)
     if not len(shots) or (shots <= 0).any():
         raise ValueError('every preparation must have shots')
@@ -150,9 +163,9 @@ def preparation_quality(preparations: list[tuple[np.ndarray, np.ndarray, int]], 
 
 
 def capture_fraction(addresses: np.ndarray, amplitudes: np.ndarray, sigma: np.ndarray) -> float:
-    """v^2 / ||r||^2 of a state outside the bag of psi_0: v = <phi|H|psi_0> and r = <d|H|psi_0> on phi's support, from sigma = H psi_0
-    (FullSpaceHamiltonian.apply; the core energy drops out off the bag). The capture fraction the run records for every scored candidate
-    (utils_sample_reallocation_optimized.capture_fraction, computed in the interleaved phase): equal only when phi's phases are right."""
+    """v^2 / ||r||^2 of a state phi outside the bag: v = <phi|H|psi_0>, r = <d|H|psi_0> on phi's support, sigma = H psi_0.
+
+    It equals the capture fraction the run recorded (interleaved phase) only when phi's phases are right."""
     residual = sigma[addresses]
     norm = float(residual @ residual)
     return float(np.dot(amplitudes, residual) ** 2 / (np.dot(amplitudes, amplitudes) * norm)) if norm > 0 else float('nan')
@@ -160,9 +173,8 @@ def capture_fraction(addresses: np.ndarray, amplitudes: np.ndarray, sigma: np.nd
 
 def orbital_rotation(vector: np.ndarray, rotation: np.ndarray, norb: int, nelec: tuple[int, int]) -> np.ndarray:
     """ffsim.apply_orbital_rotation (a^dagger_j -> sum_p rotation[p, j] a^dagger_p) of a real vector by a real orthogonal matrix.
-    With U of an exported rotation (rotated orbitals phi'_j = sum_p U[p, j] phi_p), ``rotation = U`` re-expresses a vector over
-    determinants of the rotated orbitals over determinants of the frame orbitals phi_p, and ``rotation = U.T`` does the reverse.
-    The direction is checked by energy in test_sqdlab_subspace_states.py and on every exported rotated state."""
+
+    With an exported U (phi'_j = sum_p U[p, j] phi_p), ``rotation = U`` takes a vector from the rotated orbitals to the frame's; U.T back."""
     import ffsim
     if not np.allclose(rotation.T @ rotation, np.eye(norb), atol=1e-10):
         raise ValueError('the orbital rotation is not orthogonal')
@@ -174,8 +186,8 @@ def orbital_rotation(vector: np.ndarray, rotation: np.ndarray, norb: int, nelec:
 
 def configuration_index(norb: int, nelec: tuple[int, int]) -> np.ndarray:
     """The spatial configuration (doubly and singly occupied orbitals) of every determinant (flat), as an index 0..n-1.
-    Spin completion (utilcsf.spin_complete_determinant_list) adds every determinant of a drawn determinant's configuration
-    with the same alpha count, which is every determinant of the space with the same index."""
+
+    Spin completion adds every determinant of a drawn one's configuration: every determinant with the same index."""
     from pyscf.fci import cistring
     alpha = cistring.make_strings(range(norb), nelec[0]).astype(np.int64)[:, None]
     beta = cistring.make_strings(range(norb), nelec[1]).astype(np.int64)[None, :]
@@ -184,11 +196,10 @@ def configuration_index(norb: int, nelec: tuple[int, int]) -> np.ndarray:
 
 def inclusion_probabilities(states: list[tuple[np.ndarray, np.ndarray, int]], size: int,
                             configurations: np.ndarray | None = None) -> np.ndarray:
-    """The probability that a round's draws bring each determinant (flat) into the bag. ``states``: (addresses, sampling
-    probabilities, shots) of each funded state; each state is drawn ``shots`` times with replacement (adaptive_sample:
-    rng.choice), states independently. With ``configurations`` (configuration_index: spin completion between rounds) a
-    determinant enters when any determinant of its configuration is drawn: 1 - prod_states (1 - P_C)^shots, P_C the state's
-    probability summed over the configuration; without, when it is drawn itself: 1 - prod_states (1 - p_d)^shots."""
+    """The probability that a round's draws bring each determinant (flat) into the bag: 1 - prod over states of (1 - p)^shots.
+
+    ``states``: (addresses, sampling probabilities, shots) of each funded state, drawn with replacement, states independently.
+    ``configurations``: with spin completion, p is the state's probability summed over the determinant's configuration."""
     groups = np.arange(size) if configurations is None else configurations
     log_missed = np.zeros(int(groups.max()) + 1)
     for addresses, probabilities, shots in states:
@@ -210,22 +221,10 @@ def first_order_lowering(sigma: np.ndarray, diagonal: np.ndarray, energy: float,
 
 def expected_round_energy(*, energy_before: float, energy_after: float, lowering: np.ndarray, inclusion: np.ndarray,
                           outside: np.ndarray, new: np.ndarray, configurations: np.ndarray | None = None) -> dict[str, float]:
-    """The first-order expected subspace energy of a round, with the checks that go with it.
+    """The first-order expected subspace energy of round r and its checks (the keys: the module docstring).
 
-    ``energy_before`` E_0(S_{r-1}) and ``lowering`` (first_order_lowering) are of psi_0 of round r - 1; ``inclusion`` is the
-    round's inclusion_probabilities (with the same ``configurations``); ``outside`` marks the determinants not in S_{r-1};
-    ``new`` the realized round's new determinants (S_r minus S_{r-1}); ``energy_after`` E_0(S_r). With f(S) the summed
-    lowering of S's new determinants:
-    - expected_energy = E_0(S_r) + E[f] - f(S_r) (the estimate: the realized energy moved by the first-order difference between
-      the average and the realized draws);
-    - first_order_expected_energy = E_0(S_{r-1}) + E[f] (first order alone);
-    - realized_first_order_error = E_0(S_{r-1}) + f(S_r) - E_0(S_r) (how far first order is from the variational energy on
-      the realized bag; the estimate neglects only the part of it that differs between draws);
-    - first_order_sd = the standard deviation of f over the round's draws and new_determinants_sd that of the number of new
-      determinants, configurations (with spin completion; else determinants) taken as independent (exact between states;
-      within a state the multinomial draws are anticorrelated, so slightly too large);
-    - expected / realized new determinants (the inclusion model's check: they must agree to within a few new_determinants_sd),
-      and the realized new determinants the model gives probability zero (must be none)."""
+    ``energy_before`` E_0(S_{r-1}) and ``lowering`` are of psi_0 of round r - 1; ``inclusion`` the round's inclusion_probabilities
+    with the same ``configurations``; ``outside`` the determinants not in S_{r-1}; ``new`` S_r minus S_{r-1}; ``energy_after`` E_0(S_r)."""
     if (new & ~outside).any():
         raise ValueError('a new determinant of the round is already in the previous bag')
     expected_lowering = float(np.sum(inclusion[outside] * lowering[outside]))

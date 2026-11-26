@@ -1,10 +1,5 @@
-"""When the code behind each legacy run was loaded, and the staleness tags that implies.
-
-Data written before the sweep manifest records no git commit, so every run gets [lo, hi]
-windows per clock (``history.CLOCKS``), inferred from its JSONL's name and times and, for
-cached pair angles, from the UCSF cache entry it used; ``history.py`` turns them into
-``stale`` tags and ``regime`` labels. :func:`annotate` adds ``columns.LEGACY_COLUMNS``.
-"""
+"""When the code behind each legacy run was loaded: [lo, hi] windows per clock from its JSONL's name and times and, for cached
+angles, its UCSF cache entry. :func:`annotate` adds them with the stale tags and regime labels (``columns.LEGACY_COLUMNS``)."""
 from __future__ import annotations
 
 import json
@@ -26,6 +21,7 @@ from ..layout import REPO_ROOT, display_path, repo_relative, run_tag_start
 from ..load import LoadReport
 from ..registry import KNOBS, is_contiguous, parse_senset, parse_space
 from .history import CLOCKS, CODE_CHANGES, regime, stale_tags, window_cols
+from .probes import mp2_clip_sensitive
 
 RESUME_SLACK = timedelta(minutes=10)   # driver start-up before its first config's main.py starts
 ANGLE_GEN_SLACK = timedelta(hours=1)   # a UCSF cache entry's generating main.py started at most this early
@@ -33,19 +29,10 @@ ANGLE_GEN_SLACK = timedelta(hours=1)   # a UCSF cache entry's generating main.py
 
 def file_window(stat: os.stat_result, tag_start: datetime | None, tz: tzinfo, *, fresh: bool,
                 first_record_seconds: float | None) -> tuple[datetime | None, datetime | None]:
-    """[lo, hi] bounds on when the code behind a driver JSONL's records was loaded.
+    """[lo, hi] bounds on when the code behind a driver JSONL's records was loaded, in the driver's clock ``tz``.
 
-    The driver stamps the file name with its start hour, then appends one record per
-    finished config, possibly for hours; every config runs a fresh main.py, so records can
-    straddle a code change. ``hi`` is the last append (the mtime of the fully read file); a
-    later checkout that touches the file only widens the window. ``lo`` is the start hour,
-    tightened by the file's birth time when that lies in the hour: for a ``fresh`` run the
-    driver creates the file before any config starts, but a resumed run (earlier JSONLs in
-    the directory) creates it at its first append, so the start is then backed off by that
-    first record's run time and ``RESUME_SLACK`` (or not tightened at all when that run time
-    is unknown). Untagged files get ``lo = None``: their birth time may be a copy's. The
-    driver's clock must be ``tz``.
-    """
+    ``hi``: the last append (mtime). ``lo``: the start-hour tag, tightened by a birth time within that hour, which a resumed run (not
+    ``fresh``) backs off by its first record's run time; None for an untagged file, whose birth time may be a copy's."""
     hi = datetime.fromtimestamp(stat.st_mtime, tz)
     if tag_start is None:
         return None, hi
@@ -71,6 +58,7 @@ def _first_record_seconds(path: Path) -> float | None:
 
 
 def _jsonl_window(rel: str, tz: tzinfo, report: LoadReport, scope: str) -> tuple[Any, Any]:
+    """The [lo, hi] window of one JSONL (NaT where unknown); a vanished file or a clock mismatch goes to ``report``."""
     path = REPO_ROOT / rel
     try:
         stat = path.stat()
@@ -97,13 +85,12 @@ LEGACY_KEY_DEFAULTS = {"pair_amplitude_source": "mp2", "theta_ref_seniority": No
 
 
 def _key(fields: Mapping[str, Any]) -> str:
+    """The canonical JSON spelling of a cache key's fields."""
     return json.dumps(dict(fields), sort_keys=True)
 
 
 def _legacy_spellings(fields: Mapping[str, Any]) -> list[str]:
-    """``fields`` and every spelling an older entry would have had: any earlier
-    ``cache_version``, and without any subset of the later-added fields whose value equals
-    what their absence implied."""
+    """``fields`` and every spelling an older entry could have had: earlier cache versions, later-added fields dropped at their implied value."""
     droppable = [k for k, v in LEGACY_KEY_DEFAULTS.items() if k in fields and fields[k] == v]
     versions = range(1, int(fields.get("cache_version", 1)) + 1)
     spellings = []
@@ -182,6 +169,7 @@ def _expected_keys_for(fcidump: str, orbene_file: str | None, csf_space: str, uc
 
 @lru_cache(maxsize=None)
 def _file_fingerprint(path: str) -> str:
+    """csf_ucsf_cache's fingerprint of a file, memoized."""
     import csf_ucsf_cache
 
     return csf_ucsf_cache.file_fingerprint(path)
@@ -189,6 +177,7 @@ def _file_fingerprint(path: str) -> str:
 
 @dataclass(frozen=True)
 class _CacheEntry:
+    """One UCSF cache entry: its theta summary tiers and when it was generated."""
     tiers: Mapping[str, float]
     generated: datetime
 
@@ -204,6 +193,7 @@ class _CacheIndex:
         self._scanned: set[Path] = set()
 
     def family(self, cache_dir: str) -> tuple[Path, ...]:
+        """The directories of ``cache_dir``'s family, each scanned once."""
         if cache_dir not in self._families:
             cache = REPO_ROOT / repo_relative(cache_dir)
             prefix = cache.name.split("_")[0]
@@ -218,6 +208,7 @@ class _CacheIndex:
         return self._families[cache_dir]
 
     def _scan(self, root: Path) -> None:
+        """Index the UCSF entries of one cache directory, once."""
         if root in self._scanned:
             return
         self._scanned.add(root)
@@ -254,8 +245,6 @@ class _CacheIndex:
 
 def _mp2_clip_sensitivity(runs: pd.DataFrame) -> pd.Series:
     """``probes.mp2_clip_sensitive`` for MP2-angle rows (None elsewhere, and where the orbital-energy source can no longer be read)."""
-    from .probes import mp2_clip_sensitive
-
     out = pd.Series(None, index=runs.index, dtype=object)
     mp2 = runs["angles"].eq("mp2")
     for (fcidump, orbene, orbene_file, csf), idx in runs[mp2].groupby(
@@ -285,12 +274,8 @@ def _angle_window(row: Mapping[str, Any], gens: list[datetime]) -> tuple[Any, An
 def _angle_windows(runs: pd.DataFrame, study: Study, report: LoadReport) -> pd.DataFrame:
     """[angles_lo, angles_hi]: when the code that generated a run's pair angles was loaded.
 
-    Only rows some ``angles``-clock CodeChange affects are looked up; the rest keep their
-    sampling window, as do rows whose angles were computed during the run. Cached angles date
-    from their UCSF cache entry (the key holds inputs only, no code version, so an entry
-    outlives later fixes), backed off by ``ANGLE_GEN_SLACK`` because the generating process
-    loaded its code before writing. If no entry is found the lower bound is unknown.
-    """
+    Only rows an angles-clock CodeChange affects are looked up; cached angles date from their UCSF entry, backed off by ANGLE_GEN_SLACK.
+    The others keep their sampling window; without an entry the lower bound is unknown."""
     runs = runs.copy()
     runs["angles_lo"], runs["angles_hi"] = runs["sampled_lo"], runs["sampled_hi"]
     affected = pd.Series(False, index=runs.index)

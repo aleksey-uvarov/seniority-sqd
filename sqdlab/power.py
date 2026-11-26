@@ -1,23 +1,7 @@
-"""Pilot power analysis: how many replicates per cell a comparison needs.
+"""Pilot power analysis: the replicates per cell a comparison needs, from the pilot rows with every nuisance at ``[power]``'s defaults.
 
-``python -m sqdlab.report studies/<study>.toml --only power`` reads the existing (pilot) rows,
-fixes every nuisance factor at the defaults declared in ``[power]``, and writes
-``<output_dir>/power/``:
-
-- ``pilot_cells.csv``     one row per cell of the main-analysis subset: n, mean and SD of
-                          y = log10(error), geometric mean error in mHa
-- ``pilot_sigma.csv``     per shot budget: pooled within-cell SD and its one-sided 80% upper
-                          confidence limit (the conservative input), the median and largest cell SD,
-                          baseline error e0, pair correlation
-- ``pilot_sigma_by_factor.csv``  the pooled SD within each level of scorer, rounds, angle source, experiment
-- ``power_table.csv/.md`` replicates per cell needed for 80% power at alpha = 0.05 (two-sided), by
-                          effect size, shot budget, and test (paired t, Wilcoxon signed-rank,
-                          three-factor OLS contrast)
-- ``robustness.csv``      the pooled SD with each nuisance moved, one at a time
-- ``subset.json``         what was selected (including which rotation the subset ended up using)
-
-An effect of D mHa becomes a log effect delta = log10(e0) - log10(e0 - D) at the pilot's baseline
-error e0 of that shot budget; fold changes are added because the model lives on the log scale.
+``python -m sqdlab.report <study>.toml --only power`` writes ``<output_dir>/power/``; an effect of D mHa is the log effect
+log10(e0) - log10(e0 - D) at the pilot's baseline error e0.
 """
 from __future__ import annotations
 
@@ -26,9 +10,10 @@ import io
 import json
 import math
 import warnings
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -64,9 +49,7 @@ def prepare(runs: pd.DataFrame, study: Study) -> pd.DataFrame:
 
 
 def observations(frame: pd.DataFrame) -> pd.DataFrame:
-    """One value of y per (cell, replicate unit), by the replicate rule of every other analysis:
-    samples repeating a seed, or sharing a replicate folder, are one replicate. A unit is named by its
-    seed when the replicate has exactly one (that is what pairs cells), else by its replicate number."""
+    """One y per (cell, replicate unit) by the analyses' replicate rule; a unit with exactly one seed is named by it, which pairs cells."""
     rows = []
     for cell, (key, group) in enumerate(frame.groupby(list(CELL), dropna=False, sort=False)):
         values = replicate_values(group, "y")
@@ -83,6 +66,7 @@ def observations(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def cell_summary(obs: pd.DataFrame) -> pd.DataFrame:
+    """Per cell: n, mean and SD of y, and the geometric-mean error (mHa)."""
     out = obs.groupby("cell", sort=True).agg(n=("y", "size"), mean_log10_err=("y", "mean"),
                                              sd_log10_err=("y", "std"))
     identity = obs.drop_duplicates("cell").set_index("cell")[[*CELL, "scorer"]]
@@ -91,13 +75,10 @@ def cell_summary(obs: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def pooled_sigma(cells: pd.DataFrame) -> dict:
-    """Pooled within-cell SD of y, its one-sided ``SIGMA_CONFIDENCE`` upper confidence limit
-    sigma * sqrt(df / chi2_{1-confidence, df}), the median and largest cell SD, and the baseline error e0.
+def pooled_sigma(cells: pd.DataFrame) -> dict[str, float]:
+    """Pooled within-cell SD of y, its one-sided upper confidence limit, the median and largest cell SD, the baseline error e0 (mHa).
 
-    Cells with one replicate carry no within-cell variance. Cells whose replicates all agree exactly are
-    "stuck" (a deterministic outcome, e.g. every seed ending on the same wrong-spin state): they say nothing
-    about replicate-to-replicate spread, so they are counted and left out of all of these."""
+    Unreplicated cells, and stuck ones whose replicates all agree exactly, carry no spread: they are counted and left out."""
     replicated = cells[cells["n"] >= 2]
     usable = replicated[replicated["sd_log10_err"] > 0]
     df = int((usable["n"] - 1).sum())
@@ -113,8 +94,7 @@ def pooled_sigma(cells: pd.DataFrame) -> dict:
 
 
 def residuals(obs: pd.DataFrame) -> pd.DataFrame:
-    """Within-cell residuals of y, scaled by sqrt(n/(n-1)) so their variance is the cell variance;
-    cells with one replicate or none of the spread (``pooled_sigma``: stuck) are left out."""
+    """Within-cell residuals of y scaled by sqrt(n / (n - 1)) to the cell variance; unreplicated and stuck cells are left out."""
     obs = obs.copy()
     size = obs.groupby("cell")["y"].transform("size")
     obs["residual"] = (obs["y"] - obs.groupby("cell")["y"].transform("mean")) * np.sqrt(size / (size - 1))
@@ -122,8 +102,7 @@ def residuals(obs: pd.DataFrame) -> pd.DataFrame:
 
 
 def paired_residuals(resid: pd.DataFrame) -> np.ndarray:
-    """(m, 2) residual pairs of cells of one experiment, at one shot budget, that share seeds (three
-    or more). Cells of different experiments never pair: a seed number alone establishes nothing."""
+    """(m, 2) residual pairs of cells of one experiment and shot budget sharing three or more seeds; experiments never pair."""
     pairs = []
     seeded = resid[resid["unit"].str.startswith("seed")]
     for _, group in seeded.groupby(["condition", "shots"], dropna=False):
@@ -138,6 +117,7 @@ def paired_residuals(resid: pd.DataFrame) -> np.ndarray:
 
 
 def correlation(pairs: np.ndarray) -> float:
+    """The correlation of residual pairs; NaN below MIN_PAIRS pairs or without spread."""
     if len(pairs) < MIN_PAIRS or pairs[:, 0].std() == 0 or pairs[:, 1].std() == 0:
         return np.nan
     return float(np.corrcoef(pairs.T)[0, 1])
@@ -145,9 +125,8 @@ def correlation(pairs: np.ndarray) -> float:
 
 # ── power of each test: replicates per cell ────────────────────────────────────────────────────
 
-def smallest_n(power_at: Callable[[int], float], grid=N_GRID) -> int | None:
-    """Smallest n of ``grid`` with power >= POWER (binary search: power rises with n; common random numbers
-    per n keep a simulated search stable). None when even the largest n falls short."""
+def smallest_n(power_at: Callable[[int], float], grid: Sequence[int] = N_GRID) -> int | None:
+    """Smallest n of ``grid`` with power >= POWER, by binary search (power rises with n); None when the largest n falls short."""
     if power_at(grid[-1]) < POWER:
         return None
     low, high = 0, len(grid) - 1
@@ -189,10 +168,10 @@ def signed_rank_p(d: np.ndarray) -> np.ndarray:
     return np.minimum(1.0, 2 * np.minimum(below[t], above[t]))
 
 
-def wilcoxon_power(n: int, delta: float, draw: Callable, rng_seed: int) -> float:
-    """Power of the exact two-sided Wilcoxon signed-rank test on n paired log differences
-    ``delta + draw``, by simulation. Differences resampled from a finite pilot can tie; a jitter
-    far below any pilot difference breaks ties at random."""
+def wilcoxon_power(n: int, delta: float, draw: Callable[[np.random.Generator, tuple[int, int]], np.ndarray], rng_seed: int) -> float:
+    """Simulated power of the exact two-sided Wilcoxon signed-rank test on n paired log differences ``delta + draw``.
+
+    Differences resampled from a finite pilot can tie; a jitter far below any of them breaks the ties."""
     rng = np.random.default_rng([rng_seed, n])
     d = delta + draw(rng, (N_SIMULATIONS, n))
     d = d + rng.normal(0, 1e-9, d.shape)
@@ -200,10 +179,9 @@ def wilcoxon_power(n: int, delta: float, draw: Callable, rng_seed: int) -> float
 
 
 def ols_power(n: int, delta: float, sigma: float, cells: int, per_level: int, rng_seed: int) -> float:
-    """Power of the t-test of one scorer contrast in the three-factor OLS (all interactions, so
-    ``cells`` cell means, ``n`` replicates each): the average over the ``per_level`` cells of each of the two
-    scorers differs by ``delta``. Cell means are N(0, sigma^2/n) and the residual sum of squares
-    sigma^2 * chi2(cells (n-1)), independent: the exact sampling distribution under normal errors."""
+    """Simulated power of the t-test of one scorer contrast, ``delta`` over ``per_level`` cells each, in the all-interactions OLS.
+
+    Cell means N(0, sigma^2/n) and residual sum of squares sigma^2 chi2(cells (n - 1)): the exact law under normal errors."""
     rng = np.random.default_rng([rng_seed, n])
     df = cells * (n - 1)
     means = rng.normal(0, sigma / math.sqrt(n), (N_SIMULATIONS, cells))
@@ -214,10 +192,9 @@ def ols_power(n: int, delta: float, sigma: float, cells: int, per_level: int, rn
 
 
 def ftest_n(delta: float, sigma: float, per_level: int) -> int | None | float:
-    """Replicates per cell from statsmodels' one-way F-test of two scorer groups: an independent
-    cross-check of ``ols_power``, which ignores the degrees of freedom the other cells cost. None when the answer
-    lies beyond the grid, NaN where statsmodels' root finder fails (tiny effects, or effects so large that
-    it wants fewer observations than the test has degrees of freedom)."""
+    """Replicates per cell from statsmodels' one-way F-test of two scorer groups, a cross-check of ``ols_power``.
+
+    None beyond the grid; NaN where statsmodels' root finder fails (tiny effects, or effects needing fewer observations than its df)."""
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
                 warnings.catch_warnings():
@@ -232,25 +209,24 @@ def ftest_n(delta: float, sigma: float, per_level: int) -> int | None | float:
     return n if n <= N_GRID[-1] else None
 
 
-def independent_draw(pool: np.ndarray, scale: float) -> Callable:
+def independent_draw(pool: np.ndarray, scale: float) -> Callable[[np.random.Generator, tuple[int, int]], np.ndarray]:
     """Difference of two independent residuals resampled from the pilot (rho = 0)."""
-    def draw(rng, shape):
+    def draw(rng: np.random.Generator, shape: tuple[int, int]) -> np.ndarray:
         a, b = pool[rng.integers(0, len(pool), shape)], pool[rng.integers(0, len(pool), shape)]
         return scale * (a - b)
     return draw
 
 
-def paired_draw(pairs: np.ndarray, scale: float) -> Callable:
+def paired_draw(pairs: np.ndarray, scale: float) -> Callable[[np.random.Generator, tuple[int, int]], np.ndarray]:
     """Difference of a residual pair resampled together from the pilot (keeps its correlation)."""
-    def draw(rng, shape):
+    def draw(rng: np.random.Generator, shape: tuple[int, int]) -> np.ndarray:
         picked = pairs[rng.integers(0, len(pairs), shape)]
         return scale * (picked[..., 0] - picked[..., 1])
     return draw
 
 
-def effects(e0_mHa: float) -> list[dict]:
-    """The effect sizes as log10 effects at the baseline error ``e0_mHa`` (a change of D mHa is
-    not applicable where D >= e0); fold changes need no baseline."""
+def effects(e0_mHa: float) -> list[dict[str, Any]]:
+    """The effect sizes as log10 effects at the baseline error ``e0_mHa``; a change of D mHa does not apply where D >= e0."""
     rows = []
     for d in EFFECTS_MHA:
         applicable = bool(np.isfinite(e0_mHa)) and d < e0_mHa
@@ -260,8 +236,8 @@ def effects(e0_mHa: float) -> list[dict]:
     return rows
 
 
-def power_table(system: str, shots: int, sigma: Mapping, rho: float, pairs: np.ndarray, pool: np.ndarray,
-                levels: Mapping[str, int]) -> list[dict]:
+def power_table(system: str, shots: int, sigma: Mapping[str, float], rho: float, pairs: np.ndarray, pool: np.ndarray,
+                levels: Mapping[str, int]) -> list[dict[str, Any]]:
     """Replicates per cell for every effect size, sigma variant and test at one shot budget."""
     cells = math.prod(levels.values())
     per_level = cells // levels["scorer"]
@@ -305,13 +281,13 @@ TESTS = ("paired_t_rho_estimated", "paired_t_rho_zero", "wilcoxon_rho_estimated"
 # ── one study ──────────────────────────────────────────────────────────────────────────────────
 
 def sigma_by_shots(obs: pd.DataFrame) -> pd.DataFrame:
+    """pooled_sigma per shot budget."""
     rows = [dict(shots=shots, **pooled_sigma(cell_summary(g))) for shots, g in obs.groupby("shots")]
     return pd.DataFrame(rows)
 
 
 def sigma_by_level(cells: pd.DataFrame) -> pd.DataFrame:
-    """The pooled SD within each level of each crossed factor (and of the experiment), per shot budget: a
-    pooled SD dominated by a few cells shows up as one level far above the rest."""
+    """The pooled SD within each level of each crossed factor and of the experiment, per shot budget."""
     rows = []
     for factor in (*POWER_FACTORS, "condition"):
         for (shots, level), g in cells.groupby(["shots", factor], dropna=False):
@@ -319,10 +295,9 @@ def sigma_by_level(cells: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def robustness(frame: pd.DataFrame, settings: Mapping, default: pd.DataFrame, rotation: str | None
+def robustness(frame: pd.DataFrame, settings: Mapping[str, Any], default: pd.DataFrame, rotation: str | None
                ) -> pd.DataFrame:
-    """The pooled SD with each fixed nuisance (the declared filter keys and the rotation) moved to every
-    other value the pilot data has, one at a time."""
+    """The pooled SD with each fixed nuisance (filter keys and rotation) moved to every other value of the pilot, one at a time."""
     rows = []
     for nuisance in (*settings["filter"], "pp_rot"):
         declared = rotation if nuisance == "pp_rot" else settings["filter"][nuisance]
@@ -343,7 +318,7 @@ def robustness(frame: pd.DataFrame, settings: Mapping, default: pd.DataFrame, ro
                                        "ratio_to_default"])
 
 
-def analyse(study: Study, runs: pd.DataFrame) -> dict:
+def analyse(study: Study, runs: pd.DataFrame) -> dict[str, Any]:
     """Every table of the power analysis of one study, as DataFrames (and the subset record)."""
     settings = dict(study.sections["power"])
     levels = {**DEFAULT_LEVELS, **settings.get("levels", {})}
@@ -376,12 +351,13 @@ def analyse(study: Study, runs: pd.DataFrame) -> dict:
                 record=record)
 
 
-def _cell(row) -> str:
+def _cell(row: Any) -> str:
+    """The table entry of one test's ``power_table`` row (an itertuples row): a count, ``-``, ``>N`` or ``?``."""
     return ("-" if row.status == "not_applicable" else f">{N_GRID[-1]}" if row.status.startswith("above")
             else "?" if row.status in ("no_sigma", "unavailable") else f"{int(row.replicates_per_cell)}")
 
 
-def markdown(study: Study, result: Mapping) -> str:
+def markdown(study: Study, result: Mapping[str, Any]) -> str:
     """The power table and its assumptions as one readable page."""
     record, sigma, table, by_level = result["record"], result["sigma"], result["table"], result["by_level"]
     filter_text = json.dumps(record["filter"])
@@ -462,7 +438,7 @@ def markdown(study: Study, result: Mapping) -> str:
 
 
 
-def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None) -> dict:
+def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None) -> dict[str, Any]:
     """Write ``<output_dir>/power/`` for one study; ``runs`` must carry the errors (``attach_errors``)."""
     if "power" not in study.sections:
         raise ValueError(f"{study.source.name}: declare a [power] section to run the power analysis")

@@ -1,21 +1,5 @@
-"""Per-round analyses of the exported subspace ground states (main.py --export_subspace_ground_states; ``[diagnostics]
-subspace_state_analyses = true``, off by default): the fidelity with the FCI ground state of psi_0 of every adaptive round and of
-every final state before and after its orbital rotation, and the first-order expected subspace energy of every round from round 2.
-
-    csv/round_state_fidelity.csv       one row per state: bag size, E_0 - E_FCI, fidelity F = |<psi|Psi_FCI>|^2, 1 - F, the captured
-                                       FCI weight (an upper bound on F) and the energy check of the state's layout
-    csv/expected_subspace_energy.csv   one row per adaptive round r >= 2 (sqdlab.subspace_states.expected_round_energy)
-    round_diagnostics.md               (appended) the files that were not analysed, and why
-
-A run exported before 2026-10-24 has no state files; ``[diagnostics] subspace_state_roots`` names sweep roots where such runs were
-rerun with the export (same layout), and a rerun's states stand for the run only when its round_history file is byte-identical
-(column ``source``: record or rerun).
-
-Terms are defined in ``sqdlab.subspace_states``. The expensive steps: the FCI vector of each FCIDUMP (cached with the reference
-energies), H psi over the whole determinant space for every state (about 1 s at N2 (10e,14o), 4,008,004 determinants), and for
-the expected energy rebuilding each round's sampled UCSF states from the run's caches (``sqdlab.ucsf_states``, about 10 s per
-run). Results are cached per state file (its content hash) in ``<report output>/cache/subspace_states``, which the report keeps.
-"""
+"""The FCI fidelity of every exported psi_0 and final state, and the expected subspace energy of every round from 2 (terms:
+``sqdlab.subspace_states``). Off unless ``[diagnostics] subspace_state_analyses``; results are cached per state file."""
 from __future__ import annotations
 
 import json
@@ -38,12 +22,13 @@ from .store import _cached, file_hash
 from .ucsf_states import RunStates, StateCacheMiss
 from .extension_points import ReportInputs, analysis_step
 
-CACHE_VERSION = 2       # 1: inclusion probabilities NaN for active states without shots (never reported)
+CACHE_VERSION = 2       # of the cached results of a state file: raise it when what they hold changes
 ENERGY_CHECK_HA = 1e-8        # |<psi|H|psi> through the PySCF layout - exported E_0|: above it the layout (phases) is wrong
 CELL_COLUMNS = ('system', 'frame', 'condition', 'method', 'amp_access', 'senset', 'angles', 'rounds', 'shots', 'replicate', 'seed')
 
 
 def enabled(study: Study) -> bool:
+    """Whether the study declares ``[diagnostics] subspace_state_analyses = true``."""
     return bool(study.sections.get('diagnostics', {}).get('subspace_state_analyses', False))
 
 
@@ -57,18 +42,19 @@ class Reference:
 
     @cached_property
     def diagonal(self) -> np.ndarray:
+        """H_dd of every determinant (flat)."""
         return self.hamiltonian.diagonal()
 
     @cached_property
     def configurations(self) -> np.ndarray:
+        """The spatial-configuration index of every determinant (flat)."""
         return kernel.configuration_index(self.hamiltonian.norb, self.hamiltonian.nelec)
 
 
 class References:
-    """FCI references by FCIDUMP, solved once (sqdlab.references.fci_reference, cached by the FCIDUMP's content) and loaded only
-    when a state is computed (a cached state needs none)."""
+    """FCI references by FCIDUMP, solved once (cached by content) and loaded only when a state is computed."""
 
-    def __init__(self, study: Study):
+    def __init__(self, study: Study) -> None:
         self.study, self.loaded = study, {}
 
     def __call__(self, fcidump: str, system: str) -> Reference:
@@ -89,9 +75,10 @@ def cache_path(cache: Path, state_file: Path, fcidump: str) -> Path:
 
 
 def state_row(kind: str, coefficients: np.ndarray, addresses: np.ndarray, energy: float, reference: Reference,
-              rotation: np.ndarray | None = None) -> dict:
-    """F, 1 - F, the captured weight and E_0 - E_FCI of one exported state, with its energy check (``rotation``: the state is over
-    determinants of the rotated orbitals, compared in the FCIDUMP's)."""
+              rotation: np.ndarray | None = None) -> dict[str, Any]:
+    """F, 1 - F, the captured weight and E_0 - E_FCI of one exported state, with its energy check.
+
+    ``rotation``: the state is over determinants of the rotated orbitals and is compared in the FCIDUMP's."""
     hamiltonian = reference.hamiltonian
     vector = kernel.embed(np.asarray(coefficients, dtype=float), addresses, hamiltonian.size)
     weight_reference = reference.vector
@@ -106,9 +93,8 @@ def state_row(kind: str, coefficients: np.ndarray, addresses: np.ndarray, energy
                 energy_check=check)
 
 
-def round_file_rows(exported: Any, reference: Reference, history: pd.DataFrame, config: dict | None) -> dict:
-    """The fidelity rows of every round's psi_0 and, with ``config`` (the sample record's), the expected-energy rows; without it, an issue
-    (the report lists it and does not keep the result, so a later report retries)."""
+def round_file_rows(exported: Any, reference: Reference, history: pd.DataFrame, config: dict[str, Any] | None) -> dict[str, Any]:
+    """Fidelity rows of every round's psi_0 and, given the sample record's ``config``, expected-energy rows; else an issue (retried later)."""
     hamiltonian = reference.hamiltonian
     addresses = kernel.string_addresses(exported['alpha_strings'], exported['beta_strings'], hamiltonian.norb, hamiltonian.nelec)
     rounds, sizes, energies = [int(r) for r in exported['round']], exported['bag_size'], exported['energy']
@@ -125,8 +111,8 @@ def round_file_rows(exported: Any, reference: Reference, history: pd.DataFrame, 
     return dict(fidelity=fidelity, expected=expected, issue=issue)
 
 
-def expected_rows(exported: Any, reference: Reference, history: pd.DataFrame, config: dict, addresses: np.ndarray,
-                  fidelity: list[dict]) -> list[dict]:
+def expected_rows(exported: Any, reference: Reference, history: pd.DataFrame, config: dict[str, Any], addresses: np.ndarray,
+                  fidelity: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The first-order expected subspace energy of every round r >= 2 (sqdlab.subspace_states.expected_round_energy)."""
     run_states = RunStates(config)
     states = run_states.round_states(exported, history)
@@ -174,8 +160,7 @@ def rotation_token(pp_rot: Any) -> str:
 
 
 def final_state_path(row: pd.Series) -> Path | None:
-    """The final_state file of a post-processing row (main.py: final_state_<sample file stem>_<enrich|noenrich>_<rotation>.npz,
-    next to its record), None when there is none (or, with spin completion unrecorded, two)."""
+    """The final_state file main.py wrote next to a post-processing row's record; None when there is none, or two (enrich unrecorded)."""
     if row.get('kind') != 'pp' or not isinstance(row.get('sds_file'), str):
         return None
     stem = Path(row['sds_file']).stem.removeprefix('sampled_sds_')
@@ -186,7 +171,7 @@ def final_state_path(row: pd.Series) -> Path | None:
     return found[0] if len(found) == 1 else None
 
 
-def _sample_config(found: pd.DataFrame) -> dict | None:
+def _sample_config(found: pd.DataFrame) -> dict[str, Any] | None:
     """The ``config`` of a run's sample-only record (its main.py arguments), None if it has none."""
     sample = found[found.kind == 'sample'].drop_duplicates(['jsonl', 'line'])
     if len(sample) != 1:
@@ -200,14 +185,19 @@ def _sample_config(found: pd.DataFrame) -> dict | None:
 
 
 def exported_fcidump(exported: Any) -> str | None:
-    """The FCIDUMP a state file names, repo-relative (``layout.repo_relative``: a run on another machine or checkout records its own absolute
-    path); None when that file is not in this checkout."""
+    """The FCIDUMP a state file names, repo-relative (a run elsewhere records its own absolute path); None when not in this checkout."""
     path = repo_relative(str(exported['fcidump']))
     return path if (REPO_ROOT / path).exists() else None
 
 
-def _identity(source: dict | pd.Series) -> dict:
+def cell_identity(source: dict[str, Any] | pd.Series) -> dict[str, Any]:
+    """The cell columns of a run's identity or row."""
     return {c: source[c] for c in CELL_COLUMNS if c in source}
+
+
+def round_psi0_name(history: Path) -> str:
+    """The file name of the round_psi0 export next to a round_history file."""
+    return history.with_name(history.name.replace('round_history_', 'round_psi0_', 1)).with_suffix('.npz').name
 
 
 def state_roots(study: Study) -> list[str]:
@@ -216,8 +206,7 @@ def state_roots(study: Study) -> list[str]:
 
 
 def rerun_folder(study: Study, history: Path, condition: str) -> Path | None:
-    """The folder of a declared rerun root that holds this run again: the same place under the root and a byte-identical
-    round_history file (the same draws, scores and allocations), so its exported states are this run's."""
+    """The folder of a declared rerun root that holds this run again with a byte-identical round_history, so its states are this run's."""
     experiment = REPO_ROOT / study.experiments[condition].path
     for root in state_roots(study):
         rerun = REPO_ROOT / root / experiment.name / history.relative_to(experiment)
@@ -226,7 +215,7 @@ def rerun_folder(study: Study, history: Path, condition: str) -> Path | None:
     return None
 
 
-def rerun_record(folder: Path, identity: dict) -> dict | None:
+def rerun_record(folder: Path, identity: dict[str, Any]) -> dict[str, Any] | None:
     """The rerun's sample-only record of the run (the same seed, shots and rounds), None unless exactly one."""
     records = []
     for record_file in folder.glob('param_sweep_results*sampleonly*.jsonl'):
@@ -238,9 +227,8 @@ def rerun_record(folder: Path, identity: dict) -> dict | None:
     return records[0] if len(records) == 1 else None
 
 
-def rerun_final_states(folder: Path, original: Path, found: pd.DataFrame, record: dict) -> list[tuple[pd.Series, Path]]:
-    """(post-processing row, final_state file) of a run whose states are in a rerun ``folder``: the rerun's sample file names them, in the
-    same place under the folder as the run's own processing."""
+def rerun_final_states(folder: Path, original: Path, found: pd.DataFrame, record: dict[str, Any]) -> list[tuple[pd.Series, Path]]:
+    """(post-processing row, final_state file) of a run whose states are in a rerun ``folder``, named by the rerun's sample file."""
     stem = Path(record['associated SDs file']).stem.removeprefix('sampled_sds_')
     found_states = []
     for _, row in found[found.kind == 'pp'].drop_duplicates(['jsonl', 'line']).iterrows():
@@ -253,8 +241,7 @@ def rerun_final_states(folder: Path, original: Path, found: pd.DataFrame, record
 
 
 def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None, output_dir: str | Path | None = None) -> None:
-    """Write csv/round_state_fidelity.csv and expected_subspace_energy.csv (empty when the analyses are off or no run exported its states);
-    the state files not (fully) analysed are listed in round_diagnostics.md."""
+    """Write csv/round_state_fidelity.csv and expected_subspace_energy.csv (empty when off); list the files not analysed in round_diagnostics.md."""
     output = Path(output_dir or study.output_dir)
     (output / 'csv').mkdir(parents=True, exist_ok=True)
     fidelity, expected, issues = [], [], []
@@ -263,6 +250,7 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
         references = References(study)
 
         def finals(row: pd.Series, state_file: Path, source: str) -> None:
+            """Add the fidelity rows of one final-state file."""
             with np.load(state_file) as exported:
                 fcidump = exported_fcidump(exported)
                 if fcidump is None:
@@ -270,12 +258,12 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
                     return
                 rows = _cached(cache_path(cache, state_file, fcidump),
                                lambda: final_file_rows(exported, references(fcidump, row['system'])))['fidelity']
-            fidelity.extend({**_identity(row), 'enrich': row.get('enrich'), 'pp_rot': row.get('pp_rot'), **r, 'file': display_path(state_file),
+            fidelity.extend({**cell_identity(row), 'enrich': row.get('enrich'), 'pp_rot': row.get('pp_rot'), **r, 'file': display_path(state_file),
                              'source': source} for r in rows)
 
         matches, _ = matched_histories(study, runs, samples)
         for path, found, identity in sorted(matches, key=lambda m: str(m.identity['system'])):
-            name = path.with_name(path.name.replace('round_history_', 'round_psi0_', 1)).with_suffix('.npz').name
+            name = round_psi0_name(path)
             folder, source, config = path.parent, 'record', None
             if (folder / name).exists():
                 config = _sample_config(found)
@@ -295,7 +283,7 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
                     continue
                 target = cache_path(cache, state_file, fcidump)
                 result = _cached(target, lambda: round_file_rows(exported, references(fcidump, identity['system']), pd.read_csv(path), config))
-            cell = {**_identity(identity), 'history_file': identity['history_file']}
+            cell = {**cell_identity(identity), 'history_file': identity['history_file']}
             fidelity += [{**cell, **row, 'file': display_path(state_file), 'source': source} for row in result['fidelity']]
             expected += [{**cell, **row, 'source': source} for row in result['expected']]
             if result['issue']:
@@ -315,7 +303,7 @@ def run(study: Study, runs: pd.DataFrame, *, samples: pd.DataFrame | None = None
         warnings.warn(f'{len(issues)} subspace-state files not (fully) analysed; see the report\'s round_diagnostics.md', stacklevel=2)
     fidelity.to_csv(output / 'csv' / 'round_state_fidelity.csv', index=False)
     expected.to_csv(output / 'csv' / 'expected_subspace_energy.csv', index=False)
-    if issues:          # no CSV of its own (owner, 2026-10-26): listed under the round diagnostics
+    if issues:          # no CSV of its own: listed under the round diagnostics
         diagnostics = output / 'round_diagnostics.md'
         listed = ''.join(f'\n- `{issue["file"]}`: {issue["issue"]}' for issue in issues)
         with diagnostics.open('a') as handle:
@@ -328,7 +316,7 @@ def step_of_a_report(inputs: ReportInputs) -> None:
     run(inputs.study, inputs.runs, samples=inputs.samples, output_dir=inputs.output)
 
 
-def final_file_rows(exported: Any, reference: Reference) -> dict:
+def final_file_rows(exported: Any, reference: Reference) -> dict[str, Any]:
     """The fidelity rows of a final state: before the rotation and, when one ran, after it."""
     hamiltonian = reference.hamiltonian
     addresses = kernel.string_addresses(exported['alpha_strings'], exported['beta_strings'], hamiltonian.norb, hamiltonian.nelec)
