@@ -44,10 +44,24 @@ def one_run_stopped_at_each_level(rows: pd.DataFrame, by: str) -> bool:
     return True
 
 
+def _section(study: Study) -> Mapping[str, Any]:
+    """The study's ``[rounds_decided_during_the_run]`` section, empty when it declares none."""
+    return study.sections.get("rounds_decided_during_the_run", {})
+
+
+def _with_conditions(study: Study, key: str) -> list[Mapping[str, Any]]:
+    """The section's groups under ``key``, each with its experiments' run-table names (``conditions``)."""
+    return [dict(group, conditions=[study.experiment(name).name for name in group["experiments"]]) for group in _section(study).get(key, [])]
+
+
+def _decisions_of_kind(study: Study, kinds: tuple[str, ...]) -> list[Mapping[str, Any]]:
+    """The declared decisions whose ``kind`` is one of ``kinds``."""
+    return [d for d in _section(study).get("decision", []) if d["kind"] in kinds]
+
+
 def figure_groups(study: Study) -> list[Mapping[str, Any]]:
     """The declared figure groups (``name``, ``title``, ``experiments``), each with its experiments' run-table names (``conditions``)."""
-    spec = study.sections.get("rounds_decided_during_the_run", {})
-    return [dict(group, conditions=[study.experiment(name).name for name in group["experiments"]]) for group in spec.get("figure", [])]
+    return _with_conditions(study, "figure")
 
 
 def power_of_ten(value: float) -> str:
@@ -93,8 +107,7 @@ def trajectories(round_runs: pd.DataFrame, round_metrics: pd.DataFrame, conditio
 
 def trajectory_groups(study: Study) -> list[Mapping[str, Any]]:
     """The declared per-round figures (``name``, ``title``, ``experiments``; in a grid ``held`` and ``stops_marked``), with their conditions."""
-    spec = study.sections.get("rounds_decided_during_the_run", {})
-    return [dict(group, conditions=[study.experiment(name).name for name in group["experiments"]]) for group in spec.get("trajectory", [])]
+    return _with_conditions(study, "trajectory")
 
 
 def trajectory_selection(frame: pd.DataFrame, study: Study, group: Mapping[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -138,7 +151,7 @@ def mean_trajectories(rounds: pd.DataFrame, curve_keys: list[str]) -> pd.DataFra
 
 def decisions(study: Study) -> list[Mapping[str, Any]]:
     """The declared decisions between arms (kind paired or trade_off), one figure each; the factor and policy kinds are read apart."""
-    return [d for d in study.sections.get("rounds_decided_during_the_run", {}).get("decision", []) if d["kind"] in ("paired", "trade_off")]
+    return _decisions_of_kind(study, ("paired", "trade_off"))
 
 
 def arm_rows(study: Study, data: pd.DataFrame, arm: str) -> pd.DataFrame:
@@ -179,7 +192,7 @@ POOLED = "pooled"        # the `system` of a line pooled over the study's system
 
 def factors(study: Study) -> dict[str, Mapping[str, Any]]:
     """The declared factors by name: ``column``, ``label``, ``unit``, ``levels`` in order, ``reference`` and optional keys."""
-    return {f["name"]: f for f in study.sections.get("rounds_decided_during_the_run", {}).get("factor", [])}
+    return {f["name"]: f for f in _section(study).get("factor", [])}
 
 
 ADMISSION_COLUMN = "sector_admission_threshold"
@@ -216,7 +229,7 @@ def with_extension_levels(factor: Mapping[str, Any]) -> dict[str, Any]:
 
 def allocation_scorers_drawn(study: Study) -> list[str] | None:
     """The shot allocation scorers the figures draw (``allocation_scorers_drawn``); None for every scorer. The tables keep every scorer."""
-    return study.sections.get("rounds_decided_during_the_run", {}).get("allocation_scorers_drawn")
+    return _section(study).get("allocation_scorers_drawn")
 
 
 def drawn(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
@@ -244,14 +257,14 @@ def scorers_not_drawn_text(study: Study, frame: pd.DataFrame) -> str:
 
 def designs(study: Study) -> list[Mapping[str, Any]]:
     """The declared sub-designs (``name``, ``experiment``, ``factors``) with their run-table names, ``condition`` and ``extension_conditions``."""
-    spec = study.sections.get("rounds_decided_during_the_run", {})
     return [dict(d, condition=study.experiment(d["experiment"]).name,
-                 extension_conditions=[study.experiment(e).name for e in d.get("extension_experiments", [])]) for d in spec.get("design", [])]
+                 extension_conditions=[study.experiment(e).name for e in d.get("extension_experiments", [])])
+            for d in _section(study).get("design", [])]
 
 
 def factor_decisions(study: Study) -> list[Mapping[str, Any]]:
     """The declared decisions of ``kind = "factor"``: the levels of one factor compared in every design that varies it."""
-    return [d for d in study.sections.get("rounds_decided_during_the_run", {}).get("decision", []) if d["kind"] == "factor"]
+    return _decisions_of_kind(study, ("factor",))
 
 
 def factor_level(frame: pd.DataFrame, factor: Mapping[str, Any]) -> pd.Series:
@@ -545,7 +558,7 @@ def with_every_state_rebuild_charged(data: pd.DataFrame, output: Path) -> pd.Dat
 def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = None) -> None:
     """Writes a report's decision tables after the benchmark: the grid's runs and effects, benchmark curves, every setting, setting
     diagnostics, arm decisions and error bounds, each when declared."""
-    spec = study.sections.get("rounds_decided_during_the_run", {})
+    spec = _section(study)
     if not designs(study) and not spec.get("arms"):
         return
     output = Path(output_dir or study.output_dir)
@@ -577,7 +590,7 @@ def _write_the_factorial_grid(study: Study, runs: pd.DataFrame, data: pd.DataFra
     extension = _write_the_extension(study, table, data, headline, hci, output)
     every_run = pd.concat([table.assign(extension=False), extension.assign(extension=True)], ignore_index=True)
     ratios = _write_the_benchmark_curves(study, runs, every_run, output) if benchmark_curves.declared(study) else pd.DataFrame()
-    if study.sections.get("rounds_decided_during_the_run", {}).get("every_setting_table"):
+    if _section(study).get("every_setting_table"):
         every_setting(study, every_run, ratios).to_csv(output / "csv" / "factorial_every_setting.csv", index=False)
     if setting_diagnostics.groups(study):
         _write_the_setting_diagnostics(study, every_run, output)
@@ -788,7 +801,7 @@ POLICY_COMPARISONS = {"every b": ENERGY_CRITERIA, "best b": (*ENERGY_CRITERIA, *
 
 def policy_decisions(study: Study) -> list[Mapping[str, Any]]:
     """The declared decisions of kind policy: two designs (``designs``) differing in shot policy, the second at each ``each_level_of`` level."""
-    return [d for d in study.sections.get("rounds_decided_during_the_run", {}).get("decision", []) if d["kind"] == "policy"]
+    return _decisions_of_kind(study, ("policy",))
 
 
 def best_b(rows: pd.DataFrame, keys: list[str], by: str) -> pd.DataFrame:
@@ -864,7 +877,7 @@ def policy_picks(effects: pd.DataFrame, decision: Mapping[str, Any]) -> pd.DataF
 
 def arm_runs(study: Study, data: pd.DataFrame, headline: pd.DataFrame, hci: pd.DataFrame) -> pd.DataFrame:
     """The runs of every declared arm with the criteria, one row per arm and run, and their sampling call's ``sds_file``."""
-    arms = study.sections.get("rounds_decided_during_the_run", {}).get("arms", {})
+    arms = _section(study).get("arms", {})
     rows = pd.concat([arm_rows(study, data, arm) for arm in arms], ignore_index=True) if arms else pd.DataFrame()
     if rows.empty:
         return rows
@@ -1204,7 +1217,7 @@ def _in_the_declared_order(table: pd.DataFrame, study: Study, declared: Mapping[
 
 def is_a_study_of_these_runs(study: Study) -> bool:
     """Whether the study declares ``[rounds_decided_during_the_run]``: its fixed N and R benchmark and diagnostics figures are not drawn."""
-    return bool(study.sections.get("rounds_decided_during_the_run"))
+    return bool(_section(study))
 
 
 def seeds_text(runs: pd.DataFrame, study: Study) -> str:
@@ -1246,7 +1259,7 @@ def policy_curves(runs: pd.DataFrame, study: Study, decision: Mapping[str, Any])
 
 def surface_groups(study: Study) -> list[Mapping[str, Any]]:
     """The declared surfaces of the error over b, epsilon_1 and epsilon_2: ``name``, ``title``, ``design``, ``held`` for the other factors."""
-    return list(study.sections.get("rounds_decided_during_the_run", {}).get("surface", []))
+    return list(_section(study).get("surface", []))
 
 
 def surface_factors(design: Mapping[str, Any], study: Study) -> list[str]:
