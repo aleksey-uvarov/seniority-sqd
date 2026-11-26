@@ -26,6 +26,8 @@ from .extension_points import figure_family
 # one colour and marker per b, smallest first; no blue for it: the larger b continues the headline's blue
 AFTER_EVERY_ROUND_STYLES: tuple[tuple[str, str], ...] = (('#FF8C00', 'D'), ('#1F51FF', 'o'), ('#7B2CBF', 's'), ('#E3170A', '^'))
 AFTER_ROTATION_MARKER = '*'
+LARGEST_MARKER_SIZE = 5.0           # the benchmark curves' markers (figures_configurations.benchmark_curves_drawn)
+AFTER_ROTATION_MARKER_SIZE = 1.1 * LARGEST_MARKER_SIZE      # the star 10 % larger than the largest marker (owner, 2026-11-26)
 
 
 class Curve(NamedTuple):
@@ -54,7 +56,7 @@ INSET_WINDOW_MARGIN = .08           # the window's margin, a share of its log sp
 INSET_SIZES = (.44, .34)            # the inset's width and height, a share of the panel's: the larger unless it covers data
 INSET_MARGIN = .035                 # the inset's distance from the panel's right and top edges, a share of the panel's
 INSET_LABEL_MARGIN = (.12, .09)     # its distance from the left and bottom edges: room for its tick labels
-INSET_COVERING_PAD_POINTS = 8.0     # a point this close to the inset counts as covered (the stars are 13 pt wide)
+INSET_COVERING_PAD_POINTS = 4.0     # a point this close to the inset counts as covered (half the star's width)
 INSET_COVERS_TOO_MUCH = 40          # no inset when the best place still covers this many drawn points (markers, or a stretch of curve)
 INSET_TICK_LABEL_POINTS = (34.0, 16.0)      # the room its tick labels take left of and below the inset
 
@@ -308,7 +310,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
         ax = axes[0, j]
         draw(ax, system)
         if j == 0:
-            ax.plot([], [], ls='none', marker=AFTER_ROTATION_MARKER, markersize=10, color='dimgray', markeredgecolor='black', markeredgewidth=.6,
+            ax.plot([], [], ls='none', marker=AFTER_ROTATION_MARKER, markersize=AFTER_ROTATION_MARKER_SIZE, color='dimgray', markeredgecolor='black', markeredgewidth=.6,
                     label='After the orbital rotation (the end of the run; colour: its curve)')
         if view.against_the_dimension:
             dimension_lines(ax, study, system, pd.DataFrame())
@@ -389,7 +391,7 @@ def _qsense_curves(ax: Axes, means: pd.DataFrame, ends: pd.DataFrame, curves: Se
         ax.plot(g[x], g.error_mean, color=curve.color, lw=.8, ls=curve.linestyle, marker=curve.marker, markersize=3, markeredgewidth=0, zorder=4,
                 label=curve.label)
         plots.error_bars(ax, g[x], g.error_mean, ylow=g.error_low, yhigh=g.error_high, xerr=g[x_sd], color=curve.color, style=AFTER_EVERY_ROUND_BARS)
-        ax.plot(end[end_x], end.error_after, ls='none', marker=AFTER_ROTATION_MARKER, markersize=13, color=curve.color, markeredgecolor='black',
+        ax.plot(end[end_x], end.error_after, ls='none', marker=AFTER_ROTATION_MARKER, markersize=AFTER_ROTATION_MARKER_SIZE, color=curve.color, markeredgecolor='black',
                 markeredgewidth=.6, zorder=5)
         plots.error_bars(ax, end[end_x], end.error_after, ylow=end.error_after_low, yhigh=end.error_after_high, color=curve.color)
 
