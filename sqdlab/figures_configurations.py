@@ -232,7 +232,6 @@ def benchmark_curves_text(study: Study, curves: pd.DataFrame, systems: list[str]
     ``curves``: every declared curve's points. ``frame``: the sentence on the panels' range (:func:`random_cr_text`).
     ``chosen``: the baselines drawn (the study's benchmark_curves_drawn when absent). ``names``: their names in the figure."""
     declared, chosen = benchmark_curves.declared(study), (benchmark_curves.drawn(study) if chosen is None else chosen)
-    named = lambda b: (names or {}).get(b, benchmark_curves.name(b))
     mine = curves[curves.system.astype(str).isin(systems)] if len(curves) else curves
     drawn = [b for b in chosen if len(mine) and b in set(mine.baseline)]
     in_the_csv_only = [b for b in declared if b not in chosen and len(mine) and b in set(mine.baseline)]
@@ -241,29 +240,28 @@ def benchmark_curves_text(study: Study, curves: pd.DataFrame, systems: list[str]
     spins = {(True,): 'on', (False,): 'off'}.get(tuple(ucj.get('curve', {}).get('split_spins', [])), 'as declared')
     texts, counts, seed_lines = [], [], []
     smallest = benchmark_curves.smallest_shots(study)
-    # by method: the two kinds of one method (product of strings, sampled determinants only) are one entry where they agree
-    method = lambda b: 'UCJ-SQD' if b in benchmark_curves.UCJ_SQD else 'Random-CR' if b in benchmark_curves.RANDOM_CR else benchmark_curves.SHORT_NAMES.get(b, b)
     for baseline in drawn:
         g = mine[mine.baseline == baseline]
         from_the_report = declared.get(baseline) == benchmark_curves.FROM_THE_REPORT
         product = product_text(baseline)
-        what = (f'the declared curve ([benchmark.ucj.curve]: {reps} UCJ repetitions, split spins {spins}), its energy '
-                + ('after its own rotation' if ucj.get('rotated', False) else 'before any rotation') if from_the_report
-                else f'{reps} UCJ repetitions, split spins on, {product}, no rotation' if baseline in benchmark_curves.UCJ_SQD
-                else f'its last recovery iteration, {product}, no rotation')
+        if from_the_report:
+            what = (f'the declared curve ([benchmark.ucj.curve]: {reps} UCJ repetitions, split spins {spins}), its energy '
+                    + ('after its own rotation' if ucj.get('rotated', False) else 'before any rotation'))
+        elif baseline in benchmark_curves.UCJ_SQD:
+            what = f'{reps} UCJ repetitions, split spins on, {product}, no rotation'
+        else:
+            what = f'its last recovery iteration, {product}, no rotation'
         budgets = sorted(g.shots.astype(float).unique())
         what += (f'; shots {shots_label(budgets[0])} to {shots_label(budgets[-1])}' if len(budgets) > 1 else '') + (
             f' (from {shots_label(smallest[baseline])}: the study\'s benchmark_curves_smallest_shots)' if baseline in smallest else '')
         frames = ', '.join(dict.fromkeys(g.frame.astype(str)))
         sources = ', '.join(dict.fromkeys(g.source.astype(str)))
-        per_system = {s: benchmark_curves.seeds_text(h) for s, h in g.groupby(g.system.astype(str), sort=False)}
-        # the same for every system: said once, not per geometry
-        seeds = (f'{next(iter(per_system.values()))} and system' if len(set(per_system.values())) == 1 else
-                 '; '.join(f'{plots.system_title(study, s)}: {t}' for s, t in per_system.items())) if len(per_system) > 1 else benchmark_curves.seeds_text(g)
-        texts.append(f'{named(baseline)} ({BENCHMARK_MARKS.get(baseline, "")}; {what}; {frames} frame; seeds: {seeds}; from {sources})')
-        counts.append(f'Seeds, {(names or {}).get(baseline, benchmark_curves.SHORT_NAMES.get(baseline, baseline))}: {seeds}')
+        seeds = _seeds_over_the_systems(study, g)
+        texts.append(f'{_baseline_name(baseline, names)} ({BENCHMARK_MARKS.get(baseline, "")}; {what}; {frames} frame; seeds: {seeds}; '
+                     f'from {sources})')
+        counts.append(f'Seeds, {baseline_short_name(baseline, names)}: {seeds}')
         seed_lines.append((baseline, seeds))
-    missing = [named(b) for b in chosen if b not in drawn]
+    missing = [_baseline_name(b, names) for b in chosen if b not in drawn]
     spread = (f'a point the {stats.figure_error_mean_text()} over its seeds of the error with its one-SD bar and '
               + ('the arithmetic mean of the dimension with its SD' if axis == 'dimension' else 'its shot budget (fixed: no spread)'))
     # an error below the eigensolver tolerance is drawn at it (references.attach_errors); random-CR gets there at 10 orbitals
@@ -277,29 +275,65 @@ def benchmark_curves_text(study: Study, curves: pd.DataFrame, systems: list[str]
     if in_the_csv_only:
         # the A x B arms (the drawn pooled arms' samples, diagonalized in A x B) apart from the others
         apart = [b for b in in_the_csv_only if b not in benchmark_curves.POOLED_ARMS + benchmark_curves.SAMPLED_DETERMINANTS_ONLY]
-        groups = [', '.join(named(b) for b in apart) + (' (the same samples diagonalized in A x B)' if any(b in benchmark_curves.POOLED_ARMS for b in drawn)
-                                                         else '') if apart else '',
-                  ', '.join(named(b) for b in in_the_csv_only if b not in apart)]
+        groups = [', '.join(_baseline_name(b, names) for b in apart)
+                  + (' (the same samples diagonalized in A x B)' if any(b in benchmark_curves.POOLED_ARMS for b in drawn) else '') if apart else '',
+                  ', '.join(_baseline_name(b, names) for b in in_the_csv_only if b not in apart)]
         caption += f' In csv/benchmark_curves.csv and the ratio csv only, not drawn: {"; ".join(g for g in groups if g)}.'
     caption += random_cr_text(study, mine[mine.baseline.isin(drawn)], systems, axis, frame=frame, names=names)
     if names is not None:
-        # with ``names`` (both kinds of each method): one seed line per seed count, its baselines together
-        grouped: dict[str, list[str]] = {}
-        for baseline, seeds in seed_lines:
-            grouped.setdefault(seeds, []).append(baseline)
-        counts = []
-        for seeds, members in grouped.items():
-            kinds = {m: [b for b in members if method(b) == m] for m in dict.fromkeys(method(b) for b in members)}
-            if all(len(k) > 1 for k in kinds.values()):
-                who = f'{" and ".join(kinds)}, each with and without the product of strings'
-            else:
-                who = ', '.join(f'{m} (with and without the product of strings)' if len(k) > 1 else names.get(k[0], benchmark_curves.SHORT_NAMES.get(k[0], k[0]))
-                                for m, k in kinds.items())
-            counts.append(f'Seeds, {who}: {seeds}')
+        counts = _seed_lines_by_count(seed_lines, names)
     rotated = ucj.get('rotated', False)
-    unrotated = list(dict.fromkeys(method(b) for b in drawn if not (declared.get(b) == benchmark_curves.FROM_THE_REPORT and rotated)))
+    unrotated = list(dict.fromkeys(baseline_method(b) for b in drawn if not (declared.get(b) == benchmark_curves.FROM_THE_REPORT and rotated)))
     note = (f'{", ".join(unrotated)} and HCI: energies without orbital rotation',) if unrotated else ()
     return caption, tuple(counts), note
+
+
+# the methods whose two kinds (with the product of strings, sampled determinants only) a figure may name as one
+BASELINE_METHODS: dict[str, tuple[str, ...]] = {'UCJ-SQD': benchmark_curves.UCJ_SQD, 'Random-CR': benchmark_curves.RANDOM_CR}
+
+
+def baseline_method(baseline: str) -> str:
+    """The method of a baseline (:data:`BASELINE_METHODS`), else its short name."""
+    return next((method for method, kinds in BASELINE_METHODS.items() if baseline in kinds), benchmark_curves.SHORT_NAMES.get(baseline, baseline))
+
+
+def _baseline_name(baseline: str, names: Mapping[str, str] | None) -> str:
+    """A baseline as a caption sentence names it: by ``names``, else benchmark_curves.name."""
+    return (names or {}).get(baseline, benchmark_curves.name(baseline))
+
+
+def baseline_short_name(baseline: str, names: Mapping[str, str] | None) -> str:
+    """A baseline as a seed line or a label names it: by ``names``, else its short name."""
+    return (names or {}).get(baseline, benchmark_curves.SHORT_NAMES.get(baseline, baseline))
+
+
+def _seeds_over_the_systems(study: Study, curve: pd.DataFrame) -> str:
+    """A baseline's seed counts: once when every system has the same, else per system."""
+    per_system = {s: benchmark_curves.seeds_text(h) for s, h in curve.groupby(curve.system.astype(str), sort=False)}
+    if len(per_system) <= 1:
+        return benchmark_curves.seeds_text(curve)
+    if len(set(per_system.values())) == 1:
+        return f'{next(iter(per_system.values()))} and system'
+    return '; '.join(f'{plots.system_title(study, s)}: {t}' for s, t in per_system.items())
+
+
+def _seed_lines_by_count(seed_lines: list[tuple[str, str]], names: Mapping[str, str]) -> list[str]:
+    """One seed line per seed count, its baselines together; a method's two kinds named once.
+
+    ``seed_lines``: (baseline, seeds text) pairs."""
+    grouped: dict[str, list[str]] = {}
+    for baseline, seeds in seed_lines:
+        grouped.setdefault(seeds, []).append(baseline)
+    counts = []
+    for seeds, members in grouped.items():
+        kinds = {m: [b for b in members if baseline_method(b) == m] for m in dict.fromkeys(baseline_method(b) for b in members)}
+        if all(len(k) > 1 for k in kinds.values()):
+            who = f'{" and ".join(kinds)}, each with and without the product of strings'
+        else:
+            who = ', '.join(f'{m} (with and without the product of strings)' if len(k) > 1 else baseline_short_name(k[0], names)
+                            for m, k in kinds.items())
+        counts.append(f'Seeds, {who}: {seeds}')
+    return counts
 
 
 RANDOM_CR_QUOTED_DRAWS = 1000      # the budget whose random-CR dimension the shots captions quote
@@ -319,7 +353,7 @@ def random_cr_text(study: Study, curves: pd.DataFrame, systems: list[str], axis:
         for baseline, g in mine[mine.system.astype(str) == system].groupby('baseline', sort=False):
             quoted = g[np.isclose(g.shots.astype(float), RANDOM_CR_QUOTED_DRAWS)]
             where = whole_space_text(g, space)
-            parts.append(f'{plots.system_title(study, system)}, {(names or {}).get(baseline, benchmark_curves.SHORT_NAMES.get(baseline, baseline))}: '
+            parts.append(f'{plots.system_title(study, system)}, {baseline_short_name(baseline, names)}: '
                          + (f'{quoted.mean_dim.iloc[0]:,.0f} determinants at {RANDOM_CR_QUOTED_DRAWS:,} draws, ' if len(quoted) else '')
                          + (f'the whole Hilbert space ({space:,}) {where[0]} (mean {where[1]:,.0f})' if where else 'never the whole Hilbert space'))
     frame = (' On the shots axis the panels keep the range of the QSENSE, stored-headline and UCJ-SQD points (main session, '
