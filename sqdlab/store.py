@@ -5,7 +5,9 @@ import hashlib
 import json
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
@@ -15,8 +17,7 @@ FINISHED = re.compile(r"[a-z0-9]+_\d+o\d+e(_[a-z_]*sectors)?_")
 
 
 def read(output: str | Path, name: str) -> pd.DataFrame:
-    """``csv/<name>.csv`` of a report (while the report runs) or, in a finished report, ``csv/<prefix>_<name>.csv``; empty if it was not
-    written. Two prefixed files of one name (e.g. copied in from a report named before a prefix change) are an error, never a guess."""
+    """``csv/<name>.csv`` of a report, or ``csv/<prefix>_<name>.csv`` once finished; empty if not written, an error if two match."""
     folder = Path(output) / "csv"
     path = folder / f"{name}.csv"
     if not path.exists():
@@ -30,21 +31,19 @@ def read(output: str | Path, name: str) -> pd.DataFrame:
         return pd.DataFrame()
 
 
-def manifest(output: str | Path) -> dict:
+def manifest(output: str | Path) -> dict[str, Any]:
+    """The fairness manifest of a report; empty if not written."""
     path = Path(output) / MANIFEST
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-def headline_selection(output: str | Path) -> dict:
+def headline_selection(output: str | Path) -> dict[str, Any]:
     """The declared headline's selection, as the benchmark recorded it."""
     return manifest(output).get("qsense_selection", {})
 
 
 def read_rounds(output: str | Path, name: str) -> pd.DataFrame:
-    """A round table (csv/round_metrics.csv, sector_shots, round_run_links, round_score_statistics, round_score_histogram: their rows carry the
-    run id only) joined to its runs' settings and history file (csv/round_runs.csv); empty if either was not written. The runs of a fixed number
-    of rounds only, which the round diagnostics compare by R: a run that ends by a threshold (``rounds_policy`` set) has its own figures
-    (figures.rounds_decided_during_the_run, which reads the tables with :func:`read`)."""
+    """A round table joined to its runs' settings in csv/round_runs.csv, for fixed-round runs only; empty if either is missing."""
     table, runs = read(output, name), read(output, 'round_runs')
     if table.empty or runs.empty or 'run' not in table:
         return table.iloc[0:0] if runs.empty else table
@@ -55,12 +54,12 @@ def read_rounds(output: str | Path, name: str) -> pd.DataFrame:
 
 
 def file_hash(path: Path) -> str:
+    """The first 16 hex digits of the file's SHA-256."""
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
 
 
-def _cached(path: Path, compute) -> dict:
-    """The JSON a computation wrote at ``path``, else compute it and keep it (written to a temporary file and renamed, so a report
-    running at the same time never reads half a file)."""
+def _cached(path: Path, compute: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """The JSON a computation wrote at ``path``, else computed and kept by a write and rename, so no reader sees half a file."""
     if path.exists():
         return json.loads(path.read_text())
     result = compute()

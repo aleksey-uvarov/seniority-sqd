@@ -2,27 +2,21 @@
 
     python -m sqdlab.report studies/n2.toml [--compile-tex] [--only figures_and_tables]
 
-Everything the report wrote before is removed first (its directories and top-level files; the FCI/HCI caches and the
-on-demand ``power/`` stay), so no output of an earlier declaration survives; a report that fails part way leaves the
-outputs written so far. ``--only power`` runs the pilot power analysis instead; ``--only figures_and_tables`` draws the figures and tables
-again from the csv files of the last complete report (:func:`redraw`). Every file name starts with the study's system,
-``<molecule>_<orbitals>o<electrons>e`` (``plots.file_prefix``; owner, 2026-10-25), then ``fixedsectors`` or ``expandingsectors`` (both:
-``fixed_and_expandingsectors``): a figure by the adaptive curves it draws, every other file by the declared headline (``plots.report_prefix``).
-``README.md``, the fairness manifest and ``raw/`` (named by experiment) keep their names.
+The outputs of an earlier report are removed first, the FCI and HCI caches and ``power/`` aside. File names start with the system and
+the sector kinds, ``<molecule>_<orbitals>o<electrons>e_fixedsectors`` (``plots.report_prefix``); ``README.md``, the manifest and ``raw/`` do not.
 """
 from __future__ import annotations
 import argparse
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 import re
 import shutil
 import subprocess
-from typing import Any
 import pandas as pd
 from .analysis import place_runs_that_end_by_a_threshold, prepare
 from .config import Study, load_study
-from .load import load_runs, load_ucj
-from .references import study_references, attach_errors
+from .load import LoadReport, load_runs, load_ucj
+from .references import SystemReference, study_references, attach_errors
 from .layout import REPO_ROOT, display_path, report_lock
 from .provenance import Provenance
 from .store import MANIFEST, manifest as headline_manifest
@@ -32,12 +26,12 @@ from . import benchmark, benchmark_curves, figures, plots, power, raw, tables
 GENERATED = ('csv', 'figures', 'tables', 'raw')
 NOTES = ('diagnostics.md', 'round_diagnostics.md', 'parity_report.md')      # the text reports the analysis modules write; prefixed by prefix_files
 GENERATED_FILES = ('README.md', MANIFEST, *NOTES)
-UNROTATED = 'unrotated'     # the ``--energy before`` view of a study, inside the study's output directory (not a GENERATED name, so the main report leaves it alone)
+UNROTATED = 'unrotated'     # the folder of the ``--energy before`` report inside the study's; not GENERATED, so the main report keeps it
 CSV_LINE = '- `csv/`: the summaries every figure and table is drawn from ('      # the README's list of the csv files (finalize; read back by why_not_redrawn)
 
 
 def report_dir(study: Study, energy: str = 'after', output_dir: str | Path | None = None) -> Path:
-    """Where a report is written: ``output_dir`` if given, else the study's output directory, or its ``unrotated/`` folder for ``energy = 'before'``."""
+    """``output_dir`` if given, else the study's output directory, or its ``unrotated/`` folder for ``energy = 'before'``."""
     if output_dir:
         return Path(output_dir)
     return study.output_dir / UNROTATED if energy == 'before' else study.output_dir
@@ -45,19 +39,21 @@ def report_dir(study: Study, energy: str = 'after', output_dir: str | Path | Non
 
 def run(study: Study, *, output_dir: str | Path | None = None, force: bool = False, dry_run: bool = False, compile_tex: bool = False,
         only: str | None = None, energy: str = 'after') -> pd.DataFrame | None:
+    """Write the study's report under the report lock; returns the runs table, or None after a dry run."""
     with report_lock(report_dir(study, energy, output_dir)):
         return _run(study, output_dir=output_dir, force=force, dry_run=dry_run, compile_tex=compile_tex, only=only, energy=energy)
 
 
 def _run(study: Study, *, output_dir: str | Path | None, force: bool, dry_run: bool, compile_tex: bool, only: str | None,
          energy: str) -> pd.DataFrame | None:
+    """Load the runs, attach the references, run the registered analysis steps, then draw the figures, tables and README."""
     if force:
         benchmark.regenerate_ucj(study, dry_run=dry_run)
         if dry_run:
             return
     output = report_dir(study, energy, output_dir)
     runs, samples, issues = load_runs(study)
-    # a run that ends by a threshold has no N: every module reads it at its cell's median shots used (analysis.prepare)
+    # a run that ends by a threshold has no N: every module places it at its cell's mean shots used
     runs, samples = place_runs_that_end_by_a_threshold(runs), place_runs_that_end_by_a_threshold(samples)
     refs = study_references(study)
     runs = attach_errors(runs, refs, energy)
@@ -68,10 +64,7 @@ def _run(study: Study, *, output_dir: str | Path | None, force: bool, dry_run: b
         redraw(study, output, runs, samples, refs, issues, compile_tex=compile_tex, energy=energy)
         return runs
     ucj = attach_errors(load_ucj(study, issues), refs)
-    for name in GENERATED:
-        shutil.rmtree(output / name, ignore_errors=True)
-    for path in [*(output / name for name in GENERATED_FILES), *(p for name in NOTES for p in output.glob(f'*_{name}'))]:
-        path.unlink(missing_ok=True)
+    _remove_earlier_outputs(output)
     (output / 'csv').mkdir(parents=True, exist_ok=True)
     raw.write(runs, samples, ucj, output)
     if runs.empty:
@@ -86,21 +79,33 @@ def _run(study: Study, *, output_dir: str | Path | None, force: bool, dry_run: b
     for step in analysis_steps():
         step(inputs)
     prefix = file_prefix()
-    provenance = Provenance.build(study, refs, runs, issues)
-    figures_made = figures.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
-    tables_made = tables.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
+    figures_made, tables_made = _figures_and_tables(study, output, runs, refs, issues, prefix)
     prefix_files(output, prefix)
     finalize(study, output, prefix, len(runs), len(samples), figures_made, tables_made, compile_tex=compile_tex, energy=energy)
     return runs
 
 
-def redraw(study: Study, output: Path, runs: pd.DataFrame, samples: pd.DataFrame, refs: Mapping, issues: Any, *, compile_tex: bool,
-           energy: str) -> None:
-    """``--only figures_and_tables`` (owner, 2026-11-24: a figure change should not wait minutes for the whole report): the figures and the
-    tables drawn again, and the README written again, from the csv files of the last complete report, which are read, not recomputed. Refused
-    when those files are missing or older than a run record (:func:`why_not_redrawn`). The analysis settings and code are those of that
-    report: after a change to what a csv file holds, run the full report."""
-    # the tables of baseline runs the benchmark curves are read from (sqdlab.benchmark_curves; none unless declared) are inputs too
+def _remove_earlier_outputs(output: Path) -> None:
+    """Remove what an earlier report wrote into ``output``: its folders, its top-level files and its prefixed notes."""
+    for name in GENERATED:
+        shutil.rmtree(output / name, ignore_errors=True)
+    for path in [*(output / name for name in GENERATED_FILES), *(p for name in NOTES for p in output.glob(f'*_{name}'))]:
+        path.unlink(missing_ok=True)
+
+
+def _figures_and_tables(study: Study, output: Path, runs: pd.DataFrame, refs: Mapping[str, SystemReference], issues: LoadReport,
+                        prefix: str) -> tuple[pd.DataFrame, dict[str, list[str]]]:
+    """(figures made, tables made) of the report in ``output``, every file named with ``prefix``."""
+    provenance = Provenance.build(study, refs, runs, issues)
+    figures_made = figures.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
+    tables_made = tables.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
+    return figures_made, tables_made
+
+
+def redraw(study: Study, output: Path, runs: pd.DataFrame, samples: pd.DataFrame, refs: Mapping[str, SystemReference], issues: LoadReport, *,
+           compile_tex: bool, energy: str) -> None:
+    """Draw the figures, tables and README again from the csv files of the last complete report; refused when they are missing or stale."""
+    # the declared tables of baseline runs that the benchmark curves read are inputs too
     baseline_tables = [REPO_ROOT / source for source in benchmark_curves.declared(study).values() if source != benchmark_curves.FROM_THE_REPORT]
     why = why_not_redrawn(output, runs, samples, inputs=[path for path in baseline_tables if path.exists()])
     if why:
@@ -108,17 +113,12 @@ def redraw(study: Study, output: Path, runs: pd.DataFrame, samples: pd.DataFrame
     for name in ('figures', 'tables'):
         shutil.rmtree(output / name, ignore_errors=True)
     prefix = plots.report_prefix(study, prepare(runs, study), output)
-    provenance = Provenance.build(study, refs, runs, issues)
-    figures_made = figures.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
-    tables_made = tables.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
+    figures_made, tables_made = _figures_and_tables(study, output, runs, refs, issues, prefix)
     finalize(study, output, prefix, len(runs), len(samples), figures_made, tables_made, compile_tex=compile_tex, energy=energy)
 
 
-def why_not_redrawn(output: Path, runs: pd.DataFrame, samples: pd.DataFrame, inputs: list[Path] = ()) -> str | None:
-    """Why the figures and tables of ``output`` cannot be drawn from its csv files (:func:`redraw`): no complete report (its README, written
-    last, lists the csv files: :data:`CSV_LINE`), a listed file missing, or one older than the newest run record the report reads (the
-    JSONL files of the runs and samples) or than another input file it read (``inputs``: a declared table of baseline runs); None when
-    they can."""
+def why_not_redrawn(output: Path, runs: pd.DataFrame, samples: pd.DataFrame, inputs: Sequence[Path] = ()) -> str | None:
+    """Why ``output`` cannot be redrawn: no complete report, or a listed csv file missing or older than a run record or ``inputs``; else None."""
     readme = output / 'README.md'
     line = next((p for p in readme.read_text().split('\n\n') if p.startswith(CSV_LINE)), '') if readme.exists() else ''
     names = re.findall(r'`([^`]+\.csv)`', line)
@@ -137,8 +137,7 @@ def why_not_redrawn(output: Path, runs: pd.DataFrame, samples: pd.DataFrame, inp
 
 
 def prefix_files(output: Path, prefix: str) -> None:
-    """``csv/<name>.csv`` and the text reports (:data:`NOTES`) renamed ``<prefix>_<name>``, once every analysis module has read them back
-    (figures and tables are named so when written)."""
+    """Rename ``csv/<name>.csv`` and the text reports to ``<prefix>_<name>``, once every step has read them back."""
     for path in [*(output / 'csv').glob('*.csv'), *(output / name for name in NOTES)]:
         if path.exists() and not path.name.startswith(f'{prefix}_'):
             path.rename(path.with_name(f'{prefix}_{path.name}'))
@@ -179,6 +178,7 @@ def finalize(study: Study, output: Path, prefix: str, n_runs: int, n_samples: in
 
 
 def main(argv: list[str] | None = None) -> None:
+    """The command line of the module docstring."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('study')
     parser.add_argument('-f', '--force', action='store_true', help='Regenerate UCJ baseline calculations')

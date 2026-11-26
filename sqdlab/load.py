@@ -1,11 +1,6 @@
-"""Load experiment results into one canonical runs table, plus the UCJ-SQD table.
+"""The run records of a study as one runs table (``columns.RUN_COLUMNS``), and the UCJ-SQD results as another.
 
-Runs table (``columns.RUN_COLUMNS``): one row per diagonalized sample set, ``kind`` "pp"
-(read-only post-processing of a stored sample) or "full" (sample and diagonalize in one
-call). Sample-only records carry no energy; they are joined onto their post-processing rows
-by the sampled-determinant file name, and otherwise counted as unprocessed. ``condition`` is
-the experiment's name. Nothing is dropped silently: every skipped record is counted in
-:class:`LoadReport`. Legacy code-time triage lives in ``sqdlab.legacy`` (``annotate``).
+Sample-only records join their post-processing rows by sample file name; every record skipped is counted in :class:`LoadReport`.
 """
 from __future__ import annotations
 
@@ -30,17 +25,16 @@ import pandas as pd
 from .columns import IDENTITY, RUN_COLUMNS, SAMPLING_OUTCOMES, THETA_TIERS, UCJ_COLUMNS
 from .config import ConfigError, Experiment, Study
 from .layout import REPO_ROOT, RunLocation, display_path, locate, replicate_of, repo_relative, run_tag_start, walk_files
+from .references import FrameResolver
 from .registry import KNOBS, METHODS, RecordKind, SchemaError, normalize_config, parse_bool, read_pp_rot
 
-ENERGY_TOL_HA = 1e-8        # energies that must agree exactly (rotation E_before, UCJ E vs E_before, duplicates)
-LOCK_TIMEOUT_S = 30.0
+ENERGY_TOL_HA = 1e-8        # Ha; energies that must agree: rotation E_before, UCJ E against E_before, duplicates
+LOCK_TIMEOUT_S = 30.0       # s; the longest wait for the shared lock of a JSONL file
 _TIMING = re.compile(r"^\[TIMING\] (?P<stage>.+?): (?P<seconds>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)s\s*$", re.M)
-# the one-off setup of a sampling call that a later call of the same system and window reads from the cache instead (the CSFs, psi_ref with
-# its angles, the UCSFs; a call that reads them has no psi_ref_construction line): the first call of a sweep pays it, so a wall time
-# compared across settings leaves it out (sqdlab.rounds_decided_during_the_run)
+# setup that later calls of the same system and window read from the cache: wall times compared across settings leave it out
 SETUP_STAGES_A_CACHE_HIT_SKIPS = ("csf_generation (cache miss)", "psi_ref_construction", "ucsf_generation (cache miss)")
 _SAMPLE_CARRY = (*SAMPLING_OUTCOMES, "sample_jsonl")
-Note = Callable[..., None]
+Note = Callable[..., None]      # LoadReport.add bound to a scope: note(event, detail=...)
 FrameOf = Callable[[str], 'tuple[str, str] | None']   # references.FrameResolver
 
 
@@ -63,6 +57,7 @@ class LoadReport:
             self.add(str(scope), event, n=int(n))
 
     def frame(self) -> pd.DataFrame:
+        """One row per (scope, event): its count and examples."""
         rows = [{"scope": s, "event": e, "count": n, "examples": " ; ".join(self.examples.get((s, e), []))}
                 for (s, e), n in sorted(self.counts.items())]
         return pd.DataFrame(rows, columns=["scope", "event", "count", "examples"])
@@ -91,8 +86,7 @@ def _sampling_outcomes(rec: Mapping[str, Any], timings: Mapping[str, float]) -> 
 
 
 def _rounds_outcomes(rec: Mapping[str, Any]) -> dict[str, Any]:
-    """Shots and rounds the sampling call used and why it stopped: the driver's ``rounds_info`` (main.py's ``[ROUNDS]`` line, written by
-    every adaptive call since 2026-11-19); for a record without it (default policies), its --shots and --adaptive_n_rounds."""
+    """Shots, rounds and stop reason of a sampling call: its ``rounds_info``, else its --shots and --adaptive_n_rounds."""
     cfg, info = rec["config"], rec.get("rounds_info")
     if info:
         return {"shots_used": _num(info.get("shots")), "rounds_used": _num(info.get("rounds")), "stop_reason": info.get("stop")}
@@ -127,12 +121,7 @@ def _energy_outcomes(rec: Mapping[str, Any], knobs: Mapping[str, Any], timings: 
 # ── reading JSONL files ─────────────────────────────────────────────────────────
 
 def _read_locked(path: Path, note: Note) -> tuple[list[str], os.stat_result]:
-    """(lines, stat) of a driver JSONL, read and fstat-ed under a shared lock.
-
-    The driver appends each record under an exclusive ``flock``, so the lock yields whole
-    lines, and the fstat taken after reading bounds every line read. Waiting is capped; on
-    timeout, or on a filesystem without flock, the file is read unlocked (torn tail lines
-    then surface as ``unparseable_line``)."""
+    """(lines, fstat) of a driver JSONL read under a shared flock, so only whole records; unlocked after a timeout or without flock."""
     with path.open() as fh:
         deadline = time.monotonic() + LOCK_TIMEOUT_S
         locked = False
@@ -163,7 +152,7 @@ class _FileContext:
     experiment: Experiment
     location: RunLocation
     rel: str
-    run_start: Any
+    run_start: pd.Timestamp     # NaT without a run tag
 
 
 def _iter_experiment(exp: Experiment, study: Study, frames: FrameOf,
@@ -193,22 +182,26 @@ def _iter_experiment(exp: Experiment, study: Study, frames: FrameOf,
             report.add(exp.name, "no_run_tag", rel)
         report.add(exp.name, "files")
         ctx = _FileContext(exp, location, rel, pd.NaT if run_start is None else run_start)
-        for lineno, line in enumerate(lines, 1):
-            if not line.strip():
-                continue
-            note = partial(report.add, exp.name, detail=f"{rel}:{lineno}")
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                note("unparseable_line")
-                continue
-            if not isinstance(rec, dict):
-                note("unparseable_line")
-                continue
-            row = _parse_record(rec, ctx, frames, note)
-            if row is not None:
-                row["line"] = lineno
-                yield row
+        yield from _rows_of_file(lines, ctx, frames, report)
+
+
+def _rows_of_file(lines: list[str], ctx: _FileContext, frames: FrameOf, report: LoadReport) -> Iterator[dict[str, Any]]:
+    """The rows parsed from one JSONL file's lines, each with its line number; a line that is not a JSON object is counted."""
+    for lineno, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        note = partial(report.add, ctx.experiment.name, detail=f"{ctx.rel}:{lineno}")
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            rec = None
+        if not isinstance(rec, dict):
+            note("unparseable_line")
+            continue
+        row = _parse_record(rec, ctx, frames, note)
+        if row is not None:
+            row["line"] = lineno
+            yield row
 
 
 def _parse_record(rec: Mapping[str, Any], ctx: _FileContext, frames: FrameOf,
@@ -271,10 +264,7 @@ _JOIN_CHECK = ("system", "frame", "group", "replicate", "seed", "method",
 
 
 def _join_samples(runs: pd.DataFrame, samples: pd.DataFrame, report: LoadReport) -> pd.DataFrame:
-    """Carry each pp row's sampling-side columns over from its sample-only record.
-
-    A pp row whose sample record is missing, or disagrees on system/group/replicate/seed or
-    any sampling knob, keeps NaN sampling columns and is reported, never mismatched."""
+    """pp rows with the sampling columns of their sample-only record; a missing or disagreeing record leaves them NaN and is counted."""
     runs = runs.copy()
     pp = (runs["kind"] == "pp").to_numpy()
     if not pp.any():
@@ -304,15 +294,7 @@ def _join_samples(runs: pd.DataFrame, samples: pd.DataFrame, report: LoadReport)
 # ── dedupe and entry point ──────────────────────────────────────────────────────
 
 def _dedupe(runs: pd.DataFrame, report: LoadReport) -> pd.DataFrame:
-    """Keep the most recently processed row per (sample, processing) identity.
-
-    pp rows are identified by their sample file (which embeds a UUID); full-mode rows by
-    seed + knobs within a replicate folder. Re-processings of one sample (resumes, a
-    ``pp_<label>`` regeneration) collapse to the latest run, ordered by the driver's start
-    hour (its file-name tag, which checkouts cannot change); two runs started in the same
-    hour are reported as a tie and ordered by file path. Energy spreads inside collapsed
-    groups are reported: beyond round-off they mean non-deterministic processing or a code
-    change between passes."""
+    """The latest row of each identity, by run-start hour then file path; duplicates, ties and energy spreads are counted."""
     key = list(IDENTITY)
     ordered = runs.sort_values(["run_start", "jsonl", "line"], na_position="first", kind="stable")
     grouped = ordered.groupby(key, dropna=False, sort=False)
@@ -332,20 +314,13 @@ def _dedupe(runs: pd.DataFrame, report: LoadReport) -> pd.DataFrame:
 
 def load_runs(study: Study, experiments: list[str] | None = None, *,
               dedupe: bool = True) -> tuple[pd.DataFrame, pd.DataFrame, LoadReport]:
-    """(runs, samples, report) for the study's QSENSE experiments (all by default).
-
-    ``samples`` holds the sample-only rows (theta tiers, sampling timings, including samples
-    never post-processed); ``runs`` the diagonalized rows. Generated experiments not run yet
-    are reported, not an error.
-    """
+    """(diagonalized rows, sample-only rows, report) of the study's QSENSE experiments, all by default."""
     report = LoadReport()
     qsense = [name for name, exp in study.experiments.items() if exp.driver == "qsense"]
     names = list(dict.fromkeys(experiments or qsense))
     unknown = sorted(set(names) - set(qsense))
     if unknown:
         raise ConfigError(f"unknown QSENSE experiment(s) {unknown}; declared: {sorted(qsense)}")
-    from .references import FrameResolver     # pyscf, loaded only here
-
     frames = FrameResolver(study)
     table = pd.DataFrame([row for name in names
                           for row in _iter_experiment(study.experiments[name], study, frames, report)])
@@ -374,8 +349,7 @@ def ccsd_source_kind(source: str) -> str | None:
 
 
 def _ccsd_log_status(log: Path) -> str | None:
-    """``CCSD converged`` / ``CCSD NOT converged`` (with ``, unstable RHF reference`` when the log warns of it) from a ``make_fcidump_and_ccsd.py``
-    run log; None when the log is missing or CCSD did not finish (no ``E(CCSD)`` line)."""
+    """CCSD convergence from a make_fcidump_and_ccsd.py log, noting an unstable RHF; None when the log is missing or unfinished."""
     try:
         text = log.read_text()
     except OSError:
@@ -387,9 +361,7 @@ def _ccsd_log_status(log: Path) -> str | None:
 
 
 def ccsd_status(converged: bool | None, fcidump: str | Path | None) -> tuple[str, str]:
-    """``(status, source)`` of the CCSD amplitudes a UCJ run started from, by the first record that has one: the ``ccsd_converged`` flag
-    of the preparation metadata (JSON, copied into the results CSV), the text log ``<FCIDUMP stem without _FCIDUMP>_run.log`` beside the
-    FCIDUMP, or :data:`CCSD_NOT_RECORDED`."""
+    """(status, source) of a UCJ run's CCSD amplitudes: the JSON flag, else the run log beside the FCIDUMP, else not recorded."""
     if converged is not None:
         return (CCSD_CONVERGED if converged else CCSD_NOT_CONVERGED), CCSD_JSON
     if fcidump is not None:
@@ -419,10 +391,10 @@ def _parse_ucj_row(rec: pd.Series, systems: Mapping[str, str], path_replicate: i
     try:
         rotated = parse_bool(rec.get("rotate_orbitals"), missing=False)
         split = parse_bool(rec["split_spins"])
-        # standard_sqd.py --pool_alpha_and_beta_strings (U x U instead of A x B); a record without the field ran A x B
+        # U x U strings (--pool_alpha_and_beta_strings); a record without the field ran A x B
         pooled = parse_bool(rec.get("pool_alpha_and_beta_strings"), missing=False)
-        ccsd_converged = (parse_bool(rec['ccsd_converged'])
-                          if pd.notna(rec.get('ccsd_converged')) and str(rec.get('ccsd_converged')).strip() else None)
+        recorded_ccsd = rec.get('ccsd_converged')
+        ccsd_converged = parse_bool(recorded_ccsd) if pd.notna(recorded_ccsd) and str(recorded_ccsd).strip() else None
     except SchemaError:
         note("bad_boolean")
         return None
@@ -437,10 +409,10 @@ def _parse_ucj_row(rec: pd.Series, systems: Mapping[str, str], path_replicate: i
     if pooled and not split:
         note("pooled_strings_without_split_spins")      # the driver refuses it: a record like this was not written by it
         return None
-    replicate = rec.get("replicate")
-    # Separate orchestrator invocations each have wrapper-local replicate=1.
-    # Their enclosing replicate_N directory is the study replicate identity.
-    return {"system": system, "replicate": path_replicate if path_replicate is not None else (int(_num(replicate)) if pd.notna(replicate) else 1),
+    recorded = rec.get("replicate")
+    # each orchestrator call numbers its replicates from 1: the enclosing replicate_N folder is the replicate
+    replicate = path_replicate if path_replicate is not None else (int(_num(recorded)) if pd.notna(recorded) else 1)
+    return {"system": system, "replicate": replicate,
             "seed": rec.get("seed"), "shots": int(rec["shots"]), "reps": int(rec["reps"]), "split_spins": split,
             "pool_alpha_and_beta_strings": pooled,
             "tol": _num(rec.get("eigensolver_tol")),
@@ -453,11 +425,7 @@ def _parse_ucj_row(rec: pd.Series, systems: Mapping[str, str], path_replicate: i
 
 
 def _read_ucj_csv(path: Path, note: Note) -> pd.DataFrame | None:
-    """The complete records of a UCJ results CSV, with the physical line each starts on.
-
-    ``standard_sqd`` writes it without a lock and its records contain quoted multi-line stderr,
-    so a concurrent reader can see a partial last record: an unterminated quote, too few
-    fields, or no final newline. Such a tail is dropped and reported; earlier records stay."""
+    """The complete records of a UCJ results CSV with their first lines; a tail torn by the unlocked writer is dropped and noted."""
     try:
         text = path.read_text()
     except OSError as exc:
@@ -516,10 +484,9 @@ def ucj_systems(study: Study, frame: str, systems: tuple[str, ...] | None = None
 
 
 def load_ucj(study: Study, report: LoadReport | None = None) -> pd.DataFrame:
-    """UCJ-SQD rows (``standard_sqd.py`` CSVs) of every UCJ experiment, resolved to
-    (system, frame) by FCIDUMP base name."""
+    """UCJ-SQD rows of every UCJ experiment's ``standard_sqd.py`` CSVs, resolved to (system, frame) by FCIDUMP base name."""
     report = report if report is not None else LoadReport()
-    rows = []
+    rows: list[dict[str, Any]] = []
     for exp in study.experiments.values():
         if exp.driver != "ucj":
             continue
@@ -529,22 +496,28 @@ def load_ucj(study: Study, report: LoadReport | None = None) -> pd.DataFrame:
             continue
         systems = ucj_systems(study, exp.frame, exp.systems)
         for path in walk_files(root, (".csv",), study.exclude_dirs, partial(report.add, exp.name)):
-            if not path.name.startswith("standard_sqd_results_"):
-                continue
-            rel = display_path(path)
-            table = _read_ucj_csv(path, partial(report.add, exp.name, detail=rel))
-            if table is None:
-                continue
-            report.add(exp.name, "files")
-            replicate = replicate_of(path)
-            for _, rec in table.iterrows():
-                report.add(exp.name, "records")
-                line = int(rec["_line"])
-                row = _parse_ucj_row(rec, systems, replicate, partial(report.add, exp.name, detail=f"{rel}:{line}"))
-                if row is not None:
-                    molecule = row.pop("molecule")
-                    dump = next((p for p in study.systems[row["system"]].frames[exp.frame] if Path(p).name == molecule), None)
-                    status, source = ccsd_status(row["ccsd_converged"], dump)
-                    rows.append({**row, "ccsd_status": status, "ccsd_status_source": source, "source": exp.name, "frame": exp.frame,
-                                 "legacy": not exp.generate, "csv": rel, "line": line})
+            if path.name.startswith("standard_sqd_results_"):
+                rows += _ucj_rows_of_file(study, exp, path, systems, report)
     return pd.DataFrame(rows, columns=list(UCJ_COLUMNS))
+
+
+def _ucj_rows_of_file(study: Study, exp: Experiment, path: Path, systems: Mapping[str, str], report: LoadReport) -> list[dict[str, Any]]:
+    """The UCJ-SQD rows of one results CSV of ``exp``, with their CCSD status and provenance; skipped records are counted."""
+    rel = display_path(path)
+    table = _read_ucj_csv(path, partial(report.add, exp.name, detail=rel))
+    if table is None:
+        return []
+    report.add(exp.name, "files")
+    replicate = replicate_of(path)
+    rows = []
+    for _, rec in table.iterrows():
+        report.add(exp.name, "records")
+        line = int(rec["_line"])
+        row = _parse_ucj_row(rec, systems, replicate, partial(report.add, exp.name, detail=f"{rel}:{line}"))
+        if row is not None:
+            molecule = row.pop("molecule")
+            dump = next((p for p in study.systems[row["system"]].frames[exp.frame] if Path(p).name == molecule), None)
+            status, source = ccsd_status(row["ccsd_converged"], dump)
+            rows.append({**row, "ccsd_status": status, "ccsd_status_source": source, "source": exp.name, "frame": exp.frame,
+                         "legacy": not exp.generate, "csv": rel, "line": line})
+    return rows

@@ -1,8 +1,6 @@
-"""Preparation and aggregation shared by every report module.
+"""The analysis of the runs table that every report module shares: derived columns, selections, summaries and contrasts.
 
-``attach_errors`` (references.py) gives each row its error ``err``; :func:`prepare` adds what the
-analyses read next (scorer, reported spin, end-to-end runtime); :func:`summarize` aggregates cells
-over independent replicates with the geometric mean and its multiplicative standard error.
+Summaries are over independent replicates, with the geometric mean of the errors and its multiplicative standard error.
 """
 from __future__ import annotations
 
@@ -31,16 +29,7 @@ def add_scorer(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
-    """Rows at or above the study's minimum shot budget, with the derived columns of the analyses.
-
-    ``S2_headline`` is <S^2> of the reported energy (after the rotation when there is one).
-    ``t_end_to_end`` is a processing call's wall time plus its matched sampling call's; the
-    processing time alone is ``t_processing``.
-
-    A run that ends by a threshold (``registry.ends_by_a_threshold``: ``rounds_policy`` set) has no N and no R; its cell is placed at the
-    mean of its replicates' ``shots_used`` (owner, 2026-11-23: a cost adds up; each run's own shots stay in that column), so it sits on
-    the shot axis of every figure and table, and it counts as adaptive wherever a row with R does. ``min_shots`` is a rule for the runs given an N: such a run is never dropped
-    for the shots it used."""
+    """Rows at or above ``study.min_shots`` (a run that ends by a threshold always), with the derived columns the analyses read."""
     frame = place_runs_that_end_by_a_threshold(frame)
     out = frame[(frame["shots"] >= study.min_shots) | _ends_by_a_threshold(frame)].copy()
     if "method" in out:
@@ -48,60 +37,69 @@ def prepare(frame: pd.DataFrame, study: Study) -> pd.DataFrame:
     unrotated = (out["pp_rot"] == "none") | (out.get("energy_reported", "after") == "before")
     out["S2_headline"] = out["S2_before"].where(unrotated, out["S2_after"])
     if "rounds" in out and "exploration" in out:
-        # share of the whole budget spent in round 1 (uniform: no score exists yet): first_round_uniform_frac; for rows written before it
-        # (2026-10-07) the legacy first_round_share, e + (1 - e)/R when exploration_first_round spent the exploration in round 1, else 1/R
-        # (an even split); missing for non-adaptive sampling
-        e = out["exploration"].fillna(0)
-        flag = _column(out, "exploration_first_round").fillna(False).astype(bool)
-        first = (_uniform_frac(out).fillna(pd.to_numeric(_column(out, "first_round_share")))
-                 .fillna((e + (1 - e) / out["rounds"]).where(flag, 1 / out["rounds"])))
-        out["round1_budget_share"] = first.round(4).where(out["rounds"].notna())
-        # share of the budget drawn uniformly: round 1's, except on rows that spread a retired exploration slice over every round, e + (1 - e)/R;
-        # 1 for uniform sampling; undefined for uniform_sectors, which has no scorer to split the budget against
-        spread = (e > 0) & ~flag
-        out["uniform_budget_share"] = (out["round1_budget_share"].where(~spread, (e + (1 - e) / out["rounds"]).round(4))
-                                       .where(_adaptive(out), 1.0).where(out["method"] != "uniform_sectors"))
+        _add_budget_shares(out)
     if "initial_sectors" in out:
-        # gradual sector growth: the knob (True where the funded sectors expand over the rounds: a growth schedule, in the runs until
-        # 2026-11-17, or sector admission from its initial sectors), False rather than missing for uniform sampling, so a
-        # filter on it keeps or drops those rows like any other; and the run's round-1 share as a label ("even": 1/R of the budget in round 1;
-        # "none": no growth)
-        growth = _column(out, "gradual_sector_growth").fillna(out["initial_sectors"].notna()).astype(bool)
-        out["gradual_sector_growth"] = growth
-        # which states a run could fund: "all_states" (no growth), "growth" (the growth timetable alone), or "<admission scorer>_<threshold>"
-        # (sector admission on top of growth); missing for non-adaptive sampling
-        scorer, threshold = _column(out, "sector_admission_scorer"), pd.to_numeric(_column(out, "sector_admission_threshold"))
-        admission = scorer.astype(str) + "_" + threshold.map(lambda v: f"{v:g}", na_action="ignore").astype(str)
-        out["sector_selection"] = (admission.where(scorer.notna(), "growth").where(growth, "all_states")
-                                   .where(_adaptive(out) if "rounds" in out else True))
-        legacy = pd.to_numeric(_column(out, "first_round_share"))
-        declared = _column(out, "first_round_uniform_frac").where(lambda v: v.notna(), legacy.map(lambda v: f"{v:g}", na_action="ignore"))
-        # a run that ends by a threshold gives b shots to each seed state in round 1: no share of a total
-        out["round1_share"] = declared.where(declared.notna(), "even").where(growth, "none").where(~_ends_by_a_threshold(out))
-        # the en-csf angle options as ablation factors (en_csf_angle_options; the knobs read legacy values as current ones):
-        # undefined without rounds or without en-csf angles
-        adaptive = _adaptive(out) if "rounds" in out else pd.Series(True, index=out.index)
-        en_csf = adaptive & (_column(out, "angles") == "en-csf")
-        out["angle_reference"] = _column(out, "en_csf_angle_reference").where(en_csf)
-        # the donor source: "none" when the angles are not rebuilt
-        rebuilds = out["angle_reference"].map(
-            lambda v: EN_CSF_ANGLE_REFERENCES[v].rebuilds_candidates_each_admission_round if v in EN_CSF_ANGLE_REFERENCES else False)
-        out["angle_donor_source"] = _column(out, "en_csf_angle_donor_source").where(rebuilds.astype(bool), "none").where(en_csf)
-        # reference, pi/4 cap rule and cap magnitude together (en_csf_angle_method): runs before 2026-10-20 capped only psi_ref's own
-        # rows; a magnitude other than pi/4 (2026-11-11) is a level of its own
-        magnitude = _column(out, "en_csf_angle_cap_magnitude").map(current_en_csf_angle_cap_magnitude, na_action="ignore")
-        out["angle_method"] = pd.Series([en_csf_angle_method(str(reference), str(cap), str(m) if isinstance(m, str) else
-                                                             DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE)
-                                         for reference, cap, m in zip(out["angle_reference"], _column(out, "en_csf_angle_cap"),
-                                                                      magnitude)],
-                                        index=out.index).where(en_csf)
+        _add_sector_selection(out)
+        _add_en_csf_angle_options(out)
     if "t_sample_total" in out:
         out["t_end_to_end"] = out["t_total"].where(out["kind"] != "pp", out["t_total"] + out["t_sample_total"])
         out["t_processing"] = out["t_total"].where(out["kind"] == "pp")
     return out
 
 
+def _add_budget_shares(out: pd.DataFrame) -> None:
+    """Add round 1's share of the budget and the uniformly drawn share, from the round-1 fraction or the retired exploration slice."""
+    exploration = out["exploration"].fillna(0)
+    explored_in_round_one = _column(out, "exploration_first_round").fillna(False).astype(bool)
+    exploration_share = exploration + (1 - exploration) / out["rounds"]
+    legacy_share = exploration_share.where(explored_in_round_one, 1 / out["rounds"])
+    first = _uniform_frac(out).fillna(pd.to_numeric(_column(out, "first_round_share"))).fillna(legacy_share)
+    out["round1_budget_share"] = first.round(4).where(out["rounds"].notna())
+    # the uniformly drawn share: round 1's, or e + (1 - e)/R where exploration spread over every round; 1 for uniform sampling
+    spread = (exploration > 0) & ~explored_in_round_one
+    out["uniform_budget_share"] = (out["round1_budget_share"].where(~spread, exploration_share.round(4))
+                                   .where(_adaptive(out), 1.0).where(out["method"] != "uniform_sectors"))
+
+
+def _add_sector_selection(out: pd.DataFrame) -> None:
+    """Set gradual sector growth, and add the states a run could fund and its round-1 share as labels."""
+    # False, not missing, for uniform sampling, so a filter on it keeps or drops those rows like any other
+    growth = _column(out, "gradual_sector_growth").fillna(out["initial_sectors"].notna()).astype(bool)
+    out["gradual_sector_growth"] = growth
+    # the states a run could fund: all_states, growth, or <admission scorer>_<threshold>; missing for non-adaptive sampling
+    scorer, threshold = _column(out, "sector_admission_scorer"), pd.to_numeric(_column(out, "sector_admission_threshold"))
+    admission = scorer.astype(str) + "_" + threshold.map(lambda v: f"{v:g}", na_action="ignore").astype(str)
+    out["sector_selection"] = (admission.where(scorer.notna(), "growth").where(growth, "all_states")
+                               .where(_adaptive(out) if "rounds" in out else True))
+    legacy = pd.to_numeric(_column(out, "first_round_share"))
+    declared = _column(out, "first_round_uniform_frac").where(lambda v: v.notna(), legacy.map(lambda v: f"{v:g}", na_action="ignore"))
+    # a run that ends by a threshold gives b shots to each seed state in round 1: no share of a total
+    out["round1_share"] = declared.where(declared.notna(), "even").where(growth, "none").where(~_ends_by_a_threshold(out))
+
+
+def _rebuilds_candidates(reference: Any) -> bool:
+    """Whether an en-csf angle reference rebuilds its candidates each admission round; False for an unknown or missing one."""
+    return EN_CSF_ANGLE_REFERENCES[reference].rebuilds_candidates_each_admission_round if reference in EN_CSF_ANGLE_REFERENCES else False
+
+
+def _add_en_csf_angle_options(out: pd.DataFrame) -> None:
+    """Add the en-csf angle options as ablation factors; missing without rounds or without en-csf angles."""
+    adaptive = _adaptive(out) if "rounds" in out else pd.Series(True, index=out.index)
+    en_csf = adaptive & (_column(out, "angles") == "en-csf")
+    out["angle_reference"] = _column(out, "en_csf_angle_reference").where(en_csf)
+    # the donor source: "none" when the angles are not rebuilt
+    rebuilds = out["angle_reference"].map(_rebuilds_candidates)
+    out["angle_donor_source"] = _column(out, "en_csf_angle_donor_source").where(rebuilds.astype(bool), "none").where(en_csf)
+    # reference, cap rule and cap magnitude as one level (en_csf_angle_method)
+    magnitude = _column(out, "en_csf_angle_cap_magnitude").map(current_en_csf_angle_cap_magnitude, na_action="ignore")
+    magnitudes = [str(m) if isinstance(m, str) else DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE for m in magnitude]
+    methods = [en_csf_angle_method(str(reference), str(cap), m)
+               for reference, cap, m in zip(out["angle_reference"], _column(out, "en_csf_angle_cap"), magnitudes)]
+    out["angle_method"] = pd.Series(methods, index=out.index).where(en_csf)
+
+
 def _ends_by_a_threshold(frame: pd.DataFrame) -> pd.Series:
+    """Rows whose rounds are decided during the run (``rounds_policy`` set)."""
     return _column(frame, "rounds_policy").notna()
 
 
@@ -136,9 +134,7 @@ UNSET = "unset"
 
 
 def select(frame: pd.DataFrame, filters: Mapping[str, Any]) -> pd.DataFrame:
-    """Rows whose columns take the listed values (a scalar or a list per column). A knob that does not apply
-    to a row's method (missing: exact PT has no window, uniform sampling has no rounds) passes; the value
-    ``"unset"`` keeps only the rows where the knob was left at the driver's default (missing)."""
+    """Rows whose columns take the listed values; a knob missing on a row passes, and ``"unset"`` keeps only rows where it is missing."""
     result = frame
     for key, value in filters.items():
         if key not in frame:
@@ -152,18 +148,14 @@ def select(frame: pd.DataFrame, filters: Mapping[str, Any]) -> pd.DataFrame:
 
 
 def replicate_values(frame: pd.DataFrame, value: str) -> pd.Series:
-    """One value per independent replicate: samples in one replicate folder are one replicate, and a
-    seed reused across replicate folders is not independent evidence."""
+    """The mean ``value`` of each independent replicate: per seed when seeds repeat across replicate folders, else per folder."""
     if "seed" in frame and frame["seed"].notna().all() and frame["seed"].nunique() < frame["replicate"].nunique():
         return frame.groupby("seed", dropna=False)[value].mean().dropna()
     return frame.groupby("replicate", dropna=False)[value].mean().dropna()
 
 
 def summarize(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
-    """Per group of ``keys``: replicates ``n``, geometric mean error and its
-    multiplicative SEM, the figure mean of the error with its one-SD error bar (``stats.figure_error_mean``), mean and standard deviation
-    (over replicates) of the diagonalized dimension, the rows whose reported spin is unknown, and the error floor (the eigensolver tolerance
-    the errors are clamped at)."""
+    """Per group of ``keys``: replicates, geometric error statistics, figure mean, dimension mean and SD, unknown spins, error floor."""
     rows = []
     for key, group in frame.groupby(keys, dropna=False, sort=False):
         key = key if isinstance(key, tuple) else (key,)
@@ -177,8 +169,7 @@ def summarize(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
 
 
 def replicate_points(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
-    """One row per independent replicate of each group of ``keys`` (the same replicates ``summarize`` averages): the keys, the replicate's error ``err``
-    and its diagonalized dimension ``dim``."""
+    """One row per independent replicate of each group of ``keys``: the keys, its error ``err`` and dimension ``dim``."""
     rows = []
     for key, group in frame.groupby(keys, dropna=False, sort=False):
         key = key if isinstance(key, tuple) else (key,)
@@ -188,14 +179,12 @@ def replicate_points(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
 
 
 def varying(frame: pd.DataFrame, columns: Iterable[str], *, count_missing: bool = True) -> list[str]:
-    """The ``columns`` that take more than one value in ``frame``. Missing values count as a value unless
-    ``count_missing`` is false (a knob missing for the methods it does not apply to is not thereby varying)."""
+    """The ``columns`` that take several values in ``frame``; missing counts as a value unless ``count_missing`` is false."""
     return [c for c in columns if c in frame and frame[c].nunique(dropna=not count_missing) > 1]
 
 
 def unpooled_knobs(frame: pd.DataFrame, keys: list[str], candidates: Iterable[str] = ("condition", "group", "frame", *KNOB_COLUMNS)) -> list[str]:
-    """The ``candidates`` outside ``keys`` that take several values (missing is a value) within some group of ``keys``: settings that a
-    summary by ``keys`` would silently pool into one number."""
+    """The ``candidates`` outside ``keys`` that vary (missing is a value) within a group of ``keys``: what a summary would pool."""
     knobs = [c for c in candidates if c in frame and c not in keys]
     if frame.empty or not knobs:
         return []
@@ -204,8 +193,7 @@ def unpooled_knobs(frame: pd.DataFrame, keys: list[str], candidates: Iterable[st
 
 
 def separating_knobs(frame: pd.DataFrame, keys: list[str]) -> list[str]:
-    """The knobs that a table or legend keyed on ``keys`` must add so that no two of its rows or curves read alike (:func:`unpooled_knobs`
-    over the registry knobs). A knob with a single value, set on exactly the rows of an already-found one, is implied by it and left out."""
+    """The registry knobs a table or legend keyed on ``keys`` must add to tell its rows apart, without those another one implies."""
     found: list[str] = []
     for c in unpooled_knobs(frame, keys, KNOBS):
         if not (frame[c].nunique() == 1 and any(frame[c].isna().equals(frame[f].isna()) for f in found)):
@@ -214,7 +202,7 @@ def separating_knobs(frame: pd.DataFrame, keys: list[str]) -> list[str]:
 
 
 def summarize_cells(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
-    """``summarize`` that refuses to pool settings: a knob outside ``keys`` that varies within a group is an error."""
+    """:func:`summarize`, refusing a knob outside ``keys`` that varies within a group."""
     pooled = unpooled_knobs(frame, keys)
     if pooled:
         raise ValueError(f"{pooled} take several values within a cell of {keys}; pin them in the study's [power] filter")
@@ -223,11 +211,7 @@ def summarize_cells(frame: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
 
 def select_subset(frame: pd.DataFrame, settings: Mapping[str, Any], moved: Mapping[str, Any] | None = None
                   ) -> tuple[pd.DataFrame, str | None]:
-    """The main-analysis subset and the rotation it uses. ``moved`` overrides nuisance defaults.
-
-    A filter value may be a list of accepted values. A knob that does not apply to a row (NaN: uniform
-    sampling has no rounds or window) passes. The rotation is the first of ``settings["pp_rot"]`` that
-    has rows."""
+    """(rows, rotation) of the main-analysis subset: its filter with ``moved`` overrides, at the first listed rotation that has rows."""
     moved = dict(moved or {})
     chosen = select(frame, {**settings["filter"], **moved})
     for rotation in ([moved["pp_rot"]] if "pp_rot" in moved else settings.get("pp_rot", ["none"])):
@@ -238,27 +222,24 @@ def select_subset(frame: pd.DataFrame, settings: Mapping[str, Any], moved: Mappi
 
 
 def exact_pt_filter(study: Study) -> dict[str, list[bool]]:
-    """The ``amp_access`` filter that ``[benchmark] exact_pt_amplitude_access`` stands for: exact PT without amplitude access (the default,
-    ``false``), with it (``true``), or both variants (``"both"``: no filter). Scorers without amplitude access (a knob of exact PT only) pass."""
+    """The ``amp_access`` filter of ``[benchmark] exact_pt_amplitude_access``: false (the default), true, or "both" (no filter)."""
     variant = study.sections.get("benchmark", {}).get("exact_pt_amplitude_access", False)
     return {} if variant == "both" else {"amp_access": [bool(variant)]}
 
 
 def main_subset(study: Study, data: pd.DataFrame, free: tuple[str, ...] = ()) -> pd.DataFrame:
-    """Rows of the study's main-analysis subset over every system: the ``[power]`` filter without its system (and without the
-    ``free`` knobs, which the caller spans), the study's ``held_fixed`` settings, exact PT as ``[benchmark] exact_pt_amplitude_access``
-    declares, and each system's own most preferred rotation."""
+    """The main-analysis rows of every system: the ``[power]`` filter but its system and ``free`` knobs, ``held_fixed``, each system's rotation."""
     settings = study.sections.get("power")
     if not settings or data.empty:
         return data.iloc[0:0]
-    held = {k: [v] for k, v in study.held_fixed.items() if k not in free}          # e.g. R = 3, W = 1, as every figure holds them
-    open_filter = {**settings, "filter": {**exact_pt_filter(study), **held, **{k: v for k, v in settings["filter"].items() if k not in ("system", *free)}}}
+    held = {k: [v] for k, v in study.held_fixed.items() if k not in free}          # as every figure holds them
+    declared = {k: v for k, v in settings["filter"].items() if k not in ("system", *free)}
+    open_filter = {**settings, "filter": {**exact_pt_filter(study), **held, **declared}}
     return pd.concat([select_subset(group, open_filter)[0] for _, group in data.groupby("system", sort=False)])
 
 
 def restrict(frame: pd.DataFrame, selection: Mapping[str, Any]) -> pd.DataFrame:
-    """Rows matching a headline selection. A table of sampling records has no processing-stage knobs (the post-sampling
-    rotation), which then cannot select; any other missing column is an error."""
+    """Rows matching a headline selection; a processing knob a table of sampling records lacks is skipped, any other missing column raises."""
     if frame.empty:
         return frame
     absent = [k for k in selection if k not in frame and k != "experiment"]
@@ -269,8 +250,7 @@ def restrict(frame: pd.DataFrame, selection: Mapping[str, Any]) -> pd.DataFrame:
 
 
 def _sector_kind(rows: pd.DataFrame) -> pd.Series:
-    """``expanding`` for an adaptive run that grows or admits sectors (``sector_selection`` other than all_states; in a table without it, such as
-    the round tables, gradual sector growth or an admission scorer), else ``fixed``: every sector of the seniority set from round 1."""
+    """``expanding`` where an adaptive run grows or admits sectors, else ``fixed`` (every sector of the seniority set from round 1)."""
     if "sector_selection" in rows:
         expanding = rows["sector_selection"].notna() & rows["sector_selection"].ne("all_states")
     else:
@@ -283,15 +263,15 @@ def _sector_kind(rows: pd.DataFrame) -> pd.Series:
 
 
 def sector_kind_by_condition(data: pd.DataFrame) -> dict[str, frozenset[str]]:
-    """Experiment (``condition``) -> the sector kinds of its adaptive runs (:func:`_sector_kind`), for summaries that keep only the experiment."""
+    """Experiment -> the sector kinds of its adaptive runs, for summaries that keep only the experiment."""
     adaptive = data[data["method"].ne("uniform")] if {"method", "condition"} <= set(data) else data.iloc[0:0]
     return {condition: frozenset(_sector_kind(rows)) for condition, rows in adaptive.groupby("condition")}
 
 
 def sector_kinds(frame: pd.DataFrame, by_condition: Mapping[str, frozenset[str]] | None = None) -> set[str]:
-    """Whether the adaptive QSENSE curves of ``frame`` (rows whose scorer or method is not non-adaptive uniform sampling) fund a ``fixed`` or an
-    ``expanding`` set of sectors (owner, 2026-10-25), from the rows' own columns, else from their experiment (``by_condition``). Without
-    adaptive rows, uniform sampling over every sector is ``fixed``; a frame without QSENSE rows (UCJ-SQD, HCI, reference weights) has none."""
+    """Whether the adaptive QSENSE curves of ``frame`` fund ``fixed`` or ``expanding`` sectors, by their columns, else their experiment.
+
+    Uniform sampling alone is ``fixed``; a frame without QSENSE rows gives none."""
     column = next((c for c in ("scorer", "method") if c in frame), None)
     if column is None:
         return set()
@@ -318,9 +298,7 @@ def panel_rows(frame: pd.DataFrame, combo: Mapping[str, Any]) -> pd.DataFrame:
 
 
 def rotation_before_after(frame: pd.DataFrame, factor: str, levels: list[Any]) -> pd.DataFrame:
-    """Rows of a ``pp_rot`` ablation: each rotated run's ``err_before`` is the ``none`` level and its ``err_after`` the rotated
-    level. Rows recorded with ``pp_rot = none`` repeat ``err_before`` and are dropped, and the unrotated copy has no runtime.
-    Any other factor, and levels that do not pair ``none`` with exactly one rotation (their rotations are separate runs), pass through."""
+    """A ``pp_rot`` ablation's rows: each rotated run as a ``none`` row (energy before, no runtime) and a rotated one; other cases pass."""
     rotated_levels = [level for level in levels if level != NO_ROTATION]
     if factor != "pp_rot" or NO_ROTATION not in levels or len(rotated_levels) != 1:
         return frame
@@ -335,16 +313,14 @@ def rotation_before_after(frame: pd.DataFrame, factor: str, levels: list[Any]) -
 
 
 def unrotated_rows(frame: pd.DataFrame, identity: list[str]) -> pd.DataFrame:
-    """Every run as a ``pp_rot = none`` row reporting its energy before any rotation: a rotated run gives its ``err_before``. A run
-    recorded both unrotated and rotated counts once (``identity`` names the columns that tell runs apart, without ``pp_rot``; the unrotated energy tells apart unseeded runs of one replicate)."""
+    """Every run once as a ``pp_rot = none`` row with its energy before rotation; ``identity`` tells runs apart, without ``pp_rot``."""
     rows = frame.assign(pp_rot=NO_ROTATION, err=frame["err_before"], dE=frame["dE_before"], S2_headline=frame["S2_before"])
     energy = frame["E_before"].round(8) if "E_before" in frame else 0.0
     return rows.assign(_energy=energy).drop_duplicates([*(c for c in identity if c in rows), "_energy"]).drop(columns="_energy")
 
 
 def add_units(frame: pd.DataFrame) -> pd.DataFrame:
-    """``unit``: the identity of an independent replicate, shared across shot budgets and settings: ``system:seed``, or, without a recorded
-    seed (a replicate folder number does not pair runs), ``condition:rep<replicate>``."""
+    """``unit``, the independent replicate: ``system:seed``, or ``condition:rep<replicate>`` without a recorded seed."""
     if not {"system", "seed", "condition", "replicate"} <= set(frame):
         return frame
     unit = frame.system.astype(str) + ":" + frame.seed.astype(str)
@@ -352,9 +328,7 @@ def add_units(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def pairing_keys(spec: Mapping[str, Any], frame: pd.DataFrame) -> list[str]:
-    """The columns two runs of a declared contrast must share to be compared (one cell): its ``match``, else every cell knob but the factor,
-    the knobs that come with it (``defined_by``) and the experiment; plus the derived ``scorer`` (method and amplitude access) unless the
-    factor sets it, so a contrast blocked on ``scorer`` keeps its scorers apart."""
+    """The columns two runs of a contrast share to be compared: ``match``, else the cell knobs but the factor's; plus ``scorer``."""
     factor, defined = spec["factor"], spec.get("defined_by", [])
     keys = list(spec.get("match", [c for c in CELL if c not in ("condition", "group", factor, *defined)]))
     if "scorer" in frame and not {"scorer", "method", "amp_access"} & {factor, *defined}:
@@ -369,17 +343,14 @@ def cells_of(frame: pd.DataFrame, spec: Mapping[str, Any]) -> pd.Series:
 
 
 def contrasted(frame: pd.DataFrame, spec: Mapping[str, Any]) -> pd.DataFrame:
-    """The rows of cells that hold at least two levels of the factor: the only ones a contrast can test. A cell with one level (R = 12 run
-    only without amplitude access) is shown in the tables and figures but enters no test, and its replicates are no inference clusters."""
+    """The rows of cells holding at least two levels of the factor: the only rows a contrast can test."""
     if frame.empty:
         return frame
     return frame[frame[spec["factor"]].groupby(cells_of(frame, spec)).transform("nunique") > 1]
 
 
 def matched_units(frame: pd.DataFrame, spec: Mapping[str, Any]) -> pd.DataFrame:
-    """The rows a paired contrast shows, tests and models: in each cell (:func:`pairing_keys`), the replicates (``unit``) present at every
-    level the cell has, so a table's level/reference ratio is the paired fold. A cell where no replicate has every level keeps the replicates
-    that pair with the reference; a cell with one level, or with nothing to pair, is kept as it is."""
+    """Per cell, the replicates present at every level, else those pairing with the reference; a cell with nothing to pair stays whole."""
     factor, reference = spec["factor"], spec["reference"]
     if frame.empty or "unit" not in frame:
         return frame
@@ -394,8 +365,7 @@ def matched_units(frame: pd.DataFrame, spec: Mapping[str, Any]) -> pd.DataFrame:
 
 
 def contrast_rows(spec: Mapping[str, Any], data: pd.DataFrame, *, paired: bool = False) -> pd.DataFrame:
-    """The rows a declared ablation or comparison reads: its filter, the rotation levels, and its factor's declared levels, with their
-    replicate ``unit``; ``paired`` (an ablation) keeps, in each cell, only the replicates present at every level (:func:`matched_units`)."""
+    """The rows a declared ablation or comparison reads, with their ``unit``; ``paired`` keeps the matched replicates."""
     factor = spec["factor"]
     frame = rotation_before_after(select(data, spec.get("filter", {})), factor, spec["levels"])
     if factor not in frame:
@@ -415,36 +385,35 @@ def no_data_note(name: str, frame: pd.DataFrame, spec: Mapping[str, Any]) -> str
     return f"no data for {name}: {len(frame)} rows match its filter, levels present {present}, declared {[str(v) for v in spec['levels']]}"
 
 
-def ablation_grid(spec: Mapping[str, Any], data: pd.DataFrame, max_rows: int = 8, *, paired: bool = False) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
-    """The rows a declared ablation is drawn from, and the knobs that split them into panel rows.
+def _numbers_first(value: Any) -> tuple[int, float, str]:
+    """A sort key: numbers in numeric order (R = 3, 9, 12, not 12, 3, 9), then anything else by its text."""
+    if isinstance(value, (int, float, np.number)) and not isinstance(value, bool):
+        return (0, float(value), '')
+    return (1, 0.0, str(value))
 
-    Panel columns are the systems; panel rows are the combinations of the other knobs the declaration lists (``blocks``,
-    ``interaction``) that vary. A knob that varies and is not listed (nor in ``defined_by``: the knobs that come with the
-    factor, such as the orbital energies with the angle source) would be averaged over in a panel, which is an error. ``curves_by`` (a knob,
-    e.g. the scorer) is drawn as separate curves in each panel instead. ``paired``: the replicates of :func:`contrast_rows`."""
+
+def ablation_grid(spec: Mapping[str, Any], data: pd.DataFrame, max_rows: int = 8, *, paired: bool = False) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+    """(rows, panel rows) of a declared ablation; a knob varying inside a panel, or a level from several experiments, raises."""
     factor, name = spec["factor"], spec["name"]
     frame = contrast_rows(spec, data, paired=paired)
     listed = [c for c in dict.fromkeys([*spec.get("blocks", []), *([spec["interaction"]] if spec.get("interaction") else [])])
               if c not in ("system", factor, spec.get("curves_by"))]          # the curves_by knob shares a panel (its own curves)
     rows = varying(frame, listed)
-    # numbers in numeric order (R = 3, 9, 12, not 12, 3, 9), anything else by its text
-    order = lambda v: (0, float(v), '') if isinstance(v, (int, float, np.number)) and not isinstance(v, bool) else (1, 0.0, str(v))
-    combos = [dict(zip(rows, values)) for values in itertools.product(*(sorted(frame[c].unique(), key=order) for c in rows))]
+    combos = [dict(zip(rows, values)) for values in itertools.product(*(sorted(frame[c].unique(), key=_numbers_first) for c in rows))]
     if len(combos) > max_rows:
         raise ValueError(f"ablation {name!r} needs {len(combos)} panel rows (> {max_rows}); narrow its filter")
     together = ["method", "amp_access"] if spec.get("curves_by") == "scorer" else [spec.get("curves_by")]      # the scorer is method and access
-    # a knob that applies only at some levels of the factor (registry depends_on, e.g. the EN-CSF angle cap with the angle source) comes with
-    # the factor: it may differ between its levels, never inside one
+    # a knob that depends on the factor (registry depends_on) may differ between its levels, never inside one
     with_factor = [c for c in CELL if c in KNOBS and factor in KNOBS[c].depends_on]
     others = [c for c in CELL if c not in ("shots", "condition", "group", "system", factor, *rows, *spec.get("defined_by", []), *together,
                                            *with_factor)]
     by = spec.get("curves_by")
     curves = [{by: value} for value in pd.unique(frame[by])] if by else [{}]       # a setting may differ between curves, never inside one
-    extra = sorted({c for system in frame.system.unique() for combo in combos for curve in curves
-                    for c in varying(panel_rows(frame[frame.system == system], {**combo, **curve}), others)}
-                   | {c for system in frame.system.unique() for combo in combos for curve in curves
-                      for _, level in panel_rows(frame[frame.system == system], {**combo, **curve}).groupby(factor, dropna=False)
-                      for c in varying(level, with_factor)})
+    panels = [panel_rows(frame[frame.system == system], {**combo, **curve})
+              for system in frame.system.unique() for combo in combos for curve in curves]
+    inside_a_panel = {c for panel in panels for c in varying(panel, others)}
+    inside_a_level = {c for panel in panels for _, level in panel.groupby(factor, dropna=False) for c in varying(level, with_factor)}
+    extra = sorted(inside_a_panel | inside_a_level)
     if extra:
         raise ValueError(f"ablation {name!r}: {extra} vary inside a panel; narrow its filter or list them in blocks")
     for system in frame.system.unique():

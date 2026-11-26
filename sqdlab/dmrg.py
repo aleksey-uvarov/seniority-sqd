@@ -1,10 +1,6 @@
-"""Seniority weights of a low-bond-dimension DMRG ground state (block2), for the seniority-weight figure.
+"""Seniority weights of a low-bond-dimension DMRG ground state (block2): a singlet SU2 MPS expanded into PySCF's CI layout.
 
-The procedure is the validated one of ``notebooks/on_picking_a_good_reference_state_v2.ipynb``: a spin-adapted (SU2)
-singlet MPS with the sweep schedule below, converted to its M_S = 0 component, expanded into determinant coefficients
-(``get_csf_coefficients``, pruned at ``CI_CUTOFF``) and mapped into PySCF's CI layout, so that :func:`sqdlab.seniority.sector_weights`
-sums the weight per seniority exactly as it does for the FCI vector. The bond dimension of an SU2 MPS counts spin multiplets.
-The MPS is truncated, so the weights sum to 1 only through the normalisation and the energy is variational (the record keeps it).
+The procedure is that of ``notebooks/on_picking_a_good_reference_state_v2.ipynb``; :func:`describe` states it for the figure caption.
 """
 from __future__ import annotations
 
@@ -25,9 +21,9 @@ from .references import _atomic_savez, _integrals
 from .seniority import sector_weights
 
 CI_CUTOFF = 1e-13                 # |c| below which determinants are pruned when the MPS is expanded (norm^2 stays 1 to ~1e-15)
-SEED = 11
+SEED = 11                         # of the random initial MPS
 MAX_SWEEPS = 30
-ENERGY_TOL = 1e-8
+ENERGY_TOL = 1e-8                 # Ha
 NOISES = [1e-4] * 2 + [1e-5] * 2 + [1e-6] * 2 + [0.0]         # the last value repeats
 DAVIDSON_THRESHOLDS = [1e-8] * 4 + [1e-10]
 NORM_TOL = 1e-6                   # the expanded vector must be normalised to this
@@ -40,8 +36,7 @@ def _schedule(values: list[float]) -> str:
 
 
 def describe(version: str | None = None) -> str:
-    """How the DMRG seniority weights are produced, read from this module's constants so the caption of the seniority-weight figure cannot drift
-    from the code. ``version`` is the block2 version the weights were computed with."""
+    """How the DMRG weights are computed, read from this module's constants so the caption cannot drift; ``version``: block2's."""
     return (f'DMRG (BD: bond dimension): block2{f" {version}" if version else ""}, spin-adapted (SU2) singlet MPS, so BD counts spin multiplets. The orbitals '
             'are kept in the order of the FCIDUMP (no reordering, no orbital symmetry) and the MPO is built from its one- and two-electron integrals, the core '
             f'energy being added afterwards. Random initial MPS (seed {SEED}); BD is fixed for every sweep; at most {MAX_SWEEPS} sweeps, energy tolerance {ENERGY_TOL:g}; '
@@ -52,6 +47,7 @@ def describe(version: str | None = None) -> str:
 
 
 def _padded(values: list[float], count: int) -> list[float]:
+    """``values`` cut, or padded with its last value, to ``count`` entries."""
     return (list(values) + [values[-1]] * count)[:count]
 
 
@@ -102,8 +98,7 @@ def dmrg_civec(fcidump: str, nelec: tuple[int, int], bond_dim: int) -> tuple[np.
 
 
 def dmrg_weights(fcidump: str, nelec: tuple[int, int], bond_dim: int, cache_dir: str | Path) -> pd.DataFrame:
-    """Seniority weights of the DMRG ground state (``seniority``, ``weight``, ``dimension``; the energy and discarded weight
-    in ``energy`` and ``discarded_weight``), cached by the FCIDUMP's hash, the bond dimension and the block2 version."""
+    """Seniority weights, energy and discarded weight of the DMRG ground state, cached by FCIDUMP hash, bond dimension and block2 version."""
     blob = (REPO_ROOT / fcidump).read_bytes()
     version = importlib.metadata.version('block2')
     settings = (bond_dim, SEED, version, CI_CUTOFF, MAX_SWEEPS, ENERGY_TOL, NOISES, DAVIDSON_THRESHOLDS)
