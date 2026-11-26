@@ -245,7 +245,10 @@ def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, ou
     levels = [level for level in spec['levels'] if level in set(frame[factor])]
     if len(levels) < 2:
         return []
-    name = lambda level: escape_outside_math(plots.level_label(level, factor))          # noqa: E731
+
+    def level_name(level: Any) -> str:
+        return escape_outside_math(plots.level_label(level, factor))
+
     rows = []
     for system in [s for s in study.systems if s in set(frame.system)]:
         for combo in combos:
@@ -256,18 +259,21 @@ def ablation_table(study: Study, spec: Mapping[str, Any], data: pd.DataFrame, ou
             for shots in sorted(panel.shots.unique()):
                 row = {'System': system_label(study, system),
                        **{plots.knob_title(c): escape_outside_math(plots.level_label(v, c)) for c, v in combo.items()}, '$N$': shots_label(shots)}
-                base = summary[reference].loc[shots] if reference in summary and shots in summary[reference].index else None
+                at_shots = {level: summary[level].loc[shots] for level in levels if shots in summary[level].index}
+                base = at_shots.get(reference)
                 for level in levels:
-                    r = summary[level].loc[shots] if shots in summary[level].index else None
-                    row[f'{name(level)} $|\\Delta E|$'] = error_cell(r.geom_mean, r.geom_sem_factor, study.chem_acc_ha, floor=r.get('err_floor', np.nan)) if r is not None else '--'
-                    row[f'{name(level)} $D$'] = dim_cell(r.mean_dim, r.std_dim) if r is not None else '--'
+                    r = at_shots.get(level)
+                    error = error_cell(r.geom_mean, r.geom_sem_factor, study.chem_acc_ha, floor=r.get('err_floor', np.nan)) if r is not None else '--'
+                    row[f'{level_name(level)} $|\\Delta E|$'] = error
+                    row[f'{level_name(level)} $D$'] = dim_cell(r.mean_dim, r.std_dim) if r is not None else '--'
                 for level in levels:
                     if level == reference:
                         continue
-                    r = summary[level].loc[shots] if shots in summary[level].index else None
+                    r = at_shots.get(level)
                     ok = base is not None and r is not None
-                    row[f'{name(level)} / {name(reference)}: $|\\Delta E|$'] = sig(r.geom_mean / base.geom_mean, 2) if ok else '--'
-                    row[f'{name(level)} / {name(reference)}: $D$'] = sig(r.mean_dim / base.mean_dim, 2) if ok else '--'
+                    ratio = f'{level_name(level)} / {level_name(reference)}'
+                    row[f'{ratio}: $|\\Delta E|$'] = sig(r.geom_mean / base.geom_mean, 2) if ok else '--'
+                    row[f'{ratio}: $D$'] = sig(r.mean_dim / base.mean_dim, 2) if ok else '--'
                 rows.append(row)
     facts = contrast_text(study, spec, frame, contrast_rows(spec, data) if paired else None, effects, tests, warn=True)      # the figure stays quiet
     caption = (f"{escape_outside_math(spec.get('description', section.capitalize() + '.'))} {escape_outside_math(facts)} Error: geometric mean in mHa with the multiplicative SEM (underlined: at or below chemical "
@@ -332,9 +338,11 @@ def matched_dimension_table(study: Study, output: Path, cells: pd.DataFrame, out
     matched = matched[matched.curve_id.isin(headline)] if len(matched) else matched
     if matched.empty:
         return write(out, 'hci_matched_dimension', pd.DataFrame(), '')
-    mha = lambda v: '--' if pd.isna(v) else f'{1e3 * v:.3g}'
     curves = cells.drop_duplicates('curve_id').set_index('curve_id')
     several_sets = curves.loc[list(headline), 'senset'].nunique() > 1
+
+    def millihartree(error: float) -> str:
+        return '--' if pd.isna(error) else f'{1e3 * error:.3g}'
 
     def curve_name(curve_id: str) -> str:          # what tells the headline curves apart: the shot allocation scorer, R, the seniority set
         row = curves.loc[curve_id]
@@ -343,8 +351,9 @@ def matched_dimension_table(study: Study, output: Path, cells: pd.DataFrame, out
         return escape_outside_math(', '.join(parts))
     table = pd.DataFrame({'System': [system_label(study, s) for s in matched.system], 'QSENSE curve': [curve_name(c) for c in matched.curve_id],
                           'HCI seed': [escape(str(s).upper()) for s in matched.hci_seed], '$\\epsilon$': [f'{e:g}' for e in matched.hci_eps],
-                          'Dimension': [f'{d:,.0f}' for d in matched.dimension], 'QSENSE (mHa)': [mha(v) for v in matched.qsense_error_interpolated],
-                          'HCI (mHa)': [mha(v) for v in matched.hci_error],
+                          'Dimension': [f'{d:,.0f}' for d in matched.dimension],
+                          'QSENSE (mHa)': [millihartree(v) for v in matched.qsense_error_interpolated],
+                          'HCI (mHa)': [millihartree(v) for v in matched.hci_error],
                           'HCI / QSENSE': ['--' if pd.isna(v) else f'{v:.3g}' for v in matched.error_ratio_hci_over_qsense]})
     return write(out, 'hci_matched_dimension', table, 'HCI against the headline QSENSE curves at equal diagonalized dimension: at each HCI '
                  'selection threshold, the QSENSE error log-log interpolated at the HCI point\'s dimension (never extrapolated: -- outside the QSENSE '
@@ -370,15 +379,18 @@ def final_state_table(study: Study, output: Path, out: TableDir) -> list[str]:
         return write(out, 'final_state_fidelity', pd.DataFrame(), '')
     states = restrict(states, selection)
     preparations, baselines = read(output, 'preparation_state_fidelity'), read(output, 'baseline_state_fidelity')
-    mine = lambda state, system: baselines[(baselines.state == state) & (baselines.system == system)] if len(baselines) else baselines   # noqa: E731
-    seeds = [s for s in ('hf', 'af') if len(baselines) and s in set(baselines.hci_seed.dropna())]
+
+    def baseline_rows(state: str, system: str) -> pd.DataFrame:
+        return baselines[(baselines.state == state) & (baselines.system == system)] if len(baselines) else baselines
+
+    seeds =[s for s in ('hf', 'af') if len(baselines) and s in set(baselines.hci_seed.dropna())]
     rows = []
     for (system, rounds, shots), runs in states.groupby(['system', 'rounds', 'shots']):
         final = runs[runs['round'].isna()]
         last = runs[(runs.state == 'round_psi0') & (runs['round'] == rounds)]
         whole = preparations[(preparations.scope == 'through_round') & (preparations['round'] == rounds)
                              & preparations.history_file.isin(set(last.history_file))] if len(preparations) else preparations
-        circuit, ucj = mine('ucj_circuit', system), mine('ucj_sqd', system)
+        circuit, ucj = baseline_rows('ucj_circuit', system), baseline_rows('ucj_sqd', system)
         ucj = ucj[ucj.shots == shots] if len(ucj) else ucj
         hci = nearest_hci(baselines, system, last.frame.iloc[0], last.bag_size.mean()) if len(baselines) else baselines
         row = {'System': system_label(study, system), '$R$': f'{int(rounds)}', '$N$': escape_outside_math(shots_label(shots)), 'Seeds': f'{last.seed.nunique()}',

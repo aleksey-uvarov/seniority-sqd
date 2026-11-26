@@ -14,8 +14,11 @@ ESCAPES = {'\\': r'\textbackslash{}', '_': r'\_', '%': r'\%', '&': r'\&', '#': r
 def escape(text: str) -> str:
     """Plain text made safe for LaTeX; ``<x>`` without spaces (``<S^2>``) becomes angle brackets, any other ``<`` or ``>`` a comparison."""
     pieces = re.split(r'<([^<>\s]+)>', text)        # odd pieces: the insides of <...>
-    chars = lambda piece: ''.join(ESCAPES.get(char, char) for char in piece)     # noqa: E731
-    return ''.join(rf'$\langle${chars(piece)}$\rangle$' if i % 2 else chars(piece) for i, piece in enumerate(pieces))
+
+    def escaped(piece: str) -> str:
+        return ''.join(ESCAPES.get(char, char) for char in piece)
+
+    return ''.join(rf'$\langle${escaped(piece)}$\rangle$' if i % 2 else escaped(piece) for i, piece in enumerate(pieces))
 
 
 def escape_outside_math(text: str) -> str:
