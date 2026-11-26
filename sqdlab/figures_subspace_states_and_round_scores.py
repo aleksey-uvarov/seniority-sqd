@@ -374,8 +374,7 @@ def infidelity_by_round(study: Study, output: Path, selection: Mapping[str, Any]
                 gaps[' '.join(title.split())] = budget_mean_lines(ax, rows, 'round', 'infidelity')
                 draw_preparations(ax, preparations, rows, count)
                 matches[' '.join(title.split())] = draw_baselines(ax, baselines, system, rows, count, 'infidelity')
-                after = finals_of(final, system, key, count)
-                for shots, cell in after.groupby('shots'):
+                for shots, cell in finals_of(final, system, key, count).groupby('shots'):
                     mean_line(ax, cell.assign(at=count + .25), 'at', 'infidelity', color=budget_color(shots), ls='none', marker='*', markersize=10)
                 ax.set(yscale='log', xlabel='Adaptive round', ylabel=r'Infidelity $1 - F$, $F = |\langle\Psi_\mathrm{FCI}|\psi\rangle|^2$' if ax is axes[0, 0] else '')
                 ax.set_xticks(range(int(rows['round'].min()), int(count) + 1))         # the rounds only: the markers right of R are not a round
@@ -495,10 +494,9 @@ def score_rows(study: Study, frame: pd.DataFrame) -> list[tuple[str, tuple, str,
     labels, cells = experiment_labels(study), []
     for system in systems_of(study, frame):
         here = frame[frame.system == system]
-        groups = list(here.groupby(keys, sort=False, dropna=False))
         varies = {c: c in here and here[c].nunique() > 1 for c in ('senset', 'scorer')}
         titled = []
-        for key, rows in groups:
+        for key, rows in here.groupby(keys, sort=False, dropna=False):
             names = [*([plots.seniority_set_text(rows['senset'])] if varies['senset'] else []),
                      *([plots.allocation_label(rows['scorer'].iloc[0])] if varies['scorer'] else [])]
             titled.append((key, rows, names))
@@ -575,6 +573,7 @@ def round_score_distribution(study: Study, output: Path, selection: Mapping[str,
     if counts_table.empty:
         return []
     counts_table = add_scorer(counts_table)
+    first = int(np.searchsorted(SCORE_BIN_EDGES, DISPLAY_FLOOR_LOG10 - 1e-9))      # the first bin above the display floor
     made = []
     for count in sorted(counts_table['rounds'].dropna().unique()):
         at = counts_table[counts_table['rounds'] == count]
@@ -590,7 +589,6 @@ def round_score_distribution(study: Study, output: Path, selection: Mapping[str,
                     total = pooled['count'].sum()
                     binned = np.zeros(len(SCORE_BIN_EDGES) - 1)       # back onto the contiguous grid (the table keeps non-empty bins)
                     np.add.at(binned, np.rint((pooled.log10_low.to_numpy() - SCORE_BIN_EDGES[0]) / np.diff(SCORE_BIN_EDGES[:2])).astype(int), pooled['count'])
-                    first = int(np.searchsorted(SCORE_BIN_EDGES, DISPLAY_FLOOR_LOG10 - 1e-9))
                     below = binned[:first].sum() / total
                     above = ', '.join(f'{share_text(binned[int(np.searchsorted(SCORE_BIN_EDGES, np.log10(t) - 1e-9)):].sum() / total)} > {t:g}'
                                       for t in thresholds)
