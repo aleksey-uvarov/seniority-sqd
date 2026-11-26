@@ -31,9 +31,8 @@ def file_window(stat: os.stat_result, tag_start: datetime | None, tz: tzinfo, *,
                 first_record_seconds: float | None) -> tuple[datetime | None, datetime | None]:
     """[lo, hi] bounds on when the code behind a driver JSONL's records was loaded, in the driver's clock ``tz``.
 
-    ``hi``: the last append (mtime). ``lo``: the start-hour tag, tightened by the birth time when it lies in that hour; a resumed run
-    (not ``fresh``) creates the file at its first append, so its birth is backed off by ``first_record_seconds`` and RESUME_SLACK.
-    An untagged file has ``lo`` None: its birth time may be a copy's."""
+    ``hi``: the last append (mtime). ``lo``: the start-hour tag, tightened by a birth time within that hour, which a resumed run (not
+    ``fresh``) backs off by its first record's run time; None for an untagged file, whose birth time may be a copy's."""
     hi = datetime.fromtimestamp(stat.st_mtime, tz)
     if tag_start is None:
         return None, hi

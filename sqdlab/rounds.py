@@ -83,6 +83,7 @@ def match_file(path: Path, candidates: pd.DataFrame | Candidates) -> pd.DataFram
     if matched.empty:
         return matched
     tag = parsed['sen_tag']
+    # a tag of one seniority N also names the set 0-2-...-N
     allowed = {tag} if '-' in tag else {tag, '-'.join(map(str, range(0, int(tag) + 1, 2)))}
     matched = matched[matched.senset.isin(allowed)]
     molecule = ROUND_FILE.match(path.name)['mol']
