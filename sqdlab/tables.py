@@ -753,37 +753,48 @@ def rounds_decided_during_the_run_policy_tables(study: Study, output: Path, out:
 
 def rounds_decided_during_the_run_arm_tables(study: Study, output: Path, out: TableDir) -> list[str]:
     """Write each paired arm decision's effect table and, where declared, whether its arms sampled the same determinants."""
-    effects = read(output, 'arm_decision_effects')
+    return [*arm_effect_tables(study, read(output, 'arm_decision_effects'), out),
+            *arm_same_samples_tables(study, read(output, 'arm_decision_same_samples'), out)]
+
+
+def arm_effect_tables(study: Study, effects: pd.DataFrame, out: TableDir) -> list[str]:
+    """Write each paired arm decision's effect table; with one seed per system, the ratio and its direction only."""
+    if effects.empty:
+        return []
     written = []
-    if len(effects):
-        one_seed = effects[effects.system != decided.POOLED].units.max() <= 1
-        for decision in [d for d in decided.decisions(study) if d['kind'] == 'paired']:
-            rows = effects[effects.decision == decision['name']]
+    one_seed = effects[effects.system != decided.POOLED].units.max() <= 1
+    for decision in [d for d in decided.decisions(study) if d['kind'] == 'paired']:
+        rows = effects[effects.decision == decision['name']]
+        if one_seed:
+            rows = rows[rows.system != decided.POOLED]
+        if rows.empty:
+            continue
+        rows = in_criterion_order(rows, ['series', 'level_b', 'level_a'])
+        table = []
+        for _, r in rows.iterrows():
+            row = {'Series': escape_outside_math(r.series), 'A / B': escape_outside_math(f'{r.level_a} ({r.arm_a}) / {r.level_b} ({r.arm_b})'),
+                   'Criterion': escape_outside_math(decided.CRITERIA[r.criterion][1]), 'System': system_cell(study, r)}
             if one_seed:
-                rows = rows[rows.system != decided.POOLED]
-            if rows.empty:
-                continue
-            rows = in_criterion_order(rows, ['series', 'level_b', 'level_a'])
-            table = []
-            for _, r in rows.iterrows():
-                row = {'Series': escape_outside_math(r.series), 'A / B': escape_outside_math(f'{r.level_a} ({r.arm_a}) / {r.level_b} ({r.arm_b})'),
-                       'Criterion': escape_outside_math(decided.CRITERIA[r.criterion][1]), 'System': system_cell(study, r)}
-                if one_seed:
-                    row.update({'A / B, one seed (ratio)': f'{r.effect:.3f}' if np.isfinite(r.effect) else '--', 'Direction': r.direction or '--'})
-                else:
-                    row.update(effect_cells(r))
-                table.append(row)
-            seeds = rows[rows.system != decided.POOLED].units.max()
-            test = ('One seed per system: the ratio of the two runs and its direction (A lower, equal, higher) only; no interval, no test, '
-                    'no line pooled over the geometries.' if one_seed else
-                    f'Per seed, the log ratio of the two arms\' runs (the first runs\' seeds are the grid\'s replicates 1 to {int(seeds)}); effect '
-                    f'A / B = exp(mean), the 95 % interval by Student t over the seeds ({int(seeds)} per system); the smallest p the sign-flip test '
-                    f'can give: {p_floors(rows)}. Verdict: "A better" when the interval lies below 1, "B better" above 1, else "not separated".')
-            written += write(out, f'rounds_decided_during_the_run/arm_decision_{decision["name"]}', pd.DataFrame(table), escape_outside_math(
-                f'{decision["title"]}: the declared arms compared by the analysis plan\'s rule (A: the later declared level, B: the earlier). '
-                f'{test} Every criterion is lower-is-better; a run outside the reference curve\'s stored points is not scored on that '
-                'criterion.'), raw=True, result=False)
-    same = read(output, 'arm_decision_same_samples')
+                row.update({'A / B, one seed (ratio)': f'{r.effect:.3f}' if np.isfinite(r.effect) else '--', 'Direction': r.direction or '--'})
+            else:
+                row.update(effect_cells(r))
+            table.append(row)
+        seeds = rows[rows.system != decided.POOLED].units.max()
+        test = ('One seed per system: the ratio of the two runs and its direction (A lower, equal, higher) only; no interval, no test, '
+                'no line pooled over the geometries.' if one_seed else
+                f'Per seed, the log ratio of the two arms\' runs (the first runs\' seeds are the grid\'s replicates 1 to {int(seeds)}); effect '
+                f'A / B = exp(mean), the 95 % interval by Student t over the seeds ({int(seeds)} per system); the smallest p the sign-flip test '
+                f'can give: {p_floors(rows)}. Verdict: "A better" when the interval lies below 1, "B better" above 1, else "not separated".')
+        written += write(out, f'rounds_decided_during_the_run/arm_decision_{decision["name"]}', pd.DataFrame(table), escape_outside_math(
+            f'{decision["title"]}: the declared arms compared by the analysis plan\'s rule (A: the later declared level, B: the earlier). '
+            f'{test} Every criterion is lower-is-better; a run outside the reference curve\'s stored points is not scored on that '
+            'criterion.'), raw=True, result=False)
+    return written
+
+
+def arm_same_samples_tables(study: Study, same: pd.DataFrame, out: TableDir) -> list[str]:
+    """Write, per decision declaring ``same_samples``, whether its two arms sampled the same determinants."""
+    written = []
     for decision in [d for d in decided.decisions(study) if d.get('same_samples')]:
         rows = same[same.decision == decision['name']] if len(same) else same
         if rows.empty:
