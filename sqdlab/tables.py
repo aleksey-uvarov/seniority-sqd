@@ -554,6 +554,10 @@ def rounds_decided_during_the_run_tables(study: Study, data: pd.DataFrame, outpu
         admitted = round_runs.merge(last, on='run')[[*keys, 'n_admitted']]
         rows = rows.merge(admitted.astype({k: rows[k].dtype for k in keys if k in rows}), on=keys, how='left')
     labels = {name: exp.label for name, exp in study.experiments.items()}
+
+    def geometric_mean_millihartree(errors: pd.Series) -> float:
+        return 1e3 * float(np.exp(np.log(errors.clip(lower=1e-12)).mean()))          # floored at 1e-12 Ha: an exact zero has a logarithm
+
     table = []
     for (system, condition, scorer, *level), g in rows.groupby(['system', 'condition', 'scorer', *levels], dropna=False, sort=False):
         varying = decided.varying_levels(rows[(rows.condition == condition) & (rows.scorer == scorer)], ['system'])
@@ -565,8 +569,8 @@ def rounds_decided_during_the_run_tables(study: Study, data: pd.DataFrame, outpu
                       'Rounds used (median)': g['rounds_used'].median(), 'Shots used (mean)': g['shots_used'].mean(),
                       'Sectors admitted, last round (median)': g['n_admitted'].median() if 'n_admitted' in g else np.nan,
                       'Determinants diagonalized (mean)': g['dim'].mean(),
-                      'Error before rotation, geometric mean (mHa)': 1e3 * float(np.exp(np.log(g['err_before'].clip(lower=1e-12)).mean())),
-                      'Error after rotation, geometric mean (mHa)': 1e3 * float(np.exp(np.log(g['err_after'].clip(lower=1e-12)).mean())),
+                      'Error before rotation, geometric mean (mHa)': geometric_mean_millihartree(g['err_before']),
+                      'Error after rotation, geometric mean (mHa)': geometric_mean_millihartree(g['err_after']),
                       'Stop reasons (runs)': escape(', '.join(f'{reason} ({n})' for reason, n in stops.items()))})
     return write(out, 'rounds_decided_during_the_run', pd.DataFrame(table), escape_outside_math(
                  'Runs whose number of rounds and shots per round are decided during the run: per system and level of b or $\\epsilon_1$ '
@@ -668,15 +672,14 @@ def rounds_decided_during_the_run_factor_tables(study: Study, output: Path, out:
         table = []
         for _, p in picks.iterrows():
             here = beats[(beats.design == p.design) & (beats.system.astype(str) == str(p.system))]
+            pick = escape_outside_math(level(p.pick)) if p.pick is not None and not pd.isna(p.pick) else 'none preferred to every other'
+            pairwise = escape_outside_math(p.pairwise) if factor.get('symbol_names_the_square_root') else escape(p.pairwise)
+            beats_by_level = '; '.join(f'{level(b.level)}: {b.beats_the_headline}' + (f' (not compared: {b.not_compared})' if b.not_compared else '')
+                                       for b in here.itertuples())
             table.append({'Shots-per-round rule': escape_outside_math(designs.get(p.design, p.design)),
-                          'System': braced_system_label(study, p.system),
-                          'Pick (plan 3.5)': escape_outside_math(level(p.pick)) if p.pick is not None and not pd.isna(p.pick)
-                          else 'none preferred to every other',
-                          'Every two levels: the rule\'s choice (its step)': escape_outside_math(p.pairwise)
-                          if factor.get('symbol_names_the_square_root') else escape(p.pairwise),
-                          'Beats the stored headline (per level, over b)': escape_outside_math('; '.join(
-                              f'{level(b.level)}: {b.beats_the_headline}' + (f' (not compared: {b.not_compared})' if b.not_compared else '')
-                              for b in here.itertuples()))})
+                          'System': braced_system_label(study, p.system), 'Pick (plan 3.5)': pick,
+                          'Every two levels: the rule\'s choice (its step)': pairwise,
+                          'Beats the stored headline (per level, over b)': escape_outside_math(beats_by_level)})
         written += write(out, f'rounds_decided_during_the_run/factor_decision_{decision["name"]}_picks', pd.DataFrame(table), escape_outside_math(
             f'{decision["title"]}: the pick per shot policy and system by the owner\'s rule (plan 3.5): {PICK_RULE} Against the stored '
             f'headline: per level, the points of its curve (one per b, the geometric mean over the seeds ({seeds}) and the other factors\' '
