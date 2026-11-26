@@ -659,6 +659,37 @@ def rounds_decided_during_the_run_factor_decisions(study: Study, data: pd.DataFr
     return made
 
 
+def bar_groups(declared: Mapping[str, Mapping[str, Any]], b: str, second: str | None,
+               held: Mapping[str, Any]) -> tuple[list[tuple[float, str, dict[str, Any]]], list[tuple[float, Any]], float]:
+    """The bar groups, every b within a block per level of ``second``: (x, b's tick, configuration), the blocks (centre, level), last x."""
+    groups, blocks, position = [], [], 0.0
+    for level in declared[second]['levels'] if second is not None else [None]:
+        start = position
+        for shots in declared[b]['levels']:
+            at_level = {second: level} if second is not None else {}
+            groups.append((position, decided.tick_label(declared[b], shots), {**at_level, b: shots, **held}))
+            position += 1
+        if second is not None:
+            blocks.append(((start + position - 1) / 2, level))
+        position += .6
+    return groups, blocks, position - .6
+
+
+def block_text(factor: Mapping[str, Any], level: Any) -> str:
+    """The name of a block of bars: the level of ``factor`` (a scorer by its tick), wrapped unless it is mathematics."""
+    text = decided.level_label(factor, level) if factor['column'] != 'scorer' else decided.tick_label(factor, level)
+    return text if '$' in text else textwrap.fill(text, 16)
+
+
+def block_axis(ax: Axes, blocks: list[tuple[float, str]], label: str) -> None:
+    """Names each block of bars (centre, text) on a second x axis below the b ticks, the axis named ``label``."""
+    under = ax.secondary_xaxis('bottom')
+    under.set_xticks([centre for centre, _ in blocks], [text for _, text in blocks])
+    under.tick_params(length=0, pad=2.6 * FontProperties(size=rcParams['xtick.labelsize']).get_size_in_points())
+    under.spines['bottom'].set_visible(False)
+    under.set_xlabel(label)
+
+
 def rounds_decided_during_the_run_factor_bars(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Draws per factor decision whose levels are different runs a bar figure per design: error, dimension and shots per configuration."""
     every_scorer = read(output, 'factorial_runs')
@@ -682,17 +713,9 @@ def rounds_decided_during_the_run_factor_bars(study: Study, data: pd.DataFrame, 
             if not systems or not levels:
                 continue
             held = {f: declared[f]['reference'] for f in design['factors'] if f not in (name, b, second)}
-            # b within each level of the second factor; each group one configuration, so the box's held levels hold for every bar
-            groups, blocks, position = [], [], 0.0
-            for level in declared[second]['levels']:
-                start = position
-                for shots in declared[b]['levels']:
-                    groups.append((position, decided.tick_label(declared[b], shots), {second: level, b: shots, **held}))
-                    position += 1
-                text = decided.level_label(declared[second], level) if declared[second]['column'] != 'scorer' else decided.tick_label(declared[second], level)
-                blocks.append(((start + position - 1) / 2, text if '$' in text else textwrap.fill(text, 16)))
-                position += .6
-            position -= .6
+            # each group one configuration, so the box's held levels hold for every bar
+            groups, blocks, position = bar_groups(declared, b, second, held)
+            blocks = [(centre, block_text(declared[second], level)) for centre, level in blocks]
             width = .8 / len(levels)
             # a column per system: a panel of many bars needs the width
             fig, axes = plots.grid(len(quantities), len(systems), panel=(.36 * len(groups) + 1.3, 3.3))
@@ -721,12 +744,8 @@ def rounds_decided_during_the_run_factor_bars(study: Study, data: pd.DataFrame, 
                     bars_from_the_bottom(ax, heights, .9 * width)
                     ax.set_xticks([p for p, _, _ in groups], [tick for _, tick, _ in groups])
                     ax.set_xlim(-.6, position - .4)
-                    if j == len(quantities) - 1:     # the second factor's level under each block of b, below the b ticks of the last row
-                        under = ax.secondary_xaxis('bottom')
-                        under.set_xticks([centre for centre, _ in blocks], [text for _, text in blocks])
-                        under.tick_params(length=0, pad=2.6 * FontProperties(size=rcParams['xtick.labelsize']).get_size_in_points())
-                        under.spines['bottom'].set_visible(False)
-                        under.set_xlabel(decided.axis_label(declared[b]))
+                    if j == len(quantities) - 1:
+                        block_axis(ax, blocks, decided.axis_label(declared[b]))
                     if i == 0:
                         ax.set_ylabel(label.replace(' (', '\n(', 1) if len(label) > 30 else label)
                     if j == 0:
@@ -839,17 +858,8 @@ def rounds_decided_during_the_run_scorer_ratios(study: Study, data: pd.DataFrame
         eps1_levels = declared[epsilon_1]['levels'] if epsilon_1 in design['factors'] else [None]
         ramp = colormaps['Purples']
         colors = [ramp(0.45 + 0.5 * i / max(len(eps1_levels) - 1, 1)) for i in range(len(eps1_levels))]
-        # b within each epsilon_2 level, as in rounds_decided_during_the_run_factor_bars
-        groups, blocks, position = [], [], 0.0
-        for level in declared[epsilon_2]['levels'] if epsilon_2 in design['factors'] else [None]:
-            start = position
-            for b_level in declared[shots]['levels']:
-                groups.append((position, decided.tick_label(declared[shots], b_level), {shots: b_level, **({epsilon_2: level} if level is not None else {})}))
-                position += 1
-            if level is not None:
-                blocks.append(((start + position - 1) / 2, decided.level_label(declared[epsilon_2], level)))
-            position += .6
-        position -= .6
+        groups, blocks, position = bar_groups(declared, shots, epsilon_2 if epsilon_2 in design['factors'] else None, {})
+        blocks = [(centre, decided.level_label(declared[epsilon_2], level)) for centre, level in blocks]
         width = .8 / len(eps1_levels)
         fig, axes = plots.grid(len(RATIO_QUANTITIES), len(systems), panel=(.15 * len(groups) * len(eps1_levels) + 1.3, 2.6), sharey='row')
         for i, system in enumerate(systems):
@@ -866,11 +876,7 @@ def rounds_decided_during_the_run_scorer_ratios(study: Study, data: pd.DataFrame
                 ax.set_xticks([p for p, _, _ in groups], [tick for _, tick, _ in groups])
                 ax.set_xlim(-.6, position - .4)
                 if j == len(RATIO_QUANTITIES) - 1 and blocks:
-                    under = ax.secondary_xaxis('bottom')
-                    under.set_xticks([centre for centre, _ in blocks], [text for _, text in blocks])
-                    under.tick_params(length=0, pad=2.6 * FontProperties(size=rcParams['xtick.labelsize']).get_size_in_points())
-                    under.spines['bottom'].set_visible(False)
-                    under.set_xlabel(decided.axis_label(declared[shots]))
+                    block_axis(ax, blocks, decided.axis_label(declared[shots]))
                 if j == 0:
                     ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
         for j in range(len(RATIO_QUANTITIES)):
