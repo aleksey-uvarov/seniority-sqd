@@ -1,18 +1,6 @@
-"""Reference energies, frame identity and the frame-consistency check.
+"""Reference energies: each frame's FCI ground state, cached by the FCIDUMP's hash, and the frame of any FCIDUMP by its integrals.
 
-A frame is one set of integrals; the FCIDUMP files it lists must hold the same integrals
-(``INTEGRAL_AGREEMENT``), and :class:`FrameResolver` maps any FCIDUMP to its frame by its
-integrals, not its path. Every frame of a system is a unitary orbital rotation of the same
-active-space Hamiltonian, so all frames must share the FCI ground-state energy. The benchmark
-compares methods run in different frames (e.g. QSENSE in a seniority-rotated basis vs
-UCJ in the canonical one); that comparison is only meaningful if this holds, so a
-disagreement above ``FRAME_AGREEMENT_HA`` is an error, not a warning.
-
-The energy is PyCI's exact sparse solve (the manuscript's reference method). Its
-eigenvector is mapped into PySCF's CI layout to measure <S^2>; the PySCF energy of the
-mapped vector must reproduce the eigenvalue, which also validates the mapping. Each FCIDUMP
-is read once into a private snapshot, hashed, and solved from that snapshot, so the cached
-energy always belongs to the hashed bytes.
+A system's frames are rotations of one Hamiltonian, so FCI energies that disagree are an error.
 """
 from __future__ import annotations
 
@@ -26,25 +14,23 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
 
 from .config import Study, System
 from .layout import REPO_ROOT, display_path, fci_cache_dir, repo_relative
+from .registry import DEFAULT_SOLVER_TOL_HA
 
-# Files of one frame agree to ~1e-6 (Fe2S2 CASSCF dumps: 9.7e-7 in H1, 3.4e-6 in ECORE, from
-# slightly different CASSCF convergence; FCI equal to 2e-10); distinct frames differ by >= 0.24.
+# the integrals of one frame's files agree to ~1e-6 (Fe2S2 CASSCF dumps); distinct frames differ by >= 0.24
 INTEGRAL_AGREEMENT = 1e-5
-FRAME_AGREEMENT_HA = 1e-8
-MAPPING_AGREEMENT_HA = 1e-9
-SPIN_TOL = 1e-6
+FRAME_AGREEMENT_HA = 1e-8       # Ha; the frames of a system share their FCI energy to this
+MAPPING_AGREEMENT_HA = 1e-9     # Ha; the PySCF energy of the mapped PyCI vector against its eigenvalue
+SPIN_TOL = 1e-6                 # <S^2> of the ground state against S(S+1)
 PYCI_TOL = 1e-15
-DEFAULT_SOLVER_TOL_HA = 1e-8       # main.py's eigensolver tolerance when a run records none (--eigensolver-tol)
 SOLVER_TAG = f"pyci-exact/tol{PYCI_TOL:g}/v4"
-# PyCI builds the whole sparse Hamiltonian: fine up to ~1e6 determinants, but (10e,14o) N2 (4,008,004) needed over 100 GB and was killed. Above this
-# size the ground state comes from PySCF's matrix-free direct_spin1 (4,008,004 determinants: 25 s, 1 GB), which also returns the CI vector in PySCF's layout.
+# above this many determinants PyCI's sparse Hamiltonian is too large (N2 10e,14o: over 100 GB), so PySCF's matrix-free direct CI solves
 MATRIX_FREE_MIN_DETS = 1_000_000
 PYSCF_TOL = 1e-12
 MATRIX_FREE_TAG = f"pyscf-direct_spin1/tol{PYSCF_TOL:g}/v2"     # v2: convergence checked; a v1 cache could hold an unconverged energy
@@ -57,6 +43,7 @@ class ReferenceEnergyError(RuntimeError):
 
 @dataclass(frozen=True)
 class FciResult:
+    """The FCI ground state of one FCIDUMP: energy (Ha), <S^2>, the file's hash and the cache file of its CI vector."""
     energy: float
     s2: float
     sha256: str
@@ -72,6 +59,7 @@ class FciResult:
 
 @dataclass(frozen=True)
 class SystemReference:
+    """A system's reference energy (Ha), with the FCI result of each frame."""
     system: str
     energy: float
     source: Literal["fci", "external"]
@@ -79,6 +67,7 @@ class SystemReference:
 
     @property
     def spread(self) -> float:
+        """Ha; the largest difference between the frames' FCI energies."""
         energies = [r.energy for r in self.frames.values()]
         return max(energies) - min(energies) if energies else 0.0
 
@@ -135,8 +124,7 @@ def _solve(path: Path, nelec: tuple[int, int], spin: int) -> tuple[float, float,
 
 
 def _atomic_savez(target: Path, **arrays: np.ndarray) -> None:
-    """Write-then-rename, fsync-ed; the temp file is created with mode 0o666 so the process
-    umask gives it the permissions a plain ``open`` would (no process-wide umask change)."""
+    """Write ``arrays`` to ``target`` by an fsync-ed write and rename; mode 0o666 leaves the permissions to the umask."""
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(f".{target.name}.{os.getpid()}.{time.time_ns()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
@@ -156,7 +144,7 @@ def _atomic_savez(target: Path, **arrays: np.ndarray) -> None:
         raise
 
 
-def _read_cache(path: Path) -> tuple[dict | None, np.ndarray | None]:
+def _read_cache(path: Path) -> tuple[dict[str, Any] | None, np.ndarray | None]:
     """(meta, civec) of a cache file; (None, None) if it is missing, truncated or foreign."""
     try:
         with np.load(path, allow_pickle=False) as data:
@@ -166,6 +154,7 @@ def _read_cache(path: Path) -> tuple[dict | None, np.ndarray | None]:
 
 
 def fci_reference(path: str | Path, nelec: tuple[int, int], spin: int, cache_dir: Path) -> FciResult:
+    """The FCI ground state of a repo-relative FCIDUMP: cached, else solved from a private copy of the hashed bytes."""
     source = REPO_ROOT / path
     blob = source.read_bytes()
     sha = hashlib.sha256(blob).hexdigest()
@@ -237,6 +226,7 @@ class FrameResolver:
         return self.known[path]
 
     def _match(self, path: str) -> tuple[str, str] | None:
+        """The one frame whose integrals the file holds; None for a missing, unreadable or ambiguous file."""
         if not (REPO_ROOT / path).is_file():
             return None
         try:
@@ -248,6 +238,7 @@ class FrameResolver:
 
 
 def system_reference(system: System, cache_dir: Path) -> SystemReference:
+    """A system's reference: its declared energy, else the FCI energy all its frames share."""
     if system.reference_energy is not None:
         return SystemReference(system.name, float(system.reference_energy), "external", {})
     check_frame_files(system)
@@ -262,19 +253,15 @@ def system_reference(system: System, cache_dir: Path) -> SystemReference:
 
 
 def study_references(study: Study) -> dict[str, SystemReference]:
+    """System name -> its reference, the FCI solves cached in the study's FCI cache folder."""
     cache_dir = fci_cache_dir(study.output_dir)
     return {name: system_reference(system, cache_dir) for name, system in study.systems.items()}
 
 
 def attach_errors(runs: pd.DataFrame, refs: Mapping[str, SystemReference], energy: str = "after") -> pd.DataFrame:
-    """Add ``E_ref``, signed ``dE_<x> = E_<x> - E_ref`` and ``err_<x> = |dE_<x>|`` (Ha), and
-    ``dE`` and ``err``: the signed deviation and the error of the reported energy, the ``_after`` one where a
-    post-sampling rotation ran (``pp_rot != "none"``), else the ``_before`` one. Errors are clamped at ``err_floor``, the run's eigensolver
-    tolerance (``tol``; main.py's default 1e-8 Ha where none is recorded): below it the digits are solver noise. With ``energy="before"`` every run reports its
-    ``_before`` energy: the unrotated energy that each rotated run records. Every analysis reads them.
+    """``runs`` with ``E_ref``, ``dE_<x> = E_<x> - E_ref``, ``err_<x>`` and the reported ``dE``, ``err`` (Ha), clamped at ``err_floor``.
 
-    A variational energy below the reference (``dE < 0``) signals a Hamiltonian or frame
-    mis-assignment; :func:`variational_violations` lists them.
+    The reported energy is after the rotation where one ran, unless ``energy`` is ``"before"``.
     """
     if energy not in ("after", "before"):
         raise ValueError(f"energy must be 'after' or 'before', not {energy!r}")
@@ -284,7 +271,7 @@ def attach_errors(runs: pd.DataFrame, refs: Mapping[str, SystemReference], energ
     missing = out.loc[out["E_ref"].isna(), "system"].unique()
     if len(missing):
         raise ReferenceEnergyError(f"no reference energy for system(s) {sorted(missing)}")
-    # significant figures: an energy is known to the eigensolver tolerance, so an error below it is the tolerance (the floor), not a number
+    # an energy is known to the eigensolver tolerance, so a smaller error is that tolerance
     out["err_floor"] = pd.to_numeric(out["tol"]).fillna(DEFAULT_SOLVER_TOL_HA) if "tol" in out else DEFAULT_SOLVER_TOL_HA
     for col in ("E_before", "E_after"):
         if col in out:

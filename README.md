@@ -165,7 +165,7 @@ specific basis used to represent it. It writes CCSD amplitudes plus a
 for comparing energies before vs. after an orbital rotation, without
 touching the FCIDUMP or its orbital-energy sidecar.
 
-#### `sqdlab` — declared studies: sweeps, reports, inventories
+#### `sqdlab` — declared studies: sweeps and reports
 
 A study is a TOML file in `studies/` that declares its systems, experiments and
 analyses. `sqdlab` runs it through the sweep drivers below and regenerates its
@@ -174,7 +174,6 @@ whole report (figures, tables, CSVs, under the study's `output_dir`):
 ```bash
 python -m sqdlab.sweep studies/n2_important_reruns.toml <experiment substring> --dry-run
 python -m sqdlab.report studies/n2_important_reruns.toml
-python -m sqdlab.inventory studies/n2_important_reruns.toml
 ```
 
 Seeds are derived from the study's `seed_salt`, the system and the replicate, so

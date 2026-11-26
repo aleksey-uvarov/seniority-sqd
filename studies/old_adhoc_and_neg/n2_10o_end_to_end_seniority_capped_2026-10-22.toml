@@ -22,7 +22,7 @@ label = "N$_2$ (cc-pVDZ, 10e,10o), adaptive sector selection and shot allocation
 chem_acc_ha = 0.0016
 min_shots = 10000
 fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 10o) active space", "every EN-CSF angle capped at $\\pi/4$"]
-output_dir = "results/n2/end_to_end"
+output_dir = "results/n2/old_adhoc_and_neg/end_to_end"
 sweep_root = "experiments/N2_sweep_end_to_end_2026-10-22"
 name_knobs = ["senset", "angles", "pp_rot"]
 held_fixed = { rounds = 3, window = 1 }
@@ -592,7 +592,6 @@ knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds",
 font_scale = 1.4          # every text size of the figures (owner, 2026-10-26; default 1.15)
 by_angles = true
 by_scorer = false
-drop_replicate_points = false
 
 [benchmark.hci]
 tol = 1e-8

@@ -1,4 +1,4 @@
-"""sqdlab.config / load / references / inventory on synthetic experiment directories."""
+"""sqdlab.config / load / references on synthetic experiment directories."""
 import json
 import os
 import stat
@@ -12,9 +12,8 @@ import pandas as pd
 import pytest
 
 from sqdlab import references
-from sqdlab.columns import CELL, RUN_COLUMNS
+from sqdlab.columns import RUN_COLUMNS
 from sqdlab.config import ConfigError, load_study
-from sqdlab.inventory import md_table, publish, run as run_inventory, zero_variance_cells
 from sqdlab.layout import REPO_ROOT
 from sqdlab.load import LoadReport, load_runs, load_ucj
 from sqdlab.references import FciResult, ReferenceEnergyError, attach_errors, system_reference
@@ -281,6 +280,17 @@ def test_load_ucj_resolves_systems_and_drops_incomplete_rows(tmp_path: Path) -> 
     assert load_ucj(study).empty                                   # empty file: reported, not a crash
 
 
+def test_load_ucj_reads_pooled_strings_and_a_record_without_the_field_is_unpooled(tmp_path: Path) -> None:
+    study = load_study(write_study(tmp_path))
+    _ucj_csv(tmp_path, UCJ_ROWS)                                  # every record before 2026-11-25: no pool_alpha_and_beta_strings field
+    assert list(load_ucj(study)["pool_alpha_and_beta_strings"]) == [False, False]
+    _ucj_csv(tmp_path, UCJ_ROWS.assign(pool_alpha_and_beta_strings=["False", "True", "False", "False"]))
+    assert list(load_ucj(study)["pool_alpha_and_beta_strings"]) == [False, True]
+    report = LoadReport()                                         # pooled without split spins: not a record the driver writes
+    _ucj_csv(tmp_path, UCJ_ROWS.assign(pool_alpha_and_beta_strings=["True", "True", "False", "False"]))
+    assert list(load_ucj(study, report)["split_spins"]) == [True]
+
+
 def test_ucj_separate_invocations_keep_study_replicates(tmp_path: Path) -> None:
     from sqdlab.diagnose import replicate_values
     study = load_study(write_study(tmp_path))
@@ -338,56 +348,12 @@ frame = "hf"
         load_ucj(load_study(toml))
 
 
-def test_inventory_publishes_a_complete_readable_report(sweep: Path) -> None:
-    study = load_study(write_study(sweep))
-    run_inventory(study, fci=False, legacy=False)
-    text = run_inventory(study, fci=False, legacy=False)            # second run replaces the first
-    out = sweep / "out" / "inventory"
-    assert out.is_symlink() and (out / "runs.csv").exists() and "## Coverage" in text and "data loaded" in text
-    assert "later fix changed" not in text                         # legacy tagging skipped
-    assert len(list((sweep / "out").glob(".inventory.v*"))) == 1
-    assert stat.S_IMODE(os.stat(out).st_mode) & 0o055, "report must be readable by others"
-    issues = pd.read_csv(out / "issues.csv")
-    assert {"orphan_pp", "unparseable_line"} <= set(issues["event"])
-    plain = sweep / "out" / "plain"
-    plain.mkdir()
-    publish(plain, {"a.csv": pd.DataFrame({"x": [1]})}, snapshot_ns=1)   # an old real directory is migrated
-    assert plain.is_symlink() and (plain / "a.csv").exists()
-
-
-def test_publish_never_moves_back_in_time(tmp_path: Path) -> None:
-    target = tmp_path / "report"
-    assert publish(target, {"a.md": "new"}, snapshot_ns=200)
-    assert not publish(target, {"a.md": "old"}, snapshot_ns=100)          # a slower, older load
-    assert (target / "a.md").read_text() == "new"
-    for ns in (300, 400, 500, 600):
-        assert publish(target, {"a.md": str(ns)}, snapshot_ns=ns)
-    kept = sorted(p.name for p in tmp_path.glob(".report.v*"))
-    assert kept == [".report.v600"] and (target / "a.md").read_text() == "600"
-
-
-def test_sample_only_experiments_still_publish_their_samples(sweep: Path) -> None:
+def test_sample_only_experiments_still_load_their_samples(sweep: Path) -> None:
     pp_dir = sweep / "sweep" / "all_sectors" / "replicate_1" / "en" / "Results_unknown_stretch"
     for jsonl in list(pp_dir.rglob("*_full_*.jsonl")):
         jsonl.unlink()
-    run_inventory(load_study(write_study(sweep)), fci=False)
-    assert len(pd.read_csv(sweep / "out" / "inventory" / "samples.csv")) == 2
-
-
-def test_md_table_escapes_pipes_and_newlines() -> None:
-    table = md_table(pd.DataFrame({"a": ["x | y\nz"], "b": [np.nan]}))
-    assert "x \\| y z" in table and table.count("|") == 3 * 3 + 1
-
-
-def test_zero_variance_tolerates_float_jitter_and_flags_spin() -> None:
-    base = {"condition": "c", "system": "s", "frame": "f", "group": "g", "method": "en", "senset": "8-10",
-            "shots": 10, "dim": 100.0}
-    rows = [{**{c: None for c in CELL}, **base, "E_before": -116.5000000005 + d, "S2": s2}
-            for d, s2 in ((0.0, 30.0), (1e-12, 30.0))]
-    table = zero_variance_cells(pd.DataFrame(rows))
-    assert len(table) == 1 and "high-spin" in table["diagnosis"].iloc[0]
-    rows = [{**r, "S2": np.nan} for r in rows]
-    assert "spin unknown" in zero_variance_cells(pd.DataFrame(rows))["diagnosis"].iloc[0]
+    _, samples, _ = load_runs(load_study(write_study(sweep)))
+    assert len(samples) == 2
 
 
 def test_frame_disagreement_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

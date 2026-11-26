@@ -25,7 +25,7 @@ label = "N$_2$ (cc-pVDZ, 10e,14o), window 0-13, sector growth"
 chem_acc_ha = 0.0016
 min_shots = 10000
 fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 14o) active space: frozen core 2, frozen virtuals 12"]
-output_dir = "results/n2_14o/window0-13_growth"
+output_dir = "results/n2_14o/final_improved_supercharged_end_to_end/window0-13_growth"
 sweep_root = "experiments/N2_14o_sweep_window0-13_growth"
 name_knobs = ["senset", "angles", "window", "enrich_between_rounds", "enrich", "split_spins", "pp_rot"]
 held_fixed = { rounds = 3, window = 1 }     # every figure and table holds these unless it varies them (R = 3 is the only R run here)
@@ -422,7 +422,6 @@ knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds",
 [benchmark.figures]
 by_angles = true
 by_scorer = false
-drop_replicate_points = false
 
 [benchmark.hci]
 tol = 1e-8

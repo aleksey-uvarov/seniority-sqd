@@ -3,9 +3,10 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
+import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
-from sqdlab import ablate, benchmark, diagnose, figures, plots, report
+from sqdlab import ablate, benchmark, diagnose, figures_ablations_and_comparisons, figures_shared, plots, report
 from sqdlab.analysis import exact_pt_filter, prepare, rotation_before_after
 from sqdlab.columns import RUN_COLUMNS
 from sqdlab.config import ConfigError, contrast_specs, load_study
@@ -98,7 +99,7 @@ def test_ablation_residuals_say_what_they_pool(tmp_path):
     ablate.run(replace(study('fe2s2'), sections={'ablation': [spec]}, held_fixed={}), frame, output_dir=tmp_path)     # the runs are R = 3, the study's default R = 9
     residuals = pd.read_csv(tmp_path / 'csv' / 'ablation_residuals.csv')
     assert {'ablation', 'residual', 'system', 'rounds', 'scorer', 'senset', 'shots'} <= set(residuals)
-    assert figures.residual_label(residuals) == 'R=3; scorer Exact PT, amplitude access/Exact PT, no amplitude access; system fe2s2; set 0-2-4-6-8-10'
+    assert figures_ablations_and_comparisons.residual_label(residuals) == 'R=3; scorer Exact PT, amplitude access/Exact PT, no amplitude access; system fe2s2; set 0-2-4-6-8-10'
 
 
 def test_an_ablation_without_data_prints_a_note_instead_of_skipping_silently(tmp_path, capsys):
@@ -115,12 +116,15 @@ def test_energy_before_reports_into_the_unrotated_folder_of_the_study(tmp_path):
 
 
 def test_legacy_studies_report_into_previous_data():
-    for name in ('n2', 'fe2s2', 'old_adhoc_and_neg/h2o'):
-        assert load_study(REPO_ROOT / 'studies' / f'{name}.toml').output_dir == REPO_ROOT / 'results' / Path(name).name / 'previous_data'
-        assert Path(load_study(REPO_ROOT / 'studies' / f'{name}_important_reruns.toml').output_dir).name == 'important_reruns'
+    # N2 and Fe2S2: the legacy study and its report moved to old_adhoc_and_neg on 2026-11-22, the re-runs' study stayed in studies/
+    for name, legacy, reruns in (('n2', 'results/n2/old_adhoc_and_neg/previous_data', 'n2_important_reruns'),
+                                 ('fe2s2', 'results/fe2s2/old_adhoc_and_neg/previous_data', 'fe2s2_important_reruns'),
+                                 ('h2o', 'results/h2o/previous_data', 'old_adhoc_and_neg/h2o_important_reruns')):
+        assert load_study(REPO_ROOT / 'studies' / 'old_adhoc_and_neg' / f'{name}.toml').output_dir == REPO_ROOT / legacy
+        assert Path(load_study(REPO_ROOT / 'studies' / f'{reruns}.toml').output_dir).name == 'important_reruns'
 
 
-@pytest.mark.parametrize('name', ['n2', 'fe2s2'])
+@pytest.mark.parametrize('name', ['old_adhoc_and_neg/n2', 'old_adhoc_and_neg/fe2s2'])
 def test_ucj_rows_carry_a_ccsd_status_on_frames_with_several_fcidumps(name):
     """fe2s2's CASSCF frame lists three FCIDUMPs, so the molecule lookup must not consume the row while scanning them."""
     ucj = load_ucj(load_study(REPO_ROOT / 'studies' / f'{name}.toml'))
@@ -128,7 +132,7 @@ def test_ucj_rows_carry_a_ccsd_status_on_frames_with_several_fcidumps(name):
 
 
 def test_legacy_studies_keep_both_exact_pt_variants():
-    for name in ('n2', 'fe2s2', 'old_adhoc_and_neg/h2o'):
+    for name in ('old_adhoc_and_neg/n2', 'old_adhoc_and_neg/fe2s2', 'old_adhoc_and_neg/h2o'):
         assert exact_pt_filter(load_study(REPO_ROOT / 'studies' / f'{name}.toml')) == {}
 
 
@@ -152,12 +156,32 @@ def test_the_exact_pt_toggle_rejects_numbers(tmp_path):
         load_study(bad)
 
 
-def test_bands_are_one_standard_deviation_over_the_replicates_on_the_axis_they_are_drawn_on():
-    frame = pd.DataFrame({'geom_sd_factor': [1.1, 1.2], 'std_dim': [30., 40.], 'n': [9, 4]})
-    error = plots.uncertainty(frame, 'mean_dim', 'geom_mean')
-    assert error['factor'].tolist() == [1.1, 1.2] and error['yerr'] is None and error['xerr'].tolist() == [30., 40.]
+def test_error_bars_are_one_standard_deviation_over_the_replicates_on_the_axis_they_are_drawn_on():
+    frame = pd.DataFrame({'error_mean': [1e-3, 2e-3], 'error_low': [5e-4, 1e-3], 'error_high': [2e-3, 4e-3], 'std_dim': [30., 40.], 'n': [9, 4]})
+    error = plots.uncertainty(frame, 'mean_dim', 'error_mean')
+    assert error['ylow'].tolist() == [5e-4, 1e-3] and error['yhigh'].tolist() == [2e-3, 4e-3] and error['yerr'] is None
+    assert error['xerr'].tolist() == [30., 40.]
     assert plots.uncertainty(frame, 'shots', 'mean_dim')['yerr'].tolist() == [30., 40.]
-    assert plots.uncertainty(pd.DataFrame({'a': [1]}), 'shots', 'geom_mean') == {'factor': None, 'yerr': None, 'xerr': None}
+    assert plots.uncertainty(pd.DataFrame({'a': [1]}), 'shots', 'error_mean') == {'ylow': None, 'yhigh': None, 'yerr': None, 'xerr': None}
+    # a curve draws its mean and the bars, never a shaded band (owner, 2026-11-23)
+    fig, ax = plt.subplots()
+    plots.curve(ax, [1e4, 1e5], frame.error_mean, **plots.uncertainty(frame, 'shots', 'error_mean'))
+    assert not ax.collections or all(type(c).__name__ == 'LineCollection' for c in ax.collections)
+    assert sum(type(c).__name__ == 'LineCollection' for c in ax.collections) == 1
+    plt.close(fig)
+
+
+def test_the_figure_mean_is_the_geometric_mean_with_a_factor_of_one_sd_and_switches_to_the_arithmetic_mean(monkeypatch):
+    from sqdlab import stats
+    x = np.array([1e-3, 4e-3])
+    mean = stats.figure_error_mean(x)
+    factor = np.exp(np.log(x).std(ddof=1))
+    assert mean['error_mean'] == pytest.approx(2e-3) and mean['error_low'] == pytest.approx(2e-3 / factor) and mean['error_high'] == pytest.approx(2e-3 * factor)
+    assert np.isnan(stats.figure_error_mean([1e-3, 0.])['error_mean'])            # no geometric mean over a value at or below zero
+    monkeypatch.setattr(stats, 'FIGURE_ERROR_MEAN', 'arithmetic')
+    mean = stats.figure_error_mean(x)
+    assert mean['error_mean'] == pytest.approx(2.5e-3) and mean['error_high'] - mean['error_mean'] == pytest.approx(x.std(ddof=1))
+    assert stats.figure_error_mean([1e-3, 0.])['error_mean'] == pytest.approx(5e-4) and stats.figure_error_mean_text() == 'arithmetic mean'
 
 
 def test_geometric_summary_reports_the_sd_of_the_logs_and_replicate_points_keep_each_replicate():
@@ -173,9 +197,9 @@ def test_geometric_summary_reports_the_sd_of_the_logs_and_replicate_points_keep_
 
 def test_ucj_legend_states_the_fixed_configuration_or_that_the_best_was_taken():
     rows = pd.DataFrame({'source': 'u', 'frame': 'CASSCF', 'reps': [3, 3], 'split_spins': [True, True], 'n': 5, 'system': 's'})
-    assert figures.ucj_names(rows)['u'] == 'UCJ-SQD, reps = 3, split spins on, 5 replicates'      # no CCSD angles or status: that is in the caption
+    assert figures_shared.ucj_names(rows)['u'] == 'UCJ-SQD, reps = 3, split spins on, 5 replicates'      # no CCSD angles or status: that is in the caption
     mixed = rows.assign(reps=[2, 3])
-    assert 'best reps and split spins (reps annotated)' in figures.ucj_names(mixed)['u']
+    assert 'best reps and split spins (reps annotated)' in figures_shared.ucj_names(mixed)['u']
 
 
 def test_cache_warm_up_samples_the_smallest_declared_budget(tmp_path):

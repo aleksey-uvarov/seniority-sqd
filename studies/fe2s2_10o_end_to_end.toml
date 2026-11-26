@@ -54,7 +54,7 @@ min_shots = 1000     # 1e3 since 2026-11-11 (owner): the headline-figure curves;
 # Comput. 2017 (arXiv:1703.04789, hamiltonians/Fe2S2/FFP/1703.04789v3.pdf: localized BP86 orbitals, TZP-DKH basis, sf-X2C), named
 # so by hamiltonians/Fe2S2/FFP/22e16o_active_space_rrf.py; the (10e,10o) CASSCF carve of hamiltonians/Fe2S2/FFP/10e10o_active_space_rrf.py.
 fixed_conditions = ["[Fe$_2$S$_2$(SCH$_3$)$_4$]$^{2-}$, (30e,20o) model of Li and Chan (2017): TZP-DKH basis, sf-X2C Hamiltonian", "(10e,10o) CASSCF active space within it", "every EN-CSF angle capped at $\\pi/4$"]
-output_dir = "results/fe2s2/end_to_end_with_flat_draws_in_headline_rounds_3_and_5_for_headline_only_from_1e3_shots_fixed_sectors_rounds_5_with_uniform_over_active_states"     # without the uniform-over-the-active-states curve: results/fe2s2/end_to_end_with_flat_draws_in_headline_rounds_3_and_5_for_headline_only_from_1e3_shots_fixed_sectors_rounds_5, kept; fixed sectors at R = 3: results/fe2s2/end_to_end_with_flat_draws_in_headline_rounds_3_and_5_for_headline_only_from_1e3_shots, kept; from 1e4 shots: results/fe2s2/end_to_end_with_flat_draws_in_headline_rounds_3_and_5_for_headline_only, kept; headline at R = 3 only: results/fe2s2/end_to_end_with_flat_draws_in_headline, kept; flat draws in the ablations only, "uniform" not yet relabelled: results/fe2s2/end_to_end_with_flat_draws, kept; without the flat draws: results/fe2s2/end_to_end, kept
+output_dir = "results/fe2s2/end_to_end_with_flat_draws_in_headline_rounds_3_and_5_for_headline_only_from_1e3_shots_fixed_sectors_rounds_5_with_uniform_over_active_states"     # every earlier version of this report (without the uniform-over-the-active-states curve, before the flat draws, ...): moved on 2026-11-22 to results/fe2s2/old_adhoc_and_neg/, whose README.md lists each one
 sweep_root = "experiments/Fe2S2_sweep_end_to_end_2026-10-21"
 name_knobs = ["senset", "angles", "pp_rot"]
 held_fixed = { rounds = 3, window = 1, flat_sampling_within_each_state = false }
@@ -1041,7 +1041,6 @@ knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds",
 font_scale = 1.4          # every text size of the figures (owner, 2026-10-26; default 1.15)
 by_angles = true
 by_scorer = false
-drop_replicate_points = false
 
 [benchmark.hci]
 tol = 1e-8

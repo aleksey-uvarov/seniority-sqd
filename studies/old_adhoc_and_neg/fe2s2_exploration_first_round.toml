@@ -10,7 +10,7 @@ name = "fe2s2_exploration_first_round"
 label = "[2Fe--2S] (10e,10o), exploration in round 1"
 chem_acc_ha = 0.0016
 min_shots = 10000
-output_dir = "results/fe2s2/exploration_first_round"
+output_dir = "results/fe2s2/old_adhoc_and_neg/exploration_first_round"
 sweep_root = "experiments/Fe2S2_sweep_exploration_first_round"
 name_knobs = ["senset", "angles", "window", "enrich_between_rounds", "enrich", "split_spins", "pp_rot"]
 held_fixed = { rounds = 3, window = 1 }     # every figure and table holds these unless it varies them (the rounds and window ablations)

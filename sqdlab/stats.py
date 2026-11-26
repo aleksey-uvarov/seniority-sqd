@@ -5,15 +5,39 @@ import math
 from collections.abc import Sequence
 
 import numpy as np
+from numpy.typing import ArrayLike
 from scipy import stats
 from scipy.optimize import brentq
 
 Values = Sequence[float] | np.ndarray
 
+# the mean every figure draws of an error over replicates, bars one SD: 'geometric' (bars a factor exp(SD of logs)) or 'arithmetic'
+FIGURE_ERROR_MEAN = 'geometric'
 
-def geometric_summary(values: Values) -> dict:
-    """Replicates ``n``, geometric mean of positive errors, and the multiplicative standard error (``geom_sem_factor`` = exp(SEM of the logs)) and standard
-    deviation (``geom_sd_factor`` = exp(SD of the logs): the run-to-run scatter) around it; NaN if any error is not positive."""
+
+def figure_error_mean(values: Values) -> dict[str, float]:
+    """``error_mean`` and its one-SD bar ``error_low``, ``error_high`` under :data:`FIGURE_ERROR_MEAN`.
+
+    NaN without values, and under the geometric mean with a value <= 0."""
+    x = np.asarray(values, dtype=float)
+    x = x[np.isfinite(x)]
+    if not len(x) or (FIGURE_ERROR_MEAN == 'geometric' and np.any(x <= 0)):
+        return {'error_mean': np.nan, 'error_low': np.nan, 'error_high': np.nan}
+    if FIGURE_ERROR_MEAN == 'geometric':
+        z = np.log(x)
+        centre, factor = np.exp(z.mean()), np.exp(z.std(ddof=1)) if len(z) > 1 else 1.0
+        return {'error_mean': float(centre), 'error_low': float(centre / factor), 'error_high': float(centre * factor)}
+    spread = x.std(ddof=1) if len(x) > 1 else 0.0
+    return {'error_mean': float(x.mean()), 'error_low': float(x.mean() - spread), 'error_high': float(x.mean() + spread)}
+
+
+def figure_error_mean_text() -> str:
+    """The figure mean as a caption names it."""
+    return f'{FIGURE_ERROR_MEAN} mean'
+
+
+def geometric_summary(values: Values) -> dict[str, float]:
+    """``n``, ``geom_mean`` and the factors exp(SEM of logs) ``geom_sem_factor`` and exp(SD of logs) ``geom_sd_factor``; NaN if a value <= 0."""
     x = np.asarray(values, dtype=float)
     x = x[np.isfinite(x)]
     if not len(x) or np.any(x <= 0):
@@ -24,13 +48,8 @@ def geometric_summary(values: Values) -> dict:
             'geom_sd_factor': float(np.exp(z.std(ddof=1))) if len(z) > 1 else np.nan}
 
 
-def power_warning(n: int, alpha: float = 0.05, comparisons: int = 1) -> dict:
-    """Exact two-sided sign-rank resolution, not a universal power estimate.
-
-    2/2**n is the most favorable no-zero, no-tie outcome. Actual power also
-    depends on effect size and variability; multiplicity can reduce it further.
-    alpha/comparisons is a conservative familywise threshold, not BH's cutoff.
-    """
+def power_warning(n: int, alpha: float = 0.05, comparisons: int = 1) -> dict[str, float | str]:
+    """The smallest exact two-sided Wilcoxon p of ``n`` pairs, 2/2**n, and a warning when it exceeds alpha/comparisons."""
     pmin = math.ldexp(1.0, 1 - n) if n else 1.0
     threshold = alpha / comparisons
     warning = (f'{n} independent pairs: even the most favorable exact two-sided '
@@ -39,23 +58,17 @@ def power_warning(n: int, alpha: float = 0.05, comparisons: int = 1) -> dict:
 
 
 def paired_t_power(effect_size: float, n: int, alpha: float = 0.05) -> float:
-    """Power of the two-sided one-sample (paired) t-test at standardized effect ``effect_size``, n pairs.
+    """Power of the two-sided paired t-test at standardized effect ``effect_size`` and ``n`` pairs.
 
-    T' = (Z + ncp) / sqrt(V/df) with Z normal and V chi-square, so the power is the mean over quantiles of V
-    of two normal tails. This replaces scipy's noncentral t (behind statsmodels' ``TTestPower.power``), which
-    returns NaN at moderate noncentrality; the tests check it against ``TTestPower`` where that is finite."""
+    The mean over chi-square quantiles of two normal tails: scipy's noncentral t returns NaN at moderate noncentrality."""
     df = n - 1
     critical = stats.t.ppf(1 - alpha / 2, df) * np.sqrt(stats.chi2.ppf((np.arange(4000) + 0.5) / 4000, df) / df)
     ncp = effect_size * math.sqrt(n)
     return float(np.mean(stats.norm.sf(critical - ncp) + stats.norm.cdf(-critical - ncp)))
 
 
-def paired_power(log_differences: Values, fold: float = 1.2, alpha: float = 0.05, target_power: float = 0.8) -> dict:
-    """Planning approximation under normal independent paired log differences.
-
-    Report an effect-specific paired-t power and MDE. These are not retrospective
-    evidence for an observed effect or a power calculation for Wilcoxon.
-    """
+def paired_power(log_differences: Values, fold: float = 1.2, alpha: float = 0.05, target_power: float = 0.8) -> dict[str, float]:
+    """Paired-t power at ``fold``, the detectable fold and the pairs needed, for planning under normal paired log differences."""
     d = np.asarray(log_differences, float)
     d = d[np.isfinite(d)]
     n = len(d)
@@ -88,7 +101,7 @@ def paired_power(log_differences: Values, fold: float = 1.2, alpha: float = 0.05
     return out
 
 
-def lognormality(values: Values) -> dict:
+def lognormality(values: Values) -> dict[str, float | str]:
     """Shapiro-Wilk p-values of the errors and of their logarithms, with the reasons a test is uninformative."""
     x = np.asarray(values, float)
     x = x[np.isfinite(x)]
@@ -126,8 +139,21 @@ def bh_adjust(pvalues: Values) -> np.ndarray:
     return out
 
 
-def paired_effect(a: Values, b: Values) -> dict:
-    """One difference per independent pair; caller establishes the pairing."""
+def sign_flip_p(differences: Values) -> dict[str, float]:
+    """Exact two-sided sign-flip ``p`` of a zero mean over independent differences, and its ``floor``, 2 / 2^(nonzero differences)."""
+    d = np.asarray(differences, float)
+    d = d[np.isfinite(d)]
+    nonzero = int(np.count_nonzero(d))
+    if not nonzero:
+        return {'p': 1.0 if len(d) else np.nan, 'floor': 1.0 if len(d) else np.nan}
+    signs = 1 - 2 * ((np.arange(2 ** len(d))[:, None] >> np.arange(len(d))) & 1)
+    means = np.abs(signs @ d) / len(d)
+    observed = abs(d.mean())
+    return {'p': float(np.mean(means >= observed * (1 - 1e-12))), 'floor': math.ldexp(1.0, 1 - nonzero)}
+
+
+def paired_effect(a: Values, b: Values) -> dict[str, float | str]:
+    """Fold, win rate, Wilcoxon p and power of ``b`` against ``a``, one positive error each per independent pair."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     if len(a) != len(b) or not np.all(np.isfinite(a) & np.isfinite(b) & (a > 0) & (b > 0)):
         raise ValueError('Paired energies need equally sized, finite, positive errors')
@@ -141,4 +167,20 @@ def paired_effect(a: Values, b: Values) -> dict:
             out['p'] = 1.0
         else:
             out['p'] = float(stats.wilcoxon(d, method=stats.PermutationMethod(n_resamples=9999, random_state=0)).pvalue)
+    return out
+
+
+def log_log_interpolation(x: ArrayLike, points_x: ArrayLike, points_y: ArrayLike) -> np.ndarray:
+    """``points_y`` at ``x``, linear in log x and log y between the points; NaN outside their range, non-positive points ignored."""
+    px, py = np.asarray(points_x, float), np.asarray(points_y, float)
+    good = np.isfinite(px) & np.isfinite(py) & (px > 0) & (py > 0)
+    px, py = px[good], py[good]
+    x = np.asarray(x, float)
+    if not len(px):
+        return np.full(x.shape, np.nan)
+    order = np.argsort(px)
+    px, py = px[order], py[order]
+    inside = np.isfinite(x) & (x >= px[0]) & (x <= px[-1])
+    out = np.full(x.shape, np.nan)
+    out[inside] = np.exp(np.interp(np.log(x[inside]), np.log(px), np.log(py)))
     return out

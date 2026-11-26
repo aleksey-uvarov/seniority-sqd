@@ -13,33 +13,33 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .config import Study
+from .config import Study, System
 from .layout import REPO_ROOT
+from .references import SystemReference
 
 HCI_COLUMNS = ['system', 'frame', 'seed', 'eps', 'dim', 'E', 'err']
-CACHE_VERSION = 3
+CACHE_VERSION = 3       # part of every HCI cache key
 
 
 def seed_thresholds(settings: Mapping[str, Any], seed: str) -> list[float]:
-    """The selection thresholds of ``seed``: ``[benchmark.hci] eps`` is one list for every seed, or a table of one list per seed (owner,
-    2026-10-27: the Fe2S2 dense grid, whose thresholds are chosen per seed); empty for a seed the table leaves out."""
+    """The HCI thresholds of ``seed``: ``[benchmark.hci] eps``, one list for every seed or one per seed (empty for a seed left out)."""
     eps = settings['eps']
     return list(eps.get(seed, [])) if isinstance(eps, Mapping) else list(eps)
 
 
-def run_options(system: Any, settings: Mapping[str, Any], seed: str) -> dict[str, Any]:
-    """The keyword arguments of one HCI run (experiments.fe2s2_hci_seed_comparison.run_pyci_hci) of ``system`` from ``seed``."""
+def run_options(system: System, settings: Mapping[str, Any], seed: str) -> dict[str, Any]:
+    """The keyword arguments of one HCI run from ``seed`` (experiments.fe2s2_hci_seed_comparison.run_pyci_hci)."""
     options = {'seed': seed, 'tol': settings.get('tol', 1e-9)}
     if system.af_blocks:
         options.update(fe1_orbs=system.af_blocks[0], fe2_orbs=system.af_blocks[1])
     return options
 
 
-def cached_curve(path: Path, system: Any, settings: Mapping[str, Any], seed: str, cache: Path) -> pd.DataFrame:
-    """The HCI curve of one FCIDUMP and seed over every threshold, computed once per identity of the calculation."""
-    from experiments.fe2s2_hci_seed_comparison import run_pyci_hci
+def cached_curve(path: Path, system: System, settings: Mapping[str, Any], seed: str, cache: Path, *, singlet: bool = False) -> pd.DataFrame:
+    """The HCI curve of one FCIDUMP and seed over every threshold, computed once per identity; ``singlet`` enforces it every iteration."""
+    from experiments.fe2s2_hci_seed_comparison import grow_pyci_hci_singlet, run_pyci_hci
     identity = {'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'nelec': system.nelec, 'eps': seed_thresholds(settings, seed), 'seed': seed,
-                'blocks': system.af_blocks, 'tol': settings.get('tol', 1e-9), 'version': CACHE_VERSION}
+                'blocks': system.af_blocks, 'tol': settings.get('tol', 1e-9), 'version': CACHE_VERSION, **({'spin': 'singlet'} if singlet else {})}
     target = cache / f'{hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()}.csv'
     with target.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -48,7 +48,8 @@ def cached_curve(path: Path, system: Any, settings: Mapping[str, Any], seed: str
         kwargs = run_options(system, settings, seed)
         parts = []
         for threshold in identity['eps']:
-            part = run_pyci_hci(str(path), system.nelec, threshold, **kwargs).rename(columns={'num_dets': 'num_sds'})
+            part = (grow_pyci_hci_singlet(str(path), system.nelec, threshold, **kwargs)[0] if singlet else
+                    run_pyci_hci(str(path), system.nelec, threshold, **kwargs)).rename(columns={'num_dets': 'num_sds'})
             part['eps'] = threshold
             part['iteration'] = range(len(part))
             parts.append(part)
@@ -65,9 +66,8 @@ def cached_curve(path: Path, system: Any, settings: Mapping[str, Any], seed: str
         return curve
 
 
-def hci_state(path: Path, system: Any, settings: Mapping[str, Any], seed: str, eps: float) -> dict[str, Any]:
-    """The converged state of one HCI run (cached_curve's calculation at one threshold, rerun keeping the state): its determinants as
-    alpha and beta strings (PyCI's order), coefficients, energy and dimension."""
+def hci_state(path: Path, system: System, settings: Mapping[str, Any], seed: str, eps: float) -> dict[str, Any]:
+    """The converged state of one HCI run: alpha and beta strings in PyCI's order, coefficients, energy (Ha) and dimension."""
     from experiments.fe2s2_hci_seed_comparison import grow_pyci_hci
     trajectory, wfn, vector = grow_pyci_hci(str(path), system.nelec, eps, **run_options(system, settings, seed))
     dets = wfn.to_det_array()              # (n, 2, 1) uint64 (norb <= 64)
@@ -75,10 +75,10 @@ def hci_state(path: Path, system: Any, settings: Mapping[str, Any], seed: str, e
                 dim=len(wfn))
 
 
-def hci(study: Study, settings: Mapping[str, Any] | None, refs: Mapping[str, Any], output: str | Path) -> pd.DataFrame:
-    """The last point of every HCI curve (one per system, frame, seed and threshold) of the declared grid; the trajectories
-    go to ``csv/hci_trajectories.csv``."""
-    trajectory_path = Path(output) / 'csv' / 'hci_trajectories.csv'
+def hci(study: Study, settings: Mapping[str, Any] | None, refs: Mapping[str, SystemReference], output: str | Path, *,
+        singlet: bool = False) -> pd.DataFrame:
+    """The last point of every HCI curve of the declared grid, per system, frame, seed and threshold; the trajectories go to csv."""
+    trajectory_path = Path(output) / 'csv' / ('hci_singlet_trajectories.csv' if singlet else 'hci_trajectories.csv')
     trajectory_path.unlink(missing_ok=True)
     if not settings:
         return pd.DataFrame(columns=HCI_COLUMNS)
@@ -98,7 +98,7 @@ def hci(study: Study, settings: Mapping[str, Any] | None, refs: Mapping[str, Any
                     continue
                 if not seed_thresholds(settings, seed):
                     continue
-                curve = cached_curve(path, system, settings, seed, cache).rename(columns={'num_sds': 'dim', 'energy': 'E'})
+                curve = cached_curve(path, system, settings, seed, cache, singlet=singlet).rename(columns={'num_sds': 'dim', 'energy': 'E'})
                 curve = curve.assign(system=name, frame=frame, seed=seed)
                 curve['err'] = (curve.E - refs[name].energy).abs()
                 trajectories.append(curve)

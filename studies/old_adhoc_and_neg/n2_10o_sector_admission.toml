@@ -11,7 +11,7 @@ name = "n2_10o_sector_admission"
 label = "N$_2$ (cc-pVDZ, 10e,10o), sector admission"
 chem_acc_ha = 0.0016
 min_shots = 10000
-output_dir = "results/n2/sector_admission"
+output_dir = "results/n2/old_adhoc_and_neg/sector_admission"
 sweep_root = "experiments/N2_sweep_sector_admission"
 name_knobs = ["senset", "angles", "pp_rot"]
 held_fixed = { rounds = 3, window = 1 }

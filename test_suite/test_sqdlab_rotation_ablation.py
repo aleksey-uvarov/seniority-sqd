@@ -93,7 +93,7 @@ CELLS = pd.DataFrame({"angles": ["mp2", "mp2", "en-csf", "en-csf", "en-csf"],
 
 
 def test_benchmark_figures_split_by_angle_by_default_and_by_family_on_request():
-    from sqdlab.figures import figure_groups
+    from sqdlab.figures_benchmark import figure_groups
     by_angle = figure_groups(CELLS, by_angles=True, by_scorer=False)
     assert [(suffix, title, len(rows)) for suffix, title, rows in by_angle] == [("_mp2", "MP2 angles", 2), ("_en_csf", "EN-CSF angles", 3)]
     both = {(suffix, len(rows)) for suffix, _, rows in figure_groups(CELLS, by_angles=True, by_scorer=True)}
@@ -115,19 +115,19 @@ def test_dimension_lines_merge_a_sector_as_large_as_the_hilbert_space_and_colour
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from sqdlab import figures
-    monkeypatch.setattr(figures, "sector_dimension_lines", lambda study, system, sensets: [
+    from sqdlab import figures_shared
+    monkeypatch.setattr(figures_shared, "sector_dimension_lines", lambda study, system, sensets: [
         ("Hilbert-space dimension", 100), *[(f"Seniority-sector dimension ($\\Omega$ = {s})", {"0-2": 100, "6-8": 40, "8": 7}[s]) for s in sensets]])
     frame = pd.DataFrame({"senset": ["0-2", "6-8", "8", "8"]})
     ax = plt.figure().subplots()
-    figures.dimension_lines(ax, None, "s", frame, colors={"6-8": "#ff0000"})
+    figures_shared.dimension_lines(ax, None, "s", frame, colors={"6-8": "#ff0000"})
     lines = {line.reference_name: (line.get_xdata()[0], line.get_color()) for line in ax.lines}       # named on the line (2026-10-26)
     assert all(line.get_label().startswith("_") for line in ax.lines)        # no legend entry
     assert len(lines) == 3                                          # the full set is folded into the Hilbert-space line
     assert lines["Hilbert space"] == (100, "black")
     assert lines["$\\Omega \\in \\{6, 8\\}$ sectors"] == (40, "#ff0000")
     assert lines["$\\Omega \\in \\{8\\}$ sectors"][0] == 7
-    assert lines["$\\Omega \\in \\{8\\}$ sectors"][1] in figures.DIMENSION_COLORS
+    assert lines["$\\Omega \\in \\{8\\}$ sectors"][1] in figures_shared.DIMENSION_COLORS
     plt.close("all")
 
 

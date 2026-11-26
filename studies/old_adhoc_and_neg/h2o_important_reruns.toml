@@ -222,7 +222,6 @@ include_legacy = false
 [benchmark.figures]
 by_angles = true
 by_scorer = false
-drop_replicate_points = false
 
 [benchmark.hci]
 tol = 1e-8

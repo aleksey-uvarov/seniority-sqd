@@ -196,7 +196,6 @@ knobs_held_at_headline = ["angles", "window", "enrich_between_rounds", "rounds",
 font_scale = 1.4
 by_angles = true
 by_scorer = false
-drop_replicate_points = false
 
 [benchmark.hci]
 tol = 1e-8

@@ -16,7 +16,7 @@ label = "N$_2$ (cc-pVDZ, 10e,10o), headline with every EN-CSF angle capped at $\
 chem_acc_ha = 0.0016
 min_shots = 10000
 fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 10o) active space", "sector admission over every seniority, D$_\\mathrm{res}$ > 1e-6 from $\\{0\\}$, $\\psi_0$ angles, exact PT without amplitude access"]
-output_dir = "results/n2/angle_cap_magnitudes"
+output_dir = "results/n2/old_adhoc_and_neg/angle_cap_magnitudes"
 sweep_root = "experiments/N2_sweep_angle_cap_magnitudes_2026-11-11"
 name_knobs = ["senset", "angles", "pp_rot"]
 held_fixed = { rounds = 3, window = 1 }

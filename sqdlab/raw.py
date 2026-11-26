@@ -1,9 +1,6 @@
-"""The raw table of every experiment: ``raw/<experiment name>.csv``.
+"""The raw table of every experiment, ``raw/<experiment name>.csv``: the loader's rows before any filtering, with errors where attached.
 
-QSENSE experiments: the normalized rows the loader builds from all of the experiment's JSONL files,
-before any filtering or aggregation: processed rows and sample-only rows (told apart by ``kind``), with the
-reference errors ``err_*`` and ``err`` where the caller attached them. UCJ experiments: the rows of their
-CSVs. An experiment with no rows yet has no file.
+An experiment with no rows yet has no file.
 """
 from __future__ import annotations
 from pathlib import Path

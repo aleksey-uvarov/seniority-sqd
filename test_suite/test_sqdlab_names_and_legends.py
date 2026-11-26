@@ -10,8 +10,8 @@ import pytest
 from matplotlib import pyplot as plt
 from test_suite.study_data import load_study_or_skip
 from test_suite.test_sqdlab_figures import data
-from sqdlab import benchmark, figures, plots, report
-from sqdlab.analysis import prepare
+from sqdlab import benchmark, figures_shared, plots, report
+from sqdlab.analysis import prepare, shots_label
 
 
 @pytest.mark.parametrize('path, prefix', [('studies/n2_important_reruns.toml', 'n2_10o10e'), ('studies/fe2s2_important_reruns.toml', 'fe2s2_10o10e'),
@@ -40,7 +40,7 @@ def test_legends_leave_the_study_angle_source_unnamed(monkeypatch):
     assert plots.curve_label('MLE deflated PT', pd.DataFrame({'angles': ['en-csf'], 'rounds': [3.], 'n': [5]})) == 'MLE deflated PT, 3 rounds, 5 replicates'
     assert plots.curve_label('MLE deflated PT', pd.DataFrame({'angles': ['mp2'], 'rounds': [3.], 'n': [5]})) == 'MLE deflated PT, MP2 angles, 3 rounds, 5 replicates'
     rows = pd.DataFrame({'system': ['s', 's'], 'angles': ['en-csf', 'mp2']})
-    assert any('EN-CSF angles unless a legend entry names another source' in line for line in figures.fixed_conditions_lines(None, rows))
+    assert any('EN-CSF angles unless a legend entry names another source' in line for line in figures_shared.fixed_conditions_lines(None, rows))
 
 
 def test_scorer_and_uniform_labels():
@@ -49,8 +49,8 @@ def test_scorer_and_uniform_labels():
     # named for the allocation across states, not the draws within one (owner, 2026-11-10)
     assert plots.uniform_label(['0-2-4-6']) == r'Uniform shot allocation over the states of $\Omega \in \{0, 2, 4, 6\}$ (non-adaptive)'
     assert plots.allocation_label('uniform_sectors') == 'shot allocation scorer: Uniform over the active states'
-    assert figures.short_scorer_notes(pd.DataFrame({'scorer': ['en_noamp']}))[0].endswith('without amplitude access')
-    assert figures.short_scorer_notes(pd.DataFrame({'scorer': ['en_bandit_loo']})) == ()
+    assert figures_shared.short_scorer_notes(pd.DataFrame({'scorer': ['en_noamp']}))[0].endswith('without amplitude access')
+    assert figures_shared.short_scorer_notes(pd.DataFrame({'scorer': ['en_bandit_loo']})) == ()
 
 
 def headline_data():
@@ -80,12 +80,13 @@ def test_headline_legend_names_the_set_then_the_allocation_scorer(monkeypatch):
     frame, _ = headline_data()
     monkeypatch.setattr(plots, 'UNNAMED_ANGLES', 'en-csf')
     cells = benchmark.summarize(prepare(frame[frame.method == 'en'], load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')), [*benchmark.CURVE, 'shots'])
-    styles = figures.line_styles(cells)
-    colors = plots.split_colors(figures.colored_sets(cells, None, styles), plots.scorer_style('en_noamp')[1])      # the figure's, as benchmark gives them
+    styles = figures_shared.line_styles(cells)
+    colors = plots.split_colors(figures_shared.colored_sets(cells, None, styles), plots.scorer_style('en_noamp')[1])      # the figure's, as benchmark gives them
     fig, ax = plt.subplots()
-    figures.scorer_curves(ax, cells, 'shots', 'geom_mean', experiments={'synthetic': 'EN-CSF angles', 'restricted': 'EN-CSF angles, restricted'},
+    figures_shared.scorer_curves(ax, cells, 'shots', 'error_mean', experiments={'synthetic': 'EN-CSF angles', 'restricted': 'EN-CSF angles, restricted'},
                           headline=True, styles=styles, colors_by_set=colors)
-    labels = dict(zip(ax.get_legend_handles_labels()[1], [line.get_color() for line in ax.get_lines()]))
+    handles, names = ax.get_legend_handles_labels()          # the error bars' cap lines carry no legend entry
+    labels = dict(zip(names, [handle.get_color() for handle in handles]))
     plt.close(fig)
     full = r'adaptive sampling over the seniority sectors $\Omega \in \{0, 2, 4, 6, 8, 10\}$; shot allocation scorer: PT, 9 rounds, 5 replicates'
     restricted = r'adaptive sampling over the seniority sectors $\Omega \in \{6, 8, 10\}$; shot allocation scorer: PT, 9 rounds, 5 replicates'
@@ -98,7 +99,7 @@ def test_admission_headline_names_the_admission_scorer_first(monkeypatch):
     cells = benchmark.summarize(prepare(frame[(frame.method == 'en') & (frame.condition == 'synthetic')], load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')),
                                 [*benchmark.CURVE, 'shots'])
     fig, ax = plt.subplots()
-    figures.scorer_curves(ax, cells, 'shots', 'geom_mean', experiments={'synthetic': 'Sector admission scorer: D_res > 1e-6'}, headline=True,
+    figures_shared.scorer_curves(ax, cells, 'shots', 'geom_mean', experiments={'synthetic': 'Sector admission scorer: D_res > 1e-6'}, headline=True,
                           admission={'synthetic': 'support_residual_norm'})
     assert ax.get_legend_handles_labels()[1] == ['Sector admission scorer: D_res > 1e-6; shot allocation scorer: PT, 9 rounds, 5 replicates']
     plt.close(fig)
@@ -224,15 +225,15 @@ def test_a_legend_keeps_what_tells_its_curves_apart_and_the_box_gets_the_rest():
     assert shortened == ["Sector admission scorer: D$_\\mathrm{res}$ > 1e-6; shot allocation scorer: PT",
                          "Uniform shot allocation over the states of $\\Omega \\in \\{0, 2, 4\\}$ (non-adaptive)", "UCJ-SQD", "HCI, HF seed", "HCI, AF seed"]
     assert ('UCJ-SQD', 'reps', 'reps = 3') in moved and ('HCI', 'frame', 'CASSCF frame') in moved
-    assert figures.shared_lines(moved, ['$R$: 3']) == ["Sector admission scorer: D$_\\mathrm{res}$ > 1e-6 ($\\psi_0$ angles, donors: the round's "
+    assert figures_shared.shared_lines(moved, ['$R$: 3']) == ["Sector admission scorer: D$_\\mathrm{res}$ > 1e-6 ($\\psi_0$ angles, donors: the round's "
                                                        "candidates)", 'UCJ-SQD: reps = 3, split spins on', 'HCI: CASSCF frame']
-    assert figures.count_lines(moved) == ['Replicates: 3; 5 for “UCJ-SQD”']        # exact, in the box and the caption
+    assert figures_shared.count_lines(moved) == ['Replicates: 3; 5 for “UCJ-SQD”']        # exact, in the box and the caption
     mixed = ['PT, 5 replicates', 'Uniform shot allocation, 5 replicates', 'HCI, HF seed']
     # the one HCI curve's seed: after HCI; the replicates: each with its curve
     assert plots.shared_legend_parts(mixed) == (['PT', 'Uniform shot allocation', 'HCI'], [('HCI', 'seed', 'HF seed'), ('PT', '# replicate', '5 replicates'),
                                                                                             ('Uniform shot allocation', '# replicate', '5 replicates')])
     by_budget = plots.shared_legend_parts(['PT, 3 replicates (5 at 1e8)', 'UCJ-SQD, 1 replicate'])[1]
-    assert figures.count_lines(by_budget) == ['Replicates: 3 (5 at 1e8) for “PT”; 1 for “UCJ-SQD”']
+    assert figures_shared.count_lines(by_budget) == ['Replicates: 3 (5 at 1e8) for “PT”; 1 for “UCJ-SQD”']
     comparison = ['Sector admission scorer: D_res > 1e-6, fixed-reference angles; shot allocation scorer: PT, 3 rounds',
                   "Sector admission scorer: D_res > 1e-6, $\\psi_0$ angles, donors: the round's candidates; shot allocation scorer: PT, 3 rounds"]
     shortened, moved = plots.shared_legend_parts(comparison)
@@ -253,13 +254,13 @@ def test_a_legend_keeps_what_tells_its_curves_apart_and_the_box_gets_the_rest():
 def test_the_box_can_go_to_the_caption(tmp_path, monkeypatch):
     from sqdlab.provenance import figure_tex
     study = replace(load_study_or_skip('studies/fe2s2_10o_end_to_end.toml'), fixed_conditions_in_caption=True)
-    monkeypatch.setattr(figures, '_STUDY', [study])
+    monkeypatch.setattr(figures_shared, '_STUDY', [study])
     fig, axes = plots.grid(1, 1)
     axes[0, 0].plot([1, 10], [1, 2], label='UCJ-SQD, reps = 3, 5 replicates')
     axes[0, 0].plot([1, 10], [2, 3], label='PT, 5 replicates')
     plots.loglog(axes[0, 0], 'Shots', 'Error', chem=1.6e-3)
     plots.legend_below(fig, axes)
-    made = figures.emit(fig, tmp_path, 'diagnostics/probe', 'A probe.')
+    made = figures_shared.emit(fig, tmp_path, 'diagnostics/probe', 'A probe.')
     assert not [t for t in fig.texts if t.get_bbox_patch() is not None]           # no box on the figure
     assert 'UCJ-SQD: reps = 3' in made.conditions and any('$\\pi/4$' in line for line in made.conditions)
     assert made.replicates == ('Replicates: 5',) and not any('Replicates' in line for line in made.conditions)      # once in the caption
@@ -269,20 +270,20 @@ def test_the_box_can_go_to_the_caption(tmp_path, monkeypatch):
 
 def test_replicate_counts_go_to_the_box_and_the_caption_exactly(tmp_path, monkeypatch):
     study = load_study_or_skip('studies/fe2s2_10o_end_to_end.toml')
-    monkeypatch.setattr(figures, '_STUDY', [study])
+    monkeypatch.setattr(figures_shared, '_STUDY', [study])
     fig, axes = plots.grid(1, 1)
     axes[0, 0].plot([1, 10], [1, 2], label='UCJ-SQD, 5 replicates')
     axes[0, 0].plot([1, 10], [2, 3], label='PT, 3 replicates')
     plots.loglog(axes[0, 0], 'Shots', 'Error', chem=1.6e-3)
     plots.legend_below(fig, axes)
-    made = figures.emit(fig, tmp_path, 'diagnostics/probe', 'A probe.', replicates=('Seeds: 10$^5$: 2',))
+    made = figures_shared.emit(fig, tmp_path, 'diagnostics/probe', 'A probe.', replicates=('Seeds: 10$^5$: 2',))
     assert [t.get_text() for t in fig.legends[0].get_texts()] == ['UCJ-SQD', 'PT']
     box, = [t for t in fig.texts if t.get_bbox_patch() is not None]
     assert made.replicates == ('Seeds: 10$^5$: 2', 'Replicates: 5 for “UCJ-SQD”; 3 for “PT”')        # a tie: each count with its curve
     assert all(line in box.get_text() for line in made.replicates)
     panels = [('1.1', None, 'N$_2$ 1.10 Å', pd.DataFrame({'shots': [1e5, 1e5, 1e8], 'seed': [1, 2, 1]})),
               ('2.5', None, 'N$_2$ 2.50\nÅ', pd.DataFrame({'shots': [1e5, 1e5, 1e8, 1e8], 'seed': [1, 2, 1, 2]}))]
-    assert figures.seed_lines(panels) == [f'Seeds: {figures.shots_label(1e5)}: 2; {figures.shots_label(1e8)}: 1 (N$_2$ 1.10 Å), 2 (N$_2$ 2.50 Å)']
+    assert figures_shared.seed_lines(panels) == [f'Seeds: {shots_label(1e5)}: 2; {shots_label(1e8)}: 1 (N$_2$ 1.10 Å), 2 (N$_2$ 2.50 Å)']
 
 
 def test_a_log_axis_within_one_decade_keeps_tick_labels():
@@ -304,9 +305,19 @@ def test_admission_headline_at_two_round_counts_colours_them_apart():
     study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2.toml')
     cells = benchmark.summarize(prepare(pd.concat([rows.assign(rounds=3.), rows.assign(rounds=5.)], ignore_index=True), study), [*benchmark.CURVE, 'shots'])
     fig, ax = plt.subplots()
-    figures.scorer_curves(ax, cells, 'shots', 'geom_mean', experiments={'synthetic': 'Sector admission scorer: D_res > 1e-6'}, headline=True,
-                          admission={'synthetic': 'support_residual_norm'}, styles=figures.line_styles(cells))
-    lines = {line.get_label(): (line.get_color(), line.get_linestyle()) for line in ax.get_lines()}
+    figures_shared.scorer_curves(ax, cells, 'shots', 'error_mean', experiments={'synthetic': 'Sector admission scorer: D_res > 1e-6'}, headline=True,
+                          admission={'synthetic': 'support_residual_norm'}, styles=figures_shared.line_styles(cells))
+    lines = {line.get_label(): (line.get_color(), line.get_linestyle()) for line in ax.get_lines() if not line.get_label().startswith('_')}
     plt.close(fig)
     (three, (c3, ls3)), (five, (c5, ls5)) = sorted(lines.items())
     assert '3 rounds' in three and '5 rounds' in five and ls3 == ls5 == '--' and c3 == plots.scorer_style('en_noamp')[1] and c5 == plots.SPLIT_COLORS[0]
+
+
+def test_a_scorer_name_of_three_comma_pieces_stays_one_legend_part():
+    """2026-11-24: "Residual norm, not squared, no amplitude access" was cut after "Residual norm", so its curve read "Residual norm" and
+    "not squared" went to the box."""
+    from sqdlab.plots import label_parts
+    assert label_parts('Residual norm, not squared, no amplitude access; Highest-scored state gets $b$') == [
+        ('', 'Residual norm, not squared, no amplitude access'), ('; ', 'Highest-scored state gets $b$')]
+    assert label_parts('Residual norm, not squared') == [('', 'Residual norm, not squared')]
+    assert label_parts('Exact PT, no amplitude access, 5 replicates') == [('', 'Exact PT, no amplitude access'), (', ', '5 replicates')]

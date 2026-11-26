@@ -6,15 +6,16 @@ from collections.abc import Iterable, Mapping
 from functools import lru_cache
 from math import comb, factorial
 from pathlib import Path
-from typing import Any
 import re
 import numpy as np
 import pandas as pd
 from .config import Study
 from .layout import REPO_ROOT
+from .references import SystemReference
 from .registry import parse_senset
+from .extension_points import ReportInputs, analysis_step
 
-FCI = 'FCI'
+FCI = 'FCI'         # the ``source`` of the FCI rows
 
 
 @lru_cache(maxsize=None)
@@ -35,8 +36,7 @@ def norbitals(fcidump: str) -> int:
 
 
 def sector_dimension(norb: int, nelec: tuple[int, int], seniority: int) -> int:
-    """Determinants of ``nelec`` electrons in ``norb`` orbitals with ``seniority`` singly occupied orbitals: the ``doubly`` occupied,
-    ``alpha``-only, ``beta``-only and ``empty`` orbitals are a multinomial choice."""
+    """Determinants of ``nelec`` electrons in ``norb`` orbitals with ``seniority`` singly occupied orbitals, a multinomial count."""
     total = 0
     for doubly in range(min(nelec) + 1):
         alpha, beta = nelec[0] - doubly, nelec[1] - doubly
@@ -47,8 +47,7 @@ def sector_dimension(norb: int, nelec: tuple[int, int], seniority: int) -> int:
 
 
 def dimension_lines(study: Study, system: str, sensets: Iterable[str]) -> list[tuple[str, int]]:
-    """``(label, dimension)`` of the full Hilbert space and of the full seniority sectors of each set in ``sensets``. The dimensions
-    depend on the number of orbitals and electrons only, not on the frame."""
+    """(label, dimension) of the Hilbert space and of the sectors of each seniority set in ``sensets``; the same in every frame."""
     spec = study.systems[system]
     norb = norbitals(spec.fcidump(next(iter(spec.frames))))
     lines = [('Hilbert-space dimension', comb(norb, spec.nelec[0]) * comb(norb, spec.nelec[1]))]
@@ -77,10 +76,10 @@ def sector_weights(civec: np.ndarray, norb: int, nelec: tuple[int, int]) -> pd.D
                               dimension=int((sectors == s).sum())) for s in np.unique(sectors)])
 
 
-def run(study: Study, refs: Mapping[str, Any], *, output_dir: str | Path | None = None) -> pd.DataFrame:
-    """Seniority weights of every declared frame, from the cached FCI vectors, and of the DMRG states at the bond dimensions
-    of ``[diagnostics] dmrg_bond_dims``: ``csv/seniority_weights.csv`` (``source``: FCI or ``DMRG BD=<bond dimension>``; for DMRG rows also the largest discarded weight and the block2 version).
-    External energy-only references have no FCI vector and are omitted from the FCI rows."""
+def run(study: Study, refs: Mapping[str, SystemReference], *, output_dir: str | Path | None = None) -> pd.DataFrame:
+    """Write csv/seniority_weights.csv: per frame, the weights of the cached FCI vector and of the DMRG states at ``dmrg_bond_dims``.
+
+    An external reference has no FCI vector, so no FCI rows."""
     from .dmrg import dmrg_weights
     output = Path(output_dir or study.output_dir)
     rows = []
@@ -102,3 +101,9 @@ def run(study: Study, refs: Mapping[str, Any], *, output_dir: str | Path | None 
     (output / 'csv').mkdir(parents=True, exist_ok=True)
     table.to_csv(output / 'csv' / 'seniority_weights.csv', index=False)
     return table
+
+
+@analysis_step(position=90)
+def step_of_a_report(inputs: ReportInputs) -> None:
+    """The seniority weights of the FCI and DMRG states."""
+    run(inputs.study, inputs.references, output_dir=inputs.output)

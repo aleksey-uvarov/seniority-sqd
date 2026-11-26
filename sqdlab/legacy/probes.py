@@ -1,10 +1,5 @@
-"""Properties of a run's inputs, computed with the repo's own loaders (cached per input).
-
-Legacy triage for data without a sweep manifest; see ``sqdlab/legacy/__init__.py``.
-
-These answer questions the records cannot: which orbital energies a run's MP2 angles used,
-and whether they contain pairs whose treatment changed between code versions.
-"""
+"""Properties of a run's inputs that its records lack, computed with the repo's own loaders and cached per input: which orbital
+energies its MP2 angles used, and whether they hold pairs whose clipping changed between code versions."""
 from __future__ import annotations
 
 import contextlib
