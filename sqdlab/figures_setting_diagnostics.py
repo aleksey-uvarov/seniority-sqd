@@ -2,9 +2,9 @@
 determinants per round, and the error against the funded states.
 """
 from __future__ import annotations
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike
@@ -26,10 +26,22 @@ from .figures_configurations import CONFIGURATION_STOP_NOTE
 
 SENIORITY_COLORS = 'viridis'        # a state's or sector's lead seniority, as the sector figures colour it
 STATE_RANK = 'UCSF state, ranked by its exact weight (largest first)'
-# the round scores as the round-score figures name them, with their unit (D_res as its square root)
-ROUND_SCORE_NAMES: dict[str, tuple[str, str]] = {
-    'score': ('Exact PT allocation score', 'Ha'), 'admission_support_residual_norm': (r'$\sqrt{D_\mathrm{res}}$', 'Ha'),
-    'admission_two_state_energy_lowering': (r'$D_\mathrm{2state}$', 'Ha')}
+
+
+class RoundScoreView(NamedTuple):
+    """How the round-score figures draw one round score."""
+    name: str                   # as the axes name it
+    unit: str
+    square_root: bool           # drawn as its square root, the admission threshold on it
+
+
+ROUND_SCORE_VIEWS: dict[str, RoundScoreView] = {
+    'score': RoundScoreView('Exact PT allocation score', 'Ha', False),
+    'admission_support_residual_norm': RoundScoreView(r'$\sqrt{D_\mathrm{res}}$', 'Ha', True),
+    'admission_two_state_energy_lowering': RoundScoreView(r'$D_\mathrm{2state}$', 'Ha', False)}
+# the sector figures: the sector_shots column, its axis label and the caption's words for it
+SECTOR_QUANTITIES: tuple[tuple[str, str, str], ...] = (('shots_round', SHOTS_IN_THE_ROUND, 'shots drawn'),
+                                                       ('new_dets_round', 'New determinants in the round', 'new determinants added to the bag'))
 
 
 def seniority_color(sen: float, seniorities: list[float]) -> np.ndarray:
@@ -284,7 +296,7 @@ def setting_round_scores(study: Study, output: Path, group: Mapping[str, Any], s
     if statistics.empty:
         return None
     statistics = statistics.copy()
-    rooted = statistics.score == 'admission_support_residual_norm'
+    rooted = statistics.score.isin([score for score, view in ROUND_SCORE_VIEWS.items() if view.square_root])
     statistics.loc[rooted, ['mean', 'median']] = np.sqrt(statistics.loc[rooted, ['mean', 'median']].clip(lower=0))
     scores = [c for c in ROUND_SCORE_TEXT if c in set(statistics.score)]
     fig, axes = plots.grid(1, len(scores), panel=(4.4, 3.6))
@@ -292,9 +304,9 @@ def setting_round_scores(study: Study, output: Path, group: Mapping[str, Any], s
         cell = statistics[statistics.score == score]
         for column, ls, marker in (('mean', '-', 'o'), ('median', '--', 's')):
             mean_line(ax, cell, 'round', column, color='#1F51FF', ls=ls, marker=marker, markersize=3.5, hollow=column == 'median')
-        if score == 'admission_support_residual_norm' and 'admission_threshold' in group['held']:
+        short, unit, square_root = ROUND_SCORE_VIEWS[score]
+        if square_root and 'admission_threshold' in group['held']:
             plots.reference_line(ax, float(np.sqrt(group['held']['admission_threshold'])), 'admission threshold', vertical=False)
-        short, unit = ROUND_SCORE_NAMES[score]
         ax.set(yscale='log', xlabel='Adaptive round', ylabel=f'{short} ({unit})')
         ax.xaxis.set_major_locator(MaxNLocator(integer=True))
         ax.set_title(f'{plots.system_title(study, system)}: {short}', fontsize=plots.TITLE_SIZE * .8)
@@ -325,7 +337,8 @@ def setting_score_distribution(study: Study, output: Path, group: Mapping[str, A
     fig, axes = plots.grid(1, len(scores), panel=(4.4, 3.6))
     hidden = {}
     for ax, score in zip(axes[0], scores):
-        cell, factor = histogram[histogram.score == score], .5 if score == 'admission_support_residual_norm' else 1.0
+        short, unit, square_root = ROUND_SCORE_VIEWS[score]
+        cell, factor = histogram[histogram.score == score], .5 if square_root else 1.0
         for r, rounds in cell.groupby('round'):
             pooled = rounds.groupby(['log10_low', 'log10_high'])['count'].sum().reset_index()
             total = pooled['count'].sum()
@@ -336,13 +349,12 @@ def setting_score_distribution(study: Study, output: Path, group: Mapping[str, A
             color = round_color(int(r), last)
             if len(shown):
                 ax.stairs(binned[shown[0]:shown[-1] + 1] / total, 10 ** (factor * SCORE_BIN_EDGES[shown[0]:shown[-1] + 2]), color=color, label=f'Round {int(r)}')
-        if score == 'admission_support_residual_norm' and 'admission_threshold' in group['held']:
+        if square_root and 'admission_threshold' in group['held']:
             plots.reference_line(ax, float(np.sqrt(group['held']['admission_threshold'])), 'admission threshold', vertical=True)
-        short, unit = ROUND_SCORE_NAMES[score]
         ax.set(xscale='log', xlabel=f'{short} ({unit})', ylabel='Fraction of the round\'s states')
         ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE * .8)
     plots.legend_below(fig, axes, columns=min(last, 6))
-    counted = '; '.join(f'{ROUND_SCORE_NAMES[s][0]} round {r}: {share_text(v)}' for (s, r), v in hidden.items() if v)
+    counted = '; '.join(f'{ROUND_SCORE_VIEWS[s].name} round {r}: {share_text(v)}' for (s, r), v in hidden.items() if v)
     description = (f'{plots.system_title(study, system)}, {group["title"]}: the distribution of each round score over the states of each adaptive round '
                    '(the rows of every seed pooled; bins of a quarter decade; a line per round, early rounds dark): '
                    + '; '.join(ROUND_SCORE_TEXT[s][1] for s in scores) + '. D_res as its square root (Ha); the dotted line: the admission threshold on it. '
@@ -361,7 +373,7 @@ def setting_sector_rounds(study: Study, output: Path, group: Mapping[str, Any], 
         return []
     seniorities = sorted(sectors.lead_sen.dropna().unique())
     made = []
-    for column, ylabel, what in (('shots_round', SHOTS_IN_THE_ROUND, 'shots drawn'), ('new_dets_round', 'New determinants in the round', 'new determinants added to the bag')):
+    for column, ylabel, what in SECTOR_QUANTITIES:
         fig, axes = plots.grid(1, 1, panel=(6.0, 4.2))
         ax = axes[0, 0]
         for sen, g in sectors.groupby('lead_sen'):
@@ -420,6 +432,17 @@ def setting_error_vs_funded(study: Study, output: Path, group: Mapping[str, Any]
                 replicates=replicates)
 
 
+# a figure of one setting and system from its states and their ranks
+SettingStatesFigure = Callable[[Study, Path, Mapping[str, Any], str, pd.DataFrame, pd.DataFrame, pd.DataFrame, tuple[str, ...],
+                                tuple[str, ...]], Made]
+# a figure of one setting and system from its runs' round tables; None without data
+SettingRoundsFigure = Callable[[Study, Path, Mapping[str, Any], str, set[int], pd.DataFrame, tuple[str, ...], tuple[str, ...]], Made | None]
+# the figure by the setting's remaining_exact_weight_per_round (any other true value: points)
+REMAINING_WEIGHT_PER_ROUND_FIGURES: dict[str, SettingStatesFigure] = {'points': setting_remaining_weight_by_round,
+                                                                    'heat_map': setting_remaining_weight_by_round_heat_map}
+SETTING_ROUNDS_FIGURES: tuple[SettingRoundsFigure, ...] = (setting_round_scores, setting_score_distribution, setting_error_vs_funded)
+
+
 def rounds_decided_during_the_run_setting_diagnostics(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     """Per declared setting and system, the diagnostics of its runs as means over its seeds; then the FCI and DMRG seniority weights."""
     groups = setting_diagnostics.groups(study)
@@ -444,10 +467,9 @@ def rounds_decided_during_the_run_setting_diagnostics(study: Study, data: pd.Dat
                 made.append(setting_remaining_weight(study, output, group, system, ranked, here, notes, replicates, mine))
             if group.get('remaining_exact_weight_per_round') and len(by_round_all):
                 by_round = by_round_all[(by_round_all.setting == group['name']) & (by_round_all.system.astype(str) == system)]
-                draw = (setting_remaining_weight_by_round_heat_map if group['remaining_exact_weight_per_round'] == 'heat_map'
-                        else setting_remaining_weight_by_round)
+                draw = REMAINING_WEIGHT_PER_ROUND_FIGURES.get(group['remaining_exact_weight_per_round'], setting_remaining_weight_by_round)
                 made.append(draw(study, output, group, system, ranked, by_round, here, notes, replicates))
-            for draw in (setting_round_scores, setting_score_distribution, setting_error_vs_funded):
+            for draw in SETTING_ROUNDS_FIGURES:
                 figure = draw(study, output, group, system, run_ids, here, notes, replicates)
                 if figure is not None:
                     made.append(figure)
