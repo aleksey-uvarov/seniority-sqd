@@ -310,6 +310,15 @@ def factorial_runs(study: Study, data: pd.DataFrame, headline: pd.DataFrame, hci
         return pd.DataFrame()
     runs = pd.concat(parts, ignore_index=True)
     runs["system"] = runs["system"].astype(str)
+    _check_the_levels(runs, study, extension=extension)
+    runs = with_criteria(runs, headline, hci)
+    keep = ["design", "condition", "system", "frame", "seed", "replicate", *dict.fromkeys(f for d in designs(study) for f in d["factors"]),
+            "scorer", "stop_reason", *(c for c, _ in CRITERIA.values()), "err_before", "jsonl", "line"]
+    return runs[[c for c in dict.fromkeys(keep) if c in runs]]
+
+
+def _check_the_levels(runs: pd.DataFrame, study: Study, *, extension: bool) -> None:
+    """Raises when a run is at a level no factor of its design declares, or an extension run at declared levels only."""
     for design in designs(study):
         if not (runs["design"] == design["name"]).any():      # no runs (the extension of another design): its factors are no columns
             continue
@@ -326,10 +335,6 @@ def factorial_runs(study: Study, data: pd.DataFrame, headline: pd.DataFrame, hci
             if not at_an_extension_level.all():     # a run at declared levels only repeats a configuration of the complete grid
                 raise ValueError(f"{design['name']}: {int((~at_an_extension_level).sum())} runs of its extension experiments at declared "
                                  "levels only (a configuration of the complete grid run again)")
-    runs = with_criteria(runs, headline, hci)
-    keep = ["design", "condition", "system", "frame", "seed", "replicate", *dict.fromkeys(f for d in designs(study) for f in d["factors"]),
-            "scorer", "stop_reason", *(c for c, _ in CRITERIA.values()), "err_before", "jsonl", "line"]
-    return runs[[c for c in dict.fromkeys(keep) if c in runs]]
 
 
 def with_criteria(runs: pd.DataFrame, headline: pd.DataFrame, hci: pd.DataFrame) -> pd.DataFrame:
@@ -548,49 +553,78 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
     data = with_every_state_rebuild_charged(data, output)
     (output / "csv").mkdir(parents=True, exist_ok=True)
     if designs(study):
-        table = factorial_runs(study, data, headline, hci)
-        table.to_csv(output / "csv" / "factorial_runs.csv", index=False)
-        results = [*(factor_effects(table, study, decision)[0] for decision in factor_decisions(study)),
-                   *(policy_effects(table, study, decision) for decision in policy_decisions(study))]
-        (pd.concat(results, ignore_index=True) if results else pd.DataFrame()).to_csv(output / "csv" / "factorial_decision_effects.csv",
-                                                                                     index=False)
-        extension = pd.DataFrame()
-        if any(d["extension_conditions"] for d in designs(study)):
-            # the extension runs: their own table, and the effects of their pairs for a factor with extension levels
-            extension = factorial_runs(study, data, headline, hci, extension=True)
-            extension.to_csv(output / "csv" / "factorial_extension_runs.csv", index=False)
-            results = [factor_effects(table, study, decision, extension=extension)[0] for decision in factor_decisions(study)
-                       if factors(study)[decision["factor"]].get("extension_levels")] if len(extension) else []
-            (pd.concat(results, ignore_index=True) if results else pd.DataFrame()).to_csv(
-                output / "csv" / "factorial_extension_decision_effects.csv", index=False)
-        every_run = pd.concat([table.assign(extension=False), extension.assign(extension=True)], ignore_index=True)
-        ratios = pd.DataFrame()
-        if benchmark_curves.declared(study):
-            # a baseline table's errors are checked against this report's exact energies
-            exact = runs.groupby(runs["system"].astype(str))["E_ref"].first().to_dict() if "E_ref" in runs else None
-            curves = benchmark_curves.curves(study, output, exact)
-            curves.to_csv(output / "csv" / "benchmark_curves.csv", index=False)
-            ratios = benchmark_curves.ratios(every_run, curves, list(benchmark_curves.declared(study)))
-            ratios.to_csv(output / "csv" / "factorial_benchmark_ratios.csv", index=False)
-        if spec.get("every_setting_table"):
-            every_setting(study, every_run, ratios).to_csv(output / "csv" / "factorial_every_setting.csv", index=False)
-        if setting_diagnostics.groups(study):
-            states, checks, histogram, by_round = setting_diagnostics.compute(study, every_run, output)
-            states.to_csv(output / "csv" / "setting_diagnostics_states.csv", index=False)
-            checks.to_csv(output / "csv" / "setting_diagnostics_runs.csv", index=False)
-            histogram.to_csv(output / "csv" / "setting_diagnostics_score_histogram.csv", index=False)
-            if any(g.get("remaining_exact_weight_per_round") for g in setting_diagnostics.groups(study)):
-                by_round.to_csv(output / "csv" / "setting_diagnostics_states_by_round.csv", index=False)
+        _write_the_factorial_grid(study, runs, data, headline, hci, output)
     if spec.get("arms"):
-        arms = arm_runs(study, data, headline, hci)
-        effects = [arm_effects(arms, study, decision) for decision in decisions(study) if decision["kind"] == "paired"]
-        (pd.concat(effects, ignore_index=True) if effects else pd.DataFrame()).to_csv(output / "csv" / "arm_decision_effects.csv", index=False)
-        same = [same_sampled_determinants(arms, decision) for decision in decisions(study) if decision.get("same_samples")]
-        if same:
-            pd.concat(same, ignore_index=True).to_csv(output / "csv" / "arm_decision_same_samples.csv", index=False)
+        _write_the_arm_decisions(study, data, headline, hci, output)
     if spec.get("error_bound_lines"):
         # each run's own bound for the epsilon_2 figures, cached per run under the report's cache
         report_bounds(study, output).to_csv(output / "csv" / "error_bound_runs.csv", index=False)
+
+
+def _write_stacked(frames: list[pd.DataFrame], path: Path) -> None:
+    """Writes ``frames`` stacked into one csv file, an empty one when there are none."""
+    (pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()).to_csv(path, index=False)
+
+
+def _write_the_factorial_grid(study: Study, runs: pd.DataFrame, data: pd.DataFrame, headline: pd.DataFrame, hci: pd.DataFrame,
+                              output: Path) -> None:
+    """Writes the grid's run tables and decision effects, then its benchmark curves, every-setting table and setting diagnostics."""
+    table = factorial_runs(study, data, headline, hci)
+    table.to_csv(output / "csv" / "factorial_runs.csv", index=False)
+    _write_stacked([*(factor_effects(table, study, decision)[0] for decision in factor_decisions(study)),
+                    *(policy_effects(table, study, decision) for decision in policy_decisions(study))],
+                   output / "csv" / "factorial_decision_effects.csv")
+    extension = _write_the_extension(study, table, data, headline, hci, output)
+    every_run = pd.concat([table.assign(extension=False), extension.assign(extension=True)], ignore_index=True)
+    ratios = _write_the_benchmark_curves(study, runs, every_run, output) if benchmark_curves.declared(study) else pd.DataFrame()
+    if study.sections.get("rounds_decided_during_the_run", {}).get("every_setting_table"):
+        every_setting(study, every_run, ratios).to_csv(output / "csv" / "factorial_every_setting.csv", index=False)
+    if setting_diagnostics.groups(study):
+        _write_the_setting_diagnostics(study, every_run, output)
+
+
+def _write_the_extension(study: Study, table: pd.DataFrame, data: pd.DataFrame, headline: pd.DataFrame, hci: pd.DataFrame,
+                         output: Path) -> pd.DataFrame:
+    """The extension experiments' run table, written with the effects of their pairs for each factor with extension levels."""
+    if not any(d["extension_conditions"] for d in designs(study)):
+        return pd.DataFrame()
+    extension = factorial_runs(study, data, headline, hci, extension=True)
+    extension.to_csv(output / "csv" / "factorial_extension_runs.csv", index=False)
+    results = [factor_effects(table, study, decision, extension=extension)[0] for decision in factor_decisions(study)
+               if factors(study)[decision["factor"]].get("extension_levels")] if len(extension) else []
+    _write_stacked(results, output / "csv" / "factorial_extension_decision_effects.csv")
+    return extension
+
+
+def _write_the_benchmark_curves(study: Study, runs: pd.DataFrame, every_run: pd.DataFrame, output: Path) -> pd.DataFrame:
+    """Writes the baselines' curve points and each run's error over theirs, and returns the latter."""
+    # a baseline table's errors are checked against this report's exact energies
+    exact = runs.groupby(runs["system"].astype(str))["E_ref"].first().to_dict() if "E_ref" in runs else None
+    curves = benchmark_curves.curves(study, output, exact)
+    curves.to_csv(output / "csv" / "benchmark_curves.csv", index=False)
+    ratios = benchmark_curves.ratios(every_run, curves, list(benchmark_curves.declared(study)))
+    ratios.to_csv(output / "csv" / "factorial_benchmark_ratios.csv", index=False)
+    return ratios
+
+
+def _write_the_setting_diagnostics(study: Study, every_run: pd.DataFrame, output: Path) -> None:
+    """Writes the declared settings' state rows, run checks, round-score histograms and, when asked, the state rows by round."""
+    states, checks, histogram, by_round = setting_diagnostics.compute(study, every_run, output)
+    states.to_csv(output / "csv" / "setting_diagnostics_states.csv", index=False)
+    checks.to_csv(output / "csv" / "setting_diagnostics_runs.csv", index=False)
+    histogram.to_csv(output / "csv" / "setting_diagnostics_score_histogram.csv", index=False)
+    if any(g.get("remaining_exact_weight_per_round") for g in setting_diagnostics.groups(study)):
+        by_round.to_csv(output / "csv" / "setting_diagnostics_states_by_round.csv", index=False)
+
+
+def _write_the_arm_decisions(study: Study, data: pd.DataFrame, headline: pd.DataFrame, hci: pd.DataFrame, output: Path) -> None:
+    """Writes the paired arm decisions' effects and, for a decision that asks, whether two arms sampled the same determinants."""
+    arms = arm_runs(study, data, headline, hci)
+    _write_stacked([arm_effects(arms, study, decision) for decision in decisions(study) if decision["kind"] == "paired"],
+                   output / "csv" / "arm_decision_effects.csv")
+    same = [same_sampled_determinants(arms, decision) for decision in decisions(study) if decision.get("same_samples")]
+    if same:
+        pd.concat(same, ignore_index=True).to_csv(output / "csv" / "arm_decision_same_samples.csv", index=False)
 
 
 @analysis_step(position=110)
