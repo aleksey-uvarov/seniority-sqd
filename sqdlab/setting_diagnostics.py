@@ -12,6 +12,8 @@ import pandas as pd
 from .analysis import is_level
 from .config import Study
 from .layout import REPO_ROOT, fci_cache_dir
+from .references import fci_reference
+from .seniority import active_space
 from .store import read
 
 STATE_COLUMNS = ['setting', 'system', 'seed', 'replicate', 'run', 'listed_by_the_run', 'uid', 'lead_sen', 'open_shell_orbitals', 'ndets',
@@ -53,9 +55,7 @@ class FrameWeights:
 
     def __init__(self, fcidump: str, nelec: tuple[int, int], spin: int, cache: Path) -> None:
         from pyscf.fci import cistring
-        from .references import fci_reference
-        from .seniority import active_space
-        reference = fci_reference(fcidump, tuple(nelec), spin, cache)
+        reference =fci_reference(fcidump, tuple(nelec), spin, cache)
         self.vector = reference.civec().ravel()
         norb = active_space(fcidump)[0]
         if cistring.num_strings(norb, nelec[0]) * cistring.num_strings(norb, nelec[1]) != self.vector.size:

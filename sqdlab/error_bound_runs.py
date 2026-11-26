@@ -21,12 +21,13 @@ from . import error_bound as bound
 from . import subspace_states as kernel
 from .config import Study, load_study
 from .layout import REPO_ROOT, display_path, fci_cache_dir, repo_relative
-from .references import fci_reference
+from .references import DEFAULT_SOLVER_TOL_HA, fci_reference, study_references
 from .round_states import file_hash, rotation_token
 from .store import read
 from .ucsf_states import RunStates, StateCacheMiss, sector_rank_of_uid
 
 CACHE_VERSION = 1
+# design -> its shot policy, the run column of its b
 B_COLUMN = {'highest_scored_state_gets_b': 'fixed_shots_to_highest_scored_state',
             'lowest_scored_state_gets_b': 'fixed_shots_to_lowest_scored_state'}
 # main.py arguments that differ between the runs of one grid without changing a sector's states: the other arguments key one
@@ -52,19 +53,16 @@ def grid_runs(study: Study, output: Path | None = None) -> pd.DataFrame:
 
 def runs_from_raw(study: Study, output: Path | None = None) -> pd.DataFrame:
     """factorial_runs's columns from raw/*.csv for a report without a factorial grid; errors floored at the eigensolver tolerance."""
-    from .references import DEFAULT_SOLVER_TOL_HA, study_references
     raw = pd.concat([pd.read_csv(path) for path in sorted((Path(output or study.output_dir) / 'raw').glob('*.csv'))], ignore_index=True)
     raw = raw[(raw['kind'] == 'pp') & raw['shots_per_round_policy'].notna()].copy()
     energies = {name: ref.energy for name, ref in study_references(study).items()}
     raw['system'] = raw['system'].map(lambda s: next(name for name in energies if float(name) == float(s)) if str(s) not in energies else str(s))
     floor = pd.to_numeric(raw['tol']).fillna(DEFAULT_SOLVER_TOL_HA)
-    design = raw['shots_per_round_policy'].map({'fixed_shots_to_highest_scored_state': 'highest_scored_state_gets_b',
-                                                'fixed_shots_to_lowest_scored_state': 'lowest_scored_state_gets_b'})
+    design = raw['shots_per_round_policy'].map({policy: name for name, policy in B_COLUMN.items()})
     return pd.DataFrame(dict(
         design=design, condition=raw['condition'], system=raw['system'], seed=raw['seed'], replicate=raw['replicate'],
         allocation_scorer=raw['method'] + np.where(raw['amp_access'].astype(bool), '_amp', '_noamp'),
-        fixed_shots_to_highest_scored_state=raw['shots_per_round_policy_fixed_shots'].where(design == 'highest_scored_state_gets_b'),
-        fixed_shots_to_lowest_scored_state=raw['shots_per_round_policy_fixed_shots'].where(design == 'lowest_scored_state_gets_b'),
+        **{policy: raw['shots_per_round_policy_fixed_shots'].where(design == name) for name, policy in B_COLUMN.items()},
         energy_lowering_threshold=raw['rounds_policy_energy_lowering_threshold'], admission_threshold=raw['sector_admission_threshold'],
         score_floor=raw['shots_per_round_policy_score_floor'],
         err_after=(raw['E_after'] - raw['system'].map(energies)).abs().clip(lower=floor),

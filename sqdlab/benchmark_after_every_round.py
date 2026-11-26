@@ -8,8 +8,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .analysis import is_level
 from .config import Study
 from .references import DEFAULT_SOLVER_TOL_HA
+from .rounds_decided_during_the_run import EPSILON_1, designs, factors, shots_factor
 from .stats import figure_error_mean
 
 ROUND_COLUMNS = ['system', 'seed', 'b', 'run', 'round', 'error_before_rotation', 'dimension', 'shots_so_far']
@@ -24,15 +26,14 @@ def blocks(study: Study) -> list[Mapping[str, Any]]:
 
 def held_levels(block: Mapping[str, Any], study: Study) -> dict[str, Any]:
     """The block's held ``scorer``, ``epsilon_1_ha`` and ``epsilon_2_ha2`` as the every-setting table names them; None where not varied."""
-    from .rounds_decided_during_the_run import EPSILON_1, factors
     declared = factors(study)
     by_column = {declared[name]['column']: level for name, level in block['held'].items()}
-    return {'scorer': by_column.get('scorer'), 'epsilon_1_ha': by_column.get(EPSILON_1), 'epsilon_2_ha2': by_column.get('sector_admission_threshold')}
+    return {'scorer': by_column.get('scorer'), 'epsilon_1_ha': by_column.get(EPSILON_1),
+            'epsilon_2_ha2': by_column.get('sector_admission_threshold')}
 
 
 def selected_runs(runs: pd.DataFrame, block: Mapping[str, Any], study: Study) -> pd.DataFrame:
     """The block's runs, held factors at their levels and b at one of ``b_levels``, b in column ``b``. ``runs``: both run tables."""
-    from .rounds_decided_during_the_run import designs, is_level, shots_factor
     design = next(d for d in designs(study) if d['name'] == block['design'])
     b = shots_factor(design, study)
     rows = runs[runs['design'] == block['design']] if len(runs) else runs
