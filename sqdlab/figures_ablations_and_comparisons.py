@@ -108,6 +108,13 @@ def uniform_reference_curve(ax: Axes, frame: pd.DataFrame, reference: pd.DataFra
                                                                     angles=rows.get('angles'), counts=summary.n))
 
 
+def knob_value_text(column: str, value: Any) -> str:
+    """A panel title's knob and value: ``knob = value`` for a number, ``knob value`` otherwise."""
+    is_number = isinstance(value, (int, float, np.number)) and not isinstance(value, bool)
+    knob, level = plots.knob_title(column), plots.level_label(value, column)
+    return f'{knob} = {level}' if is_number else f'{knob} {level}'
+
+
 def draw_contrast(study: Study, spec: Mapping[str, Any], frame: pd.DataFrame, combos: list[dict[str, Any]], systems: list[str], *,
                   x: str = 'shots', reference: pd.DataFrame | None = None) -> Figure:
     """The declaration's panel grid, systems as columns; a single system wraps its panel rows into a grid."""
@@ -116,8 +123,7 @@ def draw_contrast(study: Study, spec: Mapping[str, Any], frame: pd.DataFrame, co
     fig, axes = plots.grid(-(-len(cells) // columns), columns, panel=(4.4, 3.5))
     for ax, (combo, system) in zip(axes.flat, cells):
         panel = panel_rows(frame[frame.system == system], combo)
-        ax.set_title(', '.join([plots.system_title(study, system), *(f'{plots.knob_title(c)} = {plots.level_label(v, c)}' if isinstance(v, (int, float, np.number)) and not isinstance(v, bool) else f'{plots.knob_title(c)} {plots.level_label(v, c)}' for c, v in combo.items())]),
-                     fontsize=plots.TITLE_SIZE)
+        ax.set_title(', '.join([plots.system_title(study, system), *(knob_value_text(c, v) for c, v in combo.items())]), fontsize=plots.TITLE_SIZE)
         if panel.empty:
             ax.set_visible(False)
         else:
@@ -125,7 +131,9 @@ def draw_contrast(study: Study, spec: Mapping[str, Any], frame: pd.DataFrame, co
                            reference=None if reference is None else reference[reference.system == system])
     plots.hide_unused(axes, len(cells))
     scorers = list(dict.fromkeys(frame.scorer.dropna())) if 'scorer' in frame else []
-    fixed = f'; shot allocation scorer: {plots.scorer_style(scorers[0])[0]}' if len(scorers) == 1 and spec['factor'] not in ('method', 'scorer') and 'scorer' not in {c for combo in combos for c in combo} else ''
+    scorer_is_a_panel_knob = 'scorer' in {c for combo in combos for c in combo}
+    one_scorer_throughout = len(scorers) == 1 and spec['factor'] not in ('method', 'scorer') and not scorer_is_a_panel_knob
+    fixed = f'; shot allocation scorer: {plots.scorer_style(scorers[0])[0]}' if one_scorer_throughout else ''
     plots.legend_below(fig, axes, columns=2, title=plots.knob_title(spec['factor']) + fixed)
     return fig
 
