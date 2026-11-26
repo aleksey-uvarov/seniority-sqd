@@ -25,6 +25,7 @@ import pandas as pd
 from .columns import IDENTITY, RUN_COLUMNS, SAMPLING_OUTCOMES, THETA_TIERS, UCJ_COLUMNS
 from .config import ConfigError, Experiment, Study
 from .layout import REPO_ROOT, RunLocation, display_path, locate, replicate_of, repo_relative, run_tag_start, walk_files
+from .references import FrameResolver
 from .registry import KNOBS, METHODS, RecordKind, SchemaError, normalize_config, parse_bool, read_pp_rot
 
 ENERGY_TOL_HA = 1e-8        # Ha; energies that must agree: rotation E_before, UCJ E against E_before, duplicates
@@ -181,22 +182,26 @@ def _iter_experiment(exp: Experiment, study: Study, frames: FrameOf,
             report.add(exp.name, "no_run_tag", rel)
         report.add(exp.name, "files")
         ctx = _FileContext(exp, location, rel, pd.NaT if run_start is None else run_start)
-        for lineno, line in enumerate(lines, 1):
-            if not line.strip():
-                continue
-            note = partial(report.add, exp.name, detail=f"{rel}:{lineno}")
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                note("unparseable_line")
-                continue
-            if not isinstance(rec, dict):
-                note("unparseable_line")
-                continue
-            row = _parse_record(rec, ctx, frames, note)
-            if row is not None:
-                row["line"] = lineno
-                yield row
+        yield from _rows_of_file(lines, ctx, frames, report)
+
+
+def _rows_of_file(lines: list[str], ctx: _FileContext, frames: FrameOf, report: LoadReport) -> Iterator[dict[str, Any]]:
+    """The rows parsed from one JSONL file's lines, each with its line number; a line that is not a JSON object is counted."""
+    for lineno, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        note = partial(report.add, ctx.experiment.name, detail=f"{ctx.rel}:{lineno}")
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            rec = None
+        if not isinstance(rec, dict):
+            note("unparseable_line")
+            continue
+        row = _parse_record(rec, ctx, frames, note)
+        if row is not None:
+            row["line"] = lineno
+            yield row
 
 
 def _parse_record(rec: Mapping[str, Any], ctx: _FileContext, frames: FrameOf,
@@ -316,8 +321,6 @@ def load_runs(study: Study, experiments: list[str] | None = None, *,
     unknown = sorted(set(names) - set(qsense))
     if unknown:
         raise ConfigError(f"unknown QSENSE experiment(s) {unknown}; declared: {sorted(qsense)}")
-    from .references import FrameResolver
-
     frames = FrameResolver(study)
     table = pd.DataFrame([row for name in names
                           for row in _iter_experiment(study.experiments[name], study, frames, report)])
@@ -406,9 +409,10 @@ def _parse_ucj_row(rec: pd.Series, systems: Mapping[str, str], path_replicate: i
     if pooled and not split:
         note("pooled_strings_without_split_spins")      # the driver refuses it: a record like this was not written by it
         return None
-    replicate = rec.get("replicate")
+    recorded = rec.get("replicate")
     # each orchestrator call numbers its replicates from 1: the enclosing replicate_N folder is the replicate
-    return {"system": system, "replicate": path_replicate if path_replicate is not None else (int(_num(replicate)) if pd.notna(replicate) else 1),
+    replicate = path_replicate if path_replicate is not None else (int(_num(recorded)) if pd.notna(recorded) else 1)
+    return {"system": system, "replicate": replicate,
             "seed": rec.get("seed"), "shots": int(rec["shots"]), "reps": int(rec["reps"]), "split_spins": split,
             "pool_alpha_and_beta_strings": pooled,
             "tol": _num(rec.get("eigensolver_tol")),

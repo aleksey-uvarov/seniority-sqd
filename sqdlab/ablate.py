@@ -154,10 +154,12 @@ def run(study: Study, runs: pd.DataFrame, *, output_dir: str | Path | None = Non
         if frame.empty:
             continue
         by = spec.get('curves_by')          # e.g. the scorer: one figure and one table, but every value tested on its own
-        parts = [(value, panel_rows(frame, {by: value}), panel_rows(every, {by: value})) for value in pd.unique(frame[by])] if by else [(None, frame, every)]
-        for value, frame, every in parts:
-            tagged = {by: value} if by else {}
-            contrast_tests(spec, frame, every, tagged, tests, by_shots, residuals)
+        if not by:
+            contrast_tests(spec, frame, every, {}, tests, by_shots, residuals)
+            continue
+        for value in pd.unique(frame[by]):
+            tagged = {by: value}
+            contrast_tests(spec, panel_rows(frame, tagged), panel_rows(every, tagged), tagged, tests, by_shots, residuals)
     table = pd.DataFrame(tests)
     if len(table):
         table['q'] = bh_adjust(table.p)          # one family: every reported test of the study

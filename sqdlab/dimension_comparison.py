@@ -54,6 +54,18 @@ def distinguishing(curves: pd.DataFrame) -> list[str]:
     return [c for c in separating_knobs(curves, list(LABELLED)) if curves.groupby('curve_id')[c].nunique(dropna=False).max() == 1]
 
 
+def _qsense_label(first: pd.Series, extra: list[str]) -> str:
+    """A QSENSE curve's label from its first point: scorer, rounds, angles, rotation and the ``extra`` knobs that tell it apart."""
+    rounds = f", {level_label(first.rounds)} rounds" if pd.notna(first.rounds) else ''
+    return f"{scorer_style(first.scorer)[0]}{rounds}, {first.angles}, {first.pp_rot}{knobs_text(first, extra, title=str)}"
+
+
+def _ucj_label(first: pd.Series) -> str:
+    """A UCJ-SQD curve's label from its first point: reps, pooled strings when pooled, and rotation."""
+    pooled = ', strings pooled' if bool(first.get('pool_alpha_and_beta_strings', False)) else ''
+    return f"UCJ reps={int(first.reps)}{pooled}, {first.pp_rot}"
+
+
 def compare(study: Study, output: str | Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(the dimension at chemical accuracy of every QSENSE, UCJ-SQD and HCI curve; each QSENSE curve against each HCI point at equal dimension)."""
     output = Path(output)
@@ -67,11 +79,7 @@ def compare(study: Study, output: str | Path) -> tuple[pd.DataFrame, pd.DataFram
     for method, frame in [('QSENSE', q), ('UCJ', u)]:
         for cid, g in (frame.groupby('curve_id', sort=False) if len(frame) else []):
             first = g.iloc[0]
-            if method == 'QSENSE':
-                rounds = f", {level_label(first.rounds)} rounds" if pd.notna(first.rounds) else ''
-                label = f"{scorer_style(first.scorer)[0]}{rounds}, {first.angles}, {first.pp_rot}{knobs_text(first, extra, title=str)}"
-            else:
-                label = f"UCJ reps={int(first.reps)}{', strings pooled' if bool(first.get('pool_alpha_and_beta_strings', False)) else ''}, {first.pp_rot}"
+            label = _qsense_label(first, extra) if method == 'QSENSE' else _ucj_label(first)
             curves.append((dict(method=method, curve_id=cid, label=label, system=first.system, frame=first.frame),
                            g.rename(columns={'mean_dim': 'dim', 'geom_mean': 'err'})))
     for key, g in (hc.groupby(['system', 'frame', 'seed', 'eps'], sort=False) if len(hc) else []):
