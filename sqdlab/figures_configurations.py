@@ -1,11 +1,10 @@
-"""The configurations figures of runs whose rounds and shots are decided during the run: every configuration of a grid, or every arm of the
-first runs, as a point against the shots and the dimension beside HCI and the declared benchmark curves (sqdlab.benchmark_curves), with the
-text that describes those curves; the supporting measures and the surfaces of a grid.
+"""The configurations figures of runs decided during the run: a point per configuration or arm against shots and dimension, beside
+HCI and the benchmark curves. Also the supporting measures and the surfaces of a grid.
 """
 from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
@@ -13,6 +12,7 @@ from matplotlib import colormaps
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import LogNorm
 from matplotlib.ticker import MaxNLocator
+from matplotlib.typing import ColorType
 from . import benchmark_curves
 from . import plots
 from . import stats
@@ -22,46 +22,54 @@ from .config import Study
 from . import rounds_decided_during_the_run as decided
 from .seniority import dimension_lines as sector_dimension_lines
 from .store import read
-from .figures_shared import colour_bar_label, DIMENSION, emit, ERROR, experiment_labels, figure_hci, labels_of, Made, panels, SHOTS_OF_THE_RUN, slug
+from .figures_shared import (colour_bar_label, DIMENSION, emit, ERROR, experiment_labels, figure_hci, labels_of, Made, panels, SHOTS_OF_THE_RUN,
+                             slug, systems_of)
 from .figures_rounds_decided_during_the_run import POLICY_RAMPS, RATIO_DENOMINATORS, _reference_curves, rows_at
 from .figures_label_placement import keep_the_frame, label_where_it_leaves, LABEL_WITH_A_LEADER, place_labels_with_leaders, whole_space_text
 
 # the two thresholds as the configurations figures label them (a grid study declares the same as factors)
-EPSILON_1_FACTOR = {'column': decided.EPSILON_1, 'label': '$\\epsilon_1$', 'unit': 'Ha'}
-EPSILON_2_FACTOR = {'column': 'sector_admission_threshold', 'label': '$\\epsilon_2$', 'unit': 'Ha$^2$', 'square_root_unit': 'Ha'}
+EPSILON_1_FACTOR: dict[str, str] = {'column': decided.EPSILON_1, 'label': '$\\epsilon_1$', 'unit': 'Ha'}
+EPSILON_2_FACTOR: dict[str, str] = {'column': 'sector_admission_threshold', 'label': '$\\epsilon_2$', 'unit': 'Ha$^2$', 'square_root_unit': 'Ha'}
 
 
-def configuration_figures(study: Study, output: Path, points: pd.DataFrame, *, legend: list[tuple[str, Any]], scorers: list[str],
+class ConfigurationAxis(NamedTuple):
+    """How the configurations figures draw one x axis of decided.FRONT_AXES."""
+    reference_column: str                   # the stored headline's and HCI's x column
+    label: str
+    quantity: str                           # the x axis as the captions name it
+    benchmark_column: str                   # the benchmark curves' x column
+    benchmark_sd_column: str | None         # its SD column; None: a fixed budget, no spread
+    benchmark_spread: str                   # the caption's words for a benchmark point's x value
+    random_cr_leaves_the_frame: bool        # the frame keeps the other curves' range; random-CR is labelled where it leaves
+
+
+CONFIGURATION_AXES: dict[str, ConfigurationAxis] = {
+    'shots': ConfigurationAxis('shots', SHOTS_OF_THE_RUN + ',\nmean over the seeds', 'the total shots of the run', 'shots', None,
+                               'its shot budget (fixed: no spread)', True),
+    'dimension': ConfigurationAxis('mean_dim', DIMENSION + ',\nmean over the seeds', 'the diagonalized dimension', 'mean_dim', 'std_dim',
+                                   'the arithmetic mean of the dimension with its SD', False)}
+
+
+def configuration_figures(study: Study, output: Path, points: pd.DataFrame, *, legend: list[tuple[str, ColorType]], scorers: list[str],
                           description: str, notes: tuple[str, ...], replicates: tuple[str, ...], rows: pd.DataFrame,
                           markersize: float = 3.5, extension_label: str | None = None) -> list[Made]:
-    """The configurations figures (against the shots of the run and against the dimension) of ``points``, one row per configuration and
-    system: ``b``, ``epsilon_1``, ``epsilon_2`` (Ha^2), ``scorer``, ``mean_shots_used``, ``mean_dimension``, ``error_after_rotation`` and,
-    where a point has error bars (two seeds or more), ``error_low`` / ``error_high`` and the SDs ``mean_shots_used_sd`` /
-    ``mean_dimension_sd`` (one-SD bars in both directions, owner 2026-11-23); ``line`` (the setting without epsilon_1) and ``color``. A row per system
-    and a column per epsilon_2 level (owner, 2026-11-24: "show the epsilon 2 values"); a line per setting through its epsilon_1 levels,
-    largest first (the same runs stopped at different rounds, owner, 2026-11-22), the levels labelled along one line per panel, the one
-    whose points lie farthest apart (owner, 2026-11-24); the points above the stored fixed-N headline and HCI. ``legend``: the colour
-    entries (label, colour); ``markersize``: small for a grid of hundreds of points. Points with ``extension`` true (a design's extension
-    experiments) are drawn hollow, on the line of their setting, and ``extension_label`` is their legend entry. ``description``: the caption,
-    with ``{quantity}`` (the x axis) and ``{panels}`` (what the rows and columns are) filled in here.
+    """The configurations figures of ``points`` against the shots and the dimension: a panel per system and epsilon_2, a line per setting.
 
-    With ``[rounds_decided_during_the_run] benchmark_curves`` (owner, 2026-11-25): the baselines' curves of csv/benchmark_curves.csv beside
-    HCI (:func:`benchmark_curves_drawn`), the caption saying which are drawn, from what and over how many seeds, and which are not (no data
-    yet). With ``configurations_figures = "one_figure_per_system"`` (owner, 2026-11-25: the epsilon_1 labels of the 15-panel N2 figure could
-    not be read; "more figures, not more panels"): a figure per system (named by it when there are several, a row of epsilon_2 panels each)
-    and the epsilon_1 labels by the power of ten alone, the legend giving the symbol and the unit."""
+    ``points``: a row per configuration and system (b, epsilon_1, epsilon_2 in Ha^2, scorer, means, bars, line, color, extension).
+    ``legend``: the colour entries (label, colour). ``markersize``: small for a grid of hundreds of points.
+    ``description``: the caption, its ``{quantity}`` (the x axis) and ``{panels}`` filled in here.
+    ``extension_label``: the legend entry of the hollow extension points."""
     reference, hci = role_curves(read(output, 'cells'), 'headline'), figure_hci(output)
     declared_curves = benchmark_curves.declared(study)
     every_curve = read(output, 'benchmark_curves') if declared_curves else pd.DataFrame()
     curves = every_curve[every_curve.baseline.isin(benchmark_curves.drawn(study))] if len(every_curve) else every_curve
     per_system = study.sections.get('rounds_decided_during_the_run', {}).get('configurations_figures') == 'one_figure_per_system'
-    systems = [s for s in study.systems if s in set(points.system.astype(str))]
+    systems = systems_of(study, points)
     parts = [[s] for s in systems] if per_system and len(systems) > 1 else [systems]
     columns = sorted(points.epsilon_2.dropna().unique(), reverse=True) or [None]
     made = []
     for axis, (x, _) in decided.FRONT_AXES.items():
-        reference_x, xlabel = (('shots', SHOTS_OF_THE_RUN + ',\nmean over the seeds') if axis == 'shots'
-                               else ('mean_dim', DIMENSION + ',\nmean over the seeds'))
+        view = CONFIGURATION_AXES[axis]
         for part in parts:
             fig, axes = plots.grid(len(part), len(columns), panel=(4.8, 4.8) if per_system else (4.8, 3.9), sharex='row', sharey='row')
             frames = {}         # the shots axis: each panel's range of everything but random-CR, and its system
@@ -70,61 +78,18 @@ def configuration_figures(study: Study, output: Path, points: pd.DataFrame, *, l
                     ax = axes[i, j]
                     mine = points[points.system.astype(str) == system]
                     mine = mine[decided.is_level(mine.epsilon_2, level)] if level is not None else mine
-                    lines = []
-                    for _, g in mine.groupby('line', sort=False):
-                        g = g.sort_values('epsilon_1', key=lambda v: -v.astype(float))
-                        color = g.color.iloc[0]
-                        marker = plots.scorer_style(g.scorer.iloc[0])[2]
-                        # above the reference curves: at the headline's own epsilon_2 the points sit on its markers
-                        if 'extension' in g and g.extension.any():
-                            # the extension's points hollow (their seeds differ from the complete grid's), the line through both
-                            ax.plot(g[x], g['error_after_rotation'], color=color, lw=.7, alpha=.8, zorder=3)
-                            for hollow, h in g.groupby('extension'):
-                                ax.plot(h[x], h['error_after_rotation'], ls='none', color=color, alpha=.8, zorder=3, marker=marker,
-                                        markersize=markersize * (1.3 if hollow else 1), markeredgewidth=.8 if hollow else 0,
-                                        markerfacecolor='none' if hollow else color)
-                        else:
-                            ax.plot(g[x], g['error_after_rotation'], color=color, lw=.7, alpha=.8, zorder=3,
-                                    marker=marker, markersize=markersize, markeredgewidth=0)
-                        if 'error_low' in g and g.error_low.notna().any():
-                            plots.error_bars(ax, g[x], g['error_after_rotation'], ylow=g['error_low'], yhigh=g['error_high'],
-                                             xerr=g[f'{x}_sd'] if f'{x}_sd' in g else None, color=color)
-                        if g.epsilon_1.notna().sum() > 1:
-                            lines.append((g, color))
+                    lines = _setting_lines(ax, mine, x, markersize)
                     if lines:
-                        # epsilon_1 along one line per panel: the one whose points lie farthest apart on the panel, so that each label sits by
-                        # its own point. Points that coincide (one run that ended after the same round at several epsilon_1) are one point
-                        # with one label, the range of its levels
-                        low, high = np.log10(ax.dataLim.min), np.log10(ax.dataLim.max)
-                        def distinct(line):
-                            g = line[0]
-                            return [p for _, p in g.groupby([g[x].map('{:.9g}'.format), g['error_after_rotation'].map('{:.9g}'.format)], sort=False)]
-                        def gap(line):
-                            points = distinct(line)
-                            if len(points) < 2:
-                                return -np.inf
-                            logs = np.log10([p[[x, 'error_after_rotation']].iloc[0].to_numpy(float) for p in points]) / np.maximum(high - low, 1e-9)
-                            return np.hypot(*np.diff(logs, axis=0).T).min()
-                        line = max(lines, key=gap)
-                        color = line[1]
-                        for point in distinct(line):       # the line's colour, darkened: the light ramp colours are faint as text
-                            levels = sorted(point.epsilon_1.astype(float), reverse=True)
-                            text = epsilon_1_text(levels, short=per_system)
-                            # one figure per system: the label may sit away from the crowd, a thin leader to its point (place_labels_with_leaders)
-                            leader = dict(arrowprops=dict(arrowstyle='-', lw=.5, color=.6 * np.asarray(color[:3]), shrinkA=1, shrinkB=2)) if per_system else {}
-                            ax.annotate(text, (point[x].iloc[0], point['error_after_rotation'].iloc[0]),
-                                        xytext=(4, 3), textcoords='offset points', color=.6 * np.asarray(color[:3]), fontsize=0.7 * plots.LEGEND_SIZE,
-                                        gid=LABEL_WITH_A_LEADER if per_system else plots.POINT_LABEL, **leader)
-                    _reference_curves(ax, study, reference, hci, system, reference_x, label=i == j == 0)
+                        _epsilon_1_labels(ax, lines, x, per_system)
+                    _reference_curves(ax, study, reference, hci, system, view.reference_column, label=i == j == 0)
                     if len(curves):
-                        # random-CR last: on the shots axis the panel keeps the range of the other curves (main session, 2026-11-25: it
-                        # reaches the whole Hilbert space at a few thousand draws, far below and left of everything else)
+                        # random-CR last: on the shots axis the frame keeps the other curves' range, as random-CR runs far off
                         framed_out = curves.baseline.isin(benchmark_curves.RANDOM_CR)
                         benchmark_curves_drawn(ax, curves[~framed_out], system, axis)
-                        if axis == 'shots' and framed_out.any():
+                        if view.random_cr_leaves_the_frame and framed_out.any():
                             frames[ax] = ((ax.dataLim.x0, ax.dataLim.x1, ax.dataLim.y0, ax.dataLim.y1), system)
                         benchmark_curves_drawn(ax, curves[framed_out], system, axis)
-                    plots.loglog(ax, xlabel if i == len(part) - 1 else '', ERROR if j == 0 else '', chem=study.chem_acc_ha)
+                    plots.loglog(ax, view.label if i == len(part) - 1 else '', ERROR if j == 0 else '', chem=study.chem_acc_ha)
                     title = plots.system_title(study, system)
                     # the level after a comma: plots.mark_sector_kinds moves it to the title's second line
                     ax.set_title(f'{title}, {decided.level_label(decided.admission_factor(study) or EPSILON_2_FACTOR, level)}' if level is not None
@@ -135,37 +100,93 @@ def configuration_figures(study: Study, output: Path, points: pd.DataFrame, *, l
                     label_where_it_leaves(ax, curves, system, study)
             plots.place_point_labels(fig)
             place_labels_with_leaders(fig)
-            # the legend: the colours, one entry per scorer (its marker, in grey), one for the lines through epsilon_1
-            for label, color in legend:
-                axes[0, 0].scatter([], [], s=30, color=color, marker='o', label=label)
-            for scorer in scorers:
-                axes[0, 0].scatter([], [], s=30, color='dimgray', marker=plots.scorer_style(scorer)[2], label=plots.allocation_label(scorer))
-            if extension_label:
-                axes[0, 0].scatter([], [], s=30, facecolors='none', edgecolors='dimgray', linewidths=.8, marker='o', label=extension_label)
-            eps1 = sorted(points.epsilon_1.dropna().unique(), reverse=True)
-            if len(eps1) > 1:
-                axes[0, 0].plot([], [], color='dimgray', lw=.7, label='Thin line: one setting through $\\epsilon_1 = '
-                                f'{decided.power_of_ten(float(eps1[0]))} \\to {decided.power_of_ten(float(eps1[-1]))}$ Ha (the same runs stopped later'
-                                + ('; the numbers on one line per panel: $\\epsilon_1$ in Ha)' if per_system else ')'))
+            _configuration_legend(axes[0, 0], points, legend, scorers, extension_label, per_system)
             plots.legend_below(fig, axes, columns=2)
-            quantity = 'the total shots of the run' if axis == 'shots' else 'the diagonalized dimension'
-            panels = (f'per system (a row) and {decided.admission_symbol(study)} (a column)' if len(part) > 1 or not per_system else
-                      f'{plots.system_title(study, part[0])}, per {decided.admission_symbol(study)} (a column)')
+            rows_and_columns = (f'per system (a row) and {decided.admission_symbol(study)} (a column)' if len(part) > 1 or not per_system else
+                                f'{plots.system_title(study, part[0])}, per {decided.admission_symbol(study)} (a column)')
             caption, counts, note = benchmark_curves_text(study, every_curve, part, axis) if declared_curves else ('', (), ())
             if per_system:
                 caption = (' The $\\epsilon_1$ labels give the power of ten in Ha; each sits where it covers the fewest points, a thin leader '
                            'to its point.' + caption)
             made.append(emit(fig, output, f'rounds_decided_during_the_run/configurations_vs_{axis}',
-                             description.replace('{quantity}', quantity).replace('{panels}', panels) + caption,
+                             description.replace('{quantity}', view.quantity).replace('{panels}', rows_and_columns) + caption,
                              rows[rows.system.astype(str).isin(part)] if len(parts) > 1 else rows, notes=(*notes, *note),
                              replicates=(*replicates, *counts), view=f'_{slug(part[0])}' if len(parts) > 1 else ''))
     return made
 
 
+def _setting_lines(ax: Axes, points: pd.DataFrame, x: str, markersize: float) -> list[tuple[pd.DataFrame, ColorType]]:
+    """Draw each setting's points and line through its epsilon_1 levels; returns the lines of two levels or more, with their colour."""
+    lines = []
+    for _, g in points.groupby('line', sort=False):
+        g = g.sort_values('epsilon_1', key=lambda v: -v.astype(float))
+        color = g.color.iloc[0]
+        marker = plots.scorer_style(g.scorer.iloc[0])[2]
+        # above the reference curves: at the headline's own epsilon_2 the points sit on its markers
+        if 'extension' in g and g.extension.any():
+            # the extension's points hollow (their seeds differ from the complete grid's), the line through both
+            ax.plot(g[x], g['error_after_rotation'], color=color, lw=.7, alpha=.8, zorder=3)
+            for hollow, h in g.groupby('extension'):
+                ax.plot(h[x], h['error_after_rotation'], ls='none', color=color, alpha=.8, zorder=3, marker=marker,
+                        markersize=markersize * (1.3 if hollow else 1), markeredgewidth=.8 if hollow else 0,
+                        markerfacecolor='none' if hollow else color)
+        else:
+            ax.plot(g[x], g['error_after_rotation'], color=color, lw=.7, alpha=.8, zorder=3,
+                    marker=marker, markersize=markersize, markeredgewidth=0)
+        if 'error_low' in g and g.error_low.notna().any():
+            plots.error_bars(ax, g[x], g['error_after_rotation'], ylow=g['error_low'], yhigh=g['error_high'],
+                             xerr=g[f'{x}_sd'] if f'{x}_sd' in g else None, color=color)
+        if g.epsilon_1.notna().sum() > 1:
+            lines.append((g, color))
+    return lines
+
+
+def _epsilon_1_labels(ax: Axes, lines: list[tuple[pd.DataFrame, ColorType]], x: str, per_system: bool) -> None:
+    """Label the epsilon_1 levels along the line whose points lie farthest apart, so that each label sits by its point."""
+    low, high = np.log10(ax.dataLim.min), np.log10(ax.dataLim.max)
+
+    # points that coincide (runs ending after the same round) are one point with one label: a range of levels
+    def distinct(line: tuple[pd.DataFrame, ColorType]) -> list[pd.DataFrame]:
+        g = line[0]
+        return [p for _, p in g.groupby([g[x].map('{:.9g}'.format), g['error_after_rotation'].map('{:.9g}'.format)], sort=False)]
+
+    def gap(line: tuple[pd.DataFrame, ColorType]) -> float:
+        points = distinct(line)
+        if len(points) < 2:
+            return -np.inf
+        logs = np.log10([p[[x, 'error_after_rotation']].iloc[0].to_numpy(float) for p in points]) / np.maximum(high - low, 1e-9)
+        return np.hypot(*np.diff(logs, axis=0).T).min()
+
+    line = max(lines, key=gap)
+    color = line[1]
+    for point in distinct(line):       # the line's colour, darkened: the light ramp colours are faint as text
+        levels = sorted(point.epsilon_1.astype(float), reverse=True)
+        text = epsilon_1_text(levels, short=per_system)
+        # one figure per system: the label may sit away from the crowd, a thin leader to its point (place_labels_with_leaders)
+        leader = dict(arrowprops=dict(arrowstyle='-', lw=.5, color=.6 * np.asarray(color[:3]), shrinkA=1, shrinkB=2)) if per_system else {}
+        ax.annotate(text, (point[x].iloc[0], point['error_after_rotation'].iloc[0]),
+                    xytext=(4, 3), textcoords='offset points', color=.6 * np.asarray(color[:3]), fontsize=0.7 * plots.LEGEND_SIZE,
+                    gid=LABEL_WITH_A_LEADER if per_system else plots.POINT_LABEL, **leader)
+
+
+def _configuration_legend(ax: Axes, points: pd.DataFrame, legend: list[tuple[str, ColorType]], scorers: list[str],
+                          extension_label: str | None, per_system: bool) -> None:
+    """The legend entries on ``ax``: the colours, a grey marker per scorer, the hollow extension, the thin lines through epsilon_1."""
+    for label, color in legend:
+        ax.scatter([], [], s=30, color=color, marker='o', label=label)
+    for scorer in scorers:
+        ax.scatter([], [], s=30, color='dimgray', marker=plots.scorer_style(scorer)[2], label=plots.allocation_label(scorer))
+    if extension_label:
+        ax.scatter([], [], s=30, facecolors='none', edgecolors='dimgray', linewidths=.8, marker='o', label=extension_label)
+    eps1 = sorted(points.epsilon_1.dropna().unique(), reverse=True)
+    if len(eps1) > 1:
+        ax.plot([], [], color='dimgray', lw=.7, label='Thin line: one setting through $\\epsilon_1 = '
+                f'{decided.power_of_ten(float(eps1[0]))} \\to {decided.power_of_ten(float(eps1[-1]))}$ Ha (the same runs stopped later'
+                + ('; the numbers on one line per panel: $\\epsilon_1$ in Ha)' if per_system else ')'))
+
+
 def epsilon_1_text(levels: list[float], *, short: bool) -> str:
-    """The label of a configurations point at the epsilon_1 ``levels`` (largest first; several when the runs ended after the same round at
-    each): ``$\\epsilon_1 = 10^{-2}$ Ha`` (``$\\epsilon_1 = 10^{-1}$ to $10^{-2}$ Ha``), or ``short`` the powers of ten alone (``$10^{-2}$``,
-    ``$10^{-1}$-$10^{-2}$``), which the legend names."""
+    """The label of a point at the epsilon_1 ``levels`` (Ha, largest first): with the symbol and unit, or ``short`` the powers alone."""
     if short:
         return '–'.join(f'${decided.power_of_ten(level)}$' for level in (levels[:1] if len(levels) == 1 else (levels[0], levels[-1])))
     return (decided.level_label(EPSILON_1_FACTOR, levels[0]) if len(levels) == 1 else
@@ -173,31 +194,30 @@ def epsilon_1_text(levels: list[float], *, short: bool) -> str:
 
 
 def benchmark_curves_drawn(ax: Axes, curves: pd.DataFrame, system: str, axis: str, names: Mapping[str, str] | None = None) -> None:
-    """The benchmark curves of one system (csv/benchmark_curves.csv, sqdlab.benchmark_curves) on a configurations panel, beside HCI (owner,
-    2026-11-25): each baseline through its shot budgets, a point the figure mean of its error over the seeds with its one-SD bar, against
-    its mean dimension (with the dimension's one-SD bar) or its shot budget (a fixed budget: no spread); one colour, marker and line style
-    each (benchmark_curves.STYLES; open markers for benchmark_curves.HOLLOW), a reference curve (``plots.REFERENCE``) like HCI. ``names``:
-    the legend names (benchmark_curves.name when absent)."""
+    """Draw ``system``'s benchmark curves on a panel: per baseline, the figure-mean error with one-SD bars against ``axis``.
+
+    ``names``: the legend names by baseline (benchmark_curves.name when absent)."""
+    column, sd_column = CONFIGURATION_AXES[axis].benchmark_column, CONFIGURATION_AXES[axis].benchmark_sd_column
     mine = curves[curves.system.astype(str) == system]
     for baseline, g in mine.groupby('baseline', sort=False):
         g = g.sort_values('shots')
         color, marker, ls = benchmark_curves.STYLES.get(baseline, ('dimgray', 'o', '-'))
-        xs = g['mean_dim'] if axis == 'dimension' else g['shots']
+        xs = g[column]
         good = (xs > 0) & (g['error_mean'] > 0)
         ax.plot(xs[good], g['error_mean'][good], color=color, ls=ls, marker=marker, lw=1.3, markersize=5,
                 label=(names or {}).get(baseline, benchmark_curves.name(baseline)), gid=plots.REFERENCE, zorder=2.5,
                 **(dict(markerfacecolor='white', markeredgewidth=1.0) if baseline in benchmark_curves.HOLLOW else {}))
         plots.error_bars(ax, xs.where(good), g['error_mean'], ylow=g['error_low'], yhigh=g['error_high'],
-                         xerr=g['std_dim'] if axis == 'dimension' else None, color=color)
+                         xerr=g[sd_column] if sd_column else None, color=color)
 
 
 # the marks of each baseline as the captions name them (benchmark_curves.STYLES)
-BENCHMARK_MARKS = {name: f'{colour} {marker}, {line}' for name, (colour, marker, line) in {
+BENCHMARK_MARKS: dict[str, str] = {name: f'{colour} {marker}, {line}' for name, (colour, marker, line) in {
     'ucj_sqd_pooled_alpha_and_beta_strings': ('black', 'squares', 'solid line'), 'random_cr_pooled_alpha_and_beta_strings': ('green', 'triangles', 'dash-dot line'),
     'ucj_sqd': ('grey', 'plus signs', 'solid line'), 'random_cr': ('dark green', 'triangles pointing down', 'dash-dot line'),
     'ucj_sqd_sampled_determinants_only': ('black', 'open squares', 'dashed line'),
     'random_cr_sampled_determinants_only': ('green', 'open triangles', 'dash-dot-dot line')}.items()}
-PRODUCT_TEXT = {True: 'diagonalized in U x U, U the sampled alpha and beta strings pooled (the published SQD recipe)',
+PRODUCT_TEXT: dict[bool, str] = {True: 'diagonalized in U x U, U the sampled alpha and beta strings pooled (the published SQD recipe)',
                 False: 'diagonalized in A x B, the sampled alpha strings times the sampled beta strings'}
 SAMPLED_DETERMINANTS_TEXT = 'diagonalized in the span of the sampled determinants only (no product of strings)'
 
@@ -210,14 +230,11 @@ def product_text(baseline: str) -> str:
 
 def benchmark_curves_text(study: Study, curves: pd.DataFrame, systems: list[str], axis: str, *, frame: str | None = None,
                           chosen: list[str] | None = None, names: Mapping[str, str] | None = None) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
-    """What a configurations figure of ``systems`` says about its benchmark curves (``curves``: every declared one's points): the caption's
-    sentence (which baselines are drawn, from what, with their seeds; which are in the csv files only, ``benchmark_curves_drawn``; which
-    are not drawn for want of data; on the shots axis, where random-CR leaves the panels and where it reaches the whole Hilbert space), the
-    seed lines of the box and caption (exact counts, owner 2026-10-26), and the box's line on the rotation (none of the baselines and HCI
-    is rotated: owner, 2026-11-25, for HCI)."""
-    # ``chosen``: the baselines this figure draws (the study's benchmark_curves_drawn when absent); ``names``: their names in it
+    """The caption sentence, the seed lines and the rotation note of a figure's benchmark curves for ``systems``.
+
+    ``curves``: every declared curve's points. ``frame``: the sentence on the panels' range (:func:`random_cr_text`).
+    ``chosen``: the baselines drawn (the study's benchmark_curves_drawn when absent). ``names``: their names in the figure."""
     declared, chosen = benchmark_curves.declared(study), (benchmark_curves.drawn(study) if chosen is None else chosen)
-    named = lambda b: (names or {}).get(b, benchmark_curves.name(b))
     mine = curves[curves.system.astype(str).isin(systems)] if len(curves) else curves
     drawn = [b for b in chosen if len(mine) and b in set(mine.baseline)]
     in_the_csv_only = [b for b in declared if b not in chosen and len(mine) and b in set(mine.baseline)]
@@ -226,33 +243,31 @@ def benchmark_curves_text(study: Study, curves: pd.DataFrame, systems: list[str]
     spins = {(True,): 'on', (False,): 'off'}.get(tuple(ucj.get('curve', {}).get('split_spins', [])), 'as declared')
     texts, counts, seed_lines = [], [], []
     smallest = benchmark_curves.smallest_shots(study)
-    # by method: the two kinds of one method (product of strings, sampled determinants only) are one entry where they agree
-    method = lambda b: 'UCJ-SQD' if b in benchmark_curves.UCJ_SQD else 'Random-CR' if b in benchmark_curves.RANDOM_CR else benchmark_curves.SHORT_NAMES.get(b, b)
     for baseline in drawn:
         g = mine[mine.baseline == baseline]
         from_the_report = declared.get(baseline) == benchmark_curves.FROM_THE_REPORT
         product = product_text(baseline)
-        what = (f'the declared curve ([benchmark.ucj.curve]: {reps} UCJ repetitions, split spins {spins}), its energy '
-                + ('after its own rotation' if ucj.get('rotated', False) else 'before any rotation') if from_the_report
-                else f'{reps} UCJ repetitions, split spins on, {product}, no rotation' if baseline in benchmark_curves.UCJ_SQD
-                else f'its last recovery iteration, {product}, no rotation')
+        if from_the_report:
+            what = (f'the declared curve ([benchmark.ucj.curve]: {reps} UCJ repetitions, split spins {spins}), its energy '
+                    + ('after its own rotation' if ucj.get('rotated', False) else 'before any rotation'))
+        elif baseline in benchmark_curves.UCJ_SQD:
+            what = f'{reps} UCJ repetitions, split spins on, {product}, no rotation'
+        else:
+            what = f'its last recovery iteration, {product}, no rotation'
         budgets = sorted(g.shots.astype(float).unique())
         what += (f'; shots {shots_label(budgets[0])} to {shots_label(budgets[-1])}' if len(budgets) > 1 else '') + (
             f' (from {shots_label(smallest[baseline])}: the study\'s benchmark_curves_smallest_shots)' if baseline in smallest else '')
         frames = ', '.join(dict.fromkeys(g.frame.astype(str)))
         sources = ', '.join(dict.fromkeys(g.source.astype(str)))
-        per_system = {s: benchmark_curves.seeds_text(h) for s, h in g.groupby(g.system.astype(str), sort=False)}
-        # the same for every system: said once (main session, 2026-11-25: not once per geometry)
-        seeds = (f'{next(iter(per_system.values()))} and system' if len(set(per_system.values())) == 1 else
-                 '; '.join(f'{plots.system_title(study, s)}: {t}' for s, t in per_system.items())) if len(per_system) > 1 else benchmark_curves.seeds_text(g)
-        texts.append(f'{named(baseline)} ({BENCHMARK_MARKS.get(baseline, "")}; {what}; {frames} frame; seeds: {seeds}; from {sources})')
-        counts.append(f'Seeds, {(names or {}).get(baseline, benchmark_curves.SHORT_NAMES.get(baseline, baseline))}: {seeds}')
+        seeds = _seeds_over_the_systems(study, g)
+        texts.append(f'{_baseline_name(baseline, names)} ({BENCHMARK_MARKS.get(baseline, "")}; {what}; {frames} frame; seeds: {seeds}; '
+                     f'from {sources})')
+        counts.append(f'Seeds, {baseline_short_name(baseline, names)}: {seeds}')
         seed_lines.append((baseline, seeds))
-    missing = [named(b) for b in chosen if b not in drawn]
+    missing = [_baseline_name(b, names) for b in chosen if b not in drawn]
     spread = (f'a point the {stats.figure_error_mean_text()} over its seeds of the error with its one-SD bar and '
-              + ('the arithmetic mean of the dimension with its SD' if axis == 'dimension' else 'its shot budget (fixed: no spread)'))
-    # an error below the eigensolver's tolerance is drawn at it, as every error of the report (sqdlab.references.attach_errors): random-CR
-    # reaches the whole space at a few thousand draws at 10 orbitals
+              + CONFIGURATION_AXES[axis].benchmark_spread)
+    # an error below the eigensolver tolerance is drawn at it (references.attach_errors); random-CR gets there at 10 orbitals
     floor = benchmark_curves.DEFAULT_SOLVER_TOL_HA
     at_the_floor = len(mine) and bool((mine[mine.baseline.isin(drawn)].error_mean <= floor * (1 + 1e-9)).any())
     caption = (f' Benchmark curves (owner, 2026-11-25), each through its shot budgets, {spread}; every error from the one exact energy of '
@@ -261,43 +276,79 @@ def benchmark_curves_text(study: Study, curves: pd.DataFrame, systems: list[str]
     if missing:
         caption += f' Not drawn (no data yet): {", ".join(missing)}.'
     if in_the_csv_only:
-        # the A x B arms (the same samples as the drawn pooled arms, diagonalized in A x B) apart from the others
+        # the A x B arms (the drawn pooled arms' samples, diagonalized in A x B) apart from the others
         apart = [b for b in in_the_csv_only if b not in benchmark_curves.POOLED_ARMS + benchmark_curves.SAMPLED_DETERMINANTS_ONLY]
-        groups = [', '.join(named(b) for b in apart) + (' (the same samples diagonalized in A x B)' if any(b in benchmark_curves.POOLED_ARMS for b in drawn)
-                                                         else '') if apart else '',
-                  ', '.join(named(b) for b in in_the_csv_only if b not in apart)]
+        groups = [', '.join(_baseline_name(b, names) for b in apart)
+                  + (' (the same samples diagonalized in A x B)' if any(b in benchmark_curves.POOLED_ARMS for b in drawn) else '') if apart else '',
+                  ', '.join(_baseline_name(b, names) for b in in_the_csv_only if b not in apart)]
         caption += f' In csv/benchmark_curves.csv and the ratio csv only, not drawn: {"; ".join(g for g in groups if g)}.'
     caption += random_cr_text(study, mine[mine.baseline.isin(drawn)], systems, axis, frame=frame, names=names)
     if names is not None:
-        # a figure that names its baselines (both kinds of each method): one line per seed count, the baselines that share it together
-        grouped: dict[str, list[str]] = {}
-        for baseline, seeds in seed_lines:
-            grouped.setdefault(seeds, []).append(baseline)
-        counts = []
-        for seeds, members in grouped.items():
-            kinds = {m: [b for b in members if method(b) == m] for m in dict.fromkeys(method(b) for b in members)}
-            if all(len(k) > 1 for k in kinds.values()):
-                who = f'{" and ".join(kinds)}, each with and without the product of strings'
-            else:
-                who = ', '.join(f'{m} (with and without the product of strings)' if len(k) > 1 else names.get(k[0], benchmark_curves.SHORT_NAMES.get(k[0], k[0]))
-                                for m, k in kinds.items())
-            counts.append(f'Seeds, {who}: {seeds}')
+        counts = _seed_lines_by_count(seed_lines, names)
     rotated = ucj.get('rotated', False)
-    unrotated = list(dict.fromkeys(method(b) for b in drawn if not (declared.get(b) == benchmark_curves.FROM_THE_REPORT and rotated)))
+    unrotated = list(dict.fromkeys(baseline_method(b) for b in drawn if not (declared.get(b) == benchmark_curves.FROM_THE_REPORT and rotated)))
     note = (f'{", ".join(unrotated)} and HCI: energies without orbital rotation',) if unrotated else ()
     return caption, tuple(counts), note
 
 
-RANDOM_CR_QUOTED_DRAWS = 1000      # the budget whose random-CR dimension the shots captions quote (main session, 2026-11-25)
+# the methods whose two kinds (with the product of strings, sampled determinants only) a figure may name as one
+BASELINE_METHODS: dict[str, tuple[str, ...]] = {'UCJ-SQD': benchmark_curves.UCJ_SQD, 'Random-CR': benchmark_curves.RANDOM_CR}
+
+
+def baseline_method(baseline: str) -> str:
+    """The method of a baseline (:data:`BASELINE_METHODS`), else its short name."""
+    return next((method for method, kinds in BASELINE_METHODS.items() if baseline in kinds), benchmark_curves.SHORT_NAMES.get(baseline, baseline))
+
+
+def _baseline_name(baseline: str, names: Mapping[str, str] | None) -> str:
+    """A baseline as a caption sentence names it: by ``names``, else benchmark_curves.name."""
+    return (names or {}).get(baseline, benchmark_curves.name(baseline))
+
+
+def baseline_short_name(baseline: str, names: Mapping[str, str] | None) -> str:
+    """A baseline as a seed line or a label names it: by ``names``, else its short name."""
+    return (names or {}).get(baseline, benchmark_curves.SHORT_NAMES.get(baseline, baseline))
+
+
+def _seeds_over_the_systems(study: Study, curve: pd.DataFrame) -> str:
+    """A baseline's seed counts: once when every system has the same, else per system."""
+    per_system = {s: benchmark_curves.seeds_text(h) for s, h in curve.groupby(curve.system.astype(str), sort=False)}
+    if len(per_system) <= 1:
+        return benchmark_curves.seeds_text(curve)
+    if len(set(per_system.values())) == 1:
+        return f'{next(iter(per_system.values()))} and system'
+    return '; '.join(f'{plots.system_title(study, s)}: {t}' for s, t in per_system.items())
+
+
+def _seed_lines_by_count(seed_lines: list[tuple[str, str]], names: Mapping[str, str]) -> list[str]:
+    """One seed line per seed count, its baselines together; a method's two kinds named once.
+
+    ``seed_lines``: (baseline, seeds text) pairs."""
+    grouped: dict[str, list[str]] = {}
+    for baseline, seeds in seed_lines:
+        grouped.setdefault(seeds, []).append(baseline)
+    counts = []
+    for seeds, members in grouped.items():
+        kinds = {m: [b for b in members if baseline_method(b) == m] for m in dict.fromkeys(baseline_method(b) for b in members)}
+        if all(len(k) > 1 for k in kinds.values()):
+            who = f'{" and ".join(kinds)}, each with and without the product of strings'
+        else:
+            who = ', '.join(f'{m} (with and without the product of strings)' if len(k) > 1 else baseline_short_name(k[0], names)
+                            for m, k in kinds.items())
+        counts.append(f'Seeds, {who}: {seeds}')
+    return counts
+
+
+RANDOM_CR_QUOTED_DRAWS = 1000      # the budget whose random-CR dimension the shots captions quote
 
 
 def random_cr_text(study: Study, curves: pd.DataFrame, systems: list[str], axis: str, *, frame: str | None = None,
                    names: Mapping[str, str] | None = None) -> str:
-    """The caption's sentence on the random-CR curves of a figure against the shots (:func:`keep_the_frame`, :func:`label_where_it_leaves`):
-    the panels keep the other curves' range; per system, its mean dimension at :data:`RANDOM_CR_QUOTED_DRAWS` draws and where it reaches the
-    whole Hilbert space. Empty against the dimension or without random-CR."""
+    """The caption sentence on random-CR against the shots: per system, its dimension at the quoted draws and where it fills the space.
+
+    Empty against the dimension or without random-CR. ``frame``: the sentence on the panels' range ('' if the caption has it)."""
     mine = curves[curves.baseline.isin(benchmark_curves.RANDOM_CR)] if len(curves) else curves
-    if axis != 'shots' or mine.empty:
+    if not CONFIGURATION_AXES[axis].random_cr_leaves_the_frame or mine.empty:
         return ''
     parts = []
     for system in systems:
@@ -305,10 +356,9 @@ def random_cr_text(study: Study, curves: pd.DataFrame, systems: list[str], axis:
         for baseline, g in mine[mine.system.astype(str) == system].groupby('baseline', sort=False):
             quoted = g[np.isclose(g.shots.astype(float), RANDOM_CR_QUOTED_DRAWS)]
             where = whole_space_text(g, space)
-            parts.append(f'{plots.system_title(study, system)}, {(names or {}).get(baseline, benchmark_curves.SHORT_NAMES.get(baseline, baseline))}: '
+            parts.append(f'{plots.system_title(study, system)}, {baseline_short_name(baseline, names)}: '
                          + (f'{quoted.mean_dim.iloc[0]:,.0f} determinants at {RANDOM_CR_QUOTED_DRAWS:,} draws, ' if len(quoted) else '')
                          + (f'the whole Hilbert space ({space:,}) {where[0]} (mean {where[1]:,.0f})' if where else 'never the whole Hilbert space'))
-    # ``frame``: the sentence on the panels' range (another figure's own; '' when its caption says it already)
     frame = (' On the shots axis the panels keep the range of the QSENSE, stored-headline and UCJ-SQD points (main session, '
              '2026-11-25); random-CR leaves it where labelled.') if frame is None else frame
     return frame + ' At 10 orbitals random-CR diagonalizes (means over its seeds) ' + '; '.join(parts) + '.'
@@ -320,20 +370,18 @@ CONFIGURATION_LINES_TEXT = ('A thin line joins the $\\epsilon_1$ levels of one s
                             'and, against the dimension, HCI (dotted) and the dimension of the Hilbert space (dotted, vertical) are '
                             'references. Chemical accuracy: the horizontal line.')
 CONFIGURATION_STOP_NOTE = 'A run ends after the first round that lowers $E_0$ by less than $\\epsilon_1$; the shots it used are an outcome'
+EXTENSION_REPEATS_TEXT = (' Some of its configurations repeat another one exactly (two $\\epsilon_1$ levels that end a run after the same round): '
+                          'they are drawn on top of each other. The other figures and tables of the grid read the complete factorial only; the '
+                          'effects of the extension levels are in their own tables.')
 
 
 def rounds_decided_during_the_run_configurations(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
-    """D3, D4 and D9 on every configuration of the grid (plan section 5, figure 2; :func:`configuration_figures`): the geometric-mean error
-    after rotation over the seeds against the mean over the seeds of the total shots of the run and of the dimension, a point per
-    configuration, its colour by policy (hue) and b (lightness), its marker by the allocation scorer. Not drawn: the runs with a score
-    floor (owner, 2026-11-24; in the grids every run of the lowest-scored policy has one). No front line (owner, 2026-11-23: it distracts;
-    D9's front is in its table). A study of the first runs draws the same from its arms (:func:`rounds_decided_during_the_run_arm_configurations`)."""
+    """The configurations figures of a grid without its score-floor runs, or of a first-runs study's arms when it has no grid runs."""
     every_scorer = read(output, 'factorial_runs')
     if every_scorer.empty:
         return rounds_decided_during_the_run_arm_configurations(study, data, output)
     runs, not_drawn = decided.drawn(every_scorer, study), decided.scorers_not_drawn_text(study, every_scorer)
-    # the runs at extension levels (owner, 2026-11-24), on the lines of their settings: hollow while their seeds differ from the complete
-    # grid's, filled like the others once they have the same seeds (owner, 2026-11-25: "now they basically have the same conditions")
+    # extension runs join their settings' lines, hollow while their seeds differ from the complete grid's
     extension = decided.drawn(read(output, 'factorial_extension_runs'), study)
     hollow = len(extension) > 0 and (set(zip(extension.system.astype(str), extension.seed)) != set(zip(runs.system.astype(str), runs.seed)))
     configs = pd.concat([decided.configurations(runs, study).assign(extension=False),
@@ -375,16 +423,12 @@ def rounds_decided_during_the_run_configurations(study: Study, data: pd.DataFram
     replicates, extension_label = (f'Seeds: {decided.seeds_text(runs, study)}',), None
     if len(extension) and not hollow:
         description += (f' The extension of the grid (2026-11-24), every configuration at {extension_text(study, extension)}, is drawn like '
-                        'the complete grid (the same seeds). Some of its configurations repeat another one exactly (two $\\epsilon_1$ levels that '
-                        'end a run after the same round): they are drawn on top of each other. The other figures and tables of the grid read the '
-                        'complete factorial only; the effects of the extension levels are in their own tables.')
+                        'the complete grid (the same seeds).' + EXTENSION_REPEATS_TEXT)
     elif len(extension):
         seeds = decided.seeds_text(extension, study)
         description += (f' Hollow: the extension of the grid (2026-11-24), every configuration at {extension_text(study, extension)}, its seeds '
                         f'{seeds}, each point that configuration\'s geometric mean over them; a line through filled and hollow points joins '
-                        'means over different seeds. Some of its configurations repeat another one exactly (two $\\epsilon_1$ levels that end '
-                        'a run after the same round): they are drawn on top of each other. The other figures and tables of the grid read the '
-                        'complete factorial only; the effects of the extension levels are in their own tables.')
+                        'means over different seeds.' + EXTENSION_REPEATS_TEXT)
         replicates += (f'Hollow points (extension): seeds {seeds}',)
         extension_label = f'Hollow: the extension (seeds: {seeds.split(" per system")[0]} per system)'
     conditions = [c for d in designs for c in (d['condition'], *d['extension_conditions'])]
@@ -395,22 +439,23 @@ def rounds_decided_during_the_run_configurations(study: Study, data: pd.DataFram
                                  extension_label=extension_label)
 
 
+# a point's one-SD bars and the entries of decided.figure_point they come from
+SPREAD_COLUMNS: tuple[tuple[str, str], ...] = (('error_low', 'error_after_rotation_low'), ('error_high', 'error_after_rotation_high'),
+                                               ('mean_shots_used_sd', 'shots_used_sd'), ('mean_dimension_sd', 'dimension_sd'))
+
+
 def configuration_spreads(runs: pd.DataFrame, design: Mapping[str, Any]) -> pd.DataFrame:
-    """Per system and configuration of ``design`` (the keys of decided.configurations), over its seeds: the ends of the one-SD error bar of
-    the error after rotation and the SDs of the shots used and the dimension (decided.figure_point); NaN with one seed (no bar)."""
+    """Per system and configuration of ``design``: the one-SD bars of error, shots and dimension over its seeds (NaN with one seed)."""
     rows = []
     for key, g in runs[runs['design'] == design['name']].groupby(['system', *design['factors']], sort=False):
         point, several = decided.figure_point(g), g['seed'].nunique() > 1
         rows.append({**dict(zip(['system', *design['factors']], key)),
-                     **{column: point[source] if several else np.nan for column, source in
-                        (('error_low', 'error_after_rotation_low'), ('error_high', 'error_after_rotation_high'),
-                         ('mean_shots_used_sd', 'shots_used_sd'), ('mean_dimension_sd', 'dimension_sd'))}})
-    return pd.DataFrame(rows, columns=['system', *design['factors'], 'error_low', 'error_high', 'mean_shots_used_sd', 'mean_dimension_sd'])
+                     **{column: point[source] if several else np.nan for column, source in SPREAD_COLUMNS}})
+    return pd.DataFrame(rows, columns=['system', *design['factors'], *dict(SPREAD_COLUMNS)])
 
 
 def extension_text(study: Study, extension: pd.DataFrame) -> str:
-    """The extension of a grid in words: its levels (``extension_levels`` of the factors, e.g. ``$\\epsilon_1 = 10^{-1}$ Ha, ...``), the
-    shot policies (designs) and the allocation scorers its runs (``extension``, factorial_extension_runs) have."""
+    """The grid's extension in words: its extension levels, and the shot policies and allocation scorers of its runs ``extension``."""
     levels = ' or '.join(', '.join(decided.level_label(f, level) for level in f['extension_levels'])
                          for f in decided.factors(study).values() if f.get('extension_levels'))
     labels = experiment_labels(study)
@@ -420,11 +465,7 @@ def extension_text(study: Study, extension: pd.DataFrame) -> str:
 
 
 def rounds_decided_during_the_run_arm_configurations(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
-    """The configurations figures of a study of the first runs (owner, 2026-11-24: the 14-orbital runs too; :func:`configuration_figures`):
-    a point per arm of the highest-scored policy, or per setting where arms share runs, at the geometric mean over its seeds of the error
-    after rotation and the means of the shots and the dimension, one-SD error bars where it has several seeds. Not drawn: the lowest-scored
-    arms (those with a score floor, owner 2026-11-24; those without one used up to 1e15 shots at 14 orbitals) and the arms that admit by
-    another sector admission scorer than most (D1: the square root of D_res at the same threshold; its decision figure has it)."""
+    """The configurations figures of a first-runs study: a point per setting of the highest-scored policy's arms, by the commonest admission scorer."""
     arms = study.sections.get('rounds_decided_during_the_run', {}).get('arms', {})
     if not arms:
         return []
@@ -448,10 +489,7 @@ def rounds_decided_during_the_run_arm_configurations(study: Study, data: pd.Data
         point, several = decided.figure_point(g), g.seed.nunique() > 1
         points.append({'system': system, **dict(zip(keys, key)), 'mean_shots_used': point['shots_used'], 'mean_dimension': point['dimension'],
                        'error_after_rotation': point['error_after_rotation'],
-                       'error_low': point['error_after_rotation_low'] if several else np.nan,
-                       'error_high': point['error_after_rotation_high'] if several else np.nan,
-                       'mean_shots_used_sd': point['shots_used_sd'] if several else np.nan,
-                       'mean_dimension_sd': point['dimension_sd'] if several else np.nan,
+                       **{column: point[source] if several else np.nan for column, source in SPREAD_COLUMNS},
                        'line': f'{key[0]} {key[2]} {key[3]}', 'color': colors[key[0]]})
     # the seeds of each arm, per system where they differ
     seeds = {}
@@ -481,55 +519,68 @@ SHARE_COLORS = {'seed': '#7f7f7f', 'two-factor interactions': '#c7c7c7', 'rest':
 
 
 def rounds_decided_during_the_run_supporting_measures(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
-    """Plan section 4, the measures that explain the verdicts: which factor moves an outcome most (stacked bars of the shares of the total
-    sum of squares, per design and system); two settings at a time (heat maps of each energy criterion, per design); and the rounds run
-    against epsilon_1 per policy."""
+    """The grid's supporting figures: variance shares per factor, heat maps of two settings at a time, rounds run against epsilon_1."""
     every_scorer = read(output, 'factorial_runs')
     if every_scorer.empty:
         return []
     runs, not_drawn = decided.drawn(every_scorer, study), decided.scorers_not_drawn_text(study, every_scorer)
     declared, designs = decided.figure_factors(study), decided.designs(study)
-    systems = [s for s in study.systems if s in set(runs.system.astype(str))]
+    systems = systems_of(study, runs)
     rows = decided.drawn(data[data.condition.isin([d['condition'] for d in designs])], study)
     seeds = f'Seeds: {decided.seeds_text(runs, study)}'
-    made = []
+    made = _variance_shares_figures(study, output, runs, declared, designs, systems, rows, seeds, not_drawn)
+    made += _two_settings_figures(study, output, runs, declared, designs, systems, rows, seeds, not_drawn)
+    made.append(_rounds_run_figure(study, output, runs, declared, designs, systems, rows, seeds, not_drawn))
+    return made
+
+
+def _variance_shares_figures(study: Study, output: Path, runs: pd.DataFrame, declared: Mapping[str, Mapping[str, Any]],
+                             designs: list[Mapping[str, Any]], systems: list[str], rows: pd.DataFrame, seeds: str, not_drawn: str) -> list[Made]:
+    """The variance-shares figure: each factor's share of the sum of squares per outcome, design and system; [] without shares."""
     shares = decided.variance_shares(runs, study)
-    if len(shares):
-        fig, axes = plots.grid(len(designs), len(systems), panel=(4.6, 2.9))
-        outcomes = [decided.CRITERIA[o][1] for o in decided.VARIANCE_OUTCOMES]
-        columns = list(dict.fromkeys(declared[f]['column'] for d in designs for f in d['factors']))
-        by_column = {column: plots.VARIANT_COLORS[k % len(plots.VARIANT_COLORS)] for k, column in enumerate(columns)}
-        drawn = set()
-        for i, design in enumerate(designs):
-            colors = {f: by_column[declared[f]['column']] for f in design['factors']}
-            for j, system in enumerate(systems):
-                ax = axes[i, j]
-                mine = shares[(shares.design == design['name']) & (shares.system.astype(str) == system) & shares.term.notna()]
-                grouped = mine.assign(part=mine.term.where(~mine.term.str.contains(' x '), 'two-factor interactions'))
-                left = np.zeros(len(decided.VARIANCE_OUTCOMES))
-                for part in ['seed', *design['factors'], 'two-factor interactions', 'rest']:
-                    width = np.array([grouped[(grouped.outcome == o) & (grouped.part == part)].share.sum() for o in decided.VARIANCE_OUTCOMES])
-                    label = declared[part]['label'] if part in declared else part.capitalize()
-                    key = declared[part]['column'] if part in declared else part
-                    ax.barh(range(len(outcomes)), width, left=left, color=colors.get(part, SHARE_COLORS.get(part)), edgecolor='white', lw=1,
-                            label=label if key not in drawn else None)
-                    drawn.add(key)
-                    left += width
-                ax.set_yticks(range(len(outcomes)), outcomes if j == 0 else [''] * len(outcomes))
-                ax.invert_yaxis()
-                ax.set_xlim(0, 1)
-                if i == len(designs) - 1:
-                    ax.set_xlabel('Share of the total sum of squares')
-                # the policy on the title's second line (plots.mark_sector_kinds keeps it there)
-                ax.set_title(f'{plots.system_title(study, system)}: {labels_of(study, design)}', fontsize=plots.TITLE_SIZE)
-        plots.legend_below(fig, axes, columns=4)
-        made.append(emit(fig, output, 'rounds_decided_during_the_run/variance_shares', 'Which factor moves an outcome most: per shot policy (a row; '
-                         'its name in the panel titles) and system, least squares of log10 of each outcome with the seed as a block, every main effect and every two-factor '
-                         'interaction; the bar is split into the shares of the total sum of squares of the seed, each factor, the two-factor '
-                         'interactions together (the table lists each one) and the rest (higher interactions and scatter). The design is balanced '
-                         '(the table says when a cell is missing), so the shares do not depend on the order of the terms. No test is made from it.'
-                         + not_drawn,
-                         rows, replicates=(seeds,)))
+    if not len(shares):
+        return []
+    fig, axes = plots.grid(len(designs), len(systems), panel=(4.6, 2.9))
+    outcomes = [decided.CRITERIA[o][1] for o in decided.VARIANCE_OUTCOMES]
+    columns = list(dict.fromkeys(declared[f]['column'] for d in designs for f in d['factors']))
+    by_column = {column: plots.VARIANT_COLORS[k % len(plots.VARIANT_COLORS)] for k, column in enumerate(columns)}
+    drawn = set()
+    for i, design in enumerate(designs):
+        colors = {f: by_column[declared[f]['column']] for f in design['factors']}
+        for j, system in enumerate(systems):
+            ax = axes[i, j]
+            mine = shares[(shares.design == design['name']) & (shares.system.astype(str) == system) & shares.term.notna()]
+            grouped = mine.assign(part=mine.term.where(~mine.term.str.contains(' x '), 'two-factor interactions'))
+            left = np.zeros(len(decided.VARIANCE_OUTCOMES))
+            for part in ['seed', *design['factors'], 'two-factor interactions', 'rest']:
+                width = np.array([grouped[(grouped.outcome == o) & (grouped.part == part)].share.sum() for o in decided.VARIANCE_OUTCOMES])
+                label = declared[part]['label'] if part in declared else part.capitalize()
+                key = declared[part]['column'] if part in declared else part
+                ax.barh(range(len(outcomes)), width, left=left, color=colors.get(part, SHARE_COLORS.get(part)), edgecolor='white', lw=1,
+                        label=label if key not in drawn else None)
+                drawn.add(key)
+                left += width
+            ax.set_yticks(range(len(outcomes)), outcomes if j == 0 else [''] * len(outcomes))
+            ax.invert_yaxis()
+            ax.set_xlim(0, 1)
+            if i == len(designs) - 1:
+                ax.set_xlabel('Share of the total sum of squares')
+            # the policy on the title's second line (plots.mark_sector_kinds keeps it there)
+            ax.set_title(f'{plots.system_title(study, system)}: {labels_of(study, design)}', fontsize=plots.TITLE_SIZE)
+    plots.legend_below(fig, axes, columns=4)
+    return [emit(fig, output, 'rounds_decided_during_the_run/variance_shares', 'Which factor moves an outcome most: per shot policy (a row; '
+                 'its name in the panel titles) and system, least squares of log10 of each outcome with the seed as a block, every main effect and every two-factor '
+                 'interaction; the bar is split into the shares of the total sum of squares of the seed, each factor, the two-factor '
+                 'interactions together (the table lists each one) and the rest (higher interactions and scatter). The design is balanced '
+                 '(the table says when a cell is missing), so the shares do not depend on the order of the terms. No test is made from it.'
+                 + not_drawn,
+                 rows, replicates=(seeds,))]
+
+
+def _two_settings_figures(study: Study, output: Path, runs: pd.DataFrame, declared: Mapping[str, Mapping[str, Any]],
+                          designs: list[Mapping[str, Any]], systems: list[str], rows: pd.DataFrame, seeds: str, not_drawn: str) -> list[Made]:
+    """Heat maps of each energy criterion over two settings at a time, one figure per design and criterion."""
+    made = []
     pairs = decided.two_settings(runs, study)
     for design in designs:
         for criterion in [c for c in decided.ENERGY_CRITERIA if c in set(pairs.criterion)]:
@@ -567,38 +618,39 @@ def rounds_decided_during_the_run_supporting_measures(study: Study, data: pd.Dat
                              'its log10, blue below 1, red above). Every allocation scorer here has no amplitude access. A cell whose runs lie outside '
                              'the reference\'s stored points is empty.' + not_drawn,
                              rows, replicates=(seeds,)))
+    return made
+
+
+def _rounds_run_figure(study: Study, output: Path, runs: pd.DataFrame, declared: Mapping[str, Mapping[str, Any]],
+                       designs: list[Mapping[str, Any]], systems: list[str], rows: pd.DataFrame, seeds: str, not_drawn: str) -> Made:
+    """Rounds run against epsilon_1 per shot policy and system: the mean over the runs with one-SD bars."""
     eps1 = next(f for f in declared if declared[f]['column'] == 'rounds_policy_energy_lowering_threshold')
+    levels = declared[eps1]['levels']
     fig, axes = panels(study, systems, panel=(4.0, 3.3))
     for j, system in enumerate(systems):
         ax = axes[0, j]
         for k, design in enumerate(designs):
             g = runs[(runs.design == design['name']) & (runs.system.astype(str) == system)]
-            levels = declared[eps1]['levels']
-            # the arithmetic mean over the runs with one SD (owner, 2026-11-23: the mean and its SD error bars)
+            # the arithmetic mean over the runs, with one SD
             q = np.array([(r.mean(), r.std(ddof=1)) for r in (g[decided.is_level(g[eps1], level)].rounds_used for level in levels)])
             color = plots.VARIANT_COLORS[k % len(plots.VARIANT_COLORS)]
             ax.errorbar(np.arange(len(levels)) + 0.08 * (k - (len(designs) - 1) / 2), q[:, 0], yerr=q[:, 1],
                         color=color, marker='os'[k % 2], lw=1.6, capsize=3, label=labels_of(study, design) if j == 0 else None)
-        ax.set_xticks(range(len(declared[eps1]['levels'])), [decided.level_label(declared[eps1], v) for v in declared[eps1]['levels']])
-        ax.set_xlim(-.5, len(declared[eps1]['levels']) - .5)
+        ax.set_xticks(range(len(levels)), [decided.level_label(declared[eps1], v) for v in levels])
+        ax.set_xlim(-.5, len(levels) - .5)
         ax.yaxis.set_major_locator(MaxNLocator(integer=True))
         ax.set(xlabel='Energy-lowering threshold $\\epsilon_1$ (Ha)', ylabel='Rounds run')
         ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
     plots.legend_below(fig, axes, columns=1)
-    made.append(emit(fig, output, 'rounds_decided_during_the_run/rounds_run_by_energy_lowering_threshold', 'Rounds run against the energy-lowering '
-                     'threshold $\\epsilon_1$, per shot policy and system: the arithmetic mean over the runs of every other setting, with one-SD '
-                     'error bars; the line joins the same runs stopped at different rounds. A run ends after the first round that lowers $E_0$ by '
-                     'less than $\\epsilon_1$, or before a round that funds no '
-                     'state (no_score_left; the table gives the stop reasons).' + not_drawn, rows, replicates=(seeds,)))
-    return made
+    return emit(fig, output, 'rounds_decided_during_the_run/rounds_run_by_energy_lowering_threshold', 'Rounds run against the energy-lowering '
+                'threshold $\\epsilon_1$, per shot policy and system: the arithmetic mean over the runs of every other setting, with one-SD '
+                'error bars; the line joins the same runs stopped at different rounds. A run ends after the first round that lowers $E_0$ by '
+                'less than $\\epsilon_1$, or before a round that funds no '
+                'state (no_score_left; the table gives the stop reasons).' + not_drawn, rows, replicates=(seeds,))
 
 
 def rounds_decided_during_the_run_surfaces(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
-    """``[[rounds_decided_during_the_run.surface]]`` (owner, 2026-11-23: "one axis epsilon 1 and the other epsilon 2 and the other b"): the
-    figure mean over the seeds of the error after rotation at every combination of b, epsilon_1 and epsilon_2 of one design, its other
-    factors held (sqdlab.rounds_decided_during_the_run.surface_cells), as heat maps (owner, 2026-11-23: heat maps, not 3-D): a row per
-    system, a panel per epsilon_1, b against epsilon_2, the error written in each cell, the colour on one scale per figure, chemical accuracy
-    marked on the colour bar."""
+    """Per declared surface, heat maps of the error after rotation (mHa): a row per system, a panel per epsilon_1, b against epsilon_2."""
     runs = read(output, 'factorial_runs')
     groups = decided.surface_groups(study)
     if runs.empty or not groups:
@@ -609,35 +661,27 @@ def rounds_decided_during_the_run_surfaces(study: Study, data: pd.DataFrame, out
         design = by_name[group['design']]
         b, eps1, eps2 = decided.surface_factors(design, study)
         cells = decided.surface_cells(runs, study, group)
-        systems = [s for s in study.systems if s in set(cells.system.astype(str))]
+        systems = systems_of(study, cells)
         if not systems:
             continue
         mha = 1e3 * cells['error_after_rotation'].to_numpy(float)
         norm, cmap = LogNorm(vmin=float(np.nanmin(mha)), vmax=float(np.nanmax(mha))), colormaps['Purples']
         held = ', '.join(decided.level_label(declared[name], level) for name, level in group.get('held', {}).items())
-        mine = runs[(runs.design == design['name'])]
+        mine = runs[runs.design == design['name']]
         for name, level in group.get('held', {}).items():
             mine = mine[decided.is_level(mine[name], level)]
         seeds = f'Seeds: {decided.seeds_text(mine, study)}'
         rows = data[data.condition == design['condition']]
         notes = (group['title'], f'Held: {held}', 'A run ends after the first round that lowers $E_0$ by less than $\\epsilon_1$')
         marked = norm.vmin <= chem <= norm.vmax
-
-        def colour_bar(fig, axes):
-            bar = fig.colorbar(ScalarMappable(norm=norm, cmap=cmap), ax=axes, shrink=.7,
-                               label=colour_bar_label(f'Error after rotation (mHa), {stats.figure_error_mean_text()} over the seeds', len(systems)))
-            if marked:
-                bar.ax.axhline(chem, color='black', lw=1.6)
-                bar.ax.annotate('Chemical\naccuracy', (0, chem), xytext=(-3, 0), textcoords='offset points', ha='right', va='center',
-                                fontsize=plots.REFERENCE_SIZE, annotation_clip=False)
-
-        fig, axes = plots.grid(len(systems), len(declared[eps1]['levels']), panel=(3.3, 2.9))
+        b_levels, eps1_levels, eps2_levels = declared[b]['levels'], declared[eps1]['levels'], declared[eps2]['levels']
+        fig, axes = plots.grid(len(systems), len(eps1_levels), panel=(3.3, 2.9))
         for i, system in enumerate(systems):
-            for k, level in enumerate(declared[eps1]['levels']):
+            for k, level in enumerate(eps1_levels):
                 ax = axes[i, k]
-                values = np.full((len(declared[b]['levels']), len(declared[eps2]['levels'])), np.nan)
+                values = np.full((len(b_levels), len(eps2_levels)), np.nan)
                 for (r, c), _ in np.ndenumerate(values):
-                    g = rows_at(cells, {'system': system, b: declared[b]['levels'][r], eps1: level, eps2: declared[eps2]['levels'][c]})
+                    g = rows_at(cells, {'system': system, b: b_levels[r], eps1: level, eps2: eps2_levels[c]})
                     values[r, c] = 1e3 * g['error_after_rotation'].iloc[0] if len(g) else np.nan
                 ax.imshow(values, origin='lower', cmap=cmap, norm=norm, aspect='auto')
                 for (r, c), v in np.ndenumerate(values):
@@ -645,12 +689,16 @@ def rounds_decided_during_the_run_surfaces(study: Study, data: pd.DataFrame, out
                         ax.text(c, r, f'{v:.2g}', ha='center', va='center', fontsize=0.8 * plots.LEGEND_SIZE,
                                 color='white' if norm(v) > .6 else 'black')
                 # turned as the two-settings heat maps' ticks: the square roots under the levels overlap on a narrow panel
-                ax.set_xticks(range(len(declared[eps2]['levels'])), [decided.tick_label(declared[eps2], v) for v in declared[eps2]['levels']],
-                              rotation=25, ha='right')
-                ax.set_yticks(range(len(declared[b]['levels'])), [decided.tick_label(declared[b], v) for v in declared[b]['levels']])
+                ax.set_xticks(range(len(eps2_levels)), [decided.tick_label(declared[eps2], v) for v in eps2_levels], rotation=25, ha='right')
+                ax.set_yticks(range(len(b_levels)), [decided.tick_label(declared[b], v) for v in b_levels])
                 ax.set(xlabel=decided.axis_label(declared[eps2]), ylabel=decided.axis_label(declared[b]) if k == 0 else '')
                 ax.set_title(f'{plots.system_title(study, system)}: {decided.level_label(declared[eps1], level)}', fontsize=plots.TITLE_SIZE)
-        colour_bar(fig, axes)
+        bar = fig.colorbar(ScalarMappable(norm=norm, cmap=cmap), ax=axes, shrink=.7,
+                           label=colour_bar_label(f'Error after rotation (mHa), {stats.figure_error_mean_text()} over the seeds', len(systems)))
+        if marked:
+            bar.ax.axhline(chem, color='black', lw=1.6)
+            bar.ax.annotate('Chemical\naccuracy', (0, chem), xytext=(-3, 0), textcoords='offset points', ha='right', va='center',
+                            fontsize=plots.REFERENCE_SIZE, annotation_clip=False)
         what = (f'the {stats.figure_error_mean_text()} over the seeds of the error after rotation (mHa) at every combination of the fixed shots b, the '
                 f'energy-lowering threshold $\\epsilon_1$ and the sector admission threshold $\\epsilon_2$, with {held}; the colour is the '
                 'error on one scale for the figure' + (', chemical accuracy the black line on the colour bar' if marked

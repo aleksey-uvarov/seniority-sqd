@@ -1,24 +1,25 @@
-"""The diagnostics of one setting of a grid of runs whose rounds and shots are decided during the run (owner, 2026-11-25;
-sqdlab.setting_diagnostics): the shots and the remaining exact weight per UCSF state, the round scores and their distribution, the shots
-and new determinants per round and sector, and the error against the funded states.
+"""The diagnostics of one setting of a grid: shots and remaining exact weight per UCSF state, round scores, sector shots and new
+determinants per round, and the error against the funded states.
 """
 from __future__ import annotations
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
+from numpy.typing import ArrayLike
 from matplotlib.axes import Axes
 from matplotlib import colormaps, rcParams
 from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import blended_transform_factory
+from matplotlib.typing import ColorType
 from . import setting_diagnostics
 from . import plots
 from . import stats
 from .config import Study
 from .rounds import SCORE_BIN_EDGES
 from .store import read
-from .figures_shared import csv_file, emit, ERROR, figure_means, Made, mean_line, SHOTS_IN_THE_ROUND, slug
+from .figures_shared import csv_file, emit, ERROR, figure_means, Made, mean_line, SHOTS_IN_THE_ROUND, slug, systems_of
 from .figures_diagnostics import seniority_weights
 from .figures_subspace_states_and_round_scores import DISPLAY_FLOOR_LOG10, ROUND_SCORE_TEXT, SCORE_SHORT, seeds_mean_text, share_text
 from .figures_configurations import CONFIGURATION_STOP_NOTE
@@ -27,27 +28,42 @@ SENIORITY_COLORS = 'viridis'        # a state's or sector's lead seniority, as t
 STATE_RANK = 'UCSF state, ranked by its exact weight (largest first)'
 
 
-def seniority_color(sen: Any, seniorities: list[Any]) -> Any:
-    """The colour of a lead seniority, the same in every figure of every system: viridis over the even seniorities from 0 to the largest of
-    ``seniorities`` or 10 (the open-shell orbitals of the 10-orbital spaces), as :func:`sector_rounds` colours them."""
+class RoundScoreView(NamedTuple):
+    """How the round-score figures draw one round score."""
+    name: str                   # as the axes name it
+    unit: str
+    square_root: bool           # drawn as its square root, the admission threshold on it
+
+
+ROUND_SCORE_VIEWS: dict[str, RoundScoreView] = {
+    'score': RoundScoreView('Exact PT allocation score', 'Ha', False),
+    'admission_support_residual_norm': RoundScoreView(r'$\sqrt{D_\mathrm{res}}$', 'Ha', True),
+    'admission_two_state_energy_lowering': RoundScoreView(r'$D_\mathrm{2state}$', 'Ha', False)}
+# the sector figures: the sector_shots column, its axis label and the caption's words for it
+SECTOR_QUANTITIES: tuple[tuple[str, str, str], ...] = (('shots_round', SHOTS_IN_THE_ROUND, 'shots drawn'),
+                                                       ('new_dets_round', 'New determinants in the round', 'new determinants added to the bag'))
+
+
+def seniority_color(sen: float, seniorities: list[float]) -> np.ndarray:
+    """The RGBA colour of a lead seniority, the same in every figure: viridis over the even seniorities 0 to max(10, ``seniorities``)."""
     scale = list(range(0, int(max([10, *seniorities])) + 1, 2))
     return colormaps[SENIORITY_COLORS](np.linspace(0, .9, len(scale)))[scale.index(int(sen))]
 
 
-ZERO_BAND = .05          # the bottom share of a log axis kept for the zeros of a per-state figure (zero_band)
+ZERO_BAND = .05          # the bottom share of a log axis kept for the zeros of a per-state figure
 
 
-def at_the_bottom(ax: Axes, x: Any, *, marker: str, color: Any, label: str | None = None, hollow: bool = False) -> None:
-    """Points of a zero (or of a value below the precision) at ``x``, in the band at the bottom of the panel that :func:`zero_band` keeps free
-    of data and labels 0: a log axis cannot draw them, and they must not look like small values."""
+def at_the_bottom(ax: Axes, x: ArrayLike, *, marker: str, color: ColorType, label: str | None = None, hollow: bool = False) -> None:
+    """Draw zeros (or values below precision) at ``x`` in the band :func:`zero_band` keeps: a log axis cannot draw them."""
     x = np.asarray(x, float)
     ax.plot(x, np.full(len(x), ZERO_BAND / 2), ls='none', marker=marker, markersize=4.5, color=color, mfc='none' if hollow else color,
             clip_on=False, transform=blended_transform_factory(ax.transData, ax.transAxes), label=label, zorder=4)
 
 
 def zero_band(ax: Axes, smallest: float | None = None) -> None:
-    """The bottom :data:`ZERO_BAND` of a log y axis kept for zeros: the lower limit moved so that nothing drawn (or ``smallest``, the lowest
-    value the panel may draw) falls in it, a dotted line on top of it and a tick label 0 beside it."""
+    """Keep the bottom :data:`ZERO_BAND` of a log y axis for zeros: the lower limit moved below the data, a dotted line, a tick 0.
+
+    ``smallest``: the lowest value the panel may draw (else its data's)."""
     low, high = np.log10(ax.get_ylim())
     lowest = np.log10(smallest) if smallest else np.log10(max(ax.dataLim.y0, 10 ** low))
     room = 1.6 * ZERO_BAND
@@ -57,9 +73,7 @@ def zero_band(ax: Axes, smallest: float | None = None) -> None:
 
 
 def ranked_states(states: pd.DataFrame) -> pd.DataFrame:
-    """Per UCSF state (its open-shell orbitals) of one system over the setting's seeds: its exact weight and lead seniority, its rank by exact
-    weight (1: the largest; ties by seniority and orbitals), the mean and SD over the seeds of its shots and of its missing weight, and in how
-    many seeds it got shots and was listed."""
+    """Per UCSF state over the seeds: exact weight, lead seniority, rank (1: largest weight), shot and missing-weight means and SDs, counts."""
     per = states.groupby('open_shell_orbitals', dropna=False).agg(
         exact_weight=('exact_weight', 'first'), lead_sen=('lead_sen', 'first'), seeds=('seed', 'nunique'),
         shots=('shots_total', 'mean'), shots_sd=('shots_total', 'std'), seeds_with_shots=('shots_total', lambda v: int((v > 0).sum())),
@@ -76,19 +90,23 @@ def floor_line(ax: Axes, ranked: pd.DataFrame) -> None:
         plots.reference_line(ax, float(below['rank'].iloc[0]) - .5, f'right: exact weight < {setting_diagnostics.EXACT_WEIGHT_FLOOR:g}', vertical=True)
 
 
+def states_by_seniority(ax: Axes, ranked: pd.DataFrame, shown: pd.Series, column: str, label: str) -> None:
+    """Draw ``column`` against the rank, with its one-SD bar ``<column>_sd``, for the states where ``shown``, coloured by lead seniority.
+
+    ``label``: the legend entry, followed by the seniority."""
+    seniorities = sorted(ranked.lead_sen.unique())
+    for sen, g in ranked[shown].groupby('lead_sen'):
+        color = seniority_color(sen, seniorities)
+        ax.plot(g['rank'], g[column], ls='none', marker='o', markersize=4, color=color, label=f'{label} {int(sen)}')
+        plots.error_bars(ax, g['rank'], g[column], yerr=g[f'{column}_sd'].fillna(0), color=color)
+
+
 def setting_shots_per_state(study: Study, output: Path, group: Mapping[str, Any], system: str, ranked: pd.DataFrame, rows: pd.DataFrame,
                             notes: tuple[str, ...], replicates: tuple[str, ...]) -> Made:
-    """The total shots of each UCSF state in a run, the mean over the setting's seeds with one-SD bars, against the state's rank by its
-    exact weight; a state no seed gave shots on the bottom axis (owner, 2026-11-25: "the number of shots per state per run")."""
+    """The figure of each UCSF state's total shots in a run (mean over the seeds, one-SD bars) against its exact-weight rank."""
     fig, axes = plots.grid(1, 1, panel=(9.0, 4.6))
     ax = axes[0, 0]
-    seniorities = sorted(ranked.lead_sen.unique())
-    for sen, g in ranked.groupby('lead_sen'):
-        color, funded = seniority_color(sen, seniorities), g[g.shots > 0]
-        if funded.empty:
-            continue
-        ax.plot(funded['rank'], funded.shots, ls='none', marker='o', markersize=4, color=color, label=f'Seniority {int(sen)}')
-        plots.error_bars(ax, funded['rank'], funded.shots, yerr=funded.shots_sd.fillna(0), color=color)
+    states_by_seniority(ax, ranked, ranked.shots > 0, 'shots', 'Seniority')
     none = ranked[ranked.shots == 0]
     if len(none):
         at_the_bottom(ax, none['rank'], marker='x', color='dimgray', label='No shots in any seed (in the band labelled 0)')
@@ -111,21 +129,14 @@ def setting_shots_per_state(study: Study, output: Path, group: Mapping[str, Any]
 
 def setting_remaining_weight(study: Study, output: Path, group: Mapping[str, Any], system: str, ranked: pd.DataFrame, rows: pd.DataFrame,
                              notes: tuple[str, ...], replicates: tuple[str, ...], checks: pd.DataFrame) -> Made:
-    """Each UCSF state's exact weight (the reference) and the part of it the runs never diagonalized, the mean over the setting's seeds with
-    one-SD bars, against the state's rank by its exact weight (owner, 2026-11-25: "the remaining CI weight per state per run")."""
+    """The figure of each UCSF state's exact weight and the part the runs never diagonalized (mean over the seeds), against its rank."""
     floor = setting_diagnostics.EXACT_WEIGHT_FLOOR
     fig, axes = plots.grid(1, 1, panel=(9.0, 4.6))
     ax = axes[0, 0]
     shown = ranked[ranked.exact_weight >= floor]
     ax.plot(shown['rank'], shown.exact_weight, color='dimgray', lw=1.0, marker='.', markersize=3, label='Exact weight of the state (FCI ground state)')
-    seniorities = sorted(ranked.lead_sen.unique())
-    for sen, g in ranked.groupby('lead_sen'):
-        color, left = seniority_color(sen, seniorities), g[g.missing >= floor]
-        if left.empty:
-            continue
-        ax.plot(left['rank'], left.missing, ls='none', marker='o', markersize=4, color=color, label=f'Missing: seniority {int(sen)}')
-        plots.error_bars(ax, left['rank'], left.missing, yerr=left.missing_sd.fillna(0), color=color)
-    nothing = ranked[(ranked.missing == 0)]
+    states_by_seniority(ax, ranked, ranked.missing >= floor, 'missing', 'Missing: seniority')
+    nothing = ranked[ranked.missing == 0]
     tiny = ranked[(ranked.missing > 0) & (ranked.missing < floor)]
     if len(nothing):
         at_the_bottom(ax, nothing['rank'], marker='o', color='black', hollow=True, label='Nothing missing in any seed (in the band labelled 0)')
@@ -156,9 +167,9 @@ def setting_remaining_weight(study: Study, output: Path, group: Mapping[str, Any
 
 
 def missing_by_round(by_round: pd.DataFrame, ranked: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
-    """Per state (open-shell orbitals; its rank from ``ranked``) and round 1..R (R: the last round of any seed), over every seed: the mean and
-    SD of the exact weight missing after the round, a seed that has ended keeping the space of its last round (owner, 2026-11-25: averaged
-    over all replicates), and how many seeds had a value of zero; with the seeds still running in each round (a Series by round)."""
+    """Per state and round, over every seed: the mean, SD and zero count of the missing exact weight; and the seeds running per round.
+
+    A seed that has ended keeps the space of its last round."""
     by_round = by_round.assign(open_shell_orbitals=by_round.open_shell_orbitals.fillna(''))      # the closed-shell state: no orbital
     ranked = ranked.assign(open_shell_orbitals=ranked.open_shell_orbitals.fillna(''))
     last = by_round.groupby('run')['round'].max()
@@ -175,7 +186,7 @@ def missing_by_round(by_round: pd.DataFrame, ranked: pd.DataFrame) -> tuple[pd.D
     return means, running
 
 
-def round_color(number: int, last: int) -> Any:
+def round_color(number: int, last: int) -> tuple[float, float, float, float]:
     """A round's colour, early rounds dark (plasma, as the round-score distributions)."""
     return colormaps['plasma'](.85 * (number - 1) / max(last - 1, 1))
 
@@ -186,7 +197,7 @@ def running_text(running: pd.Series) -> str:
 
 
 def rounds_without_an_export_text(by_round: pd.DataFrame) -> str:
-    """The rounds a run's round_psi0 file has no entry for (it funded no state; the table carries the space before), with the seeds."""
+    """The rounds missing from the runs' round_psi0 files (no state funded: the space before carries on), with their seed counts."""
     absent = by_round[by_round.space_of_round != by_round['round']].groupby('round').run.nunique()
     return ('Rounds without an export (the run funded no state; its space is the round before\'s): '
             + '; '.join(f'round {int(r)} in {int(n)} seeds' for r, n in absent.items()) + '. ') if len(absent) else ''
@@ -194,10 +205,7 @@ def rounds_without_an_export_text(by_round: pd.DataFrame) -> str:
 
 def setting_remaining_weight_by_round(study: Study, output: Path, group: Mapping[str, Any], system: str, ranked: pd.DataFrame,
                                       by_round: pd.DataFrame, rows: pd.DataFrame, notes: tuple[str, ...], replicates: tuple[str, ...]) -> Made:
-    """The exact weight each UCSF state still misses after every round (owner, 2026-11-25: "the remaining CI weight per state per round
-    averaged over all replicates"): over the states ranked by their exact weight, the mean over every seed (a seed that has ended keeps its
-    final space) of the missing weight after each round, one colour per round with one-SD bars, the exact weight as the reference line,
-    nothing missing in the band labelled 0."""
+    """The figure of the exact weight each UCSF state still misses after every round: means over every seed, one colour per round."""
     floor = setting_diagnostics.EXACT_WEIGHT_FLOOR
     means, running = missing_by_round(by_round, ranked)
     last = int(running.index.max())
@@ -205,19 +213,21 @@ def setting_remaining_weight_by_round(study: Study, output: Path, group: Mapping
     ax = axes[0, 0]
     shown = ranked[ranked.exact_weight >= floor]
     ax.plot(shown['rank'], shown.exact_weight, color='dimgray', lw=1.0, label='Exact weight of the state (FCI ground state)', zorder=1)
-    # a state in the band labelled 0 once, at the first round after which (almost) nothing of it is missing; it stays there afterwards.
-    # A state whose exact weight is below the floor (right of the dotted line) has nothing to miss: not drawn
+    # a state goes in the zero band once, at the first round after which (almost) nothing of it is missing;
+    # a state whose exact weight is below the floor has nothing to miss: not drawn
     first_without = means[(means.missing < floor) & (means.exact_weight >= floor)].groupby('open_shell_orbitals')['round'].min()
     rises = int((means.sort_values('round').groupby('open_shell_orbitals').missing.diff() > setting_diagnostics.CHECK_TOLERANCE).sum())
+    drawn = []
     for number, g in means.groupby('round'):
         color = round_color(int(number), last)
-        # the rounds of one state side by side within its rank, only where some of the state is diagonalized (else it is on the grey line)
+        # a state's rounds side by side within its rank, only where some of it is diagonalized
         dodge = .8 * (int(number) - (last + 1) / 2) / max(last, 1)
         g = g.assign(x=g['rank'] + dodge)
         left = g[(g.missing >= floor) & (g.missing < g.exact_weight * (1 - 1e-9))]
         nothing = g[g.open_shell_orbitals.map(first_without) == number]
         if left.empty and nothing.empty:
             continue                                                         # a round that changes nothing: no legend entry
+        drawn.append(int(number))
         ax.plot(left.x, left.missing, ls='none', marker='o', markersize=2.6, color=color, label=f'After round {int(number)}', zorder=3)
         plots.error_bars(ax, left.x, left.missing, yerr=left.missing_sd.fillna(0), color=color)
         if len(nothing):
@@ -232,8 +242,6 @@ def setting_remaining_weight_by_round(study: Study, output: Path, group: Mapping
     ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
     plots.legend_below(fig, axes, columns=4)
     totals = means.groupby('round').missing.sum()
-    drawn = sorted({int(n) for n, g in means.groupby('round') if ((g.missing >= floor) & (g.missing < g.exact_weight * (1 - 1e-9))).any()
-                    or (g.open_shell_orbitals.map(first_without) == n).any()})
     unchanged = [int(n) for n in running.index if int(n) not in drawn]
     exports = rounds_without_an_export_text(by_round)
     unchanged_text = (f'Not in the legend, nothing to draw: round{"s" if len(unchanged) > 1 else ""} {", ".join(map(str, unchanged))} (every state '
@@ -256,8 +264,7 @@ def setting_remaining_weight_by_round(study: Study, output: Path, group: Mapping
 
 def setting_remaining_weight_by_round_heat_map(study: Study, output: Path, group: Mapping[str, Any], system: str, ranked: pd.DataFrame,
                                                by_round: pd.DataFrame, rows: pd.DataFrame, notes: tuple[str, ...], replicates: tuple[str, ...]) -> Made:
-    """The same means as :func:`setting_remaining_weight_by_round` as a heat map: a column per state (ranked by exact weight, the states with
-    an exact weight of at least the floor), a row per round, the colour the log10 of the mean missing weight; nothing missing in white."""
+    """The means of :func:`setting_remaining_weight_by_round` as a heat map: a column per state, a row per round, log10 of the missing share."""
     floor = setting_diagnostics.EXACT_WEIGHT_FLOOR
     means, running = missing_by_round(by_round, ranked)
     means = means[means.exact_weight >= floor]
@@ -281,28 +288,25 @@ def setting_remaining_weight_by_round_heat_map(study: Study, output: Path, group
                 notes=notes, replicates=replicates, result=False)
 
 
-def setting_round_scores(study: Study, output: Path, group: Mapping[str, Any], system: str, run_ids: set, rows: pd.DataFrame,
+def setting_round_scores(study: Study, output: Path, group: Mapping[str, Any], system: str, run_ids: set[int], rows: pd.DataFrame,
                          notes: tuple[str, ...], replicates: tuple[str, ...]) -> Made | None:
-    """The older reports' round scores for one setting: per adaptive round, the mean (solid) and median (dashed) over the states of each round
-    score, the figure mean over the seeds with one-SD bars; D_res as its square root, in Ha (the admission threshold is stated on it)."""
+    """Each round score per adaptive round: its mean and median over the states, a figure mean over the seeds; D_res as its root (Ha)."""
     statistics = read(output, 'round_score_statistics')
     statistics = statistics[statistics.run.isin(run_ids)] if len(statistics) else statistics
     if statistics.empty:
         return None
     statistics = statistics.copy()
-    rooted = statistics.score == 'admission_support_residual_norm'
+    rooted = statistics.score.isin([score for score, view in ROUND_SCORE_VIEWS.items() if view.square_root])
     statistics.loc[rooted, ['mean', 'median']] = np.sqrt(statistics.loc[rooted, ['mean', 'median']].clip(lower=0))
     scores = [c for c in ROUND_SCORE_TEXT if c in set(statistics.score)]
-    names = {'score': ('Exact PT allocation score', 'Ha'), 'admission_support_residual_norm': (r'$\sqrt{D_\mathrm{res}}$', 'Ha'),
-             'admission_two_state_energy_lowering': (r'$D_\mathrm{2state}$', 'Ha')}
     fig, axes = plots.grid(1, len(scores), panel=(4.4, 3.6))
     for ax, score in zip(axes[0], scores):
         cell = statistics[statistics.score == score]
         for column, ls, marker in (('mean', '-', 'o'), ('median', '--', 's')):
             mean_line(ax, cell, 'round', column, color='#1F51FF', ls=ls, marker=marker, markersize=3.5, hollow=column == 'median')
-        if score == 'admission_support_residual_norm' and 'admission_threshold' in group['held']:
+        short, unit, square_root = ROUND_SCORE_VIEWS[score]
+        if square_root and 'admission_threshold' in group['held']:
             plots.reference_line(ax, float(np.sqrt(group['held']['admission_threshold'])), 'admission threshold', vertical=False)
-        short, unit = names[score]
         ax.set(yscale='log', xlabel='Adaptive round', ylabel=f'{short} ({unit})')
         ax.xaxis.set_major_locator(MaxNLocator(integer=True))
         ax.set_title(f'{plots.system_title(study, system)}: {short}', fontsize=plots.TITLE_SIZE * .8)
@@ -320,40 +324,37 @@ def setting_round_scores(study: Study, output: Path, group: Mapping[str, Any], s
                 result=False)
 
 
-def setting_score_distribution(study: Study, output: Path, group: Mapping[str, Any], system: str, run_ids: set, rows: pd.DataFrame,
+def setting_score_distribution(study: Study, output: Path, group: Mapping[str, Any], system: str, run_ids: set[int], rows: pd.DataFrame,
                                notes: tuple[str, ...], replicates: tuple[str, ...]) -> Made | None:
-    """The older reports' round-score distribution for one setting: per round score, the fraction of the round's rows (states, pooled over the
-    seeds) in each quarter decade, a line per round; D_res as its square root (Ha)."""
+    """Per round score, the share of each round's states (seeds pooled) in each quarter decade, a line per round; D_res as its root."""
     histogram = read(output, 'setting_diagnostics_score_histogram')
     histogram = histogram[(histogram.setting == group['name']) & histogram.run.isin(run_ids)] if len(histogram) else histogram
     if histogram.empty:
         return None
     scores = [c for c in ROUND_SCORE_TEXT if c in set(histogram.score)]
-    names = {'score': ('Exact PT allocation score', 'Ha'), 'admission_support_residual_norm': (r'$\sqrt{D_\mathrm{res}}$', 'Ha'),
-             'admission_two_state_energy_lowering': (r'$D_\mathrm{2state}$', 'Ha')}
     last = int(histogram['round'].max())
+    first = int(np.searchsorted(SCORE_BIN_EDGES, DISPLAY_FLOOR_LOG10 - 1e-9))          # the first bin drawn
     fig, axes = plots.grid(1, len(scores), panel=(4.4, 3.6))
     hidden = {}
     for ax, score in zip(axes[0], scores):
-        cell, factor = histogram[histogram.score == score], .5 if score == 'admission_support_residual_norm' else 1.0
+        short, unit, square_root = ROUND_SCORE_VIEWS[score]
+        cell, factor = histogram[histogram.score == score], .5 if square_root else 1.0
         for r, rounds in cell.groupby('round'):
             pooled = rounds.groupby(['log10_low', 'log10_high'])['count'].sum().reset_index()
             total = pooled['count'].sum()
             binned = np.zeros(len(SCORE_BIN_EDGES) - 1)
             np.add.at(binned, np.rint((pooled.log10_low.to_numpy() - SCORE_BIN_EDGES[0]) / np.diff(SCORE_BIN_EDGES[:2])).astype(int), pooled['count'])
-            first = int(np.searchsorted(SCORE_BIN_EDGES, DISPLAY_FLOOR_LOG10 - 1e-9))
             hidden[(score, int(r))] = binned[:first].sum() / total
             shown = np.flatnonzero(binned[first:]) + first
-            color = colormaps['plasma'](.85 * (int(r) - 1) / max(last - 1, 1))
+            color = round_color(int(r), last)
             if len(shown):
                 ax.stairs(binned[shown[0]:shown[-1] + 1] / total, 10 ** (factor * SCORE_BIN_EDGES[shown[0]:shown[-1] + 2]), color=color, label=f'Round {int(r)}')
-        if score == 'admission_support_residual_norm' and 'admission_threshold' in group['held']:
+        if square_root and 'admission_threshold' in group['held']:
             plots.reference_line(ax, float(np.sqrt(group['held']['admission_threshold'])), 'admission threshold', vertical=True)
-        short, unit = names[score]
         ax.set(xscale='log', xlabel=f'{short} ({unit})', ylabel='Fraction of the round\'s states')
         ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE * .8)
     plots.legend_below(fig, axes, columns=min(last, 6))
-    counted = '; '.join(f'{names[s][0]} round {r}: {share_text(v)}' for (s, r), v in hidden.items() if v)
+    counted = '; '.join(f'{ROUND_SCORE_VIEWS[s].name} round {r}: {share_text(v)}' for (s, r), v in hidden.items() if v)
     description = (f'{plots.system_title(study, system)}, {group["title"]}: the distribution of each round score over the states of each adaptive round '
                    '(the rows of every seed pooled; bins of a quarter decade; a line per round, early rounds dark): '
                    + '; '.join(ROUND_SCORE_TEXT[s][1] for s in scores) + '. D_res as its square root (Ha); the dotted line: the admission threshold on it. '
@@ -363,17 +364,16 @@ def setting_score_distribution(study: Study, output: Path, group: Mapping[str, A
                 replicates=replicates, result=False)
 
 
-def setting_sector_rounds(study: Study, output: Path, group: Mapping[str, Any], system: str, run_ids: set, rows: pd.DataFrame,
+def setting_sector_rounds(study: Study, output: Path, group: Mapping[str, Any], system: str, run_ids: set[int], rows: pd.DataFrame,
                           notes: tuple[str, ...], replicates: tuple[str, ...]) -> list[Made]:
-    """The older reports' sector figures for one setting: per adaptive round and lead seniority, the shots drawn and the new determinants,
-    the arithmetic mean over the seeds with one-SD bars; one figure per quantity."""
+    """Two figures: the shots drawn and the new determinants per adaptive round and lead seniority (mean over the seeds, one-SD bars)."""
     sectors = read(output, 'sector_shots')
     sectors = sectors[sectors.run.isin(run_ids)] if len(sectors) else sectors
     if sectors.empty:
         return []
     seniorities = sorted(sectors.lead_sen.dropna().unique())
     made = []
-    for column, ylabel, what in (('shots_round', SHOTS_IN_THE_ROUND, 'shots drawn'), ('new_dets_round', 'New determinants in the round', 'new determinants added to the bag')):
+    for column, ylabel, what in SECTOR_QUANTITIES:
         fig, axes = plots.grid(1, 1, panel=(6.0, 4.2))
         ax = axes[0, 0]
         for sen, g in sectors.groupby('lead_sen'):
@@ -393,15 +393,15 @@ def setting_sector_rounds(study: Study, output: Path, group: Mapping[str, Any], 
     return made
 
 
-def setting_error_vs_funded(study: Study, output: Path, group: Mapping[str, Any], system: str, run_ids: set, rows: pd.DataFrame,
+def setting_error_vs_funded(study: Study, output: Path, group: Mapping[str, Any], system: str, run_ids: set[int], rows: pd.DataFrame,
                             notes: tuple[str, ...], replicates: tuple[str, ...]) -> Made | None:
-    """The older reports' error against the funded UCSF states for one setting: per round, the error of the round's intermediate solve (the
-    figure mean over the seeds) against the mean number of states funded so far; the final reported error as a star; the spin in the caption."""
+    """Per round, the error of the round's solve (figure mean over the seeds) against the mean UCSF states funded; the final error a star."""
     metrics, runs_table, links = read(output, 'round_metrics'), read(output, 'round_runs'), read(output, 'round_run_links')
     metrics = metrics[metrics.run.isin(run_ids)] if len(metrics) else metrics
     if metrics.empty or 'E0' not in metrics:
         return None
-    metrics = metrics.merge(runs_table[['run', 'E_ref']], on='run', how='left').assign(round_error=lambda f: (f.E0 - f.E_ref).abs())
+    metrics = metrics.merge(runs_table[['run', 'E_ref']], on='run', how='left')
+    metrics = metrics.assign(round_error=(metrics.E0 - metrics.E_ref).abs())
     fig, axes = plots.grid(1, 1, panel=(6.4, 4.6))
     ax, color = axes[0, 0], '#1F51FF'
     mean = metrics.groupby('round').agg(funded=('n_funded_cumulative', 'mean'), funded_sd=('n_funded_cumulative', 'std')).join(
@@ -433,13 +433,19 @@ def setting_error_vs_funded(study: Study, output: Path, group: Mapping[str, Any]
                 replicates=replicates)
 
 
+# a figure of one setting and system from its states and their ranks
+SettingStatesFigure = Callable[[Study, Path, Mapping[str, Any], str, pd.DataFrame, pd.DataFrame, pd.DataFrame, tuple[str, ...],
+                                tuple[str, ...]], Made]
+# a figure of one setting and system from its runs' round tables; None without data
+SettingRoundsFigure = Callable[[Study, Path, Mapping[str, Any], str, set[int], pd.DataFrame, tuple[str, ...], tuple[str, ...]], Made | None]
+# the figure by the setting's remaining_exact_weight_per_round (any other true value: points)
+REMAINING_WEIGHT_PER_ROUND_FIGURES: dict[str, SettingStatesFigure] = {'points': setting_remaining_weight_by_round,
+                                                                    'heat_map': setting_remaining_weight_by_round_heat_map}
+SETTING_ROUNDS_FIGURES: tuple[SettingRoundsFigure, ...] = (setting_round_scores, setting_score_distribution, setting_error_vs_funded)
+
+
 def rounds_decided_during_the_run_setting_diagnostics(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
-    """``[[rounds_decided_during_the_run.setting_diagnostics]]`` (owner, 2026-11-25: "a set of diagnostic plots for these runs as well, like the
-    previous sqdlab runs"): for each declared setting and system, the older reports' diagnostics of its runs (round scores and their
-    distribution, sector shots and new determinants per round, the error against the funded states with the spin in its caption) as means over
-    its seeds, the shots per UCSF state and, with ``remaining_exact_weight``, the remaining exact weight per state; then the FCI and DMRG
-    seniority weights, as the older reports draw them (they do not depend on the runs). The older figures keyed by R or by the budget N have no
-    such key here: a run of these rounds ends by a threshold."""
+    """Per declared setting and system, the diagnostics of its runs as means over its seeds; then the FCI and DMRG seniority weights."""
     groups = setting_diagnostics.groups(study)
     states_all = read(output, 'setting_diagnostics_states') if groups else pd.DataFrame()
     if states_all.empty:
@@ -451,7 +457,7 @@ def rounds_decided_during_the_run_setting_diagnostics(study: Study, data: pd.Dat
         states, checks = states_all[states_all.setting == group['name']], checks_all[checks_all.setting == group['name']]
         records = links[links.run.isin(set(checks.run))][['jsonl', 'line', 'run']]
         rows = data.merge(records, on=['jsonl', 'line'], how='inner')
-        for system in [s for s in study.systems if s in set(states.system.astype(str))]:
+        for system in systems_of(study, states):
             mine = checks[checks.system.astype(str) == system]
             run_ids, here = set(mine.run), rows[rows.system.astype(str) == system]
             notes = (f'Setting: {group["title"]}', CONFIGURATION_STOP_NOTE)
@@ -462,10 +468,9 @@ def rounds_decided_during_the_run_setting_diagnostics(study: Study, data: pd.Dat
                 made.append(setting_remaining_weight(study, output, group, system, ranked, here, notes, replicates, mine))
             if group.get('remaining_exact_weight_per_round') and len(by_round_all):
                 by_round = by_round_all[(by_round_all.setting == group['name']) & (by_round_all.system.astype(str) == system)]
-                draw = (setting_remaining_weight_by_round_heat_map if group['remaining_exact_weight_per_round'] == 'heat_map'
-                        else setting_remaining_weight_by_round)
+                draw = REMAINING_WEIGHT_PER_ROUND_FIGURES.get(group['remaining_exact_weight_per_round'], setting_remaining_weight_by_round)
                 made.append(draw(study, output, group, system, ranked, by_round, here, notes, replicates))
-            for draw in (setting_round_scores, setting_score_distribution, setting_error_vs_funded):
+            for draw in SETTING_ROUNDS_FIGURES:
                 figure = draw(study, output, group, system, run_ids, here, notes, replicates)
                 if figure is not None:
                     made.append(figure)
