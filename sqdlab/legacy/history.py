@@ -1,15 +1,5 @@
-"""Result-changing commits, and the staleness and regime labels they imply for each run.
-
-Legacy triage for data without a sweep manifest; see ``sqdlab/legacy/__init__.py``.
-Every run carries a [lo, hi] window per clock (``CLOCKS``) bounding when the code of
-that stage was loaded. A :class:`CodeChange` marks runs whose window lies wholly inside its
-*stale region* (``tag``) or straddles its boundary (``tag?``). A ``fix`` makes everything
-before it stale; a ``regression`` makes everything from it until its repair stale (``until``,
-open while unrepaired), which also models a change later reverted. ``at`` is when the commit
-entered the branch the sweeps ran from: its commit time on the first-parent line, else its
-merge time. Sweeps run from the working tree, where code may predate its commit, so a
-window straddling ``at`` is reported as ``tag?`` rather than guessed.
-"""
+"""Result-changing commits, and the stale tags and regime labels they imply for each legacy run (see ``sqdlab/legacy/__init__.py``).
+A change's ``at`` is when it entered the sweeps' branch; sweeps ran from the working tree, so a window straddling ``at`` is ``tag?``."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -28,11 +18,15 @@ CLOCKS: tuple[Clock, ...] = get_args(Clock)
 
 
 def window_cols(clock: Clock) -> tuple[str, str]:
+    """The (lo, hi) column names of a clock's window."""
     return f"{clock}_lo", f"{clock}_hi"
 
 
 @dataclass(frozen=True)
 class CodeChange:
+    """A result-changing commit: a run whose ``clock`` window lies inside its stale region gets ``tag``, one straddling it ``tag?``.
+
+    A ``fix`` makes everything before ``at`` stale; a ``regression`` everything from ``at`` until its repair or revert ``until``."""
     tag: str
     commit: str
     at: datetime
@@ -45,17 +39,21 @@ class CodeChange:
 
     @property
     def stale_region(self) -> tuple[datetime | None, datetime | None]:
+        """[start, end) of the code this change makes stale; None is open."""
         return (None, self.at) if self.kind == "fix" else (self.at, self.until)
 
     def affects(self, df: pd.DataFrame) -> pd.Series:
+        """Whether each row is of the kind of run this change touches."""
         return self.predicate(df).fillna(False).astype(bool)
 
 
 def _en_csf(df: pd.DataFrame) -> pd.Series:
+    """Rows with en-csf angles."""
     return df["angles"].eq("en-csf")
 
 
 def _mp2_clipped(df: pd.DataFrame) -> pd.Series:
+    """Rows with MP2 angles whose orbital energies the clip threshold change touches."""
     return df["angles"].eq("mp2") & df["mp2_clip_sensitive"].fillna(False).astype(bool)
 
 
@@ -101,9 +99,7 @@ CODE_CHANGES: tuple[CodeChange, ...] = (
 )
 CHANGES = {change.tag: change for change in CODE_CHANGES}
 
-# Not a CodeChange: the switch of the adaptive round loop from 1e-4 interior / 1e-8 final
-# solves to one tolerance for every round (ce8462eb) had no measurable effect on the
-# energies (docs/adaptive_scorer_gauge_and_floors.md section 6); it only splits regime A/B.
+# not a CodeChange: one solver tolerance for every round (ce8462eb) moved no energy measurably; it only splits regime A from B
 ROUND_TOLERANCE_UNIFORM = datetime.fromisoformat("2026-09-14T02:25:06-04:00")
 
 
@@ -136,12 +132,10 @@ def stale_tags(df: pd.DataFrame) -> pd.Series:
 
 
 def regime(df: pd.DataFrame) -> pd.Series:
-    """docs/adaptive_scorer_gauge_and_floors.md section 6, per sampling window.
+    """The regime of each row's sampling window: ``-`` for non-adaptive methods, ``ambiguous`` where undecidable.
 
-    Gauge-sensitive scorers: A = pre-fix with the split round tolerance, B = pre-fix with one
-    tolerance, C = fixed. Other adaptive scorers depend only on the tolerance scheme: A (split)
-    or BC (one tolerance). Non-adaptive methods: ``-``. Undecidable windows: ``ambiguous``.
-    """
+    Gauge-sensitive scorers: A before the gauge fix with the split round tolerance, B before it with one, C after it.
+    Other adaptive scorers: A (split tolerance) or BC (one)."""
     lo, hi = (df[c] for c in window_cols("sampled"))
     gauge = classify(lo, hi, *SCORER_GAUGE_FIX.stale_region)
     split_era = classify(lo, hi, None, ROUND_TOLERANCE_UNIFORM)

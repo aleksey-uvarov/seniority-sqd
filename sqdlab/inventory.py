@@ -2,10 +2,8 @@
 
     python -m sqdlab.inventory studies/fe2s2.toml [--no-fci] [--no-legacy] [--experiments a,b]
 
-Writes ``<output_dir>/inventory[_<subset>]/`` (runs.csv, samples.csv, ucj.csv, issues.csv,
-references.csv, round_files.csv, inventory.md) and prints the markdown report. The folder
-is rebuilt from scratch and swapped in whole, so it never mixes two runs' outputs. Legacy
-staleness and regime columns come from ``sqdlab.legacy`` (skip with ``--no-legacy``).
+Writes ``<output_dir>/inventory[_<subset>]/`` (runs, samples, ucj, issues, references and round_files CSV files, inventory.md),
+swapped in whole, and prints the markdown report.
 """
 from __future__ import annotations
 
@@ -17,7 +15,7 @@ import shutil
 import time
 from collections import Counter
 from datetime import datetime
-from typing import Any
+from typing import TextIO
 from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
@@ -31,11 +29,12 @@ from .layout import REPO_ROOT, ROUND_FILE_KINDS, display_path, parse_round_file,
 from .load import LoadReport, load_runs, load_ucj
 from .references import SystemReference, attach_errors, study_references, variational_violations
 
-SPIN_FLAG = 1e-3
-ENERGY_TIE_HA = 1e-9
+SPIN_FLAG = 1e-3        # |<S^2>| above it: a high-spin state
+ENERGY_TIE_HA = 1e-9    # energies within it are one energy
 
 
 def md_table(df: pd.DataFrame, float_format: str = "{:.13g}") -> str:
+    """``df`` as a Markdown table, missing values empty and pipes escaped."""
     if df.empty:
         return "_(none)_\n"
 
@@ -52,19 +51,23 @@ def md_table(df: pd.DataFrame, float_format: str = "{:.13g}") -> str:
 
 
 def _shots(values: pd.Series) -> str:
+    """The distinct shot counts, comma-joined, powers of ten as 1eN."""
     vals = sorted({int(v) for v in values.dropna()})
     return ",".join(f"1e{int(np.log10(v))}" if v > 0 and 10 ** int(np.log10(v)) == v else str(v) for v in vals)
 
 
 def _joined(values: pd.Series) -> str:
+    """The distinct values, sorted and comma-joined."""
     return ",".join(sorted({str(v) for v in values.dropna()}))
 
 
 def _tally(values: pd.Series) -> str:
+    """Each distinct value with its count, as value:count."""
     return ",".join(f"{k}:{v}" for k, v in sorted(Counter(values).items()))
 
 
 def reference_table(refs: dict[str, SystemReference]) -> pd.DataFrame:
+    """The reference energy of every system and frame, with each frame's deviation from its system's."""
     rows = [{"system": name, "frame": "(external)", "E_ref": ref.energy} for name, ref in refs.items() if not ref.frames]
     rows += [{"system": name, "frame": frame, "E_ref": res.energy, "S2": res.s2,
               "dev_from_system_Ha": res.energy - ref.energy, "sha256": res.sha256[:12]}
@@ -73,6 +76,7 @@ def reference_table(refs: dict[str, SystemReference]) -> pd.DataFrame:
 
 
 def coverage(runs: pd.DataFrame) -> pd.DataFrame:
+    """Rows, replicates and shots per cell of the diagonalized runs, with the regime and stale counts when tagged."""
     legacy = {"regimes": ("regime", _tally), "stale_rows": ("stale", lambda s: int(s.ne("").sum()))}
     return (runs.groupby(["condition", "system", "frame", "method", "senset", "pp_rot"], dropna=False)
             .agg(rows=("E_before", "size"), replicates=("replicate", "nunique"), shots=("shots", _shots),
@@ -81,19 +85,16 @@ def coverage(runs: pd.DataFrame) -> pd.DataFrame:
 
 
 def stale_summary(runs: pd.DataFrame) -> pd.DataFrame:
+    """Rows per experiment and stale tag."""
     tags = runs.assign(tag=runs["stale"].str.split(";")).explode("tag")
     tags = tags[tags["tag"].fillna("").ne("")]
     return tags.groupby(["condition", "tag"]).size().rename("rows").reset_index()
 
 
 def zero_variance_cells(runs: pd.DataFrame) -> pd.DataFrame:
-    """Replicated cells whose energies span at most ``ENERGY_TIE_HA``, grouped by shared energy.
+    """Replicated cells whose energies span at most ``ENERGY_TIE_HA``, grouped by shared energy, with a diagnosis.
 
-    One subspace dimension: the sampled support saturated, so every replicate diagonalizes
-    the same matrix. Several dimensions with one energy: the energy does not depend on the
-    subspace, i.e. an exact eigenstate contained in every subspace is its ground state; with
-    <S^2> > 0 that is a high-spin state the subspace's best singlet never undercuts.
-    """
+    One dimension: the support saturated. Several with one energy: an exact eigenstate in every subspace (high-spin if <S^2> > 0)."""
     stats = runs.groupby(list(CELL), dropna=False).agg(
         n=("E_before", "size"), E=("E_before", "mean"), span=("E_before", lambda e: e.max() - e.min()),
         dim=("dim", "first"), S2=("S2", "mean")).reset_index()
@@ -115,8 +116,7 @@ def zero_variance_cells(runs: pd.DataFrame) -> pd.DataFrame:
 
 
 def seed_collisions(runs: pd.DataFrame) -> pd.DataFrame:
-    """(cell, replicate) folders holding more than one sample: extra runs (a re-run with a new
-    seed, or the same seed launched twice) that would be averaged in as separate replicates."""
+    """(cell, replicate) folders holding more than one sample, which would be averaged in as separate replicates."""
     per_rep = runs.groupby([*CELL, "replicate"], dropna=False).agg(rows=("E_before", "size"),
                                                                     seeds=("seed", "nunique"))
     bad = per_rep[per_rep["rows"] > 1].reset_index()
@@ -125,6 +125,7 @@ def seed_collisions(runs: pd.DataFrame) -> pd.DataFrame:
 
 
 def spin_audit(runs: pd.DataFrame) -> pd.DataFrame:
+    """Per experiment, system and method: the rows without <S^2> or with <S^2> above SPIN_FLAG."""
     s2 = runs["S2"]
     return (runs.assign(no_spin_data=s2.isna(), high_spin=s2.abs().gt(SPIN_FLAG))
             .groupby(["condition", "system", "method"])
@@ -134,15 +135,17 @@ def spin_audit(runs: pd.DataFrame) -> pd.DataFrame:
 
 
 def ucj_coverage(ucj: pd.DataFrame) -> pd.DataFrame:
+    """Rows, replicates and shots per UCJ-SQD curve."""
     return (ucj.groupby(["source", "system", "frame", "reps", "split_spins", "pp_rot"])
             .agg(rows=("E_before", "size"), replicates=("replicate", "nunique"), shots=("shots", _shots))
             .reset_index())
 
 
 def round_file_coverage(study: Study, experiments: Sequence[str], report: LoadReport) -> pd.DataFrame:
+    """Per experiment: its round and allocation files by kind, and the names that do not parse."""
     rows = []
     for name in experiments:
-        counts: Counter = Counter()
+        counts: Counter[str] = Counter()
         unparsed: list[str] = []
         root = REPO_ROOT / study.experiments[name].path
         for path in walk_files(root, (".csv", ".txt"), study.exclude_dirs, partial(report.add, name)):
@@ -164,11 +167,13 @@ _VERSION = re.compile(r"\.v(\d+)$")
 
 
 def _version_ns(path: Path) -> int | None:
+    """The snapshot time (ns) in a version directory's name, None when it has none."""
     match = _VERSION.search(path.name)
     return int(match.group(1)) if match else None
 
 
-def _acquire(fh: Any, timeout: float) -> None:
+def _acquire(fh: TextIO, timeout: float) -> None:
+    """Take an exclusive lock on ``fh``, retrying until ``timeout`` seconds pass."""
     deadline = time.monotonic() + timeout
     while True:
         try:
@@ -181,13 +186,9 @@ def _acquire(fh: Any, timeout: float) -> None:
 
 
 def publish(target: Path, files: dict[str, pd.DataFrame | str], *, snapshot_ns: int) -> bool:
-    """Publish ``files`` as the report ``target`` (a symlink to a versioned directory).
+    """Publish ``files`` as ``target``, a symlink to a directory named by ``snapshot_ns``; False when a newer snapshot is published.
 
-    Versions are named by ``snapshot_ns``, when their data was loaded, and a snapshot older
-    than the published one is refused (returns False), so concurrent runs can never move the
-    report back in time. The newest ``KEEP_VERSIONS`` are kept; readers should resolve the
-    symlink once and read every file from that directory. Publishers are serialized by a
-    lock file."""
+    Publishers are serialized by a lock file; the newest KEEP_VERSIONS are kept, so a reader resolves the link once."""
     parent = target.parent
     parent.mkdir(parents=True, exist_ok=True)
     with (parent / f".{target.name}.lock").open("a") as lock:
@@ -222,6 +223,7 @@ def publish(target: Path, files: dict[str, pd.DataFrame | str], *, snapshot_ns: 
 
 
 def run(study: Study, *, fci: bool = True, legacy: bool = True, experiments: list[str] | None = None) -> str:
+    """Write and publish the inventory of ``experiments`` (default: every QSENSE one) and return its Markdown."""
     snapshot_ns = time.time_ns()
     qsense = [name for name, exp in study.experiments.items() if exp.driver == "qsense"]
     names = list(dict.fromkeys(experiments or qsense))
@@ -276,6 +278,7 @@ def run(study: Study, *, fci: bool = True, legacy: bool = True, experiments: lis
 
 
 def main(argv: list[str] | None = None) -> None:
+    """The command line (the module docstring)."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("study", type=Path)
     parser.add_argument("--no-fci", action="store_true", help="skip reference energies (and variational checks)")

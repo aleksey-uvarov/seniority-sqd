@@ -11,12 +11,15 @@ import fcntl
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 import warnings
 
 import numpy as np
 
 
-def load_preparation(bundle, fcidump, *, allow_nonconverged=False):
+def load_preparation(bundle: str | Path, fcidump: str | Path, *, allow_nonconverged: bool = False
+                     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
+    """(t1, t2, C[input, reference], metadata) of a preparation, checked against the FCIDUMP's hash, C's orthogonality and the shapes."""
     with np.load(bundle, allow_pickle=False) as data:
         metadata = json.loads(str(data['metadata']))
         if metadata['fcidump_sha256'] != hashlib.sha256(Path(fcidump).read_bytes()).hexdigest():
@@ -40,7 +43,7 @@ def load_preparation(bundle, fcidump, *, allow_nonconverged=False):
     return t1, t2, rotation, metadata
 
 
-def prepare(fcidump, cache_dir, reference, *, allow_nonconverged=False):
+def prepare(fcidump: str | Path, cache_dir: str | Path, reference: str, *, allow_nonconverged: bool = False) -> Path:
     """One cached initialization per Hamiltonian/reference, shared by all replicates."""
     from pyscf.tools import fcidump as fd
     from make_fcidump_and_ccsd import freeze_reference_from_fcidump, run_ccsd
@@ -79,7 +82,8 @@ def prepare(fcidump, cache_dir, reference, *, allow_nonconverged=False):
     return bundle
 
 
-def main():
+def main() -> None:
+    """The command line: ``python -m sqdlab.prepare_ucj <fcidump> --reference input|hf``."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('fcidump')
     parser.add_argument('--reference', choices=('input', 'hf'), required=True)
