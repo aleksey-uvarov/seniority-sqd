@@ -3,7 +3,7 @@ scorer, the variants, UCJ-SQD reps and HCI seeds."""
 from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 import pandas as pd
 from matplotlib.axes import Axes
 from . import plots
@@ -15,6 +15,18 @@ from .figures_shared import (admission_scorers, allocation_and_draw_notes, color
                              experiment_labels, figure_hci, filter_text, hci_curves, hci_options, headline_text, line_styles, Made, panels,
                              scorer_curves, seniority_sets, short_scorer_notes, SHOTS, slug, stacked, style_note, subset_cells, subset_selection,
                              systems_of, ucj_best, ucj_draw, ucj_names, uniform_curve, variant_curves)
+
+
+class CostAxis(NamedTuple):
+    """An axis the error figures are drawn against."""
+    column: str
+    label: str
+    phrase: str          # in the caption: "against <phrase>"
+    file_word: str       # in the file name: "error_vs_<file_word>_..."
+
+
+COST_AXES: tuple[CostAxis, ...] = (CostAxis('shots', SHOTS, 'shots', 'shots'),
+                                   CostAxis('mean_dim', DIMENSION, 'the diagonalized dimension', 'dimension'))
 
 
 def figure_groups(cells: pd.DataFrame, *, by_angles: bool, by_scorer: bool) -> list[tuple[str, str, pd.DataFrame]]:
@@ -113,8 +125,8 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
         return draw
 
     caption_note = study.sections.get('benchmark', {}).get('headline_caption_note', '')     # what the curves cannot show (Fe2S2: the uniform floor)
-    for x, axis, what in (('shots', SHOTS, 'shots'), ('mean_dim', DIMENSION, 'the diagonalized dimension')):
-        one(f'benchmark/error_vs_{"shots" if x == "shots" else "dimension"}_headline', f'Error of the declared headline scorer and the UCJ-SQD baseline'
+    for x, axis, what, file_word in COST_AXES:
+        one(f'benchmark/error_vs_{file_word}_headline', f'Error of the declared headline scorer and the UCJ-SQD baseline'
             + (' and HCI' if x == 'mean_dim' else '') + ', and uniform shot allocation (non-adaptive: equal shots for every state of its seniority set)'
             + (', and adaptive shot allocation over a fixed set of sectors (every sector from round 1, benchmark.fixed_sectors)' if len(fixed) else '')
             + (', and the headline with flat draws within each state (probability 1/n for each determinant a state lists, instead of $|c|^2$; '
@@ -130,8 +142,8 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
     split = dict(by_angles=options.get('by_angles', True), by_scorer=options.get('by_scorer', False))
     for suffix, title, group in (figure_groups(cells, **split) if len(cells) else []):
         of = f' ({title})' if title else ''
-        for x, axis, what in (('shots', SHOTS, 'shots'), ('mean_dim', DIMENSION, 'the diagonalized dimension')):
-            one(f'diagnostics/error_vs_{"shots" if x == "shots" else "dimension"}_all_scorers{suffix}',
+        for x, axis, what, file_word in COST_AXES:
+            one(f'diagnostics/error_vs_{file_word}_all_scorers{suffix}',
                 f'Error of every scorer at every round count of the main-analysis subset{of} (colour: scorer; {style_note(admission)}), with the UCJ-SQD '
                 f'baseline' + (' and HCI (dashed vertical line: the dimension of the full seniority sectors; dotted: the Hilbert space)' if x == 'mean_dim' else '')
                 + f', against {what}. {error_bar_note()}', error_vs(x, group), xlabel=axis,
@@ -158,8 +170,8 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
                     dimension_lines(ax, study, system, sub(variants, system))
             return draw
 
-        for x, axis, what in (('shots', SHOTS, 'shots'), ('mean_dim', DIMENSION, 'the diagonalized dimension')):
-            one(f'benchmark/error_vs_{"shots" if x == "shots" else "dimension"}_variants',
+        for x, axis, what, file_word in COST_AXES:
+            one(f'benchmark/error_vs_{file_word}_variants',
                 f'Error of every QSENSE configuration that [benchmark.variants] keeps, the headline among them (colour: experiment; marker: scorer; '
                 f'{style_note(admission)}' + ('; open markers: every round count but the smallest' if admission and len(styles) > 1 else '')
                 + '), with the UCJ-SQD baseline' + (' and HCI' if x == 'mean_dim' else '') + f', and uniform shot allocation over every '
