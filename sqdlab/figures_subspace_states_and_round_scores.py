@@ -1,9 +1,7 @@
-"""The figures of the subspace states by round (sqdlab.round_states, sqdlab.baseline_states, sqdlab.preparation_states) and of the round
-scores (``figures/diagnostics/``): the infidelity and the expected subspace energy by round, one against the other, and the statistics and
-distribution of the allocation and admission scores per round.
-"""
+"""Per-round figures of the subspace states and round scores (``figures/diagnostics/``): infidelity, expected energy, one against the
+other, score statistics and distributions."""
 from __future__ import annotations
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import re
 import textwrap
 from pathlib import Path
@@ -37,7 +35,7 @@ EXPECTED_TERMS = ('Expected subspace energy E_alloc[E_0] of round r: the mean, o
 EXPECTED_ERROR = r'$E_\mathrm{alloc}[E_0] - E_\mathrm{FCI}$ (Ha)'
 NO_STATES_NOTE = ('Only runs since 2026-10-24 (and the reruns of [diagnostics] subspace_state_roots) saved their states: a budget missing '
                   'from a panel has no saved states, not no result (the energies of every run are in the benchmark figures).')
-ROUND_SCORE_TEXT = {'score': ('Shot allocation score', 'the shot allocation score of every active state (rounds 2..R; the run\'s allocation scorer, '
+ROUND_SCORE_TEXT: dict[str, tuple[str, str]] = {'score': ('Shot allocation score', 'the shot allocation score of every active state (rounds 2..R; the run\'s allocation scorer, '
                               'exact PT here: the Epstein-Nesbet lowering, against psi_0 of the previous round, of the state\'s determinants not yet drawn), Ha'),
                     'admission_support_residual_norm': ('Sector admission score D_res', 'the sector admission score D_res of every candidate state: the sum, '
                                                         'over its determinants d outside the bag, of <d|H|psi_0>^2 against psi_0 of the previous round '
@@ -46,29 +44,28 @@ ROUND_SCORE_TEXT = {'score': ('Shot allocation score', 'the shot allocation scor
                                                             'state (the lowering of a 2 x 2 diagonalization of psi_0 with the candidate\'s residual direction), Ha')}
 
 
-SCORE_SHORT = {'score': ('exact PT allocation score', 'Ha'), 'admission_support_residual_norm': (r'$D_\mathrm{res}$', 'Ha$^2$'),
+SCORE_SHORT: dict[str, tuple[str, str]] = {'score': ('exact PT allocation score', 'Ha'), 'admission_support_residual_norm': (r'$D_\mathrm{res}$', 'Ha$^2$'),
                'admission_two_state_energy_lowering': (r'$D_\mathrm{2state}$', 'Ha')}
 DISPLAY_FLOOR_LOG10 = -16        # admission scores at or below 1e-16 (numerical zeros: symmetry-forbidden couplings) are counted, not drawn
 
 
-def budget_color(shots: float) -> Any:
+def budget_color(shots: float) -> tuple[float, float, float, float]:
     """One colour per shot budget, the same in every figure: viridis by log10 of the shots between 1e4 and 1e8."""
     return colormaps['viridis'](.05 + .8 * float(np.clip((np.log10(shots) - 4) / 4, 0, 1)))
 
 
 def gaps_of(rows: pd.DataFrame, by: list[str], y: str) -> int:
-    """How many points (groups of ``rows`` by ``by``) have a value of ``y`` at or below zero, so no geometric mean (none under the
-    arithmetic mean)."""
+    """How many points (groups of ``rows`` by ``by``) have ``y`` at or below zero, so no geometric mean; 0 under the arithmetic mean."""
     return int((rows.groupby(by)[y].min() <= 0).sum()) if len(rows) and stats.FIGURE_ERROR_MEAN == 'geometric' else 0
 
 
 def seeds_mean_text() -> str:
-    """What a seed-averaged point of the per-round figures is (owner, 2026-11-23: the mean only, no seed drawn)."""
+    """The caption clause saying what a seed-averaged point of the per-round figures is."""
     return f'each point the {stats.figure_error_mean_text()} over the seeds with one-SD error bars (no seed drawn)'
 
 
 def gap_text(gaps: Mapping[str, int]) -> str:
-    """The caption sentence for the points without a geometric mean, per panel (exact counts); empty when every point has one."""
+    """The caption sentence counting, per panel, the points without a geometric mean; empty when every point has one."""
     named = [f'{name}: {n}' for name, n in gaps.items() if n]
     if not named:
         return ''
@@ -77,8 +74,7 @@ def gap_text(gaps: Mapping[str, int]) -> str:
 
 
 def state_arms(study: Study, frame: pd.DataFrame) -> list[tuple[tuple, str, pd.DataFrame]]:
-    """The configurations of ``frame``, one panel each (experiment, shot allocation scorer and seniority set; ``frame`` has its ``scorer``,
-    ``analysis.add_scorer``; nothing is pooled), with a wrapped panel title naming the scorer and the set when they vary."""
+    """``(key, title, rows)`` per configuration (experiment, scorer, seniority set) of ``frame``, titled by what varies; ``frame`` has ``scorer``."""
     labels, several, sets = experiment_labels(study), frame['scorer'].nunique() > 1, frame['senset'].nunique() > 1 if 'senset' in frame else False
     keys = ['condition', 'scorer', *(['senset'] if 'senset' in frame else [])]
     return [(key, textwrap.fill(labels.get(rows['condition'].iloc[0], rows['condition'].iloc[0])
@@ -88,23 +84,21 @@ def state_arms(study: Study, frame: pd.DataFrame) -> list[tuple[tuple, str, pd.D
 
 
 def budget_mean_lines(ax: Axes, rows: pd.DataFrame, x: str, y: str) -> int:
-    """Each shot budget of ``rows`` (one round count): the figure mean over its seeds as a line with one-SD error bars (:func:`mean_line`).
-    Returns how many points have no mean (a seed at or below zero under the geometric mean)."""
+    """Draws each budget's seed mean of ``y`` against ``x`` (one round count); returns how many points have no mean."""
     for shots, cell in rows.groupby('shots'):
         mean_line(ax, cell, x, y, color=budget_color(shots))
     return gaps_of(rows, ['shots', x], y)
 
 
 def budget_legend(ax: Axes, frame: pd.DataFrame) -> None:
-    """One legend entry per shot budget; its seeds per panel are in the box and the caption (seed_lines)."""
+    """One legend entry per shot budget of ``frame``."""
     for shots in sorted(frame['shots'].unique()):
         ax.plot([], [], ls='-', marker='o', color=budget_color(shots), label=f'{shots_label(shots)} shots')
 
 
-def round_count_panels(study: Study, frame: pd.DataFrame, count: Any, *, sharex: bool = False) -> tuple[pd.DataFrame, list, Figure, np.ndarray]:
-    """The rows of ``frame`` at ``count`` rounds and their panels, a panel per system (and experiment, when the figure holds several; at
-    most three a row), on one y scale (owner, 2026-10-24: the three N2 stretches side by side, a figure per number of rounds). No title above
-    the panels (owner, 2026-10-28): a figure of one experiment names it in its caption (one_experiment_notes)."""
+def round_count_panels(study: Study, frame: pd.DataFrame, count: float, *,
+                       sharex: bool = False) -> tuple[pd.DataFrame, list[tuple[str, tuple, str, pd.DataFrame]], Figure, np.ndarray]:
+    """The rows at ``count`` rounds, their panels (system, key, title, rows) three a row on one y scale, the figure and its axes."""
     at = frame[frame['rounds'] == count]
     several = at[[c for c in ('condition', 'scorer', 'senset') if c in at]].drop_duplicates().shape[0] > 1
     cells = [(system, key, textwrap.fill(plots.system_title(study, system) + (f': {title}' if several else ''), 60, break_on_hyphens=False), rows)
@@ -116,7 +110,7 @@ def round_count_panels(study: Study, frame: pd.DataFrame, count: Any, *, sharex:
 
 
 def one_experiment_notes(study: Study, at: pd.DataFrame) -> tuple[str, ...]:
-    """The experiment of a round_count_panels figure that holds one, as a caption line (its panel titles name only the system)."""
+    """The caption line naming the experiment of a figure that holds one (its panel titles name only the system)."""
     arms = state_arms(study, at)
     return (' '.join(arms[0][1].split()),) if len(arms) == 1 else ()
 
@@ -128,7 +122,7 @@ def rotated_finals(states: pd.DataFrame) -> pd.DataFrame:
     return states[(states.state == 'final_after_rotation') & states['rounds'].notna()]
 
 
-def finals_of(final: pd.DataFrame, system: str, key: tuple, count: Any) -> pd.DataFrame:
+def finals_of(final: pd.DataFrame, system: str, key: tuple, count: float) -> pd.DataFrame:
     """The rotated final states of one panel (``key``: its configuration, :func:`state_arms`) at ``count`` rounds."""
     rows = final[(final.system == system) & (final['rounds'] == count)]
     for column, value in zip(('condition', 'scorer', 'senset'), key):
@@ -136,9 +130,8 @@ def finals_of(final: pd.DataFrame, system: str, key: tuple, count: Any) -> pd.Da
     return rows
 
 
-def rotation_gain_text(study: Study, states: pd.DataFrame, count: Any) -> str:
-    """How much the final orbital rotation lowers the energy error of the runs at ``count`` rounds, per system: the least and the most, as a
-    share of the error before the rotation (per-system bounds, not one range over every system; owner rule)."""
+def rotation_gain_text(study: Study, states: pd.DataFrame, count: float) -> str:
+    """Per system, the least and most share of the energy error the final rotation removes at ``count`` rounds, as a caption clause."""
     finals = states[states.state.isin(['final_before_rotation', 'final_after_rotation']) & (states['rounds'] == count)]
     run = [c for c in ('system', 'condition', 'scorer', 'shots', 'seed', 'file') if c in finals]       # one run: its before and after states
     wide = finals.pivot_table(index=run, columns='state', values='energy_error', aggfunc='first').dropna()
@@ -152,9 +145,7 @@ def rotation_gain_text(study: Study, states: pd.DataFrame, count: Any) -> str:
 
 
 def estimate_check_text(cells: list[tuple[Any, Any, str, pd.DataFrame]]) -> str:
-    """How the realized round energies sit against the first-order estimate, per panel (system and configuration, as round_count_panels gives
-    them): the lowest and the highest, over the panel's runs and rounds, of (E_0 - E_alloc) / first_order_sd and of
-    realized_first_order_error (per-panel bounds, not one range over every system; owner rule)."""
+    """Per panel, the extremes of (E_0 - E_alloc) / first_order_sd and of realized_first_order_error, as a caption sentence."""
     position, miss = [], []
     for _, _, title, rows in cells:
         name = ' '.join(title.split())
@@ -174,13 +165,11 @@ def estimate_check_text(cells: list[tuple[Any, Any, str, pd.DataFrame]]) -> str:
                'estimate cancels except for its draw-to-draw part' if miss else '') + '.')
 
 
-ANGLE_REFERENCE_TEXT = {'fixed_reference': 'fixed-reference angles', 'previous_round_psi0': r'$\psi_0$ angles (referenced to the previous round)'}
+ANGLE_REFERENCE_TEXT: dict[str, str] = {'fixed_reference': 'fixed-reference angles', 'previous_round_psi0': r'$\psi_0$ angles (referenced to the previous round)'}
 
 
 def angle_reference_parts(output: Path, frame: pd.DataFrame) -> list[tuple[str, str, pd.DataFrame]]:
-    """``frame`` (one round count) split by the EN-CSF angle reference of its experiments when it holds several: a figure per angle reference
-    instead of one with every panel (owner, 2026-10-26: too many panels, split by a natural factor). Each part is (file name token, caption
-    clause, rows); one part without a token when there is one reference, or when an experiment ran with several (round_runs.csv)."""
+    """``frame`` split by its experiments' EN-CSF angle reference as (file token, caption clause, rows); one plain part unless split cleanly."""
     runs = read(output, 'round_runs')
     if frame.empty or 'condition' not in frame or not {'condition', 'en_csf_angle_reference'} <= set(runs):
         return [('', '', frame)]
@@ -194,9 +183,7 @@ def angle_reference_parts(output: Path, frame: pd.DataFrame) -> list[tuple[str, 
 
 
 def admission_parts(output: Path, frame: pd.DataFrame) -> list[tuple[str, str, pd.DataFrame]]:
-    """``frame`` split by the sector admission of its experiments, the admission scorer and its threshold (round_runs.csv), when it holds
-    several: a figure per admission instead of a panel each (owner, 2026-10-27: too many panels). The experiments without admission (fixed
-    sectors) are one part, without a token (their file name already says fixed sectors). Each part is (file name token, caption clause, rows)."""
+    """``frame`` split by its experiments' admission scorer and threshold as (file token, caption clause, rows); fixed sectors get no token."""
     runs = read(output, 'round_runs')
     if frame.empty or 'condition' not in frame or not {'condition', 'sector_admission_scorer', 'sector_admission_threshold'} <= set(runs):
         return [('', '', frame)]
@@ -211,17 +198,22 @@ def admission_parts(output: Path, frame: pd.DataFrame) -> list[tuple[str, str, p
             (f'_admission_{v}', f', {plots.level_label(v, "sector_selection")}', frame[level == v]) for v in dict.fromkeys(level)]
 
 
+# each splits a figure's rows into (file token, caption clause, rows); a new split is a new entry
+STATE_FIGURE_SPLITS: tuple[Callable[[Path, pd.DataFrame], list[tuple[str, str, pd.DataFrame]]], ...] = (angle_reference_parts, admission_parts)
+
+
 def state_figure_parts(output: Path, frame: pd.DataFrame) -> list[tuple[str, str, pd.DataFrame]]:
-    """``frame`` (one round count) split into the figures of a per-round state family: by angle reference, then by sector admission."""
-    return [(angle_token + token, angle_clause + clause, part)
-            for angle_token, angle_clause, angles in angle_reference_parts(output, frame)
-            for token, clause, part in admission_parts(output, angles)]
+    """``frame`` (one round count) split by each of STATE_FIGURE_SPLITS in turn, their tokens and clauses joined in that order."""
+    parts = [('', '', frame)]
+    for split in STATE_FIGURE_SPLITS:
+        parts = [(token + more_token, clause + more_clause, rows)
+                 for token, clause, part in parts
+                 for more_token, more_clause, rows in split(output, part)]
+    return parts
 
 
 def headline_arms(output: Path, frame: pd.DataFrame, selection: Mapping[str, Any]) -> pd.DataFrame:
-    """The rows of ``frame`` the per-round state figures draw: the headline's shot allocation scorer (its method and amplitude access) and
-    the EN-CSF angle reference of the headline experiment (round_runs.csv) (owner, 2026-10-27: uniform allocation gives nearly the same
-    states; no fixed-reference angles); every row without a declared headline."""
+    """The rows the per-round state figures draw: the headline's scorer and angle reference; every row without a declared headline."""
     frame = restrict(frame, {k: selection[k] for k in ('method', 'amp_access') if k in selection})
     runs = read(output, 'round_runs')
     if 'condition' not in selection or frame.empty or not {'condition', 'en_csf_angle_reference'} <= set(runs):
@@ -232,19 +224,18 @@ def headline_arms(output: Path, frame: pd.DataFrame, selection: Mapping[str, Any
 
 
 def headline_arms_text(at: pd.DataFrame, selection: Mapping[str, Any], name: str) -> str:
-    """The caption sentence of the rows headline_arms kept (``at``: a figure's rows; ``name``: the csv with the others)."""
+    """The caption sentence naming the rows headline_arms kept; ``name``: the csv with the others."""
     if not selection:
         return ''
     scorer = plots.allocation_label(at.scorer.iloc[0])
     return f'{scorer[:1].upper()}{scorer[1:]} and the headline\'s angle reference only (the other scorers and angle references are in {csv_file(name)}). '
 
 
-HCI_STATE_MARKERS = {'hf': dict(marker='D'), 'af': dict(marker='D', mfc='none')}          # the HCI seed: the HF determinant, the AF pair
+HCI_STATE_MARKERS: dict[str, dict[str, str]] = {'hf': dict(marker='D'), 'af': dict(marker='D', mfc='none')}          # the HCI seed: the HF determinant, the AF pair
 
 
-def nearest_hci(states: pd.DataFrame, system: str, frame: Any, size: float) -> pd.DataFrame:
-    """For each HCI seed, the converged HCI state of ``system`` (csv/baseline_state_fidelity.csv) nearest ``size`` determinants, by the ratio of
-    the sizes (in the panel's ``frame`` when HCI ran in it)."""
+def nearest_hci(states: pd.DataFrame, system: str, frame: str | None, size: float) -> pd.DataFrame:
+    """Per HCI seed, the converged HCI state of ``system`` nearest ``size`` determinants by size ratio, in ``frame`` when HCI ran there."""
     hci = states[(states.state == 'hci') & (states.system == system)] if len(states) else states
     if hci.empty:
         return hci
@@ -254,13 +245,9 @@ def nearest_hci(states: pd.DataFrame, system: str, frame: Any, size: float) -> p
     return hci.assign(distance=distance).sort_values('distance', kind='stable').drop_duplicates('hci_seed').drop(columns='distance')
 
 
-def draw_baselines(ax: Axes, states: pd.DataFrame, system: str, rows: pd.DataFrame, count: Any, y: str) -> list[dict]:
-    """The baselines of one panel of a per-round state figure at ``count`` rounds (sqdlab.baseline_states): the UCJ circuit state as a line named
-    on it, the UCJ-SQD final state (the figure mean over its seeds with one-SD error bars, a square around R + 0.5) and, for each shot budget of
-    ``rows`` (the panel's runs), the converged HCI state nearest in size to the subspace of round R (the arithmetic mean over the seeds,
-    owner 2026-11-23; diamonds around R + 0.8, hollow from the AF seed), coloured
-    by the budget and side by side by budget (several budgets can match the same HCI state). ``y``: infidelity or energy_error. Returns the HCI
-    matches (budget, seed, HCI size over ours, <S^2>) for the caption."""
+def draw_baselines(ax: Axes, states: pd.DataFrame, system: str, rows: pd.DataFrame, count: float, y: str) -> list[dict[str, Any]]:
+    """Draws a panel's UCJ circuit line, UCJ-SQD squares and nearest-HCI diamonds per budget; returns the HCI matches for the caption.
+    y: ``infidelity`` or ``energy_error``."""
     mine = states[states.system == system] if len(states) else states
     if mine.empty:
         return []
@@ -281,7 +268,7 @@ def draw_baselines(ax: Axes, states: pd.DataFrame, system: str, rows: pd.DataFra
     return matches
 
 
-def baseline_legend(ax: Axes, states: pd.DataFrame, matches: Mapping[str, list[dict]]) -> None:
+def baseline_legend(ax: Axes, states: pd.DataFrame, matches: Mapping[str, list[dict[str, Any]]]) -> None:
     """The legend entries of the UCJ-SQD squares and the HCI diamonds (the UCJ circuit line is named on the line)."""
     ucj = states[states.state == 'ucj_sqd'] if len(states) else states
     if len(ucj):
@@ -293,8 +280,7 @@ def baseline_legend(ax: Axes, states: pd.DataFrame, matches: Mapping[str, list[d
 
 
 def baseline_seed_lines(study: Study, states: pd.DataFrame, systems: list[str]) -> list[str]:
-    """The exact UCJ-SQD seed count per system of every shot budget the figure's ``systems`` draw (the box and the caption), as seed_lines
-    gives the runs': ``UCJ-SQD seeds: 1e5: 5; 1e8: 5 (N2 1.10 Å), 4 (N2 2.50 Å)``."""
+    """The UCJ-SQD seed count per budget and system of ``systems``, worded as seed_lines words the runs', for the box and caption."""
     ucj = states[(states.state == 'ucj_sqd') & states.system.isin(systems)] if len(states) else states
     if ucj.empty:
         return []
@@ -306,9 +292,8 @@ def baseline_seed_lines(study: Study, states: pd.DataFrame, systems: list[str]) 
     return ['UCJ-SQD seeds: ' + '; '.join(texts)]
 
 
-def baseline_text(study: Study, states: pd.DataFrame, systems: list[str], matches: Mapping[str, list[dict]]) -> str:
-    """The caption sentences of the baselines a per-round state figure of ``systems`` draws (``matches``: draw_baselines' HCI matches by panel
-    title)."""
+def baseline_text(study: Study, states: pd.DataFrame, systems: list[str], matches: Mapping[str, list[dict[str, Any]]]) -> str:
+    """The caption sentences of the baselines a per-round state figure draws; ``matches``: draw_baselines' HCI matches by panel title."""
     states = states[states.system.isin(systems)] if len(states) else states
     if states.empty:
         return ''
@@ -335,11 +320,8 @@ PREPARATION_TEXT = ('Dashed lines, open circles: the QSENSE states the round dre
                     'the shots of rounds 1..R together, the counterpart of the UCJ circuit state, which draws every shot from one state.')
 
 
-def draw_preparations(ax: Axes, preparations: pd.DataFrame, rows: pd.DataFrame, count: Any) -> None:
-    """1 - F_prep (csv/preparation_state_fidelity.csv) of the runs ``rows`` draws psi_0 of: of each round's shots (scope ``round``), the
-    figure mean over their seeds per shot budget as a dashed line with one-SD error bars, a point with a seed whose F_prep is not reported
-    having none; and of the shots of the whole run (scope ``through_round`` at round ``count``), the mean as an open pentagon at R + 0.25, side
-    by side by budget."""
+def draw_preparations(ax: Axes, preparations: pd.DataFrame, rows: pd.DataFrame, count: float) -> None:
+    """Draws 1 - F_prep of the runs of ``rows``: per round as dashed lines, of the whole run as open pentagons at R + 0.25."""
     if preparations.empty:
         return
     these = preparations[preparations.history_file.isin(set(rows.history_file))]
@@ -355,9 +337,7 @@ def draw_preparations(ax: Axes, preparations: pd.DataFrame, rows: pd.DataFrame, 
 
 
 def infidelity_by_round(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """1 - F of psi_0 against the round and of the rotated final state, the headline's scorer and angle reference only (headline_arms), one
-    figure per number of rounds R and sector admission (state_figure_parts), a panel per system; with the baselines (draw_baselines) and
-    1 - F_prep of the QSENSE states each round and the whole run drew from (draw_preparations), when computed."""
+    """1 - F of psi_0 by round and of the rotated final state, with baselines and preparations; a figure per R and part, a panel per system."""
     states = read(output, 'round_state_fidelity')
     if states.empty:
         return []
@@ -374,8 +354,7 @@ def infidelity_by_round(study: Study, output: Path, selection: Mapping[str, Any]
                 gaps[' '.join(title.split())] = budget_mean_lines(ax, rows, 'round', 'infidelity')
                 draw_preparations(ax, preparations, rows, count)
                 matches[' '.join(title.split())] = draw_baselines(ax, baselines, system, rows, count, 'infidelity')
-                after = finals_of(final, system, key, count)
-                for shots, cell in after.groupby('shots'):
+                for shots, cell in finals_of(final, system, key, count).groupby('shots'):
                     mean_line(ax, cell.assign(at=count + .25), 'at', 'infidelity', color=budget_color(shots), ls='none', marker='*', markersize=10)
                 ax.set(yscale='log', xlabel='Adaptive round', ylabel=r'Infidelity $1 - F$, $F = |\langle\Psi_\mathrm{FCI}|\psi\rangle|^2$' if ax is axes[0, 0] else '')
                 ax.set_xticks(range(int(rows['round'].min()), int(count) + 1))         # the rounds only: the markers right of R are not a round
@@ -407,9 +386,7 @@ def infidelity_by_round(study: Study, output: Path, selection: Mapping[str, Any]
 
 
 def expected_energy_by_round(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """E_alloc[E_0] - E_FCI against the round, the headline's scorer and angle reference only (headline_arms), one figure per number of
-    rounds R and sector admission (state_figure_parts) with a panel per system on one y scale; the realized E_0 - E_FCI as open markers
-    and the final energy after the orbital rotation as stars at R + 0.25."""
+    """E_alloc[E_0] - E_FCI by round, with the realized error and the rotated final energy; a figure per R and part, a panel per system."""
     expected = read(output, 'expected_subspace_energy')
     if expected.empty:
         return []
@@ -456,8 +433,7 @@ def expected_energy_by_round(study: Study, output: Path, selection: Mapping[str,
 
 
 def infidelity_vs_expected_energy(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """1 - F of psi_0 against E_alloc[E_0] - E_FCI, every round from round 2, the figure mean over the seeds of the headline's scorer and
-    angle reference (headline_arms); one figure per number of rounds R and sector admission (state_figure_parts), a panel per system on one scale (both axes)."""
+    """1 - F of psi_0 against E_alloc[E_0] - E_FCI from round 2, seed means; a figure per R and part, a panel per system."""
     expected = read(output, 'expected_subspace_energy')
     if expected.empty:
         return []
@@ -468,7 +444,7 @@ def infidelity_vs_expected_energy(study: Study, output: Path, selection: Mapping
             at, cells, fig, axes = round_count_panels(study, part, count, sharex=True)
             for ax, (system, _, title, rows) in zip(np.ravel(axes), cells):
                 for shots, cell in rows.groupby('shots'):
-                    # per round, the figure mean over the seeds of both, a line through the rounds (owner, 2026-11-23: no seed drawn)
+                    # per round, the seed mean of both axes; no seed drawn
                     x, y = figure_means(cell, 'round', 'expected_error'), figure_means(cell, 'round', 'infidelity')
                     color = budget_color(shots)
                     ax.plot(x.error_mean, y.error_mean, ls='-', lw=1, color=color, marker='o', markersize=4)
@@ -488,17 +464,14 @@ def infidelity_vs_expected_energy(study: Study, output: Path, selection: Mapping
 
 
 def score_rows(study: Study, frame: pd.DataFrame) -> list[tuple[str, tuple, str, pd.DataFrame]]:
-    """The panel rows of a round-score figure, (system, configuration, title, rows): one per system and configuration of the headline
-    (experiment, shot allocation scorer and seniority set; nothing is pooled across settings), titled by the system and, when a system has
-    several, by what tells them apart (the seniority set and the scorer, else the experiment). ``frame`` has its ``scorer`` (``add_scorer``)."""
+    """``(system, key, title, rows)`` per system and headline configuration, titled by the set and scorer (else the experiment) when several."""
     keys = [c for c in ('condition', 'scorer', 'senset') if c in frame]
     labels, cells = experiment_labels(study), []
     for system in systems_of(study, frame):
         here = frame[frame.system == system]
-        groups = list(here.groupby(keys, sort=False, dropna=False))
         varies = {c: c in here and here[c].nunique() > 1 for c in ('senset', 'scorer')}
         titled = []
-        for key, rows in groups:
+        for key, rows in here.groupby(keys, sort=False, dropna=False):
             names = [*([plots.seniority_set_text(rows['senset'])] if varies['senset'] else []),
                      *([plots.allocation_label(rows['scorer'].iloc[0])] if varies['scorer'] else [])]
             titled.append((key, rows, names))
@@ -520,18 +493,36 @@ def score_selection(selection: Mapping[str, Any]) -> dict:
     return {k: v for k, v in selection.items() if k != 'rounds'}
 
 
-def round_score_statistics(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """The mean (solid) and median (dashed) over the states of each round, of the three round scores, the headline experiment (none without a
-    declared headline: the curves would pool experiments); one figure per number of rounds R, a row per system and configuration of the headline
-    (:func:`score_rows`) and a column per score."""
-    statistics = restrict(read_rounds(output, 'round_score_statistics'), score_selection(selection)) if 'condition' in selection else pd.DataFrame()
-    if statistics.empty:
+def round_score_tables(study: Study, output: Path, selection: Mapping[str, Any],
+                       name: str) -> list[tuple[float, pd.DataFrame, list[tuple[str, tuple, str, pd.DataFrame]], list[str]]]:
+    """Per round count R of the headline experiment: (R, its rows of ``name``, its panel rows, its scores); none without a headline."""
+    table = restrict(read_rounds(output, name), score_selection(selection)) if 'condition' in selection else pd.DataFrame()
+    if table.empty:
         return []
-    statistics = add_scorer(statistics)
+    table = add_scorer(table)
+    figures = []
+    for count in sorted(table['rounds'].dropna().unique()):
+        at = table[table['rounds'] == count]
+        figures.append((count, at, score_rows(study, at), [c for c in ROUND_SCORE_TEXT if c in set(at.score)]))
+    return figures
+
+
+def admission_thresholds(rows: pd.DataFrame, score: str) -> np.ndarray:
+    """The admission thresholds of the runs in ``rows`` that gate on ``score``, in order of appearance."""
+    gating = rows[rows.sector_admission_scorer == score.removeprefix('admission_')] if 'sector_admission_scorer' in rows else rows.iloc[:0]
+    return gating.sector_admission_threshold.dropna().unique()
+
+
+def score_columns_text(scores: list[str]) -> str:
+    """The caption clause on a round-score figure's columns and what each score is, ending a sentence."""
+    columns = ' and a column per score (each column on one scale)' if len(scores) > 1 else ''
+    return columns + ': ' + '; '.join(ROUND_SCORE_TEXT[score][1] for score in scores) + '. '
+
+
+def round_score_statistics(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
+    """Per round, the mean and median over the states of each round score of the headline experiment; a figure per R, a column per score."""
     made = []
-    for count in sorted(statistics['rounds'].dropna().unique()):
-        at = statistics[statistics['rounds'] == count]
-        cells, scores = score_rows(study, at), [c for c in ROUND_SCORE_TEXT if c in set(at.score)]
+    for count, at, cells, scores in round_score_tables(study, output, selection, 'round_score_statistics'):
         fig, axes = plots.grid(len(cells), len(scores), panel=(4.2, 3.2), sharex=True, sharey='col')
         gaps: dict[str, int] = {}
         for i, (_, _, title, part) in enumerate(cells):
@@ -544,8 +535,7 @@ def round_score_statistics(study: Study, output: Path, selection: Mapping[str, A
                     ax.plot([], [], ls='-', color=color, label=f'{shots_label(shots)} shots')
                 for column in ('mean', 'median'):
                     gaps[f'{" ".join(title.split())}, {SCORE_SHORT[score][0]} {column}'] = gaps_of(rows, ['shots', 'round'], column)
-                gating = rows[rows.sector_admission_scorer == score.removeprefix('admission_')] if 'sector_admission_scorer' in rows else rows.iloc[:0]
-                for threshold in gating.sector_admission_threshold.dropna().unique():
+                for threshold in admission_thresholds(rows, score):
                     plots.reference_line(ax, threshold, 'admission threshold', vertical=False)
                 short, unit = SCORE_SHORT[score]
                 ax.set(yscale='log', xlabel='Adaptive round' if i == len(cells) - 1 else '',
@@ -557,9 +547,8 @@ def round_score_statistics(study: Study, output: Path, selection: Mapping[str, A
         plots.legend_below(fig, axes, columns=4)
         made.append(emit(fig, output, f'diagnostics/round_scores_rounds{int(count)}',
                          f'Round scores per adaptive round at R = {int(count)} rounds: the mean (solid) and median (dashed) over the states of the round, a row '
-                         'per system and configuration of the headline' + (' and a column per score (each column on one scale)' if len(scores) > 1 else '') + ': '
-                         + '; '.join(ROUND_SCORE_TEXT[score][1] for score in scores) + '. '
-                         f'Colour: the shot budget; {seeds_mean_text()}. A candidate is scored again every '
+                         'per system and configuration of the headline' + score_columns_text(scores)
+                         + f'Colour: the shot budget; {seeds_mean_text()}. A candidate is scored again every '
                          'round until admitted. ' + gap_text(gaps).replace('those seeds are triangles', 'those seeds are triangles (hollow: a median)')
                          + ' Values per run and round, with the counts, exact zeros, standard deviation (ddof = 1), quartiles and extremes, '
                          f'in {csv_file("round_score_statistics")}.', at, headline_text(score_selection(selection)), result=False,
@@ -568,29 +557,20 @@ def round_score_statistics(study: Study, output: Path, selection: Mapping[str, A
 
 
 def round_score_distribution(study: Study, output: Path, selection: Mapping[str, Any]) -> list[Made]:
-    """The distribution over the states of the three round scores in each round (a line per round), the headline experiment (none without a
-    declared headline); one figure per number of rounds R, a row per system and configuration of the headline (:func:`score_rows`) and a column
-    per score."""
-    counts_table = restrict(read_rounds(output, 'round_score_histogram'), score_selection(selection)) if 'condition' in selection else pd.DataFrame()
-    if counts_table.empty:
-        return []
-    counts_table = add_scorer(counts_table)
+    """The distribution over the states of each round score, a line per round, headline experiment; a figure per R, a column per score."""
+    first = int(np.searchsorted(SCORE_BIN_EDGES, DISPLAY_FLOOR_LOG10 - 1e-9))      # the first bin above the display floor
     made = []
-    for count in sorted(counts_table['rounds'].dropna().unique()):
-        at = counts_table[counts_table['rounds'] == count]
-        cells, scores = score_rows(study, at), [c for c in ROUND_SCORE_TEXT if c in set(at.score)]
+    for count, at, cells, scores in round_score_tables(study, output, selection, 'round_score_histogram'):
         fig, axes = plots.grid(len(cells), len(scores), panel=(4.4, 3.4), sharex='col', sharey='col')
         for i, (_, _, title, part) in enumerate(cells):
             for j, score in enumerate(scores):
                 ax, rows = axes[i, j], part[part.score == score]
-                gating = rows[rows.sector_admission_scorer == score.removeprefix('admission_')] if 'sector_admission_scorer' in rows else rows.iloc[:0]
-                thresholds = sorted(gating.sector_admission_threshold.dropna().unique())
+                thresholds = sorted(admission_thresholds(rows, score))
                 for r, cell in rows.groupby('round'):
                     pooled = cell.groupby(['log10_low', 'log10_high'])['count'].sum().reset_index()
                     total = pooled['count'].sum()
                     binned = np.zeros(len(SCORE_BIN_EDGES) - 1)       # back onto the contiguous grid (the table keeps non-empty bins)
                     np.add.at(binned, np.rint((pooled.log10_low.to_numpy() - SCORE_BIN_EDGES[0]) / np.diff(SCORE_BIN_EDGES[:2])).astype(int), pooled['count'])
-                    first = int(np.searchsorted(SCORE_BIN_EDGES, DISPLAY_FLOOR_LOG10 - 1e-9))
                     below = binned[:first].sum() / total
                     above = ', '.join(f'{share_text(binned[int(np.searchsorted(SCORE_BIN_EDGES, np.log10(t) - 1e-9)):].sum() / total)} > {t:g}'
                                       for t in thresholds)
@@ -610,9 +590,8 @@ def round_score_distribution(study: Study, output: Path, selection: Mapping[str,
                 ax.legend(fontsize=plots.text_size(6.5), frameon=False, loc='upper left', bbox_to_anchor=(0, 0), bbox_transform=below_axes)
         made.append(emit(fig, output, f'diagnostics/round_score_distribution_rounds{int(count)}',
                          f'Distribution of the round scores over the states of each adaptive round at R = {int(count)} rounds, a row per system and '
-                         'configuration of the headline' + (' and a column per score (each column on one scale)' if len(scores) > 1 else '') + ': '
-                         + '; '.join(ROUND_SCORE_TEXT[score][1] for score in scores) + '. '
-                         'The rows of every shot budget and seed of the headline experiment are pooled (bins of a quarter decade; '
+                         'configuration of the headline' + score_columns_text(scores)
+                         + 'The rows of every shot budget and seed of the headline experiment are pooled (bins of a quarter decade; '
                          'dotted: the admission threshold of the runs that gate on the score; scores at or below 1e-16, numerical zeros of symmetry-forbidden '
                          'couplings or states with nothing left to draw, are counted in the legend and not drawn). A candidate is scored again every round '
                          'until admitted, so the admission rows of a round are the candidates still outside; the allocation rows are the admitted states. '
