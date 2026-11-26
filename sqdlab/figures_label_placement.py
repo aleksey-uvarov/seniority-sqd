@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike
 from matplotlib.axes import Axes
+from matplotlib.backend_bases import RendererBase
 from matplotlib.figure import Figure
 from matplotlib.text import Text
 from matplotlib.transforms import Bbox
@@ -127,22 +128,7 @@ def label_a_curve_where_it_leaves(ax: Axes, x: ArrayLike, y: ArrayLike, *, color
     references = [(line.reference_vertical, float(ax.transData.transform((line.reference_value, line.reference_value))[0 if line.reference_vertical else 1]))
                   for line in ax.get_lines() if getattr(line, 'reference_name', None) and line.get_visible()] if among_labels else []
     if among_labels:
-        # the leaders of labels already on the panel count as drawn points
-        for other in ax.texts:
-            if other is label or getattr(other, 'arrow_patch', None) is None or getattr(other, 'xycoords', None) != 'data':
-                continue
-            start, box_ = ax.transData.transform(other.xy), Text.get_window_extent(other, renderer)
-            end_ = np.array([np.clip(start[0], box_.x0, box_.x1), np.clip(start[1], box_.y0, box_.y1)])
-            n = int(min(max(np.hypot(*(end_ - start)) / 3.0, 2), 2000))
-            drawn_points = np.vstack([drawn_points, np.column_stack([np.linspace(start[0], end_[0], n), np.linspace(start[1], end_[1], n)])])
-        # a large marker (the after-rotation stars) counts as its area: a 5 x 5 grid over it
-        grid = np.linspace(-.5, .5, 5)
-        for line in ax.get_lines():
-            if line.get_visible() and line.get_marker() not in (None, 'None', '', ' ', 'none') and line.get_markersize() >= 8:
-                size = line.get_markersize() * scale
-                centres = line.get_transform().transform(np.asarray(line.get_xydata(), float))
-                drawn_points = np.vstack([drawn_points, *(centres[np.isfinite(centres).all(axis=1)] + size * np.array([dx, dy])
-                                                          for dx in grid for dy in grid)])
+        drawn_points = _with_leaders_and_large_markers(ax, label, renderer, drawn_points, scale)
     best = None
     for rank, (xy, coords, ha, va) in enumerate(places):
         label.set(ha=ha, va=va)
@@ -171,6 +157,28 @@ def label_a_curve_where_it_leaves(ax: Axes, x: ArrayLike, y: ArrayLike, *, color
     label.set(ha=ha, va=va)
     label.anncoords = coords
     label.xyann = tuple(xy)
+
+
+def _with_leaders_and_large_markers(ax: Axes, label: Text, renderer: RendererBase, points: np.ndarray, scale: float) -> np.ndarray:
+    """``points`` with the leaders of the panel's other labels and the area of its large markers added (display units).
+
+    ``scale``: display units per point."""
+    # the leaders of labels already on the panel count as drawn points
+    for other in ax.texts:
+        if other is label or getattr(other, 'arrow_patch', None) is None or getattr(other, 'xycoords', None) != 'data':
+            continue
+        start, box_ = ax.transData.transform(other.xy), Text.get_window_extent(other, renderer)
+        end_ = np.array([np.clip(start[0], box_.x0, box_.x1), np.clip(start[1], box_.y0, box_.y1)])
+        n = int(min(max(np.hypot(*(end_ - start)) / 3.0, 2), 2000))
+        points = np.vstack([points, np.column_stack([np.linspace(start[0], end_[0], n), np.linspace(start[1], end_[1], n)])])
+    # a large marker (the after-rotation stars) counts as its area: a 5 x 5 grid over it
+    grid = np.linspace(-.5, .5, 5)
+    for line in ax.get_lines():
+        if line.get_visible() and line.get_marker() not in (None, 'None', '', ' ', 'none') and line.get_markersize() >= 8:
+            size = line.get_markersize() * scale
+            centres = line.get_transform().transform(np.asarray(line.get_xydata(), float))
+            points = np.vstack([points, *(centres[np.isfinite(centres).all(axis=1)] + size * np.array([dx, dy]) for dx in grid for dy in grid)])
+    return points
 
 
 # the gid of the epsilon_1 labels of per-system configurations figures: place_labels_with_leaders places them
