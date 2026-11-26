@@ -671,46 +671,6 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 - **Why promising (replicate 1 of arm B, one seed, no verdict;** `experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/estimated_error_stop_2026-11-24/arm_b_stop_on_the_estimated_error/README.md`**).** The estimate over the true error before rotation, at the end: N2 0.90-1.09, [2Fe-2S] 0.68-0.82 (the sectors left out hold the error); in the run it equals the full-space second-order energy to 6e-11 Ha. At δ = 1.6 mHa, 39 of 48 runs end with the error after rotation at most δ (every miss at b = 1e2). The smallest dimension at 1.6 mHa shows no consistent gain over the energy-lowering stop: N2 1.10 Å 753 against 1,028, 1.50 Å 1,975 against 1,851, 2.50 Å 2,039 against 2,077, [2Fe-2S] 2,732 both. Every arm B run replays arm A's run of the same seed (144 of 144).
 - **Reopen with.** Replicates 2-7 of arm B (864 runs, about 44 min); the [2Fe-2S] underestimate (0.68-0.82) understood before δ is trusted as a stop there; the merge onto `main` and sqdlab's part with the sqdlab refactoring.
 
-### O-52 sqdlab after the refactor of 2026-11-25/26: what it left — OPEN (engineering)
-
-- **What was done** (branch `sqdlab-before-refactor-2026-11-25`, merged 2026-11-26; the record is `docs/plan_2026-11-25_sqdlab_refactor.md`).
-  `figures.py` (4,694 lines) split by figure family; the analysis steps, the figure families and the table families register themselves
-  (`sqdlab/extension_points.py`) and `report`, `figures.run`, `tables.run` run what is registered; every function type-hinted; comments
-  and docstrings of about 20 words (owner, 2026-11-25); `sqdlab.inventory` retired (owner, 2026-11-26; in git up to `ea75fc26`).
-- **Checked.** Every stored study's report drawn again and compared file by file with the one of the snapshot `50b67baa`: 7,800 files
-  identical, and the 470 of the two grids' figures and tables. Eight studies fail before and after with the same message (the two grids:
-  two sample records name one `sampled_sds` file; five old ad hoc studies and `h2o`: the handoff `docs/handoff_2026-11-25_sqdlab_refactor.md`,
-  section 3). The 160 functions no stored report runs (the sweep launcher, the driver arguments, the cached computations) kept their
-  statements, compared by syntax tree.
-- **Left.** (a) The validation of a study's sections in `config.py` is not an extension point yet (each family owning the keys of its
-  section). (b) Two imports inside functions still hide a cycle: `registry -> layout` (`repo_relative`), `seniority -> dmrg`. (c) The
-  repetitions across modules listed in the plan, section 7c (the design -> label dictionary, three write-then-rename helpers, two FCIDUMP
-  header readers, the rest of three near-duplicate figure pairs). (d) Seven functions over 80 lines, five of them where no report runs
-  (`error_bound_runs.run_row`, `RunStates.__init__`, `sweep.execute`, `sweep.plan`, `preparation_states.run_rows`). (e) The module state
-  of `figures_shared` that `emit` reads. (f) Not retired, the owner's call: `power.py` (the pilot power analysis) and the five figures of
-  `[diagnostics] statistical_and_sampling_figures`, which no stored study draws.
-- **The line count went up, not down** (18,671 lines at the snapshot, 18,744 after the retirement): the stored reports run 77 % of sqdlab's executable
-  lines, and the typed helpers of the split functions cost more lines than the shorter comments saved (plan, section 7d).
-
-### O-53 Suspected defects read during the sqdlab refactor, none verified — OPEN (to verify; 2026-11-26)
-
-Read by the refactor's workers and left alone (a fix would change a report or a behaviour). None was reproduced; each needs a check
-before it counts as a bug. The plan, sections 7b and 7c, has the list with the worker's words.
-- **Captions that reach the reports carry who asked and when:** "Benchmark curves (owner, 2026-11-25)", "(main session, ...)", the
-  scorer-ratio caption's "(owner, 2026-11-24)", `scorers_not_drawn_text`'s "(owner, 2026-11-23)".
-- **Figures.** The trajectory figures read b from each curve's keys, which hold b only when it varies within a group (a `KeyError`
-  otherwise); the paired decision compares `system` without `astype(str)`; the policy caption counts combinations with `figure_factors`
-  and names them with `factors`; `finals_of` compares with `==`, so a panel whose key holds a missing value gets no final-state stars;
-  `error_vs_funded_ucsf_states` fails on a curve with a missing round count; `seniority_shares` hatches by the round counts of the whole
-  study where `round_shares` counts per system; the heat map of the remaining weight writes 10^{-12} by hand, not `EXACT_WEIGHT_FLOOR`;
-  `place_labels_with_leaders` samples a placed leader at 20 points and a new one at 30.
-- **Tables.** `write` with an empty frame removes the untagged file only (a stale tagged one stays); the decision tables write an
-  undeclared system name unescaped (`_` would break LaTeX); `scorer_comparison` reads `study.experiments[condition]` unguarded;
-  `final_state_table` fails when a cell has no `round_psi0` row at round R; `headline` with several seniority sets raises on a missing `senset`.
-- **Declaration and analysis.** `benchmark.hci.labelled_eps` accepts `true` (a bool is an int) while `eps` refuses booleans; a
-  trajectory's `held` accepts declared levels only, where the setting diagnostics also accept extension levels; `arm_rows` indexes the
-  section directly; `shots_factor`, `epsilon_1_factor` and `surface_factors` raise a bare `StopIteration` when a design lacks the factor.
-
 ---
 
 ## 2. Fixed (most important first)
@@ -768,7 +728,6 @@ before it counts as a bug. The plan, sections 7b and 7c, has the list with the w
 | R-50 | Same module: neither `ground_state` nor `seniority_truncated_ground_state` checked Davidson convergence, and `ground_state` (direct_spin1) returned the lowest M_S = 0 state of any spin | hostile review, 2026-10-08 | `lib.davidson1` with a `RuntimeError` on non-convergence; `ground_state` uses direct_spin0 when n_α = n_β and raises unless ⟨S²⟩ < 1e-6; `max_space` / `max_cycle` / `max_memory` knobs (`75f73bfe`) | none found: N2 14o ground states are singlets (2.50 Å triplet 1.9 mHa above) |
 | R-51 | `ucsf_support_residuals` (sector admission) built the PyCI operator with the candidate supports as rows and every determinant as columns, so it computed and stored the whole support × support block and kept only the bag columns | hostile review, 2026-10-15, real N2 14o 2.50 Å cache: 700 candidates, 193M stored entries of which 10.2M (5%) used, about 10 GB, 57 s; the 2.50 Å D_res 1e-8 run scored 1,341 candidates (660k rows) in round 2. Fits the swap and the first-launch reboot of the 14o study, not proven | the operator's rows are the smaller of the bag and the supports (`36785f52`); residuals identical to 0.0 on 300 candidates, 7× faster; tests against Helm sums for both layouts — **FIXED** (branch `sector-admission`) | none: cost only. The 14o sector-admission study was relaunched on the fix and finished 2026-10-16; a finished 1.10 Å cell rerun on the fix was byte-identical in all five output files, so the earlier cells were kept (`docs/unsolved/2026-10-15_n2_14o_sector_admission.md` §9) |
 | R-52 | Split-spin solves (`standard_sqd.py`, `main.py --split_spins`) asked pyscf `SelectedCI` for one root: a sampled alpha × beta product space mixes spins, and when its lowest roots lie a fraction of a mHa apart the one-root Davidson does not converge in the 1000 iterations of R-38, which then raises | Fe2S2 RHF-basis (`reopt`) UCJ-SQD rerun of 2026-10-22 (option A of the UCJ report § 9): 16 of 60 split-spin configurations failed. 54 × 52 strings: two lowest roots 0.34 mHa apart (⟨S²⟩ 2.55, 1.98), one root stalls 0.22 mHa above the lowest; 150 × 150 strings: four roots within 1.8 mHa, four roots do not converge in 1000 iterations, eight do | the lowest of `SPLIT_SPIN_DAVIDSON_NROOTS = 8` roots, and only that root must converge (a higher one may not inside a cluster; the lowest agrees with a converged 3000-iteration solve to 1e-8 Ha); test `test_split_spin_roots_converge_where_one_root_does_not` — **FIXED** (2026-10-22, `05041e76`) | no reported number: the old Fe2S2 `reopt` split-spin rows were already marked biased by R-38; option A was regenerated (120 of 120 configurations); a solve that converged with one root gives the same lowest root. 2026-10-26: the N2 (10e,14o) split-spins-on UCJ-SQD record (2026-10-07, one root), rerun at 1e7 (replicate 1, reps 1-3) with 8 roots: same determinants, energies within 1e-8 Ha at 1.10 and 1.50 A, 1.1e-8 and 4.5e-8 Ha lower at 2.50 A (reps 1 and 3), so the record there sits marginally above the lowest root; against its 16 mHa error, not visible in any reported number. Its 1e8 rows (2026-10-26) use the 8-root solve (experiments/manuscript_datapoints_queue_2026-10-26) |
-| R-53 | The sqdlab refactor's own slip: `store.file_hash` lost its `@lru_cache` and `round_states.cache_path` gained it (`c82ea071` moved the function by its `def` line and left the decorator behind) | found by a worker reading `round_states.py`; every decorator of sqdlab then compared with the snapshot `50b67baa`, no other differs | `e0557c14` | none: the same hashes and cache paths; each file was hashed again on every call |
 | R-34 | Smaller historical fixes with little recorded detail: non-unique determinants with `--split_spins` (`162098bc`), line breaks when writing large determinants (`9e552d7f`), nuclear energy in the benchmarker (`a987fae2`), `select_ia_pairs` parallel bug (`53fcd366`, `ceacd85d`), UCSF/SD sampling mistakes (`05cee8fb`, `c543de2a`), `ModuleNotFoundError: utilcsf` (`92184144`) | commit subjects only | same commits | UNKNOWN |
 
 Test-suite state on `main` (2026-10-22, `342a3195` plus the pending study and test changes, sweep data on disk): 710 passed,

@@ -6,7 +6,10 @@ log: what is done, with commits and check results, updated as the night goes.
 ## 0. Where it ended (2026-11-26)
 
 - **Merged into `main` on 2026-11-26 on the owner's word**; the branch `sqdlab-before-refactor-2026-11-25` and its worktree were then
-  removed. This file is the record; the bug ledger entries are O-52 (what is left), O-53 (suspected defects, unverified) and R-53.
+  removed, with the nine worker branches. This file is the record.
+- **Not on `main` yet:** the refactor's changes to the architecture notes (section 3.14) and to the bug ledger (entries O-53: what is
+  left; O-54: suspected defects, unverified; R-57: `file_hash`). Another session had uncommitted edits in both files at the merge, so
+  they wait as a patch in `experiments/sqdlab_refactor_2026-11-25/pending_docs/` (its README says how to apply it).
 - **Checked:** the full report check of `e0557c14` (the refactor's last code commit): 35 studies, 7,800 files identical to the
   reference, the same eight failures with the same message; the two grids' figures and tables, 470 files identical. Tests: 1,073
   passed, and the 3 failures of section 2. The 140 names that scripts outside sqdlab read are all there, and the 109 functions among
@@ -15,7 +18,7 @@ log: what is done, with commits and check results, updated as the night goes.
   the tests (1,069 passed, the same 3 failed) and a report check of four studies run again. sqdlab: 18,744 lines.
 - **What changed:** section 7d (the table), sections 7b and 7c (what each part did and found), section 6b (the extension points).
 - **Still the owner's:** the other retirement candidates (section 7: `power.py`, the five figures of
-  `statistical_and_sampling_figures`); the suspected defects (O-53); the captions that carry "(owner, date)".
+  `statistical_and_sampling_figures`); the suspected defects (O-54 of the pending patch); the captions that carry "(owner, date)".
 - **Not done:** the fourth extension point (each family validating its own section of a study, in `config.py`); the two imports inside
   functions that still hide a cycle (`registry -> layout`, `seniority -> dmrg`); the repetitions listed in section 7c.
 - **The tools, briefs, worker notes and verdicts** are in `experiments/sqdlab_refactor_2026-11-25/` of main's folder (untracked).
@@ -337,7 +340,7 @@ decorator of the package is now as at the snapshot (checked).
 
 - 2026-11-25 22:05: tests of `50b67baa`: section 2.
 - 11:00: `sqdlab.inventory` retired on the owner's word ("let's retire inventory"); README, the architecture notes and the bug
-  ledger (O-52, O-53, R-53) updated; merged into `main`, the branch removed.
+  ledger updated on the branch; merged into `main` without the changes to those two documents (a patch, section 0), the branches removed.
 - 10:25: `2e4837b6`, the architecture notes (section 3.14). The names scripts outside sqdlab read: 140 of 140 present, 109 functions
   with the snapshot's parameters.
 - 10:23: **the full report check of the final state `e0557c14` passes**: 35 studies, 7,800 files identical, the same eight
