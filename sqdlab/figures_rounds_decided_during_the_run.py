@@ -270,7 +270,7 @@ def rounds_decided_during_the_run_trajectories(study: Study, data: pd.DataFrame,
                         ax.plot([point[x]], [point['err_E0']], ls='none', color='black', markersize=7,
                                 marker=STOP_MARKERS[stop_levels.index(point[eps1]) % len(STOP_MARKERS)])
                         plots.error_bars(ax, [point[x]], [point['err_E0']], ylow=[point['err_E0_low']], yhigh=[point['err_E0_high']], color='black')
-                _reference_curves(ax, study, reference, hci if x_reference == 'mean_dim' else pd.DataFrame(), system, x_reference, label=j == 0)
+                _reference_curves(ax, study, reference, hci, system, x_reference, label=j == 0)
                 # the lines are each round's solve, before any rotation; the open markers and the headline, after the final rotation
                 plots.loglog(ax, xlabel, ERROR, chem=study.chem_acc_ha)
                 ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
@@ -418,8 +418,7 @@ def rounds_decided_during_the_run_smallest_and_largest_b(study: Study, data: pd.
                                                 label=name if i == j == 0 else None)
                         for px, py in open_ends or ():
                             stop_label(ax, rows_at(finals, at), px, py, colors[scorer])
-                _reference_curves(ax, study, reference, hci if x_reference == 'mean_dim' else pd.DataFrame(), system, x_reference,
-                                  label=i == j == 0)
+                _reference_curves(ax, study, reference, hci, system, x_reference, label=i == j == 0)
                 threshold_lines(ax, drawn[drawn.system.astype(str) == system], study)
                 plots.loglog(ax, xlabel, ERROR if j == 0 else '', chem=study.chem_acc_ha)
                 if i == 0:
@@ -540,10 +539,9 @@ def rounds_decided_during_the_run_decisions(study: Study, data: pd.DataFrame, ou
             description = (f'{decision["title"]}: per system, the error after the rotation (Ha), the diagonalized dimension and the total shots of '
                            f'the run at each level ({arms}): the {stats.figure_error_mean_text()} over the seeds (error) or their arithmetic mean (dimension, shots). '
                            + ('A bar per series at each level: the levels are different runs that share the seed. A log scale: a bar starts at '
-                              'the panel\'s bottom, so its top, not its length, is the value. Error bars: one standard deviation over the seeds. '
-                              'The dimension of the Hilbert space: dotted.' if bars else
-                              'A line joins a series\' levels (' + '; '.join(f'{name}: {what}' for name, what in joined.items())
-                              + '). Error bars: one standard deviation over the seeds. The dimension of the Hilbert space: dotted.')
+                              'the panel\'s bottom, so its top, not its length, is the value.' if bars else
+                              'A line joins a series\' levels (' + '; '.join(f'{name}: {what}' for name, what in joined.items()) + ').')
+                           + ' Error bars: one standard deviation over the seeds. The dimension of the Hilbert space: dotted.'
                            + (f' Dashed black: the error $\\sqrt{{{promised[0]}}}$ that setting {promised[0]} = $\\delta^2$ promises for a wanted error '
                               '$\\delta$ (a heuristic: $\\epsilon_1$ is in Ha; an arm below it keeps the promise).' if promised is not None and promised[0] == EPSILON_1 else '')
                            + (' ' + bound_text(bounds).replace('dotted, in each level\'s colour, the admission term', 'dotted black, the admission term at each level')
