@@ -400,7 +400,8 @@ def setting_error_vs_funded(study: Study, output: Path, group: Mapping[str, Any]
     metrics = metrics[metrics.run.isin(run_ids)] if len(metrics) else metrics
     if metrics.empty or 'E0' not in metrics:
         return None
-    metrics = metrics.merge(runs_table[['run', 'E_ref']], on='run', how='left').assign(round_error=lambda f: (f.E0 - f.E_ref).abs())
+    metrics = metrics.merge(runs_table[['run', 'E_ref']], on='run', how='left')
+    metrics = metrics.assign(round_error=(metrics.E0 - metrics.E_ref).abs())
     fig, axes = plots.grid(1, 1, panel=(6.4, 4.6))
     ax, color = axes[0, 0], '#1F51FF'
     mean = metrics.groupby('round').agg(funded=('n_funded_cumulative', 'mean'), funded_sd=('n_funded_cumulative', 'std')).join(

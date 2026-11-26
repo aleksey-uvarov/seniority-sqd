@@ -125,8 +125,7 @@ def label_a_curve_where_it_leaves(ax: Axes, x: ArrayLike, y: ArrayLike, *, color
     drawn_points, frame = _drawn_points(ax), ax.get_window_extent(renderer)
     others = [Text.get_window_extent(t, renderer) for t in ax.texts if t is not label and t.get_visible()] if among_labels else []
     # among labels, a reference line through a place counts as a label: its name sits on it
-    references = [(line.reference_vertical, float(ax.transData.transform((line.reference_value, line.reference_value))[0 if line.reference_vertical else 1]))
-                  for line in ax.get_lines() if getattr(line, 'reference_name', None) and line.get_visible()] if among_labels else []
+    references = [(vertical, float(xy[0 if vertical else 1])) for vertical, xy in _reference_lines(ax)] if among_labels else []
     if among_labels:
         drawn_points = _with_leaders_and_large_markers(ax, label, renderer, drawn_points, scale)
     best = None
@@ -149,7 +148,8 @@ def label_a_curve_where_it_leaves(ax: Axes, x: ArrayLike, y: ArrayLike, *, color
             anchor = ax.transData.transform(10 ** at)
             end = np.array([np.clip(anchor[0], box.x0, box.x1), np.clip(anchor[1], box.y0, box.y1)])
             gap = np.hypot(*(end - anchor))
-            crossed = (_near_segment(drawn_points, anchor + (end - anchor) / gap * 3 * scale, end, scale) if gap > 3 * scale else 0) + gap / (10 * scale)
+            crossed = _near_segment(drawn_points, anchor + (end - anchor) / gap * 3 * scale, end, scale) if gap > 3 * scale else 0
+            crossed += gap / (10 * scale)
         score = int(covered) + crossed + 1000 * out_of_frame + 500 * over_a_label + .01 * rank
         if best is None or score < best[0]:
             best = (score, (xy, coords, ha, va))
@@ -185,6 +185,12 @@ def _with_leaders_and_large_markers(ax: Axes, label: Text, renderer: RendererBas
 LABEL_WITH_A_LEADER = 'label_with_a_leader'
 LEADER_RADII = (6, 12, 20, 30, 44, 62, 85)          # points: the rings of places tried around a point, nearest first
 LEADER_ANGLES = tuple(range(0, 360, 20))           # degrees
+
+
+def _reference_lines(ax: Axes) -> list[tuple[bool, np.ndarray]]:
+    """The visible reference lines of a panel (plots.reference_line): whether each is vertical, and its value in display units."""
+    return [(line.reference_vertical, ax.transData.transform((line.reference_value, line.reference_value)))
+            for line in ax.get_lines() if getattr(line, 'reference_name', None) and line.get_visible()]
 
 
 def _drawn_points(ax: Axes, step: float = 3.0) -> np.ndarray:
@@ -240,8 +246,7 @@ def place_labels_with_leaders(fig: Figure) -> None:
         points = _drawn_points(ax)
         frame = ax.get_window_extent(renderer)
         blocked = [text.get_window_extent(renderer) for text in ax.texts if text.get_visible() and text.get_gid() != LABEL_WITH_A_LEADER]
-        references = [(line.reference_vertical, ax.transData.transform((line.reference_value, line.reference_value)))
-                      for line in ax.get_lines() if getattr(line, 'reference_name', None) and line.get_visible()]
+        references = _reference_lines(ax)
         scale = fig.dpi / 72
         leaders, placed = [], []          # the leaders and label boxes placed so far: a later label and leader keep off them
         for text in labels:

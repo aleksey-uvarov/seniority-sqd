@@ -39,12 +39,15 @@ class ConfigurationAxis(NamedTuple):
     quantity: str                           # the x axis as the captions name it
     benchmark_column: str                   # the benchmark curves' x column
     benchmark_sd_column: str | None         # its SD column; None: a fixed budget, no spread
+    benchmark_spread: str                   # the caption's words for a benchmark point's x value
     random_cr_leaves_the_frame: bool        # the frame keeps the other curves' range; random-CR is labelled where it leaves
 
 
 CONFIGURATION_AXES: dict[str, ConfigurationAxis] = {
-    'shots': ConfigurationAxis('shots', SHOTS_OF_THE_RUN + ',\nmean over the seeds', 'the total shots of the run', 'shots', None, True),
-    'dimension': ConfigurationAxis('mean_dim', DIMENSION + ',\nmean over the seeds', 'the diagonalized dimension', 'mean_dim', 'std_dim', False)}
+    'shots': ConfigurationAxis('shots', SHOTS_OF_THE_RUN + ',\nmean over the seeds', 'the total shots of the run', 'shots', None,
+                               'its shot budget (fixed: no spread)', True),
+    'dimension': ConfigurationAxis('mean_dim', DIMENSION + ',\nmean over the seeds', 'the diagonalized dimension', 'mean_dim', 'std_dim',
+                                   'the arithmetic mean of the dimension with its SD', False)}
 
 
 def configuration_figures(study: Study, output: Path, points: pd.DataFrame, *, legend: list[tuple[str, ColorType]], scorers: list[str],
@@ -263,7 +266,7 @@ def benchmark_curves_text(study: Study, curves: pd.DataFrame, systems: list[str]
         seed_lines.append((baseline, seeds))
     missing = [_baseline_name(b, names) for b in chosen if b not in drawn]
     spread = (f'a point the {stats.figure_error_mean_text()} over its seeds of the error with its one-SD bar and '
-              + ('the arithmetic mean of the dimension with its SD' if axis == 'dimension' else 'its shot budget (fixed: no spread)'))
+              + CONFIGURATION_AXES[axis].benchmark_spread)
     # an error below the eigensolver tolerance is drawn at it (references.attach_errors); random-CR gets there at 10 orbitals
     floor = benchmark_curves.DEFAULT_SOLVER_TOL_HA
     at_the_floor = len(mine) and bool((mine[mine.baseline.isin(drawn)].error_mean <= floor * (1 + 1e-9)).any())
