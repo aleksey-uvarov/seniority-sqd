@@ -218,7 +218,7 @@ def rounds_decided_during_the_run_trajectories(study: Study, data: pd.DataFrame,
             text = f'{scorer[:1].upper()}{scorer[1:]}; $b = {decided.power_of_ten(float(dict(zip(keys, curve))[b]))}$'
             return f'{labels.get(curve[0], curve[0])}; {text}' if repeated else text
 
-        systems = [s for s in study.systems if s in set(drawn.system.astype(str))]
+        systems = systems_of(study, drawn)
         counts = sorted(set(means.seeds_of_curve))
         seeds = (f'{counts[0]} seed{"s" if counts[0] != 1 else ""} per curve' if len(counts) == 1
                  else f'{counts[0]} to {counts[-1]} seeds per curve')
@@ -394,7 +394,7 @@ def rounds_decided_during_the_run_smallest_and_largest_b(study: Study, data: pd.
         scorers = sorted(set(drawn.scorer), key=lambda s: (s != 'en_noamp', s))
         colors = {scorer: OPTION_COLORS[i % len(OPTION_COLORS)] for i, scorer in enumerate(scorers)}
         styles = {level: ('-', '--')[i] for i, level in enumerate(extremes)}
-        systems = [s for s in study.systems if s in set(drawn.system.astype(str))]
+        systems = systems_of(study, drawn)
         fig, axes = plots.grid(2, len(systems), panel=(4.8, 3.9))
         for i, (x, x_end, x_reference, xlabel) in enumerate((('shots_cumulative', 'shots_used', 'shots', SHOTS_UP_TO_THE_ROUND),
                                                              ('cumulative_unique_dets', 'dim', 'mean_dim', DIMENSION_OF_THE_ROUND))):
@@ -614,7 +614,7 @@ def rounds_decided_during_the_run_factor_decisions(study: Study, data: pd.DataFr
         bounded_runs = decided.with_error_bounds(runs, output) if len(bounds) else runs
         curves = decided.level_curves(bounded_runs, study, decision)
         bounded = len(bounds) and 'error_bound' in curves and curves['error_bound'].notna().any()
-        systems = [s for s in study.systems if s in set(curves.system.astype(str))] if len(curves) else []
+        systems = systems_of(study, curves)
         if not systems:
             continue
         series = [d for d in decided.designs(study) if d['name'] in set(curves.design)]
@@ -649,15 +649,7 @@ def rounds_decided_during_the_run_factor_decisions(study: Study, data: pd.DataFr
                             for _, point in g.iterrows():       # b along the reference level's curve (the other curves run through the same b)
                                 ax.annotate(f'$b = {decided.power_of_ten(float(point.b))}$', (point[x], point['error_after_rotation']), xytext=(4, 3),
                                             textcoords='offset points', color=colors[k], fontsize=0.7 * plots.LEGEND_SIZE, gid=plots.POINT_LABEL)
-                ref = reference[reference.system.astype(str) == system].sort_values(reference_x) if len(reference) else reference
-                if len(ref):
-                    color, marker = plots.HEADLINE_STYLES['headline'][0]
-                    ax.plot(ref[reference_x], ref['geom_mean'], color=color, ls='--', marker=marker, lw=1.4, markersize=6,
-                            # named without commas, so that no part of it moves to the box (plots.shared_legend_parts)
-                            label=f'Stored headline at fixed $N$ and R = {int(ref.rounds.iloc[0])} (reference)' if i == j == 0 else None)
-                if j == 1:
-                    hci_curves(ax, hci[hci.system.astype(str) == system] if len(hci) else hci, ls=':', **hci_options(study))
-                    dimension_lines(ax, study, system, pd.DataFrame())
+                _reference_curves(ax, study, reference, hci, system, reference_x, label=i == j == 0)
                 for k, level in enumerate(factor['levels'] if symbol == EPSILON_1 else ()):
                     plots.reference_line(ax, float(np.sqrt(level)), f'$\\sqrt{{{symbol}}} = {decided.power_of_ten(float(f"{np.sqrt(level):.2g}"))}$ Ha',
                                          vertical=False, color=colors[k], ls='--', lw=1.0)
@@ -717,7 +709,7 @@ def rounds_decided_during_the_run_factor_bars(study: Study, data: pd.DataFrame, 
         for design in (d for d in decided.designs(study) if name in d['factors'] and second in d['factors']):
             b = decided.shots_factor(design, study)
             mine = runs[runs.design == design['name']]
-            systems = [s for s in study.systems if s in set(mine.system.astype(str))]
+            systems = systems_of(study, mine)
             levels = [level for level in factor['levels'] if len(rows_at(mine, {name: level}))]
             if not systems or not levels:
                 continue
@@ -876,7 +868,7 @@ def rounds_decided_during_the_run_scorer_ratios(study: Study, data: pd.DataFrame
             continue
         shots = decided.shots_factor(design, study)
         runs = every_scorer[every_scorer.design == design['name']]
-        systems = [s for s in study.systems if s in set(runs.system.astype(str))]
+        systems = systems_of(study, runs)
         configuration = [f for f in design['factors'] if f != scorer]
         effects = []
         for criterion, _ in RATIO_QUANTITIES:
@@ -957,7 +949,7 @@ def scorer_ratios_of_the_arms(study: Study, data: pd.DataFrame, output: Path, a:
     effects = effects[[bool(is_pair(r)) for r in effects.itertuples()]]
     if effects.empty:
         return []
-    systems = [s for s in study.systems if s in set(effects.system.astype(str))]
+    systems = systems_of(study, effects)
     scopes = systems + ([decided.POOLED] if decided.POOLED in set(effects.system.astype(str)) else [])
     pairs = list(dict.fromkeys(zip(effects.arm_a, effects.arm_b, effects.series)))
     ramp = colormaps['Purples']
@@ -1120,7 +1112,7 @@ def rounds_decided_during_the_run_policy_decisions(study: Study, data: pd.DataFr
     made = []
     for decision in decided.policy_decisions(study):
         curves = decided.policy_curves(runs, study, decision)
-        systems = [s for s in study.systems if s in set(curves.system.astype(str))] if len(curves) else []
+        systems = systems_of(study, curves)
         if not systems:
             continue
         options = list(dict.fromkeys(curves.option))
