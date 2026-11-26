@@ -1,32 +1,5 @@
-"""The baselines' states against the FCI ground state (``[diagnostics] baseline_state_analyses = true``, off by default), for the per-round
-state figures (sqdlab.figures: infidelity_by_round, expected_energy_by_round): the UCJ circuit state (the state UCJ-SQD draws from), the
-UCJ-SQD subspace ground state of every replicate of the UCJ curves the benchmark figures draw, and the converged HCI state of every
-threshold of ``[benchmark.hci]`` (the figures draw the one nearest each final subspace in size).
-
-    csv/baseline_state_fidelity.csv   one row per state (``state``: ucj_circuit, ucj_sqd, hci): its size, E - E_FCI, F = |<psi|Psi_FCI>|^2,
-                                      1 - F, the captured FCI weight, <S^2>, the energy check of its layout and, for a rebuilt run, the
-                                      energy its record holds
-    round_diagnostics.md              (appended) the baseline states that were not analysed, and why
-
-No baseline run saved its state, so each is rebuilt and checked against its record:
-- the UCJ circuit state as standard_sqd.py prepares it (ffsim UCJOpSpinBalanced.from_t_amplitudes on the HF determinant, carried to the
-  FCIDUMP's orbitals) from the run's CCSD amplitudes: its ``ccsd_preparation`` bundle, else the ``<stem>_t1.txt`` and ``<stem>_t2.npy``
-  next to its FCIDUMP (parameter_sweep_standard_sqd.py's default). A complex vector over every determinant (no subspace, so no size
-  and no captured weight); its energy through PySCF's Hamiltonian is checked against ffsim's.
-- a UCJ-SQD run: its draws (numpy default_rng(seed).choice over |psi_UCJ|^2, standard_sqd.py's call), its subspace (split spins: every
-  alpha string drawn by every beta string drawn; else the drawn determinants) and its ground state (split spins: the lowest of
-  standard_sqd's Davidson roots; else PyCI's solve). The rebuilt subspace must have the run's recorded dimensions exactly, else the run is
-  not reported (round_diagnostics.md); that also checks the amplitudes. Its energy can differ from the record by the solve: the runs
-  before 2026-10-26 took one Davidson root, up to ~5e-8 Ha above the lowest of 8 at N2 (10e,14o) (``recorded_energy_difference``).
-- an HCI state: experiments.fe2s2_hci_seed_comparison.grow_pyci_hci rerun at the threshold (sqdlab.baselines.hci_state); it must reach
-  the dimension and energy of csv/hci.csv.
-
-Every state is compared with the FCI ground state of its own FCIDUMP (sqdlab.round_states.References: UCJ option A of Fe2S2 is in another
-frame than QSENSE). <S^2> tells whether a state is a singlet: the split-spin solve takes the lowest root of any spin, and a state of
-another spin has F = 0 with the singlet FCI ground state. Expensive: a UCJ-SQD run at 1e8 shots (1e8 draws, about 2.4 GB, and a Davidson
-solve of up to about 270k determinants, about a minute; an HCI rerun takes up to 16 s at N2 (10e,14o)). Results are cached per state in
-``<report output>/cache/subspace_states``, which the report keeps.
-"""
+"""The FCI fidelity and <S^2> of the baselines' states: the UCJ circuit state, every UCJ-SQD subspace ground state and every converged
+HCI state. Off unless ``[diagnostics] baseline_state_analyses``; no baseline saved its state, so each is rebuilt and must match its record."""
 from __future__ import annotations
 
 import hashlib
@@ -44,7 +17,7 @@ from .benchmark import with_ucj_pooling, UCJ_SUMMARY, ucj_role
 from .config import Study
 from .layout import REPO_ROOT, display_path, repo_relative
 from .load import _read_ucj_csv, load_ucj
-from .round_states import ENERGY_CHECK_HA, References, _cached, file_hash, state_row
+from .round_states import ENERGY_CHECK_HA, Reference, References, _cached, file_hash, state_row
 from .store import read
 from .extension_points import ReportInputs, analysis_step
 
@@ -57,6 +30,7 @@ class RebuildMismatch(ValueError):
 
 
 def enabled(study: Study) -> bool:
+    """Whether the study declares ``[diagnostics] baseline_state_analyses = true``."""
     return bool(study.sections.get('diagnostics', {}).get('baseline_state_analyses', False))
 
 
@@ -75,8 +49,7 @@ def spin_square(vector: np.ndarray, norb: int, nelec: tuple[int, int]) -> float:
 # ── UCJ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def ucj_amplitudes(bundle: Any, fcidump: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[Path]]:
-    """(t1, t2, the reference-to-FCIDUMP orbital rotation, the files they come from) of a UCJ-SQD run whose record names the CCSD
-    ``bundle`` (its ccsd_preparation, else none), as parameter_sweep_standard_sqd.py gave them to standard_sqd.py."""
+    """(t1, t2, reference-to-FCIDUMP rotation, source files) of a UCJ-SQD run: its CCSD ``bundle`` if named, else the files beside the FCIDUMP."""
     if isinstance(bundle, str) and bundle.strip():
         from .prepare_ucj import load_preparation
         path = REPO_ROOT / repo_relative(bundle)
@@ -102,8 +75,7 @@ def ucj_circuit_state(fcidump: Path, t1: np.ndarray, t2: np.ndarray, rotation: n
 
 
 def ucj_sqd_state(state: np.ndarray, fcidump: Path, *, shots: int, seed: int, split_spins: bool, tol: float | None) -> dict[str, Any]:
-    """A UCJ-SQD run rebuilt from its circuit state (standard_sqd.py's draws, subspace and solve): its determinants as alpha and beta
-    strings, coefficients, energy, and the drawn and subspace dimensions."""
+    """A UCJ-SQD run rebuilt by standard_sqd.py's draws, subspace and solve: alpha and beta strings, coefficients, energy, dimensions."""
     import ffsim
     from standard_sqd import SPLIT_SPIN_DAVIDSON_MAX_CYCLE, SPLIT_SPIN_DAVIDSON_NROOTS
     mol = ffsim.MolecularData.from_fcidump(str(fcidump))
@@ -141,8 +113,7 @@ def ucj_sqd_state(state: np.ndarray, fcidump: Path, *, shots: int, seed: int, sp
 
 
 def ucj_runs(study: Study, output: Path) -> pd.DataFrame:
-    """The replicates of the UCJ-SQD curves the benchmark figures draw (csv/ucj_variants.csv by role, as figures.ucj_best takes them), one
-    row per run with its FCIDUMP and CCSD bundle (from its record)."""
+    """The replicates of the UCJ-SQD curves the benchmark figures draw, one row per run with its FCIDUMP and CCSD bundle."""
     variants = with_ucj_pooling(read(output, 'ucj_variants'))       # a report written before the pooled column: every curve A x B
     curves = ucj_role(variants, 'best_by_source')
     curves = curves if len(curves) else ucj_role(variants, 'headline_best')
@@ -157,7 +128,7 @@ def ucj_runs(study: Study, output: Path) -> pd.DataFrame:
     return runs.assign(ccsd_preparation=runs.get('ccsd_preparation'))
 
 
-def ucj_circuit_row(state: np.ndarray, fcidump: Path, reference: Any) -> dict:
+def ucj_circuit_row(state: np.ndarray, fcidump: Path, reference: Reference) -> dict[str, Any]:
     """F, 1 - F and E - E_FCI of a UCJ circuit state, with the energy check (PySCF's Hamiltonian against ffsim's)."""
     import ffsim
     mol = ffsim.MolecularData.from_fcidump(str(fcidump))
@@ -168,7 +139,7 @@ def ucj_circuit_row(state: np.ndarray, fcidump: Path, reference: Any) -> dict:
                 fidelity=fidelity, infidelity=1 - fidelity, captured_weight=np.nan, energy_check=check, spin_square=spin_square(state, mol.norb, mol.nelec))
 
 
-def ucj_rows(study: Study, output: Path, cache: Path, references: References, issues: list[dict]) -> list[dict]:
+def ucj_rows(study: Study, output: Path, cache: Path, references: References, issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The circuit state of every UCJ curve and the subspace ground state of each of its runs."""
     runs = ucj_runs(study, output)
     rows = []
@@ -192,12 +163,12 @@ def ucj_rows(study: Study, output: Path, cache: Path, references: References, is
             if run.pp_rot != 'none':
                 issues.append(dict(file=f'{run.csv}:{run.line}', issue=f'a rotated UCJ-SQD run ({run.pp_rot}) is not rebuilt'))
                 continue
-            if bool(run.get('pool_alpha_and_beta_strings', False)):       # ucj_sqd_state rebuilds the A x B solve only (2026-11-25)
+            if bool(run.get('pool_alpha_and_beta_strings', False)):       # ucj_sqd_state rebuilds the A x B solve only
                 issues.append(dict(file=f'{run.csv}:{run.line}', issue='a UCJ-SQD run with the alpha and beta strings pooled (U x U) is not rebuilt'))
                 continue
             identity = dict(shots=int(run.shots), seed=int(run.seed), split_spins=bool(run.split_spins), tol=None if pd.isna(run.tol) else float(run.tol))
 
-            def rebuild() -> dict:
+            def rebuild() -> dict[str, Any]:
                 rebuilt = ucj_sqd_state(circuit_state(), fcidump, **identity)
                 if (rebuilt['sampled'], rebuilt['dim']) != (int(run.dim_sampled), int(run.dim)):
                     raise RebuildMismatch(f'rebuilt {rebuilt["sampled"]} drawn and {rebuilt["dim"]} subspace determinants, the run recorded '
@@ -221,7 +192,7 @@ def ucj_rows(study: Study, output: Path, cache: Path, references: References, is
 
 # ── HCI ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def hci_rows(study: Study, output: Path, cache: Path, references: References, issues: list[dict]) -> list[dict]:
+def hci_rows(study: Study, output: Path, cache: Path, references: References, issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The converged state of every HCI run of csv/hci.csv (the benchmark's grid)."""
     grid, settings = read(output, 'hci'), study.sections.get('benchmark', {}).get('hci')
     rows = []
@@ -232,7 +203,7 @@ def hci_rows(study: Study, output: Path, cache: Path, references: References, is
         dump = system.fcidump(run.frame)
         fcidump = REPO_ROOT / dump
 
-        def rebuild() -> dict:
+        def rebuild() -> dict[str, Any]:
             rebuilt = hci_state(fcidump, system, settings, run.seed, float(run.eps))
             if rebuilt['dim'] != int(run.dim) or abs(rebuilt['energy'] - run.E) > HCI_RECORD_TOL_HA:
                 raise RebuildMismatch(f'rebuilt {rebuilt["dim"]} determinants at {rebuilt["energy"]:.10f} Ha, csv/hci.csv holds {int(run.dim)} at {run.E:.10f}')
@@ -253,7 +224,7 @@ def hci_rows(study: Study, output: Path, cache: Path, references: References, is
 
 
 def run(study: Study, *, output_dir: str | Path | None = None) -> None:
-    """Write csv/baseline_state_fidelity.csv (empty when the analyses are off); the states not analysed are listed in round_diagnostics.md."""
+    """Write csv/baseline_state_fidelity.csv (empty when off); list the states not analysed in round_diagnostics.md."""
     output = Path(output_dir or study.output_dir)
     (output / 'csv').mkdir(parents=True, exist_ok=True)
     rows, issues = [], []

@@ -1,25 +1,5 @@
-"""The UCSF states an adaptive run drew from in each round, rebuilt from main.py's caches and its exported subspace ground
-states (``round_psi0_*.npz``), for the expected subspace energy (``sqdlab.round_states``) and the preparation diagnostics
-(``sqdlab.preparation_states``).
-
-A state's sampling distribution is |amplitude|^2 over its determinants (adaptive_sample). Round-1 states, and every state of a
-run with fixed-reference angles, are the UCSF cache entry's. With psi_0-referenced angles (main.py --en_csf_angle_reference
-previous_round_psi0) a state admitted in round t is the one rebuilt in round t from psi_0 of round t - 1, and it keeps those
-angles; it is read back from the rebuild cache (psi0_referenced_ucsfs/) under the fingerprint of the rebuild's inputs, which
-the export holds bit for bit: the bag of round t - 1, psi_0 and E_0 of round t - 1, and the candidates H connects to psi_0
-(the round's rows of round_history with an admission score, in UCSF order).
-
-With sector admission (main.py since afa5079b) the UCSF cache entry holds the seed sectors' states only: every other sector's
-state was built when the sector was admitted (sector_states_at_admission.SectorStatesAtAdmission), against the bag and psi_0
-of the round before, in one build per round over the round's newly admitted sectors in rank order. That build's pair
-selection is computed again here from each sector's open-shell pattern alone, as the run computed it, and its angles are read
-from the rebuild cache under the build's fingerprint (bug ledger O-41).
-
-Nothing is computed that the run did not cache: a CSF or UCSF cache miss raises StateCacheMiss, and so does a rebuild cache
-miss for ``round_states``, while ``round_preparations`` lists the states it could not rebuild (a miss means the inputs differ
-from the run's, so the states could not be the ones it sampled). The cache keys mirror main.py's
-(the block after "Cache setup" in its ``__main__``); a change there shows up here as a miss, never as other states.
-"""
+"""The UCSF states an adaptive run drew from in each round, rebuilt from main.py's caches and its exported psi_0 files.
+Nothing the run did not cache is computed: the cache keys mirror main.py's, so a change there shows as a miss, never as other states."""
 from __future__ import annotations
 
 import argparse
@@ -40,11 +20,9 @@ RECORDED_PATHS = ('input', 'cache_dir', 'mo_energy_file')         # main.py argu
 
 
 def run_arguments(config: dict[str, Any]) -> argparse.Namespace:
-    """main.py's arguments of a run, from its record's ``config`` (main.py's parser defaults for everything it does not hold; what main.py
-    no longer parses, such as the donor source of the runs until 2026-11-17, is read from the record by RunStates). A recorded
-    path that does not exist is replaced by its place in this checkout (``layout.repo_relative``) when that exists: a run of a sibling worktree
-    whose data moved here after the worktree was removed. The caches are keyed by file contents, never by paths, so a moved cache still
-    hits only for the run's own inputs."""
+    """main.py's arguments of a run from its record's ``config``, parser defaults elsewhere; a recorded path missing here becomes its place here.
+
+    The caches are keyed by file contents, not paths, so a moved cache still hits only for the run's own inputs."""
     import main
     from .layout import REPO_ROOT, repo_relative
     args = main.make_parser().parse_args([config['input_molecule'], *(str(config[k]) for k in
@@ -65,15 +43,14 @@ class RunStates:
     """The UCSF states of one run (its record's ``config``): the cache entry's states, their uids as main.py tags them, and the
     psi_0 rebuild (None with fixed-reference angles)."""
 
-    def __init__(self, config: dict[str, Any]):
+    def __init__(self, config: dict[str, Any]) -> None:
         import main
         from en_csf_angle_options import (DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE, EN_CSF_ANGLE_CAP_MAGNITUDES,
                                           EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES,
                                           current_en_csf_angle_cap_magnitude, current_en_csf_angle_donor_source)
         from psi0_referenced_angles import Psi0ReferencedUcsfBuilder, read_pair_selection
         args = run_arguments(config)
-        # recorded by the runs made until 2026-11-17 (a main.py option then): where a psi_0-referenced row without direct
-        # coefficients borrowed its angle
+        # a former main.py option that old records hold: where a psi_0-referenced row without coefficients borrowed its angle
         donor_source = current_en_csf_angle_donor_source(config.get('en_csf_angle_donor_source'))
         cap_magnitude = current_en_csf_angle_cap_magnitude(args.en_csf_angle_cap_magnitude)   # None in a record: the default
         for path in (args.input, args.cache_dir):
@@ -86,7 +63,8 @@ class RunStates:
         stem = os.path.splitext(os.path.basename(args.input))[0]
         seniorities = [int(s) for s in args.seniorities.split(',')] if args.seniorities is not None else None
 
-        def csf_entry(built: list[int] | None) -> tuple[str, dict, Any]:
+        def csf_entry(built: list[int] | None) -> tuple[str, dict[str, Any], Any]:
+            """(key, key fields, cached entry or None) of the CSF cache for the seniorities ``built``."""
             key, fields = main.csf_cache_key(
                 molecule_fingerprint=main.cache_file_fingerprint(args.input), nelec=nelec, n_spatialmo=obt_spatial.shape[0],
                 lowest_mo_csf=args.lowest_mo_csf, highest_mo_csf=args.highest_mo_csf, seniorities=built,
@@ -94,10 +72,7 @@ class RunStates:
             return key, fields, main.cache_load_entries(args.cache_dir, key)
 
         csf_key, csf_fields, csfs = csf_entry(seniorities)
-        # Sector admission since afa5079b: main.py builds (and caches) only the seed sectors' CSFs and UCSFs before round 1, so its
-        # entry is keyed by the seed seniorities; a run before that cached the whole pool under the run's seniorities. The seed
-        # entry is taken where it exists: a wrong pick is a rebuild cache miss (the rebuild fingerprint holds the UCSF key), never
-        # other states.
+        # under sector admission the entry holds the seed sectors only, older runs the whole pool; a wrong pick misses, never gives other states
         self.states_built_at_admission = False
         if args.adaptive_sampling and args.sector_admission_scorer is not None:
             seed = csf_entry([int(s) for s in args.initial_sectors.split('-')])
@@ -140,8 +115,7 @@ class RunStates:
             import per_csf_thetas
             from sector_states_at_admission import SectorStatesAtAdmission
             from utils_sample_reallocation_optimized import open_shell_masks
-            # main.py's sector space and seniorities, in which a sector's uid and rank are counted (the block after
-            # "A sector's uid and rank")
+            # main.py's sector space and seniorities, in which a sector's uid and rank are counted
             self.sector_space = (obt_spatial.shape[0], nelec, args.lowest_mo_csf, args.highest_mo_csf)
             self.run_seniorities = [s for s in (seniorities if seniorities is not None else range(0, args.max_seniority + 1, 2))
                                     if s <= per_csf_thetas.max_attainable_seniority(args.highest_mo_csf - args.lowest_mo_csf + 1,
@@ -187,10 +161,9 @@ class RunStates:
             self.rebuild_admitted_only = donors.rebuild_admitted_candidates_only
 
     def round_states(self, exported: Any, history: pd.DataFrame) -> dict[int, dict[str, Any]]:
-        """{round: {uid: state}} of the states each round drew from (the round's active states; a state is (determinant
-        occupations, decimals, amplitudes) as main.py builds it). ``exported``: the run's round_psi0 file (np.load), whose
-        rounds must be 1..R without a gap (a round whose diagonalization failed admits nothing and breaks the chain); any state
-        that cannot be rebuilt raises StateCacheMiss."""
+        """{round: {uid: state}} of each round's active states, a state as main.py builds it (occupations, decimals, amplitudes).
+
+        ``exported``: the run's round_psi0 file (np.load); a gap in its rounds or a state not rebuilt raises StateCacheMiss."""
         rounds = [int(r) for r in exported['round']]
         if rounds != list(range(1, len(rounds) + 1)):
             raise StateCacheMiss(f'the exported rounds {rounds} have a gap')
@@ -203,12 +176,10 @@ class RunStates:
 
     def round_preparations(self, active: dict[int, list[str]], history: pd.DataFrame, exported: Any = None
                            ) -> tuple[dict[int, dict[str, Any]], dict[int, dict[str, str]]]:
-        """({round: {uid: state}}, {round: {uid: why}}): the states of ``active`` ({round: its active uids}, rounds 1..R) as each round
-        drew from them, and those that cannot be rebuilt, with the reason. A state admitted in round t >= 2 under psi_0-referenced angles
-        is the rebuild of round t, from psi_0 of round t - 1, and stays so in every later round (adaptive_sample never rebuilds a state
-        it has drawn from); it cannot be rebuilt without ``exported`` (the run's round_psi0 file, np.load: the rebuild cache is keyed by
-        the bag and psi_0 of round t - 1) or on a rebuild cache miss, and is then missing in round t and after, never replaced by its
-        fixed-reference state."""
+        """({round: {uid: state}}, {round: {uid: why}}): the states of ``active`` as each round drew them, and those not rebuilt.
+
+        A state admitted under psi_0-referenced angles keeps its admission round's rebuild; a missing one is never its fixed-reference state.
+        ``exported``: the run's round_psi0 file (np.load), which keys the rebuild cache."""
         current, gone = dict(zip(self.uids, self.ucsfs)), {}
         exported_rounds = [int(r) for r in exported['round']] if exported is not None else []
         occupations = (interleaved_occupations(exported['alpha_strings'], exported['beta_strings'], int(exported['norb']))
@@ -247,9 +218,7 @@ class RunStates:
         return states, missing
 
     def grow_pair_selection(self, uids: list[str]) -> None:
-        """Add the sectors of ``uids`` not yet in the admission builder's pair selection, as SectorStatesAtAdmission.states_of_sectors
-        adds them before a build (their CSF, pairs and pair-excitation space from each open-shell pattern alone), without building
-        the states: cached_states then reads the build's angles, or misses."""
+        """Add the sectors of ``uids`` to the admission builder's pair selection without building them, so cached_states can read their angles."""
         import open_shell_sectors
         from sector_states_at_admission import PER_CSF_FIELDS
         new = [u for u in uids if u not in self.builder.index_of_uid]
