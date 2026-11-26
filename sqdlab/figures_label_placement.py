@@ -97,30 +97,29 @@ def label_a_curve_where_it_leaves(ax: Axes, x: Any, y: Any, *, color: Any, leave
     (x0, x1), (y0, y1) = np.log10(ax.get_xlim()), np.log10(ax.get_ylim())
     low, high = np.array([x0, y0]), np.array([x1, y1])
     points = np.column_stack([np.log10(np.asarray(x, float)), np.log10(np.asarray(y, float))])
+    clips = [_clipped(points[k], points[k + 1], low, high) for k in range(len(points) - 1)]
     # the last segment with a part inside the panel and its far end outside: where the curve leaves (entering through any edge)
-    exits = [(k, clip[1]) for k in range(len(points) - 1) if (clip := _clipped(points[k], points[k + 1], low, high)) and clip[1] < 1]
-    visible = any(_clipped(points[k], points[k + 1], low, high) for k in range(len(points) - 1))
+    exits = [(k, clip[1]) for k, clip in enumerate(clips) if clip and clip[1] < 1]
     if exits:
         k, t = exits[-1]
         at = points[k] + t * (points[k + 1] - points[k])
         side = min((abs(at[0] - x1), 'right'), (abs(at[0] - x0), 'left'), (abs(at[1] - y0), 'bottom'), (abs(at[1] - y1), 'top'))[1]
-    elif visible:
-        return                       # it stays inside: nothing to label
-    text = leaves if exits else outside
-    if exits:
-        label = ax.annotate(text, tuple(10 ** at), xytext=(5, 4), textcoords='offset points', color=color, fontsize=plots.REFERENCE_SIZE,
+        label = ax.annotate(leaves, tuple(10 ** at), xytext=(5, 4), textcoords='offset points', color=color, fontsize=plots.REFERENCE_SIZE,
                             annotation_clip=False, arrowprops=dict(arrowstyle='-', lw=.5, color=color, shrinkA=1, shrinkB=1))
         places = [(xy, 'offset points', ha, va) for *xy, ha, va in LEAVING_LABEL_PLACES[side]
                   + (LEAVING_LABEL_MORE_PLACES[side] if among_labels else ())] + list(LEAVING_LABEL_CORNERS)
+    elif any(clips):
+        return                       # it stays inside: nothing to label
     else:
-        label = ax.annotate(text, (.02, .03), xycoords='axes fraction', color=color, fontsize=plots.REFERENCE_SIZE, annotation_clip=False)
+        label = ax.annotate(outside, (.02, .03), xycoords='axes fraction', color=color, fontsize=plots.REFERENCE_SIZE, annotation_clip=False)
         places = list(LEAVING_LABEL_CORNERS)
     if among_labels:
         places += list(LEAVING_LABEL_MORE_CORNERS)
     # beside the place it leaves, or on a side of the panel with a thin leader to it: where it covers the fewest drawn points
     fig = ax.figure
     fig.draw_without_rendering()
-    renderer, drawn_points, frame = fig.canvas.get_renderer(), _drawn_points(ax), ax.get_window_extent(fig.canvas.get_renderer())
+    renderer, scale = fig.canvas.get_renderer(), fig.dpi / 72
+    drawn_points, frame = _drawn_points(ax), ax.get_window_extent(renderer)
     others = [Text.get_window_extent(t, renderer) for t in ax.texts if t is not label and t.get_visible()] if among_labels else []
     # among labels, a reference line (chemical accuracy, the Hilbert space) through a place counts as a label there: its name goes on it
     references = [(line.reference_vertical, float(ax.transData.transform((line.reference_value, line.reference_value))[0 if line.reference_vertical else 1]))
@@ -135,7 +134,7 @@ def label_a_curve_where_it_leaves(ax: Axes, x: Any, y: Any, *, color: Any, leave
             n = int(min(max(np.hypot(*(end_ - start)) / 3.0, 2), 2000))
             drawn_points = np.vstack([drawn_points, np.column_stack([np.linspace(start[0], end_[0], n), np.linspace(start[1], end_[1], n)])])
         # a large marker (the after-rotation stars) counts as its area, not as one point: a 5 x 5 grid over it
-        grid, scale = np.linspace(-.5, .5, 5), fig.dpi / 72
+        grid = np.linspace(-.5, .5, 5)
         for line in ax.get_lines():
             if line.get_visible() and line.get_marker() not in (None, 'None', '', ' ', 'none') and line.get_markersize() >= 8:
                 size = line.get_markersize() * scale
@@ -162,7 +161,7 @@ def label_a_curve_where_it_leaves(ax: Axes, x: Any, y: Any, *, color: Any, leave
         if exits and among_labels:
             # the data the leader crosses, from 3 points off the place it leaves to the label, and its length (one point per 10 pt: a
             # corner's leader is long and crosses the other labels' leaders)
-            anchor, scale = ax.transData.transform(10 ** at), fig.dpi / 72
+            anchor = ax.transData.transform(10 ** at)
             end = np.array([np.clip(anchor[0], box.x0, box.x1), np.clip(anchor[1], box.y0, box.y1)])
             gap = np.hypot(*(end - anchor))
             crossed = (_near_segment(drawn_points, anchor + (end - anchor) / gap * 3 * scale, end, scale) if gap > 3 * scale else 0) + gap / (10 * scale)
