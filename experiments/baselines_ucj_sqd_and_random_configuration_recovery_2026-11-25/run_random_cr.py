@@ -13,7 +13,8 @@ The stretch arm (U x U): --out_root random_cr_pooled_alpha_and_beta_strings --po
 
 Outputs under <this folder>/<out_root>/: raw/<system>/replicate_<k>/random_cr_shots<S>.csv (the script's rows, one per recovery
 iteration), logs/<system>_replicate_<k>_shots<S>.log (stdout and stderr), runs_manifest.jsonl (one record per run: command, seed,
-start, end, wall seconds, exit code, git commit and dirty flag, package versions, sha256 of the script and the FCIDUMP).
+start, end, wall seconds, exit code, git commit and dirty flag, package versions, sha256 of the FCIDUMP and, when the run starts, of
+random_cr_sqd.py, standard_sqd.py and utils_sample_reallocation_optimized.py; the launch's code_state_<UTC>/ folder: HEAD, git diff, status).
 """
 import argparse
 import hashlib

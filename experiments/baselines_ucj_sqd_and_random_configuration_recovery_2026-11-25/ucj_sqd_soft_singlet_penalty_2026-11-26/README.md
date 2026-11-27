@@ -12,7 +12,8 @@ Owner: "rerun all the UCJ-SQD benchmarks with this updated procedure, with and w
   `--soft-singlet-penalty 0.2`; the A × B arm sets `--pool-alpha-and-beta-strings false`. Same seeds, so the same samples, as the
   stored A × B and pooled rows. Launcher `launch_ucj_soft_singlet_penalty.py`, three calls at a time, `--n-jobs 2` each.
 - **Not rerun: split spins off.** The penalty acts only on the split-spin solve; the span of the sampled determinants is solved as before,
-  so `../ucj_sqd_sampled_determinants_only_sweep_root_*` stand.
+  so `../ucj_sqd_sampled_determinants_only_sweep_root_*` stand. (Superseded the same day: the owner put the penalty in the span too;
+  the span sweeps and the other stored UCJ experiments are replayed under it in `experiments/singlet_baselines_2026-11-26/`.)
 - **Checked before the launch.** The largest cell ([2Fe-2S], replicate 7, 1e7 shots, U × U, 165 × 165 strings): without the penalty the
   stored row back (E = −116.394040 Ha, ⟨S²⟩ = 3.25); with it, before a penalty-aware Davidson preconditioner, no convergence in 1,000
   iterations; with it, ⟨H⟩ = −116.340798 Ha, ⟨S²⟩ = 0.0011, 70 s.
@@ -42,4 +43,6 @@ Launched 2026-11-26; 56 of 56 calls exited 0 (11.5 min wall, 34 min compute; `la
   Near equilibrium the singlet costs 0.5-2 mHa. At 2.50 Å and on [2Fe-2S] the any-spin roots were mostly not singlets (⟨S²⟩ 2.78 and
   3.25 in the cells checked), and the lowest singlet of the same sampled space lies 50 mHa (N2 2.50 Å) and 44-62 mHa ([2Fe-2S], 1e7)
   higher.
-- Not done: the reports (sqdlab draws the benchmark curves; it does not key `soft_singlet_penalty` yet, bug ledger O-46).
+- Reports: since 2026-11-27 these cells are `../baseline_runs.csv`'s UCJ-SQD rows and every report that draws baselines was regenerated
+  (bug ledger O-52). The solve changed after these runs (a spin-block preconditioner); 12 of these cells recomputed with it agree within
+  6e-8 Ha. The any-spin partners this read-out pairs with were deleted on 2026-11-27 (owner): the read-out stands, it cannot be rerun.

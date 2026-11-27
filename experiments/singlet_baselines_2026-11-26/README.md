@@ -34,5 +34,5 @@ Owner, 2026-11-26: "benchmarks should enforce singlet baseline. Delete the old r
 ## Other files
 
 - `random_cr.log`: the first penalized random-CR chain (launched 22:32 UTC), stopped after 232 runs, 8 of them failed (the old
-  preconditioner); its folder `../baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/random_cr_soft_singlet_penalty/` is
-  superseded by `soft_singlet_penalty_0.2/` there and read by nothing.
+  preconditioner); its folder `../baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/random_cr_soft_singlet_penalty/`,
+  superseded by `soft_singlet_penalty_0.2/` there, was deleted on 2026-11-27 (owner).

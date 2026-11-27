@@ -482,7 +482,10 @@ With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_s
   roots, preconditioned exactly in S² inside each spatial configuration (P S² P is block-diagonal there) with the block's mean H
   diagonal, and an error when the lowest root does not converge. The any-spin product solve stays pyscf's eight-root
   `kernel_fixed_space`, with a dense solve when it does not converge on at most 400 determinants (O-49). The UCJ driver forwards
-  `--soft-singlet-penalty` to every call when given. `--pool_alpha_and_beta_strings` (with `--split_spins` only, off unless given; 2026-11-25, `b6109c4d`, bug ledger
+  `--soft-singlet-penalty` to every call when given. sqdlab has no knob for it: a UCJ run `sqdlab.sweep` launches takes the default
+  λ under a name without the penalty, so studies read penalized UCJ-SQD runs as `dir` entries (`*_softsingletpenalty0.2`, the replays of
+  `experiments/singlet_baselines_2026-11-26/`), with `[benchmark.ucj] include_legacy = true` unless a `source` names them (sqdlab counts
+  a `dir` experiment as legacy). `--pool_alpha_and_beta_strings` (with `--split_spins` only, off unless given; 2026-11-25, `b6109c4d`, bug ledger
   O-47): one sorted set U of the sampled alpha and beta strings for both spins, the solve in U × U (the space of the published closed-shell recipe,
   whose soft singlet constraint is `--soft_singlet_penalty`) instead of A × B; `experiments/parameter_sweep_standard_sqd.py --pool-alpha-and-beta-strings true` forwards it and records the setting.
   Which recipe is the Fe2S2 UCJ baseline of the manuscript is open

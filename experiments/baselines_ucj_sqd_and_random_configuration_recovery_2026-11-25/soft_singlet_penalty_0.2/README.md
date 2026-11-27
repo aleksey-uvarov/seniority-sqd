@@ -22,7 +22,7 @@ Owner, 2026-11-26: "benchmarks should enforce singlet baseline"; "soft penalty, 
 ## Result
 
 - 952 of 952 runs exited 0 (compute 1.5, 0.9, 1.9 h; the longest run 89 s). The first penalized arm, on the earlier solve, stalled
-  (`../random_cr_soft_singlet_penalty/`, superseded).
+  (`../random_cr_soft_singlet_penalty/`, superseded, deleted on 2026-11-27).
 - Read by `../build_baseline_runs_table.py` into `../baseline_runs.csv` (columns `soft_singlet_penalty`, `S2`); `../readout_baselines.md`
   lists every point with its largest ⟨S²⟩ and the seeds above 0.1.
 - At the last iteration, mean error over 7 seeds, mHa, any spin → singlet:

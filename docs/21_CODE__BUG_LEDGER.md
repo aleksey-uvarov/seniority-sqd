@@ -638,7 +638,7 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
   carries λ only when it is not 0, so earlier rebuilds stay cached). random-CR reaches sqdlab only through `baseline_runs.csv`:
   `build_baseline_runs_table.py` refuses a random-CR or UCJ-SQD file solved under the penalty in an any-spin arm (the table it builds is
   byte for byte the stored one). Tests: `test_sqdlab_benchmark_curves.py`, `test_sqdlab_baseline_states.py` (λ 0.2, none, no split spins).
-  Open: the penalized UCJ-SQD runs of O-52 are not in `baseline_runs.csv` yet, so no report draws them.
+  Since 2026-11-27 the penalized runs of O-52 are `baseline_runs.csv`'s rows and every report that draws baselines was regenerated.
 - **Closes when** the sqdlab changes are committed, after the verdict work of `docs/handoff_2026-11-22_organize_results_fix_figures_and_final_verdicts.md`.
 
 ### O-47 The SQD baselines diagonalize in A × B, not in the published U × U — OPEN (engineering, stretch goal; owner, 2026-11-25)
@@ -739,8 +739,8 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 - **Random-CR, three arms under the penalty** (2026-11-26, on the one penalized solve):
   `experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/soft_singlet_penalty_0.2/{random_cr,
   random_cr_pooled_alpha_and_beta_strings, random_cr_sampled_determinants_only}` (`launch_the_three_arms.sh`; the any-spin arms' seeds
-  and shot levels; each manifest record hashes `standard_sqd.py`). The first, stalled arm stays in `random_cr_soft_singlet_penalty/`,
-  superseded and read by nothing. 952 of 952 runs exited 0 (4.3 h of compute). At the last iteration ⟨S²⟩ ≤ 0.1 in 299 of 336 (A × B),
+  and shot levels; each manifest record hashes `standard_sqd.py`). The first, stalled arm (`random_cr_soft_singlet_penalty/`)
+  was deleted on 2026-11-27 (owner). 952 of 952 runs exited 0 (4.3 h of compute). At the last iteration ⟨S²⟩ ≤ 0.1 in 299 of 336 (A × B),
   333 of 336 (U × U) and 251 of 280 (span) runs. The singlet costs most on [2Fe-2S], where a random subset of the determinants cannot
   hold a singlet of its open shells (A × B at 300 draws: 4.8 → 212 mHa; the span at 1e5: 1.4 → 176 mHa; at iteration 0, on the same
   draws, the singlet lies 395-480 mHa above FCI against 206-267 mHa for any spin); at N2 1.10 Å −1.6 to +3.4 mHa (after iteration 0
