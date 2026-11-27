@@ -285,8 +285,9 @@ af_valid_frames = ["CASSCF"]
 labelled_eps = [1e-3, 1e-4]
 
 [benchmark.hci.eps]
-hf = [0.001, 0.0002, 0.0001779609281282, 0.0001573940331691, 0.00015, 0.0001324701300313, 0.00012, 0.0001147608381262, 0.00010177665412714506, 0.0001]
-af = [0.00012, 0.0001, 9e-05, 8.069768403005823e-05, 8.069719410696352e-05, 7e-05, 5e-05, 3e-05]
+# both seeds span 1e-3 to 5e-5 Ha, the range of SQuAD's runs (owner, 2026-11-26); the earlier thresholds inside it stay
+hf = [0.001, 0.0002, 0.0001779609281282, 0.0001573940331691, 0.00015, 0.0001324701300313, 0.00012, 0.0001147608381262, 0.00010177665412714506, 0.0001, 7e-05, 5e-05]
+af = [0.001, 0.0007, 0.0005, 0.0003, 0.0002, 0.00015, 0.00012, 0.0001, 9e-05, 8.069768403005823e-05, 8.069719410696352e-05, 7e-05, 5e-05]
 
 # ── the decisions read from the grid (sqdlab.rounds_decided_during_the_run; plan
 #    docs/unsolved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md, sections 2 and 3) ─────────────────────────────

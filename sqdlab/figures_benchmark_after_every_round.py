@@ -18,7 +18,7 @@ from . import stats
 from .config import Study
 from . import rounds_decided_during_the_run as decided
 from .store import read
-from .figures_shared import DIMENSION, dimension_lines, emit, ERROR, figure_hci, hci_curves, hci_options, hilbert_space_dimension, Made
+from .figures_shared import DIMENSION, dimension_lines, emit, ERROR, error_floor, ERROR_FLOOR_TEXT, figure_hci, hci_curves, hci_options, hilbert_space_dimension, Made
 from .figures_configurations import benchmark_curves_text, benchmark_curves_drawn, CONFIGURATION_AXES, CONFIGURATION_STOP_NOTE
 from .figures_label_placement import FRAME_MARGIN
 from .extension_points import figure_family
@@ -125,13 +125,13 @@ def _column(frame: pd.DataFrame, name: str) -> pd.Series:
 
 
 def frame_of_everything(means: pd.DataFrame, ends: pd.DataFrame, x: str, x_sd: str, end_x: str, hci: pd.DataFrame, curves: pd.DataFrame,
-                        curve_x: str, extra_x: list[float], chem: float | None) -> Window:
+                        curve_x: str, extra_x: list[float], chem: float | None, floor: float | None = None) -> Window:
     """A panel's (x, y) limits holding every curve: QSENSE's points with their bars and stars, HCI, the benchmark curves' means,
-    chemical accuracy (Ha) and ``extra_x``, with the frame margin."""
+    chemical accuracy (Ha) and ``extra_x``, with the frame margin; the benchmark curves' points below ``floor`` are left out."""
     xs = [means[x], means[x] - means[x_sd].fillna(0), means[x] + means[x_sd].fillna(0), ends[end_x], _column(hci, 'dim'),
           _column(curves, curve_x), np.asarray(extra_x, float)]
-    ys = [means.error_low, means.error_high, ends.error_after_low, ends.error_after_high, _column(hci, 'err'), _column(curves, 'error_mean'),
-          np.asarray([chem] if chem else [], float)]
+    ys = [means.error_low, means.error_high, ends.error_after_low, ends.error_after_high, _column(hci, 'err'),
+          _column(curves, 'error_mean').loc[lambda e: e >= floor] if floor else _column(curves, 'error_mean'), np.asarray([chem] if chem else [], float)]
     return log_span(xs), log_span(ys)
 
 
@@ -328,8 +328,9 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
     drawn_hci = view.against_the_dimension and folder != ABLATIONS          # no HCI in the ablations (owner, 2026-11-26)
     mine_hci = {s: (hci[hci.system.astype(str) == s] if len(hci) and drawn_hci else hci.iloc[0:0]) for s in systems}
     mine_curves = {s: (curves[curves.system.astype(str) == s] if len(curves) else curves) for s in systems}
+    floors = {s: error_floor(mine[s][0].error_low, mine[s][1].error_after_low, _column(mine_hci[s], 'err')) for s in systems}
     frames = [frame_of_everything(*mine[s], x, x_sd, end_x, mine_hci[s], mine_curves[s], curve_x,
-                                  [spaces[s]] if view.against_the_dimension else [], study.chem_acc_ha) for s in systems]
+                                  [spaces[s]] if view.against_the_dimension else [], study.chem_acc_ha, floors[s]) for s in systems]
     y_range = shared_y(frames)
     several = len(systems) > 1
     # a single panel is wide enough for the legend columns asked
@@ -342,7 +343,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
         if view.against_the_dimension:
             hci_curves(ax, mine_hci[system], ls=':', **hci_options(study))
         if len(curves):
-            benchmark_curves_drawn(ax, curves, system, axis, names=names)
+            benchmark_curves_drawn(ax, curves, system, axis, names=names, floor=floors[system])
 
     for j, system in enumerate(systems):
         ax = axes[0, j]
@@ -388,6 +389,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
                  'each with its own y axis (one would squeeze a panel)') + ', ') if several else ''
     caption, counts, note = benchmark_curves_text(study, every_curve, systems, axis, frame='', chosen=listed, names=names) \
         if listed and benchmark_curves.declared(study) else ('', (), ())
+    caption += ERROR_FLOOR_TEXT if len(curves) else ''
     description = (f'{", ".join(plots.system_title(study, s) for s in systems)}, {title}: QSENSE\'s error (Ha) after every round against '
                    f'{view.quantity}, {panels}{what} through its rounds; a point: over the seeds ({seeds}), the '
                    f'{stats.figure_error_mean_text()} of the error and the mean of the x value, with one-SD bars. QSENSE is '

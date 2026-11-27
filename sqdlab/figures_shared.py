@@ -615,6 +615,20 @@ def mean_line(ax: Axes, rows: pd.DataFrame, x: str, y: str, *, color: ColorType,
         nonpositive_marks(ax, rows[x].to_numpy(float) + shift, rows[y], color, hollow=hollow)
 
 
+ERROR_FLOOR_DECADES = 1          # the error axis ends this many decades below the lowest SQuAD or HCI point; a curve below it continues off the frame
+
+
+ERROR_FLOOR_TEXT = (' The error axis ends a decade below the lowest SQuAD or HCI point: a benchmark point below it is a triangle on the bottom axis, '
+                    'its line leaving the frame there.')
+
+
+def error_floor(*errors: ArrayLike) -> float | None:
+    """The lower end of an error axis: a power of ten ERROR_FLOOR_DECADES below the lowest positive finite value of ``errors``; None without one."""
+    values = np.concatenate([np.atleast_1d(np.asarray(e, float)) for e in errors if len(e)] or [np.empty(0)])
+    values = values[np.isfinite(values) & (values > 0)]
+    return float(10.0 ** (np.floor(np.log10(values.min())) - ERROR_FLOOR_DECADES)) if len(values) else None
+
+
 def nonpositive_marks(ax: Axes, x: ArrayLike, values: ArrayLike, color: ColorType, *, hollow: bool = False) -> None:
     """The values at or below zero, which a log axis cannot draw, as triangles on the bottom axis at their x (hollow for a second series)."""
     x, values = np.asarray(x, float), pd.to_numeric(pd.Series(values), errors='coerce').to_numpy()

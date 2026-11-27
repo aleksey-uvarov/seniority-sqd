@@ -11,7 +11,7 @@ from . import plots
 from .benchmark import role_curves
 from .config import Study
 from .store import headline_selection, read
-from .figures_shared import (DIMENSION, dimension_lines, emit, ERROR, error_bar_note, figure_hci, hci_curves, hci_options,
+from .figures_shared import (DIMENSION, dimension_lines, emit, ERROR, error_bar_note, error_floor, ERROR_FLOOR_TEXT, figure_hci, hci_curves, hci_options,
                              headline_text, hilbert_space_dimension, Made, panels, systems_of)
 from .figures_benchmark import COST_AXES, system_rows
 from .figures_benchmark_after_every_round import (finish_inset, HCI_INSIDE, INSET_HALF_WIDTH_DECADES, inset_in_the_emptiest_corner, INSET_WINDOW_MARGIN,
@@ -39,12 +39,12 @@ def largest_runs_window(points: pd.DataFrame, hci: pd.DataFrame, space: float | 
 
 
 def frame_of_everything(headline: pd.DataFrame, x: str, hci: pd.DataFrame, curves: pd.DataFrame, curve_x: str, extra_x: list[float],
-                        chem: float | None) -> Window:
+                        chem: float | None, floor: float | None = None) -> Window:
     """A panel's (x, y) limits holding the headline with its bars, HCI, the benchmark curves' means, chemical accuracy and ``extra_x``."""
     spread = headline['std_dim'].fillna(0) if x == 'mean_dim' else 0
     xs = [headline[x], headline[x] - spread, headline[x] + spread, hci['dim'] if len(hci) else [], curves[curve_x] if len(curves) else [],
           np.asarray(extra_x, float)]
-    ys = [headline['error_low'], headline['error_high'], hci['err'] if len(hci) else [], curves['error_mean'] if len(curves) else [],
+    ys = [headline['error_low'], headline['error_high'], hci['err'] if len(hci) else [], (curves['error_mean'].loc[lambda e: e >= floor] if floor else curves['error_mean']) if len(curves) else [],
           np.asarray([chem] if chem else [], float)]
     return log_span(xs), log_span(ys)
 
@@ -91,8 +91,9 @@ def _figure(study: Study, output: Path, headline: pd.DataFrame, curves: pd.DataF
         spaces = {s: hilbert_space_dimension(study, s) for s in systems}
         mine_hci = {s: (system_rows(hci, s) if against_the_dimension and len(hci) else hci.iloc[0:0]) for s in systems}
         mine_curves = {s: (curves[curves.system.astype(str) == s] if len(curves) else curves) for s in systems}
+        floors = {s: error_floor(system_rows(headline, s)['error_low'], mine_hci[s]['err'] if len(mine_hci[s]) else []) for s in systems}
         frames = [frame_of_everything(system_rows(headline, s), x, mine_hci[s], mine_curves[s], curve_x,
-                                      [spaces[s]] if against_the_dimension else [], study.chem_acc_ha) for s in systems]
+                                      [spaces[s]] if against_the_dimension else [], study.chem_acc_ha, floors[s]) for s in systems]
         fig, axes = panels(study, systems, panel=(5.0, 4.8) if len(systems) > 1 else (7.0, 5.0))
 
         def draw(ax: Axes, system: str) -> None:
@@ -100,7 +101,7 @@ def _figure(study: Study, output: Path, headline: pd.DataFrame, curves: pd.DataF
             if against_the_dimension:
                 hci_curves(ax, mine_hci[system], ls=':', **hci_options(study))
             if len(curves):
-                benchmark_curves_drawn(ax, curves, system, axis, names=names)
+                benchmark_curves_drawn(ax, curves, system, axis, names=names, floor=floors[system])
 
         for j, system in enumerate(systems):
             ax = axes[0, j]
@@ -125,6 +126,7 @@ def _figure(study: Study, output: Path, headline: pd.DataFrame, curves: pd.DataF
             finish_inset(axes[0, j], inset, window, study.chem_acc_ha, spaces[system])
             windows[system] = window
         caption, counts, note = benchmark_curves_text(study, every_curve, systems, axis, frame='', chosen=listed, names=names)
+        caption += ERROR_FLOOR_TEXT if len(curves) else ''
         where = '; '.join((f'{plots.system_title(study, s)}: ' if len(systems) > 1 else '') + f'{x0:,.0f} to {x1:,.0f} determinants'
                           for s, ((x0, x1), _) in windows.items())
         inset_text = (f' The inset of a panel (its window the rectangle in the panel, its place the corner that covers the fewest drawn '

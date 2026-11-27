@@ -593,3 +593,15 @@ def test_a_random_cr_curve_that_passes_outside_the_panel_is_labelled_in_a_corner
     figures_label_placement.label_where_it_leaves(ax, crossing, '1.10', study)
     assert [t.get_text() for t in ax.texts] == ['Random-CR: the whole FCI space\n(63,504 determinants) from 2,000 draws']
     plt.close(fig)
+
+
+def test_the_error_floor_is_a_decade_below_the_lowest_point_and_a_curve_below_it_is_a_triangle():
+    """2026-11-27 (owner): a Random-CR curve falling to 1e-8 no longer stretches the frame; its points below the floor are triangles on the bottom axis."""
+    assert figures_shared.error_floor([3e-4, 8e-5], [1e-2]) == pytest.approx(1e-6) and figures_shared.error_floor([], [0.0, np.nan]) is None
+    from sqdlab.figures_configurations import benchmark_curves_drawn
+    curves = pd.DataFrame({'system': '1.10', 'baseline': 'random_cr_pooled_alpha_and_beta_strings', 'shots': [10, 100, 1000], 'mean_dim': [10., 100., 1000.],
+                           'error_mean': [1e-1, 1e-4, 1e-8], 'error_low': [1e-1, 1e-4, 1e-8], 'error_high': [1e-1, 1e-4, 1e-8], 'std_dim': 0.0})
+    fig, axes = plots.grid(1, 1)
+    benchmark_curves_drawn(axes[0, 0], curves, '1.10', 'dimension', floor=1e-6)
+    marks = [line for line in axes[0, 0].get_lines() if line.get_marker() == 'v']
+    assert len(marks) == 1 and list(marks[0].get_xdata()) == [1000.]
