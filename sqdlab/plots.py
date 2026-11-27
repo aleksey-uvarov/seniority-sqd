@@ -72,7 +72,8 @@ CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.
 # (colour, marker) of each curve of the two headline figures, by role, then by round count; UCJ-SQD and HCI keep their own.
 HEADLINE_STYLES = {'headline': (('#1F51FF', 'o'), ('#0A2472', 'D')), 'fixed_sectors': (('#7B2CBF', 's'), ('#3C096C', 'P')),
                    'flat_draws_within_each_state': (('#00A651', 'v'), ('#00563F', 'p')),
-                   'uniform_shots_over_active_states': (('#FF8C00', '>'), ('#8B4513', 'h')), 'uniform': (('#E3170A', '^'),)}
+                   'uniform_shots_over_active_states': (('#FF8C00', '>'), ('#8B4513', 'h')), 'uniform': (('#E3170A', '^'),),
+                   'flat_draws_with_adaptive_admission': (('#8C564B', 'v'),)}      # brown: the green above is the random-CR baseline's here
 
 
 def file_prefix(study: Study) -> str:

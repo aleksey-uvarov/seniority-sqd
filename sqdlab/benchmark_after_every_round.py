@@ -35,7 +35,7 @@ def arm_runs(runs: pd.DataFrame, arm: Mapping[str, Any], study: Study, data: pd.
     the given run-column values (``experiment`` and ``knobs``, read from ``data``, every run of the study): the ablation arms to come."""
     if 'experiment' in arm:
         rows = data[data['condition'] == study.experiment(arm['experiment']).name] if data is not None and len(data) else pd.DataFrame()
-        for column, value in arm.get('knobs', {}).items():
+        for column, value in arm.get('knobs', {}).items() if len(rows) else ():      # an experiment without runs here: an empty arm, skipped
             rows = rows[is_level(rows[column], value) if isinstance(value, (int, float)) and not isinstance(value, bool) else rows[column] == value]
         return rows
     rows = runs[runs['design'] == arm['design']] if len(runs) else runs
@@ -65,6 +65,7 @@ def selected_runs(runs: pd.DataFrame, block: Mapping[str, Any], study: Study) ->
 
 def round_values(chosen: pd.DataFrame, links: pd.DataFrame, round_runs: pd.DataFrame, metrics: pd.DataFrame) -> pd.DataFrame:
     """ROUND_COLUMNS per run of ``chosen`` and round; the error is |E0 - E_ref| before rotation (Ha), floored at the run's solver tolerance."""
+    chosen = chosen.drop(columns=['E_ref', 'tol'], errors='ignore')      # an experiment arm's rows carry them; the round tables' win
     runs = chosen.merge(links[['jsonl', 'line', 'run']], on=['jsonl', 'line'], how='left', validate='one_to_one')
     if runs['run'].isna().any():
         raise ValueError(f'{int(runs["run"].isna().sum())} runs without a round history (csv/round_run_links.csv)')
@@ -91,6 +92,20 @@ def round_means(values: pd.DataFrame) -> pd.DataFrame:
                          'dimension': float(at['dimension'].mean()), 'dimension_sd': float(at['dimension'].std(ddof=1)),
                          'shots_so_far': float(at['shots_so_far'].mean()), 'shots_so_far_sd': float(at['shots_so_far'].std(ddof=1))})
     return pd.DataFrame(rows, columns=MEAN_COLUMNS)
+
+
+def fixed_budget_means(rows: pd.DataFrame, key: float) -> pd.DataFrame:
+    """MEAN_COLUMNS of a run at a fixed total of shots (no rounds), per system: one point per shot budget N, numbered 1, 2, ... in the
+    order of N, so it draws like a curve through rounds. The error is after the orbital rotation (the runs' own), as everywhere for these runs."""
+    points = []
+    for system, by_system in rows.groupby('system', sort=False):
+        for number, (shots, g) in enumerate(sorted(by_system.groupby('shots'), key=lambda item: item[0]), start=1):
+            error = figure_error_mean(g['err'].to_numpy(float))
+            points.append({'system': system, 'b': key, 'round': number, 'seeds': g['seed'].nunique(), 'running': g['seed'].nunique(),
+                           'error_mean': error['error_mean'], 'error_low': error['error_low'], 'error_high': error['error_high'],
+                           'dimension': float(g['dim'].mean()), 'dimension_sd': float(g['dim'].std(ddof=1)),
+                           'shots_so_far': float(shots), 'shots_so_far_sd': 0.0})
+    return pd.DataFrame(points, columns=MEAN_COLUMNS)
 
 
 def end_points(chosen: pd.DataFrame) -> pd.DataFrame:

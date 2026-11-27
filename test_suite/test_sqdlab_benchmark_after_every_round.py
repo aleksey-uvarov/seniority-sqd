@@ -287,3 +287,29 @@ def test_a_table_that_uses_epsilon_2_defines_it_once(tmp_path):
     tables.write(out, 'without', pd.DataFrame({'$b$': ['$100$']}), 'Another.')
     assert (tmp_path / 'with.tex').read_text().count('a sector is admitted when its residual norm') == 1
     assert 'a sector is admitted' not in (tmp_path / 'without.tex').read_text()
+
+
+def test_an_experiment_arms_rows_may_carry_the_run_tables_reference_columns():
+    """The rows of an experiment arm come from the run table, which has E_ref and tol; the round tables' own must win, not clash."""
+    chosen, links, round_runs, metrics = _two_seeds()
+    plain = be.round_values(chosen, links, round_runs, metrics)
+    carrying = be.round_values(chosen.assign(E_ref=-5.0, tol=0.5), links, round_runs, metrics)
+    pd.testing.assert_frame_equal(plain, carrying)
+
+
+def test_a_fixed_budget_arm_is_a_point_per_shot_budget_in_the_order_of_the_budgets():
+    rows = pd.DataFrame({'system': '1.10', 'shots': [1e5, 1e5, 1e4, 1e4], 'seed': [1, 2, 1, 2], 'err': [1e-3, 4e-3, 1e-2, 1e-2],
+                         'dim': [200.0, 400.0, 100.0, 100.0]})
+    means = be.fixed_budget_means(rows, 3.0)
+    assert list(means.columns) == be.MEAN_COLUMNS and list(means['round']) == [1, 2] and set(means.b) == {3.0}
+    assert list(means.shots_so_far) == [1e4, 1e5] and list(means.shots_so_far_sd) == [0.0, 0.0]
+    assert list(means.seeds) == [2, 2] and list(means.dimension) == [100.0, 300.0]
+    assert means.error_mean.iloc[1] == pytest.approx(np.sqrt(1e-3 * 4e-3))                  # the geometric mean, as the round curves
+
+
+def test_an_arm_of_an_experiment_without_runs_is_empty_and_not_an_error(tmp_path):
+    study = load_study_or_skip(GRID)
+    name = next(e for e in study.experiments if 'energy_lowering_threshold_1e-12' in e and 'exact_pt' in e)
+    arm = {'label': 'x', 'experiment': name, 'knobs': {'scorer': 'en_noamp', 'shots_per_round_policy_fixed_shots': 10000}}
+    frame = pd.DataFrame({'condition': ['another experiment'], 'jsonl': 'r', 'line': [0]})       # no run of this arm, no knob columns
+    assert be.arm_runs(pd.DataFrame(), arm, study, frame).empty

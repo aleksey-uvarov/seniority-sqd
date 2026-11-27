@@ -178,20 +178,22 @@ def test_config_refuses_a_non_boolean_state_flag():
     _check_analysis({'diagnostics': {'subspace_state_analyses': True}}, set(), set())
 
 
-RERUN_CELL = os.path.join(ROOT, 'experiments', 'N2_14o_sweep_end_to_end_psi0_export_reruns_2026-10-24',
-                          'n2_14o_window0-13_end_to_end_HF_sen0-2-4-6-8_angles-en-csf_window1_enrichrounds_enrich_nosplitspins_pprot-analytical_max20'
-                          '_spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates',
-                          '2.50', 'replicate_1', 'en', 'Results_2.50A_stretch')
+# the final study's run of 2026-11-18 (pi/5 cap, Fermi-distance order, states built at admission), not the pi/4 rerun of 2026-10-24 whose
+# UCSF cache entries were moved to quarantine (bug ledger O-53)
+RERUN_CELL = os.path.join(ROOT, 'experiments', 'N2_14o_sweep_final_improved_supercharged_end_to_end_2026-11-18',
+                          'n2_14o_window0-13_final_improved_supercharged_end_to_end_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_'
+                          'admission_Dres_1e-6_states_built_at_admission', '2.50', 'replicate_1', 'en', 'Results_2.50A_stretch')
+ROUNDS = 5
 
 
 def test_rebuilt_states_of_a_real_run_give_its_new_determinants():
-    """N2 (10e,14o) 2.50 A, 1e7 shots, R = 3, psi_0 angles: the states rebuilt from the caches reproduce the round's draws."""
+    """N2 (10e,14o) 2.50 A, 1e7 shots, R = 5, psi_0 angles capped at pi/5: the states rebuilt from the caches reproduce the round's draws."""
     # the folder also holds other budgets' reruns (seed 1 at 1e8 since 2026-10-25): every file is picked by its shots
-    files = glob.glob(os.path.join(RERUN_CELL, 'round_psi0_*_shots10000000_*rounds3_*.npz'))
+    files = glob.glob(os.path.join(RERUN_CELL, f'round_psi0_*_shots10000000_*rounds{ROUNDS}_*.npz'))
     records = [r for path in glob.glob(os.path.join(RERUN_CELL, 'param_sweep_results*sampleonly*.jsonl')) for r in map(json.loads, open(path))
-               if r['config']['adaptive_n_rounds'] == 3 and r['config']['shots'] == 10_000_000]
+               if r['config']['adaptive_n_rounds'] == ROUNDS and r['config']['shots'] == 10_000_000]
     if len(files) != 1 or len(records) != 1:
-        pytest.skip('the 2026-10-24 N2 rerun is not on disk')
+        pytest.skip('the 2026-11-18 N2 14o run is not on disk')
     from sqdlab.ucsf_states import RunStates
     config = records[0]['config']
     if not os.path.isdir(config['cache_dir']):

@@ -21,7 +21,11 @@ POLICY_MARKS: tuple[tuple[str, str], ...] = (('o', '-'), ('s', '--'), ('^', '-.'
 
 def arm_curve(key: float, arm: Mapping[str, Any], study: Study, index: int) -> Curve:
     """The curve of an arm: its scorer's colour (``plots.SCORERS``) and its design's marker and line style (:data:`POLICY_MARKS`); an
-    arm of an experiment (no design) takes the next style by ``index`` and its ``scorer`` knob's colour."""
+    arm of an experiment (no design) takes the next style by ``index`` and its ``scorer`` knob's colour. An arm with a ``role``
+    (a key of ``plots.HEADLINE_STYLES``) takes that role's colour and marker in a solid line, so the arms of an ablation differ."""
+    if 'role' in arm:
+        (color, marker), *_ = plots.HEADLINE_STYLES[arm['role']]
+        return Curve(key, arm['label'], color, marker, '-')
     if 'design' in arm:
         designs = [d['name'] for d in decided.designs(study)]
         marker, linestyle = POLICY_MARKS[designs.index(arm['design']) % len(POLICY_MARKS)]
@@ -58,18 +62,23 @@ def rounds_decided_during_the_run_policies_after_every_round(study: Study, data:
     every_curve = read(output, 'benchmark_curves') if benchmark_curves.declared(study) else pd.DataFrame()
     made = []
     for block in blocks:
-        parts, curves = [], []
+        parts, curves, fixed_means, fixed_seeds = [], [], [], []
         for k, arm in enumerate(block['arms']):
             rows = benchmark_after_every_round.arm_runs(runs, arm, study, data)
             if rows.empty:
                 continue
-            parts.append(rows.assign(b=float(k)))           # the round tables key their curves by ``b``: here the arm's index
             curves.append(arm_curve(float(k), arm, study, k))
+            if arm.get('fixed_total_shots'):        # no rounds: a point per shot budget, with its own seeds
+                fixed_means.append(benchmark_after_every_round.fixed_budget_means(rows, float(k)))
+                name = arm['label'].split(' (')[0]
+                fixed_seeds.append(f'Seeds, {name[0].lower() + name[1:]}: {int(rows.groupby(["system", "shots"]).seed.nunique().max())} per shot budget and system')
+                continue
+            parts.append(rows.assign(b=float(k)))           # the round tables key their curves by ``b``: here the arm's index
         if not parts:
             continue
         chosen = pd.concat(parts, ignore_index=True)
         values = benchmark_after_every_round.round_values(chosen, links, round_runs, metrics)
-        means, ends = benchmark_after_every_round.round_means(values), benchmark_after_every_round.end_points(chosen)
+        means, ends = pd.concat([benchmark_after_every_round.round_means(values), *fixed_means], ignore_index=True), benchmark_after_every_round.end_points(chosen)
         rows = data.merge(chosen[['jsonl', 'line']].drop_duplicates(), on=['jsonl', 'line'], how='inner')
         systems = [s for s in study.systems if s in set(chosen.system.astype(str))]
         epsilon_1 = arm_levels(block, study, decided.EPSILON_1)
@@ -84,9 +93,11 @@ def rounds_decided_during_the_run_policies_after_every_round(study: Study, data:
                           + EPSILON_1_ROLE + '. ') if levels else ''
         what = 'a curve per arm (' + '; '.join(c.label for c in curves) + ')'
         for axis in AFTER_EVERY_ROUND_AXES:
-            for with_inset in (True, False) if AFTER_EVERY_ROUND_AXES[axis].inset != NO_INSET else (True,):
+            insets = (True, False) if block.get('inset', True) else (False,)      # a block with ``inset = false`` has the one figure, without
+            for with_inset in insets if AFTER_EVERY_ROUND_AXES[axis].inset != NO_INSET else (True,):
                 made.append(after_every_round_figure(study, output, block['name'], block['title'], systems, axis, means, ends, curves,
                                                      list(block['benchmark_curves']), every_curve, hci, rows, subtitle_text=subtitle_text,
                                                      setting=setting, epsilon_1_text=epsilon_1_text, what=what, folder='ablations',
-                                                     with_inset=with_inset))
+                                                     with_inset=with_inset, replicates_extra=fixed_seeds, marker_size=block.get('marker_size', 3.0),
+                                                     legend_columns=block.get('legend_columns'), plain_name=not block.get('inset', True), notes_extra=block.get('notes', ())))
     return made

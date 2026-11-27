@@ -255,6 +255,9 @@ def test_the_policy_figure_draws_the_declared_arms_through_their_rounds(tmp_path
     study = replace(load_study_or_skip(GRID), fixed_conditions_in_caption=True)
     block = study.sections['rounds_decided_during_the_run']['policies_after_every_round'][0]
     assert [arm['design'] for arm in block['arms']] == ['highest_scored_state_gets_b'] * 2 + ['lowest_scored_state_gets_b'] * 2
+    # this test is about the first block: the ablation blocks after it have their own test (they read the ablation experiments' runs)
+    section = {**study.sections['rounds_decided_during_the_run'], 'policies_after_every_round': [block]}
+    study = replace(study, sections={**study.sections, 'rounds_decided_during_the_run': section})
     _copy_csv(GRID_REPORT, tmp_path, ('factorial_runs', 'factorial_extension_runs', 'round_run_links', 'round_runs', 'round_metrics', 'hci'))
     runs = pd.concat([read(tmp_path, 'factorial_runs'), read(tmp_path, 'factorial_extension_runs')], ignore_index=True)
     assert all(len(be.arm_runs(runs, arm, study)) == 21 for arm in block['arms'])      # 3 systems x 7 seeds each
@@ -291,3 +294,20 @@ def test_a_policy_arm_is_a_design_at_every_factor_or_an_experiment_with_knobs(tm
     (tmp_path / 'unknown.toml').write_text(unknown)
     with pytest.raises(ConfigError, match='not a declared experiment'):
         load_study(tmp_path / 'unknown.toml')
+
+
+def test_an_arm_with_a_role_takes_the_headline_palette_and_a_block_has_its_own_figure_options(tmp_path):
+    from sqdlab import plots
+    from sqdlab.figures_policies_after_every_round import arm_curve
+    study = load_study_or_skip(GRID)
+    curve = arm_curve(2.0, {'label': 'x', 'role': 'fixed_sectors'}, study, 2)
+    assert (curve.color, curve.marker, curve.linestyle) == (plots.HEADLINE_STYLES['fixed_sectors'][0][0], plots.HEADLINE_STYLES['fixed_sectors'][0][1], '-')
+    ablations = [b for b in study.sections['rounds_decided_during_the_run']['policies_after_every_round'] if b['name'].startswith('ablation_of_the_method')]
+    assert len(ablations) == 2 and all(b['inset'] is False and b['legend_columns'] == 2 and b['marker_size'] > 3 for b in ablations)
+    assert [a['role'] for a in ablations[0]['arms']] == ['headline', 'uniform_shots_over_active_states', 'flat_draws_with_adaptive_admission',
+                                                         'fixed_sectors', 'uniform']
+    assert ablations[0]['arms'][-1]['fixed_total_shots'] is True and len(ablations[1]['benchmark_curves']) == 4
+    text = open(GRID).read()
+    (tmp_path / 'bad.toml').write_text(text.replace('role = "headline"', 'role = "nope"', 1))
+    with pytest.raises(ConfigError, match='role: one of'):
+        load_study(tmp_path / 'bad.toml')

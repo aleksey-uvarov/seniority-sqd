@@ -26,10 +26,12 @@ from sqdlab import preparation_states
 from sqdlab import subspace_states as kernel
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RERUN_CELL = os.path.join(ROOT, 'experiments', 'N2_14o_sweep_end_to_end_psi0_export_reruns_2026-10-24',
-                          'n2_14o_window0-13_end_to_end_HF_sen0-2-4-6-8_angles-en-csf_window1_enrichrounds_enrich_nosplitspins_pprot-analytical_'
-                          'max20_spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates', '2.50',
-                          'replicate_1', 'en', 'Results_2.50A_stretch')
+# the final study's run of 2026-11-18 (pi/5 cap, Fermi-distance order, states built at admission), not the pi/4 rerun of 2026-10-24 whose
+# UCSF cache entries were moved to quarantine (bug ledger O-53)
+RERUN_CELL = os.path.join(ROOT, 'experiments', 'N2_14o_sweep_final_improved_supercharged_end_to_end_2026-11-18',
+                          'n2_14o_window0-13_final_improved_supercharged_end_to_end_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_'
+                          'admission_Dres_1e-6_states_built_at_admission', '2.50', 'replicate_1', 'en', 'Results_2.50A_stretch')
+ROUNDS = 5
 
 
 def test_two_equally_drawn_disjoint_halves_of_the_target():
@@ -120,18 +122,18 @@ def test_reference_fidelities_are_psi0_before_and_after_the_round():
 
 
 def real_run():
-    files = glob.glob(os.path.join(RERUN_CELL, 'round_psi0_*_shots10000000_*rounds3_*.npz'))
+    files = glob.glob(os.path.join(RERUN_CELL, f'round_psi0_*_shots10000000_*rounds{ROUNDS}_*.npz'))
     records = [r for path in glob.glob(os.path.join(RERUN_CELL, 'param_sweep_results*sampleonly*.jsonl')) for r in map(json.loads, open(path))
-               if r['config']['adaptive_n_rounds'] == 3 and r['config']['shots'] == 10_000_000]
+               if r['config']['adaptive_n_rounds'] == ROUNDS and r['config']['shots'] == 10_000_000]
     if len(files) != 1 or len(records) != 1 or not os.path.isdir(records[0]['config']['cache_dir']):
-        pytest.skip('the 2026-10-24 N2 rerun or its UCSF cache is not on disk')
+        pytest.skip('the 2026-11-18 N2 14o run or its UCSF cache is not on disk')
     history = pd.read_csv(os.path.join(RERUN_CELL, os.path.basename(files[0]).replace('round_psi0_', 'round_history_', 1).replace('.npz', '.csv')))
     return np.load(files[0]), history, records[0]['config']
 
 
 def test_the_rebuilt_states_of_a_real_run_pass_the_phase_check():
-    """N2 (10e,14o) 2.50 A, 1e7 shots, R = 3, psi_0 angles: every state admitted in rounds 2 and 3 gives the capture fraction the run
-    recorded, and every shot is covered."""
+    """N2 (10e,14o) 2.50 A, 1e7 shots, R = 5, psi_0 angles capped at pi/5: every shot is covered by the rebuilt states; where the run recorded
+    capture fractions (the pool-path runs), every state admitted after round 1 reproduces its recorded one."""
     exported, history, config = real_run()
     from sqdlab.round_states import Reference
     hamiltonian = kernel.FullSpaceHamiltonian.from_fcidump(str(exported['fcidump']), (5, 5))
@@ -140,8 +142,13 @@ def test_the_rebuilt_states_of_a_real_run_pass_the_phase_check():
     rows = pd.DataFrame(result['rows'])
     assert (rows.shots_missing == 0).all() and result['issue'] is None
     checked = rows[rows.scope == 'round'].phase_check_states
-    assert checked.iloc[0] == 0 and (checked.iloc[1:] > 0).all()
-    assert rows.phase_check_max_difference.max() < 1e-12
+    # the phase check compares a rebuilt state's capture fraction with the one the run recorded; runs since the 2026-11-18 rewiring (states
+    # built at admission) record none, so nothing is checked there; the runs that recorded them are the pi/4 pool-path runs of 2026-10
+    if 'admission_capture_fraction' in history and history['admission_capture_fraction'].notna().any():
+        assert checked.iloc[0] == 0 and (checked.iloc[1:] > 0).all()
+        assert rows.phase_check_max_difference.max() < 1e-12
+    else:
+        assert (checked == 0).all()
 
 
 def test_without_the_export_only_the_states_admitted_after_round_1_are_lost():

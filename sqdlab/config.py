@@ -934,7 +934,7 @@ def _check_policies_after_every_round(blocks: Iterable[Mapping[str, Any]], desig
     names: set[str] = set()
     for i, raw in enumerate(blocks):
         where = f"rounds_decided_during_the_run.policies_after_every_round[{i}]"
-        block = _check_keys(raw, where, ("name", "title", "arms", "benchmark_curves"))
+        block = _check_keys(raw, where, ("name", "title", "arms", "benchmark_curves"), ("inset", "marker_size", "legend_columns", "notes"))
         if not re.fullmatch(r"[a-z0-9_]+", str(block["name"])) or block["name"] in names:
             raise ConfigError(f"{where}.name must be lowercase letters, digits and underscores (it names the figure files), one per block")
         names.add(block["name"])
@@ -943,18 +943,22 @@ def _check_policies_after_every_round(blocks: Iterable[Mapping[str, Any]], desig
         for k, raw_arm in enumerate(block["arms"]):
             if "experiment" in raw_arm:
                 # an arm of any declared experiment (the ablation arms to come), selected by run-column values
-                arm = _check_keys(raw_arm, f"{where}.arms[{k}]", ("label", "experiment"), ("knobs",))
+                arm = _check_keys(raw_arm, f"{where}.arms[{k}]", ("label", "experiment"), ("knobs", "role", "fixed_total_shots"))
                 if conditions is not None and arm["experiment"] not in conditions:
                     raise ConfigError(f"{where}.arms[{k}].experiment: not a declared experiment ({arm['experiment']})")
                 _check_columns(arm.get("knobs", {}), _RUN_COLUMNS, f"{where}.arms[{k}].knobs")
                 continue
-            arm = _check_keys(raw_arm, f"{where}.arms[{k}]", ("label", "design", "held"))
+            arm = _check_keys(raw_arm, f"{where}.arms[{k}]", ("label", "design", "held"), ("role",))
             design = designs_by_name.get(arm["design"])
             held = arm["held"]
             if design is None or not isinstance(held, Mapping) or set(held) != set(design["factors"]) or any(
                     v not in _declared_and_extension_levels(declared_factors[n]) for n, v in held.items()):
                 raise ConfigError(f"{where}.arms[{k}]: a declared design and, in held, one level (declared or extension) for each of its "
                                   "factors, or an experiment with knobs")
+        from .plots import HEADLINE_STYLES      # here: plots imports this module
+        for k, raw_arm in enumerate(block["arms"]):
+            if "role" in raw_arm and raw_arm["role"] not in HEADLINE_STYLES:
+                raise ConfigError(f"{where}.arms[{k}].role: one of {sorted(HEADLINE_STYLES)}")
         listed = block["benchmark_curves"]
         if not isinstance(listed, list) or len(set(map(str, listed))) != len(listed) or any(c not in NAMES for c in listed):
             raise ConfigError(f"{where}.benchmark_curves: a list of distinct baselines ({', '.join(NAMES)}), possibly empty")
