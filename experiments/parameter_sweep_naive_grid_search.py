@@ -43,12 +43,11 @@ from adaptive_round_policies import (  # noqa: E402
     DEFAULT_ROUNDS_POLICY,
     DEFAULT_SHOTS_PER_ROUND_POLICY,
     ROUNDS_POLICIES,
+    SCORERS_WITH_AMPLITUDE_ACCESS,
     round_policy_option_errors,
     shots_file_tag,
 )
 
-# The adaptive scorers main.py's --no_explicit_access_to_qsense_amplitudes applies to (main.SCORERS_WITH_AMPLITUDE_ACCESS)
-SCORERS_READING_QSENSE_AMPLITUDE_ACCESS = ('en', 'en_config', 'residual_norm', 'residual_norm_not_squared')
 # main.py --rounds_policy, --rounds_policy_energy_lowering_threshold, --shots_per_round_policy and its two settings
 # (adaptive_round_policies, 2026-11-19): config keys and main.py flags
 ROUND_POLICY_PARAMS = ('rounds_policy', 'rounds_policy_energy_lowering_threshold', 'shots_per_round_policy',
@@ -380,7 +379,9 @@ def round_policy_errors_of_config(config) -> List[str]:
         adaptation=1.0 if config.get('adaptation') is None else float(config['adaptation']),
         first_round_uniform_frac=config.get('first_round_uniform_frac'),
         total_shots_given=config.get('shots') is not None,
-        number_of_rounds_given=config.get('adaptive_n_rounds') is not None)
+        number_of_rounds_given=config.get('adaptive_n_rounds') is not None,
+        allocation_scorer=config.get('adaptive_sampling_scorer'),
+        sector_admission=config.get('sector_admission_scorer') is not None)
 
 
 _ADAPTIVE_ONLY_PARAMS = frozenset({
@@ -922,7 +923,7 @@ def main_command(config: Dict[str, Any], results_dir: Optional[str] = None) -> T
                 cmd.extend(['--en_bandit_beta', str(config['en_bandit_beta'])])
             if config.get('en_bandit_skip_unfunded'):
                 cmd.append('--en_bandit_skip_unfunded')
-        if (config.get('adaptive_sampling_scorer') in SCORERS_READING_QSENSE_AMPLITUDE_ACCESS
+        if (config.get('adaptive_sampling_scorer') in SCORERS_WITH_AMPLITUDE_ACCESS
                 and config.get('explicit_access_to_qsense_amplitudes') is False):
             cmd.append('--no_explicit_access_to_qsense_amplitudes')
         if config.get('enrich_between_rounds'):
@@ -2166,6 +2167,9 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     # bool list (like --split-spins/--avo/--enrich-samples) so "true,false" sweeps
     # both the uniform baseline and adaptive reallocation in the same grid.
     adaptive_sampling_list = parse_bool_list(getattr(args, 'adaptive_sampling', 'false'))
+    if threshold_ends_runs and False in adaptive_sampling_list:
+        # such a call gives main.py no --shots, which a run without adaptive sampling needs
+        raise ValueError("--rounds-policy until_energy_lowering_below_threshold needs --adaptive-sampling true only")
     if True in adaptive_sampling_list:
         adaptive_scorer_list = [s.strip() for s in args.adaptive_sampling_scorer.split(',')]
         exploration_list = parse_float_list(args.exploration)
@@ -2212,139 +2216,79 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         rotation_gradient_method_list = None
         rotation_max_macro_list = None
 
+    if args.sample_only:
+        print("Constructing without enrich_samples and split_spins since --sample-only was specified")
+    # keys in grid order; --sample-only has no enrich_samples, split_spins or rotation (main.py exits after sampling)
+    param_ranges = {
+        'csf_active_space': csf_active_space_list,
+        'lowest_mo_ucsf': lowest_mo_ucsf_list,
+        'highest_mo_ucsf': highest_mo_ucsf_list,
+        'max_seniority': max_seniority_list,
+        'shots': shots_list,
+        'mp2_ampld_thrsh': mp2_ampld_thrsh_list,
+        'no_pairs': [args.no_pairs],
+        **({} if args.sample_only else {'enrich_samples': enrich_samples_list}),
+        'enforce_spin_symmetry': enforce_spin_symmetry_list,
+        'avo': avo_list,
+        'pair_amplitude_source': pair_amplitude_source_list,
+        **({} if args.sample_only else {'split_spins': split_spins}),
+        'seed': seed_list,
+        'per_state_seeding': per_state_seeding_list,
+        'flat_sampling_within_each_state': flat_sampling_within_each_state_list,
+        'nparal': [args.nparal if args.nparal is not None else 1],
+        'allocation_mode': allocation_modes,
+        'export_allocation': [export_allocation],
+        'export_round_history': [export_round_history],
+        'export_pair_amplitudes': [export_pair_amplitudes],
+        'export_subspace_ground_states': [export_subspace_ground_states],
+        'eigensolver_tol': eigensolver_tol_list,
+    }
+    if args.sample_only:
+        param_ranges['sample_only'] = [True]
+    if seniorities_sets_list is not None:
+        param_ranges['seniorities'] = seniorities_sets_list
+    if csf_span_weight_threshold_list is not None:
+        param_ranges['csf_span_weight_threshold'] = csf_span_weight_threshold_list
+    # Only a grid dimension when en-csf is actually being swept: otherwise
+    # it would multiply every mp2/en config into byte-identical duplicates
+    # (generate_parameter_grid normalises it away, but not adding it at all
+    # is cheaper and clearer).
+    if 'en-csf' in pair_amplitude_source_list:
+        param_ranges['theta_ref_seniority'] = theta_ref_seniority_list
+        param_ranges['theta_ref_hf'] = theta_ref_hf_list
+        param_ranges['supplement_en_by_mp2'] = supplement_en_by_mp2_list
+        if en_csf_angle_cap_magnitude_list is not None:
+            param_ranges['en_csf_angle_cap_magnitude'] = en_csf_angle_cap_magnitude_list
+    if ucsf_pair_excitation_order_list is not None:
+        param_ranges['ucsf_pair_excitation_order'] = ucsf_pair_excitation_order_list
+    if ucsf_pair_excitation_order_seed_list is not None:
+        param_ranges['ucsf_pair_excitation_order_seed'] = ucsf_pair_excitation_order_seed_list
+    param_ranges['adaptive_sampling'] = adaptive_sampling_list
+    if True in adaptive_sampling_list:
+        param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
+        param_ranges['exploration'] = exploration_list
+        param_ranges['adaptation'] = adaptation_list
+        param_ranges['adaptive_n_rounds'] = adaptive_n_rounds_list
+        if any(s in ('en_bandit_loo', 'en_bandit_block', 'en_bandit_loo_goodturing') for s in adaptive_scorer_list):
+            param_ranges['en_bandit_window'] = en_bandit_window_list
+            param_ranges['en_bandit_beta'] = en_bandit_beta_list
+            param_ranges['en_bandit_skip_unfunded'] = en_bandit_skip_unfunded_list
+        if any(s in SCORERS_WITH_AMPLITUDE_ACCESS for s in adaptive_scorer_list):
+            param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
+        param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
+        for _name, _values in (('initial_sectors', initial_sectors_list),
+                               ('first_round_uniform_frac', first_round_uniform_frac_list),
+                               ('sector_admission_scorer', sector_admission_scorer_list),
+                               ('sector_admission_threshold', sector_admission_threshold_list),
+                               ('en_csf_angle_reference', en_csf_angle_reference_list)):
+            if _values is not None:
+                param_ranges[_name] = _values
+        param_ranges.update(round_policy_ranges(args))
     if not args.sample_only:
-        param_ranges = {
-            'csf_active_space': csf_active_space_list,
-            'lowest_mo_ucsf': lowest_mo_ucsf_list,
-            'highest_mo_ucsf': highest_mo_ucsf_list,
-            'max_seniority': max_seniority_list,
-            'shots': shots_list,
-            'mp2_ampld_thrsh': mp2_ampld_thrsh_list,
-            'no_pairs': [args.no_pairs],
-            'enrich_samples': enrich_samples_list,
-            'enforce_spin_symmetry': enforce_spin_symmetry_list,
-            'avo': avo_list,
-            'pair_amplitude_source': pair_amplitude_source_list,
-            'split_spins': split_spins,
-            'seed': seed_list,
-            'per_state_seeding': per_state_seeding_list,
-            'flat_sampling_within_each_state': flat_sampling_within_each_state_list,
-            'nparal': [args.nparal if args.nparal is not None else 1],
-            'allocation_mode': allocation_modes,
-            'export_allocation': [export_allocation],
-            'export_round_history': [export_round_history],
-            'export_pair_amplitudes': [export_pair_amplitudes],
-            'export_subspace_ground_states': [export_subspace_ground_states],
-            'eigensolver_tol': eigensolver_tol_list,
-        }
-        if seniorities_sets_list is not None:
-            param_ranges['seniorities'] = seniorities_sets_list
-        if csf_span_weight_threshold_list is not None:
-            param_ranges['csf_span_weight_threshold'] = csf_span_weight_threshold_list
-        # Only a grid dimension when en-csf is actually being swept: otherwise
-        # it would multiply every mp2/en config into byte-identical duplicates
-        # (generate_parameter_grid normalises it away, but not adding it at all
-        # is cheaper and clearer).
-        if 'en-csf' in pair_amplitude_source_list:
-            param_ranges['theta_ref_seniority'] = theta_ref_seniority_list
-            param_ranges['theta_ref_hf'] = theta_ref_hf_list
-            param_ranges['supplement_en_by_mp2'] = supplement_en_by_mp2_list
-            if en_csf_angle_cap_magnitude_list is not None:
-                param_ranges['en_csf_angle_cap_magnitude'] = en_csf_angle_cap_magnitude_list
-        if ucsf_pair_excitation_order_list is not None:
-            param_ranges['ucsf_pair_excitation_order'] = ucsf_pair_excitation_order_list
-        if ucsf_pair_excitation_order_seed_list is not None:
-            param_ranges['ucsf_pair_excitation_order_seed'] = ucsf_pair_excitation_order_seed_list
-        param_ranges['adaptive_sampling'] = adaptive_sampling_list
-        if True in adaptive_sampling_list:
-            param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
-            param_ranges['exploration'] = exploration_list
-            param_ranges['adaptation'] = adaptation_list
-            param_ranges['adaptive_n_rounds'] = adaptive_n_rounds_list
-            if any(s in ('en_bandit_loo', 'en_bandit_block', 'en_bandit_loo_goodturing') for s in adaptive_scorer_list):
-                param_ranges['en_bandit_window'] = en_bandit_window_list
-                param_ranges['en_bandit_beta'] = en_bandit_beta_list
-                param_ranges['en_bandit_skip_unfunded'] = en_bandit_skip_unfunded_list
-            if any(s in SCORERS_READING_QSENSE_AMPLITUDE_ACCESS for s in adaptive_scorer_list):
-                param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
-            param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
-            for _name, _values in (('initial_sectors', initial_sectors_list),
-                                   ('first_round_uniform_frac', first_round_uniform_frac_list),
-                                   ('sector_admission_scorer', sector_admission_scorer_list),
-                                   ('sector_admission_threshold', sector_admission_threshold_list),
-                                   ('en_csf_angle_reference', en_csf_angle_reference_list)):
-                if _values is not None:
-                    param_ranges[_name] = _values
-            param_ranges.update(round_policy_ranges(args))
         param_ranges['rotate_orbitals'] = rotate_orbitals_list
         if True in rotate_orbitals_list:
             param_ranges['rotation_gradient_method'] = rotation_gradient_method_list
             param_ranges['rotation_max_macro'] = rotation_max_macro_list
-
-    elif args.sample_only:
-        print("Constructing without enrich_samples and split_spins since --sample-only was specified")
-        param_ranges = {
-            'csf_active_space': csf_active_space_list,
-            'lowest_mo_ucsf': lowest_mo_ucsf_list,
-            'highest_mo_ucsf': highest_mo_ucsf_list,
-            'max_seniority': max_seniority_list,
-            'shots': shots_list,
-            'mp2_ampld_thrsh': mp2_ampld_thrsh_list,
-            'no_pairs': [args.no_pairs],
-            'enforce_spin_symmetry': enforce_spin_symmetry_list,
-            'avo': avo_list,
-            'pair_amplitude_source': pair_amplitude_source_list,
-            'seed': seed_list,
-            'per_state_seeding': per_state_seeding_list,
-            'flat_sampling_within_each_state': flat_sampling_within_each_state_list,
-            'nparal': [args.nparal if args.nparal is not None else 1],
-            'allocation_mode': allocation_modes,
-            'export_allocation': [export_allocation],
-            'export_round_history': [export_round_history],
-            'export_pair_amplitudes': [export_pair_amplitudes],
-            'export_subspace_ground_states': [export_subspace_ground_states],
-            'eigensolver_tol': eigensolver_tol_list,
-        }
-        param_ranges['sample_only'] = [True]
-        if seniorities_sets_list is not None:
-            param_ranges['seniorities'] = seniorities_sets_list
-        if csf_span_weight_threshold_list is not None:
-            param_ranges['csf_span_weight_threshold'] = csf_span_weight_threshold_list
-        # Only a grid dimension when en-csf is actually being swept: otherwise
-        # it would multiply every mp2/en config into byte-identical duplicates
-        # (generate_parameter_grid normalises it away, but not adding it at all
-        # is cheaper and clearer).
-        if 'en-csf' in pair_amplitude_source_list:
-            param_ranges['theta_ref_seniority'] = theta_ref_seniority_list
-            param_ranges['theta_ref_hf'] = theta_ref_hf_list
-            param_ranges['supplement_en_by_mp2'] = supplement_en_by_mp2_list
-            if en_csf_angle_cap_magnitude_list is not None:
-                param_ranges['en_csf_angle_cap_magnitude'] = en_csf_angle_cap_magnitude_list
-        if ucsf_pair_excitation_order_list is not None:
-            param_ranges['ucsf_pair_excitation_order'] = ucsf_pair_excitation_order_list
-        if ucsf_pair_excitation_order_seed_list is not None:
-            param_ranges['ucsf_pair_excitation_order_seed'] = ucsf_pair_excitation_order_seed_list
-        param_ranges['adaptive_sampling'] = adaptive_sampling_list
-        if True in adaptive_sampling_list:
-            param_ranges['adaptive_sampling_scorer'] = adaptive_scorer_list
-            param_ranges['exploration'] = exploration_list
-            param_ranges['adaptation'] = adaptation_list
-            param_ranges['adaptive_n_rounds'] = adaptive_n_rounds_list
-            if any(s in ('en_bandit_loo', 'en_bandit_block', 'en_bandit_loo_goodturing') for s in adaptive_scorer_list):
-                param_ranges['en_bandit_window'] = en_bandit_window_list
-                param_ranges['en_bandit_beta'] = en_bandit_beta_list
-                param_ranges['en_bandit_skip_unfunded'] = en_bandit_skip_unfunded_list
-            if any(s in SCORERS_READING_QSENSE_AMPLITUDE_ACCESS for s in adaptive_scorer_list):
-                param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
-            param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
-            for _name, _values in (('initial_sectors', initial_sectors_list),
-                                   ('first_round_uniform_frac', first_round_uniform_frac_list),
-                                   ('sector_admission_scorer', sector_admission_scorer_list),
-                                   ('sector_admission_threshold', sector_admission_threshold_list),
-                                   ('en_csf_angle_reference', en_csf_angle_reference_list)):
-                if _values is not None:
-                    param_ranges[_name] = _values
-            param_ranges.update(round_policy_ranges(args))
 
     return param_ranges
 
@@ -2623,7 +2567,7 @@ if __name__ == "__main__":
         print(f"  - adaptive + non-uniform prior + wisdom == 0  (prior is unused; kept uniform variant instead)")
 
     # Normalise en_bandit_window / en_bandit_beta / en_bandit_skip_unfunded to
-    # None for the scorers in SCORERS_READING_QSENSE_AMPLITUDE_ACCESS: main.py ignores those three
+    # None for the scorers in SCORERS_WITH_AMPLITUDE_ACCESS: main.py ignores those three
     # parameters for them, so every (en, window=w, beta=β, skip_unfunded=s)
     # variant is functionally identical.  Setting them to None and then
     # deduplicating by config key collapses all such variants to a single
@@ -2636,7 +2580,7 @@ if __name__ == "__main__":
     #   - run_single_experiment guards --en_bandit_window/--en_bandit_beta/
     #     --en_bandit_skip_unfunded behind
     #     `scorer in ('en_bandit_loo', 'en_bandit_block', 'en_bandit_loo_goodturing')`,
-    #     and --no_explicit_access_to_qsense_amplitudes behind SCORERS_READING_QSENSE_AMPLITUDE_ACCESS,
+    #     and --no_explicit_access_to_qsense_amplitudes behind SCORERS_WITH_AMPLITUDE_ACCESS,
     #     so None is never forwarded to the CLI.
     #   - config_to_key already uses config.get(k, None) as its default.
     #   - JSONL serialises None as null; pd.to_numeric(..., errors='coerce')
@@ -2649,7 +2593,7 @@ if __name__ == "__main__":
     _seen_keys: set = set()
     _deduped = []
     for _c in configs:
-        if _c.get('adaptive_sampling') and _c.get('adaptive_sampling_scorer') in SCORERS_READING_QSENSE_AMPLITUDE_ACCESS:
+        if _c.get('adaptive_sampling') and _c.get('adaptive_sampling_scorer') in SCORERS_WITH_AMPLITUDE_ACCESS:
             _c = {**_c, 'en_bandit_window': None, 'en_bandit_beta': None, 'en_bandit_skip_unfunded': None}
         elif _c.get('adaptive_sampling'):
             _c = {**_c, 'explicit_access_to_qsense_amplitudes': None}
@@ -2663,7 +2607,7 @@ if __name__ == "__main__":
     _en_dedup_dropped = _pre_en_dedup - len(configs)
     if _en_dedup_dropped:
         print(f"Dropped {_en_dedup_dropped} duplicate config(s) "
-              f"(en_bandit_window/beta normalised to None for {SCORERS_READING_QSENSE_AMPLITUDE_ACCESS}, "
+              f"(en_bandit_window/beta normalised to None for {SCORERS_WITH_AMPLITUDE_ACCESS}, "
               f"explicit_access_to_qsense_amplitudes normalised to None for "
               f"the other scorers, rotation_gradient_method/rotation_max_macro "
               f"normalised to None when rotate_orbitals=False).")

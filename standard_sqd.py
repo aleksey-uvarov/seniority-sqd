@@ -2,13 +2,14 @@ import argparse
 import numpy as np
 import pyscf
 import pyscf.ao2mo
+import pyscf.fci
 import ffsim
 import sys
 import time
 import scipy.sparse.linalg as spla
 from itertools import chain
 import pyci
-from typing import Optional, Any
+from typing import Callable, Optional, Any
 
 import framesqd
 from orbital_rotation_utils import load_spatial_integrals_from_fcidump, run_rotation_and_report
@@ -21,6 +22,156 @@ from orbital_rotation_utils import load_spatial_integrals_from_fcidump, run_rota
 # inside a cluster of nearly equal roots, without changing the lowest (to 1e-8 Ha).
 SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000
 SPLIT_SPIN_DAVIDSON_NROOTS = 8
+# a product space this small is solved densely when its Davidson does not converge (bug ledger O-49: 8 roots of a 16-determinant
+# space), and a penalized solve this small always
+DENSE_SOLVE_MAX_DIMENSION = 400
+# lambda (Ha) of the soft singlet constraint, on by default (owner): Robledo-Moreno et al. 2025, Eq. 12
+DEFAULT_SOFT_SINGLET_PENALTY = 0.2
+
+
+def soft_singlet_penalty_argument(text: str) -> float:
+    """--soft_singlet_penalty: lambda (Ha), or 'none' / 0 for the lowest root of any spin (returned as 0.0)."""
+    value = 0.0 if text.strip().lower() == "none" else float(text)
+    if not value >= 0:
+        raise argparse.ArgumentTypeError(f"a lambda >= 0 (Ha) or none, got {text}")
+    return value
+
+
+def resolved_soft_singlet_penalty(given: Optional[float]) -> Optional[float]:
+    """The lambda a product-space solve uses: the default when not given, None (any spin) for 0."""
+    value = DEFAULT_SOFT_SINGLET_PENALTY if given is None else given
+    return value if value > 0 else None
+
+
+def lowest_root_with_soft_singlet_penalty(hamiltonian: Callable[[np.ndarray], np.ndarray], hdiag: np.ndarray, alpha: np.ndarray,
+                                          beta: np.ndarray, norb: int, soft_singlet_penalty: float, *, tol: float,
+                                          max_cycle: int) -> tuple[np.ndarray, float]:
+    """Lowest root of H + lambda (P S^2 P)^2 over the determinants |alpha[i] beta[i]>: (normalized vector, <S^2>).
+
+    ``hamiltonian`` and ``hdiag``: H and its diagonal in that order. Dense up to DENSE_SOLVE_MAX_DIMENSION, else Davidson for the
+    lowest SPLIT_SPIN_DAVIDSON_NROOTS roots; raises when the lowest does not converge."""
+    from utils_sample_reallocation_optimized import spin_squared_matrix
+    s2 = spin_squared_matrix(alpha, beta, norb, restricted_to_the_set=True)
+    s4 = (s2 @ s2).tocsr()
+    n = len(alpha)
+    if n <= DENSE_SOLVE_MAX_DIMENSION:
+        matrix = np.column_stack([hamiltonian(unit) for unit in np.eye(n)]) + soft_singlet_penalty * s4.toarray()
+        vector = np.ascontiguousarray(np.linalg.eigh(matrix)[1][:, 0])
+    else:
+        precond = _spin_block_preconditioner(hdiag, s4, alpha, beta, soft_singlet_penalty)
+        nroots = min(SPLIT_SPIN_DAVIDSON_NROOTS, n)
+        start = [np.eye(1, n, k).ravel() for k in np.argsort(hdiag + soft_singlet_penalty * s4.diagonal(), kind="stable")[:nroots]]
+        converged, energies, vectors = pyscf.lib.davidson1(
+            lambda xs: [hamiltonian(x) + soft_singlet_penalty * (s4 @ x) for x in xs], start, precond, tol=tol,
+            max_cycle=max_cycle, max_space=pyscf.fci.selected_ci.SelectedCI().max_space, nroots=nroots)
+        lowest = int(np.argmin(energies))
+        if not converged[lowest]:
+            raise RuntimeError(f"Penalized Davidson did not converge in {max_cycle} iterations ({n} determinants, lowest of {nroots} roots)")
+        vector = vectors[lowest]
+    vector = np.ascontiguousarray(vector / np.linalg.norm(vector))
+    return vector, float(vector @ (s2 @ vector))
+
+
+def _spin_block_preconditioner(hdiag: np.ndarray, s4: Any, alpha: np.ndarray, beta: np.ndarray,
+                               soft_singlet_penalty: float) -> Callable[..., np.ndarray]:
+    """r -> (h + lambda S^4 - e)^-1 r, S^4 exact in each spatial configuration (its block), h the block's mean H diagonal.
+
+    H's diagonal alone stalls Davidson (195 x 201 [2Fe-2S] strings: unconverged after 1000 iterations, 14 s with this)."""
+    alpha, beta = np.asarray(alpha, dtype=np.uint64), np.asarray(beta, dtype=np.uint64)
+    configuration = np.unique(np.stack([alpha & beta, alpha ^ beta], axis=1), axis=0, return_inverse=True)[1].ravel()
+    order = np.argsort(configuration, kind="stable")
+    sizes = np.bincount(configuration)
+    starts = np.concatenate([[0], np.cumsum(sizes)[:-1]])
+    groups = []                                   # blocks of one size together: (determinants, eigenvectors, eigenvalues, mean H)
+    for size in np.unique(sizes):
+        members = order[starts[sizes == size][:, None] + np.arange(size)]
+        block = s4[members.ravel()][:, members.ravel()].tocoo()
+        dense = np.zeros((len(members), size, size))
+        dense[block.row // size, block.row % size, block.col % size] = block.data
+        eigenvalues, eigenvectors = np.linalg.eigh(dense)
+        groups.append((members, eigenvectors, soft_singlet_penalty * eigenvalues, hdiag[members].mean(axis=1)))
+
+    def precond(r: np.ndarray, e: float, *_: Any) -> np.ndarray:
+        out = np.empty_like(r)
+        for members, u, penalty, hbar in groups:
+            denominator = hbar[:, None] + penalty - e
+            denominator[np.abs(denominator) < 1e-4] = 1e-4
+            out[members] = np.einsum("mij,mj->mi", u, np.einsum("mji,mj->mi", u, r[members]) / denominator)
+        return out
+    return precond
+
+
+def lowest_root_in_the_span_of_determinants(op: Any, wfn: Any, ecore: float, *, tol: float,
+                                            soft_singlet_penalty: Optional[float] = None) -> tuple[float, np.ndarray, float]:
+    """Lowest root in the span of ``wfn``'s determinants (PyCI ``op``): (energy with ``ecore``, coefficients, <S^2>).
+
+    Any spin unless ``soft_singlet_penalty`` (lambda, Ha) is given: then the root of H + lambda (P S^2 P)^2, S^2 restricted to
+    the determinants, and its <H>. Other spins are penalized, not excluded: check <S^2>."""
+    from utils_sample_reallocation_optimized import spin_squared_matrix
+    dets = wfn.to_det_array()
+    alpha, beta = dets[:, 0, 0], dets[:, 1, 0]
+    if soft_singlet_penalty is None:
+        energies, vectors = op.solve(n=1, tol=tol)
+        vector, energy = vectors[0], float(energies[0])
+        unit = np.asarray(vector, dtype=float) / np.linalg.norm(vector)
+        s2 = spin_squared_matrix(alpha, beta, wfn.nbasis, restricted_to_the_set=True)
+        return energy, vector, float(unit @ (s2 @ unit))
+    hdiag = np.array([op.get_element(i, i) for i in range(op.shape[0])])
+    vector, spin_square = lowest_root_with_soft_singlet_penalty(lambda x: op.matvec(np.ascontiguousarray(x, dtype=float)), hdiag,
+                                                                alpha, beta, wfn.nbasis, soft_singlet_penalty, tol=tol,
+                                                                max_cycle=SPLIT_SPIN_DAVIDSON_MAX_CYCLE)
+    return float(vector @ op.matvec(vector)) + ecore, vector, spin_square        # op leaves out the core energy
+
+
+def lowest_root_in_product_of_strings(ci_strs_a: Any, ci_strs_b: Any, h1: np.ndarray, eri: np.ndarray, norb: int, nelec: Any,
+                                      ecore: float, *, eigensolver_tol: Optional[float] = None, max_cycle: Optional[int] = None,
+                                      soft_singlet_penalty: Optional[float] = None) -> tuple[float, Any, float, int, float]:
+    """Lowest root in the product of sorted, distinct alpha and beta strings: (energy, SCIvector, <S^2>, roots, Davidson tolerance).
+
+    Any spin unless ``soft_singlet_penalty`` (lambda, Ha) is given: then the root of H + lambda (P S^2 P)^2 and its <H>, the soft
+    constraint of Robledo-Moreno et al. 2025, Eq. 12. Other spins are penalized, not excluded: check <S^2>."""
+    myci = pyscf.fci.selected_ci.SelectedCI()
+    myci.max_cycle = SPLIT_SPIN_DAVIDSON_MAX_CYCLE if max_cycle is None else max_cycle
+    if eigensolver_tol is not None:
+        myci.conv_tol = eigensolver_tol
+    strings = (np.asarray(ci_strs_a, dtype=np.int64), np.asarray(ci_strs_b, dtype=np.int64))
+    shape = (len(strings[0]), len(strings[1]))
+    nroots = min(SPLIT_SPIN_DAVIDSON_NROOTS, shape[0] * shape[1])
+    nelec_alpha_beta = pyscf.fci.direct_spin1._unpack_nelec(nelec)
+    built: dict[str, Any] = {}
+
+    def hamiltonian(vector: np.ndarray) -> np.ndarray:     # H alone, without the core energy, flat; built when first asked for
+        if not built:
+            built['h2e'] = pyscf.ao2mo.restore(1, pyscf.fci.direct_spin1.absorb_h1e(h1, eri, norb, nelec_alpha_beta, .5), norb)
+            built['link'] = pyscf.fci.selected_ci._all_linkstr_index(strings, norb, nelec_alpha_beta)
+        # contiguous: PySCF's C contraction reads the buffer, and a column of eigh's vectors is strided
+        civec = pyscf.fci.selected_ci._as_SCIvector(np.ascontiguousarray(np.reshape(vector, shape)), strings)
+        return np.asarray(pyscf.fci.selected_ci.SelectedCI.contract_2e(myci, built['h2e'], civec, norb, nelec_alpha_beta,
+                                                                        built['link'])).ravel()
+
+    if soft_singlet_penalty is not None:
+        hdiag = np.asarray(myci.make_hdiag(h1, eri, strings, norb, nelec_alpha_beta, compress=True)).ravel()
+        vector, _ = lowest_root_with_soft_singlet_penalty(hamiltonian, hdiag, np.repeat(strings[0], shape[1]),
+                                                          np.tile(strings[1], shape[0]), norb, soft_singlet_penalty,
+                                                          tol=myci.conv_tol, max_cycle=myci.max_cycle)
+        civec = pyscf.fci.selected_ci._as_SCIvector(vector.reshape(shape), strings)
+        energy = float(vector @ hamiltonian(vector)) + ecore
+    else:
+        energies, civecs = pyscf.fci.selected_ci.kernel_fixed_space(myci, h1, eri, norb, nelec, (ci_strs_a, ci_strs_b),
+                                                                    ecore=ecore, nroots=nroots)
+        energies = np.atleast_1d(energies)
+        lowest = int(np.argmin(energies))
+        civec = civecs[lowest] if nroots > 1 else civecs
+        energy = float(energies[lowest])
+        if not np.atleast_1d(myci.converged)[lowest]:      # only the root kept must converge
+            if civec.size > DENSE_SOLVE_MAX_DIMENSION:
+                raise RuntimeError(f"Split-spin Davidson did not converge in {myci.max_cycle} iterations "
+                                   f"({shape[0]} x {shape[1]} strings, lowest of {nroots} roots)")
+            root = np.ascontiguousarray(np.linalg.eigh(np.column_stack([hamiltonian(unit) for unit in np.eye(civec.size)]))[1][:, 0])  # O-49
+            civec = pyscf.fci.selected_ci._as_SCIvector(root.reshape(shape), strings)
+            energy = float(root @ hamiltonian(root)) + ecore
+    spin_square, _ = pyscf.fci.selected_ci.spin_square(civec, norb, nelec)
+    return energy, civec, float(spin_square), nroots, float(myci.conv_tol)
 
 
 def pretty_print_bitstring(sd: str) -> None:
@@ -102,8 +253,15 @@ if __name__=="__main__":
                         action="store_true")
     parser.add_argument("--pool_alpha_and_beta_strings", action="store_true",
                         help="With --split_spins: diagonalize in U x U, U = the sorted union of the sampled alpha and beta strings, "
-                             "used for both spins (Robledo-Moreno et al. 2025, 'Conservation of spin'; qiskit-addon-sqd "
-                             "bitstring_matrix_to_ci_strs(open_shell=False)), instead of A x B. Off unless given")
+                             "used for both spins (the space of Robledo-Moreno et al. 2025, 'Conservation of spin'; qiskit-addon-sqd "
+                             "bitstring_matrix_to_ci_strs(open_shell=False)), instead of A x B. The recipe's soft singlet constraint "
+                             "is --soft_singlet_penalty. Off unless given")
+    parser.add_argument("--soft_singlet_penalty", type=soft_singlet_penalty_argument, default=None,
+                        help=f"lambda (Ha) of the published recipe's soft singlet constraint: the lowest root of H + lambda (S^2)^2, "
+                             f"S^2 restricted to the solved space (the product of strings, or the sampled determinants without "
+                             f"--split_spins), its <H> reported (Robledo-Moreno et al. 2025, Eq. 12). Default "
+                             f"{DEFAULT_SOFT_SINGLET_PENALTY}; 'none' or 0: the lowest root of any spin (the stored runs). Other spins "
+                             f"penalized, not excluded: check <S^2> (the [SPIN] line). Refused with --rotate_orbitals")
     parser.add_argument("--sample_only", help="Only sample SDs without diagonalization",
                         action="store_true")
     parser.add_argument("--sample_output", help="File to dump the sampled Slater determinants",
@@ -152,6 +310,8 @@ if __name__=="__main__":
         parser.error("--eigensolver_tol must be finite and positive")
     if args.pool_alpha_and_beta_strings and not args.split_spins:
         parser.error("--pool_alpha_and_beta_strings needs --split_spins (it pools the strings of the alpha x beta product)")
+    if args.rotate_orbitals and resolved_soft_singlet_penalty(args.soft_singlet_penalty) is not None:
+        parser.error("--rotate_orbitals re-solves for the root of any spin: pass --soft_singlet_penalty none with it")
 
     mol_data = ffsim.MolecularData.from_fcidump(args.fcidump)
     norb = mol_data.norb
@@ -248,8 +408,11 @@ if __name__=="__main__":
         #
         op = pyci.sparse_op(ham, wfn)
         solve_tol = args.eigensolver_tol if args.eigensolver_tol is not None else 1.0e-9
-        e_vals, e_vecs5 = op.solve(n=1, tol=solve_tol)
-        # print(f"Number of determinants: {len(wfn)}")
+        soft_singlet_penalty = resolved_soft_singlet_penalty(args.soft_singlet_penalty)
+        energy, vector, spin_square = lowest_root_in_the_span_of_determinants(op, wfn, ham.ecore, tol=solve_tol,
+                                                                             soft_singlet_penalty=soft_singlet_penalty)
+        print(f"[SPIN] <S^2>={spin_square:.6f} soft_singlet_penalty={'none' if soft_singlet_penalty is None else soft_singlet_penalty}",
+              file=sys.stderr)
 
         if args.rotate_orbitals:
             # pyscf.tools.fcidump.read() prints "Parsing <filename>" to
@@ -260,11 +423,11 @@ if __name__=="__main__":
             Enuc, obt_spatial, tbt_spatial = load_spatial_integrals_from_fcidump(args.fcidump)
 
         print(len(chosen_amplitudes))
-        print(e_vals[0])
+        print(energy)
 
         if args.rotate_orbitals:
             run_rotation_and_report(
-                obt_spatial, tbt_spatial, Enuc, wfn, e_vecs5[0, :], e_vals[0],
+                obt_spatial, tbt_spatial, Enuc, wfn, vector, energy,
                 gradient_method=args.rotation_gradient_method, max_macro=args.rotation_max_macro,
                 output_dir=args.rotation_output_dir,
                 eigensolver_tol=solve_tol,
@@ -307,23 +470,14 @@ if __name__=="__main__":
         eri = pyscf.ao2mo.restore(1, fcidump_data["H2"],
                                   fcidump_data["NORB"])
 
-        myci = pyscf.fci.selected_ci.SelectedCI()
-        myci.max_cycle = SPLIT_SPIN_DAVIDSON_MAX_CYCLE
-        if args.eigensolver_tol is not None:
-            myci.conv_tol = args.eigensolver_tol
-        nroots = min(SPLIT_SPIN_DAVIDSON_NROOTS, len(ci_strs_a) * len(ci_strs_b))
-        energies, _ = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
-                                                               eri,
-                                                               fcidump_data["NORB"],
-                                                               fcidump_data["NELEC"],
-                                                               (ci_strs_a, ci_strs_b),
-                                                               ecore=fcidump_data["ECORE"],
-                                                               nroots=nroots)
-        lowest = int(np.argmin(np.atleast_1d(energies)))
-        if not np.atleast_1d(myci.converged)[lowest]:
-            raise RuntimeError(f"Split-spin Davidson did not converge in {myci.max_cycle} iterations "
-                               f"({len(ci_strs_a)} x {len(ci_strs_b)} strings, lowest of {nroots} roots)")
-        w = (float(np.atleast_1d(energies)[lowest]),)
+        soft_singlet_penalty = resolved_soft_singlet_penalty(args.soft_singlet_penalty)
+        energy, _, spin_square, _, _ = lowest_root_in_product_of_strings(
+            ci_strs_a, ci_strs_b, fcidump_data["H1"], eri, fcidump_data["NORB"], fcidump_data["NELEC"], fcidump_data["ECORE"],
+            eigensolver_tol=args.eigensolver_tol, soft_singlet_penalty=soft_singlet_penalty)
+        # the root's <S^2> and the lambda used, which parameter_sweep_standard_sqd.py records
+        print(f"[SPIN] <S^2>={spin_square:.6f} soft_singlet_penalty={'none' if soft_singlet_penalty is None else soft_singlet_penalty}",
+              file=sys.stderr)
+        w = (energy,)
         print(len(chosen_amplitudes))
         print(len(ci_strs_a) * len(ci_strs_b))
         print(w[0])

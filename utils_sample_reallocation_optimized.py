@@ -24,7 +24,7 @@ from functools import lru_cache
 
 import scipy.sparse as sparse
 
-from adaptive_round_policies import NO_SCORE_LEFT
+from adaptive_round_policies import NO_GROUND_STATE, NO_SCORE_LEFT, SCORERS_BLIND_TO_NEVER_SAMPLED_STATES
 from utilcsf import Helm_between_SDs, occupation_decimals
 
 
@@ -196,9 +196,10 @@ class InterleavedDeterminantVector:
                                dict(zip(occupation_decimals(self.occupations).tolist(), self.coefficients.tolist())))
         return float(sum(c * self._coefficient_by_decimal[int(d)] for d, c in zip(CSF[1], CSF[2])))
 
-def spin_squared_matrix(alpha: np.ndarray, beta: np.ndarray, norb: int) -> sparse.csr_matrix:
+def spin_squared_matrix(alpha: np.ndarray, beta: np.ndarray, norb: int, *, restricted_to_the_set: bool = False) -> sparse.csr_matrix:
     """S^2 over the distinct determinants (alpha[i], beta[i]) (bitstrings, PyCI's alpha-string x beta-string phase
-    convention), which must be closed under S^2: every determinant's open-shell spin flips must be among them. S^2 = S_-S_+ + S_z + S_z^2: diagonal n_beta_only + M_s + M_s^2; off the diagonal, for p alpha-only
+    convention), which must be closed under S^2: every determinant's open-shell spin flips must be among them. With
+    ``restricted_to_the_set``, P S^2 P instead: the elements to determinants outside the set are dropped, not refused. S^2 = S_-S_+ + S_z + S_z^2: diagonal n_beta_only + M_s + M_s^2; off the diagonal, for p alpha-only
     and q beta-only, a_pb^+ a_pa a_qa^+ a_qb = -(a_qa^+ a_pa)(a_pb^+ a_qb) moves the alpha of p to q and the beta of q to p,
     with sign -(-1)^(alpha and beta electrons strictly between p and q)."""
     if 2 * norb > 64:
@@ -223,8 +224,11 @@ def spin_squared_matrix(alpha: np.ndarray, beta: np.ndarray, norb: int) -> spars
         flip = bit_p | bit_q
         target = ((alpha[hit] ^ flip) << shift) | (beta[hit] ^ flip)
         position = np.minimum(np.searchsorted(sorted_keys, target), n - 1)
-        if not np.array_equal(sorted_keys[position], target):
-            raise ValueError("the determinants are not closed under S^2 (a spin flip of an open-shell determinant is missing)")
+        inside = sorted_keys[position] == target
+        if not inside.all():
+            if not restricted_to_the_set:
+                raise ValueError("the determinants are not closed under S^2 (a spin flip of an open-shell determinant is missing)")
+            hit, position = hit[inside], position[inside]
         between = np.uint64(((1 << max(p, q)) - 1) ^ ((1 << (min(p, q) + 1)) - 1))
         parity = np.bitwise_count(alpha[hit] & between).astype(np.int64) + np.bitwise_count(beta[hit] & between)
         rows.append(order[position])
@@ -286,11 +290,30 @@ def _distribute_weighted(uids: List[str], w: np.ndarray,
     return {u: int(alloc[i]) for i, u in enumerate(uids)}
 
 
-# ── round schedule ───────────────────────────────────────────────────────────
+# above 2^53 shots the float split of _distribute_weighted loses whole shots
+LARGEST_BUDGET_SPLIT_IN_FLOATS = 2 ** 53
 
-# Score a never-sampled state exactly 0 at beta = 0 (beta > 0 funds it at the wrong scale, negative result A6), so they
-# would never fund a sector admitted after round 1: main.py refuses them under sector admission, whatever beta is.
-SCORERS_BLIND_TO_NEVER_SAMPLED_STATES = frozenset({"en_bandit_loo", "en_bandit_loo_goodturing", "en_bandit_block"})
+
+def _distribute_weighted_exactly(uids: List[str], weights: np.ndarray, budget: int) -> Dict[str, int]:
+    """_distribute_weighted in exact integers: floors of the exact shares, the rest to the largest remainders; sums to budget."""
+    exact = [Fraction(float(w)) for w in weights]
+    total = sum(exact)
+    shares = [budget * w / total for w in exact]
+    alloc = [s.numerator // s.denominator for s in shares]
+    for i in sorted(range(len(uids)), key=lambda i: shares[i] - alloc[i], reverse=True)[:budget - sum(alloc)]:
+        alloc[i] += 1
+    return {u: alloc[i] for i, u in enumerate(uids)}
+
+
+def _split_score_driven_round(uids: List[str], weights: np.ndarray, budget: int) -> Dict[str, int]:
+    """The float split stored runs drew, or the exact split past 2^53 shots or when the float split misses ``budget``."""
+    if budget > LARGEST_BUDGET_SPLIT_IN_FLOATS:
+        return _distribute_weighted_exactly(uids, weights, budget)
+    alloc = _distribute_weighted(uids, weights / weights.sum(), budget)
+    return alloc if sum(alloc.values()) == budget else _distribute_weighted_exactly(uids, weights, budget)
+
+
+# ── round schedule ───────────────────────────────────────────────────────────
 
 
 def parse_first_round_uniform_frac(value: Any) -> Optional[Fraction]:
@@ -410,8 +433,9 @@ def adaptive_sample(
         ``shots, funded = shots_of_round_fn(scores, S)`` shots split over the funded states in proportion to their scores
         (``shots_adapt``), each state's counts from one multinomial (``choice`` would hold one index per shot, and nothing
         caps a round's shots). A round that funds no state is recorded with 0 shots (its scores and admission scores in the
-        round history, the last E0 repeated), is neither sampled nor solved, and ends the run (NO_SCORE_LEFT). After every
-        other round ``stop_reason_fn(round_summary)`` gives the reason the run ends there, or None. Admission refuses no
+        round history, the last E0 repeated), is neither sampled nor solved, and ends the run (NO_SCORE_LEFT); a round whose
+        solve failed ends it too (NO_GROUND_STATE: no psi_0 to score the next round against). After every other round
+        ``stop_reason_fn(round_summary)`` gives the reason the run ends there, or None. Admission refuses no
         round with fewer shots than admitted states (a low-scored state may get none). The round summary gets
         ``shots_round`` and ``stop_reason`` (None but in the last row).
     flat_sampling_within_each_state : bool, default False
@@ -742,8 +766,7 @@ def adaptive_sample(
                 sarr = np.array([scores[u] for u in act_uids], dtype=float)
                 round_shots, funded = shots_of_round_fn(sarr, len(act_uids))
                 if round_shots > 0:
-                    weights = np.where(funded, sarr, 0.0)
-                    adapt_alloc = _distribute_weighted(act_uids, weights / weights.sum(), round_shots)
+                    adapt_alloc = _split_score_driven_round(act_uids, np.where(funded, sarr, 0.0), round_shots)
             for alloc in (explore_alloc, adapt_alloc):
                 for u, v in alloc.items():
                     budget[u] += v
@@ -952,7 +975,9 @@ def adaptive_sample(
             **({"shots_round": round_total, "stop_reason": None} if schedule is None else {}),
         })
         if schedule is None:
-            reason = NO_SCORE_LEFT if no_score_left else stop_reason_fn(round_summary)
+            # a failed solve ends the run whatever the rule: no psi_0 to score the next round against
+            reason = (NO_SCORE_LEFT if no_score_left else NO_GROUND_STATE if round_summary[-1]["E0"] is None
+                      else stop_reason_fn(round_summary))
             if reason is not None:
                 round_summary[-1]["stop_reason"] = reason
                 print(f"     run ends after round {r + 1}: {reason}")

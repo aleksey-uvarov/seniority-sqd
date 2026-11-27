@@ -145,3 +145,64 @@ def test_the_summed_support_residual_norms_of_a_round_split_its_candidates(h6):
             sum(h["admission_support_residual_norm"] for h in candidates if not h["active"]), rel=1e-12)
         assert all(h["admission_support_residual_norm"] > THRESHOLD for h in admitted)
         assert all(h["admission_support_residual_norm"] <= THRESHOLD for h in candidates if not h["active"])
+
+
+def test_a_round_whose_solve_fails_ends_the_run_whatever_the_rounds_rule(h6):
+    """A failed solve ends the run in the loop, even under a rule that never stops it."""
+    args = _args(h6)
+    solve, calls = args.diagonalize_fn, []
+
+    def solve_failing_in_round_two(all_sds, tol=None):
+        calls.append(len(all_sds))
+        if len(calls) == 2:
+            raise RuntimeError("a failed solve")
+        return sampler._call_diagonalize(solve, all_sds, tol)
+
+    args.diagonalize_fn = solve_failing_in_round_two
+    seed = h6["masks"][0]
+    uid = h6["tags"][seed][0]
+    _, _, _, summary = sampler.adaptive_sample(
+        [(h6["states"][seed], uid)], None, {uid: 1.0}, sampler.make_en_scorer(args), np.random.default_rng(0), args,
+        adaptation=1.0, n_rounds=None, per_state_seed=5,
+        shots_of_round_fn=policies.shots_of_round_function("fixed_shots_to_highest_scored_state", 3),
+        stop_reason_fn=lambda rows: None)
+    # 3 shots leave determinants of the seed state unseen, so round 2 draws and solves
+    assert [row["stop_reason"] for row in summary] == [None, policies.NO_GROUND_STATE]
+    assert summary[-1]["shots_round"] > 0 and summary[-1]["E0"] is None and len(calls) == 2
+
+
+def test_a_round_past_two_to_the_53_shots_is_split_in_exact_integers():
+    """Past 2^53 shots the exact split sums to the round and keeps each share within one shot."""
+    from fractions import Fraction
+    scores = np.array([1e-2, 1e-3, 1e-16])
+    budget = 110000000000000992
+    alloc = sampler._distribute_weighted_exactly(["a", "b", "c"], scores, budget)
+    assert sum(alloc.values()) == budget
+    total = sum(Fraction(float(s)) for s in scores)
+    for uid, s in zip("abc", scores):
+        assert abs(alloc[uid] - budget * Fraction(float(s)) / total) < 1
+    assert sampler._distribute_weighted_exactly(["a", "b", "c"], np.array([3.0, 1.0, 0.0]), 2 ** 60) == {
+        "a": 3 * 2 ** 58, "b": 2 ** 58, "c": 0}
+
+
+def test_a_score_driven_round_of_two_to_the_60_shots_draws_exactly_that_many(h6):
+    """A 2^60-shot round: the round's shots and the states' shots agree exactly."""
+    def shots_of_round(scores, n_states):
+        return (100 * n_states, np.ones(n_states, dtype=bool)) if scores is None else (2 ** 60, scores > 0)
+
+    _, used, history, summary = _without_a_pool(h6, None, None, sampler.make_en_scorer, shots_of_round_fn=shots_of_round,
+                                                stop_reason_fn=lambda rows: "stopped by the test" if len(rows) == 2 else None)
+    assert summary[1]["shots_round"] == 2 ** 60
+    assert sum(h["shots_round_total"] for h in history if h["round"] == 2) == 2 ** 60
+    assert sum(used.values()) == 100 + 2 ** 60
+
+
+def test_a_round_whose_float_split_loses_a_shot_is_split_exactly_and_other_rounds_as_before():
+    """A float split one shot off (near 2^52) is redone exactly; other rounds keep the float split."""
+    uids, weights = ["a", "b", "c"], np.array([0.7564671103596112, 0.11710640805159289, 0.24734122040485584])
+    budget = 8135123662134712
+    assert sum(sampler._distribute_weighted(uids, weights / weights.sum(), budget).values()) == budget + 1
+    assert sum(sampler._split_score_driven_round(uids, weights, budget).values()) == budget
+    for small in (1, 7, 2000, 10 ** 9):
+        assert sampler._split_score_driven_round(uids, weights, small) == sampler._distribute_weighted(uids, weights / weights.sum(),
+                                                                                                      small)

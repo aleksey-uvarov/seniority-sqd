@@ -1,8 +1,8 @@
 """Random-sample SQD with self-consistent configuration recovery (random-CR baseline).
 
 Mirrors standard_sqd.py (UCJ-SQD, --split_spins path): unique sampled configurations
--> product of distinct alpha and beta strings (A x B) -> PySCF kernel_fixed_space, no
-spin targeting, same FCIDUMP and ecore handling. The UCJ sampler is replaced by
+-> product of distinct alpha and beta strings (A x B) -> PySCF kernel_fixed_space under the soft
+singlet constraint (--soft_singlet_penalty, on by default), same FCIDUMP and ecore handling. The UCJ sampler is replaced by
 uniform draws over the full Fock space {0,1}^(2*norb), optionally
 plus the HF determinant, followed by qiskit-addon-sqd's recover_configurations
 (Robledo-Moreno et al.; random-CR protocol of Vaquero-Sabater et al., arXiv:2605.23697).
@@ -25,6 +25,7 @@ import argparse
 import csv
 import os
 import time
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pyci
@@ -33,7 +34,14 @@ import pyscf.tools.fcidump
 from pyscf.fci import selected_ci
 from qiskit_addon_sqd.configuration_recovery import recover_configurations
 
-from standard_sqd import SPLIT_SPIN_DAVIDSON_MAX_CYCLE, SPLIT_SPIN_DAVIDSON_NROOTS
+from standard_sqd import (
+    DEFAULT_SOFT_SINGLET_PENALTY,
+    SPLIT_SPIN_DAVIDSON_MAX_CYCLE,
+    lowest_root_in_product_of_strings,
+    lowest_root_in_the_span_of_determinants,
+    resolved_soft_singlet_penalty,
+    soft_singlet_penalty_argument,
+)
 
 
 def ints_to_bool_matrix(x: np.ndarray, nbits: int) -> np.ndarray:
@@ -56,56 +64,44 @@ def split_spins(x: np.ndarray, norb: int):
     return x & mask, x >> np.uint64(norb)  # (alpha, beta)
 
 
-def solve_product_space(strs_a, strs_b, h1, eri, norb, nelec, ecore, tol=None, max_cycle=None):
-    """Lowest root in span(A x B), solved as the --split_spins UCJ path solves it (standard_sqd.py, bug ledger R-38 and
-    R-52): SPLIT_SPIN_DAVIDSON_MAX_CYCLE iterations unless ``max_cycle`` is given, the lowest of
-    SPLIT_SPIN_DAVIDSON_NROOTS roots (a product of alpha and beta strings mixes spins, and a one-root Davidson stalls
-    when its lowest roots are nearly equal), and an error when that root did not converge."""
+def solve_product_space(strs_a, strs_b, h1, eri, norb, nelec, ecore, tol=None, max_cycle=None,
+                        soft_singlet_penalty: Optional[float] = None):
+    """Lowest root in A x B by standard_sqd.lowest_root_in_product_of_strings: (energy, normalized coefficients, A, B, <S^2>)."""
     strs_a = np.array(sorted(set(int(s) for s in strs_a)), dtype=np.int64)
     strs_b = np.array(sorted(set(int(s) for s in strs_b)), dtype=np.int64)
-    myci = selected_ci.SelectedCI()
-    myci.max_cycle = SPLIT_SPIN_DAVIDSON_MAX_CYCLE if max_cycle is None else max_cycle
-    if tol is not None:
-        myci.conv_tol = tol
-    nroots = min(SPLIT_SPIN_DAVIDSON_NROOTS, len(strs_a) * len(strs_b))
-    energies, civecs = selected_ci.kernel_fixed_space(
-        myci, h1, eri, norb, nelec, (strs_a, strs_b), ecore=ecore, nroots=nroots
-    )
-    if nroots == 1:                    # pyscf returns one energy and one vector, not lists
-        energies, civecs = [energies], [civecs]
-    lowest = int(np.argmin(energies))
-    if not np.atleast_1d(myci.converged)[lowest]:
-        raise RuntimeError(f"Davidson did not converge in {myci.max_cycle} iterations "
-                           f"({len(strs_a)} x {len(strs_b)} strings, lowest of {nroots} roots)")
-    civec = civecs[lowest]
+    energy, civec, s2, _, _ = lowest_root_in_product_of_strings(strs_a, strs_b, h1, eri, norb, nelec, ecore,
+                                                                eigensolver_tol=tol, max_cycle=max_cycle,
+                                                                soft_singlet_penalty=soft_singlet_penalty)
     c = np.asarray(civec).reshape(len(strs_a), len(strs_b))
     c = c / np.linalg.norm(c)
-    s2, _ = myci.spin_square(civec, norb, nelec)
-    return float(energies[lowest]), c, strs_a, strs_b, float(s2)
+    return energy, c, strs_a, strs_b, s2
 
 
-def solve_span_of_configurations(conf_a, conf_b, ham, norb, nelec, tol=None):
+def solve_span_of_configurations(conf_a, conf_b, ham, norb, nelec, tol=None, soft_singlet_penalty: Optional[float] = None):
     """Lowest root of H in the span of the configurations themselves (|conf_a[i], conf_b[i]>, no product of their strings),
     solved as standard_sqd.py's non-split branch solves it: PyCI's sparse_op over the determinants and its Lanczos solve
     (Spectra) for one root at tolerance ``tol`` (1e-9 when None, standard_sqd.py's default there); PyCI raises when it does not
     converge. Returns the energy (ECORE included), the normalized coefficients with the alpha and beta string of each determinant
     (PyCI's order), and <S^2> (pyscf's spin_square on the state embedded in the product of its strings, whose determinant signs
-    agree with PyCI's: the tests check that <H> of the embedded state is the PyCI energy)."""
+    agree with PyCI's: the tests check that <H> of the embedded state is the PyCI energy). ``soft_singlet_penalty``: the root of
+    H + lambda (P S^2 P)^2 instead, its <H> (standard_sqd.lowest_root_in_the_span_of_determinants)."""
     wfn = pyci.fullci_wfn(ham.nbasis, *nelec)
     for a, b in zip(conf_a, conf_b):
         wfn.add_det([int(a), int(b)])
     if len(wfn) != len(conf_a):
         raise ValueError(f"{len(conf_a)} configurations but {len(wfn)} distinct determinants")
-    energies, vectors = pyci.sparse_op(ham, wfn).solve(n=1, tol=1.0e-9 if tol is None else tol)
+    energy, vector, _ = lowest_root_in_the_span_of_determinants(pyci.sparse_op(ham, wfn), wfn, ham.ecore,
+                                                                tol=1.0e-9 if tol is None else tol,
+                                                                soft_singlet_penalty=soft_singlet_penalty)
     dets = wfn.to_det_array()
     alpha, beta = dets[:, 0, 0].astype(np.int64), dets[:, 1, 0].astype(np.int64)
-    coef = np.asarray(vectors[0], dtype=float)
+    coef = np.asarray(vector, dtype=float)
     coef = coef / np.linalg.norm(coef)
     strs_a, strs_b = np.unique(alpha), np.unique(beta)
     grid = np.zeros((len(strs_a), len(strs_b)))
     grid[np.searchsorted(strs_a, alpha), np.searchsorted(strs_b, beta)] = coef
     s2, _ = selected_ci.spin_square(selected_ci._as_SCIvector(grid, (strs_a, strs_b)), norb, nelec)
-    return float(energies[0]), coef, alpha, beta, float(s2)
+    return energy, coef, alpha, beta, float(s2)
 
 
 def occupancies_of_determinants(coef, alpha, beta, norb):
@@ -149,7 +145,8 @@ def recovered_configurations(pool_bits, pool_probs, occupancies_alpha_beta, nele
 
 def run_random_configuration_recovery(fcidump, *, shots, seed, cr_iterations, carryover_threshold, include_reference,
                                       ref_orbitals, fci_energy, davidson_tol, davidson_max_cycle, keep_strings=False,
-                                      pool_alpha_and_beta_strings=False, diagonalize_in_the_span_of_the_configurations_only=False):
+                                      pool_alpha_and_beta_strings=False, diagonalize_in_the_span_of_the_configurations_only=False,
+                                      soft_singlet_penalty: Optional[float] = DEFAULT_SOFT_SINGLET_PENALTY):
     """The whole baseline for one FCIDUMP and seed: the CSV rows of iterations 0..cr_iterations and, with
     ``keep_strings``, each iteration's (strs_a, strs_b, e) for checks (otherwise an empty list); with the span option,
     (alpha, beta, e, (occ_alpha, occ_beta)) per iteration, one alpha and beta string per determinant.
@@ -161,7 +158,12 @@ def run_random_configuration_recovery(fcidump, *, shots, seed, cr_iterations, ca
     ``diagonalize_in_the_span_of_the_configurations_only``: diagonalize in the span of the iteration's configurations (after
     postselection or recovery), with no product of their strings (``solve_span_of_configurations``); the next recovery reads the
     occupancies of that ground state. Off by default; refused with pooling and with a carryover (which carries strings, not
-    configurations). ``davidson_tol`` is then the Lanczos tolerance and ``davidson_max_cycle`` is not used."""
+    configurations). ``davidson_tol`` is then the Lanczos tolerance and ``davidson_max_cycle`` is not used.
+
+    ``soft_singlet_penalty``: lambda (Ha) of the soft singlet constraint in every solve (product of strings, or span); None or 0: any
+    spin.
+
+    ``seed``: None draws fresh entropy, recorded in the seed column so the run can be repeated."""
     data = pyscf.tools.fcidump.read(fcidump)
     norb = data["NORB"]
     nelec_tot = data["NELEC"]
@@ -179,10 +181,14 @@ def run_random_configuration_recovery(fcidump, *, shots, seed, cr_iterations, ca
         raise ValueError("the span of the configurations and the pooled product of strings exclude each other")
     if span_only and carryover_threshold is not None:
         raise ValueError("a carryover carries strings into a product space; the span option diagonalizes configurations only")
+    if soft_singlet_penalty is not None and not soft_singlet_penalty >= 0:
+        raise ValueError(f"the soft singlet penalty must be >= 0 (Ha), got {soft_singlet_penalty}")
+    soft_singlet_penalty = soft_singlet_penalty or None            # 0: the lowest root of any spin
     ham_pyci = pyci.hamiltonian(fcidump) if span_only else None
 
     # Independent streams: changing cr_iterations / carryover never changes the draws,
     # so arms that share a seed are paired comparisons.
+    # without a seed SeedSequence draws entropy; the rows record it, and passing it back repeats the run
     seed_seq = np.random.SeedSequence(seed)
     rng_draw, rng_cr = (np.random.default_rng(s) for s in seed_seq.spawn(2))
 
@@ -212,7 +218,7 @@ def run_random_configuration_recovery(fcidump, *, shots, seed, cr_iterations, ca
     pool_probs = pool_counts / pool_counts.sum()
 
     base = dict(
-        fcidump=os.path.basename(fcidump), shots=shots, seed=seed,
+        fcidump=os.path.basename(fcidump), shots=shots, seed=seed_seq.entropy,
         cr_iterations=cr_iterations, carryover_threshold=carryover_threshold,
         include_hf=ref_x is not None, hf_was_sampled=hf_was_sampled,
         shots_valid=int(raw_counts[valid].sum()),  # draws with correct (na, nb), with multiplicity
@@ -223,6 +229,8 @@ def run_random_configuration_recovery(fcidump, *, shots, seed, cr_iterations, ca
         base["pool_alpha_and_beta_strings"] = True
     if span_only:                                  # likewise
         base["diagonalize_in_the_span_of_the_configurations_only"] = True
+    if soft_singlet_penalty is not None:           # likewise
+        base["soft_singlet_penalty"] = soft_singlet_penalty
 
     rows, strings, occ_prev, e_prev = [], [], None, None
     carry_a = carry_b = np.array([], dtype=np.int64)
@@ -238,7 +246,8 @@ def run_random_configuration_recovery(fcidump, *, shots, seed, cr_iterations, ca
             it_x = recovered_configurations(pool_bits, pool_probs, occ_prev, nelec, norb, rng_cr)
         it_a, it_b = split_spins(it_x, norb)
         if span_only:
-            e, coef, conf_a, conf_b, s2 = solve_span_of_configurations(it_a, it_b, ham_pyci, norb, nelec, tol=davidson_tol)
+            e, coef, conf_a, conf_b, s2 = solve_span_of_configurations(it_a, it_b, ham_pyci, norb, nelec, tol=davidson_tol,
+                                                                       soft_singlet_penalty=soft_singlet_penalty)
             occ_a, occ_b = occupancies_of_determinants(coef, conf_a, conf_b, norb)
             strs_a, strs_b, dim = np.unique(conf_a), np.unique(conf_b), len(conf_a)
             if keep_strings:
@@ -252,7 +261,8 @@ def run_random_configuration_recovery(fcidump, *, shots, seed, cr_iterations, ca
 
         if not span_only:
             e, c, strs_a, strs_b, s2 = solve_product_space(strs_a, strs_b, h1, eri, norb, nelec, ecore,
-                                                           tol=davidson_tol, max_cycle=davidson_max_cycle)
+                                                           tol=davidson_tol, max_cycle=davidson_max_cycle,
+                                                           soft_singlet_penalty=soft_singlet_penalty)
             if keep_strings:
                 strings.append((strs_a, strs_b, e))
             occ_a, occ_b = occupancies(c, strs_a, strs_b, norb)
@@ -278,11 +288,28 @@ def run_random_configuration_recovery(fcidump, *, shots, seed, cr_iterations, ca
     return rows, strings
 
 
+def append_rows(output: str, rows: List[Dict[str, Any]]) -> None:
+    """Append rows to a CSV, with a header when new or empty; refuse a file whose header is not the rows' columns."""
+    header = None
+    if os.path.exists(output):
+        with open(output, newline="") as f:
+            header = next(csv.reader(f), None)
+    columns = list(rows[0].keys())
+    if header is not None and header != columns:
+        raise ValueError(f"{output} has the columns {header}; this run's rows have {columns}: write them to another file")
+    with open(output, "a", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=columns)
+        if header is None:
+            w.writeheader()
+        w.writerows(rows)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("fcidump", help="Path to the FCIDUMP file")
     p.add_argument("--shots", type=int, default=1000, help="Number of uniform random draws")
-    p.add_argument("--seed", type=int, default=None, help="RNG seed (draws and recovery)")
+    p.add_argument("--seed", type=int, default=None,
+                   help="RNG seed (draws and recovery); without it fresh entropy, which the seed column records")
     p.add_argument("--cr_iterations", type=int, default=5,
                    help="Recovery iterations after the postselected iteration 0")
     p.add_argument("--carryover_threshold", type=lambda s: None if s.lower() == "none" else float(s), default=None,
@@ -305,10 +332,18 @@ def main():
                    help="Diagonalize each iteration in the span of its configurations themselves (after postselection or recovery), "
                         "with no product of their strings, as standard_sqd.py without --split_spins (PyCI, one root); off unless "
                         "given; refused with --pool_alpha_and_beta_strings and with a carryover")
-    p.add_argument("--output", type=str, required=True, help="CSV file (appended)")
+    p.add_argument("--soft_singlet_penalty", type=soft_singlet_penalty_argument, default=None,
+                   help=f"lambda (Ha) of the published recipe's soft singlet constraint in every solve: the lowest "
+                        f"root of H + lambda (S^2)^2, S^2 within the solved space, its <H> reported (Robledo-Moreno et al. 2025, "
+                        f"Eq. 12). Default {DEFAULT_SOFT_SINGLET_PENALTY}; 'none' or 0: the lowest root of any spin (the stored "
+                        f"runs). Other spins penalized, not excluded (the S2 column); with the span option, S^2 restricted to "
+                        f"the configurations")
+    p.add_argument("--output", type=str, required=True,
+                   help="CSV file (appended; refused when the file's columns are not this run's: the options decide them)")
     args = p.parse_args()
     if args.diagonalize_in_the_span_of_the_configurations_only and args.pool_alpha_and_beta_strings:
         p.error("--diagonalize_in_the_span_of_the_configurations_only and --pool_alpha_and_beta_strings exclude each other")
+    soft_singlet_penalty = resolved_soft_singlet_penalty(args.soft_singlet_penalty)
 
     rows, _ = run_random_configuration_recovery(
         args.fcidump, shots=args.shots, seed=args.seed, cr_iterations=args.cr_iterations,
@@ -316,14 +351,10 @@ def main():
         ref_orbitals=None if args.ref_orbitals is None else [int(i) for i in args.ref_orbitals.split(",")],
         fci_energy=args.fci_energy, davidson_tol=args.davidson_tol, davidson_max_cycle=args.davidson_max_cycle,
         pool_alpha_and_beta_strings=args.pool_alpha_and_beta_strings,
-        diagonalize_in_the_span_of_the_configurations_only=args.diagonalize_in_the_span_of_the_configurations_only)
+        diagonalize_in_the_span_of_the_configurations_only=args.diagonalize_in_the_span_of_the_configurations_only,
+        soft_singlet_penalty=soft_singlet_penalty)
 
-    write_header = not os.path.exists(args.output)
-    with open(args.output, "a", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        if write_header:
-            w.writeheader()
-        w.writerows(rows)
+    append_rows(args.output, rows)
 
     # Same trailing stdout contract as standard_sqd.py --split_spins
     # (parameter_sweep_standard_sqd.py parses the last three lines); reports the

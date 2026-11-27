@@ -44,7 +44,7 @@ def test_the_threshold_policies_take_neither_shots_nor_rounds():
     for extra, message in ((("--shots", "1000"), "give neither --shots nor --adaptive_n_rounds"),
                            (("--adaptive_n_rounds", "3"), "give neither --shots nor --adaptive_n_rounds"),
                            (("--adaptation", "0.5"), "needs adaptation 1"),
-                           (("--adaptive_sampling_scorer", "en_bandit_loo"), "it is refused with --rounds_policy"),
+                           (("--adaptive_sampling_scorer", "en_bandit_loo"), "it is refused with rounds_policy"),
                            (("--adaptive_sampling_scorer", "uniform_sectors"), "uniform_sectors solves no round")):
         with pytest.raises(ValueError, match=message):
             validate_arguments(_args(*POLICIES, *extra))
@@ -104,3 +104,92 @@ def test_a_sampling_call_and_its_post_processing_with_the_rotation_under_the_thr
     assert parse_energy_from_stdout(processing.stdout) < 0
     rotated = [os.path.basename(p) for p in glob.glob(str(tmp_path / "rotation" / "*"))]
     assert rotated and all("shotsbmin10f0.001" in n for n in rotated)
+
+
+def _fe2s2_admission_arguments(*extra):
+    """Arguments of a [2Fe-2S] grid cell's sampling call (or --read_only call); ``extra`` replaces or adds options."""
+    from main import make_parser
+    command = _h4_command(f"/stored/{FE2S2_STEM}", "out", "cache")[2:]
+    command += [] if "--read_only" in extra else ["--sample_only", "--sample_output", "sample.txt"]
+    command[1:5] = ["0", "9", "0", "9"]
+    command[command.index("--max_seniority") + 1] = "10"
+    command[command.index("--initial_sectors") + 1] = "10"
+    flags = [option for option in extra if option == "--read_only"]
+    pairs = [option for option in extra if option != "--read_only"]
+    command += flags
+    for option, value in zip(pairs[::2], pairs[1::2]):
+        if option in command:
+            command[command.index(option) + 1] = value
+        else:
+            command += [option, value]
+    return make_parser().parse_args(command)
+
+
+def test_a_run_whose_export_file_names_pass_255_bytes_is_refused_before_anything_is_built():
+    """Names past 255 bytes are refused up front; the stored 255-byte grid names pass, with res_norm."""
+    from main import export_file_names_over_the_limit, export_file_stem, validate_arguments
+    too_long = _fe2s2_admission_arguments("--adaptive_sampling_scorer", "residual_norm_not_squared",
+                                          "--shots_per_round_policy_fixed_shots", "10000",
+                                          "--sector_admission_scorer", "support_residual_norm_not_squared",
+                                          "--sector_admission_threshold", "0.001", "--shots_per_round_policy_score_floor", "1e-06")
+    with pytest.raises(ValueError, match="longer than 255 bytes.*scorer_diagnostics_"):
+        validate_arguments(too_long)
+    stored = _fe2s2_admission_arguments("--adaptive_sampling_scorer", "residual_norm", "--shots_per_round_policy_fixed_shots", "10",
+                                        "--shots_per_round_policy_score_floor", "1e-06")
+    validate_arguments(stored)
+    assert export_file_names_over_the_limit(stored) == []
+    stem = export_file_stem(stored)
+    assert "_scorerres_norm_" in stem and "_shotsbmin10f1e-06_" in stem and stem.startswith(f"_{FE2S2_STEM}_csf0-9_ucsf0-9_sen10_")
+    stored_name = ("scorer_diagnostics_fe2s2_10e10o_casscf_FCIDUMP_20260805_csf0-9_ucsf0-9_sen10_shotsbmin10f1e-06_uniform_adaptive"
+                   "_scorerresidual_norm_expl0.0_adapt1.0_roundsdE1e-05_tol1e-08_enrichrounds_spinS0_sectors10_admitDres1e-06"
+                   "_anglerefpsi0_donorsadm_noqsenseamp.csv")       # a stored grid run, 255 bytes
+    assert len(stored_name) == 255
+    assert f"scorer_diagnostics{stem}.csv" == stored_name.replace("_scorerresidual_norm_", "_scorerres_norm_")
+    # a --read_only run writes none of these files: not checked
+    assert export_file_names_over_the_limit(_fe2s2_admission_arguments(
+        "--adaptive_sampling_scorer", "residual_norm_not_squared", "--shots_per_round_policy_fixed_shots", "10000",
+        "--sector_admission_scorer", "support_residual_norm_not_squared", "--sector_admission_threshold", "0.001",
+        "--shots_per_round_policy_score_floor", "1e-06", "--read_only", "--read_from", "sample.txt")) == []
+
+
+def test_the_sweep_driver_refuses_what_main_refuses_under_the_threshold_policies():
+    """The driver refuses the scorers main.py refuses under the threshold policy."""
+    import experiments.parameter_sweep_naive_grid_search as driver
+    config = dict(adaptive_sampling=True, adaptive_sampling_scorer="en_bandit_loo", rounds_policy="until_energy_lowering_below_threshold",
+                  rounds_policy_energy_lowering_threshold=1e-3, shots_per_round_policy="fixed_shots_to_highest_scored_state",
+                  shots_per_round_policy_fixed_shots=1000)
+    assert any("reads the number of rounds" in e for e in driver.round_policy_errors_of_config(config))
+    config["adaptive_sampling_scorer"] = "uniform_sectors"
+    assert any("uniform_sectors solves no round" in e for e in driver.round_policy_errors_of_config(config))
+    assert driver.round_policy_errors_of_config(dict(config, sector_admission_scorer="support_residual_norm")) == []
+
+
+def _driver_ranges(monkeypatch, *argv):
+    import experiments.parameter_sweep_naive_grid_search as driver
+    monkeypatch.setattr(sys, "argv", ["parameter_sweep_naive_grid_search.py", "--molecule", BENCH_H4, "--lowest-mo-csf", "0",
+                                      "--highest-mo-csf", "3", "--lowest-mo-ucsf", "0", "--highest-mo-ucsf", "3", "--max-seniority",
+                                      "2", *argv])
+    return driver.build_param_ranges_from_args(driver.parse_args(), 4)
+
+
+def test_the_sweep_driver_refuses_a_threshold_sweep_that_also_runs_without_adaptive_sampling(monkeypatch):
+    """A threshold sweep with runs without adaptive sampling would pass main.py --shots None."""
+    threshold = ("--adaptive-sampling-scorer", "en", "--rounds-policy", "until_energy_lowering_below_threshold",
+                 "--rounds-policy-energy-lowering-threshold", "1e-5", "--shots-per-round-policy",
+                 "fixed_shots_to_highest_scored_state", "--shots-per-round-policy-fixed-shots", "100")
+    with pytest.raises(ValueError, match="needs --adaptive-sampling true only"):
+        _driver_ranges(monkeypatch, "--adaptive-sampling", "true,false", *threshold)
+    ranges = _driver_ranges(monkeypatch, "--adaptive-sampling", "true", *threshold)
+    assert ranges["shots"] == [None] and ranges["adaptive_n_rounds"] == [None]
+
+
+def test_a_sample_only_grid_is_the_full_grid_without_its_post_processing_keys(monkeypatch):
+    """--sample-only drops the post-processing keys, adds sample_only, and keeps every other key in order."""
+    common = ("--adaptive-sampling", "true,false", "--adaptive-sampling-scorer", "en,en_bandit_loo", "--pair-amplitude-source",
+              "en-csf,mp2", "--seed", "1,2")
+    full = _driver_ranges(monkeypatch, *common, "--rotate-orbitals", "true", "--split-spins", "false,true")
+    sample_only = _driver_ranges(monkeypatch, *common, "--sample-only")
+    post_processing = {"enrich_samples", "split_spins", "rotate_orbitals", "rotation_gradient_method", "rotation_max_macro"}
+    assert [k for k in full if k not in post_processing] == [k for k in sample_only if k != "sample_only"]
+    assert sample_only["sample_only"] == [True] and not post_processing & set(sample_only)
+    assert list(sample_only).index("sample_only") == list(sample_only).index("eigensolver_tol") + 1

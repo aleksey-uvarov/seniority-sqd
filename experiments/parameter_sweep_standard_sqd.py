@@ -98,7 +98,7 @@ def extract_stretch_distance(fcidump_path: Path) -> str:
 def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, sample_only=False, sample_output_dir=None, seed=None,
                           rotate_orbitals=False, rotation_gradient_method=None, rotation_max_macro=None, rotation_output_dir=None,
                           eigensolver_tol=None, ccsd_preparation=None, allow_nonconverged_ccsd=False,
-                          pool_alpha_and_beta_strings=False):
+                          pool_alpha_and_beta_strings=False, soft_singlet_penalty=None):
     """Run a single experiment with given configuration.
 
     Args:
@@ -118,6 +118,7 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
         eigensolver_tol: Optional tolerance for initial and rotated solves
         pool_alpha_and_beta_strings: With split_spins, forward --pool_alpha_and_beta_strings (diagonalize in U x U, U the pooled
             alpha and beta strings, instead of A x B)
+        soft_singlet_penalty: forward --soft_singlet_penalty as given ('none' or a lambda); None: not passed, standard_sqd.py's default
 
     Returns:
         Dictionary with experiment results
@@ -153,6 +154,8 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
         if not split_spins:
             raise ValueError("pool_alpha_and_beta_strings needs split_spins")
         cmd.append("--pool_alpha_and_beta_strings")
+    if soft_singlet_penalty is not None:
+        cmd.extend(["--soft_singlet_penalty", str(soft_singlet_penalty)])
 
     if seed is not None:
         cmd.extend(["--seed", str(seed)])
@@ -253,6 +256,11 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
                 else:
                     # For non-split: line -2 is number of SDs
                     output_dict['SDs_final'] = int(lines[-2])
+                # the root's <S^2> and the lambda used (standard_sqd.py's [SPIN] line; None in runs before 2026-11-26)
+                spin_line = re.search(r"^\[SPIN\] <S\^2>=(\S+)(?: soft_singlet_penalty=(\S+))?", result.stderr, flags=re.MULTILINE)
+                output_dict['S2'] = float(spin_line.group(1)) if spin_line else None
+                penalty = spin_line.group(2) if spin_line else None
+                output_dict['soft_singlet_penalty'] = None if penalty in (None, "none") else float(penalty)
             except (ValueError, IndexError) as e:
                 if result.returncode == 0:
                     # A clean exit with unparseable stdout is a genuine failure.
@@ -370,6 +378,10 @@ if __name__ == "__main__":
     parser.add_argument("--pool-alpha-and-beta-strings", choices=("true", "false"), default="false",
                         help="true: forward standard_sqd.py --pool_alpha_and_beta_strings (U x U instead of A x B); needs "
                              "--split-spins true only. Each record writes the setting (records without the field ran A x B)")
+    parser.add_argument("--soft-singlet-penalty", type=str, default=None,
+                        help="Forwarded to every call as standard_sqd.py --soft_singlet_penalty: a lambda (Ha) or 'none' "
+                             "(the lowest root of any spin); not given: standard_sqd.py's default. Each record writes the lambda "
+                             "the run used (None: any spin, also in records without the field) and S2, <S^2> of the root")
     args = parser.parse_args()
     if args.eigensolver_tol is not None and (not np.isfinite(args.eigensolver_tol) or args.eigensolver_tol <= 0):
         parser.error("--eigensolver-tol must be finite and positive")
@@ -585,6 +597,7 @@ if __name__ == "__main__":
                     ccsd_preparation=config.get('ccsd_preparation'),
                     allow_nonconverged_ccsd=args.allow_nonconverged_ccsd == "true",
                     pool_alpha_and_beta_strings=pool_alpha_and_beta_strings,
+                    soft_singlet_penalty=args.soft_singlet_penalty,
                     rotate_orbitals=config.get('rotate_orbitals', False),
                     rotation_gradient_method=config.get('rotation_gradient_method'),
                     rotation_max_macro=config.get('rotation_max_macro'),
@@ -599,6 +612,7 @@ if __name__ == "__main__":
                     "reps": config['reps'],
                     "split_spins": config['split_spins'],
                     "pool_alpha_and_beta_strings": pool_alpha_and_beta_strings,
+                    "soft_singlet_penalty": result.get("soft_singlet_penalty"),
                     "seed": config.get('seed'),
                     "eigensolver_tol": config.get('eigensolver_tol'),
                     "ccsd_preparation": str(config['ccsd_preparation']) if config['ccsd_preparation'] else None,
@@ -629,6 +643,7 @@ if __name__ == "__main__":
                         "E": result.get("E"),
                         "SDs_pre_split": result.get("SDs_pre_split"),
                         "SDs_final": result.get("SDs_final"),
+                        "S2": result.get("S2"),
                         "status": result.get("status"),
                         "execution_time": result.get("execution_time"),
                         "E_before": result.get("E_before"),

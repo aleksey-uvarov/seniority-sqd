@@ -94,8 +94,7 @@ def test_stop_rule():
     assert stop(_rows(-1.0, -1.0 - 2e-5)) is None                            # lowering above the threshold
     assert stop(_rows(-1.0, -1.0 - 5e-6)) == policies.ENERGY_LOWERING_BELOW_THRESHOLD
     assert stop(_rows(-1.0, -1.0)) == policies.ENERGY_LOWERING_BELOW_THRESHOLD     # no lowering
-    assert stop(_rows(-1.0, None)) == policies.NO_GROUND_STATE              # a missing E0
-    assert stop(_rows(None)) == policies.NO_GROUND_STATE
+    # a missing E0 never reaches the rule: adaptive_sample ends the run itself (test_score_driven_rounds.py)
     with pytest.raises(ValueError, match="ends no run"):
         policies.stop_reason_function("fixed_number_of_rounds", 1e-5)
 
@@ -142,6 +141,8 @@ def test_valid_options_have_no_errors():
     (dict(first_round_uniform_frac="1/3"), "first_round_uniform_frac is a share of the total shots"),
     (dict(total_shots_given=True), "give neither --shots nor --adaptive_n_rounds"),
     (dict(number_of_rounds_given=True), "give neither --shots nor --adaptive_n_rounds"),
+    (dict(allocation_scorer="en_bandit_loo"), "reads the number of rounds and scores never-sampled states 0"),
+    (dict(allocation_scorer="uniform_sectors", sector_admission=False), "uniform_sectors solves no round"),
 ])
 def test_every_validation_message(change, message):
     errors = policies.round_policy_option_errors(**dict(SCORE_DRIVEN, **change))
@@ -152,3 +153,29 @@ def test_the_default_policies_refuse_the_score_driven_parameters():
     errors = policies.round_policy_option_errors(**dict(DEFAULTS, energy_lowering_threshold=1e-5, fixed_shots=10))
     assert any("needed by, and only by, rounds_policy" in e for e in errors)
     assert any("fixed_shots is needed by, and only by" in e for e in errors)
+
+
+def test_the_scorer_rules_apply_only_to_runs_that_end_by_a_threshold_and_to_a_scorer_given():
+    """The scorer rules main.py and the sweep driver share apply only under the threshold policy."""
+    assert policies.round_policy_option_errors(**dict(SCORE_DRIVEN, allocation_scorer="uniform_sectors", sector_admission=True)) == []
+    assert policies.round_policy_option_errors(**dict(SCORE_DRIVEN, allocation_scorer="en", sector_admission=False)) == []
+    # no scorer (main.py's --read_only, which post-processes a sample drawn under the rules of its day): not checked
+    assert policies.round_policy_option_errors(**dict(SCORE_DRIVEN, allocation_scorer=None, sector_admission=False)) == []
+    assert policies.round_policy_option_errors(**dict(DEFAULTS, allocation_scorer="en_bandit_loo", sector_admission=False)) == []
+
+
+def test_a_round_beyond_what_the_multinomial_can_draw_is_refused_and_names_the_floor():
+    """A round past 2^63 - 1 shots is refused, naming the floor, instead of overflowing later."""
+    scores = np.array([4.0, 1.0, 1e-20])
+    with pytest.raises(ValueError, match="shots_per_round_policy_score_floor"):
+        policies.shots_of_round_with_fixed_shots_to_lowest_scored_state(scores, 1000)
+    shots, funded = policies.shots_of_round_with_fixed_shots_to_lowest_scored_state(scores, 1000, score_floor=1e-6)
+    assert shots == 5000 and funded.tolist() == [True, True, False]
+    # just below the limit a round is drawn
+    assert policies.shots_of_round_with_fixed_shots_to_lowest_scored_state(np.array([2.0 ** 52, 1.0]), 1)[0] == 2 ** 52 + 1
+
+
+def test_a_reference_score_whose_ratio_passes_the_largest_float_is_refused_the_same_way():
+    """An infinite score ratio is refused the same way, not by int(inf)."""
+    with pytest.raises(ValueError, match="shots_per_round_policy_score_floor"):
+        policies.shots_of_round_with_fixed_shots_to_lowest_scored_state(np.array([1.0, 1e-310]), 10)

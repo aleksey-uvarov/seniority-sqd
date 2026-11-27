@@ -36,6 +36,14 @@ ENERGY_LOWERING_BELOW_THRESHOLD = "energy_lowering_below_threshold"
 NO_SCORE_LEFT = "no_score_left"                 # the next round would fund no state: every score 0, or all below the floor
 NO_GROUND_STATE = "no_ground_state"             # the last round's diagonalization failed: nothing to score the next round against
 
+# The most shots one round can draw: numpy's multinomial count is an int64
+MOST_SHOTS_A_ROUND_CAN_DRAW = 2 ** 63 - 1
+
+# Allocation scorers that --no_explicit_access_to_qsense_amplitudes applies to (main.py and the sweep driver)
+SCORERS_WITH_AMPLITUDE_ACCESS = ("en", "en_config", "residual_norm", "residual_norm_not_squared")
+# Score a never-sampled state 0 (negative result A6): refused under sector admission and in runs that end by a threshold
+SCORERS_BLIND_TO_NEVER_SAMPLED_STATES = frozenset({"en_bandit_loo", "en_bandit_loo_goodturing", "en_bandit_block"})
+
 ShotsOfRound = Callable[[Optional[np.ndarray], int], Tuple[int, np.ndarray]]
 StopReason = Callable[[Sequence[Dict[str, Any]]], Optional[str]]
 
@@ -52,7 +60,16 @@ def funded_states(scores: np.ndarray, score_floor: Optional[float] = None) -> np
 def _shots_of_round(scores: np.ndarray, funded: np.ndarray, reference_score: float, fixed_shots: int, exponent: float) -> int:
     # the ratios first: the reference state's is exactly 1, so one state (or a tie) gets exactly fixed_shots; fixed_shots * s / s
     # can round above fixed_shots and the ceiling would add a shot
-    return int(math.ceil(fixed_shots ** exponent * float(np.sum((scores[funded] / reference_score) ** exponent))))
+    total = fixed_shots ** exponent * float(np.sum((scores[funded] / reference_score) ** exponent))
+    # an infinite ratio (a reference score near 1e-310) cannot be drawn either
+    shots = int(math.ceil(total)) if math.isfinite(total) else MOST_SHOTS_A_ROUND_CAN_DRAW + 1
+    if shots > MOST_SHOTS_A_ROUND_CAN_DRAW:
+        # not a cap: such a round cannot be drawn; under b_min a floor removes the tiny scores behind it
+        raise ValueError(f"the round would draw {total:.3g} shots, more than one round can draw ({MOST_SHOTS_A_ROUND_CAN_DRAW}, "
+                         f"numpy's multinomial): the funded scores run from {scores[funded].min():.3g} to "
+                         f"{scores[funded].max():.3g}; give --shots_per_round_policy_score_floor to leave out the states "
+                         "whose scores are that small")
+    return shots
 
 
 def shots_of_round_with_fixed_shots_to_lowest_scored_state(
@@ -101,10 +118,8 @@ def shots_of_round_with_fixed_shots_to_highest_scored_state_only(
 
 def stop_reason_energy_lowering_below_threshold(round_summary: Sequence[Dict[str, Any]], threshold: float) -> Optional[str]:
     """After round r >= 2: ENERGY_LOWERING_BELOW_THRESHOLD when E0_{r-1} - E0_r < ``threshold`` (Ha). Round 1 never ends a
-    run: no energy exists before it (the sketch sets E^(0) = 0, which gives the same for every negative energy). A round
-    without a ground state ends the run (NO_GROUND_STATE): the next round would have no psi_0 to score against."""
-    if round_summary[-1]["E0"] is None:
-        return NO_GROUND_STATE
+    run: no energy exists before it (the sketch sets E^(0) = 0, which gives the same for every negative energy). Every row
+    has an E0: adaptive_sample ends a run without one first (NO_GROUND_STATE)."""
     if len(round_summary) < 2:
         return None
     lowering = round_summary[-2]["E0"] - round_summary[-1]["E0"]
@@ -200,9 +215,10 @@ def rounds_file_tag(number_of_rounds: Optional[int], rounds_policy: str, energy_
 def round_policy_option_errors(*, rounds_policy: str, energy_lowering_threshold: Optional[float], shots_per_round_policy: str,
                                fixed_shots: Optional[int], score_floor: Optional[float], adaptive_sampling: bool,
                                adaptation: float, first_round_uniform_frac: Any, total_shots_given: bool,
-                               number_of_rounds_given: bool) -> List[str]:
+                               number_of_rounds_given: bool, allocation_scorer: Optional[str] = None,
+                               sector_admission: Optional[bool] = None) -> List[str]:
     """Every rule the options break, as messages (empty: valid). main.validate_arguments calls this; the sweep driver and
-    sqdlab are to call it too."""
+    sqdlab are to call it too. Rules on ``allocation_scorer`` and ``sector_admission`` are skipped when None (a --read_only run)."""
     if rounds_policy not in ROUNDS_POLICIES:
         return [f"unknown rounds policy {rounds_policy!r}; known: {sorted(ROUNDS_POLICIES)}"]
     if shots_per_round_policy not in SHOTS_PER_ROUND_POLICIES:
@@ -239,4 +255,10 @@ def round_policy_option_errors(*, rounds_policy: str, energy_lowering_threshold:
         if total_shots_given or number_of_rounds_given:
             errors.append("a run that ends by a threshold has no total shots and no number of rounds: give neither --shots "
                           "nor --adaptive_n_rounds (nothing caps the run)")
+    if ends_by_itself and allocation_scorer in SCORERS_BLIND_TO_NEVER_SAMPLED_STATES:
+        errors.append(f"adaptive_sampling_scorer {allocation_scorer} reads the number of rounds and scores never-sampled states "
+                      "0; it is refused with rounds_policy until_energy_lowering_below_threshold")
+    if ends_by_itself and allocation_scorer == "uniform_sectors" and sector_admission is False:
+        errors.append("adaptive_sampling_scorer uniform_sectors solves no round without sector_admission_scorer, and rounds_policy "
+                      "until_energy_lowering_below_threshold ends a run on the energy of every round")
     return errors

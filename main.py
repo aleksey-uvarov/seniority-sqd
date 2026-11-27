@@ -54,6 +54,7 @@ from adaptive_round_policies import (
     DEFAULT_ROUNDS_POLICY,
     DEFAULT_SHOTS_PER_ROUND_POLICY,
     ROUNDS_POLICIES,
+    SCORERS_WITH_AMPLITUDE_ACCESS,
     SHOTS_PER_ROUND_POLICIES,
     round_policy_option_errors,
     rounds_file_tag,
@@ -82,12 +83,6 @@ from utils_sample_reallocation_optimized import (
     open_shell_masks,
 )
 from orbital_rotation_utils import run_rotation_and_report
-
-# --split_spins: Davidson iteration cap of the pyscf SelectedCI solve (pyscf default 100; bug ledger R-38), and its number of
-# roots: the lowest is kept, since a sampled alpha x beta product space can have two lowest roots a fraction of a mHa apart,
-# where a one-root Davidson does not converge (as standard_sqd.py)
-SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000
-SPLIT_SPIN_DAVIDSON_NROOTS = 8
 
 # Total spin S of the target state: the CSFs are built with it and --enforce_spin_symmetry makes every diagonalization (the
 # adaptive rounds' and the final one) return its lowest state. Only 0 is implemented: every determinant space is M_s = 0
@@ -651,11 +646,12 @@ def compute_spin_expectation(
 # the --adaptive_sampling_scorer values the sampling dispatch below implements
 ADAPTIVE_SAMPLING_SCORERS = ("en", "en_config", "residual_norm", "residual_norm_not_squared", "uniform_sectors", "en_bandit_loo",
                              "en_bandit_block", "en_bandit_loo_goodturing")
-# a scorer's token in the export file names where its name would push them past the 255-character file-name limit (the
-# not-squared residual norm with a floor and the [2Fe-2S] file stem: 267); every other scorer writes its name
-ADAPTIVE_SAMPLING_SCORER_FILE_TOKENS = {"residual_norm_not_squared": "rootresnorm"}
-# the scorers that read explicit_access_to_qsense_amplitudes (--no_explicit_access_to_qsense_amplitudes, the _noqsenseamp token)
-SCORERS_WITH_AMPLITUDE_ACCESS = ("en", "en_config", "residual_norm", "residual_norm_not_squared")
+# short file-name tokens of long scorer names (names must stay within 255 bytes); sqdlab's registry maps them back
+ADAPTIVE_SAMPLING_SCORER_FILE_TOKENS = {"residual_norm": "res_norm", "residual_norm_not_squared": "rootresnorm"}
+# the longest file name the file system takes, in bytes
+LONGEST_FILE_NAME = 255
+# allocation scorers whose diagnostics main.py writes to scorer_diagnostics<stem>.csv
+SCORERS_WRITING_DIAGNOSTICS = ("en", "en_config", "residual_norm", "residual_norm_not_squared")
 # --shots and --adaptive_n_rounds when not given, under the default policies (the parser leaves them None, so that the policies
 # that end a run by a threshold can refuse them)
 DEFAULT_SHOTS = 10000
@@ -677,11 +673,100 @@ def fill_shots_and_rounds(args: Any) -> List[str]:
         shots_per_round_policy=args.shots_per_round_policy, fixed_shots=args.shots_per_round_policy_fixed_shots,
         score_floor=args.shots_per_round_policy_score_floor, adaptive_sampling=args.adaptive_sampling,
         adaptation=args.adaptation, first_round_uniform_frac=args.first_round_uniform_frac,
-        total_shots_given=args.shots is not None, number_of_rounds_given=args.adaptive_n_rounds is not None)
+        total_shots_given=args.shots is not None, number_of_rounds_given=args.adaptive_n_rounds is not None,
+        # a --read_only run post-processes a sample drawn under the rules of its day
+        allocation_scorer=None if args.read_only else args.adaptive_sampling_scorer,
+        sector_admission=args.sector_admission_scorer is not None)
     if not ends_by_a_threshold(args):
         args.shots = DEFAULT_SHOTS if args.shots is None else args.shots
         args.adaptive_n_rounds = DEFAULT_ADAPTIVE_N_ROUNDS if args.adaptive_n_rounds is None else args.adaptive_n_rounds
     return errors
+
+
+def export_file_stem(args: Any) -> str:
+    """The stem of the export file names, from the arguments alone, so its length can be checked before any work."""
+    shots_tag = shots_file_tag(args.shots, args.shots_per_round_policy, args.shots_per_round_policy_fixed_shots,
+                               args.shots_per_round_policy_score_floor)
+    if args.adaptive_sampling:
+        adaptive_sampling_infix = (
+            f"_adaptive"
+            f"_scorer{ADAPTIVE_SAMPLING_SCORER_FILE_TOKENS.get(args.adaptive_sampling_scorer, args.adaptive_sampling_scorer)}"
+            f"_expl{args.exploration}"
+            f"_adapt{args.adaptation}"
+            f"_rounds{rounds_file_tag(args.adaptive_n_rounds, args.rounds_policy, args.rounds_policy_energy_lowering_threshold)}"
+        )
+        # Same collision-avoidance reasoning: without this, different
+        # --eigensolver_tol runs of the same scorer/rounds collide and
+        # silently overwrite each other's exported round_history/allocation
+        # file. Applies to every adaptive scorer (not just the bandit ones),
+        # since eigensolver_tol governs the round-loop's E0 for all of them.
+        if args.eigensolver_tol is not None:
+            adaptive_sampling_infix += f"_tol{args.eigensolver_tol}"
+        # Only appended when set, so existing filenames are unchanged.
+        if args.enrich_between_rounds:
+            adaptive_sampling_infix += "_enrichrounds"
+        if args.enforce_spin_symmetry:
+            adaptive_sampling_infix += f"_spinS{TOTAL_SPIN}"
+        if args.initial_sectors is not None:
+            # the seed sectors of sector admission (the files of the runs until 2026-11-17 add _step<k>: the step
+            # of their growth schedule)
+            adaptive_sampling_infix += f"_sectors{args.initial_sectors}"
+        if args.first_round_uniform_frac is not None:
+            adaptive_sampling_infix += f"_firstrounduniformfrac{args.first_round_uniform_frac.replace('/', '-')}"
+        if args.sector_admission_scorer is not None:
+            adaptive_sampling_infix += (f"_admit{SECTOR_ADMISSION_FILE_TOKENS[args.sector_admission_scorer]}"
+                                        f"{args.sector_admission_threshold}")
+        adaptive_sampling_infix += en_csf_angle_file_infix(args.en_csf_angle_reference)
+        # en_bandit_loo/en_bandit_block/en_bandit_loo_goodturing are parameterized
+        # by window and beta; without these in the filename, different window/beta
+        # runs of the same scorer collide and silently overwrite each other's
+        # exported shot_allocation file.
+        if args.adaptive_sampling_scorer in ("en_bandit_loo", "en_bandit_block", "en_bandit_loo_goodturing"):
+            adaptive_sampling_infix += (
+                f"_window{args.en_bandit_window}"
+                f"_beta{args.en_bandit_beta}"
+            )
+            # Only appended when set, so existing filenames for runs predating
+            # this flag are unchanged.
+            if args.en_bandit_skip_unfunded:
+                adaptive_sampling_infix += "_skipunfunded"
+        # 'en' is the only scorer that reads explicit_access_to_qsense_amplitudes
+        # (see ReoptScorerArgs); without this in the filename, an --en scorer
+        # run with --no_explicit_access_to_qsense_amplitudes collides with the
+        # default (True) run and silently overwrites its exported file.
+        if (args.adaptive_sampling_scorer in SCORERS_WITH_AMPLITUDE_ACCESS
+                and args.no_explicit_access_to_qsense_amplitudes):
+            adaptive_sampling_infix += "_noqsenseamp"
+    else:
+        adaptive_sampling_infix = ""
+    seniority_infix = ("-".join(str(int(s)) for s in args.seniorities.split(",")) if args.seniorities is not None
+                       else str(args.max_seniority))
+    ucsf_infix = "" if args.no_pairs else f"_ucsf{args.lowest_mo_ucsf}-{args.highest_mo_ucsf}"
+    # the allocation before any round; other values (clairvoyant_cut*, exp_g*, boltz_b*) are in file names written
+    # before 2026-11-18, when the allocations fitted to the exact FCI state were removed
+    allocation_method = "uniform"
+    return (f"_{os.path.splitext(os.path.basename(args.input))[0]}"
+            f"_csf{args.lowest_mo_csf}-{args.highest_mo_csf}"
+            f"{ucsf_infix}"
+            f"_sen{seniority_infix}"
+            f"_shots{shots_tag}"
+            f"_{allocation_method}"
+            f"{adaptive_sampling_infix}")
+
+
+def export_file_names_over_the_limit(args: Any) -> List[str]:
+    """Export file names this run would write past LONGEST_FILE_NAME bytes; a --read_only run writes none."""
+    if args.read_only:
+        return []
+    stem = export_file_stem(args)
+    names = [f"shot_allocation{stem}.txt"] if args.export_allocation else []
+    if args.adaptive_sampling and args.export_round_history:
+        names += [f"{prefix}{stem}.csv" for prefix in ("round_history", "round_summary", "ucsf_states")]
+        if args.adaptive_sampling_scorer in SCORERS_WRITING_DIAGNOSTICS:
+            names.append(f"scorer_diagnostics{stem}.csv")
+    if args.adaptive_sampling and args.export_subspace_ground_states:
+        names.append(f"round_psi0{stem}.npz")
+    return [name for name in names if len(name.encode()) > LONGEST_FILE_NAME]
 
 
 def keep_pair_selection(directory: str, pair_selection: Dict[str, Any]) -> None:
@@ -698,13 +783,6 @@ def validate_arguments(args: Any) -> None:
     round_policy_errors = fill_shots_and_rounds(args)
     if round_policy_errors:
         raise ValueError("; ".join(f"--{e}" for e in round_policy_errors))
-    if ends_by_a_threshold(args) and not args.read_only:
-        if args.adaptive_sampling_scorer in SCORERS_BLIND_TO_NEVER_SAMPLED_STATES:
-            raise ValueError(f"scorer {args.adaptive_sampling_scorer} reads the number of rounds and scores never-sampled states "
-                             "0; it is refused with --rounds_policy until_energy_lowering_below_threshold")
-        if args.adaptive_sampling_scorer == "uniform_sectors" and args.sector_admission_scorer is None:
-            raise ValueError("--rounds_policy until_energy_lowering_below_threshold ends a run on the energy of every round: "
-                             "uniform_sectors solves no round without --sector_admission_scorer")
     if args.sample_only and args.sample_output is None:
         raise ValueError("--sample_only requires --sample_output")
     if args.read_only and args.read_from is None:
@@ -856,6 +934,11 @@ def validate_arguments(args: Any) -> None:
                          f"{', '.join(ORDERS_NEEDING_SEED)}")
     if args.per_state_seeding and args.seed is None:
         raise ValueError("--per_state_seeding needs an explicit --seed")
+    # last: the names are built from options checked above
+    too_long = export_file_names_over_the_limit(args)
+    if too_long:
+        raise ValueError(f"export file names longer than {LONGEST_FILE_NAME} bytes, which the file system refuses (the files are "
+                         "written after the last round): " + "; ".join(f"{name} ({len(name.encode())} bytes)" for name in too_long))
 
 def round_schedule_options(args, target_seniorities: Optional[List[int]], nelec: int) -> Dict[str, Any]:
     """Check the adaptive round schedule before any CSF is built; return the schedule options of adaptive_sample (under
@@ -1805,7 +1888,6 @@ if __name__=="__main__":
                  f"|dmo={list(filtered_SOMO_DMO[i][1])}")
                 for i, csf in enumerate(filtered_CSFs)
             ]
-            _ucsf_infix = ""
         else:
             excluded_mo = list(range(lowest_mo_ucsf)) + list(range(highest_mo_ucsf + 1, obt_spatial.shape[0]))# duh
 
@@ -1970,7 +2052,6 @@ if __name__=="__main__":
             if args.shots is not None and args.shots / len(ucsfs) < 1:        # the fixed schedule only: no --shots otherwise
                 raise ValueError("Fewer shots than UCSFs")
 
-            _ucsf_infix = f"_ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}"
             if not admits_sectors:
                 tagged_states = [
                     (ucsf,
@@ -2208,79 +2289,7 @@ if __name__=="__main__":
         _checkpoint("adaptive_sampling" if args.adaptive_sampling else "sampling")
 
         if args.export_allocation or args.export_round_history or args.export_subspace_ground_states:
-            _mol_stem = os.path.splitext(os.path.basename(args.input))[0]
-            # the allocation before any round; other values (clairvoyant_cut*, exp_g*, boltz_b*) are in file names written
-            # before 2026-11-18, when the allocations fitted to the exact FCI state were removed
-            _alloc_method = "uniform"
-
-            if args.adaptive_sampling:
-                _adaptive_sampling_infix = (
-                    f"_adaptive"
-                    f"_scorer{ADAPTIVE_SAMPLING_SCORER_FILE_TOKENS.get(args.adaptive_sampling_scorer, args.adaptive_sampling_scorer)}"
-                    f"_expl{args.exploration}"
-                    f"_adapt{args.adaptation}"
-                    f"_rounds{rounds_file_tag(args.adaptive_n_rounds, args.rounds_policy, args.rounds_policy_energy_lowering_threshold)}"
-                )
-                # Same collision-avoidance reasoning: without this, different
-                # --eigensolver_tol runs of the same scorer/rounds collide and
-                # silently overwrite each other's exported round_history/allocation
-                # file. Applies to every adaptive scorer (not just the bandit ones),
-                # since eigensolver_tol governs the round-loop's E0 for all of them.
-                if args.eigensolver_tol is not None:
-                    _adaptive_sampling_infix += f"_tol{args.eigensolver_tol}"
-                # Only appended when set, so existing filenames are unchanged.
-                if args.enrich_between_rounds:
-                    _adaptive_sampling_infix += "_enrichrounds"
-                if args.enforce_spin_symmetry:
-                    _adaptive_sampling_infix += f"_spinS{TOTAL_SPIN}"
-                if args.initial_sectors is not None:
-                    # the seed sectors of sector admission (the files of the runs until 2026-11-17 add _step<k>: the step
-                    # of their growth schedule)
-                    _adaptive_sampling_infix += f"_sectors{args.initial_sectors}"
-                if args.first_round_uniform_frac is not None:
-                    _adaptive_sampling_infix += f"_firstrounduniformfrac{args.first_round_uniform_frac.replace('/', '-')}"
-                if args.sector_admission_scorer is not None:
-                    _adaptive_sampling_infix += (f"_admit{SECTOR_ADMISSION_FILE_TOKENS[args.sector_admission_scorer]}"
-                                                 f"{args.sector_admission_threshold}")
-                _adaptive_sampling_infix += en_csf_angle_file_infix(args.en_csf_angle_reference)
-                # en_bandit_loo/en_bandit_block/en_bandit_loo_goodturing are parameterized
-                # by window and beta; without these in the filename, different window/beta
-                # runs of the same scorer collide and silently overwrite each other's
-                # exported shot_allocation file.
-                if args.adaptive_sampling_scorer in ("en_bandit_loo", "en_bandit_block", "en_bandit_loo_goodturing"):
-                    _adaptive_sampling_infix += (
-                        f"_window{args.en_bandit_window}"
-                        f"_beta{args.en_bandit_beta}"
-                    )
-                    # Only appended when set, so existing filenames for runs predating
-                    # this flag are unchanged.
-                    if args.en_bandit_skip_unfunded:
-                        _adaptive_sampling_infix += "_skipunfunded"
-                # 'en' is the only scorer that reads explicit_access_to_qsense_amplitudes
-                # (see ReoptScorerArgs); without this in the filename, an --en scorer
-                # run with --no_explicit_access_to_qsense_amplitudes collides with the
-                # default (True) run and silently overwrites its exported file.
-                if (args.adaptive_sampling_scorer in SCORERS_WITH_AMPLITUDE_ACCESS
-                        and args.no_explicit_access_to_qsense_amplitudes):
-                    _adaptive_sampling_infix += "_noqsenseamp"
-            else:
-                _adaptive_sampling_infix = ""
-
-
-            _sen_infix = (
-                "-".join(str(s) for s in target_seniorities) if target_seniorities is not None
-                else str(args.max_seniority)
-            )
-
-            _fname_stem = (
-                f"_{_mol_stem}"
-                f"_csf{lowest_mo_csf}-{highest_mo_csf}"
-                f"{_ucsf_infix}"
-                f"_sen{_sen_infix}"
-                f"_shots{shots_tag}"
-                f"_{_alloc_method}"
-                f"{_adaptive_sampling_infix}"
-            )
+            _fname_stem = export_file_stem(args)
 
             if args.export_allocation:
                 write_shot_allocation(shot_allocator, args.output_dir,
@@ -2470,7 +2479,6 @@ if __name__=="__main__":
                                    rotation_converged=rotation["converged"])
             write_subspace_ground_state(args.output_dir, f"final_state_{sample_name}_{processing_name}.npz", **final_state)
     else:
-        myci = pyscf.fci.selected_ci.SelectedCI()
         ci_strs_a = set()
         ci_strs_b = set()
         for sd in unique_sds:
@@ -2486,25 +2494,14 @@ if __name__=="__main__":
         print("*"*20)
 
         eri = pyscf.ao2mo.restore(1, fcidump_data["H2"], obt_spatial.shape[0])
-        # pyscf stops silently at 100 Davidson iterations by default, too few in some frames (bug ledger R-38); the lowest of
-        # several roots (SPLIT_SPIN_DAVIDSON_NROOTS)
-        myci.max_cycle = SPLIT_SPIN_DAVIDSON_MAX_CYCLE
-        nroots = min(SPLIT_SPIN_DAVIDSON_NROOTS, len(ci_strs_a) * len(ci_strs_b))
-        energies, civecs = pyscf.fci.selected_ci.kernel_fixed_space(myci, fcidump_data["H1"],
-                                                                    eri,
-                                                                    obt_spatial.shape[0], nelec,
-                                                                    (ci_strs_a, ci_strs_b),
-                                                                    ecore=fcidump_data["ECORE"],
-                                                                    nroots=nroots)
-        lowest = int(np.argmin(np.atleast_1d(energies)))
-        if not np.atleast_1d(myci.converged)[lowest]:      # only the root kept must converge (as standard_sqd.py)
-            raise RuntimeError(f"Split-spin Davidson did not converge in {myci.max_cycle} iterations "
-                               f"({len(ci_strs_a)} x {len(ci_strs_b)} strings, lowest of {nroots} roots)")
-        w = (float(np.atleast_1d(energies)[lowest]), civecs[lowest] if nroots > 1 else civecs)
+        # the baselines' split-spin solve, any spin; imported here because standard_sqd.py loads ffsim
+        from standard_sqd import lowest_root_in_product_of_strings
+        energy, civec, ss, _, _ = lowest_root_in_product_of_strings(ci_strs_a, ci_strs_b, fcidump_data["H1"], eri,
+                                                                   obt_spatial.shape[0], nelec, fcidump_data["ECORE"])
+        w = (energy, civec)
         _checkpoint("diagonalization")
 
-        civec = w[1]
-        ss, multiplicity = pyscf.fci.selected_ci.spin_square(civec, obt_spatial.shape[0], nelec)
+        multiplicity = 2 * (np.sqrt(ss + 0.25) - 0.5) + 1
         neleca_actual = bin(ci_strs_a[0]).count("1")
         nelecb_actual = bin(ci_strs_b[0]).count("1")
         sz = 0.5 * (neleca_actual - nelecb_actual)

@@ -247,7 +247,9 @@ def test_main_runs_the_new_scorers_spin_targeted_end_to_end(tmp_path, scorer):
     assert result.returncode == 0, result.stderr[-3000:]
     [spin] = re.findall(r"\[SPIN\] <S\^2>=(\S+) .*\(enforced S=0\)", result.stderr)
     assert abs(float(spin)) < 1e-6 and "diag hiccup" not in result.stdout
-    [diagnostics] = glob.glob(str(tmp_path / f"scorer_diagnostics_*_scorer{scorer}_*_noqsenseamp.csv"))
+    from main import ADAPTIVE_SAMPLING_SCORER_FILE_TOKENS          # residual_norm's files say res_norm (owner, 2026-11-26)
+    token = ADAPTIVE_SAMPLING_SCORER_FILE_TOKENS.get(scorer, scorer)
+    [diagnostics] = glob.glob(str(tmp_path / f"scorer_diagnostics_*_scorer{token}_*_noqsenseamp.csv"))
     table = pd.read_csv(diagnostics)
     assert len(table) > 0 and (table.score >= 0).all() and set(table["round"]) == {2, 3}
     if scorer == "en_config":

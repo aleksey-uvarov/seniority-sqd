@@ -19,8 +19,9 @@ H4 = os.path.join(REPO, "benchmark_parallelizations/bench_h4.fcidump")
 N2_250 = os.path.join(REPO, "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/"
                             "n2_2_50_ccpvdz_10o10e_FCIDUMP")
 H4_FCI = -2.166387448634767          # dense diagonalization of the 36-determinant space (lowest root, a singlet)
+# the lowest root of any spin (soft_singlet_penalty None), which the references of these checks are
 SETTINGS = dict(cr_iterations=5, carryover_threshold=None, include_reference=True, ref_orbitals=None,
-                davidson_tol=1e-8, davidson_max_cycle=1000)
+                davidson_tol=1e-8, davidson_max_cycle=1000, soft_singlet_penalty=None)
 
 
 def test_rows_are_read_by_the_package_as_beta_left_alpha_right():
@@ -225,3 +226,114 @@ def test_span_option_on_n2_reproduces_its_rows_and_iteration_0_is_not_below_the_
     assert span[0]["SDs_final"] <= product[0]["SDs_final"] and span[0]["E"] >= product[0]["E"] - 1e-9
     conf_a, conf_b, e, _ = kept[0]
     assert abs(e - _dense_span(N2_250, conf_a, conf_b)[0]) < 1e-8
+
+
+# the CSV header, the recorded seed, the soft singlet penalty, the span's S^2
+
+def test_rows_of_other_columns_are_not_appended_under_a_file_header(tmp_path):
+    """Rows with other columns are refused, not appended under the file's header."""
+    import pandas as pd
+    out = tmp_path / "rows.csv"
+    pooled, _ = rcr.run_random_configuration_recovery(H4, shots=20, seed=4, fci_energy=None, pool_alpha_and_beta_strings=True,
+                                                      **SETTINGS)
+    default, _ = rcr.run_random_configuration_recovery(H4, shots=20, seed=4, fci_energy=None, **SETTINGS)
+    rcr.append_rows(str(out), pooled)
+    rcr.append_rows(str(out), pooled)                          # the same columns: appended
+    with pytest.raises(ValueError, match="has the columns"):
+        rcr.append_rows(str(out), default)
+    table = pd.read_csv(out)
+    assert len(table) == 2 * len(pooled) and table["E"].notna().all()
+    empty = tmp_path / "empty.csv"
+    empty.touch()
+    rcr.append_rows(str(empty), default)                       # an empty file gets its header
+    assert list(pd.read_csv(empty).columns) == list(default[0].keys())
+
+
+def test_a_run_without_a_seed_records_the_seed_that_repeats_it():
+    strip = lambda rows: [{k: v for k, v in r.items() if k != "seconds"} for r in rows]      # noqa: E731
+    first, _ = rcr.run_random_configuration_recovery(H4, shots=20, seed=None, fci_energy=None, **SETTINGS)
+    seed = first[0]["seed"]
+    assert isinstance(seed, int) and seed > 0
+    again, _ = rcr.run_random_configuration_recovery(H4, shots=20, seed=seed, fci_energy=None, **SETTINGS)
+    assert strip(again) == strip(first)
+    given, _ = rcr.run_random_configuration_recovery(H4, shots=20, seed=4, fci_energy=None, **SETTINGS)
+    assert given[0]["seed"] == 4                               # a given seed is written as given
+
+
+def test_the_soft_singlet_penalty_is_on_by_default_none_or_0_is_any_spin_and_the_span_takes_it():
+    strip = lambda rows: [{k: v for k, v in r.items() if k != "seconds"} for r in rows]      # noqa: E731
+    settings = {k: v for k, v in SETTINGS.items() if k != "soft_singlet_penalty"}
+    default, _ = rcr.run_random_configuration_recovery(H4, shots=20, seed=4, fci_energy=H4_FCI, **settings)
+    given, _ = rcr.run_random_configuration_recovery(H4, shots=20, seed=4, fci_energy=H4_FCI, soft_singlet_penalty=0.2, **settings)
+    assert strip(default) == strip(given)
+    assert all(r["soft_singlet_penalty"] == 0.2 and r["S2"] < 1e-2 and r["E"] >= H4_FCI - 1e-9 for r in default)
+    any_spin, _ = rcr.run_random_configuration_recovery(H4, shots=20, seed=4, fci_energy=H4_FCI, **SETTINGS)
+    zero, _ = rcr.run_random_configuration_recovery(H4, shots=20, seed=4, fci_energy=H4_FCI, **{**SETTINGS, "soft_singlet_penalty": 0.0})
+    assert strip(any_spin) == strip(zero) and "soft_singlet_penalty" not in any_spin[0]
+    assert default[0]["E"] >= any_spin[0]["E"] - 1e-9         # iteration 0: the same draws, a constrained root
+    span, _ = rcr.run_random_configuration_recovery(H4, shots=20, seed=4, fci_energy=None,
+                                                    diagonalize_in_the_span_of_the_configurations_only=True, **settings)
+    span_any, _ = rcr.run_random_configuration_recovery(H4, shots=20, seed=4, fci_energy=None,
+                                                        diagonalize_in_the_span_of_the_configurations_only=True, **SETTINGS)
+    assert all(r["soft_singlet_penalty"] == 0.2 for r in span) and "soft_singlet_penalty" not in span_any[0]
+    assert span[0]["SDs_final"] == span_any[0]["SDs_final"] and span[0]["E"] >= span_any[0]["E"] - 1e-9
+
+
+def test_the_command_line_applies_the_default_and_none_gives_the_stored_rows(tmp_path):
+    import pandas as pd
+
+    def command_line_rows(name, *extra):
+        out = tmp_path / f"{name}.csv"
+        subprocess.run([sys.executable, os.path.join(REPO, "random_cr_sqd.py"), H4, "--shots", "20", "--seed", "4", "--cr_iterations",
+                        "5", "--davidson_tol", "1e-08", "--davidson_max_cycle", "1000", "--output", str(out), *extra],
+                       cwd=REPO, check=True, capture_output=True)
+        return pd.read_csv(out).drop(columns=["seconds"])
+
+    default, none = command_line_rows("default"), command_line_rows("none", "--soft_singlet_penalty", "none")
+    assert (default["soft_singlet_penalty"] == 0.2).all() and "soft_singlet_penalty" not in none
+    rows, _ = rcr.run_random_configuration_recovery(H4, shots=20, seed=4, fci_energy=None, **SETTINGS)
+    assert np.allclose(none["E"], [r["E"] for r in rows], rtol=0, atol=0)
+    span = command_line_rows("span", "--diagonalize_in_the_span_of_the_configurations_only")
+    span_none = command_line_rows("span_none", "--diagonalize_in_the_span_of_the_configurations_only", "--soft_singlet_penalty", "none")
+    assert (span["soft_singlet_penalty"] == 0.2).all() and "soft_singlet_penalty" not in span_none
+
+
+@pytest.mark.skipif(not os.path.exists(N2_250), reason="N2 FCIDUMP not on disk")
+def test_the_span_state_embedded_in_the_product_of_its_strings_has_the_pyci_energy():
+    """The span's PyCI vector, placed on the product of its strings, has PyCI's energy under PySCF's H."""
+    import pyci
+    from pyscf.fci import direct_spin1, selected_ci
+    rows, kept = rcr.run_random_configuration_recovery(N2_250, shots=300, seed=2036838584, fci_energy=None, keep_strings=True,
+                                                       diagonalize_in_the_span_of_the_configurations_only=True, **SETTINGS)
+    import pyscf.ao2mo
+    import pyscf.tools.fcidump
+    data = pyscf.tools.fcidump.read(N2_250, verbose=0)
+    norb, nelec = data["NORB"], (5, 5)
+    eri = pyscf.ao2mo.restore(1, data["H2"], norb)
+    ham = pyci.hamiltonian(N2_250)
+    h2e = direct_spin1.absorb_h1e(data["H1"], eri, norb, nelec, 0.5)
+
+    def pyscf_energy(grid, space):
+        hc = selected_ci.contract_2e(h2e, selected_ci._as_SCIvector(grid, space), norb, nelec,
+                                     selected_ci._all_linkstr_index(space, norb, nelec))
+        return float(grid.ravel() @ np.asarray(hc).ravel() / (grid.ravel() @ grid.ravel())) + data["ECORE"]
+
+    embedded = []
+    for conf_a, conf_b, e, _ in kept:
+        wfn = pyci.fullci_wfn(ham.nbasis, *nelec)
+        for a, b in zip(conf_a, conf_b):
+            wfn.add_det([int(a), int(b)])
+        _, vectors = pyci.sparse_op(ham, wfn).solve(n=1, tol=1e-10)
+        dets = wfn.to_det_array()
+        alpha, beta = dets[:, 0, 0].astype(np.int64), dets[:, 1, 0].astype(np.int64)
+        space = (np.unique(alpha), np.unique(beta))
+        grid = np.zeros((len(space[0]), len(space[1])))
+        grid[np.searchsorted(space[0], alpha), np.searchsorted(space[1], beta)] = vectors[0]
+        assert abs(pyscf_energy(grid, space) - e) < 1e-8
+        embedded.append((np.sort(np.abs(grid).ravel())[-2], grid, space, e))
+    # the control: in the iteration whose state is spread the most, one sign flipped moves <H> (the check can fail)
+    second, grid, space, e = max(embedded, key=lambda item: item[0])
+    assert second > 0.05
+    flipped = grid.copy()
+    flipped[np.unravel_index(np.argsort(np.abs(grid).ravel())[-2], grid.shape)] *= -1
+    assert abs(pyscf_energy(flipped, space) - e) > 1e-4

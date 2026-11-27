@@ -27,10 +27,9 @@ import pyscf
 import pyscf.ao2mo
 import scipy
 import scipy.sparse.linalg as spla
-from pyscf.fci import selected_ci
 from pyscf.tools import fcidump as pyscf_fcidump
 
-from standard_sqd import SPLIT_SPIN_DAVIDSON_MAX_CYCLE, SPLIT_SPIN_DAVIDSON_NROOTS, ffsim_string_to_alpha_beta
+from standard_sqd import SPLIT_SPIN_DAVIDSON_MAX_CYCLE, ffsim_string_to_alpha_beta, lowest_root_in_product_of_strings
 
 PI_OVER_SPECTRAL_RANGE = "pi_over_spectral_range"
 INITIAL_DETERMINANT_CHOICES = ("aufbau", "lowest_diagonal_energy")
@@ -255,19 +254,10 @@ def split_spin_solve(fcidump, ci_strs_a: list, ci_strs_b: list, eigensolver_tol=
     converge)."""
     fcidump_data = pyscf_fcidump.read(str(fcidump))
     eri = pyscf.ao2mo.restore(1, fcidump_data["H2"], fcidump_data["NORB"])
-
-    myci = selected_ci.SelectedCI()
-    myci.max_cycle = SPLIT_SPIN_DAVIDSON_MAX_CYCLE
-    if eigensolver_tol is not None:
-        myci.conv_tol = eigensolver_tol
-    nroots = min(SPLIT_SPIN_DAVIDSON_NROOTS, len(ci_strs_a) * len(ci_strs_b))
-    energies, _ = selected_ci.kernel_fixed_space(myci, fcidump_data["H1"], eri, fcidump_data["NORB"], fcidump_data["NELEC"],
-                                                 (ci_strs_a, ci_strs_b), ecore=fcidump_data["ECORE"], nroots=nroots)
-    lowest = int(np.argmin(np.atleast_1d(energies)))
-    if not np.atleast_1d(myci.converged)[lowest]:
-        raise RuntimeError(f"Split-spin Davidson did not converge in {myci.max_cycle} iterations "
-                           f"({len(ci_strs_a)} x {len(ci_strs_b)} strings, lowest of {nroots} roots)")
-    return float(np.atleast_1d(energies)[lowest]), nroots, float(myci.conv_tol)
+    energy, _, _, nroots, conv_tol = lowest_root_in_product_of_strings(
+        ci_strs_a, ci_strs_b, fcidump_data["H1"], eri, fcidump_data["NORB"], fcidump_data["NELEC"], fcidump_data["ECORE"],
+        eigensolver_tol=eigensolver_tol)
+    return energy, nroots, conv_tol
 
 
 def library_versions() -> dict:
