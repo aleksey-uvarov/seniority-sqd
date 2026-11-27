@@ -1,0 +1,17 @@
+1.10 replicate 1: exit 0, 12 s
+1.10 (seed 629624156): 12 rows; same dimension and strings in 12; E_now - E_stored: min -5.46e-10, max 1.54e-10 Ha
+1.50 replicate 1: exit 0, 13 s
+1.50 (seed 2795045191): 12 rows; same dimension and strings in 12; E_now - E_stored: min -3.41e-09, max -2.99e-10 Ha
+2.50 replicate 1: exit 0, 13 s
+2.50 (seed 2036838584): 12 rows; same dimension and strings in 12; E_now - E_stored: min -3.73e-03, max -1.42e-09 Ha
+    shots 10000, reps 3, split spins True: dim 460 -> 460, E -108.7405158979 -> -108.7405291545 (-1.33e-05 Ha)
+    shots 100000, reps 1, split spins True: dim 400 -> 400, E -108.5723854163 -> -108.5723854300 (-1.37e-08 Ha)
+    shots 100000, reps 2, split spins True: dim 420 -> 420, E -108.5740073637 -> -108.5777343441 (-3.73e-03 Ha)
+    shots 100000, reps 3, split spins True: dim 899 -> 899, E -108.7471675491 -> -108.7471773347 (-9.79e-06 Ha)
+    shots 1000000, reps 1, split spins True: dim 529 -> 529, E -108.5928902376 -> -108.5928902570 (-1.93e-08 Ha)
+    shots 1000000, reps 2, split spins True: dim 576 -> 576, E -108.6088313717 -> -108.6088313879 (-1.62e-08 Ha)
+    shots 10000000, reps 2, split spins True: dim 960 -> 960, E -108.7467102685 -> -108.7467102802 (-1.18e-08 Ha)
+fe2s2 replicate 1: exit 0, 73 s
+fe2s2 (seed 2689948329): 24 rows; same dimension and strings in 24; E_now - E_stored: min 0.00e+00, max 0.00e+00 Ha
+rows with a different space: 0; largest |E_now - E_stored| = 3.73e-03 Ha
+exit 0

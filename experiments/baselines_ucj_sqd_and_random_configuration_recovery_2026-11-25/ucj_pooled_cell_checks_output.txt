@@ -1,0 +1,12 @@
+168 cells; pooled rows present 168, success 164, failed 4
+  FAILED 1.10 replicate 1 shots 100: |U| = 4 (16 dets): RuntimeError: Split-spin Davidson did not converge in 1000 iterations (4 x 4 strings, lowest of 8 roots); dense lowest root -109.0155608651 Ha, unpooled energy -108.9897546466 Ha
+  FAILED 1.10 replicate 2 shots 100: |U| = 4 (16 dets): RuntimeError: Split-spin Davidson did not converge in 1000 iterations (4 x 4 strings, lowest of 8 roots); dense lowest root -109.0155608651 Ha, unpooled energy -109.0112583434 Ha
+  FAILED 1.10 replicate 4 shots 100: |U| = 4 (16 dets): RuntimeError: Split-spin Davidson did not converge in 1000 iterations (4 x 4 strings, lowest of 8 roots); dense lowest root -109.0155608651 Ha, unpooled energy -109.0112583434 Ha
+  FAILED 1.10 replicate 6 shots 100: |U| = 4 (16 dets): RuntimeError: Split-spin Davidson did not converge in 1000 iterations (4 x 4 strings, lowest of 8 roots); dense lowest root -109.0155608651 Ha, unpooled energy -109.0112583434 Ha
+same_sample: holds in 164 of 164
+dim_is_union_squared: holds in 164 of 164
+dim_not_below_unpooled: holds in 164 of 164
+energy_not_above_unpooled: holds in 164 of 164
+dense check (|U|^2 <= 2500): 112 successful rows; max |E_pooled - E_dense| = 2.79e-09 Ha; rows above 1e-8: 0
+E_pooled - E_unpooled over the successful cells: min -6.356e-02, max +3.695e-13 Ha
+OMP_NUM_THREADS=2 PYTHONPATH=. .venv/bin/python $D/ucj_pooled_cell_checks.py   52.41s user 0.44s system 99% cpu 53.134 total

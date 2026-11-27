@@ -1,0 +1,16 @@
+                                                  experiment system  split_spins  cells  unpaired  not_success  same_dimension   S2_max  S2_any_spin_max  dE_min_mHa  dE_max_mHa
+     n2_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none   1.10         True     60         0            0            True 0.002375              NaN      0.1994      0.8659
+     n2_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none   1.50         True     60         0            0            True 0.006496              NaN       1.814       2.934
+     n2_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none   2.50         True     60         0            0            True  0.01861              NaN     0.03857       50.29
+fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_all  fe2s2        False     60         0            0            True 0.007121              NaN       1.304       18.28
+fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_all  fe2s2         True     60         0            0            True  0.01913              NaN       1.295       53.75
+n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspi   1.10         True     60         0            0            True 0.008458              NaN      0.8844       1.812
+n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspi   1.50         True     60         0            0            True  0.01358              NaN        3.02        4.75
+n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspi   2.50         True     60         0            0            True   0.0161              NaN       1.356       50.93
+n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_nosplits   1.10        False     60         0            0            True 0.006765              NaN       0.606       1.235
+n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_nosplits   1.50        False     60         0            0            True 0.009435              NaN       2.323       5.011
+n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_nosplits   2.50        False     60         0            0            True   0.0336              NaN         1.5        69.7
+n2_10o_ucj_sqd_baseline_sampled_determinants_only_1.10+1.50+   1.10        False     35         0            0            True 0.001908              NaN       0.295       0.737
+n2_10o_ucj_sqd_baseline_sampled_determinants_only_1.10+1.50+   1.50        False     35         0            0            True  0.01054              NaN        1.87       3.878
+n2_10o_ucj_sqd_baseline_sampled_determinants_only_1.10+1.50+   2.50        False     35         0            0            True  0.01938              NaN       2.427       49.92
+fe2s2_10o_ucj_sqd_baseline_sampled_determinants_only_fe2s2_r  fe2s2        False     35         0            0            True 0.007121              NaN       0.598       16.86

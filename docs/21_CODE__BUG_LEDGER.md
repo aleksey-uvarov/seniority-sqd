@@ -628,6 +628,17 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
   `sqdlab/config.py`; the bar plots; the configurations figure without its front line. See `docs/unsolved/2026-11-23_figure_decisions_and_reports.md` §11.
   Tests: 999 passed, 3 skipped.
 - **2026-11-25 (owner).** No sqdlab commit yet: a serious refactoring of sqdlab is planned first. Also in the uncommitted work since: `layout.ROUND_FILE`'s `_shotsbtop` (the policy `fixed_shots_to_highest_scored_state_only`, committed `478fb97d`), the UCJ `pool_alpha_and_beta_strings` setting and the random-CR benchmark curves (their scripts committed `b6109c4d`), the δ-stop knob and token `E2le` (the code parked, O-51), the error-bound modules and the setting diagnostics. The failure above is still there at `b6109c4d`, with five `test_sqdlab_sweep.py` tests that fail in a scratch copy (O-45).
+- **2026-11-26, after the sqdlab refactor's merge (`b5901a68`): the follow-ups of the review's fixes, done** (uncommitted). `registry.METHOD_OF_SCORER_FILE_TOKEN`
+  maps `res_norm` (main.py's new token of `residual_norm`; `layout.parse_round_file` raised `KeyError` on such files). UCJ-SQD rows carry
+  `soft_singlet_penalty` (the λ the run used; 0, any spin, where a record predates the field) and the root's ⟨S²⟩ in `S2_before` for
+  unrotated runs (`load.py`); `benchmark.UCJ_SOLVE_SETTINGS` lists the solve settings that keep UCJ-SQD runs on separate curves
+  (pooled strings, the penalty; a new setting is one more entry), replacing the pooled-only `with_ucj_pooling` and `pooling_pinned`
+  (now `with_ucj_solve_settings`, `solve_settings_pinned`); a curve name gains a setting's token only when it is set, so every stored
+  name stays. `baseline_states.ucj_sqd_state` solves with `standard_sqd.lowest_root_in_product_of_strings` and the run's λ (its cache key
+  carries λ only when it is not 0, so earlier rebuilds stay cached). random-CR reaches sqdlab only through `baseline_runs.csv`:
+  `build_baseline_runs_table.py` refuses a random-CR or UCJ-SQD file solved under the penalty in an any-spin arm (the table it builds is
+  byte for byte the stored one). Tests: `test_sqdlab_benchmark_curves.py`, `test_sqdlab_baseline_states.py` (λ 0.2, none, no split spins).
+  Open: the penalized UCJ-SQD runs of O-52 are not in `baseline_runs.csv` yet, so no report draws them.
 - **Closes when** the sqdlab changes are committed, after the verdict work of `docs/handoff_2026-11-22_organize_results_fix_figures_and_final_verdicts.md`.
 
 ### O-47 The SQD baselines diagonalize in A × B, not in the published U × U — OPEN (engineering, stretch goal; owner, 2026-11-25)
@@ -651,11 +662,14 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 - **Consequence.** R-52's statement that a one-root solve that converged gives the same lowest root does not hold for these rows. The drawn UCJ-SQD curve (three repetitions) moves by 13 µHa against errors of 5.5 mHa and more; the two-repetition rows of `ucj_variants.csv` are up to 3.7 mHa too high.
 - **Fix, if taken up.** Rerun the stored N2 2.50 Å UCJ rows with the current solve into a folder of their own and point the studies at it; R-52's sentence corrected.
 
-### O-49 `standard_sqd.py`'s eight-root split-spin solve fails on a 4 × 4 space — OPEN (2026-11-25)
+### O-49 `standard_sqd.py`'s eight-root split-spin solve fails on a 4 × 4 space — FIXED (2026-11-26, uncommitted; R-57)
 
 - **Observed.** N2 (10e,10o) 1.10 Å, 1e3 shots, one UCJ repetition, replicates 2, 3, 6 and 7: the product space has 16 determinants and the eight-root Davidson does not converge; the call exits 1 (4 of 36 calls of the 2026-11-25 baseline extension). No row of the declared A × B curve (three repetitions) is affected.
 - **Also in the pooled curve (2026-11-25).** With `--pool_alpha_and_beta_strings`, N2 1.10 Å at 1e2 shots and three repetitions has a four-string U (16 determinants) in replicates 1, 2, 4 and 6, and the same failure: that point of the pooled UCJ-SQD curve has 3 seeds instead of 7. On that space the dense lowest root is −109.0155608651 Ha, and a solve for 1 or 4 roots converges to it; with 8 roots pyscf reports a spurious lowest value of −138.68 Ha, 29.7 Ha too low, which only the convergence error keeps out of the table.
 - **Fix, if taken up.** A dense diagonalization below some dimension, or the number of roots capped well under the dimension; a test on a 4 × 4 space.
+- **Fixed 2026-11-26 (R-57).** When the eight-root Davidson does not converge on at most `DENSE_SOLVE_MAX_DIMENSION` = 400 determinants,
+  `lowest_root_in_product_of_strings` solves densely; a penalized solve that small is always dense. Test:
+  `test_where_the_eight_root_davidson_fails_on_a_4_x_4_space_the_solve_is_the_dense_root` (N2 1.10 Å, U = {61, 91, 395, 539}).
 
 ### O-50 No report mode recomputes one analysis's tables without the whole report — OPEN (engineering, stretch goal; 2026-11-25)
 
@@ -671,7 +685,107 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 - **Why promising (replicate 1 of arm B, one seed, no verdict;** `experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/estimated_error_stop_2026-11-24/arm_b_stop_on_the_estimated_error/README.md`**).** The estimate over the true error before rotation, at the end: N2 0.90-1.09, [2Fe-2S] 0.68-0.82 (the sectors left out hold the error); in the run it equals the full-space second-order energy to 6e-11 Ha. At δ = 1.6 mHa, 39 of 48 runs end with the error after rotation at most δ (every miss at b = 1e2). The smallest dimension at 1.6 mHa shows no consistent gain over the energy-lowering stop: N2 1.10 Å 753 against 1,028, 1.50 Å 1,975 against 1,851, 2.50 Å 2,039 against 2,077, [2Fe-2S] 2,732 both. Every arm B run replays arm A's run of the same seed (144 of 144).
 - **Reopen with.** Replicates 2-7 of arm B (864 runs, about 44 min); the [2Fe-2S] underestimate (0.68-0.82) understood before δ is trusted as a stop there; the merge onto `main` and sqdlab's part with the sqdlab refactoring.
 
+### O-52 The SQD baselines reported the lowest root of any spin; now solved under the published soft singlet constraint — OPEN (2026-11-26)
+
+- **Found.** Review of `9d528466..b85dbbc7` (2026-11-25, chemistry reviewer, checked by the coordinator). `standard_sqd.py --split_spins`
+  and `random_cr_sqd.py` take the lowest of eight roots whatever its spin, and the pooled option called itself "the published closed-shell
+  recipe". The paper (Robledo-Moreno et al. 2025, p. 10, "Conservation of spin") says U × U "facilitates total spin conservation ... but
+  does not enforce it" and adds a soft constraint, [H + λ(S² − s(s+1))²], λ = 0.2 (Eq. 12). A product of strings is not closed under S².
+- **Numbers.** The pooled UCJ-SQD root of N2 (10e,10o) 2.50 Å, replicate 1 (stored energies reproduced to 1e-10 Ha): ⟨S²⟩ = 2.78 at 1e5 and
+  1e7 shots, 1.63 at 1e2. With the penalty (λ = 0.2) in the same space the error at 1e7 shots is 50.9 mHa instead of 5.75 mHa (the reviewer's
+  PySCF `fix_spin_`, linear form). Stored random-CR rows with ⟨S²⟩ > 0.1: 814 of 2,016 (A × B), 653 of 2,016 (pooled); [2Fe-2S] median 4.0.
+  QSENSE runs are singlet-targeted, so the baselines' errors are not singlet errors; the comparison understates QSENSE's advantage.
+- **Done 2026-11-26 (owner chose the paper's soft penalty for the baselines; main.py keeps its exact singlet).** One split-spin solve,
+  `standard_sqd.lowest_root_in_product_of_strings` (main.py `--split_spins`, `standard_sqd.py`, `standard_skqd.py`, `random_cr_sqd.py`;
+  old command lines give the same rows, checked old against new on H4 and N2), with `--soft_singlet_penalty λ` in `standard_sqd.py`
+  (with `--split_spins` only), `random_cr_sqd.py` (refused with the span option) and the UCJ driver (`--soft-singlet-penalty`; every
+  record writes the λ the run used and `S2`, ⟨S²⟩ of the root, from `standard_sqd.py`'s new `[SPIN]` line). On by default since
+  2026-11-26 (owner, the same day): λ = 0.2 (`standard_sqd.DEFAULT_SOFT_SINGLET_PENALTY`) in both scripts' command lines and in
+  `run_random_configuration_recovery`; `none` or 0 gives the any-spin root of every stored run, so a stored command line reproduces its
+  rows only with `--soft_singlet_penalty none`; since the evening of 2026-11-26 the span of the sampled determinants takes it too
+  (random-CR's span option, `standard_sqd.py` without `--split_spins`; owner: "soft penalty, record when result is spin contaminated"),
+  S² restricted to the determinants (`lowest_root_in_the_span_of_determinants`). New random-CR rows have the `soft_singlet_penalty` column, so `append_rows` refuses to add them
+  to a stored CSV. The penalty is the
+  paper's equation, λ(S²)² for a singlet, with S² acting inside the product space, (P S² P)² as in PySCF's `fix_spin` above the lowest
+  spin, not P S⁴ P: the paper does not say which, and on the pooled N2 2.50 Å strings of the tests P S⁴ P gives an ⟨H⟩ 0.85 mHa higher
+  (recheck, 2026-11-26). Other spins are penalized, not excluded (a triplet costs 4λ): random 12 × 12 strings of N2 2.50 Å keep
+  ⟨S²⟩ = 1.0 at λ = 0.2, random-CR runs stay at most 0.075; check `S2`. The energy reported is ⟨H⟩ of the root. qiskit-addon-sqd 0.14.1 calls PySCF's `fix_spin_`
+  instead, which for ss = 0 adds shift·S² (linear) with shift 0.1. N2 2.50 Å, pooled 1e5 shots: ⟨S²⟩ 2.78 → 0.0016 (λ = 0.2), ⟨H⟩ 50 mHa
+  higher. Tests: `test_ucj_string_order_and_split_spin.py` (dense H + λ(S²)² in the same space; in a space closed under S² the soft
+  penalty gives main.py's exact singlet), `test_random_cr_sqd.py`.
+- **Runs, 2026-11-26** (owner: "rerun all the UCJ-SQD benchmarks"; `experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/ucj_sqd_soft_singlet_penalty_2026-11-26/`):
+  A × B and U × U, λ = 0.2, the 336 cells of the baseline table on the stored seeds; split spins off not rerun (no penalty there). All
+  solved (the four O-49 cells too), same spaces as the stored rows, ⟨S²⟩ ≤ 0.043. Mean error at 1e7 shots, any spin → penalized:
+  N2 1.10 Å 13.2 → 13.8, 1.50 Å 15.5 → 17.3, 2.50 Å 5.5 → 55.6 mHa, [2Fe-2S] 139.5 → 183.1 (A × B), 112.6 → 174.4 mHa (U × U).
+  A penalty-aware Davidson preconditioner (`SelectedCIWithSoftSingletPenalty.make_hdiag`, λ k²/2) was needed: without it the largest
+  [2Fe-2S] space did not converge in 1,000 iterations.
+- **One penalized solve, 2026-11-26 evening.** The first penalized random-CR arm stalled: 8 of 232 runs failed ([2Fe-2S] at 500 draws in
+  7 of 7 seeds, and a 16-determinant space), a 195 × 201 space not converged after 1,000 iterations even with the exact diagonal of
+  (P S² P)² in the preconditioner (3,000 iterations: 258 s). `standard_sqd.lowest_root_with_soft_singlet_penalty` now solves both
+  spaces: dense up to 400 determinants, else Davidson (eight roots) preconditioned exactly in S² inside each spatial configuration
+  (P S² P is block-diagonal there; the block's mean H diagonal): that space in 4 s, ⟨H⟩ = −116.320662 Ha, ⟨S²⟩ = 0.110. The PySCF
+  subclass and the span's ARPACK solve are gone. Checks: dense oracles past the cutoff (576 product determinants: ⟨H⟩ within 1e-7 Ha;
+  900 span determinants: 1e-9 Ha); 17 stored penalized UCJ-SQD cells (U × U [2Fe-2S] to 1e7 shots, A × B N2 2.50 Å, the span on
+  [2Fe-2S]) recomputed with the same dimension, ⟨H⟩ within 6e-8 Ha and ⟨S²⟩ within 1e-6, so those runs stand; any-spin command lines
+  still give the rows of `b85dbbc7` (`standard_sqd.py` split, pooled, span: byte for byte; random-CR, three options: every column but
+  the wall time). Tests: `test_the_penalized_davidson_above_the_dense_cutoff_matches_a_dense_solve`,
+  `test_the_penalized_solve_converges_where_h_s_diagonal_alone_stalled` (that space, `test_suite/data/fe2s2_spin_mixed_product_space_195x201.json`).
+- **UCJ-SQD replays, 2026-11-26** (`experiments/singlet_baselines_2026-11-26/replay_ucj_experiments_with_the_soft_singlet_penalty.py`):
+  the stored UCJ experiments the current studies draw (N2 10o important reruns, split; [2Fe-2S] 10o end-to-end; N2 14o sector growth,
+  split and not; the 10o span sweeps of N2 and [2Fe-2S]), token for token plus `--soft-singlet-penalty 0.2`, into
+  `<stored name>_softsingletpenalty0.2/`: 78 of 78 calls exited 0, ⟨S²⟩ ≤ 0.034. The studies point at them. The N2 (10e,14o) 1e8 cells,
+  stitched into the any-spin record outside its manifest (2026-10-26), were missing from the replay; replayed and stitched the same way
+  on 2026-11-27 (45 of 45 cells: same samples as their any-spin partners, ⟨S²⟩ ≤ 0.0051).
+- **Random-CR, three arms under the penalty** (2026-11-26, on the one penalized solve):
+  `experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/soft_singlet_penalty_0.2/{random_cr,
+  random_cr_pooled_alpha_and_beta_strings, random_cr_sampled_determinants_only}` (`launch_the_three_arms.sh`; the any-spin arms' seeds
+  and shot levels; each manifest record hashes `standard_sqd.py`). The first, stalled arm stays in `random_cr_soft_singlet_penalty/`,
+  superseded and read by nothing. 952 of 952 runs exited 0 (4.3 h of compute). At the last iteration ⟨S²⟩ ≤ 0.1 in 299 of 336 (A × B),
+  333 of 336 (U × U) and 251 of 280 (span) runs. The singlet costs most on [2Fe-2S], where a random subset of the determinants cannot
+  hold a singlet of its open shells (A × B at 300 draws: 4.8 → 212 mHa; the span at 1e5: 1.4 → 176 mHa; at iteration 0, on the same
+  draws, the singlet lies 395-480 mHa above FCI against 206-267 mHa for any spin); at N2 1.10 Å −1.6 to +3.4 mHa (after iteration 0
+  the arms recover different sets, so a singlet mean can come out lower). That folder's README.
+- **Baseline table, 2026-11-27.** `baseline_runs.csv` rebuilt from the penalized runs only (6,188 rows, λ = 0.2 in every row, every
+  error ≥ 0; the pooled UCJ-SQD arm now has all 168 cells); its read-out lists the largest ⟨S²⟩ and the seeds above 0.1 per point.
+  The any-spin table is kept in the session's scratchpad only.
+- **Studies, 2026-11-27.** `fe2s2_important_reruns.toml` chose its UCJ-SQD curve by the any-spin experiment's name (`[benchmark.ucj]
+  source`), so its first regenerated report had no UCJ-SQD curve; the source now names the replay. `fe2s2_10o_end_to_end.toml`
+  declared its UCJ-SQD experiment by driver knobs (sqdlab has no penalty knob), so it still drew the any-spin runs; it now reads the
+  replay as a `dir` entry, with `[benchmark.ucj] include_legacy = true` (sqdlab counts a `dir` experiment, `generate = false`, as legacy;
+  without it the curve vanished and the report failed, O-54). Every current study draws penalized UCJ-SQD runs; the ad hoc generator
+  studies of the baseline folder keep their any-spin declarations. `test_ucj_input_basis.py` checks a stored UCJ curve by the calls its
+  sweep manifest records (N2's is now the replay).
+- **Done 2026-11-27.** Every report that draws baselines regenerated (14 studies, with their caption twins and unrotated copies): every
+  UCJ-SQD curve and baseline table at λ = 0.2, the box of fixed conditions names the penalty, the largest ⟨S²⟩ and the spin-contaminated
+  seed-points. The any-spin baseline runs no archive reads deleted (owner): the baseline folder's README lists them. Kept: the any-spin
+  UCJ-SQD that archived studies, the LUCJ study and O-48 read. HCI stays any spin (owner, 2026-11-26).
+- **Open.** sqdlab has no UCJ knob for the penalty: a UCJ run `sqdlab.sweep` launches gets the driver's default (λ = 0.2) under an any-spin
+  name, and `UCJ_SOLVE_SETTINGS` keys it apart only once loaded. Studies read penalized UCJ-SQD runs as `dir` entries
+  (`include_legacy = true` where the curve has no `source`).
+
 ---
+
+### O-53 Three tests read stored 14-orbital π/4 runs whose UCSF cache entries moved to quarantine — OPEN (2026-11-26)
+
+- **Found.** After the cache cleanup of 2026-11-26 (owner: delete v1, pre-cap, π/6 and π/3 entries, move the π/4 ones; `experiments/ucsf_cache_cleanup_2026-11-26/`),
+  `test_sqdlab_preparation_states.py::test_the_rebuilt_states_of_a_real_run_pass_the_phase_check`,
+  `::test_without_the_export_only_the_states_admitted_after_round_1_are_lost` and
+  `test_sqdlab_subspace_states.py::test_rebuilt_states_of_a_real_run_give_its_new_determinants` fail with `StateCacheMiss: no UCSF cache entry
+  ucsf__n2_2_50_ccpvdz_14o10e_FCIDUMP__csf0-13__ucsf0-13__senmax8__...__csfspan1e-12__41a6e1c4 in experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache`.
+  They read a stored run of 2026-10 that used the default π/4 cap.
+- **Options.** Restore that experiment's three entries (`restore.py` restores all 184; a copy of the three back to their old paths restores only these),
+  or point the tests at a π/5 run and its cache. Not done: the owner decides. The tests are not weakened to pass.
+- **Also failing, not from this:** `test_sqdlab_registry.py::test_registry_flags_and_methods_exist_in_the_driver_and_main`
+  (`--rounds-policy-estimated-error-threshold` is in the registry, not in `main.py`: the other session's removal of the estimated-error stop, O-51).
+
+### O-54 The by-round baseline figures fail when a study has baseline-state analyses and no UCJ-SQD curve — OPEN (2026-11-27)
+
+- **Observed.** `figures_subspace_states_and_round_scores.draw_baselines` selects `ucj[ucj.shots == shots]`; when no UCJ-SQD state was
+  rebuilt (`csv/baseline_state_fidelity.csv` holds HCI rows only), the frame has no `shots` column and the report stops with
+  `AttributeError: 'DataFrame' object has no attribute 'shots'` after removing the earlier report's outputs.
+- **Hit.** `studies/fe2s2_10o_end_to_end.toml`, 2026-11-27, while its UCJ-SQD curve was empty (`include_legacy = false` with a `dir` UCJ
+  experiment; O-52). Not fixed here: sqdlab's figure modules were being edited by another session.
+- **Fix, if taken up.** An empty selection when the column is missing; a test with HCI-only baseline states.
 
 ## 2. Fixed (most important first)
 
@@ -728,6 +842,13 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 | R-50 | Same module: neither `ground_state` nor `seniority_truncated_ground_state` checked Davidson convergence, and `ground_state` (direct_spin1) returned the lowest M_S = 0 state of any spin | hostile review, 2026-10-08 | `lib.davidson1` with a `RuntimeError` on non-convergence; `ground_state` uses direct_spin0 when n_α = n_β and raises unless ⟨S²⟩ < 1e-6; `max_space` / `max_cycle` / `max_memory` knobs (`75f73bfe`) | none found: N2 14o ground states are singlets (2.50 Å triplet 1.9 mHa above) |
 | R-51 | `ucsf_support_residuals` (sector admission) built the PyCI operator with the candidate supports as rows and every determinant as columns, so it computed and stored the whole support × support block and kept only the bag columns | hostile review, 2026-10-15, real N2 14o 2.50 Å cache: 700 candidates, 193M stored entries of which 10.2M (5%) used, about 10 GB, 57 s; the 2.50 Å D_res 1e-8 run scored 1,341 candidates (660k rows) in round 2. Fits the swap and the first-launch reboot of the 14o study, not proven | the operator's rows are the smaller of the bag and the supports (`36785f52`); residuals identical to 0.0 on 300 candidates, 7× faster; tests against Helm sums for both layouts — **FIXED** (branch `sector-admission`) | none: cost only. The 14o sector-admission study was relaunched on the fix and finished 2026-10-16; a finished 1.10 Å cell rerun on the fix was byte-identical in all five output files, so the earlier cells were kept (`docs/unsolved/2026-10-15_n2_14o_sector_admission.md` §9) |
 | R-52 | Split-spin solves (`standard_sqd.py`, `main.py --split_spins`) asked pyscf `SelectedCI` for one root: a sampled alpha × beta product space mixes spins, and when its lowest roots lie a fraction of a mHa apart the one-root Davidson does not converge in the 1000 iterations of R-38, which then raises | Fe2S2 RHF-basis (`reopt`) UCJ-SQD rerun of 2026-10-22 (option A of the UCJ report § 9): 16 of 60 split-spin configurations failed. 54 × 52 strings: two lowest roots 0.34 mHa apart (⟨S²⟩ 2.55, 1.98), one root stalls 0.22 mHa above the lowest; 150 × 150 strings: four roots within 1.8 mHa, four roots do not converge in 1000 iterations, eight do | the lowest of `SPLIT_SPIN_DAVIDSON_NROOTS = 8` roots, and only that root must converge (a higher one may not inside a cluster; the lowest agrees with a converged 3000-iteration solve to 1e-8 Ha); test `test_split_spin_roots_converge_where_one_root_does_not` — **FIXED** (2026-10-22, `05041e76`) | no reported number: the old Fe2S2 `reopt` split-spin rows were already marked biased by R-38; option A was regenerated (120 of 120 configurations); a solve that converged with one root gives the same lowest root. 2026-10-26: the N2 (10e,14o) split-spins-on UCJ-SQD record (2026-10-07, one root), rerun at 1e7 (replicate 1, reps 1-3) with 8 roots: same determinants, energies within 1e-8 Ha at 1.10 and 1.50 A, 1.1e-8 and 4.5e-8 Ha lower at 2.50 A (reps 1 and 3), so the record there sits marginally above the lowest root; against its 16 mHa error, not visible in any reported number. Its 1e8 rows (2026-10-26) use the 8-root solve (experiments/manuscript_datapoints_queue_2026-10-26) |
+| R-53 | Score-driven rounds under b_min without a floor set a round's shots from scores below the run's resolution: from about 2^52 shots the float split of `_distribute_weighted` could miss the round's shots, past 2^63 the run failed with an `OverflowError` after hours of rounds | stored first run A7 (N2 14o 1.50 Å, b = 1): a round of 2.4e15 shots from a score of 1.1e-17; at about 1.1e17 shots the split was 6 shots off, at 8.1e15 one (recheck); scores [1e-2, 1e-3, 1e-20] at b = 1,000, or [1, 1e-310] at b = 10, crashed (review 2026-11-25) | `_shots_of_round` refuses a round past 2^63 − 1 shots (numpy's multinomial) or an infinite one and names the floor; `_split_score_driven_round` splits in exact integers (`_distribute_weighted_exactly`) above 2^53 and wherever the float split misses the round's shots, and keeps the float split everywhere else (2026-11-26, uncommitted) | none: the grid runs all had floors; no stored round passed 2^53 |
+| R-54 | Export file names of reachable configurations passed the 255-byte limit and main.py failed writing them after the last round | [2Fe-2S], b_min at b = 1e4 with a floor, `residual_norm_not_squared` without amplitude access, admission by √D_res: `scorer_diagnostics_...` 260 bytes; stored grid names already at 255 (review 2026-11-25) | `validate_arguments` refuses, before anything is built, a run whose export names pass 255 bytes (`export_file_stem`, `export_file_names_over_the_limit`; the stem has one definition, used by the writer too); `residual_norm` writes the token `res_norm` (owner, 2026-11-26) | none stored; new `residual_norm` file names differ from stored ones by the token (sqdlab: O-46) |
+| R-55 | The sweep driver gave main.py `--shots None` for the configurations without adaptive sampling of a call with the threshold rounds policy, and launched configurations main.py refuses under that policy (the bandit scorers, `uniform_sectors` without admission): failed records, relaunched on every resume | `--adaptive-sampling true,false` with `--rounds-policy until_energy_lowering_below_threshold`; `en_bandit_loo` under the threshold policy (review 2026-11-25) | the driver refuses the threshold policy unless `--adaptive-sampling` is `true` only; the two rules moved from `main.validate_arguments` into `adaptive_round_policies.round_policy_option_errors` (`allocation_scorer`, `sector_admission`), which both call (2026-11-26, uncommitted) | none |
+| R-56 | `random_cr_sqd.py` appended rows of option-dependent columns under the file's first header (silently shifted columns), and a run without `--seed` recorded no seed | a pooled run then a default run into one `--output`: the default rows read with E = NaN (review 2026-11-25) | `append_rows` refuses a file whose header is not the rows' columns; the seed column records `SeedSequence(seed).entropy` (the given seed, or the entropy drawn), which repeats the run (2026-11-26, uncommitted) | none: the stored runs wrote one file per arm and passed seeds |
+| R-57 | `lowest_root_in_product_of_strings` asked pyscf for eight roots of a product space of 16 determinants: the Davidson did not converge and the run failed (O-49); the first dense fallback (uncommitted) passed a column of `eigh`'s eigenvectors, a strided view, to PySCF's C contraction, which reads the buffer as contiguous | N2 1.10 Å, 4 × 4 strings: 4 of 36 UCJ calls exited 1 (2026-11-25); the fallback returned ⟨H⟩ = −84.52 Ha for U = {61, 91, 395, 539}, dense root −108.163535 Ha (2026-11-26) | dense solve up to 400 determinants when the eight roots do not converge, and for every penalized solve that small; contiguous vectors into PySCF (2026-11-26, uncommitted); test `test_where_the_eight_root_davidson_fails_on_a_4_x_4_space_the_solve_is_the_dense_root` | none: no stored run used the fallback (neither code state of the stored penalized runs has it); the random-CR runs launched before the contiguity fix are bit-identical after it |
+| R-58 | `benchmark_after_every_round.round_values` merged the round tables' `E_ref` and `tol` into rows that already had them: the rows of an arm declared by experiment come from the run table, so the merge suffixed the columns and the next lookup raised `KeyError: ['E_ref', 'tol'] not in index`; arms by experiment (written 2026-11-26 for the ablations to come) had never been drawn | the first build of both grid reports with the ablation blocks crashed after 9 and 25 minutes (2026-11-26) | `round_values` drops the run table's `E_ref` and `tol` first (2026-11-26, uncommitted); test `test_an_experiment_arms_rows_may_carry_the_run_tables_reference_columns` | none: no stored report drew an arm by experiment
+| R-59 | `benchmark_after_every_round.arm_runs` read a knob column of an experiment arm even when `data` held no row of that experiment, so a figure call without the ablation runs raised `KeyError: 'shots_per_round_policy_fixed_shots'`; it showed as a failing `test_the_policy_figure_draws_the_declared_arms_through_their_rounds` once the grid studies declared the ablation blocks (first reported here as a failure that exists without my edits: wrong, the stash had left the studies in place) | that test, 2026-11-26 | an experiment without runs gives an empty arm, skipped; the test draws the first block only; test `test_an_arm_of_an_experiment_without_runs_is_empty_and_not_an_error` (2026-11-26, uncommitted) | none
 | R-34 | Smaller historical fixes with little recorded detail: non-unique determinants with `--split_spins` (`162098bc`), line breaks when writing large determinants (`9e552d7f`), nuclear energy in the benchmarker (`a987fae2`), `select_ia_pairs` parallel bug (`53fcd366`, `ceacd85d`), UCSF/SD sampling mistakes (`05cee8fb`, `c543de2a`), `ModuleNotFoundError: utilcsf` (`92184144`) | commit subjects only | same commits | UNKNOWN |
 
 Test-suite state on `main` (2026-10-22, `342a3195` plus the pending study and test changes, sweep data on disk): 710 passed,
@@ -767,6 +888,10 @@ other than intended.
 - `--rotate_orbitals` not implemented for `--split_spins` or MS2≠0 (explicit `NotImplementedError`).
 - `--enforce_spin_symmetry` targets singlets only (`main.TOTAL_SPIN` other than 0 is refused) and needs spin-complete sets; λ = 1 Ha
   is beaten by a spin-S root more than λS(S+1) below the set's lowest singlet, which raises (no automatic retry).
+- Under `fixed_shots_to_highest_scored_state` (b_max) the top-scored state can get b + 1 shots in a round: the round's total is
+  ⌈b Σ s_i/s_max⌉ (and 100 · 1.1 = 110.00000000000001 in floats), and the largest-remainder split can give the extra shot to the top
+  state. 1,406 of 9,651 stored b_max runs have such a round, always b + 1 (review 2026-11-25); owner, 2026-11-26: left as it is.
+  `fixed_shots_to_highest_scored_state_only` gives exactly b.
 - UCJ has no spin completion, following the IBM paper (`sqdlab/PREFERENCES.md`†).
 - `--from-samples` reprocessing needs a sidecar even for EN-CSF/uniform angles (requested `auto` behaviour,
   `docs/sqdlab_adversarial_review.md`†).

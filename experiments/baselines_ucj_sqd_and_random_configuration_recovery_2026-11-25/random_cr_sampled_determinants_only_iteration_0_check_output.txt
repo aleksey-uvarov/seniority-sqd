@@ -1,0 +1,4 @@
+196 cells at iteration 0 (draw levels [np.int64(100), np.int64(200), np.int64(500), np.int64(1000), np.int64(2000), np.int64(5000), np.int64(10000)])
+same configurations (SDs_valid, SDs_recovered): 196 of 196
+span dim <= |A| x |B|: 196 of 196; E_span >= E_product - 1e-9: 196 of 196
+E_span - E_product at iteration 0: min +0.000e+00, max +6.114e-01 Ha

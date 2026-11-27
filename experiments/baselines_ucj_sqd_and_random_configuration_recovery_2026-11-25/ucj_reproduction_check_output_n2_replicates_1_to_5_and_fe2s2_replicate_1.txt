@@ -1,0 +1,64 @@
+/Users/rodrigo/Desktop/my_repos/seniority-sqd/experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/ucj_reproduction_check/1.10/replicate_1 exists; reading it
+1.10 replicate 1 (seed 629624156): 12 rows; same dimension and strings in 12; E_now - E_stored: min -5.46e-10, max 1.54e-10 Ha
+1.10 replicate 2: exit 0, 12 s
+1.10 replicate 2 (seed 1076780865): 12 rows; same dimension and strings in 12; E_now - E_stored: min -5.18e-10, max 1.60e-10 Ha
+1.10 replicate 3: exit 0, 11 s
+1.10 replicate 3 (seed 2539639446): 12 rows; same dimension and strings in 12; E_now - E_stored: min -5.24e-10, max 2.82e-10 Ha
+1.10 replicate 4: exit 0, 11 s
+1.10 replicate 4 (seed 726606687): 12 rows; same dimension and strings in 12; E_now - E_stored: min -5.17e-10, max 1.12e-09 Ha
+1.10 replicate 5: exit 0, 11 s
+1.10 replicate 5 (seed 3684508567): 12 rows; same dimension and strings in 12; E_now - E_stored: min -5.22e-10, max 2.12e-10 Ha
+/Users/rodrigo/Desktop/my_repos/seniority-sqd/experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/ucj_reproduction_check/1.50/replicate_1 exists; reading it
+1.50 replicate 1 (seed 2795045191): 12 rows; same dimension and strings in 12; E_now - E_stored: min -3.41e-09, max -2.99e-10 Ha
+1.50 replicate 2: exit 0, 12 s
+1.50 replicate 2 (seed 889008655): 12 rows; same dimension and strings in 12; E_now - E_stored: min -5.16e-09, max 7.35e-10 Ha
+1.50 replicate 3: exit 0, 12 s
+1.50 replicate 3 (seed 1713646775): 12 rows; same dimension and strings in 12; E_now - E_stored: min -2.42e-09, max -3.38e-11 Ha
+1.50 replicate 4: exit 0, 12 s
+1.50 replicate 4 (seed 272179084): 12 rows; same dimension and strings in 12; E_now - E_stored: min -2.76e-09, max 7.06e-10 Ha
+1.50 replicate 5: exit 0, 12 s
+1.50 replicate 5 (seed 2737068658): 12 rows; same dimension and strings in 12; E_now - E_stored: min -3.82e-09, max 1.33e-10 Ha
+/Users/rodrigo/Desktop/my_repos/seniority-sqd/experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/ucj_reproduction_check/2.50/replicate_1 exists; reading it
+2.50 replicate 1 (seed 2036838584): 12 rows; same dimension and strings in 12; E_now - E_stored: min -3.73e-03, max -1.42e-09 Ha
+    shots 10000, reps 3, split spins True: dim 460 -> 460, E -108.7405158979 -> -108.7405291545 (-1.33e-05 Ha)
+    shots 100000, reps 1, split spins True: dim 400 -> 400, E -108.5723854163 -> -108.5723854300 (-1.37e-08 Ha)
+    shots 100000, reps 2, split spins True: dim 420 -> 420, E -108.5740073637 -> -108.5777343441 (-3.73e-03 Ha)
+    shots 100000, reps 3, split spins True: dim 899 -> 899, E -108.7471675491 -> -108.7471773347 (-9.79e-06 Ha)
+    shots 1000000, reps 1, split spins True: dim 529 -> 529, E -108.5928902376 -> -108.5928902570 (-1.93e-08 Ha)
+    shots 1000000, reps 2, split spins True: dim 576 -> 576, E -108.6088313717 -> -108.6088313879 (-1.62e-08 Ha)
+    shots 10000000, reps 2, split spins True: dim 960 -> 960, E -108.7467102685 -> -108.7467102802 (-1.18e-08 Ha)
+2.50 replicate 2: exit 0, 13 s
+2.50 replicate 2 (seed 3923714957): 12 rows; same dimension and strings in 12; E_now - E_stored: min -6.56e-08, max -1.21e-09 Ha
+    shots 10000, reps 3, split spins True: dim 552 -> 552, E -108.7421762834 -> -108.7421762936 (-1.02e-08 Ha)
+    shots 100000, reps 1, split spins True: dim 360 -> 360, E -108.5711114434 -> -108.5711114712 (-2.78e-08 Ha)
+    shots 1000000, reps 2, split spins True: dim 576 -> 576, E -108.6213662613 -> -108.6213662804 (-1.91e-08 Ha)
+    shots 1000000, reps 3, split spins True: dim 1600 -> 1600, E -108.7508059735 -> -108.7508060391 (-6.56e-08 Ha)
+    shots 10000000, reps 2, split spins True: dim 930 -> 930, E -108.7467226221 -> -108.7467226348 (-1.26e-08 Ha)
+2.50 replicate 3: exit 0, 13 s
+2.50 replicate 3 (seed 2344553581): 12 rows; same dimension and strings in 12; E_now - E_stored: min -2.10e-04, max -1.01e-09 Ha
+    shots 10000, reps 3, split spins True: dim 378 -> 378, E -108.7397983421 -> -108.7398008088 (-2.47e-06 Ha)
+    shots 100000, reps 1, split spins True: dim 360 -> 360, E -108.5707989914 -> -108.5707990070 (-1.56e-08 Ha)
+    shots 100000, reps 3, split spins True: dim 992 -> 992, E -108.7472028675 -> -108.7472028787 (-1.12e-08 Ha)
+    shots 1000000, reps 1, split spins True: dim 550 -> 550, E -108.5835104789 -> -108.5837201407 (-2.10e-04 Ha)
+    shots 10000000, reps 1, split spins True: dim 1024 -> 1024, E -108.7467234361 -> -108.7467270168 (-3.58e-06 Ha)
+    shots 10000000, reps 2, split spins True: dim 840 -> 840, E -108.7088397689 -> -108.7088590884 (-1.93e-05 Ha)
+2.50 replicate 4: exit 0, 14 s
+2.50 replicate 4 (seed 216032162): 12 rows; same dimension and strings in 12; E_now - E_stored: min -9.56e-06, max -1.12e-09 Ha
+    shots 10000, reps 3, split spins True: dim 340 -> 340, E -108.7387484621 -> -108.7387580233 (-9.56e-06 Ha)
+    shots 100000, reps 1, split spins True: dim 380 -> 380, E -108.5722543264 -> -108.5722543364 (-1.00e-08 Ha)
+    shots 10000000, reps 1, split spins True: dim 1120 -> 1120, E -108.7471563178 -> -108.7471632573 (-6.94e-06 Ha)
+    shots 10000000, reps 2, split spins True: dim 992 -> 992, E -108.7467540719 -> -108.7467540831 (-1.12e-08 Ha)
+2.50 replicate 5: exit 0, 12 s
+2.50 replicate 5 (seed 3576293920): 12 rows; same dimension and strings in 12; E_now - E_stored: min -3.52e-05, max -7.58e-10 Ha
+    shots 10000, reps 3, split spins True: dim 380 -> 380, E -108.7388558087 -> -108.7388558323 (-2.37e-08 Ha)
+    shots 100000, reps 1, split spins True: dim 360 -> 360, E -108.5722893726 -> -108.5722894809 (-1.08e-07 Ha)
+    shots 1000000, reps 1, split spins True: dim 576 -> 576, E -108.6028790904 -> -108.6028791076 (-1.72e-08 Ha)
+    shots 1000000, reps 2, split spins True: dim 575 -> 575, E -108.5964459443 -> -108.5964459685 (-2.43e-08 Ha)
+    shots 1000000, reps 3, split spins True: dim 1720 -> 1720, E -108.7512055737 -> -108.7512056209 (-4.72e-08 Ha)
+    shots 10000000, reps 1, split spins True: dim 896 -> 896, E -108.7088039144 -> -108.7088391632 (-3.52e-05 Ha)
+    shots 10000000, reps 2, split spins True: dim 961 -> 961, E -108.7467118822 -> -108.7467118944 (-1.23e-08 Ha)
+rows with a different space: 0; largest |E_now - E_stored| = 3.73e-03 Ha
+/Users/rodrigo/Desktop/my_repos/seniority-sqd/experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/ucj_reproduction_check/fe2s2/replicate_1 exists; reading it
+fe2s2 replicate 1 (seed 2689948329): 24 rows; same dimension and strings in 24; E_now - E_stored: min 0.00e+00, max 0.00e+00 Ha
+rows with a different space: 0; largest |E_now - E_stored| = 0.00e+00 Ha
+exit 0

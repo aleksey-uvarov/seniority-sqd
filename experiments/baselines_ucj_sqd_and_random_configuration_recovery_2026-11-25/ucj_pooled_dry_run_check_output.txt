@@ -1,0 +1,32 @@
+n2_10o_ucj_sqd_baseline_pooled_alpha_and_beta_strings_1.10+1.50+2.50_HF_ucj_reps3_tol1e-08_splitspins_poolalphaandbetastrings_pprot-none: 21 calls (the twin without the knob: n2_10o_ucj_sqd_baseline_pooled_alpha_and_beta_strings_1.10+1.50+2.50_HF_ucj_reps3_tol1e-08_splitspins_pprot-none)
+  1.10 replicate 1, seed 629624156: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.10 replicate 2, seed 1076780865: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.10 replicate 3, seed 2539639446: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.10 replicate 4, seed 726606687: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.10 replicate 5, seed 3684508567: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.10 replicate 6, seed 3700248256: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.10 replicate 7, seed 836989479: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.50 replicate 1, seed 2795045191: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.50 replicate 2, seed 889008655: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.50 replicate 3, seed 1713646775: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.50 replicate 4, seed 272179084: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.50 replicate 5, seed 2737068658: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.50 replicate 6, seed 1366557021: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  1.50 replicate 7, seed 2025772968: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  2.50 replicate 1, seed 2036838584: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  2.50 replicate 2, seed 3923714957: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  2.50 replicate 3, seed 2344553581: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  2.50 replicate 4, seed 216032162: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  2.50 replicate 5, seed 3576293920: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  2.50 replicate 6, seed 1894268729: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  2.50 replicate 7, seed 2720469223: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+fe2s2_10o_ucj_sqd_baseline_pooled_alpha_and_beta_strings_fe2s2_reopt_ucj_reps3_ccsdreference-input_allownonconvergedccsd_tol1e-08_splitspins_poolalphaandbetastrings_pprot-none: 7 calls (the twin without the knob: fe2s2_10o_ucj_sqd_baseline_pooled_alpha_and_beta_strings_fe2s2_reopt_ucj_reps3_ccsdreference-input_allownonconvergedccsd_tol1e-08_splitspins_pprot-none)
+  fe2s2 replicate 1, seed 2689948329: twin equal but the flag and paths; 5 recorded unpooled call(s), shots [100, 1000, 10000, 10000, 10000, 10000, 100000, 100000, 100000, 100000, 1000000, 1000000, 1000000, 1000000, 10000000, 10000000, 10000000, 10000000]: same seed and tokens
+  fe2s2 replicate 2, seed 645016387: twin equal but the flag and paths; 5 recorded unpooled call(s), shots [100, 1000, 10000, 10000, 10000, 10000, 100000, 100000, 100000, 100000, 1000000, 1000000, 1000000, 1000000, 10000000, 10000000, 10000000, 10000000]: same seed and tokens
+  fe2s2 replicate 3, seed 3034352549: twin equal but the flag and paths; 4 recorded unpooled call(s), shots [100, 1000, 10000, 10000, 10000, 100000, 100000, 100000, 1000000, 1000000, 1000000, 10000000, 10000000, 10000000]: same seed and tokens
+  fe2s2 replicate 4, seed 4096056212: twin equal but the flag and paths; 5 recorded unpooled call(s), shots [100, 1000, 10000, 10000, 10000, 10000, 100000, 100000, 100000, 100000, 1000000, 1000000, 1000000, 1000000, 10000000, 10000000, 10000000, 10000000]: same seed and tokens
+  fe2s2 replicate 5, seed 1240680377: twin equal but the flag and paths; 5 recorded unpooled call(s), shots [100, 1000, 10000, 10000, 10000, 10000, 100000, 100000, 100000, 100000, 1000000, 1000000, 1000000, 1000000, 10000000, 10000000, 10000000, 10000000]: same seed and tokens
+  fe2s2 replicate 6, seed 3174756934: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+  fe2s2 replicate 7, seed 1023430327: twin equal but the flag and paths; 2 recorded unpooled call(s), shots [100, 1000, 10000, 100000, 1000000, 10000000]: same seed and tokens
+
+0 failure(s)

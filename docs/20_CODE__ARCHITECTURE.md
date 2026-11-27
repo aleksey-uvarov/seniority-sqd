@@ -225,6 +225,11 @@ since 2026-11-11 `en_csf_angle_cap_magnitude`, only when not π/4, and the psi_0
 (the CSF entry always holds every CSF), so unscreened entries keep their keys; `main.py` sets it for runs over a fixed set
 of sectors only (it is refused with sector admission, which has no list of every sector's CSF). A non-default `ucsf_pair_excitation_order` (and
 `uniform_random`'s seed) is a UCSF key field only when set, with a `__pairorder-<order>` suffix (branch `cheap-pair-excitation-orders`).
+Cleanup 2026-11-26 (owner): the v1 entries, the en-csf entries built before the 2026-10-20 cap and the π/6 and π/3 entries were deleted
+(204 entries, 3.3 GB), and the 184 π/4 en-csf entries (25.9 GB, no current study uses them) were moved to
+`experiments/_ucsf_cache_quarantine_2026-11-26/` under their old relative paths. `experiments/ucsf_cache_cleanup_2026-11-26/` holds the
+script, the manifest (every path, class and size) and `restore.py`, which puts the moved entries back; the deleted ones are gone. A stored
+run that reads a π/4 entry (the 14-orbital psi0 runs of 2026-10) needs it restored (bug ledger O-53).
 
 ### 3.6 Shot allocation without adaptation — ACTIVE (uniform only)
 
@@ -281,11 +286,19 @@ one validation rule set (`round_policy_option_errors`). The two non-default valu
 `--adaptive_n_rounds`: no caps (owner). `adaptive_sample(shots_of_round_fn=…, stop_reason_fn=…)` is the score-driven mode:
 round 1 b shots per seed state, later rounds scored first and then sized; a state's draws are the counts of one multinomial
 (the fixed mode keeps `choice`, so stored runs rerun draw for draw); a round that funds no state is recorded with 0 shots and
-ends the run (`no_score_left`); a failed solve ends it (`no_ground_state`); no round is refused for having fewer shots than
-admitted states. The reason is the last row's `stop_reason` and `main.py` writes `[ROUNDS] rounds=… shots=… stop=…` to
+ends the run (`no_score_left`); a failed solve ends it (`no_ground_state`, decided in the loop since 2026-11-26, so no rounds rule has
+to check for a missing E0); no round is refused for having fewer shots than admitted states. A round past 2^63 − 1 shots (numpy's
+multinomial), which only b_min without a floor reaches, is refused with the floor named (`_shots_of_round`), and a round past 2^53 shots, or one whose
+float split misses its shots (possible near 2^52), is split in exact integers (`_split_score_driven_round`,
+`_distribute_weighted_exactly`; every other round the float split, unchanged; bug ledger R-53). The scorers the threshold
+policy refuses (the bandit scorers; `uniform_sectors` without admission) are rules of `round_policy_option_errors` since 2026-11-26
+(`allocation_scorer`, `sector_admission`; not checked for a `--read_only` run), which main.py and the driver both call (R-55); the
+scorer lists `SCORERS_WITH_AMPLITUDE_ACCESS` and `SCORERS_BLIND_TO_NEVER_SAMPLED_STATES` live in the same module. The reason is the last row's `stop_reason` and `main.py` writes `[ROUNDS] rounds=… shots=… stop=…` to
 stderr. New scorer values: `--sector_admission_scorer support_residual_norm_not_squared` (√D_res, Ha; file token
 `rootDres`; `SECTOR_ADMISSION_SCORERS`) and `--adaptive_sampling_scorer residual_norm_not_squared` (√ of the residual norm, Ha;
-file token `rootresnorm`, since its name pushed the export names past 255 characters). Round summary columns, written only
+file token `rootresnorm`, since its name pushed the export names past 255 characters; `residual_norm` writes `res_norm` since
+2026-11-26, owner). `main.export_file_stem` builds the stem of the export names from the arguments, and `validate_arguments` refuses a
+run whose export names would pass 255 bytes before anything is built (bug ledger R-54). Round summary columns, written only
 when the rows have them: `summed_dres_newly_admitted`, `summed_dres_left_outside` (Ha², every run with admission; empty in
 round 1) and `shots_round`, `stop_reason` (score-driven runs). The sweep driver and sqdlab (plan 3.5, owner 2026-11-19: "extend
 sqdlab and the driver"): §3.13 and §3.14.
@@ -456,10 +469,22 @@ With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_s
 - UCJ-SQD: `standard_sqd.py` (ffsim `UCJOpSpinBalanced` from T1/T2, sampling, PyCI; `--reps`, `--ccsd_preparation`,
   `--allow_nonconverged_ccsd`, rotation flags). Sampled ffsim `STRING` bitstrings are the beta string followed by the alpha string;
   `ffsim_string_to_alpha_beta` splits them and `revert_and_interleave` writes the interleaved `--sample_only` files (until 2026-10-06 both
-  read them as alpha then beta, bug ledger R-39, fixed on branch `sector-growth`). `--split_spins` uses the same Davidson cap and convergence check as
-  `main.py` (R-38). `--pool_alpha_and_beta_strings` (with `--split_spins` only, off unless given; 2026-11-25, `b6109c4d`, bug ledger
-  O-47): one sorted set U of the sampled alpha and beta strings for both spins, the solve in U × U (the published closed-shell recipe)
-  instead of A × B; `experiments/parameter_sweep_standard_sqd.py --pool-alpha-and-beta-strings true` forwards it and records the setting.
+  read them as alpha then beta, bug ledger R-39, fixed on branch `sector-growth`). `--split_spins` solves with `lowest_root_in_product_of_strings`
+  (R-38, R-52), the one split-spin solve of `main.py --split_spins`, `standard_skqd.py`, `random_cr_sqd.py` and
+  `sqdlab/baseline_states.py` since 2026-11-26; without `--split_spins`, `lowest_root_in_the_span_of_determinants` (PyCI, the span of the
+  sampled determinants). Both print `[SPIN] <S^2>=… soft_singlet_penalty=…` (the root's ⟨S²⟩ and the λ used) to stderr, which the UCJ
+  driver records as `S2` and `soft_singlet_penalty`. `--soft_singlet_penalty λ` (bug ledger O-52) solves for the lowest root of
+  H + λ(P S² P)², the published recipe's soft singlet constraint (Robledo-Moreno et al. 2025, Eq. 12), S² restricted to the solved space
+  (the product of strings, or the sampled determinants), and reports its ⟨H⟩; other spins are penalized, not excluded (check `S2`). On by
+  default since 2026-11-26 (owner): λ = `DEFAULT_SOFT_SINGLET_PENALTY` = 0.2; `none` or 0 gives the lowest root of any spin, the solve of
+  every run before that day (their command lines need it to reproduce their rows). Both spaces share one penalized solve,
+  `lowest_root_with_soft_singlet_penalty`: dense up to `DENSE_SOLVE_MAX_DIMENSION` = 400 determinants, else Davidson for the lowest eight
+  roots, preconditioned exactly in S² inside each spatial configuration (P S² P is block-diagonal there) with the block's mean H
+  diagonal, and an error when the lowest root does not converge. The any-spin product solve stays pyscf's eight-root
+  `kernel_fixed_space`, with a dense solve when it does not converge on at most 400 determinants (O-49). The UCJ driver forwards
+  `--soft-singlet-penalty` to every call when given. `--pool_alpha_and_beta_strings` (with `--split_spins` only, off unless given; 2026-11-25, `b6109c4d`, bug ledger
+  O-47): one sorted set U of the sampled alpha and beta strings for both spins, the solve in U × U (the space of the published closed-shell recipe,
+  whose soft singlet constraint is `--soft_singlet_penalty`) instead of A × B; `experiments/parameter_sweep_standard_sqd.py --pool-alpha-and-beta-strings true` forwards it and records the setting.
   Which recipe is the Fe2S2 UCJ baseline of the manuscript is open
   (`docs/unsolved/2026-10-02_ucj_support_and_preparation_report.md` §9: RHF-CCSD UCJ is orthogonal, ~1e-7, to the
   antiferromagnetic ground state; the current `input` + CASSCF curve should not be shown). `sqdlab/prepare_ucj.py` builds a CCSD bundle with the
@@ -474,8 +499,13 @@ With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_s
   arguments and calls it), `pyproject.toml` pins `qiskit-addon-sqd==0.14.1` (`uv.lock` not updated), the recovery iterations are tested
   (`test_suite/test_random_cr_sqd.py`), and two options are off unless given: `--pool_alpha_and_beta_strings` (U × U, as UCJ-SQD's) and
   `--diagonalize_in_the_span_of_the_configurations_only` (each iteration solved in the span of its configurations by PyCI, no product of
-  their strings). The protocol's open choices: bug ledger O-44. The runs (2026-11-25):
-  `experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/`, read by sqdlab's uncommitted benchmark curves.
+  their strings). Since 2026-11-26 (bug ledger O-52, R-56): `--soft_singlet_penalty λ` in every solve, the product of strings and
+  the span option alike (the shared solves above), on by default (λ = 0.2; `none` or 0 for any spin, as the runs of 2026-11-25; the
+  recovery reads the occupancies of that root; `run_random_configuration_recovery` has the same default; a row has the
+  `soft_singlet_penalty` column only when λ > 0), the seed column records the seed drawn when none is given, and appending to a CSV
+  whose header is not the run's columns is refused (`append_rows`). The protocol's open choices: bug ledger O-44. The runs:
+  `experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/` (any spin, 2026-11-25; the three arms under the
+  penalty, 2026-11-26, in `soft_singlet_penalty_0.2/`), drawn through its `baseline_runs.csv`.
 - HCI: `experiments/fe2s2_hci_seed_comparison.py` (HF vs antiferromagnetic Néel seeds, PyCI and PySCF);
   `sqdlab/baselines.py` caches HCI curves. `[benchmark.hci] eps` is one threshold list for every seed or a table of one list per seed
   (`baselines.seed_thresholds`; a single list keeps its cache identity; owner, 2026-10-27: the Fe2S2 grid of about ten points per seed
@@ -522,7 +552,11 @@ Rounds and shots per round decided during the run in the driver (2026-11-19; pla
 call), `--rounds-policy-energy-lowering-threshold`, `--shots-per-round-policy`, `--shots-per-round-policy-fixed-shots` and
 `--shots-per-round-policy-score-floor` are grid dimensions (`round_policy_ranges`, `ROUND_POLICY_PARAMS`); under the threshold policy a
 config has `shots` and `adaptive_n_rounds` None and `main_command` passes neither (`ends_by_a_threshold`). `validate_config` applies
-main.py's rules (`adaptive_round_policies.round_policy_option_errors`: a floor with the highest-scored rule is skipped as invalid).
+main.py's rules (`adaptive_round_policies.round_policy_option_errors`: a floor with the highest-scored rule is skipped as invalid; since
+2026-11-26 also the scorers main.py refuses under the threshold policy). A call with the threshold policy refuses `--adaptive-sampling`
+values other than `true` (it gave main.py `--shots None`; bug ledger R-55). `build_param_ranges_from_args` builds one grid for both
+modes since 2026-11-26: a `--sample-only` call drops `enrich_samples`, `split_spins` and the rotation and adds `sample_only`, every key
+in the order of before (checked against the committed builder on six calls).
 `run_single_experiment` is now `main_command` (the main.py command of a config) plus `record_of_run` (the record from a call's return
 code, stdout and stderr), which also parses main.py's `[ROUNDS]` line into `rounds_info` (rounds, shots, stop reason). Results files of
 such a call are named by the shots tag (`shotsbmax1000-bmax100000`). `config_to_key` keys the five options, the default policies and absent
@@ -780,7 +814,13 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   `benchmark_curves_smallest_shots` (baseline → shots) cuts a curve's low end in the figures and the ratios (the UCJ-SQD curves start
   at 1e3 shots; owner, 2026-11-25). Baselines ending `_pooled_alpha_and_beta_strings` are diagonalized in U × U (the pooled alpha and
   beta strings, bug ledger O-47); a UCJ row carries `pool_alpha_and_beta_strings` (`columns.UCJ_COLUMNS`, absent = off), and pooled
-  and A × B rows never share a curve (`benchmark.UCJ_VARIANT`, `benchmark.ucj_curve_name`). Setting diagnostics (2026-11-25,
+  and A × B rows never share a curve (`benchmark.UCJ_VARIANT`, `benchmark.ucj_curve_name`). Since 2026-11-26 every baseline run of the
+  table is solved under the soft singlet penalty (λ = 0.2, columns `soft_singlet_penalty` and `S2`; `build_baseline_runs_table.py`
+  refuses another λ), a UCJ row keys its λ like the pooling (`benchmark.UCJ_SOLVE_SETTINGS`), and a curve point carries
+  `soft_singlet_penalty`, `S2_max` and `spin_contaminated_seeds` (seeds with ⟨S²⟩ > `SPIN_CONTAMINATION_THRESHOLD` = 0.1;
+  `benchmark_curves.spin_of_the_point`). The box of fixed conditions gains one line per λ of the drawn baselines: the penalty, the
+  largest ⟨S²⟩ and the spin-contaminated seed-points (`figures_configurations.baseline_spin_lines`; the benchmark figures' UCJ-SQD
+  line, `figures_benchmark.ucj_spin_lines`). HCI stays any spin (owner, 2026-11-26). Setting diagnostics (2026-11-25,
   `sqdlab/setting_diagnostics.py`): `[[rounds_decided_during_the_run.setting_diagnostics]]` (`name`, `title`, `design`, `held`: one
   level per factor of the design, `remaining_exact_weight`, `remaining_exact_weight_per_round = "points" | "heat_map"`) selects the
   runs of one setting and writes `setting_diagnostics_{states, states_by_round, runs, score_histogram}` (per run and UCSF state, and
@@ -865,6 +905,25 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   panel titles the system name alone (`emit(plain_titles=True)`), no subtitle; the vertical dimension line "FCI dimension". epsilon_2 is
   written in Ha on the residual norm everywhere (`rounds_decided_during_the_run.admission_named_by_its_symbol`, default true;
   `symbol_names_the_square_root = false` restores the root); the box defines it only where it appears (`figures_shared.mentions`).
+
+  The ablation of the variable-rounds algorithm (owner, 2026-11-26: "Plot as ablations+"). Runs: `experiments/ablation_of_the_variable_rounds_loop_2026-11-26/`
+  (README; generator studies `studies/{n2,fe2s2}_10o_rounds_and_shots_decided_during_the_run_ablation.toml`, which only generate runs, their
+  `output_dir` is never built). Three experiments next to the headline: adaptive admission + uniform shots (`uniform_sectors`, b per state),
+  fixed sectors + exact PT (N2 seniority 0-2-4-6, [2Fe-2S] every seniority, every state funded from round 1), and adaptive admission +
+  exact PT with `flat_sampling_within_each_state` (a classical control, a determinant drawn with probability 1/n; its runs end on
+  `no_score_left`, every listed determinant sampled); epsilon_1 = 1e-12 Ha, epsilon_2 = 1e-3 Ha, b = 1e4 at N2 and 1e3 at [2Fe-2S], the
+  grid's seeds. The grid studies read them as `[[experiment]] dir = ... generate = false`, plus the stored final study's uniform
+  fixed-sector runs (N fixed, no rounds, 5 seeds, already π/5), and declare two `policies_after_every_round` blocks,
+  `ablation_of_the_method[_with_baselines]_admission_above_1e_3_ha`, so `python -m sqdlab.report studies/<grid>.toml` (and the box-free twin
+  script) draws them every time, under `figures/ablations/` with the system and sector kind in the file name. Options of a block: `inset`
+  (false: the one figure, no inset, no `_no_inset` in its name), `marker_size` (points), `legend_columns` (a single panel is 10 inches wide
+  then), `notes` (box lines for what a legend cannot say). Options of an arm: `role` (a key of `plots.HEADLINE_STYLES`: its colour and
+  marker in a solid line, so the arms differ from HCI and the baselines), `fixed_total_shots` (an experiment with no rounds: one point per
+  shot budget through `benchmark_after_every_round.fixed_budget_means`, energies after the rotation, its own seed count in the box). This
+  block draws a fixed-N arm in the variable-rounds figure set, which the standing rule keeps apart: the owner asked for it ("it has different
+  shot budgets and dimensions; plot that"). Tests: `test_sqdlab_benchmark_after_every_round.py` (the reference columns of an experiment arm,
+  `fixed_budget_means`, an arm without runs), `test_sqdlab_figures_of_the_two_algorithms.py` (roles, block options, a bad role). Drawn from
+  a scratch report first (`scratch_report.py`), then copied add-only onto `results/`; the list of copied files is in the experiment folder.
 
 ### 3.15 Physics primitives — ACTIVE
 
