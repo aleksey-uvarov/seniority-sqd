@@ -8,7 +8,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 from . import plots
 from .analysis import select
-from .benchmark import role_curves, ucj_role, with_ucj_pooling
+from .benchmark import UCJ_SOLVE_COLUMNS, role_curves, ucj_role, ucj_solve_label, with_ucj_solve_settings
 from .config import Study
 from .store import headline_selection, manifest, read
 from .figures_shared import (admission_scorers, allocation_and_draw_notes, colored_sets, DIMENSION, dimension_lines, emit, ERROR, error_bar_note,
@@ -108,6 +108,14 @@ def benchmark(study: Study, data: pd.DataFrame, output: Path) -> list[Made]:
             *ucj_reps(study, ucj, systems, output), *hci_seeds(study, hci, systems, output)]
 
 
+def ucj_spin_lines(best: pd.DataFrame) -> list[str]:
+    """The box line of the drawn UCJ-SQD curve's spin (its soft singlet penalty); none without UCJ-SQD rows."""
+    from .figures_configurations import baseline_spin_lines
+    if not len(best) or 'soft_singlet_penalty' not in best:
+        return []
+    return baseline_spin_lines(best.assign(baseline='ucj_sqd', S2_max=float('nan'), spin_contaminated_seeds=float('nan')))
+
+
 def system_rows(frame: pd.DataFrame, system: str) -> pd.DataFrame:
     """The rows of ``system``; an empty frame as it is."""
     return frame[frame.system == system] if len(frame) else frame
@@ -146,7 +154,7 @@ def scorer_panels(study: Study, curves: BenchmarkCurves, x: str, frame: pd.DataF
         ucj_draw(ax, system_rows(curves.best, system), x, 'error_mean', curves.ucj_label)
         if x == 'mean_dim':
             # the headline figures label each HCI point with its threshold
-            hci_curves(ax, system_rows(curves.hci, system), ls=':', label_eps=with_uniform, **hci_options(study))
+            hci_curves(ax, system_rows(curves.hci, system), ls=':', **hci_options(study))
             dimension_lines(ax, study, system, system_rows(frame, system), colors=colors)
     return draw
 
@@ -177,7 +185,7 @@ def headline_figures(study: Study, output: Path, curves: BenchmarkCurves) -> lis
             source=stacked(drawn, uniform, best, hci if x == 'mean_dim' else None), selection=headline,
             # several headline experiments: longer legend entries, wider panels; other curves never widen them (that shrinks the text)
             wide=curves.headline['condition'].nunique() > 1,
-            notes=(*short_scorer_notes(drawn), *allocation_and_draw_notes(uniform, flat, uniform_active)),
+            notes=(*short_scorer_notes(drawn), *allocation_and_draw_notes(uniform, flat, uniform_active), *ucj_spin_lines(best)),
             min_columns=2 if len(curves.systems) > 1 else 1))      # several panels: a two-column legend, its long entries broken
     return made
 
@@ -253,10 +261,10 @@ def ucj_reps(study: Study, ucj: pd.DataFrame, systems: list[str], output: Path) 
     for i, split in enumerate(splits):
         for j, system in enumerate(systems):
             ax = axes[i, j]
-            here = with_ucj_pooling(ucj[(ucj.system == system) & (ucj.split_spins == split)])      # pooled (U x U) and A x B rows: two curves
-            for (r, rotation, source, frame, tol, pooled), g in here.groupby(['reps', 'pp_rot', 'source', 'frame', 'tol', 'pool_alpha_and_beta_strings'], sort=True, dropna=False):
+            here = with_ucj_solve_settings(ucj[(ucj.system == system) & (ucj.split_spins == split)])      # one curve per solve setting
+            for (r, rotation, source, frame, tol, *_), g in here.groupby(['reps', 'pp_rot', 'source', 'frame', 'tol', *UCJ_SOLVE_COLUMNS], sort=True, dropna=False):
                 base = (f'reps={int(r)}, {"rotated" if rotation != "none" else "unrotated"}, {frame}, {source}' + ('' if pd.isna(tol) else f', tol {tol:g}')
-                        + (', strings pooled' if pooled else ''))
+                        + ucj_solve_label(g.iloc[0]))
                 plots.curve(ax, g['shots'], g['error_mean'], **plots.uncertainty(g, 'shots', 'error_mean'), color=plots.CYCLE[reps.index(r) % len(plots.CYCLE)],
                             ls='-' if rotation != 'none' else '--', label=plots.curve_label(base, g))
             plots.loglog(ax, SHOTS, ERROR, chem=study.chem_acc_ha)

@@ -54,21 +54,35 @@ def test_production_recipes_share_one_input_per_system(study_name, reference):
     # N2's UCJ experiment (split spins on, owner 2026-10-20) reads the CCSD sidecars next to each FCIDUMP, computed in the FCIDUMP's
     # own RHF orbitals, so it declares no preparation and samples on the QSENSE recipes' FCIDUMP. Fe2S2 keeps the input orbitals and
     # their Aufbau reference, like the earlier UCJ_SQD data, in its CASSCF frame and in the RHF-basis (reopt) form of the same Hamiltonian.
-    ucj = [e for e in study.experiments.values() if e.driver == 'ucj' and e.generate]
+    # since 2026-11-26 a UCJ curve may be stored runs (a `dir` entry: the singlet-penalized replay), checked by its recorded calls
+    ucj = [e for e in study.experiments.values() if e.driver == 'ucj']
     assert ucj
     qsense_input = {system: study.systems[system].fcidump(e.frame) for e in study.experiments.values()
                     if e.generate and e.driver == 'qsense' for system in e.systems}
     for exp in ucj:
+        calls = ([(call.group, call.argv) for call in plan(study, exp, replicates=[1])] if exp.generate
+                 else recorded_ucj_calls(exp.path))
+        assert calls
         if reference is None:
             assert 'ccsd_reference' not in exp.knobs
-            for call in plan(study, exp, replicates=[1]):
-                assert '--ccsd-reference' not in call.argv
-                assert call.argv[2].endswith(qsense_input[call.group])
+            for group, argv in calls:
+                assert '--ccsd-reference' not in argv
+                assert argv[2].endswith(qsense_input[group])
             continue
-        assert exp.knobs['ccsd_reference'] == (reference,)
-        for call in plan(study, exp, replicates=[1]):
-            assert call.argv[call.argv.index('--ccsd-reference') + 1] == reference
-            assert '--allow-nonconverged-ccsd' in call.argv
+        if exp.generate:
+            assert exp.knobs['ccsd_reference'] == (reference,)
+        for _, argv in calls:
+            assert argv[argv.index('--ccsd-reference') + 1] == reference
+            assert '--allow-nonconverged-ccsd' in argv
+
+
+def recorded_ucj_calls(path: str) -> list[tuple[str, list[str]]]:
+    """(system, argv) of every UCJ call a stored experiment's sweep manifest records; the system is the output's parent folder."""
+    from pathlib import Path
+    manifest = Path(__file__).resolve().parents[1] / path / 'sweep_manifest.jsonl'
+    records = [json.loads(line) for line in manifest.read_text().splitlines()]
+    return [(Path(r['argv'][r['argv'].index('--output_dir') + 1]).parent.name, r['argv'])
+            for r in records if r.get('stage') == 'ucj' and 'argv' in r]
 
 
 @pytest.mark.parametrize('name', ['old_adhoc_and_neg/n2', 'old_adhoc_and_neg/fe2s2', 'n2_important_reruns', 'fe2s2_important_reruns'])

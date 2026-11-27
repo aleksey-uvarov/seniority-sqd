@@ -592,7 +592,7 @@ generate = false
 label = "Sector admission scorer: $\\epsilon_2 = 10^{-3}$ Ha, $N$ fixed, R = 5 (the stored final study)"
 
 [[experiment]]
-dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none"
+dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none_softsingletpenalty0.2"
 generate = false
 driver = "ucj"
 frame = "reopt"

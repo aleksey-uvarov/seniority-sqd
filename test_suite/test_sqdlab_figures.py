@@ -253,11 +253,12 @@ def test_dmrg_seniority_weights_approach_the_fci_ones(tmp_path):
 
 def test_hci_curves_are_one_per_seed_and_frame():
     fig, axes = plots.grid(1, 1)
-    hci = pd.DataFrame({'dim': [10, 20, 30, 12, 24, 36], 'err': [.1, .01, .001, .2, .02, .002], 'seed': 'hf', 'frame': ['HF'] * 3 + ['DMRG'] * 3})
+    hci = pd.DataFrame({'dim': [10, 20, 30, 12, 24, 36], 'err': [.1, .01, .001, .2, .02, .002], 'eps': [1e-2, 1e-3, 1e-4] * 2, 'seed': 'hf', 'frame': ['HF'] * 3 + ['DMRG'] * 3})
     figures_shared.hci_curves(axes[0, 0], hci)
     lines = axes[0, 0].get_lines()
-    eps = r' (points: selection threshold $\epsilon$)'
-    assert [line.get_label() for line in lines] == ['HCI, HF seed, HF frame' + eps, 'HCI, HF seed, DMRG frame' + eps]
+    head = r'HCI ($\epsilon$ from 1e-2 to 1e-4)'
+    assert [line.get_label() for line in lines] == [head + ', HF seed, HF frame', head + ', HF seed, DMRG frame']
+    assert not axes[0, 0].texts          # the thresholds are in the legend, not on the points
     assert all(np.all(np.diff(line.get_xdata()) > 0) for line in lines)
 
 
@@ -265,8 +266,8 @@ def test_a_point_label_moves_off_the_points_of_another_curve():
     """2026-10-27 (owner): the AF seed's 1e-4 label sat on HF points above and to the right of it; it takes a free corner instead."""
     fig, axes = plots.grid(1, 1)
     ax = axes[0, 0]
-    hci = pd.DataFrame({'dim': [1000., 1e4, 1e5], 'err': [1e-2, 1e-3, 1e-4], 'eps': [1e-3, 1e-4, 1e-5], 'seed': 'af', 'frame': 'CASSCF'})
-    figures_shared.hci_curves(ax, hci, label_eps=True, lines=False, labelled=[1e-4])
+    ax.plot([1000., 1e4, 1e5], [1e-2, 1e-3, 1e-4], 'o')
+    figures_shared.point_label(ax, '1e-4', (1e4, 1e-3), 'gray')
     ax.set(xscale='log', yscale='log', xlim=(500, 2e5), ylim=(5e-5, 2e-2))
     label, = ax.texts
     fig.draw_without_rendering()
@@ -422,7 +423,7 @@ def test_hci_is_drawn_with_and_without_the_singlet_enforced_and_the_any_spin_cac
     drawn = figures_shared.figure_hci(tmp_path)
     assert sorted(drawn.spin.unique()) == ['any', 'singlet'] and len(drawn) == 4
     fig, ax = plt.subplots()
-    figures_shared.hci_curves(ax, drawn, label_eps=True)
+    figures_shared.hci_curves(ax, drawn)
     labels = [t for t in ax.get_legend_handles_labels()[1]]
     plt.close(fig)
     assert any('lowest root of any spin' in t for t in labels) and any('singlet enforced' in t for t in labels)

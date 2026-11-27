@@ -613,7 +613,7 @@ def _check_benchmark_hci(raw: Mapping[str, Any], frames: set[str]) -> None:
         raise ConfigError("benchmark.hci.eps: a list of positive thresholds, or a table of one such list per seed (hf, af)")
     if not isinstance(hci.get("lines", True), bool):
         raise ConfigError("benchmark.hci.lines must be true or false (false: markers only, no line through the HCI points)")
-    labelled = hci.get("labelled_eps", [])
+    labelled = hci.get("labelled_eps", [])      # accepted for the studies that set it; the figures no longer label points (thresholds in the legend)
     if not (isinstance(labelled, list) and all(isinstance(e, (int, float)) and e > 0 for e in labelled)):
         raise ConfigError("benchmark.hci.labelled_eps: the thresholds whose HCI points carry a label in the headline dimension figures")
     for key in ("frames", "af_valid_frames"):

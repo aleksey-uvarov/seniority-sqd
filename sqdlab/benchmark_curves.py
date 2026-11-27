@@ -52,7 +52,9 @@ STYLES = {"ucj_sqd_pooled_alpha_and_beta_strings": ("black", "s", "-"), "random_
           "random_cr_sampled_determinants_only": ("#009E73", "^", (0, (3, 1, 1, 1, 1, 1)))}
 HOLLOW = SAMPLED_DETERMINANTS_ONLY      # the baselines drawn with open markers
 CURVE_COLUMNS = ["baseline", "system", "frame", "shots", "seeds", "geom_mean", "error_mean", "error_low", "error_high", "mean_dim",
-                 "std_dim", "source"]
+                 "std_dim", "source", "soft_singlet_penalty", "S2_max", "spin_contaminated_seeds"]
+# a run whose root has <S^2> above this is spin-contaminated (a pure singlet has 0, a triplet 2); unrecorded spin: NaN in the points
+SPIN_CONTAMINATION_THRESHOLD = 0.1
 # the axes of the ratios: (axis, the run's column, the curve's column)
 RATIO_AXES = (("dimension", "dim", "mean_dim"), ("shots", "shots_used", "shots"))
 ENERGY_TOLERANCE_HA = 1e-8      # a table's error must be its energy minus the report's exact energy of the system to this
@@ -152,8 +154,20 @@ def points(rows: pd.DataFrame, baseline: str, source: str) -> pd.DataFrame:
         mean = figure_error_mean(errors)
         out.append({"baseline": baseline, "system": str(system), "frame": frame, "shots": float(shots), "seeds": int(g["replicate"].nunique()),
                     "geom_mean": geometric_summary(errors)["geom_mean"], **mean, "mean_dim": float(g["dim"].mean()),
-                    "std_dim": float(g["dim"].std(ddof=1)) if len(g) > 1 else np.nan, "source": source})
+                    "std_dim": float(g["dim"].std(ddof=1)) if len(g) > 1 else np.nan, "source": source, **spin_of_the_point(g, baseline)})
     return pd.DataFrame(out, columns=CURVE_COLUMNS)
+
+
+def spin_of_the_point(rows: pd.DataFrame, baseline: str) -> dict[str, float]:
+    """A curve point's lambda (one per point), its largest <S^2> and how many seeds are spin-contaminated; NaN where unrecorded."""
+    if "S2" not in rows or rows["S2"].isna().all():
+        return {"soft_singlet_penalty": np.nan, "S2_max": np.nan, "spin_contaminated_seeds": np.nan}
+    penalties = pd.to_numeric(rows["soft_singlet_penalty"], errors="coerce").fillna(0.0).unique()
+    if len(penalties) > 1:
+        raise ValueError(f"{baseline}: one curve point holds runs of several soft singlet penalties {sorted(penalties)}")
+    s2 = rows["S2"].astype(float)
+    return {"soft_singlet_penalty": float(penalties[0]), "S2_max": float(s2.max()),
+            "spin_contaminated_seeds": float(rows.loc[s2 > SPIN_CONTAMINATION_THRESHOLD, "replicate"].nunique())}
 
 
 def ucj_from_the_report(output: Path) -> pd.DataFrame:
@@ -165,7 +179,9 @@ def ucj_from_the_report(output: Path) -> pd.DataFrame:
     return pd.DataFrame({"baseline": "ucj_sqd", "system": best["system"].astype(str), "frame": best["frame"], "shots": best["shots"].astype(float),
                          "seeds": best["n"].astype(int), "geom_mean": best["geom_mean"], "error_mean": best["error_mean"],
                          "error_low": best["error_low"], "error_high": best["error_high"], "mean_dim": best["mean_dim"],
-                         "std_dim": best["std_dim"], "source": [f"csv/ucj_variants.csv ({s})" for s in best["source"]]},
+                         "std_dim": best["std_dim"], "source": [f"csv/ucj_variants.csv ({s})" for s in best["source"]],
+                         # its lambda (0: any spin, also for a table written before the column); the spin of its runs is not summarized
+                         "soft_singlet_penalty": best.get("soft_singlet_penalty", pd.Series(0.0, index=best.index)).fillna(0.0)},
                         columns=CURVE_COLUMNS).reset_index(drop=True)
 
 

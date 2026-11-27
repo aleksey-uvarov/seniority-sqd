@@ -955,26 +955,16 @@ default = 1
 # split-spin rows are 3.7-9.4 mHa too high), so it is rerun here on current code, with that study's seeds (seed_salt "fe2s2": replicate
 # k draws the samples of its replicate k), 5 replicates.
 
+# Since 2026-11-26 the singlet runs (owner: "benchmarks should enforce singlet baseline"): every call this block generated (ccsd_reference
+# input, unconverged CCSD accepted, tol 1e-8, reps 1-3, shots 1e4-1e7, split spins off and on, no rotation, 5 replicates, seed_salt
+# "fe2s2"), replayed with --soft-singlet-penalty 0.2 (experiments/singlet_baselines_2026-11-26/); the any-spin experiment stays beside it.
 [[experiment]]
+dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none_softsingletpenalty0.2"
+generate = false
 driver = "ucj"
 systems = ["fe2s2"]
 frame = "reopt"
-replicates = 5
-seed_salt = "fe2s2"
 label = "UCJ-SQD, RHF-CCSD in the RHF basis (literature recipe)"
-
-[experiment.knobs]
-ccsd_reference = "input"
-allow_nonconverged_ccsd = true
-tol = 1e-8
-reps = [1, 2, 3]
-shots = [10000, 100000, 1000000, 10000000]
-split_spins = [false, true]
-pp_rot = "none"
-
-[experiment.resources]
-max_concurrent = 5     # one call per replicate
-cores = 10
 
 # ── analysis ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 # One replicate: every comparison is descriptive; ratios within 0.9-1.1 are not resolved.
@@ -1030,7 +1020,7 @@ pp_rot = "analytical_max20"
 [benchmark.ucj]
 reps = [1, 2, 3]
 frame = "reopt"            # option A
-include_legacy = false     # no existing UCJ data: option A is generated above
+include_legacy = true      # option A is read from its singlet-penalized replay, a `dir` experiment (generate = false: "legacy" to sqdlab)
 rotated = false            # UCJ-SQD energy before any rotation
 every_frame_in_figures = true     # A is in frame reopt, QSENSE in CASSCF; both scored against the one FCI energy
 

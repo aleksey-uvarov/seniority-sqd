@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .benchmark import ucj_curve_name, ucj_role
+from .benchmark import ucj_curve_name, ucj_role, ucj_solve_label
 from .config import Study
 from .analysis import separating_knobs
 from .plots import knobs_text, level_label, scorer_style
@@ -61,9 +61,8 @@ def _qsense_label(first: pd.Series, extra: list[str]) -> str:
 
 
 def _ucj_label(first: pd.Series) -> str:
-    """A UCJ-SQD curve's label from its first point: reps, pooled strings when pooled, and rotation."""
-    pooled = ', strings pooled' if bool(first.get('pool_alpha_and_beta_strings', False)) else ''
-    return f"UCJ reps={int(first.reps)}{pooled}, {first.pp_rot}"
+    """A UCJ-SQD curve's label from its first point: reps, the solve settings that are set, and rotation."""
+    return f"UCJ reps={int(first.reps)}{ucj_solve_label(first)}, {first.pp_rot}"
 
 
 def compare(study: Study, output: str | Path) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -73,7 +72,7 @@ def compare(study: Study, output: str | Path) -> tuple[pd.DataFrame, pd.DataFram
     hc = read(output, 'hci_trajectories')         # store.read: during the report and in a finished one
     hc = hc if len(hc) else h
     if len(u):
-        u.insert(0, 'curve_id', ['ucj_' + ucj_curve_name(row) for _, row in u.iterrows()])     # pooled (U x U) and A x B: two curves
+        u.insert(0, 'curve_id', ['ucj_' + ucj_curve_name(row) for _, row in u.iterrows()])     # one curve per solve setting
     curves = []
     extra = distinguishing(q) if len(q) else []
     for method, frame in [('QSENSE', q), ('UCJ', u)]:

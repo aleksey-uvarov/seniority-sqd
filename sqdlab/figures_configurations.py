@@ -44,9 +44,9 @@ class ConfigurationAxis(NamedTuple):
 
 
 CONFIGURATION_AXES: dict[str, ConfigurationAxis] = {
-    'shots': ConfigurationAxis('shots', SHOTS_OF_THE_RUN + ',\nmean over the seeds', 'the total shots of the run', 'shots', None,
+    'shots': ConfigurationAxis('shots', SHOTS_OF_THE_RUN, 'the total shots of the run', 'shots', None,
                                'its shot budget (fixed: no spread)', True),
-    'dimension': ConfigurationAxis('mean_dim', DIMENSION + ',\nmean over the seeds', 'the diagonalized dimension', 'mean_dim', 'std_dim',
+    'dimension': ConfigurationAxis('mean_dim', DIMENSION, 'the diagonalized dimension', 'mean_dim', 'std_dim',
                                    'the arithmetic mean of the dimension with its SD', False)}
 
 
@@ -288,11 +288,33 @@ def benchmark_curves_text(study: Study, curves: pd.DataFrame, systems: list[str]
     rotated = ucj.get('rotated', False)
     unrotated = list(dict.fromkeys(baseline_method(b) for b in drawn if not (declared.get(b) == benchmark_curves.FROM_THE_REPORT and rotated)))
     note = (f'{", ".join(unrotated)} and HCI: energies without orbital rotation',) if unrotated else ()
-    return caption, tuple(counts), note
+    return caption, tuple(counts), (*note, *baseline_spin_lines(mine[mine.baseline.isin(drawn)] if len(mine) else mine))
 
 
 # the methods whose two kinds (with the product of strings, sampled determinants only) a figure may name as one
 BASELINE_METHODS: dict[str, tuple[str, ...]] = {'UCJ-SQD': benchmark_curves.UCJ_SQD, 'Random-CR': benchmark_curves.RANDOM_CR}
+
+
+def baseline_spin_lines(points: pd.DataFrame) -> list[str]:
+    """The box line of the drawn baselines' spin: their soft singlet penalty, the largest <S^2>, the spin-contaminated seeds."""
+    if not len(points) or 'soft_singlet_penalty' not in points:
+        return []
+    lines = []
+    for penalty, g in points.groupby(points['soft_singlet_penalty'].fillna(0.0), sort=True):
+        methods = ', '.join(dict.fromkeys(baseline_method(b) for b in g.baseline))
+        if not penalty:
+            lines.append(f'{methods}: lowest root of any spin')
+            continue
+        line = (f'{methods}: singlet enforced by the soft penalty $\\lambda (S^2)^2$, $\\lambda$ = {penalty:g} Ha '
+                f'(Robledo-Moreno et al. 2025)')
+        if g['S2_max'].notna().any():
+            line += f'; largest $\\langle S^2 \\rangle$ {g.S2_max.max():.2g}'
+            contaminated = int(g['spin_contaminated_seeds'].fillna(0).sum())
+            if contaminated:
+                line += (f', {contaminated} seed-points spin-contaminated '
+                         f'($\\langle S^2 \\rangle$ > {benchmark_curves.SPIN_CONTAMINATION_THRESHOLD:g})')
+        lines.append(line)
+    return lines
 
 
 def baseline_method(baseline: str) -> str:

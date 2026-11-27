@@ -83,7 +83,7 @@ def read_method(cfg: Config) -> str:
 
 
 # scorers main.py names in its files by a shorter token (main.ADAPTIVE_SAMPLING_SCORER_FILE_TOKENS; a test keeps them equal)
-METHOD_OF_SCORER_FILE_TOKEN = {"rootresnorm": "residual_norm_not_squared"}
+METHOD_OF_SCORER_FILE_TOKEN = {"res_norm": "residual_norm", "rootresnorm": "residual_norm_not_squared"}
 
 
 def method_args(method: str) -> list[str]:

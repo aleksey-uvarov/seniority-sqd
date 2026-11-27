@@ -415,11 +415,13 @@ def _parse_ucj_row(rec: pd.Series, systems: Mapping[str, str], path_replicate: i
     return {"system": system, "replicate": replicate,
             "seed": rec.get("seed"), "shots": int(rec["shots"]), "reps": int(rec["reps"]), "split_spins": split,
             "pool_alpha_and_beta_strings": pooled,
+            # the soft singlet penalty's lambda the run used; a record without the field solved for any spin (0)
+            "soft_singlet_penalty": 0.0 if np.isnan(_num(rec.get("soft_singlet_penalty"))) else _num(rec.get("soft_singlet_penalty")),
             "tol": _num(rec.get("eigensolver_tol")),
             "ccsd_reference": rec.get("ccsd_reference"), "ccsd_converged": ccsd_converged, "molecule": str(rec["molecule"]),
             "pp_rot": read_pp_rot(rotated, rec.get("rotation_gradient_method"), rec.get("rotation_max_macro")),
             "E_before": e_before, "E_after": e_after, "dim": _num(rec["SDs_final"]),
-            "S2_before": _num(rec.get("S2_before")), "S2_after": _num(rec.get("S2_after")),
+            "S2_before": _num(rec.get("S2_before") if rotated else rec.get("S2")), "S2_after": _num(rec.get("S2_after")),
             "dim_sampled": _num(rec.get("SDs_pre_split")) if split else _num(rec["SDs_final"]),
             "t_total": _num(rec.get("execution_time"))}
 

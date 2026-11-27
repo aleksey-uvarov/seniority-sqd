@@ -727,14 +727,14 @@ default = 1
 # same determinants (checked at 1e7), accepted by the owner.
 
 [[experiment]]
-dir = "experiments/N2_14o_sweep_sector_growth/n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_nosplitspins_pprot-none"
+dir = "experiments/N2_14o_sweep_sector_growth/n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_nosplitspins_pprot-none_softsingletpenalty0.2"
 generate = false
 driver = "ucj"
 frame = "HF"
 label = "UCJ-SQD, HF frame (runs of the window 0-9 study)"
 
 [[experiment]]
-dir = "experiments/N2_14o_sweep_sector_growth/n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none"
+dir = "experiments/N2_14o_sweep_sector_growth/n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none_softsingletpenalty0.2"
 generate = false
 driver = "ucj"
 frame = "HF"

@@ -13,7 +13,7 @@ import pandas as pd
 
 from . import subspace_states as kernel
 from .baselines import hci_state, run_options
-from .benchmark import with_ucj_pooling, UCJ_SUMMARY, ucj_role
+from .benchmark import with_ucj_solve_settings, UCJ_SUMMARY, ucj_role
 from .config import Study
 from .layout import REPO_ROOT, display_path, repo_relative
 from .load import _read_ucj_csv, load_ucj
@@ -74,10 +74,10 @@ def ucj_circuit_state(fcidump: Path, t1: np.ndarray, t2: np.ndarray, rotation: n
     return ffsim.apply_orbital_rotation(state, np.eye(norb), norb, nelec)      # standard_sqd's one measurement frame, kept for its exact draws
 
 
-def ucj_sqd_state(state: np.ndarray, fcidump: Path, *, shots: int, seed: int, split_spins: bool, tol: float | None) -> dict[str, Any]:
-    """A UCJ-SQD run rebuilt by standard_sqd.py's draws, subspace and solve: alpha and beta strings, coefficients, energy, dimensions."""
+def ucj_sqd_state(state: np.ndarray, fcidump: Path, *, shots: int, seed: int, split_spins: bool, tol: float | None,
+                  soft_singlet_penalty: float) -> dict[str, Any]:
+    """A UCJ-SQD run rebuilt by standard_sqd.py's draws, subspace and solve (its lambda, 0 for any spin): strings, coefficients, energy, dims."""
     import ffsim
-    from standard_sqd import SPLIT_SPIN_DAVIDSON_MAX_CYCLE, SPLIT_SPIN_DAVIDSON_NROOTS
     mol = ffsim.MolecularData.from_fcidump(str(fcidump))
     norb, nelec = mol.norb, mol.nelec
     rng = np.random.default_rng(seed)
@@ -85,36 +85,31 @@ def ucj_sqd_state(state: np.ndarray, fcidump: Path, *, shots: int, seed: int, sp
     alpha, beta = ffsim.addresses_to_strings(drawn, norb, nelec, concatenate=False)
     if split_spins:
         import pyscf.ao2mo
-        from pyscf.fci import selected_ci
         from pyscf.tools import fcidump as fcidump_io
+        from standard_sqd import lowest_root_in_product_of_strings
         strings_a, strings_b = sorted(set(int(a) for a in alpha)), sorted(set(int(b) for b in beta))
         data = fcidump_io.read(str(fcidump), verbose=False)
-        solver = selected_ci.SelectedCI()
-        solver.max_cycle = SPLIT_SPIN_DAVIDSON_MAX_CYCLE
-        if tol is not None:
-            solver.conv_tol = tol
-        roots = min(SPLIT_SPIN_DAVIDSON_NROOTS, len(strings_a) * len(strings_b))
-        energies, vectors = selected_ci.kernel_fixed_space(solver, data['H1'], pyscf.ao2mo.restore(1, data['H2'], norb), norb, data['NELEC'],
-                                                           (strings_a, strings_b), ecore=data['ECORE'], nroots=roots)
-        lowest = int(np.argmin(np.atleast_1d(energies)))
-        if not np.atleast_1d(solver.converged)[lowest]:
-            raise RuntimeError(f'split-spin Davidson did not converge ({len(strings_a)} x {len(strings_b)} strings)')
-        vector = np.asarray(vectors[lowest] if roots > 1 else vectors)          # (alpha strings, beta strings)
+        energy, vector, _, _, _ = lowest_root_in_product_of_strings(
+            strings_a, strings_b, data['H1'], pyscf.ao2mo.restore(1, data['H2'], norb), norb, data['NELEC'], data['ECORE'],
+            eigensolver_tol=tol, soft_singlet_penalty=soft_singlet_penalty or None)
+        vector = np.asarray(vector)          # (alpha strings, beta strings)
         return dict(alpha=np.repeat(strings_a, len(strings_b)), beta=np.tile(strings_b, len(strings_a)), coefficients=vector.ravel(),
-                    energy=float(np.atleast_1d(energies)[lowest]), sampled=len(drawn), dim=vector.size)
+                    energy=energy, sampled=len(drawn), dim=vector.size)
     import pyci
+    from standard_sqd import lowest_root_in_the_span_of_determinants
     ham = pyci.hamiltonian(str(fcidump))
     wfn = pyci.fullci_wfn(ham.nbasis, *nelec)
     for a, b in zip(alpha, beta):
         wfn.add_det([int(a), int(b)])
-    energies, vectors = pyci.sparse_op(ham, wfn).solve(n=1, tol=tol if tol is not None else 1.0e-9)
+    energy, vector, _ = lowest_root_in_the_span_of_determinants(pyci.sparse_op(ham, wfn), wfn, ham.ecore, tol=tol if tol is not None else 1.0e-9,
+                                                                soft_singlet_penalty=soft_singlet_penalty or None)
     dets = wfn.to_det_array()
-    return dict(alpha=dets[:, 0, 0], beta=dets[:, 1, 0], coefficients=vectors[0], energy=float(energies[0]), sampled=len(drawn), dim=len(wfn))
+    return dict(alpha=dets[:, 0, 0], beta=dets[:, 1, 0], coefficients=vector, energy=energy, sampled=len(drawn), dim=len(wfn))
 
 
 def ucj_runs(study: Study, output: Path) -> pd.DataFrame:
     """The replicates of the UCJ-SQD curves the benchmark figures draw, one row per run with its FCIDUMP and CCSD bundle."""
-    variants = with_ucj_pooling(read(output, 'ucj_variants'))       # a report written before the pooled column: every curve A x B
+    variants = with_ucj_solve_settings(read(output, 'ucj_variants'))       # a report written before a setting: its unrecorded value
     curves = ucj_role(variants, 'best_by_source')
     curves = curves if len(curves) else ucj_role(variants, 'headline_best')
     if curves.empty:
@@ -166,7 +161,8 @@ def ucj_rows(study: Study, output: Path, cache: Path, references: References, is
             if bool(run.get('pool_alpha_and_beta_strings', False)):       # ucj_sqd_state rebuilds the A x B solve only
                 issues.append(dict(file=f'{run.csv}:{run.line}', issue='a UCJ-SQD run with the alpha and beta strings pooled (U x U) is not rebuilt'))
                 continue
-            identity = dict(shots=int(run.shots), seed=int(run.seed), split_spins=bool(run.split_spins), tol=None if pd.isna(run.tol) else float(run.tol))
+            identity = dict(shots=int(run.shots), seed=int(run.seed), split_spins=bool(run.split_spins), tol=None if pd.isna(run.tol) else float(run.tol),
+                            soft_singlet_penalty=float(run.soft_singlet_penalty))
 
             def rebuild() -> dict[str, Any]:
                 rebuilt = ucj_sqd_state(circuit_state(), fcidump, **identity)
@@ -180,7 +176,9 @@ def ucj_rows(study: Study, output: Path, cache: Path, references: References, is
                 return dict(**state_row('ucj_sqd', rebuilt['coefficients'], addresses, rebuilt['energy'], reference), sampled_determinants=rebuilt['sampled'],
                             spin_square=spin_square(vector, hamiltonian.norb, hamiltonian.nelec))
             try:
-                result = _cached(cache_path(cache, 'ucj_sqd', [fcidump, *files], reps=int(reps), **identity), rebuild)
+                # lambda 0 stays out of the key: the cached rebuilds of every earlier run keep their names
+                key = {k: v for k, v in identity.items() if k != 'soft_singlet_penalty' or v}
+                result = _cached(cache_path(cache, 'ucj_sqd', [fcidump, *files], reps=int(reps), **key), rebuild)
             except RebuildMismatch as exc:
                 issues.append(dict(file=f'{run.csv}:{run.line}', issue=str(exc)))
                 continue

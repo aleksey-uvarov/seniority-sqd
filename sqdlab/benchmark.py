@@ -26,7 +26,40 @@ HEADLINE_VARIES = ('method', 'amp_access', 'rounds')      # what a headline may 
 HEADLINE_SETS = 'senset'      # a headline may also span the seniority sets it lists, one configuration each
 CURVE = ['system', 'condition', 'frame', 'senset', 'scorer', 'rounds', 'angles', 'pp_rot']
 CURVE_POINT = [*CURVE, 'shots']         # the keys of one point of a QSENSE curve
-UCJ_VARIANT = ['system', 'frame', 'source', 'reps', 'split_spins', 'pool_alpha_and_beta_strings', 'pp_rot', 'tol']      # pooled (U x U) and A x B rows never share a curve
+
+
+def _recorded_true(value: Any) -> bool:
+    return str(value).strip().lower() in ('true', '1', '1.0')
+
+
+def _recorded_penalty(value: Any) -> float:
+    number = pd.to_numeric(value, errors='coerce')
+    return 0.0 if pd.isna(number) else float(number)
+
+
+@dataclass(frozen=True)
+class UcjSolveSetting:
+    """A setting of the UCJ-SQD solve that keeps runs on separate curves; a new setting is one more UCJ_SOLVE_SETTINGS entry."""
+    column: str
+    unrecorded: Any                          # its value for runs and tables written before the setting existed
+    parse: Callable[[Any], Any]
+    name_token: Callable[[Any], str]         # '' at the unrecorded value, so older curve names stay
+    label: Callable[[Any], str]              # legend and caption text, '' at the unrecorded value
+    configuration_label: Callable[[Any], str]       # the longer text of an experiment's configuration legend
+    table_header: str
+
+
+UCJ_SOLVE_SETTINGS = (
+    UcjSolveSetting('pool_alpha_and_beta_strings', False, _recorded_true,
+                    lambda pooled: 'poolalphaandbetastrings' if pooled else '', lambda pooled: 'strings pooled' if pooled else '',
+                    lambda pooled: 'alpha and beta strings pooled' if pooled else '', 'Strings pooled'),
+    UcjSolveSetting('soft_singlet_penalty', 0.0, _recorded_penalty,
+                    lambda penalty: f'softsingletpenalty{penalty:g}' if penalty else '',
+                    lambda penalty: f'soft singlet penalty {penalty:g} Ha' if penalty else '',
+                    lambda penalty: f'soft singlet penalty {penalty:g} Ha' if penalty else '', 'Soft singlet penalty (Ha)'),
+)
+UCJ_SOLVE_COLUMNS = [setting.column for setting in UCJ_SOLVE_SETTINGS]
+UCJ_VARIANT = ['system', 'frame', 'source', 'reps', 'split_spins', *UCJ_SOLVE_COLUMNS, 'pp_rot', 'tol']
 UCJ_SUMMARY = [*UCJ_VARIANT, 'shots']
 SUMMARY_STATS = ['n', 'geom_mean', 'geom_sem_factor', 'geom_sd_factor', 'error_mean', 'error_low', 'error_high', 'mean_dim', 'std_dim', 'n_spin_unknown', 'err_floor']     # analysis.summarize
 # the boolean columns of csv/cells.csv that mark the QSENSE curves a benchmark figure draws; their replicates are in csv/replicates.csv
@@ -42,35 +75,43 @@ def role_curves(cells: pd.DataFrame, role: str) -> pd.DataFrame:
     return cells[cells[role].astype(bool)][[*CURVE_POINT, *SUMMARY_STATS]].reset_index(drop=True)
 
 
-POOLED = 'pool_alpha_and_beta_strings'       # UCJ_VARIANT's column of the U x U solve; a table written before it lacks the column
+POOLED = 'pool_alpha_and_beta_strings'       # the U x U solve's column of UCJ_SOLVE_SETTINGS
 
 
-def with_ucj_pooling(ucj: pd.DataFrame) -> pd.DataFrame:
-    """A UCJ-SQD table with :data:`POOLED` as a boolean, False where a table written before the column lacks it."""
+def with_ucj_solve_settings(ucj: pd.DataFrame) -> pd.DataFrame:
+    """A UCJ-SQD table with every UCJ_SOLVE_SETTINGS column parsed, at its unrecorded value where the table predates it."""
     if ucj.empty and not len(ucj.columns):
         return ucj
-    if POOLED not in ucj:
-        ucj = ucj.copy()
-        ucj.insert(list(ucj.columns).index('split_spins') + 1 if 'split_spins' in ucj else len(ucj.columns), POOLED, False)
-    else:
-        ucj = ucj.assign(**{POOLED: ucj[POOLED].map(lambda v: str(v).strip().lower() in ('true', '1', '1.0')).astype(bool)})
+    ucj, after = ucj.copy(), 'split_spins'
+    for setting in UCJ_SOLVE_SETTINGS:
+        if setting.column in ucj:
+            ucj[setting.column] = ucj[setting.column].map(setting.parse).astype(type(setting.unrecorded))
+        else:
+            ucj.insert(list(ucj.columns).index(after) + 1 if after in ucj else len(ucj.columns), setting.column, setting.unrecorded)
+        after = setting.column
     return ucj
 
 
+def ucj_solve_label(row: Mapping[str, Any]) -> str:
+    """The legend text of a UCJ-SQD row's solve settings, e.g. ', strings pooled'; '' for the unrecorded ones."""
+    labels = [setting.label(setting.parse(row.get(setting.column, setting.unrecorded))) for setting in UCJ_SOLVE_SETTINGS]
+    return ''.join(f', {label}' for label in labels if label)
+
+
 def ucj_curve_name(row: Mapping[str, Any]) -> str:
-    """A UCJ-SQD curve's name over UCJ_VARIANT, with the token ``poolalphaandbetastrings`` only when pooled, so A x B names stay."""
-    before = UCJ_VARIANT[:UCJ_VARIANT.index(POOLED)]
-    after = UCJ_VARIANT[UCJ_VARIANT.index(POOLED) + 1:]
-    parts = [identity_name({c: row[c] for c in before}), 'poolalphaandbetastrings' if bool(row.get(POOLED, False)) else '',
-             identity_name({c: row[c] for c in after})]
+    """A UCJ-SQD curve's name over UCJ_VARIANT; a solve setting adds its token only when set, so older names stay."""
+    first, last = UCJ_VARIANT.index(UCJ_SOLVE_COLUMNS[0]), UCJ_VARIANT.index(UCJ_SOLVE_COLUMNS[-1])
+    tokens = [setting.name_token(setting.parse(row.get(setting.column, setting.unrecorded))) for setting in UCJ_SOLVE_SETTINGS]
+    parts = [identity_name({c: row[c] for c in UCJ_VARIANT[:first]}), *tokens, identity_name({c: row[c] for c in UCJ_VARIANT[last + 1:]})]
     return '_'.join(p for p in parts if p)
 
 
-def pooling_pinned(name: str, ucj: pd.DataFrame, selection: Mapping[str, Any]) -> None:
-    """Raise unless ``selection`` pins :data:`POOLED` where the eligible UCJ rows ``ucj`` hold both the U x U and the A x B solve."""
-    if POOLED in ucj and ucj[POOLED].astype(bool).nunique() > 1 and POOLED not in selection:
-        raise ValueError(f'{name}: the UCJ-SQD experiments hold runs with the alpha and beta strings pooled (U x U) and without (A x B); '
-                         f'pin one in [benchmark.ucj.curve] ({POOLED} = [true] or [false])')
+def solve_settings_pinned(name: str, ucj: pd.DataFrame, selection: Mapping[str, Any]) -> None:
+    """Raise unless ``selection`` pins every solve setting of which the eligible UCJ rows ``ucj`` hold more than one value."""
+    for setting in UCJ_SOLVE_SETTINGS:
+        if setting.column in ucj and ucj[setting.column].map(setting.parse).nunique() > 1 and setting.column not in selection:
+            raise ValueError(f'{name}: the UCJ-SQD experiments hold runs with several values of {setting.column}; '
+                             f'pin one in [benchmark.ucj.curve] ({setting.column} = [...])')
 
 
 def role_points(points: pd.DataFrame, curves: str) -> pd.DataFrame:
@@ -79,15 +120,15 @@ def role_points(points: pd.DataFrame, curves: str) -> pd.DataFrame:
     if points.empty or 'curves' not in points:
         return pd.DataFrame(columns=[*keys, 'err', 'dim'])
     rows = points[points.curves == curves]
-    rows = with_ucj_pooling(rows) if curves == 'ucj' else rows
+    rows = with_ucj_solve_settings(rows) if curves == 'ucj' else rows
     return rows[[*keys, 'err', 'dim']].reset_index(drop=True)
 
 
 def ucj_role(ucj: pd.DataFrame, role: str) -> pd.DataFrame:
-    """The UCJ-SQD rows of a role (UCJ_ROLES), without the role columns; :data:`POOLED` read as False where the table predates it."""
+    """The UCJ-SQD rows of a role (UCJ_ROLES), without the role columns; solve settings unrecorded where the table predates them."""
     if ucj.empty or role not in ucj:
-        return with_ucj_pooling(ucj.iloc[0:0])
-    ucj = with_ucj_pooling(ucj)
+        return with_ucj_solve_settings(ucj.iloc[0:0])
+    ucj = with_ucj_solve_settings(ucj)
     return ucj[ucj[role].astype(bool)].drop(columns=[c for c in UCJ_ROLES if c in ucj]).reset_index(drop=True)
 
 
@@ -300,7 +341,7 @@ def _eligible_ucj(study: Study, ucj: pd.DataFrame, settings: Mapping[str, Any]) 
 
     candidates = eligible(ucj_settings)
     every_frame = eligible({k: v for k, v in ucj_settings.items() if k != 'frame'})      # the benchmark figures draw every frame's UCJ, the headline one frame's
-    pooling_pinned(study.name, every_frame, {**ucj_settings, **curve_filter})
+    solve_settings_pinned(study.name, every_frame, {**ucj_settings, **curve_filter})
     return candidates, every_frame, curve_filter
 
 

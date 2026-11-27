@@ -604,7 +604,7 @@ generate = false
 label = "Sector admission scorer: $\\epsilon_2 = 10^{-3}$ Ha, $N$ fixed, R = 5 (the stored 14o final study, stopped 2026-11-18: 1e5-1e7, its post-processing partly done)"
 
 [[experiment]]
-dir = "experiments/N2_14o_sweep_sector_growth/n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none"
+dir = "experiments/N2_14o_sweep_sector_growth/n2_14o_sector_growth_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none_softsingletpenalty0.2"
 generate = false
 driver = "ucj"
 frame = "HF"

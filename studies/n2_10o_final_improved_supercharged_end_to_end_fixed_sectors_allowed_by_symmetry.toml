@@ -154,7 +154,7 @@ default = 1
 # ── baseline read from an earlier study ─────────────────────────────────────────────────────────────────────────────────────────
 
 [[experiment]]
-dir = "experiments/N2_sweep_important_reruns/n2_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none"
+dir = "experiments/N2_sweep_important_reruns/n2_1.10+1.50+2.50_HF_ucj_tol1e-08_splitspins_pprot-none_softsingletpenalty0.2"
 generate = false
 driver = "ucj"
 frame = "HF"

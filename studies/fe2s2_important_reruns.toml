@@ -228,7 +228,7 @@ pp_rot = "none"
 # studies/fe2s2_10o_end_to_end.toml with this study's seeds (seed_salt "fe2s2"), 5 replicates. It replaces the CASSCF-basis `input` curve (its reference
 # puts all 10 electrons on one iron, 0.7-3.6 Ha above FCI) in the benchmark figures.
 [[experiment]]
-dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none"
+dir = "experiments/Fe2S2_sweep_end_to_end_2026-10-21/fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none_softsingletpenalty0.2"
 generate = false
 driver = "ucj"
 systems = ["fe2s2"]
@@ -410,7 +410,8 @@ pp_rot = "analytical_max20"
 [benchmark.ucj]
 reps = [1, 2, 3]
 frame = "reopt"             # option A (since 2026-10-25; until then the CASSCF-basis `input` recipe of the experiment above)
-source = "fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none"
+# the singlet-penalized replay of that experiment (soft singlet penalty 0.2, owner 2026-11-26)
+source = "fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none_softsingletpenalty0.2"
 include_legacy = true       # the option A runs are read from the end-to-end study's sweep root (a `dir` experiment)
 rotated = false             # UCJ-SQD energy before any rotation
 every_frame_in_figures = true     # A is in frame reopt, QSENSE in CASSCF; both scored against the one FCI energy

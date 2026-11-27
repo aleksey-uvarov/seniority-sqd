@@ -857,7 +857,7 @@ def _into_the_first_panel(fig: Figure, axes: np.ndarray, entries: dict[str, Any]
     if earlier is not None:
         chosen = {**{t.get_text(): h for h, t in zip(earlier.legend_handles, earlier.get_texts())}, **chosen}
         earlier.remove()
-    inner = panel.legend(list(chosen.values()), [wrap_text(fig, label, .45 * panel.bbox.width, REFERENCE_SIZE) for label in chosen],
+    inner = panel.legend(list(chosen.values()), [wrap_text(fig, label, .22 * panel.bbox.width, REFERENCE_SIZE) for label in chosen],
                          loc='best', fontsize=REFERENCE_SIZE, framealpha=.85)
     if not even_over_data and covers_data(fig, panel, inner):
         inner.remove()

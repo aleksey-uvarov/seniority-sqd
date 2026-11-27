@@ -259,6 +259,34 @@ def inset_in_the_emptiest_corner(ax: Axes, window: Window) -> Axes | None:
     return inset
 
 
+LEGEND_PLACES: tuple[tuple[str, tuple[float, float] | None], ...] = (
+    ('lower left', None), ('lower right', None), ('upper left', None), ('upper right', None), ('center left', None), ('center right', None),
+    ('lower right', (.93, .0)), ('upper right', (.93, 1.0)), ('center right', (.93, .5)))      # (loc, anchor in axes fractions)
+
+
+def keep_the_legend_off(ax: Axes, inset: Axes) -> None:
+    """Move the small legend inside ``ax`` (HCI) to the place that hides the fewest drawn points, crosses no reference line and covers none of ``inset``."""
+    legend = ax.get_legend()
+    if legend is None:
+        return
+    fig = ax.figure
+    points, best = plots._data_points(ax), None
+    for loc, anchor in LEGEND_PLACES:
+        legend.set_loc(loc)
+        legend.set_bbox_to_anchor(None if anchor is None else (*anchor, 0, 0), transform=ax.transAxes)
+        fig.draw_without_rendering()
+        renderer = fig.canvas.get_renderer()
+        box, inset_box = legend.get_window_extent(renderer), inset.get_tightbbox(renderer)
+        crossed = sum(box.x0 <= at[0] <= box.x1 if line.reference_vertical else box.y0 <= at[1] <= box.y1
+                      for line in plots._visible_reference_lines(ax)
+                      for at in [ax.transData.transform((line.reference_value, line.reference_value))])
+        score = int(plots._points_inside(points, box).sum()) + 20 * crossed + 1000 * box.overlaps(inset_box)
+        if best is None or score < best[0]:
+            best = (score, loc, anchor)
+    legend.set_loc(best[1])
+    legend.set_bbox_to_anchor(None if best[2] is None else (*best[2], 0, 0), transform=ax.transAxes)
+
+
 def finish_inset(ax: Axes, inset: Axes, window: Window, chem: float | None, space: float | None) -> None:
     """Scale the inset to ``window``, draw chemical accuracy and the Hilbert space ``space`` plainly where inside, mark the window on ``ax``."""
     (x0, x1), (y0, y1) = window
@@ -312,7 +340,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
         """The panel's curves: QSENSE per curve with its stars, HCI against the dimension, the benchmark curves."""
         _qsense_curves(ax, *mine[system], curves_drawn, x, x_sd, end_x, marker_size)
         if view.against_the_dimension:
-            hci_curves(ax, mine_hci[system], ls=':', label_eps=ax in axes, **hci_options(study))      # the thresholds labelled in the panels
+            hci_curves(ax, mine_hci[system], ls=':', **hci_options(study))
         if len(curves):
             benchmark_curves_drawn(ax, curves, system, axis, names=names)
 
@@ -345,6 +373,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
         draw(inset, system)
         finish_inset(axes[0, j], inset, window, study.chem_acc_ha, spaces[system] if view.against_the_dimension else None)
         windows[system] = window
+        keep_the_legend_off(axes[0, j], inset)
     seeds = int(ends[ends.system.astype(str).isin(systems)].seeds.max()) if len(ends) else 0
     curve_names = {float(c.key): c.label.removeprefix(f'{SQUAD}, ').split(', $\\epsilon')[0] for c in curves_drawn}      # a curve's brief name
     per_system = '; '.join(

@@ -34,8 +34,8 @@ IDENTITY = ("condition", "kind", "system", "frame", "group", "replicate", "seed"
 # replicates of one experimental cell differ only in replicate/seed/sample
 CELL = ("condition", "system", "frame", "group", *KNOB_COLUMNS)
 
-# pool_alpha_and_beta_strings: the split-spin solve in U x U (alpha and beta strings pooled), not A x B; False when unrecorded
+# pool_alpha_and_beta_strings: the split-spin solve in U x U, not A x B; soft_singlet_penalty: its lambda, 0 for any spin; both unrecorded = off
 UCJ_COLUMNS = ("source", "system", "frame", "legacy", "replicate", "seed", "shots", "reps", "split_spins", "pool_alpha_and_beta_strings",
-               "pp_rot", "tol",
+               "soft_singlet_penalty", "pp_rot", "tol",
                "ccsd_reference", "ccsd_converged", "ccsd_status", "ccsd_status_source",
                "E_before", "E_after", "S2_before", "S2_after", "dim", "dim_sampled", "t_total", "csv", "line")

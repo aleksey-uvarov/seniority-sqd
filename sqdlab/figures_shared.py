@@ -21,7 +21,7 @@ from numpy.typing import ArrayLike
 from . import plots
 from . import stats
 from .analysis import main_subset, sector_kinds, shots_label, summarize_cells
-from .benchmark import CURVE, ucj_role
+from .benchmark import CURVE, UCJ_SOLVE_COLUMNS, UCJ_SOLVE_SETTINGS, ucj_role, with_ucj_solve_settings
 from .config import Study
 from . import rounds_decided_during_the_run as decided
 from .seniority import dimension_lines as sector_dimension_lines
@@ -31,10 +31,10 @@ SHOTS = 'Total shots of the run (N)'      # a run at a declared budget N: its to
 # which shots a shots axis of the new loop counts: a run's total, those drawn up to and including a round, or a round's own
 SHOTS_OF_THE_RUN = 'Total shots of the run'
 SHOTS_UP_TO_THE_ROUND = 'Shots drawn up to and including the round'
-DIMENSION_OF_THE_ROUND = 'Diagonalized dimension after the round\n(determinants)'
+DIMENSION_OF_THE_ROUND = 'Subspace dimension after the round (SDs)'
 SHOTS_IN_THE_ROUND = 'Shots drawn in the round'
 ERROR = 'Absolute energy error (Ha)'
-DIMENSION = 'Diagonalized dimension (determinants)'
+DIMENSION = 'Subspace dimension (SDs)'
 RUNTIME = 'Wall time per calculation (s)'
 RUNTIME_CAVEAT = ('Wall times are subprocess times as recorded; the load of the machine at the time (other sweep drivers, memory pressure) '
                   'is not recorded, so compare levels measured together rather than read them as an absolute cost.')
@@ -419,14 +419,15 @@ def ucj_names(best: pd.DataFrame, labels: Mapping[str, str] | None = None) -> di
 
 
 def _ucj_configuration(rows: pd.DataFrame) -> str:
-    """One UCJ-SQD experiment's configuration as legend text: its reps, split spins and pooling when fixed, else the best reps."""
-    pooled = rows['pool_alpha_and_beta_strings'].astype(bool) if 'pool_alpha_and_beta_strings' in rows else pd.Series(False, index=rows.index)
-    fixed = rows.reps.nunique() == 1 and (rows.split_spins.nunique() == 1 if 'split_spins' in rows else True) and pooled.nunique() == 1
+    """One UCJ-SQD experiment's configuration as legend text: its reps, split spins and solve settings when fixed, else the best reps."""
+    rows = with_ucj_solve_settings(rows)
+    fixed = (rows.reps.nunique() == 1 and (rows.split_spins.nunique() == 1 if 'split_spins' in rows else True)
+             and all(rows[column].nunique() == 1 for column in UCJ_SOLVE_COLUMNS))
     if not fixed:
         return 'best reps and split spins (reps annotated)'
     return (f'reps = {int(rows.reps.iloc[0])}'
             + (f', split spins {plots.level_label(str(rows.split_spins.iloc[0]) == "True")}' if 'split_spins' in rows else '')
-            + (', alpha and beta strings pooled' if pooled.iloc[0] else ''))
+            + ''.join(f', {text}' for s in UCJ_SOLVE_SETTINGS if (text := s.configuration_label(rows[s.column].iloc[0]))))
 
 
 def ucj_curve(ax: Axes, frame: pd.DataFrame, x: str, y: str, *, label: str, index: int = 0) -> None:
@@ -454,9 +455,8 @@ def eps_text(eps: float) -> str:
 
 
 def hci_options(study: Study) -> dict[str, Any]:
-    """How the HCI points are drawn: ``[benchmark.hci] lines`` (false: markers only) and ``labelled_eps`` (the labelled thresholds)."""
-    hci = study.sections.get('benchmark', {}).get('hci', {})
-    return {'lines': hci.get('lines', True), 'labelled': hci.get('labelled_eps')}
+    """How the HCI points are drawn: ``[benchmark.hci] lines`` (false: markers only). The thresholds are in the legend, never on the points."""
+    return {'lines': study.sections.get('benchmark', {}).get('hci', {}).get('lines', True)}
 
 
 def figure_hci(output: Path) -> pd.DataFrame:
@@ -466,10 +466,9 @@ def figure_hci(output: Path) -> pd.DataFrame:
     return both if len(both) else any_spin          # an empty table keeps its columns
 
 
-def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', label_eps: bool = False, hf_color: str = plots.style.CB_PURPLE,
-               lines: bool = True, labelled: list[float] | None = None) -> None:
+def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', hf_color: str = plots.style.CB_PURPLE, lines: bool = True) -> None:
     """Draw an HCI curve per (seed, orbital frame, spin): colour by seed, marker by frame; singlet-enforced curves dashed and hollow.
-    ``label_eps``: label the any-spin points by threshold (only ``labelled``, when given); ``lines`` False: markers only, by seed."""
+    The points carry no labels: the legend entry names the range of the selection thresholds (owner, 2026-11-26). ``lines`` False: markers only, by seed."""
     if frame.empty:
         return
     frames = list(dict.fromkeys(frame['frame']))
@@ -477,24 +476,11 @@ def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', label_eps: bool 
     both = spin.nunique() > 1
     for (seed, name, kind), g in frame.assign(spin=spin).groupby(['seed', 'frame', 'spin'], sort=False):
         color, singlet = hf_color if seed == 'hf' else 'gray', kind == 'singlet'
-        points = _hci_points_text(label_eps and not singlet, labelled)
         which = (', singlet enforced' if singlet else ', lowest root of any spin') if both else ''
-        plots.curve(ax, g['dim'], g['err'], label=f'HCI, {seed.upper()} seed, {name} frame{which} ({points})', color=color,
+        thresholds = f'$\\epsilon$ from {eps_text(g["eps"].max())} to {eps_text(g["eps"].min())}' if 'eps' in g else '$\\epsilon$ thresholds'
+        plots.curve(ax, g['dim'], g['err'], label=f'HCI ({thresholds}), {seed.upper()} seed, {name} frame{which}', color=color,
                     ls=('--' if singlet else ls) if lines else 'none', hollow=singlet,
                     marker=HCI_MARKERS[frames.index(name) % len(HCI_MARKERS)] if lines else HCI_SEED_MARKERS[seed], gid=plots.REFERENCE)
-        if label_eps and not singlet:
-            for dim, err, eps in zip(g['dim'], g['err'], g['eps']):
-                if labelled is None or any(np.isclose(eps, e, rtol=1e-9, atol=0) for e in labelled):
-                    point_label(ax, eps_text(eps), (dim, err), color)
-
-
-def _hci_points_text(labels: bool, labelled: list[float] | None) -> str:
-    """What an HCI curve's points are, in its legend entry: thresholds, labelled when ``labels`` (only ``labelled``, when given)."""
-    if not labels:
-        return 'points: selection threshold $\\epsilon$'
-    if labelled is None:
-        return 'labelled by the selection threshold $\\epsilon$'
-    return 'labelled: $\\epsilon$ = ' + ', '.join(eps_text(e) for e in labelled)
 
 
 def point_label(ax: Axes, text: str, xy: tuple[float, float], color: ColorType | np.ndarray) -> None:

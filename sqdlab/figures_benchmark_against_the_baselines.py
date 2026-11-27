@@ -98,7 +98,7 @@ def _figure(study: Study, output: Path, headline: pd.DataFrame, curves: pd.DataF
         def draw(ax: Axes, system: str) -> None:
             headline_curves(ax, system_rows(headline, system), x)
             if against_the_dimension:
-                hci_curves(ax, mine_hci[system], ls=':', label_eps=ax in axes, **hci_options(study))
+                hci_curves(ax, mine_hci[system], ls=':', **hci_options(study))
             if len(curves):
                 benchmark_curves_drawn(ax, curves, system, axis, names=names)
 

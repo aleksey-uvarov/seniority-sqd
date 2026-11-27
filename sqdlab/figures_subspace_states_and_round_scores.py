@@ -570,7 +570,7 @@ def round_score_statistics(study: Study, output: Path, selection: Mapping[str, A
                        ylabel=f'Mean or median ({unit})')        # over the states: the legend says so; short enough for a row
                 ax.xaxis.set_major_locator(MaxNLocator(integer=True))
                 ax.set_title(f'{title}: {short} ({unit})', fontsize=plots.TITLE_SIZE * .8)
-        axes[0, 0].plot([], [], ls='-', marker='o', color='gray', label=f'mean over the states ({stats.figure_error_mean_text()} over seeds)')
+        axes[0, 0].plot([], [], ls='-', marker='o', color='gray', label='mean over the states')
         axes[0, 0].plot([], [], ls='--', marker='s', mfc='none', color='gray', label=f'median over the states ({stats.figure_error_mean_text()} over seeds)')
         plots.legend_below(fig, axes, columns=4)
         made.append(emit(fig, output, f'diagnostics/round_scores_rounds{int(count)}',

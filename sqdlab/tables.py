@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 from . import benchmark_curves, dimension_comparison, logs, plots, stats
 from . import rounds_decided_during_the_run as decided
-from .benchmark import ucj_role, with_ucj_pooling
+from .benchmark import UCJ_SOLVE_SETTINGS, ucj_role, with_ucj_solve_settings
 from .ablate import clean_level
 from .analysis import (ablation_grid, contrast_rows, main_subset, panel_rows, prepare, restrict, shots_label, summarize,
                        summarize_cells, varying)
@@ -326,14 +326,15 @@ def baseline_tables(ucj: pd.DataFrame, accuracy: pd.DataFrame, study: Study, out
     if len(ucj):
         rows = []
         columns = sorted(ucj.reps.dropna().unique())
-        ucj = with_ucj_pooling(ucj)        # pooled (U x U) and A x B rows: separate rows, a column only when some are pooled
-        any_pooled = bool(ucj['pool_alpha_and_beta_strings'].any())
-        for (system, frame, source, rotation, split, pooled, tol, shots), g in ucj.groupby(
-                ['system', 'frame', 'source', 'pp_rot', 'split_spins', 'pool_alpha_and_beta_strings', 'tol', 'shots'],
+        ucj = with_ucj_solve_settings(ucj)        # one row per solve setting, a column only for a setting some rows set
+        shown = [s for s in UCJ_SOLVE_SETTINGS if (ucj[s.column] != s.unrecorded).any()]
+        for (system, frame, source, rotation, split, *settings, tol, shots), g in ucj.groupby(
+                ['system', 'frame', 'source', 'pp_rot', 'split_spins', *(s.column for s in shown), 'tol', 'shots'],
                 sort=True, dropna=False):
             row = {'System': system_label(study, system), 'Frame': escape(str(frame)), 'Source': escape(str(source)),
                    'Rotation': escape(str(rotation)),
-                   'Split spins': plots.level_label(split), **({'Strings pooled': plots.level_label(bool(pooled))} if any_pooled else {}),
+                   'Split spins': plots.level_label(split),
+                   **{s.table_header: plots.level_label(value) for s, value in zip(shown, settings)},
                    'Tolerance': plots.level_label(tol), '$N$': shots_label(shots)}
             for reps in columns:
                 r = g[g.reps == reps]

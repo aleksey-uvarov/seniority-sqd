@@ -42,19 +42,21 @@ def h4_amplitudes(tmp_path):
 
 
 @needs_h4
-@pytest.mark.parametrize('split_spins', [True, False])
-def test_a_rebuilt_ucj_sqd_run_is_standard_sqds_run(h4_amplitudes, split_spins):
+@pytest.mark.parametrize('split_spins, soft_singlet_penalty', [(True, '0.2'), (True, 'none'), (False, '0.2'), (False, 'none')])
+def test_a_rebuilt_ucj_sqd_run_is_standard_sqds_run(h4_amplitudes, split_spins, soft_singlet_penalty):
     fcidump, shots, seed, tol = h4_amplitudes, 40, 12345, 1e-10
     command = [sys.executable, os.path.join(ROOT, 'standard_sqd.py'), str(fcidump), str(fcidump.with_name('h4_t1.txt')),
                str(fcidump.with_name('h4_t2.npy')), '--reps', '2', '--shots', str(shots), '--seed', str(seed), '--eigensolver_tol', str(tol),
-               *(['--split_spins'] if split_spins else [])]
+               '--soft_singlet_penalty', soft_singlet_penalty, *(['--split_spins'] if split_spins else [])]
     lines = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip().splitlines()
     sampled, dim, energy = (int(lines[-3]), int(lines[-2]), float(lines[-1])) if split_spins else (int(lines[-2]), int(lines[-2]), float(lines[-1]))
 
     t1, t2, rotation, files = baseline_states.ucj_amplitudes(None, fcidump)
     assert [f.name for f in files] == ['h4_t1.txt', 'h4_t2.npy']
     state = baseline_states.ucj_circuit_state(fcidump, t1, t2, rotation, 2)
-    rebuilt = baseline_states.ucj_sqd_state(state, fcidump, shots=shots, seed=seed, split_spins=split_spins, tol=tol)
+    penalty = 0.0 if soft_singlet_penalty == 'none' else float(soft_singlet_penalty)
+    rebuilt = baseline_states.ucj_sqd_state(state, fcidump, shots=shots, seed=seed, split_spins=split_spins, tol=tol,
+                                            soft_singlet_penalty=penalty)
     assert (rebuilt['sampled'], rebuilt['dim']) == (sampled, dim)
     assert rebuilt['energy'] == pytest.approx(energy, abs=1e-9)
     hamiltonian = kernel.FullSpaceHamiltonian.from_fcidump(fcidump, (2, 2))

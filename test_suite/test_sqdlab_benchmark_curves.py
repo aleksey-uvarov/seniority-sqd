@@ -114,16 +114,16 @@ def test_a_ucj_table_written_before_the_pooled_column_reads_as_a_x_b():
     points = pd.DataFrame({'curves': 'ucj', 'system': '1.10', 'frame': 'HF', 'source': 's', 'reps': 3, 'split_spins': True, 'pp_rot': 'none',
                            'tol': 1e-8, 'shots': 1e3, 'err': [1e-2], 'dim': [250.]})
     assert benchmark.role_points(points, 'ucj')['pool_alpha_and_beta_strings'].tolist() == [False]
-    read_back = benchmark.with_ucj_pooling(_ucj_variants(['True', 'False', 'True', 'False']))      # as a csv reads back
+    read_back = benchmark.with_ucj_solve_settings(_ucj_variants(['True', 'False', 'True', 'False']))      # as a csv reads back
     assert read_back['pool_alpha_and_beta_strings'].tolist() == [True, False, True, False]
-    assert benchmark.with_ucj_pooling(pd.DataFrame()).empty
+    assert benchmark.with_ucj_solve_settings(pd.DataFrame()).empty
 
 
 def test_no_a_x_b_curve_name_changes_and_a_pooled_curve_is_named_apart():
     from sqdlab import benchmark
     from sqdlab.plots import identity_name
     row = dict(_ucj_variants(False).iloc[0])
-    before = identity_name({c: row[c] for c in benchmark.UCJ_VARIANT if c != 'pool_alpha_and_beta_strings'})
+    before = identity_name({c: row[c] for c in benchmark.UCJ_VARIANT if c not in benchmark.UCJ_SOLVE_COLUMNS})
     assert benchmark.ucj_curve_name(row) == before == '1.10_HF_source-s_reps-3_splitspins_pprot-none_tol1e-08'
     assert benchmark.ucj_curve_name({**row, 'pool_alpha_and_beta_strings': True}) == '1.10_HF_source-s_reps-3_splitspins_poolalphaandbetastrings_pprot-none_tol1e-08'
 
@@ -132,9 +132,25 @@ def test_a_study_with_both_solves_must_pin_the_one_it_draws():
     from sqdlab import benchmark
     both = _ucj_variants([False, False, True, True])
     with pytest.raises(ValueError, match='pin one in \\[benchmark.ucj.curve\\]'):
-        benchmark.pooling_pinned('s', both, {'reps': [3]})
-    benchmark.pooling_pinned('s', both, {'reps': [3], 'pool_alpha_and_beta_strings': [True]})
-    benchmark.pooling_pinned('s', _ucj_variants([False] * 4), {'reps': [3]})
+        benchmark.solve_settings_pinned('s', both, {'reps': [3]})
+    benchmark.solve_settings_pinned('s', both, {'reps': [3], 'pool_alpha_and_beta_strings': [True]})
+    benchmark.solve_settings_pinned('s', _ucj_variants([False] * 4), {'reps': [3]})
+
+
+def test_the_soft_singlet_penalty_reads_0_where_unrecorded_and_names_a_curve_only_when_set():
+    from sqdlab import benchmark
+    old = benchmark.with_ucj_solve_settings(_ucj_variants([False, True, False, True]))
+    assert old['soft_singlet_penalty'].tolist() == [0.0] * 4
+    assert list(old.columns).index('soft_singlet_penalty') == list(old.columns).index('pool_alpha_and_beta_strings') + 1
+    row = dict(old.iloc[0])
+    assert benchmark.ucj_curve_name(row) == '1.10_HF_source-s_reps-3_splitspins_pprot-none_tol1e-08'
+    assert (benchmark.ucj_curve_name({**row, 'pool_alpha_and_beta_strings': True, 'soft_singlet_penalty': 0.2})
+            == '1.10_HF_source-s_reps-3_splitspins_poolalphaandbetastrings_softsingletpenalty0.2_pprot-none_tol1e-08')
+    assert benchmark.ucj_solve_label({**row, 'soft_singlet_penalty': '0.2'}) == ', soft singlet penalty 0.2 Ha'
+    both = old.assign(soft_singlet_penalty=[0.0, 0.0, 0.2, 0.2], pool_alpha_and_beta_strings=False)
+    with pytest.raises(ValueError, match='soft_singlet_penalty'):
+        benchmark.solve_settings_pinned('s', both, {'reps': [3]})
+    benchmark.solve_settings_pinned('s', both, {'reps': [3], 'soft_singlet_penalty': [0.2]})
 
 
 def test_the_dimension_comparison_reads_a_folder_written_before_the_column_and_keeps_pooled_rows_apart(tmp_path):
