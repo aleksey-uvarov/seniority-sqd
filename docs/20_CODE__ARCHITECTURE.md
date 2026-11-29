@@ -794,6 +794,10 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   `rounds_and_endings`. CSVs: `factorial_runs`, `factorial_decision_effects`, `arm_decision_effects`, `arm_decision_same_samples`; the
   rest is computed from `factorial_runs` by the figure and table functions `rounds_decided_during_the_run_{factor_decisions,
   policy_decisions, configurations, supporting_measures}` (figures) and `..._{factor,policy,arm,configuration,supporting}_tables`.
+  Joined run folders (2026-11-28): a design's `joined_experiments` are further experiments whose runs belong to the design (same factors; N2 14o
+  has one run folder per scorer); `designs()` adds `joined_conditions`, which `factorial_runs` and the configurations figures read. A factor may
+  declare one level (run at one level so far). The 14o study (`studies/n2_14o_window0-13_rounds_and_shots_decided_during_the_run.toml`) holds both
+  its old-format `arms` and a grid-format design, so its report has the `benchmark/`, `ablations/` and `hyperparameter_tuning/` folders.
   Extension levels (2026-11-24): a factor's `extension_levels` and a design's `extension_experiments` (levels only some runs have: exact PT
   under the highest-scored policy at epsilon_1 = 1e-1..1e-3 Ha and sqrt(D_res) > 1e-2, 3.2e-3 Ha, seed 1) stay out of `factorial_runs`;
   `factorial_runs(extension=True)` writes `factorial_extension_runs`, `factor_effects(extension=...)` writes
