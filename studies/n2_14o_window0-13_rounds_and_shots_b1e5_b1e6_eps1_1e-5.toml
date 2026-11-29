@@ -1,0 +1,216 @@
+# NOTE (owner, 2026-11-26): an ad hoc generator study; it marks no milestone and no report is built from it yet.
+#
+# The variable-rounds loop on N2 (10e,14o), window 0-13, at b = 1e5 and 1e6, epsilon_1 = 1e-5 Ha, epsilon_2 = 1e-3 and 1e-4 Ha
+# (sqrt(D_res) > epsilon_2; support_residual_norm thresholds 1e-6 and 1e-8 Ha^2), for the two allocation scorers: exact PT without
+# amplitude access and the residual norm (not squared). Every other knob is that of studies/n2_14o_window0-13_rounds_and_shots_decided_during_the_run.toml
+# (spin targeting, pi/5 cap, Fermi-distance order, analytical rotation (20), tol 1e-8). Seeds: that study's seed_salt, so replicate r of a
+# geometry is the same seed as there. The UCSF cache is a copy of that study's.
+# Run: experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/README.md.
+
+[study]
+export_subspace_ground_states = true
+name = "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5"
+label = "N$_2$ (cc-pVDZ, 10e,14o), window 0-13: the variable-rounds loop at b = 1e5 and 1e6, epsilon_1 = 1e-5 Ha, epsilon_2 = 1e-3 and 1e-4 Ha (2026-11-26)"
+chem_acc_ha = 0.0016
+min_shots = 1000
+fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 14o) active space", "sector admission over every seniority, starting from the closed-shell sector, states built at admission with EN-CSF angles referenced to the previous round's $\\psi_0$", "every EN-CSF angle capped at $\\pi/5$, pair rotations ordered by Fermi-level distance", "QSENSE energies: after the orbital rotation"]
+output_dir = "results/n2_14o/rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5"
+sweep_root = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/sweep_root"
+name_knobs = ["senset", "angles", "pp_rot"]
+held_fixed = { window = 1, flat_sampling_within_each_state = false }
+
+[systems."1.10"]
+geometry = "1.10"
+label = "N$_2$ 1.10 \\AA"
+nelec = [5, 5]
+[systems."1.10".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_14o10e_FCIDUMP"
+
+[systems."1.50"]
+geometry = "1.50"
+label = "N$_2$ 1.50 \\AA"
+nelec = [5, 5]
+[systems."1.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_14o10e_FCIDUMP"
+
+[systems."2.50"]
+geometry = "2.50"
+label = "N$_2$ 2.50 \\AA"
+nelec = [5, 5]
+[systems."2.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_14o10e_FCIDUMP"
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/ucsf_cache"
+replicates = 3
+methods = ["en"]
+suffix = "headline_exact_pt_b_1e5_1e6"
+label = "Highest-scored state gets $b$, exact PT, $\\epsilon_2 = 10^{-3}, 10^{-4}$ Ha"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06, 1e-08]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [100000, 1000000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/ucsf_cache"
+replicates = 3
+methods = ["residual_norm_not_squared"]
+suffix = "headline_residual_norm_b_1e5_1e6"
+label = "Highest-scored state gets $b$, residual norm (not squared), $\\epsilon_2 = 10^{-3}, 10^{-4}$ Ha"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06, 1e-08]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [100000, 1000000]
+
+[experiment.method_knobs.residual_norm_not_squared]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/ucsf_cache"
+replicates = 3
+methods = ["en"]
+suffix = "headline_exact_pt_flat_draws_b_1e5_1e6"
+label = "Highest-scored state gets $b$, exact PT, flat draws within each state (every determinant a state lists drawn with probability 1/n), $\\epsilon_2 = 10^{-3}$ Ha"
+
+[experiment.knobs]
+flat_sampling_within_each_state = true
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [100000, 1000000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1

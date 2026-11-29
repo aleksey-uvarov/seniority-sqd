@@ -764,8 +764,8 @@ def _check_factors(factors: Iterable[Mapping[str, Any]]) -> set[str]:
         if not re.fullmatch(r"[a-z0-9_]+", str(factor["name"])) or factor["name"] in _RUN_COLUMNS or factor["name"] in factor_names:
             raise ConfigError(f"{where}.name: lowercase letters, digits and underscores, unique, and no run column's name")
         _check_columns([factor["column"]], _RUN_COLUMNS, where)
-        if not isinstance(factor["levels"], list) or len(factor["levels"]) < 2 or factor["reference"] not in factor["levels"]:
-            raise ConfigError(f"{where}: at least two levels, the reference among them")
+        if not isinstance(factor["levels"], list) or len(factor["levels"]) < 1 or factor["reference"] not in factor["levels"]:
+            raise ConfigError(f"{where}: at least one level (a factor run at one level so far), the reference among them")
         if len(factor.get("rank_by_least_work", factor["levels"])) != len(factor["levels"]):
             raise ConfigError(f"{where}.rank_by_least_work: one rank per level (0: the least work or new formalism, plan 3.5)")
         if "values" in factor and any(len(v) != len(factor["levels"]) for v in factor["values"].values()):
@@ -783,13 +783,17 @@ def _check_designs(designs: Iterable[Mapping[str, Any]], factor_names: set[str],
     for i, raw in enumerate(designs):
         where = f"rounds_decided_during_the_run.design[{i}]"
         # extension_experiments: experiments whose every run is at an extension level of one of the design's factors
-        design = _check_keys(raw, where, ("name", "experiment", "factors"), ("extension_experiments",))
+        # joined_experiments: further experiments whose runs belong to the design (the same factors, e.g. one run folder per scorer)
+        design = _check_keys(raw, where, ("name", "experiment", "factors"), ("extension_experiments", "joined_experiments"))
         if design["experiment"] not in (conditions or set()) or not design["factors"] or set(design["factors"]) - factor_names:
             raise ConfigError(f"{where}: a declared experiment and the declared factors that vary in it "
                               f"(unknown: {sorted(set(design['factors']) - factor_names)})")
         extension = design.get("extension_experiments", [])
         if not isinstance(extension, list) or set(extension) - (conditions or set()) or design["experiment"] in extension:
             raise ConfigError(f"{where}.extension_experiments: declared experiments other than the design's own")
+        joined = design.get("joined_experiments", [])
+        if not isinstance(joined, list) or set(joined) - (conditions or set()) or design["experiment"] in joined:
+            raise ConfigError(f"{where}.joined_experiments: declared experiments other than the design's own")
 
 
 def _check_arms(arms: Mapping[str, Any], tags: set[str], conditions: set[str] | None) -> None:

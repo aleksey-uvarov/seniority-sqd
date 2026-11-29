@@ -909,6 +909,22 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   written in Ha on the residual norm everywhere (`rounds_decided_during_the_run.admission_named_by_its_symbol`, default true;
   `symbol_names_the_square_root = false` restores the root); the box defines it only where it appears (`figures_shared.mentions`).
 
+  Markers and legends of the benchmark and ablation figures (owner, 2026-11-27). No two curves of a figure share a marker shape and the star
+  (`plots.AFTER_ROTATION_MARKER`) is the energy after the rotation's alone: baselines s D ^ v (`benchmark_curves.STYLES`), HCI P X then 4 3
+  (`plots.HCI_MARKERS`, by curve in drawing order), the headline o >, the other ablation arms p 4 < 3 P X x 2 (`plots.HEADLINE_STYLES`), the
+  policy arms o p P d > < by arm index (`figures_policies_after_every_round.POLICY_MARKERS`); all at `plots.MARKER_SIZE` (6 pt), the star 1.1x
+  (a test keeps the sets apart). The older variants figures draw more curves than there are shapes. `emit` calls `plots.legend_into_a_panel`
+  for the folders in `figures_shared.LEGEND_INSIDE_FOLDERS`: one legend with every entry inside the first panel (or another) at a place that
+  covers no point, text, inset, patch or reference line (30 display units kept beside a vertical one), the font from 1.33 down to .72 of the reference
+  size (the largest that fits wins) and one or two columns tried; else the legend stays below. `plots.move_legend_to_a_free_place` does the same for the small HCI legend
+  that stays inside next to an inset (`keep_the_legend_off`).
+
+  Hyperparameter figures (owner, 2026-11-27; `figures_hyperparameter_tuning`, position 190, `figures/hyperparameter_tuning/`, read from
+  `csv/factorial_runs.csv` + `factorial_extension_runs.csv`, nothing recomputed): per system `one_hyperparameter_at_a_time` (error after the
+  rotation, dimension, shots against b, epsilon_1, epsilon_2, a curve per scorer, the other two at the first benchmark block's headline),
+  `stopping_points_<scorer>_vs_dimension|shots` (one figure per scorer: a curve per b and per epsilon_2 level through the stops epsilon_1 gives) and `stopping_points_dense_<scorer>_vs_...` (the same with every stop cut retroactively from the epsilon_1 = 1e-12 runs' rounds, epsilon_1 four per decade, 1e-1 to 1e-12; the error before the rotation; the cut reproduces every stored stop; bars capped, `BAR_STYLE`, in the dense figures a shaded one-SD band, `BAND_ALPHA`; the epsilon_2 panels draw the decades `EPSILON_2_DRAWN` only)
+  and `lowest_scored_policy_score_floor` (the floor's low/middle/high at b = 10, the smallest epsilon_1 it ran, epsilon_2 = 1e-3 Ha).
+
   The ablation of the variable-rounds algorithm (owner, 2026-11-26: "Plot as ablations+"). Runs: `experiments/ablation_of_the_variable_rounds_loop_2026-11-26/`
   (README; generator studies `studies/{n2,fe2s2}_10o_rounds_and_shots_decided_during_the_run_ablation.toml`, which only generate runs, their
   `output_dir` is never built). Three experiments next to the headline: adaptive admission + uniform shots (`uniform_sectors`, b per state),

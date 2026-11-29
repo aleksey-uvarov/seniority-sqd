@@ -46,10 +46,10 @@ KIND_NAMES = {"ucj_sqd_pooled_alpha_and_beta_strings": "UCJ-SQD (product of stri
               "random_cr_sampled_determinants_only": "Random-CR (sampled determinants only)",
               "ucj_sqd": "UCJ-SQD (A x B)", "random_cr": "Random-CR (A x B)"}      # no comma: a legend moves a part every entry shares
 STYLES = {"ucj_sqd_pooled_alpha_and_beta_strings": ("black", "s", "-"), "random_cr_pooled_alpha_and_beta_strings": ("#009E73", "^", "-."),
-          "ucj_sqd": ("dimgray", "P", "-"), "random_cr": ("#00563F", "v", "-."),
-          # one colour and marker per method; the sampled-determinants arm with another line style and hollow markers (HOLLOW)
-          "ucj_sqd_sampled_determinants_only": ("black", "s", (0, (5, 2))),
-          "random_cr_sampled_determinants_only": ("#009E73", "^", (0, (3, 1, 1, 1, 1, 1)))}
+          "ucj_sqd": ("dimgray", "p", "-"), "random_cr": ("#00563F", "<", "-."),
+          # one colour per method and one marker shape per curve (owner, 2026-11-27); the sampled-determinants arm with another line style and hollow markers (HOLLOW)
+          "ucj_sqd_sampled_determinants_only": ("black", "D", (0, (5, 2))),
+          "random_cr_sampled_determinants_only": ("#009E73", "v", (0, (3, 1, 1, 1, 1, 1)))}
 HOLLOW = SAMPLED_DETERMINANTS_ONLY      # the baselines drawn with open markers
 CURVE_COLUMNS = ["baseline", "system", "frame", "shots", "seeds", "geom_mean", "error_mean", "error_low", "error_high", "mean_dim",
                  "std_dim", "source", "soft_singlet_penalty", "S2_max", "spin_contaminated_seeds"]

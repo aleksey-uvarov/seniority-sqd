@@ -206,7 +206,7 @@ def benchmark_curves_drawn(ax: Axes, curves: pd.DataFrame, system: str, axis: st
         color, marker, ls = benchmark_curves.STYLES.get(baseline, ('dimgray', 'o', '-'))
         xs = g[column]
         good = (xs > 0) & (g['error_mean'] > 0)
-        ax.plot(xs[good], g['error_mean'][good], color=color, ls=ls, marker=marker, lw=1.3, markersize=5,
+        ax.plot(xs[good], g['error_mean'][good], color=color, ls=ls, marker=marker, lw=1.3, markersize=plots.MARKER_SIZE,
                 label=(names or {}).get(baseline, benchmark_curves.name(baseline)), gid=plots.REFERENCE, zorder=2.5,
                 **(dict(markerfacecolor='white', markeredgewidth=1.0) if baseline in benchmark_curves.HOLLOW else {}))
         above = good & (g['error_mean'] >= floor) if floor else good
@@ -219,9 +219,9 @@ def benchmark_curves_drawn(ax: Axes, curves: pd.DataFrame, system: str, axis: st
 # the marks of each baseline as the captions name them (benchmark_curves.STYLES)
 BENCHMARK_MARKS: dict[str, str] = {name: f'{colour} {marker}, {line}' for name, (colour, marker, line) in {
     'ucj_sqd_pooled_alpha_and_beta_strings': ('black', 'squares', 'solid line'), 'random_cr_pooled_alpha_and_beta_strings': ('green', 'triangles', 'dash-dot line'),
-    'ucj_sqd': ('grey', 'plus signs', 'solid line'), 'random_cr': ('dark green', 'triangles pointing down', 'dash-dot line'),
-    'ucj_sqd_sampled_determinants_only': ('black', 'open squares', 'dashed line'),
-    'random_cr_sampled_determinants_only': ('green', 'open triangles', 'dash-dot-dot line')}.items()}
+    'ucj_sqd': ('grey', 'hexagons', 'solid line'), 'random_cr': ('dark green', 'triangles pointing left', 'dash-dot line'),
+    'ucj_sqd_sampled_determinants_only': ('black', 'open diamonds', 'dashed line'),
+    'random_cr_sampled_determinants_only': ('green', 'open triangles pointing down', 'dash-dot-dot line')}.items()}
 PRODUCT_TEXT: dict[bool, str] = {True: 'diagonalized in U x U, U the sampled alpha and beta strings pooled (the published SQD recipe)',
                 False: 'diagonalized in A x B, the sampled alpha strings times the sampled beta strings'}
 SAMPLED_DETERMINANTS_TEXT = 'diagonalized in the span of the sampled determinants only (no product of strings)'
@@ -460,7 +460,7 @@ def rounds_decided_during_the_run_configurations(study: Study, data: pd.DataFram
                         'means over different seeds.' + EXTENSION_REPEATS_TEXT)
         replicates += (f'Hollow points (extension): seeds {seeds}',)
         extension_label = f'Hollow: the extension (seeds: {seeds.split(" per system")[0]} per system)'
-    conditions = [c for d in designs for c in (d['condition'], *d['extension_conditions'])]
+    conditions = [c for d in designs for c in (d['condition'], *d['joined_conditions'], *d['extension_conditions'])]
     return configuration_figures(study, output, pd.concat(points, ignore_index=True), legend=legend,
                                  scorers=declared.get('allocation_scorer', {}).get('levels', []), description=description,
                                  notes=(CONFIGURATION_STOP_NOTE, 'Runs with a score floor not drawn'),
@@ -556,7 +556,7 @@ def rounds_decided_during_the_run_supporting_measures(study: Study, data: pd.Dat
     runs, not_drawn = decided.drawn(every_scorer, study), decided.scorers_not_drawn_text(study, every_scorer)
     declared, designs = decided.figure_factors(study), decided.designs(study)
     systems = systems_of(study, runs)
-    rows = decided.drawn(data[data.condition.isin([d['condition'] for d in designs])], study)
+    rows = decided.drawn(data[data.condition.isin([c for d in designs for c in (d['condition'], *d['joined_conditions'])])], study)
     seeds = f'Seeds: {decided.seeds_text(runs, study)}'
     made = _variance_shares_figures(study, output, runs, declared, designs, systems, rows, seeds, not_drawn)
     made += _two_settings_figures(study, output, runs, declared, designs, systems, rows, seeds, not_drawn)
@@ -699,7 +699,7 @@ def rounds_decided_during_the_run_surfaces(study: Study, data: pd.DataFrame, out
         for name, level in group.get('held', {}).items():
             mine = mine[decided.is_level(mine[name], level)]
         seeds = f'Seeds: {decided.seeds_text(mine, study)}'
-        rows = data[data.condition.isin([design['condition'], *design['extension_conditions']])]
+        rows = data[data.condition.isin([design['condition'], *design['joined_conditions'], *design['extension_conditions']])]
         notes = (group['title'], f'Held: {held}', CONFIGURATION_STOP_NOTE)
         b_levels, eps2_levels = declared[b]['levels'], declared[eps2]['levels']
         eps1_levels = [level for level in declared[eps1]['levels'] if len(rows_at(cells, {eps1: level}))]

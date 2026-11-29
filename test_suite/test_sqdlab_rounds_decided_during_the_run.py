@@ -121,6 +121,8 @@ def test_level_text():
     assert level_text({"shots_per_round_policy_fixed_shots": 1.0, "rounds_policy_energy_lowering_threshold": 1e-05},
                       ["shots_per_round_policy_fixed_shots", "rounds_policy_energy_lowering_threshold"]) == "$b = 1$, $\\epsilon_1 = 10^{-5}$"
     assert level_text({"shots_per_round_policy_score_floor": np.nan}, ["shots_per_round_policy_score_floor"]) == "no score floor"
+    assert level_text({"sector_admission_threshold": 1e-06}, ["sector_admission_threshold"]) == "$\\epsilon_2 = 10^{-3}$ Ha"
+    assert level_text({"sector_admission_threshold": 1e-08}, ["sector_admission_threshold"]) == "$\\epsilon_2 = 10^{-4}$ Ha"
 
 
 # ── the factorial grid (plan docs/unsolved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md, section 7) ────────────
@@ -266,6 +268,21 @@ def test_the_grid_studies_declare_the_factors_of_their_designs(tmp_path):
         (tmp_path / "s.toml").write_text(broken)
         with pytest.raises(ConfigError, match=message):
             load_study(tmp_path / "s.toml")
+
+
+def test_a_design_joins_the_run_folders_of_its_scorers_and_a_factor_may_have_one_level(tmp_path):
+    path = "studies/n2_14o_window0-13_rounds_and_shots_decided_during_the_run.toml"
+    study = load_study(path)
+    (design,) = decided.designs(study)
+    assert design["name"] == "highest_scored_state_gets_b" and len(design["joined_conditions"]) == 1
+    assert design["condition"] != design["joined_conditions"][0] and design["extension_conditions"] == []
+    assert decided.factors(study)["energy_lowering_threshold"]["levels"] == [1e-05]      # run at one level so far
+    text = open(path).read()
+    broken = text.replace('joined_experiments = ["', 'joined_experiments = ["not_an_experiment", "', 1)
+    assert broken != text
+    (tmp_path / "s.toml").write_text(broken)
+    with pytest.raises(ConfigError, match="joined_experiments"):
+        load_study(tmp_path / "s.toml")
 
 
 def _verdicts(a, b, **by_criterion):

@@ -79,6 +79,8 @@ def level_text(row: Mapping[str, Any], knobs: list[str]) -> str:
         symbol = LEVEL_KNOBS[knob].strip("$")
         if value is None or (isinstance(value, float) and np.isnan(value)):
             parts.append(f"no {LEVEL_KNOBS[knob]}")
+        elif knob == "sector_admission_threshold":     # recorded in Ha^2, written in Ha (owner, 2026-11-23)
+            parts.append(f"${symbol} = {square_root(float(value))}$ Ha")
         else:
             parts.append(f"${symbol} = {power_of_ten(float(value))}$" if LEVEL_KNOBS[knob].startswith("$") else
                          f"{LEVEL_KNOBS[knob]} ${power_of_ten(float(value))}$")
@@ -255,8 +257,10 @@ def scorers_not_drawn_text(study: Study, frame: pd.DataFrame) -> str:
 
 
 def designs(study: Study) -> list[Mapping[str, Any]]:
-    """The declared sub-designs (``name``, ``experiment``, ``factors``) with their run-table names, ``condition`` and ``extension_conditions``."""
+    """The declared sub-designs (``name``, ``experiment``, ``factors``) with their run-table names, ``condition``, ``joined_conditions`` (more
+    experiments whose runs are the design's own, e.g. one run folder per scorer) and ``extension_conditions``."""
     return [dict(d, condition=study.experiment(d["experiment"]).name,
+                 joined_conditions=[study.experiment(e).name for e in d.get("joined_experiments", [])],
                  extension_conditions=[study.experiment(e).name for e in d.get("extension_experiments", [])])
             for d in _section(study).get("design", [])]
 
@@ -311,7 +315,7 @@ def factorial_runs(study: Study, data: pd.DataFrame, headline: pd.DataFrame, hci
     declared = {name: with_extension_levels(f) for name, f in factors(study).items()} if extension else factors(study)
     parts = []
     for design in designs(study):
-        rows = data[data["condition"].isin(design["extension_conditions"] if extension else [design["condition"]])].copy()
+        rows = data[data["condition"].isin(design["extension_conditions"] if extension else [design["condition"], *design["joined_conditions"]])].copy()
         if rows.empty:
             continue
         rows["design"] = design["name"]

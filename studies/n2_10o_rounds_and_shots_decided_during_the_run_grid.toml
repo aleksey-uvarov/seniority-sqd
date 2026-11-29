@@ -561,7 +561,7 @@ benchmark_curves = []
 name = "ablation_of_the_method_admission_above_1e_3_ha"
 title = "the parts of the method under the variable-rounds loop, $\\epsilon_2 = 10^{-3}$ Ha, $b = 10^{4}$"
 inset = false
-marker_size = 4.5
+marker_size = 6.0
 legend_columns = 2
 notes = ["I.i.d. sampling: each determinant a state lists is drawn with probability 1/n, whatever its amplitude (a classical control, no prepared state); sector admission and exact PT allocation as in the first curve", "Fixed sectors + uniform allocation: $N$ shots fixed in advance, no rounds, equal shots for every state; its energies are after the orbital rotation"]
 arms = [
@@ -577,7 +577,7 @@ benchmark_curves = []
 name = "ablation_of_the_method_with_baselines_admission_above_1e_3_ha"
 title = "the parts of the method under the variable-rounds loop and the baselines, $\\epsilon_2 = 10^{-3}$ Ha, $b = 10^{4}$"
 inset = false
-marker_size = 4.5
+marker_size = 6.0
 legend_columns = 2
 notes = ["I.i.d. sampling: each determinant a state lists is drawn with probability 1/n, whatever its amplitude (a classical control, no prepared state); sector admission and exact PT allocation as in the first curve", "Fixed sectors + uniform allocation: $N$ shots fixed in advance, no rounds, equal shots for every state; its energies are after the orbital rotation"]
 arms = [

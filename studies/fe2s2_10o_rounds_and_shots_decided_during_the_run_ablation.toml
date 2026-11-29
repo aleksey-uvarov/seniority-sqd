@@ -1,0 +1,199 @@
+# NOTE (owner, 2026-11-26): an ad hoc study. It generates the runs of the ablation of the variable-rounds loop and marks no milestone yet.
+#
+# The ablation of the loop whose rounds and shots per round are decided during the run (owner, 2026-11-26: uniform allocation with fixed
+# sectors; adaptive sector selection with uniform allocation; fixed sectors with adaptive allocation; b, epsilon_1 and epsilon_2 at the
+# headline values). The headline (adaptive admission, exact PT, highest-scored state gets b) is read from the epsilon_1 = 1e-12 Ha
+# extension, not rerun. Declared in experiments/ablation_of_the_variable_rounds_loop_2026-11-26/README.md before the first run. Two arms are generated here:
+#   ablation_adaptive_sectors_uniform_shots_over_the_admitted_states     adaptive sector admission (epsilon_2 = 1e-3 Ha), uniform shots: every admitted state gets b per round
+#   ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b     fixed sectors of every seniority (0-2-4-6-8-10) from round 1, exact PT without amplitude access, the highest-scored state gets b
+# [2Fe-2S] runs at b = 1e3 (owner, 2026-11-26); its b = 1e4 pilot runs sit beside them under the suffixes without _b_1e3.
+#   flat draws  adaptive sector admission, exact PT, flat draws within each state (the headline with the draw law changed; owner, 2026-11-26)
+# Arm 1 (uniform shots over the fixed sectors, N fixed, no rounds) is not rerun: stored runs of the final study, already at pi/5.
+# Every other knob is the grid"s highest-scored experiment"s (studies/fe2s2_10o_rounds_and_shots_decided_during_the_run_grid.toml).
+
+[study]
+export_subspace_ground_states = true
+name = "fe2s2_10o_rounds_and_shots_decided_during_the_run_ablation"
+label = "[2Fe--2S] (10e,10o): the ablation of the variable-rounds loop (2026-11-26)"
+chem_acc_ha = 0.0016
+min_shots = 1000
+fixed_conditions = ["[Fe$_2$S$_2$(SCH$_3$)$_4$]$^{2-}$, (30e,20o) model of Li and Chan (2017): TZP-DKH basis, sf-X2C Hamiltonian", "(10e,10o) CASSCF active space within it", "every EN-CSF angle capped at $\\pi/5$, pair rotations ordered by Fermi-level distance (an orbital-index distance in this frame)", "QSENSE energies: after the orbital rotation"]
+output_dir = "results/fe2s2/rounds_and_shots_decided_during_the_run_ablation"
+sweep_root = "experiments/ablation_of_the_variable_rounds_loop_2026-11-26/sweep_root_fe2s2"
+name_knobs = ["senset", "angles", "pp_rot"]
+held_fixed = { window = 1, flat_sampling_within_each_state = false }
+
+[systems."fe2s2"]
+geometry = "fe2s2"
+label = "[2Fe--2S]"
+nelec = [5, 5]
+af_blocks = [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]
+[systems."fe2s2".frames]
+CASSCF = ["experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/grid_2026-11-20/fcidump_copy/fe2s2_10e10o_casscf_FCIDUMP", "hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805"]
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+seed_salt = "fe2s2"
+cache_dir = "experiments/ablation_of_the_variable_rounds_loop_2026-11-26/ucsf_cache_fe2s2"
+replicates = 7
+methods = ["uniform_sectors"]
+suffix = "ablation_adaptive_sectors_uniform_shots_over_the_admitted_states_b_1e3"
+label = "Adaptive sector admission, uniform shots: every admitted state gets $b = 10^{3}$ per round"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "10"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-12]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [1000]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 3
+cores = 3
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+seed_salt = "fe2s2"
+cache_dir = "experiments/ablation_of_the_variable_rounds_loop_2026-11-26/ucsf_cache_fe2s2"
+replicates = 7
+methods = ["en"]
+suffix = "ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b_1e3"
+label = "Fixed sectors, exact PT: the highest-scored state gets $b = 10^{3}$ per round"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-12]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [1000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 3
+cores = 3
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2
+
+[[experiment]]
+systems = ["fe2s2"]
+frame = "CASSCF"
+seed_salt = "fe2s2"
+cache_dir = "experiments/ablation_of_the_variable_rounds_loop_2026-11-26/ucsf_cache_fe2s2"
+replicates = 7
+methods = ["en"]
+suffix = "ablation_adaptive_sectors_adaptive_allocation_flat_draws_within_each_state_b_1e3"
+label = "Adaptive sector admission, exact PT, flat draws within each state: every determinant a state lists drawn with probability 1/n"
+
+[experiment.knobs]
+flat_sampling_within_each_state = true
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "10"
+orbene = "diag_h1"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "10"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-12]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [1000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 3
+cores = 3
+
+[experiment.resources.jobs.sampling]
+default = 2
+
+[experiment.resources.jobs.processing]
+default = 2

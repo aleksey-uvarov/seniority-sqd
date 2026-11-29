@@ -40,8 +40,8 @@ RUNTIME_CAVEAT = ('Wall times are subprocess times as recorded; the load of the 
                   'is not recorded, so compare levels measured together rather than read them as an absolute cost.')
 # one per seniority set (cycled) when the figure does not colour by set; the Hilbert space is black
 DIMENSION_COLORS = ('#cc79a7', '#8c564b', '#17becf', '#7f7f7f')
-HCI_MARKERS = '.x+*'                                                  # one per orbital frame
-HCI_SEED_MARKERS = {'hf': 'o', 'af': 's'}                             # markers only ([benchmark.hci] lines = false): one per seed
+HCI_MARKERS = plots.HCI_MARKERS      # one per HCI curve of a figure; the star is the energy after the rotation's alone (owner, 2026-11-27)
+LEGEND_INSIDE_FOLDERS = ('benchmark', 'ablations', 'hyperparameter_tuning')      # the figures whose legend goes inside a panel when a place is free
 SUBSET_KEYS: list[str] = [*CURVE, 'shots']
 HATCHES: tuple[str | None, ...] = (None, '//', 'xx', '..')
 AXES = {'shots': SHOTS, 'error_mean': ERROR, 'mean_dim': DIMENSION}      # axis labels of the cost-axis views
@@ -180,6 +180,8 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
         conditions = tuple(lines)
     else:
         plots.fixed_box(fig, [*lines, *counts])
+    if name.split('/')[0] in LEGEND_INSIDE_FOLDERS:
+        plots.legend_into_a_panel(fig)          # inside a panel where it hides nothing, else below the figure (owner, 2026-11-27)
     plots.name_reference_lines(fig)
     plots.save(fig, Path(output) / 'figures' / name)
     return Made(name, description, data, selection, result, conditions, counts)
@@ -467,20 +469,22 @@ def figure_hci(output: Path) -> pd.DataFrame:
 
 
 def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', hf_color: str = plots.style.CB_PURPLE, lines: bool = True) -> None:
-    """Draw an HCI curve per (seed, orbital frame, spin): colour by seed, marker by frame; singlet-enforced curves dashed and hollow.
-    The points carry no labels: the legend entry names the range of the selection thresholds (owner, 2026-11-26). ``lines`` False: markers only, by seed."""
+    """Draw an HCI curve per (seed, orbital frame, spin): colour by seed, a marker shape per curve; singlet-enforced curves dashed and hollow.
+    The points carry no labels: the legend entry names the range of the selection thresholds (owner, 2026-11-26). ``lines`` False: markers only."""
     if frame.empty:
         return
     frames = list(dict.fromkeys(frame['frame']))
     spin = frame['spin'] if 'spin' in frame else pd.Series('any', index=frame.index)
     both = spin.nunique() > 1
-    for (seed, name, kind), g in frame.assign(spin=spin).groupby(['seed', 'frame', 'spin'], sort=False):
+    curves = list(frame.assign(spin=spin).groupby(['seed', 'frame', 'spin'], sort=False))
+    curves.sort(key=lambda item: (item[0][0] != 'hf', frames.index(item[0][1]), item[0][2]))      # HF seed first: its marker is the same in every panel
+    for index, ((seed, name, kind), g) in enumerate(curves):
         color, singlet = hf_color if seed == 'hf' else 'gray', kind == 'singlet'
         which = (', singlet enforced' if singlet else ', lowest root of any spin') if both else ''
         thresholds = f'$\\epsilon$ from {eps_text(g["eps"].max())} to {eps_text(g["eps"].min())}' if 'eps' in g else '$\\epsilon$ thresholds'
         plots.curve(ax, g['dim'], g['err'], label=f'HCI ({thresholds}), {seed.upper()} seed, {name} frame{which}', color=color,
                     ls=('--' if singlet else ls) if lines else 'none', hollow=singlet,
-                    marker=HCI_MARKERS[frames.index(name) % len(HCI_MARKERS)] if lines else HCI_SEED_MARKERS[seed], gid=plots.REFERENCE)
+                    marker=HCI_MARKERS[index % len(HCI_MARKERS)], gid=plots.REFERENCE)
 
 
 def point_label(ax: Axes, text: str, xy: tuple[float, float], color: ColorType | np.ndarray) -> None:

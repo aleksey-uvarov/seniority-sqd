@@ -1,7 +1,8 @@
 """Plot primitives every figure uses: scorer and curve styles, legend text, file names, panel grids, curves, reference lines, legends
 and the box of fixed conditions. The text sizes follow the study's font scale (:func:`set_font_scale`)."""
 from __future__ import annotations
-from collections.abc import Callable, Iterable, Mapping
+import itertools
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 import re
@@ -50,8 +51,8 @@ SCORERS: dict[str, tuple[str, str, str]] = {
     'en_noamp': ('Exact PT, no amplitude access', style.CB_SKY, 'D'),
     'en_bandit_loo': ('MLE deflated PT', style.CB_GREEN, '^'),
     'en_bandit_loo_goodturing': ('Good-Turing deflated PT', style.CB_ORANGE, 'v'),
-    'en_bandit_block': ('Block leave-out', style.CB_VERMIL, 'P'),
-    'uniform_sectors': ('Uniform over the active states', '#CC79A7', 'X'),
+    'en_bandit_block': ('Block leave-out', style.CB_VERMIL, 'd'),
+    'uniform_sectors': ('Uniform over the active states', '#CC79A7', 'P'),
     'residual_norm': ('Residual norm, amplitude access', style.CB_YELLOW, '<'),
     'residual_norm_noamp': ('Residual norm, no amplitude access', style.CB_YELLOW, '>'),
     # the square root of the residual norm: the same order of the states, other shares of a round
@@ -63,17 +64,25 @@ SCORER_FAMILIES = {'en': 'Exact PT', 'en_noamp': 'Exact PT', 'en_bandit_loo': 'M
                    'en_bandit_loo_goodturing': 'Good-Turing deflated PT',
                    'residual_norm': 'Residual norm', 'residual_norm_noamp': 'Residual norm',
                    'residual_norm_not_squared': 'Residual norm, not squared', 'residual_norm_not_squared_noamp': 'Residual norm, not squared'}
-UCJ_STYLES = (('black', 'X'), ('dimgray', 'P'), ('saddlebrown', '*'))      # colour and marker of a figure's first, second, third UCJ-SQD experiment
+# The markers of the benchmark and ablation figures: no two curves of a figure share a shape, and the star (the energy after the orbital
+# rotation) is nothing else's (owner, 2026-11-27). Baselines: s D ^ v; HCI: P X (4 3 for a third and fourth curve); the headline: o >; the other
+# ablation arms reuse P X and 4 3 (no HCI in the ablations): p 4 < 3 P X x 2. Round shapes (o 8 h H) are not told apart at this size: one o only.
+MARKER_SIZE = 6.0                                       # points; the largest regular marker of these figures
+AFTER_ROTATION_MARKER = '*'                             # the energy after the orbital rotation, and nothing else
+AFTER_ROTATION_MARKER_SIZE = 1.1 * MARKER_SIZE          # 10 % larger than the largest regular marker
+HCI_MARKERS = ('P', 'X', '4', '3')                      # one per HCI curve of a figure (seed, frame, spin), in drawing order
+UCJ_STYLES = (('black', 's'), ('dimgray', 'D'), ('saddlebrown', '^'))      # colour and marker of a figure's first, second, third UCJ-SQD experiment
 ANGLES = {'en-csf': 'EN-CSF', 'mp2': 'MP2', 'en': 'EN', 'uniform': 'uniform'}      # pair-amplitude (angle) sources
 LINESTYLES = ('-', '--', '-.')      # round counts ascending; dotted is kept for HCI and the dimension lines
 # the line style by admission score in a figure of sector-admission runs; solid for every other selection
 ADMISSION_LINESTYLES = {'support_residual_norm': '--', 'two_state_energy_lowering': ':'}
 CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.CB_PURPLE, style.CB_SKY, '#7f7f7f', 'black')
 # (colour, marker) of each curve of the two headline figures, by role, then by round count; UCJ-SQD and HCI keep their own.
-HEADLINE_STYLES = {'headline': (('#1F51FF', 'o'), ('#0A2472', 'D')), 'fixed_sectors': (('#7B2CBF', 's'), ('#3C096C', 'P')),
-                   'flat_draws_within_each_state': (('#00A651', 'v'), ('#00563F', 'p')),
-                   'uniform_shots_over_active_states': (('#FF8C00', '>'), ('#8B4513', 'h')), 'uniform': (('#E3170A', '^'),),
-                   'flat_draws_with_adaptive_admission': (('#8C564B', 'v'),)}      # brown: the green above is the random-CR baseline's here
+# A marker shape belongs to one (role, round count) pair here and to no baseline or HCI curve (plots.BASELINE_MARKERS, HCI_MARKERS).
+HEADLINE_STYLES = {'headline': (('#1F51FF', 'o'), ('#0A2472', '>')), 'fixed_sectors': (('#7B2CBF', 'p'), ('#3C096C', '4')),
+                   'flat_draws_within_each_state': (('#00A651', '<'), ('#00563F', '3')),
+                   'uniform_shots_over_active_states': (('#FF8C00', 'P'), ('#8B4513', 'X')), 'uniform': (('#E3170A', 'x'),),
+                   'flat_draws_with_adaptive_admission': (('#8C564B', '2'),)}      # brown: the green above is the random-CR baseline's here
 
 
 def file_prefix(study: Study) -> str:
@@ -472,7 +481,7 @@ def curve(ax: Axes, x: ArrayLike, y: ArrayLike, *, ylow: ArrayLike | None = None
     xv, yv = _as_floats(x), _as_floats(y)
     good = np.isfinite(xv) & np.isfinite(yv) & (xv > 0) & (yv > 0)
     order = np.argsort(xv[good])
-    ax.plot(xv[good][order], yv[good][order], color=color, ls=ls, marker=marker, markersize=4, markerfacecolor='none' if hollow else None,
+    ax.plot(xv[good][order], yv[good][order], color=color, ls=ls, marker=marker, markersize=MARKER_SIZE, markerfacecolor='none' if hollow else None,
             label=label, gid=gid)
     error_bars(ax, np.where(good, xv, np.nan), yv, ylow=ylow, yhigh=yhigh, yerr=yerr, xerr=xerr, color=color)       # the drawn points only
 
@@ -628,11 +637,13 @@ def width_of(fig: Figure, artist: Artist) -> float:
 
 
 def text_width(fig: Figure, text: str, fontsize: float) -> float:
-    """The width ``text`` takes on ``fig`` at ``fontsize``, in display units."""
-    probe = fig.text(0, 0, text, fontsize=fontsize)
-    width = width_of(fig, probe)
-    probe.remove()
-    return width
+    """The width ``text`` takes on ``fig`` at ``fontsize``, in display units (remembered per figure: a legend search asks for the same text often)."""
+    cache = fig.__dict__.setdefault('_text_widths', {})
+    if (text, fontsize) not in cache:
+        probe = fig.text(0, 0, text, fontsize=fontsize)
+        cache[text, fontsize] = width_of(fig, probe)
+        probe.remove()
+    return cache[text, fontsize]
 
 
 def break_points(text: str, after: str = '') -> list[str]:
@@ -806,6 +817,7 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, min_columns
         return
     labels, moved = shared_legend_parts(list(entries))      # what every curve shares goes to the box (figures.emit reads it from the figure)
     entries = dict(zip(labels, entries.values()))
+    fig.legend_entries = dict(entries)          # every entry as the legend states it: legend_into_a_panel may draw them all inside a panel
     fig.shared_legend_parts = [*getattr(fig, 'shared_legend_parts', []), *moved]
     if inside:
         chosen = {label: handle for label, handle in entries.items() if label.startswith(inside)}
@@ -824,6 +836,106 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, min_columns
         return
     legend.remove()
     _wrapped_legend(fig, entries, ncol, title, size, options)
+
+
+# the widths (shares of a panel's) the legend inside a panel may take, widest first; its gap to the panel's edges, points
+INSIDE_LEGEND_WIDTHS: tuple[float, ...] = (.6, .5, .42, .35, .3, .26, .22)
+# font sizes tried, shares of REFERENCE_SIZE, largest first: the largest at which the legend fits inside a panel hides nothing (owner, 2026-11-27)
+INSIDE_LEGEND_SIZES: tuple[float, ...] = (1.33, 1.22, 1.12, 1.03, .94, .85, .78, .72)
+INSIDE_LEGEND_GRID = 24            # candidate places per axis, the lower left corner of the legend on a grid over the panel
+INSIDE_LEGEND_MARGIN = 6.0
+INSIDE_LEGEND_LINE_ROOM = 30.0      # display units kept free beside a vertical reference line: its name is written there
+
+
+def legend_into_a_panel(fig: Figure) -> bool:
+    """Replace the legend below the figure (and the small one inside the first panel) by one legend with every entry inside a panel, where it
+    hides no curve, no point label, no inset and no reference line (a line is crossed by any box that spans its value); False, and nothing
+    changed, when no panel has such a place. Call once the figure is complete, before the box and the names on the reference lines."""
+    entries = getattr(fig, 'legend_entries', None)
+    panels = [ax for ax in fig.axes if ax.get_visible()]
+    if not entries or not panels:
+        return False
+    fig.draw_without_rendering()
+    renderer = fig.canvas.get_renderer()
+    taken = {id(ax): (_data_points(ax), [a.get_window_extent(renderer) for a in [*ax.texts, *ax.patches] if a.get_visible()],
+                      [c.get_tightbbox(renderer) for c in ax.child_axes if c.get_visible()], _visible_reference_lines(ax)) for ax in panels}
+    def attempt(size_factor: float) -> tuple[Axes, Legend, tuple[float, float]] | None:
+        """The legend at ``size_factor`` (panel, legend, lower left corner in display units) in the first columns and width and panel with a free
+        place; None when there is none. The legend is added to its panel and nothing else changes."""
+        for columns, width in itertools.product((1, 2), INSIDE_LEGEND_WIDTHS):
+            for ax in panels:
+                frame, font = ax.get_window_extent(renderer), size_factor * REFERENCE_SIZE
+                legend = Legend(ax, list(entries.values()), [wrap_text(fig, label, width * frame.width / columns, font) for label in entries],
+                                loc='lower left', fontsize=font, framealpha=.9, borderaxespad=0, ncol=columns)
+                ax.add_artist(legend)      # not ax.legend: that would drop the panel's own legend, which stays if no place is free
+                place = _free_place(ax, frame, legend.get_window_extent(renderer), *taken[id(ax)])
+                if place is not None:
+                    return ax, legend, place
+                legend.remove()
+        return None
+
+    # a legend that fits at one size fits at a smaller one: bisect for the largest size, then draw it
+    low, high, fits = 0, len(INSIDE_LEGEND_SIZES), None      # sizes[low:high] undecided, largest first; sizes[high:] fit
+    while low < high:
+        mid = (low + high) // 2
+        found = attempt(INSIDE_LEGEND_SIZES[mid])
+        if found is None:
+            low = mid + 1
+        else:
+            found[1].remove()      # a trial only
+            fits, high = mid, mid
+    found = attempt(INSIDE_LEGEND_SIZES[fits]) if fits is not None else None
+    if found is None:
+        return False
+    ax, legend, place = found
+    for other in [*fig.legends, *(a.get_legend() for a in panels)]:      # the legend below and the small ones inside give way
+        if other is not None:
+            other.remove()
+    legend.set_bbox_to_anchor((*ax.transAxes.inverted().transform(place), 0, 0), transform=ax.transAxes)
+    return True
+
+
+def move_legend_to_a_free_place(ax: Axes, avoid: Sequence[Bbox] = ()) -> bool:
+    """Move the legend of ``ax`` to the place that covers no data point, text, reference line or box of ``avoid`` (display units), the one
+    nearest a corner of the panel; False, and the legend where it was, when there is none."""
+    legend = ax.get_legend()
+    if legend is None:
+        return False
+    fig = ax.figure
+    fig.draw_without_rendering()
+    renderer = fig.canvas.get_renderer()
+    taken = (_data_points(ax), [a.get_window_extent(renderer) for a in [*ax.texts, *ax.patches] if a.get_visible()],
+             [*avoid, *(c.get_tightbbox(renderer) for c in ax.child_axes if c.get_visible())], _visible_reference_lines(ax))
+    place = _free_place(ax, ax.get_window_extent(renderer), legend.get_window_extent(renderer), *taken)
+    if place is None:
+        return False
+    legend.set_loc('lower left')
+    legend.set_bbox_to_anchor((*ax.transAxes.inverted().transform(place), 0, 0), transform=ax.transAxes)
+    return True
+
+
+def _free_place(ax: Axes, frame: Bbox, size: Bbox, points: np.ndarray, texts: list[Bbox], insets: list[Bbox], lines: list[Line2D]) -> tuple[float, float] | None:
+    """The display position of the lower left corner of a box of ``size`` inside ``frame`` that covers no point, text, inset or reference
+    line, the one nearest a corner of the frame; None when there is none."""
+    room = INSIDE_LEGEND_MARGIN
+    xs = np.linspace(frame.x0 + room, frame.x1 - room - size.width, INSIDE_LEGEND_GRID)
+    ys = np.linspace(frame.y0 + room, frame.y1 - room - size.height, INSIDE_LEGEND_GRID)
+    if xs[-1] < xs[0] or ys[-1] < ys[0]:
+        return None
+    marks = [ax.transData.transform((line.reference_value, line.reference_value)) for line in lines]
+    best = None
+    for x0 in xs:
+        for y0 in ys:
+            box = Bbox.from_bounds(x0, y0, size.width, size.height).padded(3)
+            if _points_inside(points, box).any() or any(box.overlaps(other) for other in [*texts, *insets]):
+                continue
+            if any(box.x0 - INSIDE_LEGEND_LINE_ROOM <= at[0] <= box.x1 + INSIDE_LEGEND_LINE_ROOM if line.reference_vertical else box.y0 <= at[1] <= box.y1
+                   for line, at in zip(lines, marks)):
+                continue
+            corner = min(x0 - frame.x0, frame.x1 - x0 - size.width) ** 2 + min(y0 - frame.y0, frame.y1 - y0 - size.height) ** 2
+            if best is None or corner < best[0]:
+                best = (corner, (x0, y0))
+    return None if best is None else best[1]
 
 
 def _legend_entries(axes: np.ndarray) -> dict[str, Any]:

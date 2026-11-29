@@ -37,7 +37,7 @@ def test_a_report_draws_the_registered_figure_families_in_the_order_of_their_pos
                             ('subspace_states_and_round_scores', 'states_and_round_scores_of_the_headline'),
                             ('ablations_and_comparisons', 'ablations'), ('ablations_and_comparisons', 'comparisons')]
     assert [module for module, _ in families[7:]] == [*['rounds_decided_during_the_run'] * 8, *['configurations'] * 3, 'setting_diagnostics',
-                                                      'benchmark_after_every_round', 'policies_after_every_round']
+                                                      'benchmark_after_every_round', 'policies_after_every_round', 'hyperparameter_tuning']
 
 
 def test_a_report_writes_the_registered_table_families_under_their_sections_in_order() -> None:

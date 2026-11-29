@@ -311,3 +311,37 @@ def test_an_arm_with_a_role_takes_the_headline_palette_and_a_block_has_its_own_f
     (tmp_path / 'bad.toml').write_text(text.replace('role = "headline"', 'role = "nope"', 1))
     with pytest.raises(ConfigError, match='role: one of'):
         load_study(tmp_path / 'bad.toml')
+
+
+def test_no_two_curves_of_a_benchmark_or_ablation_figure_share_a_marker_and_the_star_is_the_rotations_alone():
+    """2026-11-27 (owner): one marker shape per curve; the star marks the energy after the orbital rotation and nothing else."""
+    from sqdlab import benchmark_curves, figures_policies_after_every_round, figures_benchmark_after_every_round as after_every_round
+    drawn_together = [marker for name, (_, marker, _) in benchmark_curves.STYLES.items() if 'ucj_sqd' in name or 'random_cr' in name
+                      if name not in ('ucj_sqd', 'random_cr')]      # the A x B arms are drawn in the older figures only
+    arms = [marker for pair in plots.HEADLINE_STYLES.values() for _, marker in pair]
+    every = [*drawn_together, *arms, *plots.HCI_MARKERS, *figures_policies_after_every_round.POLICY_MARKERS,
+             *(marker for _, marker in after_every_round.AFTER_EVERY_ROUND_STYLES), *(marker for _, marker in plots.UCJ_STYLES)]
+    assert plots.AFTER_ROTATION_MARKER == '*' and plots.AFTER_ROTATION_MARKER not in every
+    headline = [marker for _, marker in plots.HEADLINE_STYLES['headline']]
+    assert len(drawn_together) == len(set(drawn_together)) == 4 and len(arms) == len(set(arms)) and len(plots.HCI_MARKERS) == len(set(plots.HCI_MARKERS))
+    assert not {*drawn_together} & {*arms} and not {*drawn_together} & {*plots.HCI_MARKERS}        # the benchmark figures: baselines, HCI
+    assert not {*headline} & {*plots.HCI_MARKERS} and not {*headline} & {*drawn_together}          # and the headline's two curves
+    after_every_round_markers = [marker for _, marker in after_every_round.AFTER_EVERY_ROUND_STYLES]
+    assert not {*after_every_round_markers} & {*drawn_together, *plots.HCI_MARKERS}
+    assert not {*figures_policies_after_every_round.POLICY_MARKERS} & {*drawn_together}
+    assert plots.AFTER_ROTATION_MARKER_SIZE == 1.1 * plots.MARKER_SIZE
+
+
+def test_hyperparameter_figures_hold_the_other_levels_at_the_headline():
+    """2026-11-27 (owner): one hyperparameter at a time around the headline of the first benchmark block; epsilon_2 on the axis in Ha."""
+    from sqdlab import figures_hyperparameter_tuning as tuning
+    study = load_study('studies/n2_10o_rounds_and_shots_decided_during_the_run_grid.toml')
+    hypers = tuning.hyperparameters('fixed_shots_to_highest_scored_state')
+    held = tuning.headline_setting(study, hypers[0].column)
+    assert held == {'fixed_shots_to_highest_scored_state': 10000.0, 'energy_lowering_threshold': 1e-12, 'admission_threshold': 1e-6}
+    assert np.isclose(hypers[2].value(1e-6), 1e-3) and hypers[0].value(1e4) == 1e4
+    runs = pd.DataFrame({'fixed_shots_to_highest_scored_state': [100, 10000, 10000, 10000], 'energy_lowering_threshold': [1e-12, 1e-12, 1e-6, 1e-12],
+                         'admission_threshold': [1e-6, 1e-6, 1e-6, 1e-8]})
+    assert list(tuning.others_held(runs, hypers, held, hypers[0]).index) == [0, 1]       # b free, epsilon_1 and epsilon_2 held
+    assert list(tuning.others_held(runs, hypers, held, None).index) == [1]
+    assert tuning.at_level(pd.Series([1e-6, 1.0000001e-6, 1e-7]), 1e-6).tolist() == [True, True, False]

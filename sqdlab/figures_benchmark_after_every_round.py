@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike
 from matplotlib.axes import Axes
+from matplotlib.markers import MarkerStyle
 from matplotlib.ticker import LogFormatterSciNotation, LogLocator, NullFormatter
 from matplotlib.typing import ColorType
 from matplotlib.transforms import Bbox
@@ -24,12 +25,12 @@ from .figures_label_placement import FRAME_MARGIN
 from .extension_points import figure_family
 
 # one colour and marker per b, smallest first; no blue for it: the larger b continues the headline's blue
-AFTER_EVERY_ROUND_STYLES: tuple[tuple[str, str], ...] = (('#1F51FF', 'o'), ('#FF8C00', 'D'), ('#7B2CBF', 's'), ('#E3170A', '^'))   # electric blue first (owner, 2026-11-26)
-AFTER_ROTATION_MARKER = '*'
+AFTER_EVERY_ROUND_STYLES: tuple[tuple[str, str], ...] = (('#1F51FF', 'o'), ('#FF8C00', '<'), ('#7B2CBF', 'p'), ('#E3170A', '>'))   # electric blue first (owner, 2026-11-26)
+AFTER_ROTATION_MARKER = plots.AFTER_ROTATION_MARKER
 ABLATIONS = 'ablations'        # the figures folder of the ablations, which draw no HCI
 HCI_INSIDE: tuple[str, ...] = ('HCI',)      # legend entries drawn inside the first panel, not below the figure
-LARGEST_MARKER_SIZE = 5.0           # the benchmark curves' markers (figures_configurations.benchmark_curves_drawn)
-AFTER_ROTATION_MARKER_SIZE = 1.1 * LARGEST_MARKER_SIZE      # the star 10 % larger than the largest marker (owner, 2026-11-26)
+LARGEST_MARKER_SIZE = plots.MARKER_SIZE                       # the curves' markers
+AFTER_ROTATION_MARKER_SIZE = plots.AFTER_ROTATION_MARKER_SIZE      # the star 10 % larger than the largest marker (owner, 2026-11-26)
 
 
 class Curve(NamedTuple):
@@ -270,6 +271,8 @@ def keep_the_legend_off(ax: Axes, inset: Axes) -> None:
     if legend is None:
         return
     fig = ax.figure
+    if plots.move_legend_to_a_free_place(ax, [inset.get_tightbbox(fig.canvas.get_renderer())]):
+        return
     points, best = plots._data_points(ax), None
     for loc, anchor in LEGEND_PLACES:
         legend.set_loc(loc)
@@ -308,7 +311,7 @@ def finish_inset(ax: Axes, inset: Axes, window: Window, chem: float | None, spac
 def after_every_round_figure(study: Study, output: Path, name: str, title: str, systems: list[str], axis: str, means: pd.DataFrame,
                              ends: pd.DataFrame, curves_drawn: Sequence[Curve], listed: list[str], every_curve: pd.DataFrame, hci: pd.DataFrame,
                              rows: pd.DataFrame, *, subtitle_text: str | None, setting: str, epsilon_1_text: str, what: str,
-                             folder: str = 'benchmark', with_inset: bool = True, replicates_extra: Sequence[str] = (), marker_size: float = 3.0,
+                             folder: str = 'benchmark', with_inset: bool = True, replicates_extra: Sequence[str] = (), marker_size: float = plots.MARKER_SIZE,
                              legend_columns: int | None = None, plain_name: bool = False, notes_extra: Sequence[str] = ()) -> Made:
     """One figure against ``axis`` (a key of :data:`AFTER_EVERY_ROUND_AXES`): a panel per system, a QSENSE curve per entry of
     ``curves_drawn`` through its rounds, the ``listed`` benchmark curves, one legend and one box.
@@ -350,7 +353,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
         draw(ax, system)
         if j == 0:
             ax.plot([], [], ls='none', marker=AFTER_ROTATION_MARKER, markersize=AFTER_ROTATION_MARKER_SIZE, color='dimgray', markeredgecolor='black', markeredgewidth=.6,
-                    label='After the orbital rotation (the end of the run; colour: its curve)')
+                    label='After orbital rotations')
         if view.against_the_dimension:
             dimension_lines(ax, study, system, pd.DataFrame())
         plots.loglog(ax, view.label, ERROR if j == 0 else '', chem=study.chem_acc_ha)
@@ -426,13 +429,13 @@ def inset_text(study: Study, windows: Mapping[str, Window], several: bool, rule:
 
 
 def _qsense_curves(ax: Axes, means: pd.DataFrame, ends: pd.DataFrame, curves: Sequence[Curve], x: str, x_sd: str, end_x: str,
-                   marker_size: float = 3.0) -> None:
+                   marker_size: float = plots.MARKER_SIZE) -> None:
     """Draw each QSENSE curve through its rounds, with its bars, and its star after the rotation."""
     for curve in curves:
         g, end = means[np.isclose(means.b, curve.key)].sort_values('round'), ends[np.isclose(ends.b, curve.key)]
         if g.empty:
             continue
-        ax.plot(g[x], g.error_mean, color=curve.color, lw=.8, ls=curve.linestyle, marker=curve.marker, markersize=marker_size, markeredgewidth=0, zorder=4,
+        ax.plot(g[x], g.error_mean, color=curve.color, lw=.8, ls=curve.linestyle, marker=curve.marker, markersize=marker_size, markeredgewidth=0 if MarkerStyle(curve.marker).is_filled() else 1.2, zorder=4,
                 label=curve.label)
         plots.error_bars(ax, g[x], g.error_mean, ylow=g.error_low, yhigh=g.error_high, xerr=g[x_sd], color=curve.color, style=AFTER_EVERY_ROUND_BARS)
         ax.plot(end[end_x], end.error_after, ls='none', marker=AFTER_ROTATION_MARKER, markersize=AFTER_ROTATION_MARKER_SIZE, color=curve.color, markeredgecolor='black',

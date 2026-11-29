@@ -216,7 +216,7 @@ def test_each_baseline_is_drawn_with_and_without_the_product_of_strings():
     lines = {line.get_label(): line for line in ax.get_lines()}
     plt.close(fig)
     product, sampled = lines['UCJ-SQD (product of strings)'], lines['UCJ-SQD (sampled determinants only)']
-    assert product.get_color() == sampled.get_color() and product.get_marker() == sampled.get_marker()      # one method, one family
+    assert product.get_color() == sampled.get_color() and product.get_marker() != sampled.get_marker()      # one method one colour; no two curves share a marker shape (owner, 2026-11-27)
     assert product.get_linestyle() != sampled.get_linestyle() and sampled.get_markerfacecolor() == 'white'
     assert product.get_markerfacecolor() != 'white'
     assert 'Random-CR (product of strings)' in lines

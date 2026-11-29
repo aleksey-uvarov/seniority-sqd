@@ -14,7 +14,7 @@ from .store import headline_selection, read
 from .figures_shared import (DIMENSION, dimension_lines, emit, ERROR, error_bar_note, error_floor, ERROR_FLOOR_TEXT, figure_hci, hci_curves, hci_options,
                              headline_text, hilbert_space_dimension, Made, panels, systems_of)
 from .figures_benchmark import COST_AXES, system_rows
-from .figures_benchmark_after_every_round import (finish_inset, HCI_INSIDE, INSET_HALF_WIDTH_DECADES, inset_in_the_emptiest_corner, INSET_WINDOW_MARGIN,
+from .figures_benchmark_after_every_round import (finish_inset, HCI_INSIDE, INSET_HALF_WIDTH_DECADES, inset_in_the_emptiest_corner, INSET_WINDOW_MARGIN, keep_the_legend_off,
                                                   log_span, window_around, Window)
 from .figures_configurations import benchmark_curves_drawn, benchmark_curves_text
 from .extension_points import figure_family
@@ -125,6 +125,7 @@ def _figure(study: Study, output: Path, headline: pd.DataFrame, curves: pd.DataF
             draw(inset, system)
             finish_inset(axes[0, j], inset, window, study.chem_acc_ha, spaces[system])
             windows[system] = window
+            keep_the_legend_off(axes[0, j], inset)
         caption, counts, note = benchmark_curves_text(study, every_curve, systems, axis, frame='', chosen=listed, names=names)
         caption += ERROR_FLOOR_TEXT if len(curves) else ''
         where = '; '.join((f'{plots.system_title(study, s)}: ' if len(systems) > 1 else '') + f'{x0:,.0f} to {x1:,.0f} determinants'

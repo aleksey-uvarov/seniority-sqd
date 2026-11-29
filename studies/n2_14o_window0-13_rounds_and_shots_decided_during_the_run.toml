@@ -610,6 +610,24 @@ driver = "ucj"
 frame = "HF"
 label = "UCJ-SQD, HF frame, split spins on (runs of the window 0-9 study)"
 
+# the runs of studies/n2_14o_window0-13_rounds_and_shots_b1e5_b1e6_eps1_1e-5.toml (owner, 2026-11-26): b = 1e5 and 1e6, epsilon_1 = 1e-5 Ha, 3 replicates;
+# the flat-draws run is replicate 1 at 1.10 A only and is not drawn (held_fixed excludes it)
+
+[[experiment]]
+dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/sweep_root/n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_1e6"
+generate = false
+label = "Highest-scored state gets $b$ shots"
+
+[[experiment]]
+dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/sweep_root/n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_flat_draws_b_1e5_1e6"
+generate = false
+label = "Flat draws within each state, exact PT, $b = 10^5, 10^6$, $\\epsilon_2 = 10^{-3}$ Ha"
+
+[[experiment]]
+dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/sweep_root/n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6"
+generate = false
+label = "Highest-scored state gets $b$ shots"
+
 # ── analysis ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 [benchmark]
@@ -752,3 +770,108 @@ name = "lowest_scored_state_gets_b"
 title = "The lowest-scored funded state gets b shots each round, with a score floor"
 experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_lowest_scored_state_gets_b_with_floor",
                "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_lowest_scored_state_gets_b_residual_norm_scorers"]
+
+# the b = 1e5 and 1e6 runs (owner, 2026-11-26): exact PT and the residual norm (not squared), epsilon_1 = 1e-5 Ha, epsilon_2 = 1e-3 and 1e-4 Ha
+[[rounds_decided_during_the_run.figure]]
+name = "highest_scored_state_gets_b_1e5_and_1e6"
+title = "The highest-scored state gets b = 1e5 and 1e6 shots each round"
+experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_1e6", "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6"]
+
+[[rounds_decided_during_the_run.trajectory]]
+name = "highest_scored_state_gets_b_1e5_and_1e6"
+title = "The highest-scored state gets b = 1e5 and 1e6 shots each round"
+experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_1e6", "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6"]
+
+# ── the grid format of the b = 1e5 / 1e6 runs (owner, 2026-11-28: "the same type of format as in the 10 orbitals case": benchmark/, ablations/,
+#    hyperparameter_tuning/, diagnostics/ beside rounds_decided_during_the_run/) ─────────────────────────────────────────────────────────
+# One design: highest-scored state gets b; the exact PT and residual norm runs sit in two run folders (design.joined_experiments), each at
+# b 1e5, 1e6 and epsilon_2 = 1e-3, 1e-4 Ha, epsilon_1 = 1e-5 Ha (the only level run at 14o so far), 3 replicates. The first runs above (A1-D5)
+# stay in the old-format figures. Absent at 14o: the lowest-scored policy, epsilon_1 other than 1e-5, b below 1e5, the ablation arms but flat
+# draws (1.10 A only); each is a run still to be made (docs/handoff_2026-11-28_n2_14o_full_ablation_and_hyperparameter_tuning.md).
+
+[[rounds_decided_during_the_run.factor]]
+name = "allocation_scorer"
+column = "scorer"
+label = "Shot allocation scorer"
+unit = ""
+levels = ["en_noamp", "residual_norm_not_squared_noamp"]
+reference = "en_noamp"
+rank_by_least_work = [0, 1]
+
+[[rounds_decided_during_the_run.factor]]
+name = "fixed_shots_to_highest_scored_state"
+column = "shots_per_round_policy_fixed_shots"
+label = "$b$"
+unit = "shots"
+levels = [100000, 1000000]
+reference = 1000000
+rank_by_least_work = [0, 1]
+
+[[rounds_decided_during_the_run.factor]]
+name = "energy_lowering_threshold"
+column = "rounds_policy_energy_lowering_threshold"
+label = "$\\epsilon_1$"
+unit = "Ha"
+levels = [1e-05]
+reference = 1e-05
+rank_by_least_work = [0]
+
+[[rounds_decided_during_the_run.factor]]
+name = "admission_threshold"
+column = "sector_admission_threshold"
+label = "$\\epsilon_2$"
+unit = "Ha$^2$"
+square_root_unit = "Ha"
+symbol_names_the_square_root = true
+levels = [1e-06, 1e-08]
+reference = 1e-06
+rank_by_least_work = [0, 1]
+
+[[rounds_decided_during_the_run.design]]
+name = "highest_scored_state_gets_b"
+experiment = "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_1e6"
+joined_experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6"]
+factors = ["allocation_scorer", "fixed_shots_to_highest_scored_state", "energy_lowering_threshold", "admission_threshold"]
+
+# the baselines the benchmark figures draw: the report's own declared UCJ-SQD curve ([benchmark.ucj.curve]: split spins on, 1e4-1e8 shots);
+# no baseline table has N2 at 14 orbitals, so no Random-CR (owner, 2026-11-26)
+[rounds_decided_during_the_run.benchmark_curves]
+ucj_sqd = "ucj_variants"
+
+# the benchmark after every round: the headline setting is NOT chosen for 14o (open question to the owner); b = 1e6, epsilon_2 = 1e-3 Ha is the
+# setting that reaches 1.6 mHa at 2.50 A (exact PT), drawn so that the figure exists; a one-line change of b_levels / held moves it
+[[rounds_decided_during_the_run.benchmark_after_every_round]]
+name = "highest_scored_state_gets_b_exact_pt_admission_above_1e_3_ha"
+title = "highest-scored state gets $b$, exact PT, $\\epsilon_2 = 10^{-3}$ Ha"
+design = "highest_scored_state_gets_b"
+held = { allocation_scorer = "en_noamp", energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 }
+b_levels = [1000000]
+benchmark_curves = ["ucj_sqd"]
+
+# the policy comparison: the two scorers at both b, epsilon_2 = 1e-3 Ha
+[[rounds_decided_during_the_run.policies_after_every_round]]
+name = "policies_exact_pt_and_residual_norm_highest_scored_admission_above_1e_3_ha"
+title = "the shot allocation scorer, highest-scored state gets $b$, $\\epsilon_2 = 10^{-3}$ Ha"
+arms = [
+    { label = "Exact PT; $b = 10^{6}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 1000000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
+    { label = "Residual norm, not squared; $b = 10^{6}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "residual_norm_not_squared_noamp", fixed_shots_to_highest_scored_state = 1000000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
+    { label = "Exact PT; $b = 10^{5}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 100000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
+    { label = "Residual norm, not squared; $b = 10^{5}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "residual_norm_not_squared_noamp", fixed_shots_to_highest_scored_state = 100000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
+]
+benchmark_curves = []
+
+# the ablation of the method at 14o, as far as it has been run: the headline and the same loop with i.i.d. draws over each state's determinants
+# (1.10 A, replicate 1; exhaustive in the admitted span, so b does not matter). The other arms (uniform allocation over the admitted states,
+# fixed sectors) are runs still to be made.
+[[rounds_decided_during_the_run.policies_after_every_round]]
+name = "ablation_of_the_method_admission_above_1e_3_ha"
+title = "the parts of the method under the variable-rounds loop, $\\epsilon_2 = 10^{-3}$ Ha, $b = 10^{6}$"
+inset = false
+marker_size = 6.0
+legend_columns = 2
+notes = ["I.i.d. sampling: each determinant a state lists is drawn with probability 1/n, whatever its amplitude (a classical control, no prepared state); at 14 orbitals every listed determinant of every admitted state is drawn, so the curve does not depend on $b$; run at 1.10 angstrom only, one seed"]
+arms = [
+    { label = "Adaptive sector admission + adaptive shot allocation", role = "headline", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 1000000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
+    { label = "Adaptive sector admission + i.i.d. sampling over all determinants of a state", role = "flat_draws_with_adaptive_admission", experiment = "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_flat_draws_b_1e5_1e6", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000000 } },
+]
+benchmark_curves = []
