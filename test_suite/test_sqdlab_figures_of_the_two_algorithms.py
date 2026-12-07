@@ -276,7 +276,7 @@ def test_the_policy_figure_draws_the_declared_arms_through_their_rounds(tmp_path
         plt.close('all')
     assert sorted(n.split('_vs_')[-1] for n in made) == ['dimension_en_csf', 'dimension_no_inset_en_csf', 'shots_en_csf']
     text = _by_suffix(made, '_vs_dimension_en_csf')
-    assert 'a curve per arm (Exact PT; highest-scored state gets $b = 10^{4}$; Residual norm' in text.description
+    assert 'a curve per arm (PT; highest-scored state gets $b = 10^{4}$; Residual norm' in text.description
     assert 'Each arm at the smallest $\\epsilon_1$ it ran at ($10^{-6}$ Ha, $10^{-12}$ Ha)' in text.description
     assert any(line.startswith('Setting: the shot allocation scorer and the shot policy') and '$\\epsilon_1$ per arm' in line for line in text.conditions)
 
@@ -290,7 +290,7 @@ def test_a_policy_arm_is_a_design_at_every_factor_or_an_experiment_with_knobs(tm
     with pytest.raises(ConfigError, match='policies_after_every_round\\[0\\].arms\\[0\\]'):
         load_study(tmp_path / 'bad.toml')
     unknown = text.replace('benchmark_curves = []\n', 'benchmark_curves = []\n', 1).replace(
-        '{ label = "Exact PT; highest-scored state gets $b = 10^{4}$", design', '{ label = "x", experiment = "nope", knobs = {} }, { label = "Exact PT; highest-scored state gets $b = 10^{4}$", design', 1)
+        '{ label = "PT; highest-scored state gets $b = 10^{4}$", design', '{ label = "x", experiment = "nope", knobs = {} }, { label = "PT; highest-scored state gets $b = 10^{4}$", design', 1)
     (tmp_path / 'unknown.toml').write_text(unknown)
     with pytest.raises(ConfigError, match='not a declared experiment'):
         load_study(tmp_path / 'unknown.toml')
@@ -345,3 +345,12 @@ def test_hyperparameter_figures_hold_the_other_levels_at_the_headline():
     assert list(tuning.others_held(runs, hypers, held, hypers[0]).index) == [0, 1]       # b free, epsilon_1 and epsilon_2 held
     assert list(tuning.others_held(runs, hypers, held, None).index) == [1]
     assert tuning.at_level(pd.Series([1e-6, 1.0000001e-6, 1e-7]), 1e-6).tolist() == [True, True, False]
+
+
+def test_the_two_cost_figure_names_its_levels_in_their_units_and_keeps_the_decades_of_epsilon_2():
+    """2026-11-29 (owner's idea): the shots and the dimension against one error axis; b in shots, epsilon_2 in Ha on sqrt(D_res), three decades of epsilon_2."""
+    from sqdlab import figures_hyperparameter_tuning as tuning
+    b, _, epsilon_2 = tuning.hyperparameters('fixed_shots_to_highest_scored_state')
+    assert tuning.level_label(b, 10000.0) == '$b = 10^{4}$ shots'
+    assert tuning.level_label(epsilon_2, 1e-6) == '$\\epsilon_2 = 10^{-3}$ Ha'
+    assert tuning.EPSILON_2_DRAWN == (1e-4, 1e-3, 1e-2) and len(set(tuning.LEVEL_COLOURS)) >= 4 and len(set(tuning.LEVEL_MARKERS)) == len(tuning.LEVEL_MARKERS)

@@ -47,7 +47,7 @@ def test_dimension_lines_use_the_set_in_use():
 
 def test_scorer_names_apply_only_to_scorer_levels():
     """``en`` is a scorer and an angle source: the angle-source legend must not read 'Exact PT'."""
-    assert plots.level_label('en', 'method') == 'Exact PT, amplitude access'
+    assert plots.level_label('en', 'method') == 'PT, amplitude access'
     assert plots.level_label('en', 'angles') == 'EN angles'
     assert plots.level_label('en') == 'en' and plots.level_label('en-csf', 'angles') == 'EN-CSF angles'
 

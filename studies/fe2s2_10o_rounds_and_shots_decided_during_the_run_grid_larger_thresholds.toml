@@ -162,7 +162,7 @@ cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_202
 replicates = 7
 methods = ["residual_norm_not_squared"]
 suffix = "grid_highest_scored_state_gets_b_residual_norm_not_squared_three_larger_energy_lowering_thresholds"
-label = "Highest-scored state gets $b$, residual norm not squared: $\\epsilon_1$ = 1e-1, 1e-2, 1e-3 Ha"
+label = "Highest-scored state gets $b$, residual norm: $\\epsilon_1$ = 1e-1, 1e-2, 1e-3 Ha"
 
 [experiment.knobs]
 per_state_seeding = true
@@ -220,7 +220,7 @@ cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_202
 replicates = 7
 methods = ["residual_norm_not_squared"]
 suffix = "grid_highest_scored_state_gets_b_residual_norm_not_squared_two_larger_admission_thresholds"
-label = "Highest-scored state gets $b$, residual norm not squared: $\\epsilon_2 = 10^{-2}, 3.2 \\times 10^{-3}$ Ha"
+label = "Highest-scored state gets $b$, residual norm: $\\epsilon_2 = 10^{-2}, 3.2 \\times 10^{-3}$ Ha"
 
 [experiment.knobs]
 per_state_seeding = true

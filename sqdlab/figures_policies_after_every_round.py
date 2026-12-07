@@ -72,7 +72,9 @@ def rounds_decided_during_the_run_policies_after_every_round(study: Study, data:
             if arm.get('fixed_total_shots'):        # no rounds: a point per shot budget, with its own seeds
                 fixed_means.append(benchmark_after_every_round.fixed_budget_means(rows, float(k)))
                 name = arm['label'].split(' (')[0]
-                fixed_seeds.append(f'Seeds, {name[0].lower() + name[1:]}: {int(rows.groupby(["system", "shots"]).seed.nunique().max())} per shot budget and system')
+                per_budget = rows.groupby(['system', 'shots']).seed.nunique().groupby('shots').max()      # the most seeds of a budget in any system
+                fewer = ', '.join(f'${decided.power_of_ten(float(n))}$ shots: {int(c)}' for n, c in per_budget.items() if c < per_budget.max())
+                fixed_seeds.append(f'Seeds, {name[0].lower() + name[1:]}: {int(per_budget.max())} per shot budget and system' + (f', but {fewer}' if fewer else ''))
                 continue
             parts.append(rows.assign(b=float(k)))           # the round tables key their curves by ``b``: here the arm's index
         if not parts:
@@ -98,7 +100,7 @@ def rounds_decided_during_the_run_policies_after_every_round(study: Study, data:
             for with_inset in insets if AFTER_EVERY_ROUND_AXES[axis].inset != NO_INSET else (True,):
                 made.append(after_every_round_figure(study, output, block['name'], block['title'], systems, axis, means, ends, curves,
                                                      list(block['benchmark_curves']), every_curve, hci, rows, subtitle_text=subtitle_text,
-                                                     setting=setting, epsilon_1_text=epsilon_1_text, what=what, folder='ablations',
+                                                     setting=setting, epsilon_1_text=epsilon_1_text, what=what, folder=block.get('folder', 'ablations'),
                                                      with_inset=with_inset, replicates_extra=fixed_seeds, marker_size=block.get('marker_size', plots.MARKER_SIZE),
                                                      legend_columns=block.get('legend_columns'), plain_name=not block.get('inset', True), notes_extra=block.get('notes', ())))
     return made

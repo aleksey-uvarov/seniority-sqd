@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.text import Text
 from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 from matplotlib.ticker import NullFormatter
@@ -22,6 +23,7 @@ from numpy.typing import ArrayLike
 from en_csf_angle_options import (EN_CSF_ANGLE_CAP_MAGNITUDES, EN_CSF_ANGLE_CAP_RULES, EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES,
                                   en_csf_angle_method)
 from notebooks import plot_style as style
+from . import spin_tags
 from .analysis import restrict, sector_kind_by_condition, sector_kinds
 from .config import Study
 from .registry import KNOBS
@@ -47,23 +49,24 @@ UNNAMED_ANGLES: str | None = None
 # label, colour and marker of each scorer (Wong palette), the same in every figure
 SCORERS: dict[str, tuple[str, str, str]] = {
     'uniform': ('Uniform shot allocation', '#7f7f7f', 'o'),
-    'en': ('Exact PT, amplitude access', style.CB_BLUE, 's'),
-    'en_noamp': ('Exact PT, no amplitude access', style.CB_SKY, 'D'),
+    'en': ('PT, amplitude access', style.CB_BLUE, 's'),
+    'en_noamp': ('PT, no amplitude access', style.CB_SKY, 'D'),
     'en_bandit_loo': ('MLE deflated PT', style.CB_GREEN, '^'),
     'en_bandit_loo_goodturing': ('Good-Turing deflated PT', style.CB_ORANGE, 'v'),
     'en_bandit_block': ('Block leave-out', style.CB_VERMIL, 'd'),
     'uniform_sectors': ('Uniform over the active states', '#CC79A7', 'P'),
-    'residual_norm': ('Residual norm, amplitude access', style.CB_YELLOW, '<'),
-    'residual_norm_noamp': ('Residual norm, no amplitude access', style.CB_YELLOW, '>'),
+    'residual_norm': ('Squared residual norm, amplitude access', style.CB_YELLOW, '<'),
+    'residual_norm_noamp': ('Squared residual norm, no amplitude access', style.CB_YELLOW, '>'),
     # the square root of the residual norm: the same order of the states, other shares of a round
-    'residual_norm_not_squared': ('Residual norm, not squared, amplitude access', '#8c564b', 'h'),
-    'residual_norm_not_squared_noamp': ('Residual norm, not squared, no amplitude access', '#8c564b', 'p'),
+    # owner, 2026-12-03: the not-squared residual norm is plainly "Residual norm"; "not squared" only against the squared one
+    'residual_norm_not_squared': ('Residual norm, amplitude access', '#8c564b', 'h'),
+    'residual_norm_not_squared_noamp': ('Residual norm, no amplitude access', '#8c564b', 'p'),
 }
 # the families of [benchmark.figures] by_scorer; exact PT with and without amplitude access are one
 SCORER_FAMILIES = {'en': 'Exact PT', 'en_noamp': 'Exact PT', 'en_bandit_loo': 'MLE deflated PT',
                    'en_bandit_loo_goodturing': 'Good-Turing deflated PT',
-                   'residual_norm': 'Residual norm', 'residual_norm_noamp': 'Residual norm',
-                   'residual_norm_not_squared': 'Residual norm, not squared', 'residual_norm_not_squared_noamp': 'Residual norm, not squared'}
+                   'residual_norm': 'Squared residual norm', 'residual_norm_noamp': 'Squared residual norm',
+                   'residual_norm_not_squared': 'Residual norm', 'residual_norm_not_squared_noamp': 'Residual norm'}
 # The markers of the benchmark and ablation figures: no two curves of a figure share a shape, and the star (the energy after the orbital
 # rotation) is nothing else's (owner, 2026-11-27). Baselines: s D ^ v; HCI: P X (4 3 for a third and fourth curve); the headline: o >; the other
 # ablation arms reuse P X and 4 3 (no HCI in the ablations): p 4 < 3 P X x 2. Round shapes (o 8 h H) are not told apart at this size: one o only.
@@ -82,7 +85,8 @@ CYCLE = (style.CB_BLUE, style.CB_VERMIL, style.CB_GREEN, style.CB_ORANGE, style.
 HEADLINE_STYLES = {'headline': (('#1F51FF', 'o'), ('#0A2472', '>')), 'fixed_sectors': (('#7B2CBF', 'p'), ('#3C096C', '4')),
                    'flat_draws_within_each_state': (('#00A651', '<'), ('#00563F', '3')),
                    'uniform_shots_over_active_states': (('#FF8C00', 'P'), ('#8B4513', 'X')), 'uniform': (('#E3170A', 'x'),),
-                   'flat_draws_with_adaptive_admission': (('#8C564B', '2'),)}      # brown: the green above is the random-CR baseline's here
+                   'flat_draws_with_adaptive_admission': (('#8C564B', '2'),),      # brown: the green above is the random-CR baseline's here
+                   'winner_takes_it_all': (('#E6A100', 'H'),)}      # the highest-scored state alone gets b (owner, 2026-12-03)
 
 
 def file_prefix(study: Study) -> str:
@@ -392,10 +396,63 @@ def system_title(study: Study, system: str) -> str:
     return study.systems[system].label.replace('\\AA{}', 'Å').replace('\\AA', 'Å').replace('--', '–')
 
 
+def _overlap(boxes: list[Bbox]) -> bool:
+    """Whether any two boxes overlap."""
+    return any(a.overlaps(b) for k, a in enumerate(boxes) for b in boxes[k + 1:])
+
+
+def _shrink_until_apart(fig: Figure, texts: list[Text]) -> None:
+    """Shrink the font of ``texts`` together, by a tenth of its size at a time to 60 %, until none of them overlaps another."""
+    texts = [t for t in texts if t.get_visible() and t.get_text()]
+    sizes = [t.get_fontsize() for t in texts]
+    for factor in (1.0, .9, .8, .7, .6):
+        for text, size in zip(texts, sizes):
+            text.set_fontsize(size * factor)
+        fig.draw_without_rendering()
+        renderer = fig.canvas.get_renderer()
+        if not _overlap([t.get_window_extent(renderer).padded(1.0) for t in texts]):
+            return
+
+
+def fit_colliding_texts(fig: Figure) -> None:
+    """Titles, axis labels and the major tick labels of an axis that overlap each other shrink (to 60 % at most); a tick label still overlapping
+    a kept one is hidden, minor labels first (major labels, then minor ones, each left to right or bottom to top)."""
+    axes = [ax for ax in fig.findobj(lambda a: hasattr(a, 'xaxis') and hasattr(a, 'yaxis')) if ax.get_visible()]      # panels, insets, secondary axes
+    for kind in ('title', 'xaxis', 'yaxis'):
+        _shrink_until_apart(fig, [ax.title if kind == 'title' else getattr(ax, kind).label for ax in axes])
+    for ax in axes:
+        for axis in (ax.xaxis, ax.yaxis):
+            majors = [t.label1 for t in axis.get_major_ticks() if t.label1.get_visible() and t.label1.get_text()
+                      and min(axis.get_view_interval()) <= t.get_loc() <= max(axis.get_view_interval())]
+            fig.draw_without_rendering()
+            renderer = fig.canvas.get_renderer()
+            if _overlap([t.get_window_extent(renderer).padded(1.0) for t in majors]):
+                _shrink_until_apart(fig, majors)
+    fig.draw_without_rendering()
+    renderer = fig.canvas.get_renderer()
+    for ax in axes:
+        for axis in (ax.xaxis, ax.yaxis):
+            low, high = sorted(axis.get_view_interval())
+            kept: list[Bbox] = []
+            for minor in (False, True):
+                ticks = axis.get_minor_ticks() if minor else axis.get_major_ticks()
+                for tick in sorted(ticks, key=lambda t: t.get_loc()):
+                    label = tick.label1
+                    if not label.get_visible() or not label.get_text() or not low <= tick.get_loc() <= high:
+                        continue
+                    box = label.get_window_extent(renderer).padded(1.5)
+                    if any(box.overlaps(other) for other in kept):
+                        label.set_visible(False)
+                    else:
+                        kept.append(box)
+
+
 def save(fig: Figure, path: str | Path) -> None:
-    """Write ``<path>.png`` and ``<path>.pdf`` and close the figure; a decimal point in a system name is not an extension."""
+    """Write ``<path>.png`` and ``<path>.pdf`` and close the figure; a decimal point in a system name is not an extension.
+    Texts that overlap another shrink or hide first."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    fit_colliding_texts(fig)
     for suffix in ('.png', '.pdf'):
         fig.savefig(path.parent / (path.name + suffix), bbox_inches='tight')
     plt.close(fig)
@@ -816,7 +873,7 @@ def legend_below(fig: Figure, axes: np.ndarray, *, columns: int = 3, min_columns
     if not entries:
         return
     labels, moved = shared_legend_parts(list(entries))      # what every curve shares goes to the box (figures.emit reads it from the figure)
-    entries = dict(zip(labels, entries.values()))
+    entries = spin_tags.tag_entries(dict(zip(labels, entries.values())), fig)       # pure or contaminated, after what every curve shares has moved to the box
     fig.legend_entries = dict(entries)          # every entry as the legend states it: legend_into_a_panel may draw them all inside a panel
     fig.shared_legend_parts = [*getattr(fig, 'shared_legend_parts', []), *moved]
     if inside:

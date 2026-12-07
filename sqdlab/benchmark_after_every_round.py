@@ -31,10 +31,11 @@ def policy_blocks(study: Study) -> list[Mapping[str, Any]]:
 
 
 def arm_runs(runs: pd.DataFrame, arm: Mapping[str, Any], study: Study, data: pd.DataFrame | None = None) -> pd.DataFrame:
-    """The runs of one arm: a grid design at the held level of every factor (``runs``: both run tables), or any declared experiment at
+    """The runs of one arm: a grid design at the held level of every factor (``runs``: both run tables), or any declared experiment (or a list of them) at
     the given run-column values (``experiment`` and ``knobs``, read from ``data``, every run of the study): the ablation arms to come."""
     if 'experiment' in arm:
-        rows = data[data['condition'] == study.experiment(arm['experiment']).name] if data is not None and len(data) else pd.DataFrame()
+        named = [arm['experiment']] if isinstance(arm['experiment'], str) else arm['experiment']      # one experiment, or several joined (an arm's runs in two folders)
+        rows = data[data['condition'].isin([study.experiment(n).name for n in named])] if data is not None and len(data) else pd.DataFrame()
         for column, value in arm.get('knobs', {}).items() if len(rows) else ():      # an experiment without runs here: an empty arm, skipped
             rows = rows[is_level(rows[column], value) if isinstance(value, (int, float)) and not isinstance(value, bool) else rows[column] == value]
         return rows

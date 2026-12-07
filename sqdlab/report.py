@@ -19,6 +19,7 @@ from .load import LoadReport, load_runs, load_ucj
 from .references import SystemReference, study_references, attach_errors
 from .layout import REPO_ROOT, display_path, report_lock
 from .provenance import Provenance
+from . import spin_tags
 from .store import MANIFEST, manifest as headline_manifest
 from .extension_points import ReportInputs, analysis_steps
 from . import benchmark, benchmark_curves, figures, plots, power, raw, tables
@@ -97,6 +98,7 @@ def _figures_and_tables(study: Study, output: Path, runs: pd.DataFrame, refs: Ma
                         prefix: str) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     """(figures made, tables made) of the report in ``output``, every file named with ``prefix``."""
     provenance = Provenance.build(study, refs, runs, issues)
+    spin_tags.configure(study, output)
     figures_made = figures.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
     tables_made = tables.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix)
     return figures_made, tables_made

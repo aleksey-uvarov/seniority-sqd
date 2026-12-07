@@ -7,6 +7,7 @@
 #   ablation_adaptive_sectors_uniform_shots_over_the_admitted_states     adaptive sector admission (epsilon_2 = 1e-3 Ha), uniform shots: every admitted state gets b per round
 #   ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b     fixed sectors of seniorities 0, 2, 4, 6 from round 1, exact PT without amplitude access, the highest-scored state gets b
 #   flat draws  adaptive sector admission, exact PT, flat draws within each state (the headline with the draw law changed; owner, 2026-11-26)
+#   winner takes it all  adaptive sector admission, exact PT, only the highest-scored state gets b per round (fixed_shots_to_highest_scored_state_only; owner, 2026-12-01)
 # Arm 1 (uniform shots over the fixed sectors, N fixed, no rounds) is not rerun: stored runs of the final study, already at pi/5.
 # Every other knob is the grid"s highest-scored experiment"s (studies/n2_10o_rounds_and_shots_decided_during_the_run_grid.toml).
 
@@ -190,6 +191,64 @@ en_csf_angle_reference = "previous_round_psi0"
 rounds_policy = "until_energy_lowering_below_threshold"
 rounds_policy_energy_lowering_threshold = [1e-12]
 shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [10000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 3
+cores = 3
+
+[experiment.resources.jobs.sampling]
+default = 3
+
+[experiment.resources.jobs.processing]
+default = 3
+
+[[experiment]]
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2"
+cache_dir = "experiments/ablation_of_the_variable_rounds_loop_2026-11-26/ucsf_cache_n2"
+replicates = 7
+methods = ["en"]
+suffix = "ablation_adaptive_sectors_exact_pt_winner_takes_it_all"
+label = "Adaptive sector admission, exact PT, winner takes it all: only the highest-scored state gets $b = 10^{4}$ per round"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-9"
+ucsf_space = "0-9"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-12]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state_only"
 shots_per_round_policy_fixed_shots = [10000]
 
 [experiment.method_knobs.en]

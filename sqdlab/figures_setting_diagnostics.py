@@ -64,7 +64,7 @@ def seed_counts(systems: list[SystemRuns], seeds: Mapping[str, int]) -> tuple[st
 
 
 ROUND_SCORE_VIEWS: dict[str, RoundScoreView] = {
-    'score': RoundScoreView('Exact PT allocation score', 'Ha', False),
+    'score': RoundScoreView('PT allocation score', 'Ha', False),
     'admission_support_residual_norm': RoundScoreView(r'$\sqrt{D_\mathrm{res}}$', 'Ha', True),
     'admission_two_state_energy_lowering': RoundScoreView(r'$D_\mathrm{2state}$', 'Ha', False)}
 # the sector figures: the sector_shots column, its axis label and the caption's words for it

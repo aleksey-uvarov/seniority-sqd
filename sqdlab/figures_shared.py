@@ -19,6 +19,7 @@ from matplotlib.transforms import blended_transform_factory
 from matplotlib.typing import ColorType
 from numpy.typing import ArrayLike
 from . import plots
+from . import spin_tags
 from . import stats
 from .analysis import main_subset, sector_kinds, shots_label, summarize_cells
 from .benchmark import CURVE, UCJ_SOLVE_COLUMNS, UCJ_SOLVE_SETTINGS, ucj_role, with_ucj_solve_settings
@@ -172,9 +173,11 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
     fixed = [next((new for start, new in (replaced or {}).items() if line.startswith(start)), line) for line in fixed_conditions_lines(study, data)]
     if study is not None and decided.admission_named_by_its_symbol(study) and mentions(fig, fixed + list(notes), '\\epsilon_2'):
         fixed.append(decided.ADMISSION_DEFINITION)          # the admission symbol is defined once in every box that uses it
-    moved = getattr(fig, 'shared_legend_parts', [])
+    if not any(line.startswith('PT:') for line in [*fixed, *notes]) and any(re.search(r'\bPT\b', text.get_text()) for text in fig.findobj(Text)):
+        fixed.append(plots.SHORT_SCORER_NOTE)          # "PT" is named without "exact" and defined once in every box that uses it (owner, 2026-12-06)
+    moved =getattr(fig, 'shared_legend_parts', [])
     counts = (*replicates, *count_lines(moved))
-    lines = [*fixed, *notes, *shared_lines(moved, fixed)]
+    lines = [*fixed, *notes, *shared_lines(moved, fixed), *spin_tags.detail_lines(fig)]
     conditions: tuple[str, ...] = ()
     if not box or (study is not None and study.fixed_conditions_in_caption):        # the counts are in the caption already
         conditions = tuple(lines)

@@ -896,15 +896,16 @@ def rounds_decided_during_the_run_scorer_ratios(study: Study, data: pd.DataFrame
         systems = systems_of(study, runs)
         configuration = [f for f in design['factors'] if f != scorer]
         effects = scorer_ratio_effects(runs, design, scorer, configuration, a, b)
+        quantities = [q for q in RATIO_QUANTITIES if effects[effects.criterion == q[0]].effect.notna().any()]      # a row with no bar is not drawn
         eps1_levels = declared[epsilon_1]['levels'] if epsilon_1 in design['factors'] else [None]
         ramp = colormaps['Purples']
         colors = [ramp_color(ramp, i, len(eps1_levels)) for i in range(len(eps1_levels))]
         groups, blocks, position = bar_groups(declared, shots, epsilon_2 if epsilon_2 in design['factors'] else None, {})
         blocks = [(centre, decided.level_label(declared[epsilon_2], level)) for centre, level in blocks]
         width = .8 / len(eps1_levels)
-        fig, axes = plots.grid(len(RATIO_QUANTITIES), len(systems), panel=(.15 * len(groups) * len(eps1_levels) + 1.3, 2.6), sharey='row')
+        fig, axes = plots.grid(len(quantities), len(systems), panel=(.15 * len(groups) * len(eps1_levels) + 1.3, 2.6), sharey='row')
         for i, system in enumerate(systems):
-            for j, (criterion, label) in enumerate(RATIO_QUANTITIES):
+            for j, (criterion, label) in enumerate(quantities):
                 ax = axes[j, i]
                 mine = effects[(effects.criterion == criterion) & (effects.system.astype(str) == system)]
                 for k, eps1 in enumerate(eps1_levels):
@@ -916,11 +917,11 @@ def rounds_decided_during_the_run_scorer_ratios(study: Study, data: pd.DataFrame
                 ratio_axis(ax, label if i == 0 else '')
                 ax.set_xticks([p for p, _, _ in groups], [tick for _, tick, _ in groups])
                 ax.set_xlim(-.6, position - .4)
-                if j == len(RATIO_QUANTITIES) - 1 and blocks:
+                if j == len(quantities) - 1 and blocks:
                     block_axis(ax, blocks, decided.axis_label(declared[shots]))
                 if j == 0:
                     ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
-        for j in range(len(RATIO_QUANTITIES)):
+        for j in range(len(quantities)):
             ratio_limits(axes[j, :])
         plots.subtitle(fig, scorer_ratio_subtitle(a, b))
         plots.legend_below(fig, axes, columns=len(eps1_levels))

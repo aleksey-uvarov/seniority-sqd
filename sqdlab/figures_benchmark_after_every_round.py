@@ -27,7 +27,7 @@ from .extension_points import figure_family
 # one colour and marker per b, smallest first; no blue for it: the larger b continues the headline's blue
 AFTER_EVERY_ROUND_STYLES: tuple[tuple[str, str], ...] = (('#1F51FF', 'o'), ('#FF8C00', '<'), ('#7B2CBF', 'p'), ('#E3170A', '>'))   # electric blue first (owner, 2026-11-26)
 AFTER_ROTATION_MARKER = plots.AFTER_ROTATION_MARKER
-ABLATIONS = 'ablations'        # the figures folder of the ablations, which draw no HCI
+BENCHMARK = 'benchmark'        # the figures folder that draws HCI; no other folder does (owner, 2026-12-02)
 HCI_INSIDE: tuple[str, ...] = ('HCI',)      # legend entries drawn inside the first panel, not below the figure
 LARGEST_MARKER_SIZE = plots.MARKER_SIZE                       # the curves' markers
 AFTER_ROTATION_MARKER_SIZE = plots.AFTER_ROTATION_MARKER_SIZE      # the star 10 % larger than the largest marker (owner, 2026-11-26)
@@ -311,7 +311,7 @@ def finish_inset(ax: Axes, inset: Axes, window: Window, chem: float | None, spac
 def after_every_round_figure(study: Study, output: Path, name: str, title: str, systems: list[str], axis: str, means: pd.DataFrame,
                              ends: pd.DataFrame, curves_drawn: Sequence[Curve], listed: list[str], every_curve: pd.DataFrame, hci: pd.DataFrame,
                              rows: pd.DataFrame, *, subtitle_text: str | None, setting: str, epsilon_1_text: str, what: str,
-                             folder: str = 'benchmark', with_inset: bool = True, replicates_extra: Sequence[str] = (), marker_size: float = plots.MARKER_SIZE,
+                             folder: str = BENCHMARK, with_inset: bool = True, replicates_extra: Sequence[str] = (), marker_size: float = plots.MARKER_SIZE,
                              legend_columns: int | None = None, plain_name: bool = False, notes_extra: Sequence[str] = ()) -> Made:
     """One figure against ``axis`` (a key of :data:`AFTER_EVERY_ROUND_AXES`): a panel per system, a QSENSE curve per entry of
     ``curves_drawn`` through its rounds, the ``listed`` benchmark curves, one legend and one box.
@@ -328,7 +328,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
     names = {b: benchmark_curves.KIND_NAMES.get(b, benchmark_curves.name(b)) for b in listed}
     spaces = {s: hilbert_space_dimension(study, s) for s in systems}
     mine = {s: (means[means.system.astype(str) == s], ends[ends.system.astype(str) == s]) for s in systems}
-    drawn_hci = view.against_the_dimension and folder != ABLATIONS          # no HCI in the ablations (owner, 2026-11-26)
+    drawn_hci = view.against_the_dimension and folder == BENCHMARK          # HCI only in the benchmarks (owner, 2026-11-26, 2026-12-02)
     mine_hci = {s: (hci[hci.system.astype(str) == s] if len(hci) and drawn_hci else hci.iloc[0:0]) for s in systems}
     mine_curves = {s: (curves[curves.system.astype(str) == s] if len(curves) else curves) for s in systems}
     floors = {s: error_floor(mine[s][0].error_low, mine[s][1].error_after_low, _column(mine_hci[s], 'err')) for s in systems}
@@ -403,7 +403,9 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
                    'QSENSE points with their bars and stars, the benchmark curves, chemical accuracy'
                    + ((', HCI and the FCI dimension' if drawn_hci else ' and the FCI dimension') if view.against_the_dimension else '') + '. ' + inset_text(study, windows, several, view.inset)
                    + ('A baseline\'s product of strings is U x U, U the sampled alpha and beta strings pooled.' if listed else '') + caption)
-    replicates = (f'Seeds, {SQUAD}: {seeds} per curve' + (' and system' if several else ''), *counts, *replicates_extra)
+    fewer = tuple(f'Seeds, {curve_names[float(k)][0].lower() + curve_names[float(k)][1:]}: {n} per system' for k, n in
+                  ends[ends.system.astype(str).isin(systems)].groupby('b').seeds.max().items() if n < seeds and float(k) in curve_names)      # a curve with fewer seeds
+    replicates = (f'Seeds, {SQUAD}: {seeds} per curve' + (' and system' if several else ''), *fewer, *counts, *replicates_extra)
     return emit(fig, output, f'{folder}/{name}_vs_{axis}' + ('' if with_inset or plain_name else '_no_inset'), description, rows,
                 notes=(f'Setting: {setting}', CONFIGURATION_STOP_NOTE, *notes_extra, *note), replicates=replicates,
                 replaced={QSENSE_ENERGIES_LINE: AFTER_EVERY_ROUND_ENERGIES}, plain_titles=True)

@@ -43,9 +43,14 @@ def test_legends_leave_the_study_angle_source_unnamed(monkeypatch):
     assert any('EN-CSF angles unless a legend entry names another source' in line for line in figures_shared.fixed_conditions_lines(None, rows))
 
 
+def test_figures_name_the_scorer_pt_and_define_it_once_in_the_box():
+    """Owner, 2026-12-06: legends and titles say "PT", never "Exact PT"; the box defines it (``plots.SHORT_SCORER_NOTE``, added by ``emit``)."""
+    assert not any('Exact' in label for label, _, _ in plots.SCORERS.values()) and plots.SHORT_SCORER_NOTE.startswith('PT:')
+
+
 def test_scorer_and_uniform_labels():
     assert plots.allocation_label('en_noamp', short=True) == 'shot allocation scorer: PT'
-    assert plots.allocation_label('en_noamp') == 'shot allocation scorer: Exact PT, no amplitude access'
+    assert plots.allocation_label('en_noamp') == 'shot allocation scorer: PT, no amplitude access'
     # named for the allocation across states, not the draws within one (owner, 2026-11-10)
     assert plots.uniform_label(['0-2-4-6']) == r'Uniform shot allocation over the states of $\Omega \in \{0, 2, 4, 6\}$ (non-adaptive)'
     assert plots.allocation_label('uniform_sectors') == 'shot allocation scorer: Uniform over the active states'
@@ -313,11 +318,11 @@ def test_admission_headline_at_two_round_counts_colours_them_apart():
     assert '3 rounds' in three and '5 rounds' in five and ls3 == ls5 == '--' and c3 == plots.scorer_style('en_noamp')[1] and c5 == plots.SPLIT_COLORS[0]
 
 
-def test_a_scorer_name_of_three_comma_pieces_stays_one_legend_part():
-    """2026-11-24: "Residual norm, not squared, no amplitude access" was cut after "Residual norm", so its curve read "Residual norm" and
-    "not squared" went to the box."""
+def test_a_scorer_name_with_commas_stays_one_legend_part():
+    """2026-11-24: a scorer name with commas was cut at its first comma, so part of the name went to the box. The labels lost
+    "not squared" on 2026-12-03 (owner): the squared one is "Squared residual norm"."""
     from sqdlab.plots import label_parts
-    assert label_parts('Residual norm, not squared, no amplitude access; Highest-scored state gets $b$') == [
-        ('', 'Residual norm, not squared, no amplitude access'), ('; ', 'Highest-scored state gets $b$')]
-    assert label_parts('Residual norm, not squared') == [('', 'Residual norm, not squared')]
+    assert label_parts('Squared residual norm, no amplitude access; Highest-scored state gets $b$') == [
+        ('', 'Squared residual norm, no amplitude access'), ('; ', 'Highest-scored state gets $b$')]
+    assert label_parts('Residual norm, no amplitude access') == [('', 'Residual norm, no amplitude access')]
     assert label_parts('Exact PT, no amplitude access, 5 replicates') == [('', 'Exact PT, no amplitude access'), (', ', '5 replicates')]

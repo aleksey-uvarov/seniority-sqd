@@ -11,13 +11,16 @@ from matplotlib import colormaps
 from matplotlib.axes import Axes
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import LogNorm
+from matplotlib.lines import Line2D
+from matplotlib.transforms import blended_transform_factory
+from matplotlib.ticker import LogFormatterSciNotation, LogLocator
 from . import benchmark_after_every_round, plots, stats
 from . import rounds_decided_during_the_run as decided
 from .config import Study
 from .store import read
 from .figures_benchmark_after_every_round import EPSILON_1_ROLE
 from .references import DEFAULT_SOLVER_TOL_HA
-from .figures_shared import (DIMENSION, dimension_lines, emit, ERROR, figure_hci, figure_means, hci_curves, hci_options, hilbert_space_dimension, Made, point_label,
+from .figures_shared import (DIMENSION, dimension_lines, emit, ERROR, figure_means, hilbert_space_dimension, Made, point_label,
                              systems_of)
 from .extension_points import figure_family
 
@@ -30,7 +33,7 @@ COSTS: tuple[tuple[str, str, str], ...] = (('err_after', ERROR, 'error after the
                                            ('shots_used', SHOTS, 'shots'))
 # exact PT is SQuAD's allocation (electric blue, a circle); the residual norm, not squared, is the other scorer the figures draw
 CURVE_STYLES: dict[str, tuple[str, str]] = {'en_noamp': plots.HEADLINE_STYLES['headline'][0], 'residual_norm_not_squared_noamp': ('#8C564B', 'p')}
-NAMES = {'en_noamp': 'Exact PT', 'residual_norm_not_squared_noamp': 'Residual norm, not squared'}
+NAMES = {'en_noamp': 'PT', 'residual_norm_not_squared_noamp': 'Residual norm'}
 SLUGS = {'en_noamp': 'exact_pt', 'residual_norm_not_squared_noamp': 'residual_norm_not_squared'}      # file-name words of the scorers
 FLOOR_LEVELS = ('low', 'middle', 'high')        # the score floor's levels, lowest first
 SEEDS_NOTE = 'A point: the geometric mean over the seeds, with one-SD bars'
@@ -38,6 +41,8 @@ BAR_STYLE = dict(elinewidth=.9, capsize=2.5, capthick=.9, alpha=.65)      # one-
 EPSILON_2_DRAWN = (1e-4, 1e-3, 1e-2)      # the stopping-point figures keep the decades of epsilon_2 (Ha); the half decades fall on them (owner, 2026-11-28)
 BAND_ALPHA = .2      # the dense figures shade the one-SD range of the error instead of drawing a bar per stop (owner, 2026-11-28)
 ERROR_BEFORE = 'Absolute energy error\nbefore rotation (Ha)'
+LEVEL_COLOURS, LEVEL_MARKERS = ('#1F51FF', '#E3170A', '#00A651', '#FF8C00'), ('o', '>', 'p', '<')      # a vivid colour and a marker per level of the hyperparameter drawn
+ERROR_DECREASING = 'Error before rotation (Ha), decreasing $\\rightarrow$'
 DENSE_EPSILON_1 = tuple(10.0 ** (-k / 4) for k in range(4, 49))      # the stops of the dense figures: epsilon_1 from 1e-1 to 1e-12, four a decade
 
 
@@ -146,11 +151,16 @@ def cell_means(rows: pd.DataFrame, keys: list[str], columns: Sequence[str]) -> p
 
 
 def dense_stops(runs: pd.DataFrame, links: pd.DataFrame, round_runs: pd.DataFrame, metrics: pd.DataFrame, scorer: str, b_column: str) -> pd.DataFrame:
-    """The stops :data:`DENSE_EPSILON_1` gives each longest run (epsilon_1 = 1e-12) of ``scorer``, cut retroactively from its rounds: a run ends after the
+    """The stops :data:`DENSE_EPSILON_1` gives each longest run (the smallest epsilon_1 the scorer ran at: 1e-12 at 10 orbitals, 1e-5 at 14; stops below it
+    cannot be cut) of ``scorer``, cut retroactively from its rounds: a run ends after the
     first round that lowers E_0 by less than epsilon_1 (this reproduces every stored stop). Per stop: the error before the rotation (Ha; the
     rotation ran at the stored stops only), the dimension and the shots so far, in the columns of the run table (``err_after`` holds the error
     before the rotation, so the figures share their code)."""
-    longest = runs[(runs[SCORER] == scorer) & at_level(runs[EPSILON_1], 1e-12)].merge(links[['jsonl', 'line', 'run']], on=['jsonl', 'line'], how='inner')
+    smallest = float(runs.loc[runs[SCORER] == scorer, EPSILON_1].min()) if (runs[SCORER] == scorer).any() else np.nan
+    if not np.isfinite(smallest):
+        return pd.DataFrame()
+    stops_drawn = [epsilon_1 for epsilon_1 in DENSE_EPSILON_1 if epsilon_1 >= smallest * (1 - 1e-9)]
+    longest = runs[(runs[SCORER] == scorer) & at_level(runs[EPSILON_1], smallest)].merge(links[['jsonl', 'line', 'run']], on=['jsonl', 'line'], how='inner')
     longest = longest.merge(round_runs[['run', 'E_ref', 'tol']], on='run', how='left')
     key = longest.set_index('run')
     stops = []
@@ -160,7 +170,7 @@ def dense_stops(runs: pd.DataFrame, links: pd.DataFrame, round_runs: pd.DataFram
         info = key.loc[run]
         floor = float(info['tol']) if pd.notna(info['tol']) else DEFAULT_SOLVER_TOL_HA
         error = np.maximum(np.abs(energy - float(info['E_ref'])), floor)
-        for epsilon_1 in DENSE_EPSILON_1:
+        for epsilon_1 in stops_drawn:
             below = np.flatnonzero(lowering < epsilon_1)
             at = int(below[0]) + 1 if len(below) else len(energy) - 1        # the index of the stop's round
             stops.append({'system': str(info['system']), b_column: info[b_column], EPSILON_2: info[EPSILON_2], 'seed': info['seed'], SCORER: scorer,
@@ -169,52 +179,80 @@ def dense_stops(runs: pd.DataFrame, links: pd.DataFrame, round_runs: pd.DataFram
     return pd.DataFrame(stops)
 
 
+def epsilon_1_text(values: Sequence[float], decades_only: bool, full: str | None = None) -> str | None:
+    """A stop's epsilon_1 label: the exponent of a decade alone (``-3``), the levels that stop at the same rounds as ``-1\u2026-2``; ``decades_only`` keeps
+    the powers of ten (the dense figures have four levels a decade); ``full`` ('high' or 'low'): the largest or smallest level written in full."""
+    kept = [v for v in values if not decades_only or np.isclose(np.log10(v), round(np.log10(v)))]
+    if not kept:
+        return None
+    if full:
+        return f'$\\epsilon_1 = {decided.power_of_ten(max(kept) if full == "high" else min(kept))}$'
+    exponents = [f'{np.log10(v):.0f}' if np.isclose(np.log10(v), round(np.log10(v))) else decided.power_of_ten(v) for v in (max(kept), min(kept))]
+    return f'${exponents[0]}$' if exponents[0] == exponents[1] else f'${exponents[0]}$\u2026${exponents[1]}$'
+
+
 def stopping_points(study: Study, data: pd.DataFrame, output: Path, runs: pd.DataFrame, systems: Sequence[str], hypers: Sequence[Hyperparameter],
-                    held: Mapping[str, float], scorer: str, column: str, hci: pd.DataFrame, dense: pd.DataFrame | None = None) -> Made | None:
-    """The error after the rotation against the dimension (``dim``) or the shots (``shots_used``) for one scorer, a row per system and a panel per
-    hyperparameter (b, epsilon_2): a curve per level of it, the other at the headline, through the stops epsilon_1 gives (a run ends after the
-    first round that lowers E_0 by less than epsilon_1, so a larger epsilon_1 is an earlier stop of the same run; owner, 2026-11-28).
-    ``dense``: the stops of :func:`dense_stops` (error before the rotation) instead of the stored runs' (after it)."""
+                    held: Mapping[str, float], scorers: Sequence[str], column: str,
+                    dense: Mapping[str, pd.DataFrame] | None = None) -> Made | None:
+    """The error after the rotation against the dimension (``dim``) or the shots (``shots_used``), a row per system and a panel per hyperparameter
+    (b, epsilon_2): a curve per level of it, colour by level and a marker (and a line style) per scorer, the other hyperparameter at the headline, through
+    the stops epsilon_1 gives (a run ends after the first round that lowers E_0 by less than epsilon_1, so a larger epsilon_1 is an earlier stop of the same
+    run; owner, 2026-11-28). The headline's curve of the first scorer carries the epsilon_1 of every stop in the left panels and its two ends in the right.
+    ``dense``: per scorer the stops of :func:`dense_stops` (error before the rotation) instead of the stored runs' (after it)."""
     b, _, epsilon_2 = hypers
-    rows = runs[(runs[SCORER] == scorer) & runs.system.astype(str).isin(systems)] if dense is None else dense[dense.system.isin(systems)]
-    if rows.empty:
+    tables = {}
+    for scorer in scorers:
+        table = runs[(runs[SCORER] == scorer) & runs.system.astype(str).isin(systems)] if dense is None else dense.get(scorer)
+        if table is not None and len(table):
+            tables[scorer] = table[table.system.astype(str).isin(systems)]
+    if not any(len(table) for table in tables.values()):
         return None
     fig, axes = plots.grid(len(systems), 2, panel=(5.2, 3.8))
     against_dimension = column == 'dim'
     ylabel = ERROR if dense is None else ERROR_BEFORE
-    marker, cmap, used = CURVE_STYLES[scorer][1], colormaps['viridis_r'], []
+    cmap, used = colormaps['viridis_r'], []
     size = plots.MARKER_SIZE if dense is None else .75 * plots.MARKER_SIZE      # more points on a dense curve
     for i, system in enumerate(systems):
-        mine = rows[rows.system.astype(str) == system]
         for j, (vary, hold) in enumerate(((b, epsilon_2), (epsilon_2, b))):
             ax = axes[i, j]
-            own = mine[at_level(mine[hold.column], held[hold.column])]
-            cells = cell_means(own.assign(system=system), [vary.column, EPSILON_1], ['err_after', column])
-            cells = cells[cells.err_after > 0]
-            if vary is epsilon_2:
-                cells = cells[cells[vary.column].map(vary.value).apply(lambda v: any(np.isclose(v, d) for d in EPSILON_2_DRAWN))]
-            if cells.empty:
+            cells = {}
+            for scorer, table in tables.items():
+                own = table[table.system.astype(str) == system]
+                own = own[at_level(own[hold.column], held[hold.column])]
+                found = cell_means(own.assign(system=system), [vary.column, EPSILON_1], ['err_after', column]) if len(own) else own
+                if len(found):
+                    found = found[found.err_after > 0]
+                    if vary is epsilon_2:
+                        found = found[found[vary.column].map(vary.value).apply(lambda v: any(np.isclose(v, d) for d in EPSILON_2_DRAWN))]
+                if len(found):
+                    cells[scorer] = found
+                    used.append(own)
+            if not cells:
                 continue
-            used.append(own)
-            values = cells[vary.column].map(vary.value)
+            values = pd.concat(cells.values())[vary.column].map(vary.value)
             norm = LogNorm(vmin=float(values.min()), vmax=float(values.max()))
-            for level, curve in cells.groupby(vary.column):
-                curve = curve.sort_values(EPSILON_1, ascending=False)      # the earliest stop (the largest epsilon_1) first
-                ends = (curve[EPSILON_1].max(), curve[EPSILON_1].min())      # the levels the curve runs from and to, whatever its points keep
-                curve = curve[~curve[[column, 'err_after']].duplicated()]      # two epsilon_1 levels that stop at the same rounds are one point
-                color = cmap(norm(vary.value(level)))
-                ax.plot(curve[column], curve['err_after'], color=color, marker=marker, markersize=size, markeredgecolor='black',
-                        markeredgewidth=.4, lw=1.1, zorder=3)
-                if dense is None:
-                    plots.error_bars(ax, curve[column], curve['err_after'], ylow=curve['err_after_low'], yhigh=curve['err_after_high'],
-                                     xlow=curve[f'{column}_low'], xhigh=curve[f'{column}_high'], color=color, style=BAR_STYLE)
-                else:
-                    ax.fill_between(curve[column], curve['err_after_low'], curve['err_after_high'], color=color, alpha=BAND_ALPHA, lw=0, zorder=2)
-                if np.isclose(vary.value(level), vary.value(held[vary.column])):      # the headline's curve: where epsilon_1 starts and ends
-                    for end, epsilon_1 in zip((curve.iloc[0], curve.iloc[-1]), ends):
-                        point_label(ax, f'$\\epsilon_1 = {decided.power_of_ten(epsilon_1)}$', (end[column], end['err_after']), color)
+            for k, (scorer, found) in enumerate(cells.items()):
+                marker, line = CURVE_STYLES[scorer][1], '-' if k == 0 else '--'
+                for level, curve in found.groupby(vary.column):
+                    curve = curve.sort_values(EPSILON_1, ascending=False).copy()      # the earliest stop (the largest epsilon_1) first
+                    curve['stop'] = curve.groupby([column, 'err_after'], sort=False).ngroup()      # two epsilon_1 levels that stop at the same rounds are one point
+                    levels = curve.groupby('stop', sort=False)[EPSILON_1].apply(list)
+                    curve = curve.drop_duplicates('stop')
+                    color = cmap(norm(vary.value(level)))
+                    ax.plot(curve[column], curve['err_after'], color=color, marker=marker, markersize=size, markeredgecolor='black',
+                            markeredgewidth=.4, lw=1.1, ls=line, zorder=3)
+                    if dense is None:
+                        plots.error_bars(ax, curve[column], curve['err_after'], ylow=curve['err_after_low'], yhigh=curve['err_after_high'],
+                                         xlow=curve[f'{column}_low'], xhigh=curve[f'{column}_high'], color=color, style=BAR_STYLE)
+                    else:
+                        ax.fill_between(curve[column], curve['err_after_low'], curve['err_after_high'], color=color, alpha=BAND_ALPHA, lw=0, zorder=2)
+                    if k == 0 and np.isclose(vary.value(level), vary.value(held[vary.column])):      # the headline's curve: where epsilon_1 starts and ends
+                        for place, (_, point) in enumerate(curve.iterrows()):
+                            end = place in (0, len(curve) - 1)
+                            text = epsilon_1_text(levels[point['stop']], dense is not None, ('high' if place == 0 else 'low') if end else None)
+                            if text and (j == 0 or end):
+                                point_label(ax, text, (point[column], point['err_after']), color)
             if against_dimension:
-                hci_curves(ax, hci[hci.system.astype(str) == system] if len(hci) else hci, ls=':', **hci_options(study))
                 dimension_lines(ax, study, system, pd.DataFrame())
             plots.loglog(ax, (DIMENSION if against_dimension else SHOTS) if i == len(systems) - 1 else '', ylabel if j == 0 else '', chem=study.chem_acc_ha)
             if j == 0:
@@ -224,20 +262,125 @@ def stopping_points(study: Study, data: pd.DataFrame, output: Path, runs: pd.Dat
     if not used:
         plt.close(fig)
         return None
+    for k, scorer in enumerate(tables if len(tables) > 1 else ()):      # one scorer: the figure's notes name it
+        axes[0, 0].plot([], [], color='0.35', marker=CURVE_STYLES[scorer][1], ls='-' if k == 0 else '--', markeredgecolor='black', markeredgewidth=.4,
+                        label=NAMES[scorer])
     plots.place_point_labels(fig)
-    plots.legend_below(fig, axes, columns=2)
+    plots.legend_below(fig, axes, columns=len(tables) + 1)
     where = 'dimension' if against_dimension else 'shots'
     text = setting_text(study, held, b.column)
     kind = 'after the rotation (the runs\' own stops)' if dense is None else ('before the rotation, every stop cut from the longest runs\' rounds: '
                                                                               'epsilon_1 from $10^{-1}$ to $10^{-12}$, four per decade')
+    names = ' and '.join(NAMES[s] for s in tables)
+    labels = ('every stop of the headline\'s curve is labelled in the left panels with the exponent of its $\\epsilon_1$ (Ha)' + (', the decades only' if dense is not None else '')
+              + ' ($-1\u2026-2$: the levels that stop at the same rounds), its two ends in full, and the two ends alone in the right panels')
     description = (f'{", ".join(plots.system_title(study, s) for s in systems)}: the error {kind} against the {where} of the run, shots '
-                   f'allocated by {NAMES[scorer]}, the highest-scored policy; a row per system. Left: a curve per $b$ ($\\epsilon_2$ at the headline); '
+                   f'allocated by {names} (a marker each: {", ".join(f"{NAMES[s]} {chr(40)}{CURVE_STYLES[s][1]}{chr(41)}" for s in tables)}; the first solid, the next dashed), '
+                   f'the highest-scored policy; a row per system. Left: a curve per $b$ ($\\epsilon_2$ at the headline); '
                    f'right: a curve per $\\epsilon_2$ in the decades $10^{{-4}}$, $10^{{-3}}$, $10^{{-2}}$ Ha ($b$ at the headline); the headline is {text}. A curve joins the stops $\\epsilon_1$ gives, from '
                    '$\\epsilon_1 = 10^{-1}$ (the earliest) to $10^{-12}$ (the latest), a larger $\\epsilon_1$ stopping the same run after an earlier '
-                   'round (two levels that stop at the same rounds are one point); the headline\'s curve names its two ends. '
-                   + (f'{SEEDS_NOTE}, faint. ' if dense is None else 'A point: the geometric mean over the seeds; the shaded band: one SD of the error. ') + ('HCI and the FCI dimension are drawn. ' if against_dimension else '') + EPSILON_1_ROLE + '.')
+                   f'round; {labels}. '
+                   + (f'{SEEDS_NOTE}, faint. ' if dense is None else 'A point: the geometric mean over the seeds; the shaded band: one SD of the error. ') + ('The FCI dimension is drawn. ' if against_dimension else '') + EPSILON_1_ROLE + '.')
     chosen = pd.concat(used)[['jsonl', 'line']].drop_duplicates()
-    return emit(fig, output, f'{FOLDER}/stopping_points{"" if dense is None else "_dense"}_{SLUGS[scorer]}_vs_{where}', description, data.merge(chosen, on=['jsonl', 'line']),
+    return emit(fig, output, f'{FOLDER}/stopping_points{"" if dense is None else "_dense"}{"_" + SLUGS[scorers[0]] if len(scorers) == 1 else ""}_vs_{where}', description, data.merge(chosen, on=['jsonl', 'line']),
+                notes=(*((f'Shot allocation scorer: {NAMES[scorers[0]]}',) if len(tables) == 1 else ()), f'Headline: {text}', 'Highest-scored state gets $b$ shots each round'), plain_titles=True)
+
+
+def level_label(hyper: Hyperparameter, level: Any) -> str:
+    """A level in a legend: b in shots, epsilon_2 in Ha."""
+    name = '\\epsilon_2' if hyper.column == EPSILON_2 else 'b'
+    return f'${name} = {decided.power_of_ten(hyper.value(level))}$' + (' Ha' if hyper.column == EPSILON_2 else ' shots')
+
+
+def labelled_at_one_and_three(axis: Any, low: float, high: float) -> None:
+    """A log axis labelled at 1 and 3 per decade (at 1 only over more than three decades)."""
+    axis.set_minor_locator(LogLocator(subs=(3,) if high < 1e3 * low else (), numticks=20))
+    axis.set_minor_formatter(LogFormatterSciNotation(minor_thresholds=(20, 20)))
+
+
+def error_axis(ax: Axes, x: bool = True) -> None:
+    """A log error axis falling to the right; the y axis is labelled as the x axis is. ``x`` False: a twin axis, whose x axis is its parent's."""
+    if x:
+        ax.set_xscale('log')
+        labelled_at_one_and_three(ax.xaxis, *sorted(ax.get_xlim()))
+        if not ax.xaxis_inverted():
+            ax.invert_xaxis()
+    labelled_at_one_and_three(ax.yaxis, *ax.get_ylim())
+
+
+def error_against_both_costs(study: Study, data: pd.DataFrame, output: Path, systems: Sequence[str], hypers: Sequence[Hyperparameter],
+                             held: Mapping[str, float], scorer: str, dense: pd.DataFrame, vary: Hyperparameter) -> Made | None:
+    """One panel per system: the shots (left axis, filled markers, solid lines) and the dimension (right axis, open markers, dashed lines) of the same
+    stops against the error before the rotation (x, falling to the right), a colour and a marker per level of ``vary`` (b or epsilon_2), the other
+    hyperparameter at the headline (owner's layout, 2026-11-29). epsilon_2 = 1e-4 Ha coincides with 1e-3 Ha: its markers are larger and drawn under 1e-3 Ha's."""
+    b, _, epsilon_2 = hypers
+    hold = epsilon_2 if vary is b else b
+    rows = dense[dense.system.isin(systems)]
+    if rows.empty:
+        return None
+    every_level = sorted(level for level in rows[vary.column].unique() if vary is not epsilon_2 or any(np.isclose(vary.value(level), d) for d in EPSILON_2_DRAWN))
+    fig, axes = plots.grid(1, len(systems), panel=(5.8, 4.4))
+    used, shots_axes = [], []
+    for i, system in enumerate(systems):
+        ax, ax2 = axes[0, i], axes[0, i].twinx()
+        own = rows[(rows.system == system) & at_level(rows[hold.column], held[hold.column])]
+        cells = cell_means(own, [vary.column, EPSILON_1], ['err_after', 'shots_used', 'dim'])
+        cells = cells[(cells.err_after > 0) & cells[vary.column].isin(every_level)]
+        if cells.empty:
+            continue
+        used.append(own)
+        handles = []
+        for k, level in enumerate(every_level):
+            curve = cells[cells[vary.column] == level].sort_values(EPSILON_1, ascending=False)
+            if curve.empty:
+                continue
+            ends = (curve[EPSILON_1].max(), curve[EPSILON_1].min())      # read before two levels that stop at the same rounds become one point
+            curve = curve[~curve[['err_after', 'shots_used', 'dim']].duplicated()]
+            color, marker = LEVEL_COLOURS[k], LEVEL_MARKERS[k]
+            headline = bool(np.isclose(vary.value(level), vary.value(held[vary.column])))
+            ring = vary is epsilon_2 and bool(np.isclose(vary.value(level), 1e-4))      # coincides with 1e-3 Ha: a larger ring under it
+            shots = dict(color=color, marker=marker, markersize=plots.MARKER_SIZE + (3 if ring else 0), lw=1.1, markeredgecolor='black',
+                         markeredgewidth=.35, zorder=2 if ring else 3)
+            dimension = dict(color=color, marker=marker, markersize=plots.MARKER_SIZE + (3 if ring else 0), lw=1.1, linestyle='--', markerfacecolor='none',
+                             markeredgecolor=color, markeredgewidth=1.0, zorder=2)
+            ax.plot(curve['err_after'], curve['shots_used'], **shots)
+            ax2.plot(curve['err_after'], curve['dim'], **dimension)
+            handles.append(Line2D([], [], label=level_label(vary, level) + (' (headline)' if headline else ''), **shots))
+            if headline:
+                for end, epsilon_1 in zip((curve.iloc[0], curve.iloc[-1]), ends):
+                    point_label(ax, f'$\\epsilon_1 = {decided.power_of_ten(epsilon_1)}$', (end['err_after'], end['shots_used']), color)
+        if i == 0:
+            shared_handles = handles
+        ax.set(yscale='log', ylabel='Shots\n(solid, filled)' if i == 0 else '')      # the outer panels carry the axis labels
+        ax2.set(yscale='log', ylabel=DIMENSION + '\n(dashed, open)' if i == len(systems) - 1 else '')
+        error_axis(ax)
+        error_axis(ax2, x=False)
+        ax.set_xlabel(ERROR_DECREASING)
+        plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=True)
+        fci = hilbert_space_dimension(study, system)
+        plots.reference_line(ax2, fci, '', vertical=False, color='black')
+        ax.annotate('FCI dimension', (.02, fci), xycoords=blended_transform_factory(ax.transAxes, ax2.transData), xytext=(0, 2), textcoords='offset points',
+                    ha='left', va='bottom', fontsize=plots.REFERENCE_SIZE, color='black')      # the empty top left (the curves end at the top right); on ax: the names avoid it
+        ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE, loc='right')
+        shots_axes.append(ax)
+    if not used:
+        plt.close(fig)
+        return None
+    fig.legend(handles=shared_handles, loc='outside lower center', ncol=len(shared_handles), fontsize=plots.LEGEND_SIZE * .9, frameon=False)
+    plots.place_point_labels(fig)
+    text = setting_text(study, held, b.column)
+    description = (f'{", ".join(plots.system_title(study, s) for s in systems)}: the shots (left axis, filled markers, solid lines) and the subspace dimension '
+                   f'(right axis, open markers, dashed lines) of the same stops against the error before the rotation (x axis, decreasing to the right), shots '
+                   f'allocated by {NAMES[scorer]}, the highest-scored policy; a panel per system, side by side. A colour and a marker per level of ${vary.name.replace("epsilon_2", chr(92) + "epsilon_2")}$'
+                   f'{" in the decades $10^{-4}$, $10^{-3}$, $10^{-2}$ Ha" if vary is epsilon_2 else ""} ({hold.label.split(" (")[0]} at the headline: {text}). '
+                   'The two y axes are independent, so where a shots curve crosses a dimension curve nothing is meant. A curve joins the stops $\\epsilon_1$ gives, from '
+                   '$\\epsilon_1 = 10^{-1}$ (the earliest) to $10^{-12}$ (the latest); a line joins two stops and nothing was measured between them (the long first '
+                   'segments are the first rounds); every curve ends at its longest run, so a curve that stops early (a small $b$) ran out of rounds, it has not converged; '
+                   'a point averages seeds that may stop at different rounds; the headline level\'s curve names its two ends. '
+                   + ('The larger markers: $\\epsilon_2 = 10^{-4}$ Ha, where one surrounds a marker of $10^{-3}$ Ha the two curves coincide. ' if vary is epsilon_2 else '')
+                   + 'A point: the geometric mean over the seeds. ' + EPSILON_1_ROLE + '.')
+    chosen = pd.concat(used)[['jsonl', 'line']].drop_duplicates()
+    return emit(fig, output, f'{FOLDER}/error_against_shots_and_dimension_by_{vary.name}_{SLUGS[scorer]}', description, data.merge(chosen, on=['jsonl', 'line']),
                 notes=(f'Shot allocation scorer: {NAMES[scorer]}', f'Headline: {text}', 'Highest-scored state gets $b$ shots each round'), plain_titles=True)
 
 
@@ -302,17 +445,22 @@ def hyperparameter_tuning(study: Study, data: pd.DataFrame, output: Path) -> lis
     scorers = [s for s in CURVE_STYLES if s in set(runs[SCORER].dropna()) and s in (decided.allocation_scorers_drawn(study) or CURVE_STYLES)]
     highest = runs[runs['design'] == HIGHEST]
     systems = systems_of(study, highest)
-    hci, made = figure_hci(output), []
+    made = []
     if held is not None:
         made += [figure for system in systems if (figure := one_at_a_time(study, data, output, highest, system, held, hypers, scorers))]
     if held is not None:
         links, round_runs, metrics = read(output, 'round_run_links'), read(output, 'round_runs'), read(output, 'round_metrics')
         dense = {scorer: dense_stops(highest, links, round_runs, metrics, scorer, hypers[0].column) for scorer in scorers} if len(metrics) else {}
         dense = {scorer: table for scorer, table in dense.items() if len(table)}      # a scorer without a run at epsilon_1 = 1e-12 has no dense stops
+        twin_axes = study.sections.get('benchmark', {}).get('figures', {}).get('hyperparameter_twin_axes', True)      # the twin-axes pair: opt out per study
+        for scorer in scorers if twin_axes else []:
+            for vary in (hypers[0], hypers[2]):
+                if scorer in dense and (figure := error_against_both_costs(study, data, output, systems, hypers, held, scorer, dense[scorer], vary)):
+                    made.append(figure)
         for scorer in scorers:
             for column in ('dim', 'shots_used'):
-                for table in (None, dense[scorer]) if scorer in dense else (None,):
-                    if figure := stopping_points(study, data, output, highest, systems, hypers, held, scorer, column, hci, table):
+                for table in (None, dense) if dense else (None,):
+                    if figure := stopping_points(study, data, output, highest, systems, hypers, held, [scorer], column, table):
                         made.append(figure)
     if figure := score_floor(study, data, output, runs, systems, scorers):
         made.append(figure)

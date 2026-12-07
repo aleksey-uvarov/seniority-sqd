@@ -52,7 +52,7 @@ ROUND_SCORE_TEXT: dict[str, RoundScoreText] = {
         'Shot allocation score',
         'the shot allocation score of every active state (rounds 2..R; the run\'s allocation scorer, '
         'exact PT here: the Epstein-Nesbet lowering, against psi_0 of the previous round, of the state\'s determinants not yet drawn), Ha',
-        'exact PT allocation score', 'Ha'),
+        'PT allocation score', 'Ha'),
     'admission_support_residual_norm': RoundScoreText(
         'Sector admission score D_res',
         'the sector admission score D_res of every candidate state: the sum, '

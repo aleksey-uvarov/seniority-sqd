@@ -99,7 +99,7 @@ def test_ablation_residuals_say_what_they_pool(tmp_path):
     ablate.run(replace(study('fe2s2'), sections={'ablation': [spec]}, held_fixed={}), frame, output_dir=tmp_path)     # the runs are R = 3, the study's default R = 9
     residuals = pd.read_csv(tmp_path / 'csv' / 'ablation_residuals.csv')
     assert {'ablation', 'residual', 'system', 'rounds', 'scorer', 'senset', 'shots'} <= set(residuals)
-    assert figures_ablations_and_comparisons.residual_label(residuals) == 'R=3; scorer Exact PT, amplitude access/Exact PT, no amplitude access; system fe2s2; set 0-2-4-6-8-10'
+    assert figures_ablations_and_comparisons.residual_label(residuals) == 'R=3; scorer PT, amplitude access/PT, no amplitude access; system fe2s2; set 0-2-4-6-8-10'
 
 
 def test_an_ablation_without_data_prints_a_note_instead_of_skipping_silently(tmp_path, capsys):

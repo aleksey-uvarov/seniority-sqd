@@ -54,10 +54,10 @@ class Method:
 
 METHODS: dict[str, Method] = {m.key: m for m in (
     Method("uniform", "Uniform shot allocation", "baseline"),
-    Method("en", "Exact PT", "oracle", amp_access=True, gauge_sensitive=True),
-    Method("residual_norm", "Residual norm", "oracle", amp_access=True),
+    Method("en", "PT", "oracle", amp_access=True, gauge_sensitive=True),
+    Method("residual_norm", "Squared residual norm", "oracle", amp_access=True),
     # the square root of residual_norm's score: the same order of the states, other shares of a round
-    Method("residual_norm_not_squared", "Residual norm, not squared", "oracle", amp_access=True),
+    Method("residual_norm_not_squared", "Residual norm", "oracle", amp_access=True),
     Method("en_bandit_loo", "Deflated PT (MLE)", "bandit", gauge_sensitive=True),
     Method("en_bandit_loo_goodturing", "Deflated PT (Good--Turing)", "bandit", gauge_sensitive=True),
     Method("en_bandit_block", "Full-batch leave-out", "bandit"),

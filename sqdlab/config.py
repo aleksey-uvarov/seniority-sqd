@@ -553,9 +553,9 @@ def _declared_and_extension_levels(factor: Mapping[str, Any]) -> list[Any]:
 
 def _check_benchmark_figures(raw: Mapping[str, Any], tags: set[str]) -> None:
     """Check ``[benchmark.figures]``."""
-    figures = _check_keys(raw, "benchmark.figures", (), ("by_angles", "by_scorer", "filter", "drop_replicate_points", "font_scale"))
-    if not all(isinstance(figures.get(key, True), bool) for key in ("by_angles", "by_scorer", "drop_replicate_points")):
-        raise ConfigError("benchmark.figures.by_angles, by_scorer and drop_replicate_points must be true or false")
+    figures = _check_keys(raw, "benchmark.figures", (), ("by_angles", "by_scorer", "filter", "drop_replicate_points", "font_scale", "spin_tags", "hyperparameter_twin_axes"))
+    if not all(isinstance(figures.get(key, True), bool) for key in ("by_angles", "by_scorer", "drop_replicate_points", "spin_tags", "hyperparameter_twin_axes")):
+        raise ConfigError("benchmark.figures.by_angles, by_scorer, drop_replicate_points, spin_tags and hyperparameter_twin_axes must be true or false")
     scale = figures.get("font_scale", 1.15)
     if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0 < scale <= 5:
         raise ConfigError("benchmark.figures.font_scale must be a number in (0, 5]: every text size of the figures, 1.15 by default")
@@ -603,7 +603,7 @@ def _check_benchmark_ucj(benchmark: Mapping[str, Any]) -> None:
 
 def _check_benchmark_hci(raw: Mapping[str, Any], frames: set[str]) -> None:
     """Check ``[benchmark.hci]``: its thresholds, frames and seeds."""
-    hci = _check_keys(raw, "benchmark.hci", ("frames", "eps"), ("seeds", "af_valid_frames", "tol", "lines", "labelled_eps", "singlet"))
+    hci = _check_keys(raw, "benchmark.hci", ("frames", "eps"), ("seeds", "af_valid_frames", "tol", "lines", "labelled_eps", "singlet", "spin_table"))
     if not isinstance(hci.get("singlet", False), bool):
         raise ConfigError("benchmark.hci.singlet must be true or false (true: the grid also with the singlet enforced, drawn beside it)")
     eps = hci["eps"]
@@ -938,7 +938,7 @@ def _check_policies_after_every_round(blocks: Iterable[Mapping[str, Any]], desig
     names: set[str] = set()
     for i, raw in enumerate(blocks):
         where = f"rounds_decided_during_the_run.policies_after_every_round[{i}]"
-        block = _check_keys(raw, where, ("name", "title", "arms", "benchmark_curves"), ("inset", "marker_size", "legend_columns", "notes"))
+        block = _check_keys(raw, where, ("name", "title", "arms", "benchmark_curves"), ("inset", "marker_size", "legend_columns", "notes", "folder"))
         if not re.fullmatch(r"[a-z0-9_]+", str(block["name"])) or block["name"] in names:
             raise ConfigError(f"{where}.name must be lowercase letters, digits and underscores (it names the figure files), one per block")
         names.add(block["name"])
@@ -948,7 +948,8 @@ def _check_policies_after_every_round(blocks: Iterable[Mapping[str, Any]], desig
             if "experiment" in raw_arm:
                 # an arm of any declared experiment (the ablation arms to come), selected by run-column values
                 arm = _check_keys(raw_arm, f"{where}.arms[{k}]", ("label", "experiment"), ("knobs", "role", "fixed_total_shots"))
-                if conditions is not None and arm["experiment"] not in conditions:
+                named = [arm["experiment"]] if isinstance(arm["experiment"], str) else list(arm["experiment"])      # one experiment, or several joined
+                if conditions is not None and not set(named) <= conditions:
                     raise ConfigError(f"{where}.arms[{k}].experiment: not a declared experiment ({arm['experiment']})")
                 _check_columns(arm.get("knobs", {}), _RUN_COLUMNS, f"{where}.arms[{k}].knobs")
                 continue

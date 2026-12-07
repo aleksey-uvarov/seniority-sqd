@@ -674,9 +674,9 @@ D5 = { experiment = "n2_10o_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-
 
 [[rounds_decided_during_the_run.decision]]
 name = "allocation_scorer"
-title = "Shot allocation scorer: exact PT or the residual norm (the figures: not squared)"
+title = "Shot allocation scorer: PT or the residual norm"
 kind = "paired"
-levels = ["Exact PT", "Residual norm", "Residual norm, not squared"]
+levels = ["PT", "Squared residual norm", "Residual norm"]
 series = [{ label = "Highest-scored state gets $b = 10^4$", arms = ["A2", "D2", "D3"] },
           { label = "Lowest-scored funded state gets $b = 10$ with a score floor (exact PT: 1e-6 Ha; the residual norm: 1e-3 Ha on its square root)", arms = ["A5", "D4", "D5"] }]
 

@@ -158,12 +158,12 @@ was a real bug (see `21_CODE__BUG_LEDGER.md`).
 
 | function | responsibility |
 |---|---|
-| `build_seniority_reference_state` | `psi_ref` = lowest-diagonal-energy CSF of the chosen sector (full diagonalization at Ω_max); `--theta_ref_seniority`, default Ω_max |
+| `build_seniority_reference_state` | `psi_ref` = lowest-diagonal-energy CSF of the chosen sector (full diagonalization at Ω_max); `--theta_ref_seniority`, default Ω_max. Under sector admission `main.seed_selection_and_reference` builds it only when a seed CSF has a selected pair (never at Ω_max: no doubly occupied or no empty active orbital), bug ledger O-55 |
 | `build_hf_reference_state` | DEPRECATED (`--theta_ref_hf`; emits a deprecation warning, `per_csf_thetas.py`) |
-| `build_donor_theta_table`, `_seed_donor_table_with_psi_ref`, `donor_theta`, `connected_donor_seniorities` | "donor" tier: borrow the |c1|-weighted mean angle from CSFs connected to `psi_ref`; `psi_ref`'s own angles seeded and clipped to ±π/4 |
+| `build_donor_theta_table`, `_seed_donor_table_with_psi_ref`, `donor_theta`, `connected_donor_seniorities` | "donor" tier: borrow the |c1|-weighted mean angle from CSFs connected to `psi_ref`; `psi_ref`'s own angles seeded and clipped to ±π/4. The fixed sectors build the table from the canonical CSFs of every connected seniority; the seed under sector admission and the ψ₀-referenced states (`compute_per_csf_thetas(donors_from_these_csfs=True)`) build it from the direct rows of the states being built, `psi_ref`'s own rows seeded as before (O-55) |
 | `_eval_one_csf`, `_zero_reason`, `theta_from_coefs` | per-row c1/c2, reason strings for exported CSVs |
 | `clip_to_quarter_pi`, `clip_angle` | sign(x)·min(\|x\|, π/4): forms psi_ref's own row and the donor entries seeded from it (`d599f783`), and since 2026-10-20 caps every returned angle after the donor mean (`theta_summary["capped"]`, bug ledger O-31; its exact zeros on Fe2S2: O-36). Since 2026-11-11 `compute_per_csf_thetas` clips with `clip_angle(x, cap)` at its `angle_cap` (default `THETA_CAP` = π/4), the same cap in all three places |
-| `format_theta_summary`, `print_theta_summary` | the `[THETA] direct=… donor=… pool=… discarded=…` stderr line, cached in the UCSF manifest; since 2026-10-15 (branch `sector-admission`) it ends with `intruders_direct=… intruders_donor=…`, since 2026-10-20 with `capped=…` (`unrecorded` for older cache entries) |
+| `format_theta_summary`, `print_theta_summary` | the `[THETA] direct=… donor=… pool=… discarded=…` stderr line, cached in the UCSF manifest; since 2026-10-15 (branch `sector-admission`) it ends with `intruders_direct=… intruders_donor=…`, since 2026-10-20 with `capped=…` (`unrecorded` for older cache entries); since 2026-12-03 a seed under sector admission has `ref=not_built_no_seed_pair` in place of `ref_sen=… ref_ndets=… E_ref=…` when no seed CSF has a pair, and ends with `donors=seed_states` when it has (the sweep driver's `_THETA_RE` reads all three forms) |
 | `intruder_coefficients` | which of a row's c1/c2 has a state below E_ref (positive denominator; sign-only, bug ledger O-26); the `intruder` column of `csf_pair_selection.csv` |
 
 Tiers: `direct`, `donor`, `pool` (only with `--supplement_en_by_mp2`, kept "only for reproducing pre-existing runs",
@@ -187,6 +187,14 @@ computing with the donor seniority sectors' canonical CSFs, the default donor so
 `stamped_pair_selection` / `write_pair_selection` / `read_pair_selection` keep `main.compute_pair_selection`'s result in the UCSF
 cache entry (`pair_selection.pkl`, written into the entry before `csf_ucsf_cache.save_entries` publishes it, `write_extra_files`);
 a psi_0-referenced run whose entry lacks it refuses to start.
+
+**The seed's angles under sector admission (since 2026-12-03, bug ledger O-55).** `main.seed_selection_and_reference` selects the pairs of the
+seed CSFs first (the pair orders admission accepts depend on the sector alone), and builds `psi_ref` only when some seed CSF has a selected pair.
+A seed at Ω_max never has one, so no dense reference (336,336 CSFs at (22e,16o)) and no angle code run: `UCSFs_from_pair_amplitudes` with
+`psi_ref=None` and no pair returns the states with empty angle lists. A seed with pairs borrows donors from the seed states' own direct rows only
+(`donors_from_these_csfs=True`), so no list of other sectors is built; a UCSF cache entry read under admission whose summary holds donor angles is
+refused (`main.refuse_a_cached_seed_built_with_donors`). The cache key is unchanged. The fixed sectors (no `--sector_admission_scorer`) keep the
+dense reference and the donor lists.
 
 Investigated and kept off `main`: angles read off the exact FCI vector ("oracle" angles), alternative rules for
 psi_ref's own angles, and a psi_ref orthogonal to the sampled spin coupling (`docs/solved/`).
@@ -248,7 +256,8 @@ are deduplicated on the fly by their integer key `sd[1][0]` (`main.py`).
 
 **Sector admission (since 2026-11-18, `f15a2c67`, `afa5079b`, `b26c1d51`; the only admission path, and the only way the set
 of funded sectors changes over a run).**
-With `--sector_admission_scorer`, `main.py` builds the states of the seed sectors only (`--initial_sectors`). No list of
+With `--sector_admission_scorer`, `main.py` builds the states of the seed sectors only (`--initial_sectors`): the seed's reference is built only when
+a seed state has a selected pair, and its donors are the seed states' own rows (§3.3, bug ledger O-55). No list of
 every sector and no state of a sector that is not admitted exists. Each round after the first:
 
 | step | where | cost |
@@ -288,8 +297,8 @@ round 1 b shots per seed state, later rounds scored first and then sized; a stat
 (the fixed mode keeps `choice`, so stored runs rerun draw for draw); a round that funds no state is recorded with 0 shots and
 ends the run (`no_score_left`); a failed solve ends it (`no_ground_state`, decided in the loop since 2026-11-26, so no rounds rule has
 to check for a missing E0); no round is refused for having fewer shots than admitted states. A round past 2^63 − 1 shots (numpy's
-multinomial), which only b_min without a floor reaches, is refused with the floor named (`_shots_of_round`), and a round past 2^53 shots, or one whose
-float split misses its shots (possible near 2^52), is split in exact integers (`_split_score_driven_round`,
+multinomial), which only b_min without a floor reaches, is refused with the floor named (`_shots_of_round`), and a round past 2^40 shots, or one whose
+float split misses its shots, is split in exact integers (`_split_score_driven_round`,
 `_distribute_weighted_exactly`; every other round the float split, unchanged; bug ledger R-53). The scorers the threshold
 policy refuses (the bandit scorers; `uniform_sectors` without admission) are rules of `round_policy_option_errors` since 2026-11-26
 (`allocation_scorer`, `sector_admission`; not checked for a `--read_only` run), which main.py and the driver both call (R-55); the
@@ -888,7 +897,10 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   dimension, shots), a bar per level at every (epsilon_2, b) combination (for the epsilon_2 decision: (scorer, b)), the other factors at
   their reference levels (one configuration, 7 seeds), and last every setting at once; the curves through b stay. Legend entries keep a
   scorer name of three comma pieces whole (`plots.continues_a_comma_name`; until 2026-11-24 the not-squared residual norm's curve read
-  "Residual norm", its "not squared" in the box). epsilon_2 is written by its square root alone, in Ha (owner, 2026-11-24: "just put it
+  "Residual norm", its "not squared" in the box). Naming convention (owner, 2026-12-03, official and latest): the residual norm, not squared,
+  is just "Residual norm" in every legend, box, axis and caption of the ablation, benchmark and hyperparameter figures; "not squared" is
+  written only where it is compared against the squared residual norm (labelled "Squared residual norm"). Reports rendered before
+  2026-12-03 (the grid reports, tables and csv of the 10o reports) may still say "Residual norm, not squared". epsilon_2 is written by its square root alone, in Ha (owner, 2026-11-24: "just put it
   in Hartrees"; `level_label`/`tick_label`/`axis_label` of a factor with `square_root_unit`: `$\sqrt{\epsilon_2} = 10^{-3}$ Ha`), and the
   first-run labels say `$\sqrt{D_\mathrm{res}}$ > 1e-3 Ha` (the D_res-or-its-root decision keeps `D_res > 1e-6 Ha^2`, its point).
   The box of a new-loop figure leaves out exploration and adaptation (`NOT_USED_BY_RUNS_DECIDED_DURING_THE_RUN`: main.py requires 0 and
@@ -909,13 +921,19 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   `_no_inset` twin of every inset figure; the method's curve "SQuAD" (spelled out once in the box) in electric blue with its b, epsilon_1 and
   epsilon_2 in the legend (`plots.part_kind` keys a math part by its symbol, `plots.LEGEND_KEEPS`); the after-rotation star 10 % larger than
   the largest marker; HCI points labelled by their threshold and HCI's legend entry inside the first panel (`plots.legend_below(inside=)`);
-  panel titles the system name alone (`emit(plain_titles=True)`), no subtitle; the vertical dimension line "FCI dimension". epsilon_2 is
+  panel titles the system name alone (`emit(plain_titles=True)`), no subtitle; the vertical dimension line "FCI dimension"; HCI only in the
+  benchmark folder, never in `ablations/` or `hyperparameter_tuning/` (owner, 2026-11-26 and 2026-12-02; `after_every_round_figure(folder=)`
+  defaults to `BENCHMARK` and draws HCI only there); a curve with fewer seeds than SQuAD gets its own box line ("Seeds, winner takes it all: 5
+  per system"), a fixed-N arm lists the budgets with fewer seeds than its others; the exact-PT scorer is named "PT" in every legend, title
+  and study label, never "Exact PT" (owner, 2026-12-06: `plots.SCORERS`, `figures_hyperparameter_tuning.NAMES`, the labels of the studies
+  reported in December), and `figures_shared.emit` adds the box line `plots.SHORT_SCORER_NOTE` ("PT: exact PT shot allocation ...") to every
+  figure whose text names PT; `plots.SCORER_FAMILIES` keeps "Exact PT" because it is a file-name slug. epsilon_2 is
   written in Ha on the residual norm everywhere (`rounds_decided_during_the_run.admission_named_by_its_symbol`, default true;
   `symbol_names_the_square_root = false` restores the root); the box defines it only where it appears (`figures_shared.mentions`).
 
   Markers and legends of the benchmark and ablation figures (owner, 2026-11-27). No two curves of a figure share a marker shape and the star
   (`plots.AFTER_ROTATION_MARKER`) is the energy after the rotation's alone: baselines s D ^ v (`benchmark_curves.STYLES`), HCI P X then 4 3
-  (`plots.HCI_MARKERS`, by curve in drawing order), the headline o >, the other ablation arms p 4 < 3 P X x 2 (`plots.HEADLINE_STYLES`), the
+  (`plots.HCI_MARKERS`, by curve in drawing order), the headline o >, the other ablation arms p 4 < 3 P X x 2 H (`plots.HEADLINE_STYLES`; 2 is matplotlib's tri_up, three spokes, H the gold hexagon of winner takes it all), the
   policy arms o p P d > < by arm index (`figures_policies_after_every_round.POLICY_MARKERS`); all at `plots.MARKER_SIZE` (6 pt), the star 1.1x
   (a test keeps the sets apart). The older variants figures draw more curves than there are shapes. `emit` calls `plots.legend_into_a_panel`
   for the folders in `figures_shared.LEGEND_INSIDE_FOLDERS`: one legend with every entry inside the first panel (or another) at a place that
@@ -926,7 +944,7 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   Hyperparameter figures (owner, 2026-11-27; `figures_hyperparameter_tuning`, position 190, `figures/hyperparameter_tuning/`, read from
   `csv/factorial_runs.csv` + `factorial_extension_runs.csv`, nothing recomputed): per system `one_hyperparameter_at_a_time` (error after the
   rotation, dimension, shots against b, epsilon_1, epsilon_2, a curve per scorer, the other two at the first benchmark block's headline),
-  `stopping_points_<scorer>_vs_dimension|shots` (one figure per scorer: a curve per b and per epsilon_2 level through the stops epsilon_1 gives) and `stopping_points_dense_<scorer>_vs_...` (the same with every stop cut retroactively from the epsilon_1 = 1e-12 runs' rounds, epsilon_1 four per decade, 1e-1 to 1e-12; the error before the rotation; the cut reproduces every stored stop; bars capped, `BAR_STYLE`, in the dense figures a shaded one-SD band, `BAND_ALPHA`; the epsilon_2 panels draw the decades `EPSILON_2_DRAWN` only)
+  `stopping_points_<scorer>_vs_dimension|shots` (one figure per scorer, colour by b or epsilon_2 level; the headline's curve labels the exponent of epsilon_1 at every stop in the left panels, the two ends in the right; `stopping_points` can draw several scorers, markers and line styles told apart, but the family calls it per scorer, owner 2026-11-30) and `stopping_points_dense_<scorer>_vs_...` (the same with every stop cut retroactively from the epsilon_1 = 1e-12 runs' rounds, epsilon_1 four per decade, 1e-1 to 1e-12; the error before the rotation; the cut reproduces every stored stop; bars capped, `BAR_STYLE`, in the dense figures a shaded one-SD band, `BAND_ALPHA`; the epsilon_2 panels draw the decades `EPSILON_2_DRAWN` only); `error_against_shots_and_dimension_by_<b|epsilon_2>_<scorer>` (owner's layout 2026-11-29): one panel per system, shots on the left axis (filled markers, solid lines) and dimension on a right axis (open markers, dashed lines) against one error axis falling to the right, a colour and a marker per level of b or epsilon_2 (the other at the headline, named in the legend); the two y scales are independent, so a crossing of a shots and a dimension curve means nothing; stacked and two-column variants were tried and dropped
   and `lowest_scored_policy_score_floor` (the floor's low/middle/high at b = 10, the smallest epsilon_1 it ran, epsilon_2 = 1e-3 Ha).
 
   The ablation of the variable-rounds algorithm (owner, 2026-11-26: "Plot as ablations+"). Runs: `experiments/ablation_of_the_variable_rounds_loop_2026-11-26/`
@@ -947,6 +965,15 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   shot budgets and dimensions; plot that"). Tests: `test_sqdlab_benchmark_after_every_round.py` (the reference columns of an experiment arm,
   `fixed_budget_means`, an arm without runs), `test_sqdlab_figures_of_the_two_algorithms.py` (roles, block options, a bad role). Drawn from
   a scratch report first (`scratch_report.py`), then copied add-only onto `results/`; the list of copied files is in the experiment folder.
+
+  Additions of 2026-12-03 (owner). (1) A fourth experiment, "winner takes it all" (`shots_per_round_policy = fixed_shots_to_highest_scored_state_only`,
+  exact PT, adaptive admission; b = 1e4 N2, 1e3 [2Fe-2S]), runs 1-5 (`run_winner_takes_it_all.sh [replicates]`), role `winner_takes_it_all`
+  (gold hexagon), an arm of the scorer comparison block below. (2) The scorer comparison: a `policies_after_every_round` block with
+  `folder = "hyperparameter_tuning"` (default `ablations`) in each grid study: exact PT, residual norm, uniform allocation over the admitted
+  states, winner takes it all, one curve each, no HCI. (3) An arm's `experiment` may be a list: its runs are joined, so the N2 14o fixed-sector
+  uniform arm reads its N = 1e4 to 1e7 folder and the N = 1e8 folder (a generator block of its own, suffix `..._n_fixed_1e8`, replicates 1-5, so
+  the finished budgets are not rerun; `experiments/n2_14o_ablation_and_tuning_2026-11-29/run_arm1_n_1e8.sh`). Reports were redrawn in place
+  with the full `sqdlab.report` (the run records were newer than the CSVs, which `--only figures_and_tables` refuses) and the twin script.
 
 ### 3.15 Physics primitives — ACTIVE
 
@@ -1052,6 +1079,7 @@ name the final state after). Footprint: Fe2S2 (10e,10o) 1e7 R = 5, 0.41 + 0.26 M
 | `test_avo_simple.py` (1), `test_avo_less_simple.py` (2) | AVO pipeline end to end (`test_avo_general_cases.py` contains no tests) |
 | `test_en_amplitudes.py` (8) | EN pair amplitudes |
 | `test_per_csf_thetas.py` (30) | tiers, donor seeding, supplement flag, the π/4 cap |
+| `test_seed_angles_under_sector_admission.py` (7) | the seed's angles under admission: no reference, donor lists or angle code without a seed pair; seed donors only; the cache guard; the three `[THETA]` forms; `main.py` on H4 |
 | `test_scorer_gauge.py` (5) | Helm = D·H_pyci·D, oracle and LOO against pyci-only references, failed mid-run solve |
 | `test_spin_enrichment.py` (19) | spin completion, between-round enrichment |
 | `test_orbital_rotation.py` (23), `test_rotation_spin.py` (5) | rotation energy invariants, gradients, FCIDUMP round trip, spin |

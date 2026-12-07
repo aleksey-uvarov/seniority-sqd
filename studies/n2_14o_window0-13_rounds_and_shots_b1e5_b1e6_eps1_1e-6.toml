@@ -106,7 +106,7 @@ cache_dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/ucsf_cache"
 replicates = 3
 methods = ["residual_norm_not_squared"]
 suffix = "headline_residual_norm_b_1e5_1e6"
-label = "Highest-scored state gets $b$, residual norm (not squared), $\\epsilon_2 = 10^{-3}, 10^{-4}$ Ha"
+label = "Highest-scored state gets $b$, residual norm, $\\epsilon_2 = 10^{-3}, 10^{-4}$ Ha"
 
 [experiment.knobs]
 per_state_seeding = true

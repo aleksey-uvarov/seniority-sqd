@@ -629,7 +629,7 @@ generate = false
 label = "Highest-scored state gets $b$ shots"
 
 # the runs of studies/n2_14o_window0-13_ablation_and_hyperparameter_tuning.toml (owner, 2026-11-29): the ablation arms at b = 1e6 (flat draws: b = 1e4, 1e3),
-# epsilon_1 = 1e-5 Ha, epsilon_2 = 1e-3 Ha; the pilot is replicate 1 (arm 2 at 1.10 A only)
+# epsilon_1 = 1e-5 Ha, epsilon_2 = 1e-3 Ha; replicates 1-5 (flat draws 1-3 until the 2026-11-30 run of 4-5 is done)
 
 [[experiment]]
 dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_uniform_shots_over_the_admitted_states"
@@ -646,12 +646,30 @@ dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_windo
 generate = false
 label = "Ablation: adaptive sector admission, exact PT, flat draws within each state, $b = 10^{4}, 10^{3}$"
 
-# arm 1 of the ablation (owner, 2026-11-29): uniform shots over the fixed sectors 0-2-4-6, N fixed (1e5 to 1e8), no rounds; the earlier 14-orbital study's runs, 3 seeds,
-# every angle capped at pi/4 (not pi/5), spin-targeted, rotated. No 1e4 run and no pi/5 run exists at 14 orbitals.
+# flat draws at the headline's b (owner, 2026-11-30: "let's run flat at the headline's b"), replicates 1-5; the b = 1e4 / 1e3 runs above are kept and not drawn
 [[experiment]]
-dir = "experiments/N2_14o_sweep_end_to_end_no_seniority_cap_2026-10-31/n2_14o_window0-13_end_to_end_HF_sen0-2-4-6_angles-en-csf_enrich_nosplitspins_pprot-analytical_max20_uniform_baseline_spin_targeted_final_solve"
+dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_flat_draws_at_the_headlines_b_1e6"
 generate = false
-label = "Ablation: uniform shots over the fixed sectors, $N$ fixed (the earlier 14-orbital study, $\\pi/4$ cap)"
+label = "Ablation: adaptive sector admission, exact PT, flat draws within each state, $b = 10^{6}$ (the headline's)"
+
+# arm 1 of the ablation (owner, 2026-11-29): uniform shots over the fixed sectors 0-2-4-6, N fixed (1e4 to 1e7), no rounds, spin-targeted, every angle capped at pi/5,
+# rotated; run 2026-11-29/30 (generator study ablation_fixed_sectors_uniform_shots_n_fixed, replicates 1-5). Replaces the pi/4 stand-in of the earlier 14-orbital study.
+[[experiment]]
+dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_uniform_shots_n_fixed"
+generate = false
+label = "Ablation: uniform shots over the fixed sectors, $N$ fixed (no rounds)"
+
+# the N = 1e8 point of arm 1 (owner, 2026-12-03): same seeds, own folder (generator block ..._n_fixed_1e8); replicate 1 only so far (first look); joined into the arm below
+[[experiment]]
+dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_uniform_shots_n_fixed_1e8"
+generate = false
+label = "Ablation: uniform shots over the fixed sectors, $N = 10^{8}$ (no rounds)"
+
+# replicates 4 and 5 of the headline (exact PT, b = 1e6, epsilon_2 = 1e-3 Ha, epsilon_1 = 1e-5 Ha), run beside the ablation arms 2026-11-30; joined into the design below
+[[experiment]]
+dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e6_epsilon_2_1e-3_replicates_4_5"
+generate = false
+label = "Highest-scored state gets $b$ shots (replicates 4 and 5)"
 
 # ── analysis ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -677,6 +695,10 @@ split_spins = [true]
 
 [benchmark.figures]
 font_scale = 1.4
+# spin tags in the legends (owner, 2026-12-01): each curve 'spin-pure' or 'spin-contaminated' (<S^2> > 0.1), from the runs' <S^2> (sqdlab.spin_tags)
+spin_tags = true
+# the 10o figures of the hyperparameters with two columns (b, epsilon_2), colour by level, one per scorer, are the ones wanted (stopping_points); the twin-axes pair is not drawn
+hyperparameter_twin_axes = false
 by_angles = true
 by_scorer = false
 
@@ -686,10 +708,15 @@ frames = ["HF"]
 eps = [0.01, 0.003, 0.001, 0.0003, 0.0001]     # the earlier 14-orbital study's thresholds (its cache is read)
 seeds = ["hf"]
 af_valid_frames = []
+# <S^2> of each HCI state (experiments/baselines_14o_2026-11-30/hci_spin_squared_14o.py): HCI solves the lowest root of any spin
+spin_table = "experiments/baselines_14o_2026-11-30/hci_spin_squared.csv"
 
 [rounds_decided_during_the_run]
 # the epsilon_2 figures draw the bound's lines, every run's own estimate (sqdlab.error_bound_runs), instead of sqrt(epsilon_2) (owner, 2026-11-23)
 error_bound_lines = true
+# UCJ-SQD from 1e5 shots (owner's rule: no baseline point at a budget without a SQuAD counterpart; SQuAD starts at b = 1e6, the 10o benchmark keeps UCJ one decade below
+# SQuAD's first budget); the 1e4-shot runs stay in the baseline table. Random-CR keeps every draw level, as at 10o
+benchmark_curves_smallest_shots = { ucj_sqd_pooled_alpha_and_beta_strings = 100000, ucj_sqd_sampled_determinants_only = 100000 }
 # the figures draw exact PT and the residual norm not squared, both in Ha; the squared residual norm (a score in Ha^2) is not drawn (owner,
 # 2026-11-23: the square goes, exact PT allocates); the tables keep its runs
 allocation_scorers_drawn = ["en_noamp", "residual_norm_not_squared_noamp"]
@@ -718,9 +745,9 @@ D5 = { experiment = "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_H
 
 [[rounds_decided_during_the_run.decision]]
 name = "allocation_scorer"
-title = "Shot allocation scorer: exact PT or the residual norm (the figures: not squared)"
+title = "Shot allocation scorer: PT or the residual norm"
 kind = "paired"
-levels = ["Exact PT", "Residual norm", "Residual norm, not squared"]
+levels = ["PT", "Squared residual norm", "Residual norm"]
 series = [{ label = "Highest-scored state gets $b = 10^4$", arms = ["A2", "D2", "D3"] },
           { label = "Lowest-scored funded state gets $b = 10$ with a score floor (exact PT: 1e-6 Ha; the residual norm: 1e-3 Ha on its square root)", arms = ["A5", "D4", "D5"] }]
 
@@ -811,8 +838,8 @@ experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b
 #    hyperparameter_tuning/, diagnostics/ beside rounds_decided_during_the_run/) ─────────────────────────────────────────────────────────
 # One design: highest-scored state gets b; the exact PT and residual norm runs sit in two run folders (design.joined_experiments), each at
 # b 1e5, 1e6 and epsilon_2 = 1e-3, 1e-4 Ha, epsilon_1 = 1e-5 Ha (the only level run at 14o so far), 3 replicates. The first runs above (A1-D5)
-# stay in the old-format figures. Absent at 14o: the lowest-scored policy, epsilon_1 other than 1e-5, b below 1e5; the ablation arms are replicate 1
-# only (arm 2 at 1.10 A) and arm 1 is a pi/4 stand-in; each is a run still to be made (docs/handoff_2026-11-29_n2_14o_full_ablation_run.md).
+# stay in the old-format figures. Absent at 14o: the lowest-scored policy, epsilon_1 other than 1e-5, b below 1e5; the ablation arms were run 2026-11-29/30
+# (docs/handoff_2026-11-29_n2_14o_full_ablation_run.md); the headline has replicates 4-5 only at b = 1e6, epsilon_2 = 1e-3 Ha.
 
 [[rounds_decided_during_the_run.factor]]
 name = "allocation_scorer"
@@ -855,13 +882,17 @@ rank_by_least_work = [0, 1]
 [[rounds_decided_during_the_run.design]]
 name = "highest_scored_state_gets_b"
 experiment = "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_1e6"
-joined_experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6"]
+joined_experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6", "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e6_epsilon_2_1e-3_replicates_4_5"]
 factors = ["allocation_scorer", "fixed_shots_to_highest_scored_state", "energy_lowering_threshold", "admission_threshold"]
 
-# the baselines the benchmark figures draw: the report's own declared UCJ-SQD curve ([benchmark.ucj.curve]: split spins on, 1e4-1e8 shots);
-# no baseline table has N2 at 14 orbitals, so no Random-CR (owner, 2026-11-26)
+# the baselines the benchmark figures draw (owner, 2026-11-30): Random-CR and UCJ-SQD, each diagonalized in U x U (the published SQD recipe) and in the span of
+# the sampled determinants only, from experiments/baselines_14o_2026-11-30/baseline_runs.csv (build_baseline_runs_table_14o.py); the A x B arms stay out ("not
+# the original method"). Replicates 1-5 (Random-CR pooled: 3 at 5,000 draws, its top level). Random-CR at its last recovery iteration.
 [rounds_decided_during_the_run.benchmark_curves]
-ucj_sqd = "ucj_variants"
+ucj_sqd_pooled_alpha_and_beta_strings = "experiments/baselines_14o_2026-11-30/baseline_runs.csv"
+ucj_sqd_sampled_determinants_only = "experiments/baselines_14o_2026-11-30/baseline_runs.csv"
+random_cr_pooled_alpha_and_beta_strings = "experiments/baselines_14o_2026-11-30/baseline_runs.csv"
+random_cr_sampled_determinants_only = "experiments/baselines_14o_2026-11-30/baseline_runs.csv"
 
 # the benchmark after every round: the headline setting is NOT chosen for 14o (open question to the owner); b = 1e6, epsilon_2 = 1e-3 Ha is the
 # setting that reaches 1.6 mHa at 2.50 A (exact PT), drawn so that the figure exists; a one-line change of b_levels / held moves it
@@ -871,35 +902,35 @@ title = "highest-scored state gets $b$, exact PT, $\\epsilon_2 = 10^{-3}$ Ha"
 design = "highest_scored_state_gets_b"
 held = { allocation_scorer = "en_noamp", energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 }
 b_levels = [1000000]
-benchmark_curves = ["ucj_sqd"]
+benchmark_curves = ["ucj_sqd_pooled_alpha_and_beta_strings", "ucj_sqd_sampled_determinants_only", "random_cr_pooled_alpha_and_beta_strings", "random_cr_sampled_determinants_only"]
 
 # the policy comparison: the two scorers at both b, epsilon_2 = 1e-3 Ha
 [[rounds_decided_during_the_run.policies_after_every_round]]
 name = "policies_exact_pt_and_residual_norm_highest_scored_admission_above_1e_3_ha"
 title = "the shot allocation scorer, highest-scored state gets $b$, $\\epsilon_2 = 10^{-3}$ Ha"
 arms = [
-    { label = "Exact PT; $b = 10^{6}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 1000000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
-    { label = "Residual norm, not squared; $b = 10^{6}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "residual_norm_not_squared_noamp", fixed_shots_to_highest_scored_state = 1000000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
-    { label = "Exact PT; $b = 10^{5}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 100000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
-    { label = "Residual norm, not squared; $b = 10^{5}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "residual_norm_not_squared_noamp", fixed_shots_to_highest_scored_state = 100000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
+    { label = "PT; $b = 10^{6}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 1000000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
+    { label = "Residual norm; $b = 10^{6}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "residual_norm_not_squared_noamp", fixed_shots_to_highest_scored_state = 1000000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
+    { label = "PT; $b = 10^{5}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 100000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
+    { label = "Residual norm; $b = 10^{5}$", design = "highest_scored_state_gets_b", held = { allocation_scorer = "residual_norm_not_squared_noamp", fixed_shots_to_highest_scored_state = 100000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
 ]
 benchmark_curves = []
 
-# the ablation of the method at 14o, as far as it has been run (replicate 1; owner, 2026-11-29): the headline (3 seeds), adaptive admission with uniform shots over
-# the admitted states (1.10 A only so far), fixed sectors with exact PT, and the headline with uniform sampling over all SDs of a sector (b = 1e4; the b = 1e3 run
-# reaches the same error). Arm 1 (uniform shots over fixed sectors, N fixed) has no 14o runs at pi/5.
+# the ablation of the method at 14o (owner, 2026-11-29/30): the headline (replicates 1-3, and 4-5 at b = 1e6), adaptive admission with uniform shots over the admitted
+# states, fixed sectors with exact PT, the headline with uniform sampling over all SDs of a sector (b = 1e6, the headline's; the b = 1e4 and 1e3 runs reach the same error), and fixed
+# sectors with uniform shots (N fixed, 1e4 to 1e7, pi/5).
 [[rounds_decided_during_the_run.policies_after_every_round]]
 name = "ablation_of_the_method_admission_above_1e_3_ha"
 title = "the parts of the method under the variable-rounds loop, $\\epsilon_2 = 10^{-3}$ Ha, $b = 10^{6}$"
 inset = false
 marker_size = 6.0
 legend_columns = 2
-notes = ["Uniform sampling over all SDs of a sector: each determinant a state lists is drawn with probability 1/n, whatever its amplitude (a classical control, no prepared state); run at $b = 10^{4}$ per state, and at 14 orbitals every listed determinant of every admitted state is drawn, so the curve does not depend on $b$", "Fixed sectors + uniform allocation: $N$ shots fixed in advance ($10^5$ to $10^8$), no rounds, equal shots for every state; its energies are after the orbital rotation; from the earlier 14-orbital study, 3 seeds, every angle capped at $\\pi/4$ (the other arms $\\pi/5$)", "Adaptive admission + uniform allocation is run at 1.10 angstrom only; fixed sectors + adaptive allocation and the uniform sampling over all SDs of a sector are replicate 1"]
+notes = ["Uniform sampling over all SDs of a sector: each determinant a state lists is drawn with probability 1/n, whatever its amplitude (a classical control, no prepared state); run at the headline's $b = 10^{6}$ per state; at 14 orbitals every listed determinant of every admitted state is drawn, so the curve does not depend on $b$ ($b = 10^{4}$ and $10^{3}$ give the same error)", "Fixed sectors + uniform allocation: $N$ shots fixed in advance ($10^4$ to $10^8$), no rounds, equal shots for every state; its energies are after the orbital rotation", "Fixed sectors + adaptive allocation: round 1 has no scores yet, so every fixed sector is funded with $b$ shots (about $10^9$ shots, nearly the whole subspace); rounds 2 to 4 add at most 3.5 % of its shots and 0.2 % of its determinants, so its rounds fall on top of each other and it shows as one marker"]
 arms = [
     { label = "Adaptive sector admission + adaptive shot allocation", role = "headline", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 1000000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
     { label = "Adaptive sector admission + uniform allocation", role = "uniform_shots_over_active_states", experiment = "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_uniform_shots_over_the_admitted_states", knobs = { scorer = "uniform_sectors", shots_per_round_policy_fixed_shots = 1000000 } },
-    { label = "Adaptive sector admission + uniform sampling over all SDs of a sector, $b = 10^{4}$", role = "flat_draws_with_adaptive_admission", experiment = "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_adaptive_allocation_flat_draws_within_each_state", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 10000 } },
+    { label = "Adaptive sector admission + uniform sampling over all SDs of a sector", role = "flat_draws_with_adaptive_admission", experiment = "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_flat_draws_at_the_headlines_b_1e6", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000000 } },
     { label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6\\}$ + adaptive allocation", role = "fixed_sectors", experiment = "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000000 } },
-    { label = "Fixed sectors + uniform allocation", role = "uniform", experiment = "n2_14o_window0-13_end_to_end_HF_sen0-2-4-6_angles-en-csf_enrich_nosplitspins_pprot-analytical_max20_uniform_baseline_spin_targeted_final_solve", fixed_total_shots = true },
+    { label = "Fixed sectors + uniform allocation", role = "uniform", experiment = ["n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_uniform_shots_n_fixed", "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_uniform_shots_n_fixed_1e8"], fixed_total_shots = true },
 ]
 benchmark_curves = []
