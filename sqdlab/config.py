@@ -553,7 +553,13 @@ def _declared_and_extension_levels(factor: Mapping[str, Any]) -> list[Any]:
 
 def _check_benchmark_figures(raw: Mapping[str, Any], tags: set[str]) -> None:
     """Check ``[benchmark.figures]``."""
-    figures = _check_keys(raw, "benchmark.figures", (), ("by_angles", "by_scorer", "filter", "drop_replicate_points", "font_scale", "spin_tags", "hyperparameter_twin_axes"))
+    figures = _check_keys(raw, "benchmark.figures", (), ("by_angles", "by_scorer", "filter", "drop_replicate_points", "font_scale", "spin_tags", "hyperparameter_twin_axes", "caption_legends"))
+    legends = _check_keys(figures.get("caption_legends", {}), "benchmark.figures.caption_legends", (), ("enlarge", "dimension_columns"))
+    if not isinstance(legends.get("enlarge", False), bool):
+        raise ConfigError("benchmark.figures.caption_legends.enlarge must be true or false")
+    if "dimension_columns" in legends and (not isinstance(legends["dimension_columns"], list) or not legends["dimension_columns"]
+            or any(type(n) is not int or n < 1 for n in legends["dimension_columns"])):
+        raise ConfigError("benchmark.figures.caption_legends.dimension_columns must be a list of positive integers")
     if not all(isinstance(figures.get(key, True), bool) for key in ("by_angles", "by_scorer", "drop_replicate_points", "spin_tags", "hyperparameter_twin_axes")):
         raise ConfigError("benchmark.figures.by_angles, by_scorer, drop_replicate_points, spin_tags and hyperparameter_twin_axes must be true or false")
     scale = figures.get("font_scale", 1.15)
@@ -938,7 +944,12 @@ def _check_policies_after_every_round(blocks: Iterable[Mapping[str, Any]], desig
     names: set[str] = set()
     for i, raw in enumerate(blocks):
         where = f"rounds_decided_during_the_run.policies_after_every_round[{i}]"
-        block = _check_keys(raw, where, ("name", "title", "arms", "benchmark_curves"), ("inset", "marker_size", "legend_columns", "notes", "folder"))
+        block = _check_keys(raw, where, ("name", "title", "arms", "benchmark_curves"), ("inset", "marker_size", "legend_columns", "notes", "folder", "paired_costs_by_system"))
+        if "paired_costs_by_system" in block:
+            if not isinstance(block["paired_costs_by_system"], bool):
+                raise ConfigError(f"{where}.paired_costs_by_system: a boolean")
+            if block["paired_costs_by_system"] and (block["benchmark_curves"] or block.get("inset", True)):
+                raise ConfigError(f"{where}.paired_costs_by_system requires inset = false and no benchmark_curves")
         if not re.fullmatch(r"[a-z0-9_]+", str(block["name"])) or block["name"] in names:
             raise ConfigError(f"{where}.name must be lowercase letters, digits and underscores (it names the figure files), one per block")
         names.add(block["name"])

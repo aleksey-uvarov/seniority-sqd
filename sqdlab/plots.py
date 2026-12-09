@@ -599,7 +599,7 @@ def _reference_name_places(ax: Axes, line: Line2D) -> list[dict[str, Any]]:
                  rotation=0) for x, ha in ((.98, 'right'), (.02, 'left'), (.5, 'center')) for va, dy in (('bottom', 1.5), ('top', -1.5))]
 
 
-def name_reference_lines(fig: Figure) -> None:
+def name_reference_lines(fig: Figure, *, fontsize: float | None = None) -> None:
     """Write each reference line's name on it, at the end or side that covers the fewest data points, names, other lines and legends.
     Call once the figure is complete."""
     fig.draw_without_rendering()
@@ -619,7 +619,7 @@ def name_reference_lines(fig: Figure) -> None:
             best = None
             for rank, place in enumerate(_reference_name_places(ax, line)):
                 text = ax.text(place['x'], place['y'], line.reference_name, ha=place['ha'], va=place['va'], rotation=place['rotation'],
-                               fontsize=REFERENCE_SIZE, color=line.get_color(),
+                               fontsize=REFERENCE_SIZE if fontsize is None else fontsize, color=line.get_color(),
                                transform=offset_copy(place['transform'], fig=fig, x=place['dx'], y=place['dy'], units='points'),
                                bbox={'boxstyle': 'square,pad=0.1', 'facecolor': 'white', 'edgecolor': 'none', 'alpha': .7})
                 text.set_in_layout(False)
@@ -904,26 +904,74 @@ INSIDE_LEGEND_MARGIN = 6.0
 INSIDE_LEGEND_LINE_ROOM = 30.0      # display units kept free beside a vertical reference line: its name is written there
 
 
-def legend_into_a_panel(fig: Figure) -> bool:
+def legend_into_a_panel(fig: Figure, *, size_factors: Sequence[float] = INSIDE_LEGEND_SIZES,
+                       width_fractions: Sequence[float] = INSIDE_LEGEND_WIDTHS, avoid_error_bars: bool = False,
+                       compact_spacing: bool = False, label_spacing: float | None = None,
+                       column_counts: Sequence[int] | None = None) -> bool:
     """Replace the legend below the figure (and the small one inside the first panel) by one legend with every entry inside a panel, where it
     hides no curve, no point label, no inset and no reference line (a line is crossed by any box that spans its value); False, and nothing
-    changed, when no panel has such a place. Call once the figure is complete, before the box and the names on the reference lines."""
+    changed, when no panel has such a place. Call once the figure is complete, before the box and the names on the reference lines.
+    ``size_factors``: descending multiples of REFERENCE_SIZE; ``width_fractions``: candidate wrapping widths as shares of a panel;
+    ``avoid_error_bars`` includes line collections in the occupied area; ``compact_spacing`` shortens key and row gaps;
+    ``label_spacing`` overrides the row gap in font-size units; ``column_counts`` requests an unequal split of entries."""
     entries = getattr(fig, 'legend_entries', None)
     panels = [ax for ax in fig.axes if ax.get_visible()]
     if not entries or not panels:
         return False
+    if column_counts is not None and (sum(column_counts) != len(entries) or any(n < 1 for n in column_counts)):
+        raise ValueError('Legend column counts must be positive and account for every entry.')
     fig.draw_without_rendering()
     renderer = fig.canvas.get_renderer()
-    taken = {id(ax): (_data_points(ax), [a.get_window_extent(renderer) for a in [*ax.texts, *ax.patches] if a.get_visible()],
-                      [c.get_tightbbox(renderer) for c in ax.child_axes if c.get_visible()], _visible_reference_lines(ax)) for ax in panels}
+    points_of = _data_points
+    def inset_box(inset: Axes) -> Bbox:
+        return inset.get_tightbbox(renderer)
+    if avoid_error_bars:
+        from .figures_label_placement import _drawn_points
+        def points_of(ax: Axes) -> np.ndarray:
+            points = [_drawn_points(ax)]
+            # Off-frame floor markers in an inset can be unclipped: avoid their
+            # actual points, rather than blocking the full rectangle out to them.
+            for inset in ax.child_axes:
+                for line in inset.get_lines():
+                    if line.get_visible() and not line.get_clip_on():
+                        xy = line.get_transform().transform(line.get_xydata())
+                        points.append(xy[np.isfinite(xy).all(axis=1)])
+            return np.vstack(points)
+
+        def inset_box(inset: Axes) -> Bbox:
+            # Axes.get_tightbbox includes unclipped data far beyond the inset.
+            # Reserve the inset and its decorations; isolated outside marks are
+            # included in points_of instead.
+            boxes = [inset.get_window_extent(renderer), inset.xaxis.get_tightbbox(renderer), inset.yaxis.get_tightbbox(renderer)]
+            boxes += [text.get_window_extent(renderer) for text in (inset.title, *inset.texts) if text.get_visible() and text.get_text()]
+            return Bbox.union([box for box in boxes if box is not None])
+    taken = {id(ax): (points_of(ax), [a.get_window_extent(renderer) for a in [*ax.texts, *ax.patches] if a.get_visible()],
+                      [inset_box(c) for c in ax.child_axes if c.get_visible()], _visible_reference_lines(ax)) for ax in panels}
     def attempt(size_factor: float) -> tuple[Axes, Legend, tuple[float, float]] | None:
         """The legend at ``size_factor`` (panel, legend, lower left corner in display units) in the first columns and width and panel with a free
         place; None when there is none. The legend is added to its panel and nothing else changes."""
-        for columns, width in itertools.product((1, 2), INSIDE_LEGEND_WIDTHS):
+        for columns, width in itertools.product((len(column_counts),) if column_counts else (1, 2), width_fractions):
             for ax in panels:
                 frame, font = ax.get_window_extent(renderer), size_factor * REFERENCE_SIZE
-                legend = Legend(ax, list(entries.values()), [wrap_text(fig, label, width * frame.width / columns, font) for label in entries],
-                                loc='lower left', fontsize=font, framealpha=.9, borderaxespad=0, ncol=columns)
+                spacing = dict(handlelength=1.2, handletextpad=.4, borderpad=.15, columnspacing=.8, labelspacing=.3) if compact_spacing else {}
+                if label_spacing is not None:
+                    spacing['labelspacing'] = label_spacing
+                handles = list(entries.values())
+                labels = [wrap_text(fig, label, width * frame.width / columns, font) for label in entries]
+                if column_counts:
+                    # Matplotlib divides columns equally. Invisible slots retain an
+                    # explicit unequal split without adding or losing a curve key.
+                    packed_handles, packed_labels, offset = [], [], 0
+                    for count in column_counts:
+                        packed_handles.extend(handles[offset:offset + count])
+                        packed_labels.extend(labels[offset:offset + count])
+                        padding = max(column_counts) - count
+                        packed_handles.extend(Line2D([], [], color='none', ls='none') for _ in range(padding))
+                        packed_labels.extend([''] * padding)
+                        offset += count
+                    handles, labels = packed_handles, packed_labels
+                legend = Legend(ax, handles, labels,
+                                loc='lower left', fontsize=font, framealpha=.9, borderaxespad=0, ncol=columns, **spacing)
                 ax.add_artist(legend)      # not ax.legend: that would drop the panel's own legend, which stays if no place is free
                 place = _free_place(ax, frame, legend.get_window_extent(renderer), *taken[id(ax)])
                 if place is not None:
@@ -932,16 +980,16 @@ def legend_into_a_panel(fig: Figure) -> bool:
         return None
 
     # a legend that fits at one size fits at a smaller one: bisect for the largest size, then draw it
-    low, high, fits = 0, len(INSIDE_LEGEND_SIZES), None      # sizes[low:high] undecided, largest first; sizes[high:] fit
+    low, high, fits = 0, len(size_factors), None      # sizes[low:high] undecided, largest first; sizes[high:] fit
     while low < high:
         mid = (low + high) // 2
-        found = attempt(INSIDE_LEGEND_SIZES[mid])
+        found = attempt(size_factors[mid])
         if found is None:
             low = mid + 1
         else:
             found[1].remove()      # a trial only
             fits, high = mid, mid
-    found = attempt(INSIDE_LEGEND_SIZES[fits]) if fits is not None else None
+    found = attempt(size_factors[fits]) if fits is not None else None
     if found is None:
         return False
     ax, legend, place = found

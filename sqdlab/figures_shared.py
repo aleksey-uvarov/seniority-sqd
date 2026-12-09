@@ -178,16 +178,68 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
     moved =getattr(fig, 'shared_legend_parts', [])
     counts = (*replicates, *count_lines(moved))
     lines = [*fixed, *notes, *shared_lines(moved, fixed), *spin_tags.detail_lines(fig)]
+    compact_legend = study is not None and study.fixed_conditions_in_caption and name.split('/')[0] in ('benchmark', 'ablations')
+    if compact_legend:
+        from . import figure_legends
+        lines.extend(figure_legends.compact(fig))
     conditions: tuple[str, ...] = ()
     if not box or (study is not None and study.fixed_conditions_in_caption):        # the counts are in the caption already
         conditions = tuple(lines)
     else:
         plots.fixed_box(fig, [*lines, *counts])
-    if name.split('/')[0] in LEGEND_INSIDE_FOLDERS:
-        plots.legend_into_a_panel(fig)          # inside a panel where it hides nothing, else below the figure (owner, 2026-11-27)
-    plots.name_reference_lines(fig)
+    text_scale = (enlarge_hyperparameter_text(fig) if study is not None and study.fixed_conditions_in_caption
+                  and name.split('/')[0] == 'hyperparameter_tuning' else 1.0)
+    if compact_legend:
+        options = study.sections.get('benchmark', {}).get('figures', {}).get('caption_legends', {}) if name.split('/')[0] == 'benchmark' else {}
+        columns = options.get('dimension_columns') if '_vs_dimension' in name else None
+        figure_legends.grouped(fig, enlarge=options.get('enlarge', False),
+                              column_counts=tuple(columns) if columns is not None else None)
+    elif name.split('/')[0] in LEGEND_INSIDE_FOLDERS:
+        paired = getattr(fig, 'paired_scorer_comparison', False) and text_scale > 1.0
+        legend_scale = text_scale * (1.1 if paired else 1.0)
+        if paired:
+            for legend in fig.legends:
+                for text in legend.get_texts():
+                    text.set_fontsize(text.get_fontsize() * 1.1)
+        sizes = (tuple(np.linspace(plots.INSIDE_LEGEND_SIZES[0] * legend_scale,
+                                  plots.INSIDE_LEGEND_SIZES[0] * text_scale * 1.005, 21)) if paired
+                 else tuple(s * legend_scale for s in plots.INSIDE_LEGEND_SIZES))
+        plots.legend_into_a_panel(fig, size_factors=sizes,
+                                  width_fractions=(.94, .85, .75, .65, .55, .45, .35, .3, .26, .22) if paired else plots.INSIDE_LEGEND_WIDTHS,
+                                  compact_spacing=paired, avoid_error_bars=paired, label_spacing=.1 if paired else None)
+    reference_scale = 1.2 * 1.2 if getattr(fig, 'paired_scorer_comparison', False) and text_scale > 1.0 else text_scale
+    plots.name_reference_lines(fig, fontsize=plots.REFERENCE_SIZE * reference_scale)
     plots.save(fig, Path(output) / 'figures' / name)
     return Made(name, description, data, selection, result, conditions, counts)
+
+
+def enlarge_hyperparameter_text(fig: Figure) -> float:
+    """Enlarge text without resizing a canvas or changing numerical frames; return the legend/reference font multiplier."""
+    paired = getattr(fig, 'paired_scorer_comparison', False)
+    scale = 1.2 * 1.1 if paired else 1.3
+    texts = ([axis.label for ax in fig.axes for axis in (ax.xaxis, ax.yaxis)] if paired else fig.findobj(Text))
+    if paired:
+        texts += [text for legend in fig.legends for text in legend.get_texts()]
+    for text in texts:
+        text.set_fontsize(text.get_fontsize() * scale)
+    if paired:
+        for ax in fig.axes:
+            ax.title.set_fontsize(ax.title.get_fontsize() * 1.2)
+    # Long vertical labels in the three-row grids otherwise trigger the generic
+    # overlap fitter, silently undoing part of the requested font increase.
+    fig.draw_without_rendering()
+    renderer = fig.canvas.get_renderer()
+    wrapped = {ERROR: 'Absolute energy\nerror (Ha)', DIMENSION: 'Subspace dimension\n(SDs)'}
+    for ax in fig.axes:
+        label = ax.yaxis.label
+        if label.get_text() in wrapped and label.get_window_extent(renderer).height > .9 * ax.get_window_extent(renderer).height:
+            label.set_text(wrapped[label.get_text()])
+        label = ax.xaxis.label
+        if label.get_text().startswith('Error before rotation (Ha), decreasing') and label.get_window_extent(renderer).width > .9 * ax.get_window_extent(renderer).width:
+            label.set_text(label.get_text().replace(', decreasing', '\ndecreasing'))
+    if any(text.get_gid() == plots.POINT_LABEL for ax in fig.axes for text in ax.texts):
+        plots.place_point_labels(fig)
+    return scale
 
 
 def mentions(fig: Figure, lines: list[str], token: str) -> bool:

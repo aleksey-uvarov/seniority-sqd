@@ -279,6 +279,7 @@ reps = [3]
 split_spins = [true]
 
 [benchmark.figures]
+caption_legends = { dimension_columns = [5, 3] }
 font_scale = 1.4
 by_angles = true
 by_scorer = false
@@ -598,14 +599,15 @@ benchmark_curves = ["ucj_sqd_pooled_alpha_and_beta_strings", "ucj_sqd_sampled_de
 name = "scorers_exact_pt_residual_norm_and_uniform_admission_above_1e_3_ha"
 title = "the shot allocation scorer, $\\epsilon_2 = 10^{-3}$ Ha, $b = 10^{3}$"
 inset = false
+paired_costs_by_system = true
 folder = "hyperparameter_tuning"
 marker_size = 6.0
 notes = ["Uniform allocation over the admitted states: every admitted state gets $b$ shots a round, whatever its score; sector admission as in the other curves", "Winner takes it all: only the highest-scored state gets $b$ shots a round"]
 arms = [
     { label = "PT", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 1000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },
     { label = "Residual norm", design = "highest_scored_state_gets_b", held = { allocation_scorer = "residual_norm_not_squared_noamp", fixed_shots_to_highest_scored_state = 1000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },
-    { label = "Uniform allocation over the admitted states", experiment = "fe2s2_10o_rounds_and_shots_decided_during_the_run_ablation_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_uniform_shots_over_the_admitted_states_b_1e3", knobs = { scorer = "uniform_sectors", shots_per_round_policy_fixed_shots = 1000, rounds_policy_energy_lowering_threshold = 1e-12, sector_admission_threshold = 1e-6 } },
-    { label = "Winner takes it all (highest-scored state only)", role = "winner_takes_it_all", experiment = "fe2s2_10o_rounds_and_shots_decided_during_the_run_ablation_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_exact_pt_winner_takes_it_all_b_1e3", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000, rounds_policy_energy_lowering_threshold = 1e-12, sector_admission_threshold = 1e-6 } },
+    { label = "Uniform", experiment = "fe2s2_10o_rounds_and_shots_decided_during_the_run_ablation_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_uniform_shots_over_the_admitted_states_b_1e3", knobs = { scorer = "uniform_sectors", shots_per_round_policy_fixed_shots = 1000, rounds_policy_energy_lowering_threshold = 1e-12, sector_admission_threshold = 1e-6 } },
+    { label = "Winner takes it all", role = "winner_takes_it_all", experiment = "fe2s2_10o_rounds_and_shots_decided_during_the_run_ablation_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_exact_pt_winner_takes_it_all_b_1e3", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000, rounds_policy_energy_lowering_threshold = 1e-12, sector_admission_threshold = 1e-6 } },
 ]
 benchmark_curves = []
 

@@ -8,10 +8,11 @@ from typing import Any
 import pandas as pd
 from . import benchmark_after_every_round, benchmark_curves
 from . import plots
+from . import figures_benchmark_after_every_round as round_figures
 from .config import Study
 from . import rounds_decided_during_the_run as decided
 from .store import read
-from .figures_shared import figure_hci, Made
+from .figures_shared import figure_hci, Made, dimension_lines, hilbert_space_dimension, emit, ERROR
 from .figures_benchmark_after_every_round import AFTER_EVERY_ROUND_AXES, after_every_round_figure, Curve, EPSILON_1_ROLE, NO_INSET
 from .extension_points import figure_family
 
@@ -49,6 +50,57 @@ def arm_levels(block: Mapping[str, Any], study: Study, column: str) -> dict[str,
         elif column in arm.get('knobs', {}):
             levels[arm['label']] = arm['knobs'][column]
     return levels
+
+
+def paired_cost_figures(study: Study, output: Path, block: Mapping[str, Any], systems: list[str], means: pd.DataFrame,
+                        ends: pd.DataFrame, curves: list[Curve], rows: pd.DataFrame, setting: str, epsilon_1_text: str) -> list[Made]:
+    """One geometry per figure, dimension then shots; retain the original multi-geometry frames for each cost.
+
+    This presentation is explicitly enabled for the scorer comparison without baselines or insets. In particular, splitting the
+    geometries must not recompute their formerly shared y limits from a single geometry's data.
+    """
+    empty = pd.DataFrame()
+    mine = {s: (means[means.system.astype(str) == s], ends[ends.system.astype(str) == s]) for s in systems}
+    frames, y_ranges = {}, {}
+    for axis, view in AFTER_EVERY_ROUND_AXES.items():
+        frames[axis] = [round_figures.frame_of_everything(*mine[s], view.column, view.sd_column, view.end_column,
+                       empty, empty, '', [hilbert_space_dimension(study, s)] if view.against_the_dimension else [],
+                       study.chem_acc_ha) for s in systems]
+        y_ranges[axis] = round_figures.shared_y(frames[axis])
+    made = []
+    for i, system in enumerate(systems):
+        fig, axes = plots.grid(1, 2, panel=(5.0, 4.8) if len(systems) > 1 else (7.0, 5.0))
+        fig.paired_scorer_comparison = True
+        for j, (axis, view) in enumerate(AFTER_EVERY_ROUND_AXES.items()):
+            ax = axes[0, j]
+            round_figures._qsense_curves(ax, *mine[system], curves, view.column, view.sd_column, view.end_column,
+                                        block.get('marker_size', plots.MARKER_SIZE))
+            if j == 0:
+                ax.plot([], [], ls='none', marker=round_figures.AFTER_ROTATION_MARKER,
+                        markersize=round_figures.AFTER_ROTATION_MARKER_SIZE, color='dimgray', markeredgecolor='black',
+                        markeredgewidth=.6, label='After rotations')
+            if view.against_the_dimension:
+                dimension_lines(ax, study, system, empty)
+            plots.loglog(ax, view.label, ERROR if j == 0 else '', chem=study.chem_acc_ha)
+            ax.set_xlim(*frames[axis][i][0])
+            ax.set_ylim(*(y_ranges[axis] or frames[axis][i][1]))
+            ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
+        plots.place_point_labels(fig)
+        plots.legend_below(fig, axes, columns=block.get('legend_columns', 2))
+        seeds = int(mine[system][1].seeds.max())
+        description = (f'{plots.system_title(study, system)}, {block["title"]}: absolute energy error (Ha) after every round, '
+                       'against subspace dimension (left) and total shots so far (right). '
+                       f'A curve per arm ({"; ".join(c.label for c in curves)}); geometric-mean error and mean cost over '
+                       f'{seeds} seeds, with one-SD bars. A round\'s error is before the orbital rotation; stars show the '
+                       'end of the runs after orbital rotation, with one-SD bars. A run that has ended keeps its last point. '
+                       'Both panels retain the log scales and numerical limits of their original all-geometry comparison. '
+                       + epsilon_1_text)
+        made.append(emit(fig, output, f'{block.get("folder", "ablations")}/{block["name"]}_{system}_vs_dimension_and_shots',
+                         description, rows[rows.system.astype(str) == system],
+                         notes=(f'Setting: {setting}', round_figures.CONFIGURATION_STOP_NOTE, *block.get('notes', ())),
+                         replicates=(f'Seeds, SQuAD: {seeds} per curve',),
+                         replaced={round_figures.QSENSE_ENERGIES_LINE: round_figures.AFTER_EVERY_ROUND_ENERGIES}, plain_titles=True))
+    return made
 
 
 @figure_family(position=185)
@@ -95,6 +147,9 @@ def rounds_decided_during_the_run_policies_after_every_round(study: Study, data:
                           + '), the longest runs: a larger $\\epsilon_1$ stops the same run after one of these rounds; '
                           + EPSILON_1_ROLE + '. ') if levels else ''
         what = 'a curve per arm (' + '; '.join(c.label for c in curves) + ')'
+        if block.get('paired_costs_by_system', False):
+            made.extend(paired_cost_figures(study, output, block, systems, means, ends, curves, rows, setting, epsilon_1_text))
+            continue
         for axis in AFTER_EVERY_ROUND_AXES:
             insets = (True, False) if block.get('inset', True) else (False,)      # a block with ``inset = false`` has the one figure, without
             for with_inset in insets if AFTER_EVERY_ROUND_AXES[axis].inset != NO_INSET else (True,):

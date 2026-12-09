@@ -941,6 +941,67 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   size (the largest that fits wins) and one or two columns tried; else the legend stays below. `plots.move_legend_to_a_free_place` does the same for the small HCI legend
   that stays inside next to an inset (`keep_the_legend_off`).
 
+  **Publication figure policy (owner's final decisions, 2026-12-08--09).** This is the current policy for the latest
+  `*_fixed_conditions_in_caption` benchmark, ablation and hyperparameter reports and their subsequent generation. It supersedes the
+  historical legend/font descriptions above where they conflict. The owner corrected "big captions" to **big legends and axis titles**;
+  caption prose must remain complete and readable, but is not covered by the plot-text enlargement multipliers.
+
+  - **Prioritize readability at publication size.** Use large axis labels, grouped legends, molecule/geometry subtitles and reference
+    labels (Chemical accuracy and FCI dimension). Legends should approach the axis-label size where clear space permits; a somewhat
+    smaller legend is acceptable. The measured settings below are approved current fits, not universal minimum font sizes or a reason
+    to make a later figure's text smaller. Inspect the figure at its intended final publication width.
+  - **Preserve geometry and science.** Keep both original canvas dimensions: do not make figures wider or taller to accommodate legends.
+    Do not shrink established axis/title/tick fonts to make room. Preserve curves, error bars, markers, units, log scales, numerical limits
+    and inset positions. Adjust wrapping, row/key spacing and column allocation first; choose the largest clear legend font that fits.
+    Keep legends inside a data panel as a coherent group, clear of curves, error bars, insets and reference labels. Scattered labels
+    next to individual curves were tried and rejected. Report a genuinely unresolvable fit rather than dropping keys or silently resizing.
+  - **Short names, complete evidence.** Benchmark/ablation legends use `SQuAD` alone (no b or epsilon values: the final correction overrides
+    the earlier request to retain them), `UCJ-SQD`, `SDs`, `sampled SDs` without "only", `Cartesian product`, `Adaptive sectors`, and
+    `Adaptive allocation`. Remove spin annotations and seed-point counts from legends. Retain the full parameters, spin qualifications,
+    seed information, units and protocol in the scientific caption; distinct curves must remain separately keyed after shortening.
+  - **Sampling/scorer comparison exception.** Use `PT`, `Residual norm`, `Uniform`, `Winner takes it all`, and the star key `After rotations`.
+    Uniform here means uniform shot allocation over admitted states, not flat determinant sampling; the caption spells this out and
+    specifies orbital rotations. Remove the "highest-scored state only" parenthesis from the winner's legend, keeping its protocol in
+    the caption. Only this comparison splits N2 geometries: one figure per geometry, with error versus dimension left and error versus
+    shots right, including Fe2S2. Other N2 figures retain their combined-geometry layout. Splitting must retain the original shared ranges.
+  - **Hyperparameter labels.** Keep epsilon and E symbols and their scientific meaning. Remove "before rotation" from the dense
+    stopping-point error-axis label only; its caption still identifies pre-rotation energies. Keep epsilon_2 in Ha (the square-root
+    admission threshold), not Ha squared. Enlarge b (shots) and epsilon_2 (Ha) colorbar labels by 20%, then apply the general hyperparameter
+    30% text increase. Wrap long axis labels and reposition enlarged point annotations rather than undoing the requested enlargement.
+
+  Current approved typography at the three studies' `font_scale = 1.4` (point sizes measured from rendered figures):
+
+  | View | Axis labels | Legend | Reference labels / molecule subtitle |
+  |---|---|---|---|
+  | Sampling/scorer comparison | about 22.50 pt (1.32x native) | 18.17--18.25 pt; largest clear fit, about 10% above the prior 16.59 pt | 13.61 pt references (1.44x native); 16.80 pt subtitle (1.20x) |
+  | Other hyperparameter figures | about 22.16 pt (1.30x native) | 16.34 pt inside, or 14.74 pt for the established external twin-cost legend | 12.29 pt references; other plot text 1.30x; stopping-point colorbar labels 19.66 pt |
+  | N2 10o / 14o benchmark, shots | original about 17.04 pt | 11.72 / 12.14 pt | original reference/title sizes |
+  | N2 10o / 14o benchmark, dimension with inset | original about 17.04 pt | 6.82 / 10.01 pt; constrained by the retained insets | original reference/title sizes |
+  | N2 10o / 14o benchmark, dimension without inset | original about 17.04 pt | 14.70 / 12.36 pt | original reference/title sizes |
+  | Fe2S2 benchmark, dimension | original about 17.04 pt | 10.23 pt, **five visible keys left and three right** | original reference/title sizes |
+  | Fe2S2 benchmark, shots | **preserve the approved figure** | original 16.19 pt | unchanged; this session explicitly protected its PNG/PDF/TEX bytes |
+
+  Percentages are cumulative settings for these families, not instructions to multiply already-rendered files on every redraw. Other
+  benchmark/ablation views preserve their approved typography. Current benchmark canvases remain N2 15 x 4.8 inches and Fe2S2 7 x 5 inches;
+  other families keep their own original sizes. The paired comparison adds two original-sized panels, as explicitly requested.
+
+  **One shared implementation.** `report.run` -> `figures.run` dispatches plot-family modules shared across molecules. These benchmarks
+  use `figures_benchmark_after_every_round`; the paired comparison uses `figures_policies_after_every_round.paired_cost_figures`;
+  `figures_shared.emit`, `figure_legends` and `plots` apply common presentation. Study TOMLs select data and scoped layout settings, not
+  separate N2/Fe2S2 plotting forks. `[benchmark.figures].caption_legends.enlarge = true` enables the larger N2 benchmark fit;
+  `.dimension_columns = [5, 3]` applies Fe2S2's unequal columns only versus dimension. `paired_costs_by_system = true` enables the
+  scorer comparison exception. Fe2S2 shots and unrelated ablation/hyperparameter figures do not inherit the N2 benchmark changes.
+
+  **Verification before calling a figure publication-ready.** Render and inspect PNG/PDF outputs, check each key remains identifiable,
+  and compare numerical arrays/error bars, scales, limits, canvas and axis/inset geometry against the retained original. Protect source
+  raw/CSV hashes; do not run simulations or reference solves for typography edits. Focused tests are
+  `test_caption_figure_legends.py`, `test_paired_hyperparameter_figures.py`, `test_sqdlab_names_and_legends.py` and
+  `test_sqdlab_figures_of_the_two_algorithms.py`. Retained local audit manifests under `experiments/figure_legends_2026-12-08/`,
+  `experiments/hyperparameter_fonts_2026-12-08/`, `experiments/sampling_comparison_legends_2026-12-09/` and
+  `experiments/benchmark_legends_2026-12-09/` record the actual fits and protected files. The full combined reports have pre-existing
+  long-caption/oversized-float overflow on some pages: figure-only review PDFs are clean, but final manuscript caption pagination still
+  needs a separate check. Do not describe those complete reports as publication-ready until that issue is resolved.
+
   Hyperparameter figures (owner, 2026-11-27; `figures_hyperparameter_tuning`, position 190, `figures/hyperparameter_tuning/`, read from
   `csv/factorial_runs.csv` + `factorial_extension_runs.csv`, nothing recomputed): per system `one_hyperparameter_at_a_time` (error after the
   rotation, dimension, shots against b, epsilon_1, epsilon_2, a curve per scorer, the other two at the first benchmark block's headline),

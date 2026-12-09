@@ -694,6 +694,7 @@ reps = [3]
 split_spins = [true]
 
 [benchmark.figures]
+caption_legends = { enlarge = true }
 font_scale = 1.4
 # spin tags in the legends (owner, 2026-12-01): each curve 'spin-pure' or 'spin-contaminated' (<S^2> > 0.1), from the runs' <S^2> (sqdlab.spin_tags)
 spin_tags = true

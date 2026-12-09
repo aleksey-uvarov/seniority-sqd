@@ -40,7 +40,6 @@ SEEDS_NOTE = 'A point: the geometric mean over the seeds, with one-SD bars'
 BAR_STYLE = dict(elinewidth=.9, capsize=2.5, capthick=.9, alpha=.65)      # one-SD bars of a stop: capped, visible (owner, 2026-11-28)
 EPSILON_2_DRAWN = (1e-4, 1e-3, 1e-2)      # the stopping-point figures keep the decades of epsilon_2 (Ha); the half decades fall on them (owner, 2026-11-28)
 BAND_ALPHA = .2      # the dense figures shade the one-SD range of the error instead of drawing a bar per stop (owner, 2026-11-28)
-ERROR_BEFORE = 'Absolute energy error\nbefore rotation (Ha)'
 LEVEL_COLOURS, LEVEL_MARKERS = ('#1F51FF', '#E3170A', '#00A651', '#FF8C00'), ('o', '>', 'p', '<')      # a vivid colour and a marker per level of the hyperparameter drawn
 ERROR_DECREASING = 'Error before rotation (Ha), decreasing $\\rightarrow$'
 DENSE_EPSILON_1 = tuple(10.0 ** (-k / 4) for k in range(4, 49))      # the stops of the dense figures: epsilon_1 from 1e-1 to 1e-12, four a decade
@@ -209,7 +208,7 @@ def stopping_points(study: Study, data: pd.DataFrame, output: Path, runs: pd.Dat
         return None
     fig, axes = plots.grid(len(systems), 2, panel=(5.2, 3.8))
     against_dimension = column == 'dim'
-    ylabel = ERROR if dense is None else ERROR_BEFORE
+    ylabel = ERROR
     cmap, used = colormaps['viridis_r'], []
     size = plots.MARKER_SIZE if dense is None else .75 * plots.MARKER_SIZE      # more points on a dense curve
     for i, system in enumerate(systems):
@@ -258,7 +257,7 @@ def stopping_points(study: Study, data: pd.DataFrame, output: Path, runs: pd.Dat
             if j == 0:
                 ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE, loc='right')
             bar = fig.colorbar(ScalarMappable(norm=norm, cmap=cmap), ax=ax, pad=.02)
-            bar.set_label(vary.label, fontsize=plots.LEGEND_SIZE)
+            bar.set_label(vary.label, fontsize=1.2 * plots.LEGEND_SIZE)
     if not used:
         plt.close(fig)
         return None
