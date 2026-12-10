@@ -578,8 +578,9 @@ def arrows_where_curves_leave(fig: Figure) -> None:
                     break
 
 
-# a legend at the axis labels' size looks larger than them on the page (owner, 2026-12-09): it stays visibly smaller
-LEGEND_SHARE_OF_THE_SMALLEST_AXIS_LABEL = .85
+# a legend at the axis labels' size looks larger than them on the page (owner, 2026-12-09): it stays visibly smaller;
+# .85 until the owner's "it should be like 0.9" (2026-12-10)
+LEGEND_SHARE_OF_THE_SMALLEST_AXIS_LABEL = .9
 
 
 def largest_legend_size(fig: Figure) -> float | None:

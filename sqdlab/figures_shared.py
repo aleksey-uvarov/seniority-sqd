@@ -45,6 +45,7 @@ HCI_MARKERS = plots.HCI_MARKERS      # one per HCI curve of a figure; the star i
 LEGEND_INSIDE_FOLDERS = ('benchmark', 'ablations', 'hyperparameter_tuning')      # the figures whose legend goes inside a panel when a place is free
 ABLATION_X_LABEL_SCALE = 1.05       # owner, 2026-12-09: the ablation-of-the-method figures' x-axis label 5 % larger
 ABLATION_REFERENCE_SCALE = 1.1       # and their reference-line names (Chemical accuracy, FCI dimension) 10 % larger
+ABLATION_TEXT_SCALE = 1.15      # owner, 2026-12-10: then both axis titles, reference names and panel titles 15 % larger, legends about 20 %
 SUBSET_KEYS: list[str] = [*CURVE, 'shots']
 HATCHES: tuple[str | None, ...] = (None, '//', 'xx', '..')
 AXES = {'shots': SHOTS, 'error_mean': ERROR, 'mean_dim': DIMENSION}      # axis labels of the cost-axis views
@@ -191,9 +192,12 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
     counts = (*replicates, *count_lines(moved))
     lines = [*fixed, *notes, *shared_lines(moved, fixed), *spin_tags.detail_lines(fig)]
     compact_legend = study is not None and study.fixed_conditions_in_caption and name.split('/')[0] in ('benchmark', 'ablations')
+    caption_legends = study.sections.get('benchmark', {}).get('figures', {}).get('caption_legends', {}) if study is not None else {}
     if compact_legend:
         from . import figure_legends
-        lines.extend(figure_legends.compact(fig))
+        interval = name.split('/')[0] == 'benchmark' and '_vs_dimension' in name and caption_legends.get('dimension_hci_threshold_interval', False)
+        arm_names = 'ablation_of_the_method' in name and caption_legends.get('ablation_of_the_method_arm_names', False)
+        lines.extend(figure_legends.compact(fig, hci_threshold_interval=interval, ablation_arm_names=arm_names))
     conditions: tuple[str, ...] = ()
     if not box or (study is not None and study.fixed_conditions_in_caption):        # the counts are in the caption already
         conditions = tuple(lines)
@@ -201,16 +205,32 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
         plots.fixed_box(fig, [*lines, *counts])
     text_scale = (enlarge_hyperparameter_text(fig) if study is not None and study.fixed_conditions_in_caption
                   and name.split('/')[0] == 'hyperparameter_tuning' else 1.0)
-    caption_legends = study.sections.get('benchmark', {}).get('figures', {}).get('caption_legends', {}) if study is not None else {}
     larger_text = compact_legend and bool(caption_legends.get('ablation_of_the_method_larger_text')) and 'ablation_of_the_method' in name
-    if larger_text:          # the x-axis label grows before the legend is fitted: the legend's largest size follows the axis labels
+    # a study's own extra scale of every text of these figures, tick labels included (owner, 2026-12-10: [2Fe-2S] "even bigger everything")
+    extra = caption_legends.get('ablation_of_the_method_text_scale', 1.0) if larger_text else 1.0
+    if larger_text:          # the axis titles grow before the legend is fitted: the legend's largest size follows the axis labels
         for ax in fig.axes:
-            ax.xaxis.label.set_fontsize(ax.xaxis.label.get_fontsize() * ABLATION_X_LABEL_SCALE)
+            ax.xaxis.label.set_fontsize(ax.xaxis.label.get_fontsize() * ABLATION_X_LABEL_SCALE * ABLATION_TEXT_SCALE * extra)
+            ax.yaxis.label.set_fontsize(ax.yaxis.label.get_fontsize() * ABLATION_TEXT_SCALE * extra)
+            ax.title.set_fontsize(ax.title.get_fontsize() * ABLATION_TEXT_SCALE * extra)
+            for axis, which in itertools.product(('x', 'y'), ('major', 'minor')):
+                ticks = getattr(ax, f'{axis}axis').get_major_ticks() if which == 'major' else getattr(ax, f'{axis}axis').get_minor_ticks()
+                if extra != 1.0 and ticks:
+                    ax.tick_params(axis=axis, which=which, labelsize=ticks[0].label1.get_fontsize() * extra)
+    # a study's text scale of its caption benchmark figures, per view: axis titles, panel titles, reference names (owner, 2026-12-10)
+    view = ('dimension' if '_vs_dimension' in name else 'shots' if '_vs_shots' in name else None) if name.split('/')[0] == 'benchmark' else None
+    benchmark_scale = caption_legends.get('benchmark_text_scale', {}).get(view, 1.0) if compact_legend and view else 1.0
+    if benchmark_scale != 1.0:          # before the legend is fitted: the legend's largest size follows the axis labels
+        for ax in fig.axes:
+            for text in (ax.xaxis.label, ax.yaxis.label, ax.title):
+                text.set_fontsize(text.get_fontsize() * benchmark_scale)
     if compact_legend:
         options = caption_legends if name.split('/')[0] == 'benchmark' else {}
         columns = options.get('dimension_columns') if '_vs_dimension' in name else None
-        figure_legends.grouped(fig, enlarge=options.get('enlarge', False) or larger_text,
-                              column_counts=tuple(columns) if columns is not None else None, at_most_the_axis_labels=True)
+        dimension_enlarge = '_vs_dimension' in name and options.get('dimension_enlarge', False)
+        figure_legends.grouped(fig, enlarge=options.get('enlarge', False) or dimension_enlarge or larger_text,
+                              column_counts=tuple(columns) if columns is not None else None, at_most_the_axis_labels=True,
+                              finer_sizes=benchmark_scale != 1.0)
     elif name.split('/')[0] in LEGEND_INSIDE_FOLDERS:
         paired = getattr(fig, 'paired_scorer_comparison', False) and text_scale > 1.0
         legend_scale = text_scale * (1.1 if paired else 1.0)
@@ -226,7 +246,10 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
                                   compact_spacing=paired, avoid_error_bars=paired, label_spacing=.1 if paired else None)
     reference_scale = 1.2 * 1.2 if getattr(fig, 'paired_scorer_comparison', False) and text_scale > 1.0 else text_scale
     if larger_text:
-        reference_scale *= ABLATION_REFERENCE_SCALE
+        reference_scale *= ABLATION_REFERENCE_SCALE * ABLATION_TEXT_SCALE * extra
+    if compact_legend and name.split('/')[0] == 'benchmark' and '_vs_dimension' in name:      # owner, 2026-12-10: [2Fe-2S] versus dimension
+        reference_scale *= caption_legends.get('dimension_reference_label_scale', 1.0)
+    reference_scale *= benchmark_scale
     plots.name_reference_lines(fig, fontsize=plots.REFERENCE_SIZE * reference_scale)
     plots.legends_no_larger_than_the_axis_labels(fig)
     plots.arrows_where_curves_leave(fig)

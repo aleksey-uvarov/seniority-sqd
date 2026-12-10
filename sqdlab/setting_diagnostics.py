@@ -2,15 +2,18 @@
 the weight it never diagonalized, and the per-run checks; declared in ``[[rounds_decided_during_the_run.setting_diagnostics]]``."""
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+from numpy.typing import ArrayLike
 
 from .analysis import is_level
-from .config import Study
+from .config import Study, System
 from .layout import REPO_ROOT, fci_cache_dir
 from .references import fci_reference
 from .seniority import active_space
@@ -23,6 +26,7 @@ BY_ROUND_COLUMNS = ['setting', 'system', 'seed', 'replicate', 'run', 'round', 's
                     'open_shell_orbitals', 'ndets', 'shots_in_round', 'shots_so_far', 'dets_seen_so_far', 'exact_weight', 'exact_weight_missing']
 EXACT_WEIGHT_FLOOR = 1e-12      # an exact state weight below it is zero to the FCI solve's precision (symmetry-forbidden states scatter 1e-32..1e-15)
 CHECK_TOLERANCE = 1e-9          # a weight sum that should be 1 (or another sum) must agree to this
+BASELINE_UCSF_STATES_CACHE = 'baseline_ucsf_states'       # the report's cache folder of the rebuilt HCI states' counts
 
 
 def groups(study: Study) -> list[Mapping[str, Any]]:
@@ -265,3 +269,45 @@ def with_verdicts(checks: pd.DataFrame) -> pd.DataFrame:
         names += ['ok_by_round']
     out['ok'] = out[names].all(axis=1)
     return out
+
+
+# ── the UCSF states of HCI (owner, 2026-12-10: "account for the funded states"; UCJ-SQD dropped as "misleading") ──────────────
+
+def distinct_open_shell_patterns(alpha_strings: ArrayLike, beta_strings: ArrayLike) -> int:
+    """The UCSF states among the determinants (alpha_strings[i], beta_strings[i]): their distinct open-shell patterns, alpha XOR beta."""
+    alpha, beta = np.asarray(alpha_strings, dtype=np.int64), np.asarray(beta_strings, dtype=np.int64)
+    return int(np.unique(np.bitwise_xor(alpha, beta)).size)
+
+
+def hci_point_ucsf_states(fcidump: Path, system: System, settings: Mapping[str, Any], point: Any) -> dict[str, Any]:
+    """One HCI point rebuilt: its dimension, energy (Ha) and UCSF states; RebuildMismatch unless it is ``point`` (a csv/hci.csv row)."""
+    from .baseline_states import HCI_RECORD_TOL_HA, RebuildMismatch
+    from .baselines import hci_state
+    state = hci_state(fcidump, system, settings, point.seed, float(point.eps))
+    if state['dim'] != int(point.dim) or abs(state['energy'] - float(point.E)) > HCI_RECORD_TOL_HA:
+        raise RebuildMismatch(f'rebuilt {state["dim"]} determinants at {state["energy"]:.10f} Ha, '
+                              f'csv/hci.csv holds {int(point.dim)} at {point.E:.10f}')
+    return dict(dim=int(state['dim']), energy=float(state['energy']), ucsf_states=distinct_open_shell_patterns(state['alpha'], state['beta']))
+
+
+def hci_ucsf_states(study: Study, output: Path) -> pd.DataFrame:
+    """csv/hci.csv with the UCSF states of each point's variational space (``ucsf_states``), each state rebuilt once and cached
+    (cache/BASELINE_UCSF_STATES_CACHE); a point whose rebuild differs from its row is left out, with a warning."""
+    from .baseline_states import RebuildMismatch, cache_path
+    from .baselines import run_options
+    from .store import _cached
+    points, settings = read(output, 'hci'), study.sections.get('benchmark', {}).get('hci')
+    if points.empty or not settings:
+        return points.assign(ucsf_states=pd.Series(dtype=float))
+    counts = []
+    for point in points.itertuples():
+        system = study.systems[str(point.system)]
+        fcidump = REPO_ROOT / system.fcidump(point.frame)
+        where = cache_path(Path(output) / 'cache' / BASELINE_UCSF_STATES_CACHE, 'hci', [fcidump], **run_options(system, settings, point.seed),
+                           eps=float(point.eps))
+        try:
+            counts.append(_cached(where, partial(hci_point_ucsf_states, fcidump, system, settings, point))['ucsf_states'])
+        except RebuildMismatch as mismatch:
+            warnings.warn(f'HCI {point.system} {point.frame} {point.seed} eps {point.eps:g}: {mismatch}; its UCSF states are not drawn', stacklevel=2)
+            counts.append(np.nan)
+    return points.assign(ucsf_states=counts).dropna(subset=['ucsf_states'])

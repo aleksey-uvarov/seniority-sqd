@@ -581,9 +581,28 @@ def _check_benchmark_figures(raw: Mapping[str, Any], tags: set[str]) -> None:
     """Check ``[benchmark.figures]``."""
     figures = _check_keys(raw, "benchmark.figures", (), ("by_angles", "by_scorer", "filter", "drop_replicate_points", "font_scale", "spin_tags", "hyperparameter_twin_axes", "caption_legends",
                                                        *FIGURES_A_STUDY_MAY_LEAVE_OUT))
-    legends = _check_keys(figures.get("caption_legends", {}), "benchmark.figures.caption_legends", (), ("enlarge", "dimension_columns", "ablation_of_the_method_larger_text"))
-    if not all(isinstance(legends.get(key, False), bool) for key in ("enlarge", "ablation_of_the_method_larger_text")):
-        raise ConfigError("benchmark.figures.caption_legends.enlarge and ablation_of_the_method_larger_text must be true or false")
+    # dimension_enlarge, dimension_reference_label_scale: the enlarge search and larger reference-line names, versus dimension only
+    legends = _check_keys(figures.get("caption_legends", {}), "benchmark.figures.caption_legends", (),
+                          ("enlarge", "dimension_columns", "ablation_of_the_method_larger_text", "dimension_enlarge", "dimension_reference_label_scale",
+                           "dimension_hci_threshold_interval", "ablation_of_the_method_text_scale", "ablation_of_the_method_arm_names",
+                           "benchmark_text_scale"))
+    # benchmark_text_scale: per view (dimension, shots), the caption benchmark figures' axis titles, panel titles and reference names
+    views = legends.get("benchmark_text_scale", {})
+    if not isinstance(views, Mapping) or set(views) - {"dimension", "shots"} or any(
+            isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 3 for v in views.values()):
+        raise ConfigError("benchmark.figures.caption_legends.benchmark_text_scale: a table of dimension and/or shots, each a number in (0, 3]")
+    # ablation_of_the_method_arm_names: the arms named by what each ablates (figure_legends.ABLATION_ARM_NAMES)
+    booleans = ("enlarge", "ablation_of_the_method_larger_text", "dimension_enlarge", "dimension_hci_threshold_interval", "ablation_of_the_method_arm_names")
+    if not all(isinstance(legends.get(key, False), bool) for key in booleans):
+        raise ConfigError("benchmark.figures.caption_legends." + ", ".join(booleans) + " must be true or false")
+    # ablation_of_the_method_text_scale: every text of the larger-text ablation figures, ticks included, times this; 1 by default
+    for key in ("dimension_reference_label_scale", "ablation_of_the_method_text_scale"):
+        scale = legends.get(key, 1.0)
+        if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0 < scale <= 3:
+            raise ConfigError(f"benchmark.figures.caption_legends.{key} must be a number in (0, 3]")
+    label_scale = legends.get("dimension_reference_label_scale", 1.0)
+    if isinstance(label_scale, bool) or not isinstance(label_scale, (int, float)) or not 0 < label_scale <= 3:
+        raise ConfigError("benchmark.figures.caption_legends.dimension_reference_label_scale must be a number in (0, 3]")
     if "dimension_columns" in legends and (not isinstance(legends["dimension_columns"], list) or not legends["dimension_columns"]
             or any(type(n) is not int or n < 1 for n in legends["dimension_columns"])):
         raise ConfigError("benchmark.figures.caption_legends.dimension_columns must be a list of positive integers")
@@ -976,7 +995,13 @@ def _check_policies_after_every_round(blocks: Iterable[Mapping[str, Any]], desig
     names: set[str] = set()
     for i, raw in enumerate(blocks):
         where = f"rounds_decided_during_the_run.policies_after_every_round[{i}]"
-        block = _check_keys(raw, where, ("name", "title", "arms", "benchmark_curves"), ("inset", "marker_size", "legend_columns", "notes", "folder", "paired_costs_by_system"))
+        # line_width: the arms' curves, points; one_figure_per_system: also a one-panel figure per system (owner, 2026-12-10)
+        block = _check_keys(raw, where, ("name", "title", "arms", "benchmark_curves"), ("inset", "marker_size", "legend_columns", "notes", "folder",
+                                                                                         "paired_costs_by_system", "line_width", "one_figure_per_system"))
+        width = block.get("line_width", 1.0)
+        if isinstance(width, bool) or not isinstance(width, (int, float)) or not 0 < width <= 5:
+            raise ConfigError(f"{where}.line_width: a number of points in (0, 5]")
+        _check_true_or_false(block, "one_figure_per_system", where)
         if "paired_costs_by_system" in block:
             if not isinstance(block["paired_costs_by_system"], bool):
                 raise ConfigError(f"{where}.paired_costs_by_system: a boolean")

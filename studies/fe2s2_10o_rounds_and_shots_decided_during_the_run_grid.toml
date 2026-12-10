@@ -279,7 +279,12 @@ reps = [3]
 split_spins = [true]
 
 [benchmark.figures]
-caption_legends = { dimension_columns = [5, 3], ablation_of_the_method_larger_text = true }
+# owner, 2026-12-10: versus dimension only, the legend "a bit bigger" (the largest clear fit, still at most .85 of the axis labels)
+# and the chemical-accuracy label too (reference-line names x 1.2); the shots figure stays as it is ("shots is good").
+# the ablation figures: every text 20 % larger again, ticks included (owner, 2026-12-10: "we could totally use like even bigger everything")
+# ablation arms named by what each ablates: Fully adaptive, Shot-allocation ablation, Q-SENSE state ablation, No adaptation (owner, 2026-12-10)
+# benchmark figures (owner, 2026-12-10): axis titles, panel titles and Chemical accuracy 15 % larger, versus dimension only ("shots is good"); HCI's thresholds as an interval
+caption_legends = { dimension_columns = [5, 3], dimension_enlarge = true, dimension_reference_label_scale = 1.2, ablation_of_the_method_larger_text = true, ablation_of_the_method_text_scale = 1.2, ablation_of_the_method_arm_names = true, benchmark_text_scale = { dimension = 1.15 }, dimension_hci_threshold_interval = true }
 font_scale = 1.4
 by_angles = true
 by_scorer = false
@@ -576,6 +581,8 @@ title = "the parts of the method under the variable-rounds loop, $\\epsilon_2 = 
 inset = false
 marker_size = 6.0
 legend_columns = 2
+# the curves 10 % thicker than the .8 pt default (owner, 2026-12-10)
+line_width = 0.88
 notes = ["Uniform sampling over all SDs of a sector: each determinant a state lists is drawn with probability 1/n, whatever its amplitude (a classical control, no prepared state); sector admission and exact PT allocation as in the first curve", "Fixed sectors + uniform allocation: $N$ shots fixed in advance, no rounds, equal shots for every state; its energies are after the orbital rotation"]
 arms = [
     { label = "Adaptive sector admission + adaptive shot allocation", role = "headline", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 1000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },
@@ -592,6 +599,8 @@ title = "the parts of the method under the variable-rounds loop and the baseline
 inset = false
 marker_size = 6.0
 legend_columns = 2
+# the curves 10 % thicker than the .8 pt default (owner, 2026-12-10)
+line_width = 0.88
 notes = ["Uniform sampling over all SDs of a sector: each determinant a state lists is drawn with probability 1/n, whatever its amplitude (a classical control, no prepared state); sector admission and exact PT allocation as in the first curve", "Fixed sectors + uniform allocation: $N$ shots fixed in advance, no rounds, equal shots for every state; its energies are after the orbital rotation"]
 arms = [
     { label = "Adaptive sector admission + adaptive shot allocation", role = "headline", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 1000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },

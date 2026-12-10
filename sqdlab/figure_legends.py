@@ -27,14 +27,39 @@ def short_label(label: str) -> str:
     return label.strip(' ,;')
 
 
-def compact(fig: Figure) -> list[str]:
-    """Shorten the existing legend, returning the full changed entries for the caption."""
+# the ablation figures' arms named by what each ablates (owner, 2026-12-10); the caption keeps the full entries
+ABLATION_ARM_NAMES = {'Adaptive sectors and allocation': 'Fully adaptive',
+                      'Adaptive sectors + uniform allocation': 'Shot-allocation ablation',
+                      'Adaptive sectors and allocation + uniform sampling': 'Q-SENSE state ablation',
+                      'Fixed sectors + uniform allocation': 'No adaptation'}
+
+
+def power_of_ten_text(text: str) -> str:
+    """A threshold written ``5e-5`` (``figures_shared.eps_text``) in math text: ``5\\times10^{-5}``; ``1e-3``: ``10^{-3}``."""
+    mantissa, exponent = text.split('e')
+    return ('' if mantissa == '1' else f'{mantissa}\\times') + f'10^{{{int(exponent)}}}'
+
+
+def threshold_interval(label: str) -> str:
+    """HCI's threshold range as an interval: ``HCI ($\\epsilon$ from 1e-3 to 5e-5), HF seed`` -> ``HCI, $\\epsilon \\in [5\\times10^{-5}, 10^{-3}]$, HF seed``."""
+    return re.sub(r' \(\$\\epsilon\$ from (\S+) to (\S+)\)',
+                  lambda match: f', $\\epsilon \\in [{power_of_ten_text(match.group(2))}, {power_of_ten_text(match.group(1))}]$', label)
+
+
+def compact(fig: Figure, hci_threshold_interval: bool = False, ablation_arm_names: bool = False) -> list[str]:
+    """Shorten the existing legend, returning the full changed entries for the caption.
+    ``hci_threshold_interval``: HCI's threshold range written as an interval (:func:`threshold_interval`; owner, 2026-12-10);
+    ``ablation_arm_names``: the ablation arms named by :data:`ABLATION_ARM_NAMES`."""
+    def shorten(label: str) -> str:
+        short = short_label(label)
+        short = threshold_interval(short) if hci_threshold_interval else short
+        return ABLATION_ARM_NAMES.get(short, short) if ablation_arm_names else short
     entries = getattr(fig, 'legend_entries', {})
-    counts = Counter(short_label(label) for label in entries)
+    counts = Counter(shorten(label) for label in entries)
     numbers = Counter()
     renamed = {}
     for old in entries:
-        short = short_label(old)
+        short = shorten(old)
         numbers[short] += 1
         renamed[old] = f'{short} ({numbers[short]})' if counts[short] > 1 else short
     fig.legend_entries = {renamed[old]: handle for old, handle in entries.items()}
@@ -46,7 +71,7 @@ def compact(fig: Figure) -> list[str]:
                 handle.set_label(renamed[label])
             else:
                 # The original artist may precede shared-part removal and spin tagging.
-                matches = [new for old, new in renamed.items() if short_label(label) == short_label(old)]
+                matches = [new for old, new in renamed.items() if shorten(label) == shorten(old)]
                 if len(set(matches)) == 1:
                     handle.set_label(matches[0])
     for legend in [*fig.legends, *(ax.get_legend() for ax in fig.axes)]:
@@ -63,18 +88,20 @@ LEGEND_FONT_RATIOS = tuple(np.linspace(1.0, .3, 15))
 LEGEND_WIDTHS = (.94, .85, .75, .65, .55, .45, .35, .3, .26, .22)
 
 
-def grouped(fig: Figure, *, enlarge: bool = False, column_counts: tuple[int, ...] | None = None, at_most_the_axis_labels: bool = False) -> bool:
+def grouped(fig: Figure, *, enlarge: bool = False, column_counts: tuple[int, ...] | None = None, at_most_the_axis_labels: bool = False,
+            finer_sizes: bool = False) -> bool:
     """Place the largest clear grouped legend inside the original-sized figure.
 
     Figure dimensions, axis/title/tick fonts, inset positions and data limits stay
     unchanged. Reduce legend type only as needed to fit the available clear space.
+    ``finer_sizes``: the enlarge search in steps ten times finer (its sizes kept among them), so larger text elsewhere costs no size step.
     """
     if not getattr(fig, 'legend_entries', {}):
         return False
     fig.caption_legend_original_canvas = fig.get_size_inches().tolist()
     label_sizes = [axis.label.get_fontsize() for ax in fig.axes for axis in (ax.xaxis, ax.yaxis) if axis.label.get_text()]
     target = float(np.median(label_sizes)) if label_sizes else plots.LEGEND_SIZE
-    ratios = tuple(np.linspace(1.2, .3, 73)) if enlarge else LEGEND_FONT_RATIOS
+    ratios = tuple(np.linspace(1.2, .3, 721 if finer_sizes else 73)) if enlarge else LEGEND_FONT_RATIOS
     if at_most_the_axis_labels and label_sizes:          # owner, 2026-12-09: the legend visibly smaller than every axis label
         ratios = tuple(r for r in ratios if target * r <= plots.largest_legend_size(fig) + 1e-9)
     sizes = tuple(target * ratio / plots.REFERENCE_SIZE for ratio in ratios)

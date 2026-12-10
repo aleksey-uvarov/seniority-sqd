@@ -19,8 +19,8 @@ from . import stats
 from .config import Study
 from .rounds import SCORE_BIN_EDGES
 from .store import read
-from .figures_shared import (csv_file, emit, ERROR, figure_means, final_error_star, Made, mean_line, SECTOR_NEW_DETERMINANTS, sector_round_axis,
-                             SECTOR_SHOTS_DRAWN, slug, systems_of)
+from .figures_shared import (csv_file, emit, eps_text, ERROR, figure_means, final_error_star, hci_curves, hci_options, Made, mean_line,
+                             SECTOR_NEW_DETERMINANTS, sector_round_axis, SECTOR_SHOTS_DRAWN, slug, systems_of)
 from .figures_diagnostics import seniority_weights
 from .figures_subspace_states_and_round_scores import (binned_score_counts, DISPLAY_FLOOR_LOG10, ROUND_SCORE_TEXT, seeds_mean_text,
                                                        share_text)
@@ -429,10 +429,36 @@ def setting_sector_rounds(study: Study, output: Path, group: Mapping[str, Any], 
     return made
 
 
+FUNDED_STATES_AXIS = 'UCSF states funded so far'
+# the x axis once HCI is drawn: HCI funds no state, its space reaches some (owner, 2026-12-10; UCJ-SQD dropped: "misleading")
+FUNDED_OR_REACHED_STATES_AXIS = 'UCSF states funded so far\n(HCI: with a determinant in its space)'
+HCI_SEED_COLOURS = {'hf': 'pink', 'af': 'grey'}        # figures_shared.hci_curves' colours, as a caption names them
+
+
+def hci_against_ucsf_states_text(study: Study, systems: list[SystemRuns], hci: pd.DataFrame, total_states: Mapping[str, int]) -> str:
+    """The caption's sentences on the HCI curves of :func:`setting_error_vs_funded`; empty when none is drawn."""
+    if hci.empty:
+        return ''
+    colours = '; '.join(f'{HCI_SEED_COLOURS.get(seed, seed)}: {seed.upper()} seed' for seed in dict.fromkeys(hci.seed))
+    text = ('HCI funds no state: its UCSF states are the open-shell patterns (alpha XOR beta string) among the determinants of its final '
+            f'variational space, SQuAD\'s those it gave shots to. HCI (as in the benchmark figures; {colours}), one point per selection '
+            f'threshold of {csv_file("hci")} (lowest root of any spin): its error against those UCSF states, each state rebuilt by the same '
+            'PyCI calculation and checked against the dimension and energy (1e-8 Ha) of its row. ')
+    ranges = []
+    for here in systems:
+        mine = hci[hci.system.astype(str) == here.system]
+        parts = [f'{seed.upper()} seed {g.ucsf_states.min():.0f} to {g.ucsf_states.max():.0f} ($\\epsilon$ {eps_text(g.eps.max())} to '
+                 f'{eps_text(g.eps.min())})' for seed, g in mine.groupby('seed', sort=False)]
+        if parts:
+            ranges.append(f'{plots.system_title(study, here.system)} (of {total_states.get(here.system, 0):,} UCSF states): ' + ', '.join(parts))
+    return text + 'HCI\'s UCSF states: ' + '; '.join(ranges) + '. '
+
+
+
 def setting_error_vs_funded(study: Study, output: Path, group: Mapping[str, Any], systems: list[SystemRuns], rows: pd.DataFrame,
                             notes: tuple[str, ...], replicates: tuple[str, ...]) -> Made | None:
     """Per round, the error of the round's solve (figure mean over the seeds) against the mean UCSF states funded; the final error a star.
-    A panel per system."""
+    Beside it, HCI against the UCSF states of its variational space. A panel per system."""
     metrics, runs_table, links = read(output, 'round_metrics'), read(output, 'round_runs'), read(output, 'round_run_links')
     every_run = set().union(*(s.run_ids for s in systems))
     metrics = metrics[metrics.run.isin(every_run)] if len(metrics) else metrics
@@ -441,6 +467,12 @@ def setting_error_vs_funded(study: Study, output: Path, group: Mapping[str, Any]
     metrics = metrics.merge(runs_table[['run', 'E_ref']], on='run', how='left')
     metrics = metrics.assign(round_error=(metrics.E0 - metrics.E_ref).abs())
     listed_all = read(output, 'setting_diagnostics_runs')
+    names = [s.system for s in systems]
+    hci = setting_diagnostics.hci_ucsf_states(study, output)
+    hci = hci[hci.system.astype(str).isin(names)] if len(hci) else hci
+    states_all = read(output, 'setting_diagnostics_states')
+    total_states = (states_all.assign(open_shell_orbitals=states_all.open_shell_orbitals.fillna('')).groupby(states_all.system.astype(str))
+                    .open_shell_orbitals.nunique().to_dict() if len(states_all) else {})
     fig, axes = plots.grid(1, len(systems), panel=(6.0, 4.6), sharey=True)
     color, in_target, seeds, targets = '#1F51FF', 0, 0, []
     for ax, here in zip(axes[0], systems):
@@ -449,12 +481,15 @@ def setting_error_vs_funded(study: Study, output: Path, group: Mapping[str, Any]
             continue
         mean = mine.groupby('round').agg(funded=('n_funded_cumulative', 'mean'), funded_sd=('n_funded_cumulative', 'std')).join(
             figure_means(mine, 'round', 'round_error').set_index('round'))
-        ax.plot(mean.funded, mean.error_mean, color=color, marker='o', markersize=4, label='Error of the round\'s solve (before the rotation)')
+        ax.plot(mean.funded, mean.error_mean, color=color, marker='o', markersize=4, label='SQuAD: error of the round\'s solve (before the rotation)')
         plots.error_bars(ax, mean.funded, mean.error_mean, ylow=mean.error_low, yhigh=mean.error_high, xerr=mean.funded_sd.fillna(0), color=color)
         final = links[links.run.isin(here.run_ids)].final_error.dropna() if len(links) else pd.Series(dtype=float)
         if len(final):
-            final_error_star(ax, mean.funded.iloc[-1], final, color, markersize=9, label='Final reported error (after the rotation)')
-        plots.loglog(ax, 'UCSF states funded so far', ERROR if ax is axes[0, 0] else '', chem=study.chem_acc_ha)
+            final_error_star(ax, mean.funded.iloc[-1], final, color, markersize=9, label='SQuAD: final reported error (after the rotation)')
+        mine_hci = hci[hci.system.astype(str) == here.system] if len(hci) else hci
+        hci_curves(ax, mine_hci.assign(dim=mine_hci.ucsf_states), ls=':', **hci_options(study))
+        axis = FUNDED_OR_REACHED_STATES_AXIS if len(hci) else FUNDED_STATES_AXIS
+        plots.loglog(ax, axis, ERROR if ax is axes[0, 0] else '', chem=study.chem_acc_ha)
         listed = listed_all[listed_all.run.isin(here.run_ids)].states.mean() if len(listed_all) else np.nan
         if np.isfinite(listed):
             plots.reference_line(ax, float(listed), f'UCSF states the runs list ({listed:,.0f})', vertical=True)
@@ -463,11 +498,12 @@ def setting_error_vs_funded(study: Study, output: Path, group: Mapping[str, Any]
         s2 = pd.to_numeric(here.rows['S2_after'], errors='coerce').dropna() if 'S2_after' in here.rows else pd.Series(dtype=float)
         in_target += int((s2 - spin * (spin + 1)).abs().le(1e-3).sum())         # S(S+1), as sqdlab.diagnose reads the system's spin
         seeds += len(s2)
-    plots.legend_below(fig, axes, columns=1)
+    plots.legend_below(fig, axes, columns=2 if len(hci) else 1)
     description = (f'{systems_title(study, systems)}, {group["title"]}: per adaptive round, the error of the round\'s intermediate diagonalization '
                    f'({stats.figure_error_mean_text()} over the seeds, one-SD error bars) against the arithmetic mean over the seeds of the UCSF states funded so '
                    'far (one-SD bars), a panel per system; open star: the final reported error after the orbital rotation (the same mean); vertical line: the UCSF states the runs '
-                   f'list. Spin: {in_target} of {seeds} seeds report <S^2> within 1e-3 of the target after the rotation (the older reports\' spin '
+                   f'list. {hci_against_ucsf_states_text(study, systems, hci, total_states)}'
+                   f'Spin: {in_target} of {seeds} seeds report <S^2> within 1e-3 of the target after the rotation (the older reports\' spin '
                    'figure, one cell for one setting).')
     return emit(fig, output, f'diagnostics/{group["name"]}_error_vs_funded_ucsf_states{systems_token(systems)}', description, rows, notes=notes,
                 replicates=replicates)

@@ -62,6 +62,7 @@ NO_INSET = 'none'
 INSET_HALF_WIDTH_DECADES = .35      # the least half width of the window in x, in decades
 INSET_HCI_DECADES = 1.0             # HCI inside the window widens the error range by at most this, in decades, beyond QSENSE's
 INSET_WINDOW_MARGIN = .08           # the window's margin, a share of its log span on each side
+QSENSE_LINE_WIDTH = .8               # the QSENSE curves' lines, points; a policies block may set its own (line_width)
 INSET_SIZES = (.44, .34)            # the inset's width and height, a share of the panel's: the larger unless it covers data
 INSET_MARGIN = .035                 # the inset's distance from the panel's right and top edges, a share of the panel's
 INSET_LABEL_MARGIN = (.12, .09)     # its distance from the left and bottom edges: room for its tick labels
@@ -316,7 +317,8 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
                              ends: pd.DataFrame, curves_drawn: Sequence[Curve], listed: list[str], every_curve: pd.DataFrame, hci: pd.DataFrame,
                              rows: pd.DataFrame, *, subtitle_text: str | None, setting: str, epsilon_1_text: str, what: str,
                              folder: str = BENCHMARK, with_inset: bool = True, replicates_extra: Sequence[str] = (), marker_size: float = plots.MARKER_SIZE,
-                             legend_columns: int | None = None, plain_name: bool = False, notes_extra: Sequence[str] = ()) -> Made:
+                             legend_columns: int | None = None, plain_name: bool = False, notes_extra: Sequence[str] = (),
+                             line_width: float = QSENSE_LINE_WIDTH) -> Made:
     """One figure against ``axis`` (a key of :data:`AFTER_EVERY_ROUND_AXES`): a panel per system, a QSENSE curve per entry of
     ``curves_drawn`` through its rounds, the ``listed`` benchmark curves, one legend and one box.
 
@@ -346,7 +348,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
 
     def draw(ax: Axes, system: str) -> None:
         """The panel's curves: QSENSE per curve with its stars, HCI against the dimension, the benchmark curves."""
-        _qsense_curves(ax, *mine[system], curves_drawn, x, x_sd, end_x, marker_size)
+        _qsense_curves(ax, *mine[system], curves_drawn, x, x_sd, end_x, marker_size, line_width)
         if view.against_the_dimension:
             hci_curves(ax, mine_hci[system], ls=':', **hci_options(study))
         if len(curves):
@@ -435,13 +437,13 @@ def inset_text(study: Study, windows: Mapping[str, Window], several: bool, rule:
 
 
 def _qsense_curves(ax: Axes, means: pd.DataFrame, ends: pd.DataFrame, curves: Sequence[Curve], x: str, x_sd: str, end_x: str,
-                   marker_size: float = plots.MARKER_SIZE) -> None:
-    """Draw each QSENSE curve through its rounds, with its bars, and its star after the rotation."""
+                   marker_size: float = plots.MARKER_SIZE, line_width: float = QSENSE_LINE_WIDTH) -> None:
+    """Draw each QSENSE curve through its rounds, with its bars, and its star after the rotation; ``line_width`` in points."""
     for curve in curves:
         g, end = means[np.isclose(means.b, curve.key)].sort_values('round'), ends[np.isclose(ends.b, curve.key)]
         if g.empty:
             continue
-        ax.plot(g[x], g.error_mean, color=curve.color, lw=.8, ls=curve.linestyle, marker=curve.marker, markersize=marker_size, markeredgewidth=0 if MarkerStyle(curve.marker).is_filled() else 1.2, zorder=4,
+        ax.plot(g[x], g.error_mean, color=curve.color, lw=line_width, ls=curve.linestyle, marker=curve.marker, markersize=marker_size, markeredgewidth=0 if MarkerStyle(curve.marker).is_filled() else 1.2, zorder=4,
                 label=curve.label)
         plots.error_bars(ax, g[x], g.error_mean, ylow=g.error_low, yhigh=g.error_high, xerr=g[x_sd], color=curve.color,
                          style=CLUTTERED_CURVE_BARS if len(g) > CLUTTERED_CURVE_ROUNDS else AFTER_EVERY_ROUND_BARS)

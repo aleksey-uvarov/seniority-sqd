@@ -1,5 +1,6 @@
 """Presentation changes retain curve identity, numerical data and caption evidence."""
 import numpy as np
+import pytest
 from matplotlib import pyplot as plt
 from matplotlib.legend import Legend
 
@@ -95,3 +96,51 @@ def test_an_arrow_marks_where_a_baseline_curve_crosses_the_bottom_of_the_frame()
     arrows = [child for child in ax.get_children() if type(child).__name__ == 'Annotation']
     assert len(arrows) == 1 and 100 < arrows[0].xy[0] < 1000
     plt.close(fig)
+
+
+
+def test_the_dimension_options_of_the_caption_benchmarks_are_checked():
+    from sqdlab import config
+    config._check_benchmark_figures({'caption_legends': {'dimension_enlarge': True, 'dimension_reference_label_scale': 1.2}}, set())
+    for wrong in ({'dimension_enlarge': 'yes'}, {'dimension_reference_label_scale': True}, {'dimension_reference_label_scale': 5}):
+        with pytest.raises(config.ConfigError):
+            config._check_benchmark_figures({'caption_legends': wrong}, set())
+
+
+def test_hci_thresholds_may_be_written_as_an_interval_and_the_caption_keeps_the_original():
+    label = r'HCI ($\epsilon$ from 1e-3 to 5e-5), HF seed'
+    assert figure_legends.threshold_interval(label) == r'HCI, $\epsilon \in [5\times10^{-5}, 10^{-3}]$, HF seed'
+    fig, ax = plt.subplots()
+    for k, seed in enumerate(('HF', 'AF')):       # two seeds: the seed is not a part every entry shares
+        ax.plot([1, 10], [k + 1, k + 2], label=label.replace('HF', seed))
+    plots.legend_below(fig, np.array([[ax]]))
+    details = figure_legends.compact(fig, hci_threshold_interval=True)
+    assert list(fig.legend_entries) == [rf'HCI, $\epsilon \in [5\times10^{{-5}}, 10^{{-3}}]$, {seed} seed' for seed in ('HF', 'AF')]
+    assert any(label in detail for detail in details)
+    plt.close(fig)
+
+
+def test_ablation_arms_may_be_named_by_what_each_ablates_and_the_caption_keeps_the_full_entries():
+    from sqdlab import config
+    fig, ax = plt.subplots()
+    originals = ['Adaptive sector admission + adaptive shot allocation', 'Adaptive sectors + uniform allocation',
+                 'Adaptive sector admission + uniform sampling over all SDs of a sector', 'Fixed sectors + uniform allocation']
+    for k, label in enumerate(originals):
+        ax.plot([1, 10], [k + 1, k + 2], label=label)
+    plots.legend_below(fig, np.array([[ax]]))
+    details = figure_legends.compact(fig, ablation_arm_names=True)
+    assert list(fig.legend_entries) == ['Fully adaptive', 'Shot-allocation ablation', 'Q-SENSE state ablation', 'No adaptation']
+    assert all(any(original in detail for detail in details) for original in originals)
+    plt.close(fig)
+    config._check_benchmark_figures({'caption_legends': {'ablation_of_the_method_arm_names': True, 'ablation_of_the_method_text_scale': 1.2}}, set())
+    for wrong in ({'ablation_of_the_method_arm_names': 'yes'}, {'ablation_of_the_method_text_scale': 0}):
+        with pytest.raises(config.ConfigError):
+            config._check_benchmark_figures({'caption_legends': wrong}, set())
+
+
+def test_the_benchmark_text_scale_is_given_per_view():
+    from sqdlab import config
+    config._check_benchmark_figures({'caption_legends': {'benchmark_text_scale': {'dimension': 1.15}}}, set())
+    for wrong in ({'benchmark_text_scale': {'inset': 1.15}}, {'benchmark_text_scale': {'shots': True}}, {'benchmark_text_scale': 1.15}):
+        with pytest.raises(config.ConfigError):
+            config._check_benchmark_figures({'caption_legends': wrong}, set())

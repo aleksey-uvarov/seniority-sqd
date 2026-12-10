@@ -12,8 +12,8 @@ from . import figures_benchmark_after_every_round as round_figures
 from .config import Study
 from . import rounds_decided_during_the_run as decided
 from .store import read
-from .figures_shared import figure_hci, Made, dimension_lines, hilbert_space_dimension, emit, ERROR, inset_variants
-from .figures_benchmark_after_every_round import AFTER_EVERY_ROUND_AXES, after_every_round_figure, Curve, EPSILON_1_ROLE, NO_INSET
+from .figures_shared import figure_hci, Made, dimension_lines, hilbert_space_dimension, emit, ERROR, inset_variants, slug
+from .figures_benchmark_after_every_round import AFTER_EVERY_ROUND_AXES, after_every_round_figure, Curve, EPSILON_1_ROLE, NO_INSET, QSENSE_LINE_WIDTH
 from .extension_points import figure_family
 
 # marker and line style by design (the shot policy), in the order the study declares the designs
@@ -152,12 +152,17 @@ def rounds_decided_during_the_run_policies_after_every_round(study: Study, data:
         if block.get('paired_costs_by_system', False):
             made.extend(paired_cost_figures(study, output, block, systems, means, ends, curves, rows, setting, epsilon_1_text))
             continue
-        for axis in AFTER_EVERY_ROUND_AXES:
-            insets = inset_variants(study) if block.get('inset', True) else (False,)      # a block with ``inset = false`` has the one figure, without
-            for with_inset in insets if AFTER_EVERY_ROUND_AXES[axis].inset != NO_INSET else (True,):
-                made.append(after_every_round_figure(study, output, block['name'], block['title'], systems, axis, means, ends, curves,
-                                                     list(block['benchmark_curves']), every_curve, hci, rows, subtitle_text=subtitle_text,
-                                                     setting=setting, epsilon_1_text=epsilon_1_text, what=what, folder=block.get('folder', 'ablations'),
-                                                     with_inset=with_inset, replicates_extra=fixed_seeds, marker_size=block.get('marker_size', plots.MARKER_SIZE),
-                                                     legend_columns=block.get('legend_columns'), plain_name=not block.get('inset', True), notes_extra=block.get('notes', ())))
+        # every system in one figure, then (one_figure_per_system) a one-panel figure per system, named with it (owner, 2026-12-10)
+        groups = [(block['name'], systems)] + ([(f"{block['name']}_{slug(s)}", [s]) for s in systems] if block.get('one_figure_per_system') else [])
+        for name, drawn in groups:
+            drawn_rows = rows[rows.system.astype(str).isin(drawn)]
+            for axis in AFTER_EVERY_ROUND_AXES:
+                insets = inset_variants(study) if block.get('inset', True) else (False,)      # a block with ``inset = false`` has the one figure, without
+                for with_inset in insets if AFTER_EVERY_ROUND_AXES[axis].inset != NO_INSET else (True,):
+                    made.append(after_every_round_figure(study, output, name, block['title'], drawn, axis, means, ends, curves,
+                                                         list(block['benchmark_curves']), every_curve, hci, drawn_rows, subtitle_text=subtitle_text,
+                                                         setting=setting, epsilon_1_text=epsilon_1_text, what=what, folder=block.get('folder', 'ablations'),
+                                                         with_inset=with_inset, replicates_extra=fixed_seeds, marker_size=block.get('marker_size', plots.MARKER_SIZE),
+                                                         legend_columns=block.get('legend_columns'), plain_name=not block.get('inset', True),
+                                                         notes_extra=block.get('notes', ()), line_width=block.get('line_width', QSENSE_LINE_WIDTH)))
     return made
