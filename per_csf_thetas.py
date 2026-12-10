@@ -184,6 +184,9 @@ TIER_DONOR = "donor"
 TIER_POOL = "pool"
 TIER_DISCARDED = "discarded"
 TIERS = (TIER_DIRECT, TIER_DONOR, TIER_POOL, TIER_DISCARDED)
+# [THETA] markers of the seed's angles under sector admission (bug ledger O-55)
+REFERENCE_NOT_BUILT_NO_SEED_PAIR = "not_built_no_seed_pair"
+SEED_STATES_AS_DONORS = "seed_states"
 
 
 # --------------------------------------------------------------------------
@@ -400,20 +403,30 @@ def build_seniority_reference_state(n_spatialmo, nelec, actmo_start, actmo_end,
     (supersedes build_hf_reference_state, which did this but only for
     seniority 0).
 
-    At Omega_max, WHEN nelact <= nactorb (so Ndmo = 0 there), there is
-    exactly one ACTIVE occupation pattern -- all SOMOs -- so no active
-    orbital satisfies pair_is_applicable's occ[i]==2, and no active-space
-    pair excitation ever touches psi_ref: the above bug cannot occur.  The
-    is_ref_csf overlap check is likewise harmless there even though psi_ref
+    At Omega_max, WHEN nelact <= nactorb (so Ndmo = 0 there), no ACTIVE
+    orbital is doubly occupied -- every active electron is a SOMO -- so no
+    active orbital satisfies pair_is_applicable's occ[i]==2, and no
+    active-space pair excitation ever touches psi_ref: the above bug cannot
+    occur. (There is one such occupation pattern only for nelact == nactorb;
+    for nelact < nactorb there are C(nactorb, nelact), e.g. 1,001 for 10e in
+    14o.) For nelact > nactorb no active orbital is empty instead, and the
+    conclusion is the same. Under sector admission main.py's
+    seed_selection_and_reference therefore builds no reference for such a
+    seed (bug ledger O-55); the fixed sectors still call this function.
+    The is_ref_csf overlap check is likewise harmless there even though psi_ref
     is multi-CSF: CSFs are mutually orthonormal at individual-CSF
     granularity (disjoint determinants across seniorities AND across
     occupation patterns within a seniority; orthonormal genealogical spin
     functions within one pattern), so the only sampled CSFs psi_ref overlaps
     are the ones sharing its occupation pattern -- i.e. at Omega_max -- and
     no active (i,a) is applicable to those either, leaving c2 == 0 and the
-    raw-c2 branch a no-op.  Diagonalizing across that pattern's spin
-    couplings is then pure upside (the correlated singlet ground state,
-    e.g. Fe2S2's Omega_max=10 reference) with no downside, so keep it.
+    raw-c2 branch a no-op.  Diagonalizing across the spin couplings then
+    gives the correlated singlet ground state (e.g. Fe2S2's Omega_max=10
+    reference), at a cost: a dense H over every CSF of every Omega_max
+    pattern. One pattern (nelact == nactorb, Fe2S2 10o) is 42 CSFs; N2
+    (10e,14o) is 1,001 x 42 = 42,042 (14 GB) and (22e,16o) 8,008 x 42 =
+    336,336 (905 GB). Under sector admission --seed_reference_determinant
+    avoids it; otherwise main.py warns before building it (bug ledger O-57).
 
     That last argument needs one more condition than "Omega_max", because
     occ spans ALL spatial orbitals, not just the active ones: a frozen-core
@@ -1026,11 +1039,14 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
         the donor entries seeded from it. None (default): THETA_CAP, pi/4 (main.py --en_csf_angle_cap_magnitude,
         en_csf_angle_options.EN_CSF_ANGLE_CAP_MAGNITUDES).
     donors_from_these_csfs : bool, default False
-        Needs ``reference_residual`` and ``psi_ref=None``. Two passes: c1/c2 for every row of ``list_CSF`` first, then the
-        donor table from the rows of ``list_CSF`` that qualify for the direct tier (not from the canonical CSFs of the donor
-        seniority sectors, whose couplings are then not computed), then the borrowing. Borrowed angles never become donor
-        entries, and nothing depends on the order of ``list_CSF`` (the donors of every psi_0-referenced state since 2026-11-18,
-        sector_states_at_admission; bug ledger O-29).
+        Needs either a ``reference_residual`` and ``psi_ref=None`` (psi_0-referenced angles) or a CSF ``psi_ref`` and no
+        residual (the seed's angles under sector admission, main.py seed_selection_and_reference). Two passes: c1/c2 for
+        every row of ``list_CSF`` first, then the donor table from the rows of ``list_CSF`` that qualify for the direct tier
+        (not from the canonical CSFs of the donor seniority sectors, whose couplings are then not computed), then the
+        borrowing. Borrowed angles never become donor entries, and nothing depends on the order of ``list_CSF`` (the donors of
+        every psi_0-referenced state since 2026-11-18, sector_states_at_admission; bug ledger O-29). With a CSF psi_ref its
+        own rows enter the table as _seed_donor_table_with_psi_ref gives them, never through c1 (a self-reference), and the
+        summary says ``donors="seed_states"``.
         False (default): unchanged.
     reference_residual : utils_sample_reallocation_optimized.InterleavedDeterminantVector, optional
         r(d) = <d|H|psi_ref> on every determinant the angles need (psi0_referenced_angles builds it with from_pyci).
@@ -1094,8 +1110,9 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
     # state the workers would, and so _map_csfs can forward it as initargs.
     _theta_worker_init(psi_ref, E_ref, ref_sen, Enuc, obt, tbt, reference_residual, reference_seniorities)
 
-    if donors_from_these_csfs and (reference_residual is None or psi_ref is not None):
-        raise ValueError("donors_from_these_csfs needs a reference_residual and psi_ref=None (psi_0-referenced angles)")
+    if donors_from_these_csfs and (reference_residual is None) == (psi_ref is None):
+        raise ValueError("donors_from_these_csfs needs a reference_residual and psi_ref=None (psi_0-referenced angles), or a "
+                         "CSF psi_ref and no reference_residual (the seed's angles under sector admission)")
     pool_pairs = sorted(pool_lookup.keys())
     intruder_donor_entries = Counter()
     if donors_from_these_csfs:
@@ -1134,8 +1151,15 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
         print(f"Computing per-CSF thetas for {len(items)} CSFs / {n_pairs} pairs ...")
 
     evaluated = _map_csfs(items, nparal)
+
+    def csf_is_psi_ref(CSF):
+        # psi_ref is a single CSF: only the sampled CSF identical to it overlaps with it
+        return psi_ref is not None and abs(_u.overlap_CSFs(psi_ref, CSF)) > THETA_COEF_THRSH
+
     if donors_from_these_csfs:
-        add_direct_rows_to_donor_table(donor_table, evaluated, intruder_donor_entries)
+        # psi_ref's own c1 is a self-reference: its rows are in the table through _seed_donor_table_with_psi_ref only
+        add_direct_rows_to_donor_table(donor_table, [e for e in evaluated if not csf_is_psi_ref(list_CSF[e[0]])],
+                                       intruder_donor_entries)
 
     list_list_theta = [None] * len(list_CSF)
     theta_rows = [] if want_rows else None
@@ -1143,11 +1167,9 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
 
     for icsf, occ, E_csf, H_ref_csf, recs in evaluated:
         sen = seniority_of_occupation(occ)
-        # psi_ref is a single CSF: only the sampled CSF identical to it
-        # overlaps with it, not merely same-seniority CSFs (a coarser
+        # only the sampled CSF identical to psi_ref overlaps with it, not merely same-seniority CSFs (a coarser
         # grouping than the per-orbital pattern pair excitations preserve).
-        is_ref_csf = (psi_ref is not None
-                      and abs(_u.overlap_CSFs(psi_ref, list_CSF[icsf])) > THETA_COEF_THRSH)
+        is_ref_csf = csf_is_psi_ref(list_CSF[icsf])
         thetas = []
         for rec in recs:
             i, a = rec["i"], rec["a"]
@@ -1234,7 +1256,17 @@ def compute_per_csf_thetas(list_CSF, list_list_ia, psi_ref, ref_info,
     if reference_residual is not None:
         # only on this path, so the summaries (and UCSF cache manifests) of the default path are unchanged
         theta_summary["reference_seniorities"] = list(reference_seniorities)
+    if donors_from_these_csfs and psi_ref is not None:
+        theta_summary["donors"] = SEED_STATES_AS_DONORS      # the seed's angles under sector admission
     return list_list_theta, theta_summary, theta_rows
+
+
+def theta_summary_without_a_reference():
+    """The summary of a seed with no selected pair: no reference was built and no angle computed (main.py
+    seed_selection_and_reference, sector admission). Its [THETA] line has ``ref=not_built_no_seed_pair`` where the others
+    have ref_sen, ref_ndets and E_ref."""
+    return {TIER_DIRECT: 0, TIER_DONOR: 0, TIER_POOL: 0, TIER_DISCARDED: 0, "reference": REFERENCE_NOT_BUILT_NO_SEED_PAIR,
+            "intruders_direct": 0, "intruders_donor": 0, "capped": 0}
 
 
 # --------------------------------------------------------------------------
@@ -1250,16 +1282,19 @@ def format_theta_summary(summary, source="computed"):
     # TIER_DISCARDED is read with .get(..., 0): a manifest cached before this
     # tier was split out of TIER_POOL won't have the key, and should report
     # discarded=0 rather than crash on re-emission from cache.
+    reference = (f"ref={summary['reference']} " if "reference" in summary else
+                 f"ref_sen={summary['ref_sen']} ref_ndets={summary['ref_ndets']} E_ref={summary['E_ref']:.10f} ")
     return (f"[THETA] direct={summary[TIER_DIRECT]} donor={summary[TIER_DONOR]} "
             f"pool={summary[TIER_POOL]} discarded={summary.get(TIER_DISCARDED, 0)} "
-            f"ref_sen={summary['ref_sen']} "
-            f"ref_ndets={summary['ref_ndets']} E_ref={summary['E_ref']:.10f} "
+            f"{reference}"
             f"source={source} "
             # a cache manifest written before the intruder counts has neither key
             f"intruders_direct={summary.get('intruders_direct', 'unrecorded')} "
             f"intruders_donor={summary.get('intruders_donor', 'unrecorded')} "
             # a manifest written before every angle was capped (2026-10-20) has no count: its angles were not all capped
-            f"capped={summary.get('capped', 'unrecorded')}")
+            f"capped={summary.get('capped', 'unrecorded')}"
+            # the seed's angles under sector admission (2026-12-03): the donors are the seed states' own rows
+            + (f" donors={summary['donors']}" if "donors" in summary else ""))
 
 
 def print_theta_summary(summary, source="computed", stream=None):

@@ -270,13 +270,21 @@ def test_a_declared_pair_order_keys_the_warmup_and_reaches_the_driver_calls_that
     assert not any('--ucsf-pair-excitation-order' in c.argv for c in default)
 
 
-def test_sector_admission_has_no_warmup(tmp_path):
-    """A run with sector admission builds the seed sectors' states itself and every other state when its sector is admitted, so the
-    planner makes no warm-up for it (there is no pool of states to build first)."""
+def test_sector_admission_warms_up_its_seed_stage_once_per_seed_entry(tmp_path):
+    """A run with sector admission builds only its seed's states before round 1 (every other state when its sector is admitted):
+    one warm-up per seed entry, the cell's own sampling call stopped at its UCSF cache entry, with --nparal 1 as the runs."""
     study = load_study_or_skip('studies/fe2s2_10o_final_improved_supercharged_end_to_end.toml')
     exp = next(e for e in study.experiments.values() if e.generate and 'sector_admission_scorer' in e.knobs)
     calls = plan(study, replace(exp, cache_dir=str(tmp_path)), replicates=[1])
-    assert {c.stage for c in calls} == {'sample', 'pp'}
+    assert {c.stage for c in calls} == {'warmup', 'sample', 'pp'}
+    warmups = [c for c in calls if c.stage == 'warmup']
+    assert len(warmups) == len({c.cache_key for c in warmups}) >= 1
+    scorers = {c.argv[c.argv.index('--sector-admission-scorer') + 1] for c in calls if c.stage == 'sample'}
+    for warm in warmups:
+        assert warm.output.parent.name == '_cache_warmup' and '_seed_' in warm.output.name
+        assert '--build-the-ucsf-cache-entry-only' in warm.argv and '--sample-only' in warm.argv
+        assert warm.argv[warm.argv.index('--nparal') + 1] == '1'
+        assert warm.argv[warm.argv.index('--sector-admission-scorer') + 1].split(',')[0] in {v.split(',')[0] for v in scorers}
 
 
 def test_ucj_pooled_strings_forwarded_to_solver_and_written_in_the_record(monkeypatch):

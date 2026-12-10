@@ -62,30 +62,46 @@ class RunStates:
                                                                                  orbene_source=args.orbene_source)
         stem = os.path.splitext(os.path.basename(args.input))[0]
         seniorities = [int(s) for s in args.seniorities.split(',')] if args.seniorities is not None else None
+        # main.py --seed_reference_determinant: the seed is that determinant, keyed by the string over every orbital
+        seed_reference = None
+        if args.seed_reference_determinant is not None:
+            import per_csf_thetas
+            import seed_reference_determinant
+            window_seniorities = [s for s in (seniorities if seniorities is not None else range(0, args.max_seniority + 1, 2))
+                                  if s <= per_csf_thetas.max_attainable_seniority(args.highest_mo_csf - args.lowest_mo_csf + 1,
+                                                                                  nelec - 2 * args.lowest_mo_csf)]
+            seed_reference = seed_reference_determinant.parse(
+                args.seed_reference_determinant, obt_spatial.shape[0], nelec, args.lowest_mo_csf, args.highest_mo_csf,
+                window_seniorities).text_over_every_orbital
 
-        def csf_entry(built: list[int] | None) -> tuple[str, dict[str, Any], Any]:
+        def csf_entry(built: list[int] | None, seed_reference: str | None = None) -> tuple[str, dict[str, Any], Any]:
             """(key, key fields, cached entry or None) of the CSF cache for the seniorities ``built``."""
             key, fields = main.csf_cache_key(
                 molecule_fingerprint=main.cache_file_fingerprint(args.input), nelec=nelec, n_spatialmo=obt_spatial.shape[0],
                 lowest_mo_csf=args.lowest_mo_csf, highest_mo_csf=args.highest_mo_csf, seniorities=built,
-                max_seniority=args.max_seniority, mol_stem=stem)
+                max_seniority=args.max_seniority, mol_stem=stem, seed_reference=seed_reference)
             return key, fields, main.cache_load_entries(args.cache_dir, key)
 
         csf_key, csf_fields, csfs = csf_entry(seniorities)
         # under sector admission the entry holds the seed sectors only, older runs the whole pool; a wrong pick misses, never gives other states
         self.states_built_at_admission = False
         if args.adaptive_sampling and args.sector_admission_scorer is not None:
-            seed = csf_entry([int(s) for s in args.initial_sectors.split('-')])
+            seed = csf_entry(main.seed_sector_seniorities(args), seed_reference)
             if seed[2] is not None:
                 (csf_key, csf_fields, csfs), self.states_built_at_admission = seed, True
         if csfs is None:
             raise StateCacheMiss(f'no CSF cache entry {csf_key} in {args.cache_dir}')
         csfs, somo_dmo = csfs
         if args.csf_span_weight_threshold is not None:
+            from csf_span_screen import span_weights_path
+            if not os.path.isfile(span_weights_path(os.path.join(args.cache_dir, csf_key))):
+                raise StateCacheMiss(f'the CSF cache entry {csf_key} holds no CSF-span weights '
+                                     f'({os.path.basename(span_weights_path(csf_key))}): the run did not cache its screen, '
+                                     'and solving the CSF span here would compute what the run did not')
             csfs, somo_dmo, _ = main.screen_csfs(csfs, somo_dmo, args.input, nelec, args.csf_span_weight_threshold,
                                                  os.path.join(args.cache_dir, csf_key))
         theta_ref_seniority = None
-        if args.pair_amplitude_source == 'en-csf':
+        if args.pair_amplitude_source == 'en-csf' and seed_reference is None:      # a seed determinant is the reference
             if args.theta_ref_hf:
                 theta_ref_seniority = 'hf'
             else:       # main.py: the largest seniority the CSF window attains when none is given
@@ -95,15 +111,16 @@ class RunStates:
                 theta_ref_seniority = largest if args.theta_ref_seniority is None else args.theta_ref_seniority
         mo_energy_path = (main._resolve_sidecar_path(args.input, args.mo_energy_file)
                           if args.pair_amplitude_source == 'mp2' and args.orbene_source in ('auto', 'sidecar') else None)
-        ucsf_key, _ = main.ucsf_cache_key(
+        # main.py's lookup: under sector admission the key carries the seed's donor rule, an earlier entry is read without it
+        ucsf_key, _, loaded = main.load_the_ucsf_cache_entry(args.cache_dir, dict(
             csf_fields=csf_fields, orbene_source=args.orbene_source,
             mo_energy_fingerprint=main.cache_file_fingerprint(mo_energy_path) if mo_energy_path else None,
             lowest_mo_ucsf=args.lowest_mo_ucsf, highest_mo_ucsf=args.highest_mo_ucsf, mp2_ampld_thrsh=args.mp2_ampld_thrsh,
             avo=args.avo, pair_amplitude_source=args.pair_amplitude_source, theta_ref_seniority=theta_ref_seniority,
             supplement_en_by_mp2=args.supplement_en_by_mp2, mol_stem=stem, csf_span_weight_threshold=args.csf_span_weight_threshold,
             en_csf_angle_cap_magnitude=cap_magnitude, ucsf_pair_excitation_order=args.ucsf_pair_excitation_order,
-            ucsf_pair_excitation_order_seed=args.ucsf_pair_excitation_order_seed)
-        loaded = main.cache_load_entries(args.cache_dir, ucsf_key)
+            ucsf_pair_excitation_order_seed=args.ucsf_pair_excitation_order_seed),
+            main.seed_donor_rule(args.pair_amplitude_source, bool(args.adaptive_sampling and args.sector_admission_scorer is not None)))
         if loaded is None:
             raise StateCacheMiss(f'no UCSF cache entry {ucsf_key} in {args.cache_dir}')
         self.ucsfs = loaded[0]

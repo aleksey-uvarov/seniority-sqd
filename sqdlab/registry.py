@@ -22,6 +22,7 @@ from en_csf_angle_options import (DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE, DEFAULT_EN
                                   EN_CSF_ANGLE_DONOR_SOURCES, EN_CSF_ANGLE_REFERENCES, current_en_csf_angle_cap_magnitude,
                                   current_en_csf_angle_donor_source, current_en_csf_angle_reference,
                                   recorded_en_csf_angle_cap)
+from seed_reference_name import name_errors as seed_reference_name_errors
 
 Config = Mapping[str, Any]
 Row = Mapping[str, Any]
@@ -481,6 +482,14 @@ def _canonical_uniform_frac(value: Any) -> str:
     return text
 
 
+def _seed_reference_name(value: Any) -> str:
+    """A seed determinant's name (main.py --seed_reference_name), checked by main.py's rule."""
+    errors = seed_reference_name_errors(str(value))
+    if errors:
+        raise SchemaError(f"seed_reference_name {value!r} " + "; ".join(errors))
+    return str(value)
+
+
 # sector_expansions and sector_step of a growth record or round file older than --gradual_sector_growth that omits them
 LEGACY_GROWTH_DEFAULT = 2
 
@@ -641,6 +650,13 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     # the seed of sector admission: the sectors whose states are built before round 1
     _simple("initial_sectors", "initial_sectors", "--initial-sectors", cast=str, label="initial sectors", applies=_ADAPTIVE,
             default=Default.OMIT, listable=False, pp_forward=False, stem=Stem("sectors"), token="sectors"),
+    # the seed as one determinant (2, a, b, 0 per orbital), also the seed's angle reference; it wins over initial_sectors and theta_ref
+    _simple("seed_reference_determinant", "seed_reference_determinant", "--seed-reference-determinant", cast=str,
+            label="seed determinant", applies=_ADAPTIVE, default=Default.OMIT, listable=False, pp_forward=False, token="seeddet"),
+    # the seed determinant's name, required with it: main.py's round files carry _<name>, not the determinant (R-54)
+    _simple("seed_reference_name", "seed_reference_name", "--seed-reference-name", cast=_seed_reference_name,
+            label="seed name", applies=_ADAPTIVE, default=Default.OMIT, listable=False, pp_forward=False,
+            stem=Stem("seedreferencename"), token="seedname"),
     # legacy: for how many rounds the old growth schedule added sectors
     _legacy(replace(_simple("sector_expansions", "sector_expansions", "--sector-expansions", cast=parse_int, label="sector expansions",
                             applies=_ADAPTIVE, pp_forward=False, stem=Stem("expansions"), token="expansions"),

@@ -151,7 +151,9 @@ def _sector_local_worker_init(list_CSF, grouped_ia_pairs, list_mo_exclud):
     _W['list_CSF']                 = list_CSF
     _W['grouped_ia_pairs']         = grouped_ia_pairs
     _W['list_mo_exclud']           = list_mo_exclud
-    _W['prepare_UCSF_for_one_CSF'] = _u.prepare_UCSF_for_one_CSF
+    # prepare_UCSF_for_one_CSF at zero angles, without its unread identity rotation
+    _W['pair_excitation_space_and_generators_of_one_CSF'] = _u.pair_excitation_space_and_generators_of_one_CSF
+    _W['PairScreenOfOneCSF'] = _u.PairScreenOfOneCSF
 
 
 def _pairs_and_pair_excited_csfs(iCSF):
@@ -159,11 +161,15 @@ def _pairs_and_pair_excited_csfs(iCSF):
     normal branch of _process_one_csf (exclusion, then a non-empty excitation space), without its energy."""
     CSF = _W['list_CSF'][iCSF]
     list_mo_exclud = _W['list_mo_exclud']
+    screen = _W['PairScreenOfOneCSF'](CSF)
     kept, extras = [], []
     for ia_pair in _W['grouped_ia_pairs']:
         if any(pair[0] in list_mo_exclud or pair[1] in list_mo_exclud for pair in ia_pair):
             continue
-        _, _, list_pair_ex_space, _, _ = _W['prepare_UCSF_for_one_CSF'](CSF, [ia_pair], [0.0], False)
+        # a group no pair of which enters the space leaves the reference alone: not kept, so not built
+        if not screen.group_can_excite([ia_pair]):
+            continue
+        list_pair_ex_space, _ = _W['pair_excitation_space_and_generators_of_one_CSF'](CSF, [ia_pair])
         if len(list_pair_ex_space) > 1:
             kept.append(ia_pair)
             extras.append(list_pair_ex_space[1:])
@@ -174,8 +180,7 @@ def _pair_excitation_space_in_order(item):
     """One CSF's pair-excited space and one generator per pair group, for the groups in the given
     order: the final build of _process_one_csf's normal branch, with the order supplied."""
     CSF, list_ia_pair = item
-    _, _, list_pair_ex_space, _, list_genmat = _W['prepare_UCSF_for_one_CSF'](
-        CSF, list_ia_pair, [0.0] * len(list_ia_pair), False)
+    list_pair_ex_space, list_genmat = _W['pair_excitation_space_and_generators_of_one_CSF'](CSF, list_ia_pair)
     sym_CSF_vec = np.zeros(len(list_pair_ex_space))
     sym_CSF_vec[0] = 1.0
     return list_pair_ex_space, list_genmat, sym_CSF_vec

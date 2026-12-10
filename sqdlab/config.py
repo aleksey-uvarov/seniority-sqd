@@ -494,6 +494,28 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
     return experiment
 
 
+def seed_reference_pairing_errors_of_the_study(experiments: Iterable[Experiment]) -> list[str]:
+    """A seed determinant and its name go together, and within a study one name names one determinant: the round files and
+    the warm-up folders carry the name only, the cache keys the determinant only."""
+    errors, name_of, determinant_of = [], {}, {}
+    for experiment in experiments:
+        if experiment.driver != "qsense" or not experiment.generate:
+            continue
+        for group in experiment.groups:
+            for method in experiment.methods:
+                cell = experiment.cell_knobs(group, method)
+                determinants, names = cell.get("seed_reference_determinant", ()), cell.get("seed_reference_name", ())
+                where = f"{experiment.name}, group {group.name!r}, method {method!r}"
+                if bool(determinants) != bool(names):
+                    errors.append(f"{where}: seed_reference_determinant and seed_reference_name go together")
+                for determinant, name in zip(determinants, names):
+                    if name_of.setdefault(determinant, name) != name:
+                        errors.append(f"{where}: the determinant {determinant} has two names, {name_of[determinant]} and {name}")
+                    if determinant_of.setdefault(name, determinant) != determinant:
+                        errors.append(f"{where}: the name {name} names two determinants, {determinant_of[name]} and {determinant}")
+    return sorted(set(errors))
+
+
 # columns an analysis section can filter or model on: the run table with its errors and the columns analysis.prepare adds, the UCJ table
 _RUN_COLUMNS = frozenset((*RUN_COLUMNS, *REFERENCE, *LEGACY_COLUMNS, "S2_headline", "scorer", "uniform_budget_share", "round1_share",
                           "round1_budget_share", "sector_selection", "angle_reference", "angle_donor_source", "angle_method"))
@@ -1074,6 +1096,9 @@ def load_study(path: str | Path) -> Study:
                               "another knob value or a `suffix`")
         experiments[experiment.name] = experiment
         dirs[experiment.path] = experiment.name
+    seed_errors = seed_reference_pairing_errors_of_the_study(experiments.values())
+    if seed_errors:
+        raise ConfigError("seed determinants and their names: " + "; ".join(seed_errors))
     frames = {frame for system in systems.values() for frame in system.frames}
     tags = {tag for experiment in experiments.values() for tag in experiment.tags}
     _check_analysis(top, frames, tags, set(experiments), declared_angle_sources(experiments))

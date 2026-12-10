@@ -6,7 +6,7 @@ import subprocess
 import fcntl
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Any, Tuple, Union, Optional
+from typing import Dict, List, Any, Set, Tuple, Union, Optional
 from collections.abc import Callable
 import numpy as np
 from itertools import product
@@ -47,6 +47,7 @@ from adaptive_round_policies import (  # noqa: E402
     round_policy_option_errors,
     shots_file_tag,
 )
+from seed_reference_name import name_errors as seed_reference_name_errors  # noqa: E402
 
 # main.py --rounds_policy, --rounds_policy_energy_lowering_threshold, --shots_per_round_policy and its two settings
 # (adaptive_round_policies, 2026-11-19): config keys and main.py flags
@@ -113,17 +114,6 @@ def discover_molecule_paths(molecule_input: Union[str, List[str]]) -> List[Path]
     else:
         raise FileNotFoundError(f"Path not found: {molecule_input}")
 
-
-def project_onto_max_seniority(civec, strs_a, strs_b):
-    """Zero out all determinants that aren't all-singly-occupied."""
-    proj = civec.copy()
-    for ia, A in enumerate(strs_a):
-        for ib, B in enumerate(strs_b):
-            doubly = int(A) & int(B)   # doubly-occupied orbitals
-            if doubly != 0:            # any doubly-occupied? kill it
-                proj[ia, ib] = 0.0
-    norm = np.linalg.norm(proj)
-    return proj / norm, norm**2        # normalized state, and the weight W10
 
 def extract_stretch_distance(fcidump_path: Path) -> str:
     """Extract stretch distance from filename for organizing results.
@@ -346,8 +336,22 @@ def validate_config(config, n_orbitals, n_electrons):
             print(f"Invalid {admission_settings}: sector admission needs both its scorer and its threshold")
             return False
         if bool(admission_settings) != (config.get('initial_sectors') is not None):
-            print("Invalid: sector admission and initial_sectors (its seed sectors) go together")
+            # a seed determinant (main.py --seed_reference_determinant) is the seed of a config without initial sectors
+            if not (admission_settings and config.get('seed_reference_determinant') is not None):
+                print("Invalid: sector admission and initial_sectors (its seed sectors) go together")
+                return False
+        if config.get('seed_reference_determinant') is not None and not admission_settings:
+            print("Invalid: seed_reference_determinant is the seed of sector admission, which this config does not have")
             return False
+        # main.py --seed_reference_name: required with the determinant (its outputs are named by it), refused without it
+        if (config.get('seed_reference_determinant') is None) != (config.get('seed_reference_name') is None):
+            print("Invalid: seed_reference_determinant and seed_reference_name go together")
+            return False
+        if config.get('seed_reference_name') is not None:
+            errors = seed_reference_name_errors(config['seed_reference_name'])
+            if errors:
+                print(f"Invalid seed_reference_name {config['seed_reference_name']}: {'; '.join(errors)}")
+                return False
         # the en-csf angle options (main.py --en_csf_angle_reference): the same rules as main.py
         for error in en_csf_angle_option_errors_of_config(config):
             print(f"Invalid {error}")
@@ -358,6 +362,29 @@ def validate_config(config, n_orbitals, n_electrons):
         return False
 
     return True
+
+
+def seed_reference_pairing_errors(determinants: Optional[List[str]], names: Optional[List[str]]) -> None:
+    """ValueError unless --seed-reference-name gives one name per --seed-reference-determinant, distinct, each valid."""
+    if determinants is None and names is None:
+        return
+    if determinants is None or names is None or len(determinants) != len(names):
+        raise ValueError(f"--seed-reference-name {names} needs one name per --seed-reference-determinant {determinants}, in its order")
+    if len(set(determinants)) != len(determinants) or len(set(names)) != len(names):
+        raise ValueError(f"--seed-reference-determinant {determinants} and --seed-reference-name {names}: one name per determinant, "
+                         "each listed once")
+    errors = [f"{name} {error}" for name in names for error in seed_reference_name_errors(name)]
+    if errors:
+        raise ValueError("--seed-reference-name: " + "; ".join(errors))
+
+
+def seed_reference_name_pairs_with_its_determinant(config: Dict[str, Any], param_ranges: Dict[str, List[Any]]) -> bool:
+    """--seed-reference-name pairs with --seed-reference-determinant by position (build_param_ranges_from_args): only a
+    combination of a name with its own determinant is a configuration."""
+    names, determinants = param_ranges.get('seed_reference_name'), param_ranges.get('seed_reference_determinant')
+    if names is None or determinants is None:
+        return True
+    return names.index(config['seed_reference_name']) == determinants.index(config['seed_reference_determinant'])
 
 
 def ends_by_a_threshold(config) -> bool:
@@ -397,6 +424,8 @@ _ADAPTIVE_ONLY_PARAMS = frozenset({
     'enrich_between_rounds',
     'first_round_uniform_frac',
     'initial_sectors',
+    'seed_reference_determinant',
+    'seed_reference_name',
     'sector_admission_scorer',
     'sector_admission_threshold',
     'en_csf_angle_reference',
@@ -434,6 +463,8 @@ def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = Non
         print(f"  Trying combination: {values}")
 
         config = dict(zip(param_ranges.keys(), values))
+        if not seed_reference_name_pairs_with_its_determinant(config, param_ranges):
+            continue      # a name and another position's determinant: not a configuration
 
         # When adaptive_sampling is False, all adaptive-only parameters are
         # irrelevant at runtime (they are never forwarded to main.py).
@@ -637,11 +668,10 @@ _SPIN_RE = re.compile(
 
 def parse_spin_info_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
     """Extract main.py's [SPIN] <S^2>/2S+1/<Sz> summary (of the state diagonalized
-    in the sampled subspace) from stderr. main.py always prints this line after a
-    successful diagonalization (both the pyci and --split_spins paths), except when
-    it skips the computation because the active space is too large for the dense
-    FCI-vector embedding spin_square needs -- in which case (or on any run that
-    never reached diagonalization, e.g. --sample_only) this returns None.
+    in the sampled subspace) from stderr. main.py prints this line after every
+    successful diagonalization (both the pyci and --split_spins paths). None when
+    the line is absent: a run that never diagonalized (e.g. --sample_only), or an
+    older record whose large active space printed "[SPIN] skipped".
     """
     match = _SPIN_RE.search(stderr)
     if not match:
@@ -662,15 +692,30 @@ _NEAR_DEGENERATE_MP2_RE = re.compile(
 
 _THETA_RE = re.compile(
     r"\[THETA\]\s+direct=(\d+)\s+donor=(\d+)\s+pool=(\d+)\s+discarded=(\d+)\s+"
-    r"ref_sen=(-?\d+)\s+ref_ndets=(\d+)\s+E_ref=(-?[\d.eE+-]+)\s+source=(\w+)"
+    r"(?:ref_sen=(-?\d+)\s+ref_ndets=(\d+)\s+E_ref=(-?[\d.eE+-]+)|ref=(\w+))\s+source=(\w+)"
     r"(?:\s+intruders_direct=(\d+|unrecorded)\s+intruders_donor=(\d+|unrecorded))?"
     r"(?:\s+capped=(\d+|unrecorded))?"
+    r"(?:\s+donors=(\w+))?"
 )
+# main.py --seed_reference_determinant: the seed determinant, its name, its sector and the seed state's support
+_SEED_RE = re.compile(
+    r"^\[SEED\] reference_determinant=(?P<reference_determinant>[2ab0]+) name=(?P<name>\w+) seniority=(?P<seniority>\d+)"
+    r" sector=(?P<sector>\S+) seed_state_ndets=(?P<seed_state_ndets>\d+) selected_pairs=(?P<selected_pairs>\d+)\s*$", re.M)
 # main.py --en_csf_angle_reference previous_round_psi0: one line per admission round, the rebuilt angles' tiers
 _THETA_REBUILD_RE = re.compile(
     r"\[THETA_REBUILD\]\s+round=(\d+)\s+rebuilt=(\d+)\s+direct=(\d+)\s+donor=(\d+)\s+discarded=(\d+)"
     r"\s+capped=(\d+)\s+cache=(\w+)"
 )
+
+
+def parse_seed_info_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
+    """main.py's [SEED] line (--seed_reference_determinant): the determinant, its name, its seniority and sector uid, the seed
+    state's determinants and selected pairs. None without the line."""
+    matches = list(_SEED_RE.finditer(stderr or ""))
+    if not matches:
+        return None
+    seed = matches[-1].groupdict()
+    return {**seed, **{k: int(seed[k]) for k in ('seniority', 'seed_state_ndets', 'selected_pairs')}}
 
 
 def parse_theta_tiers_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
@@ -689,15 +734,19 @@ def parse_theta_tiers_from_stderr(stderr: str) -> Optional[Dict[str, Any]]:
     if not matches:
         return None
     (direct, donor, pool, discarded,
-     ref_sen, ref_ndets, e_ref, source, intruders_direct, intruders_donor, capped) = matches[-1].groups()
+     ref_sen, ref_ndets, e_ref, reference, source, intruders_direct, intruders_donor, capped, donors) = matches[-1].groups()
     total = int(direct) + int(donor) + int(pool) + int(discarded)
     return {
         'direct': int(direct), 'donor': int(donor), 'pool': int(pool),
         'discarded': int(discarded),
         'total': total,
         'donor_fraction': (int(donor) / total) if total else None,
-        'ref_sen': int(ref_sen), 'ref_ndets': int(ref_ndets),
-        'E_ref': float(e_ref), 'source': source,
+        # a seed with no selected pair builds no reference (main.py seed_selection_and_reference): ref=not_built_no_seed_pair
+        'ref_sen': int(ref_sen) if ref_sen is not None else None, 'ref_ndets': int(ref_ndets) if ref_ndets is not None else None,
+        'E_ref': float(e_ref) if e_ref is not None else None, 'source': source,
+        **({'reference': reference} if reference is not None else {}),
+        # the seed's angles under sector admission borrow from the seed states only (donors=seed_states)
+        **({'donors': donors} if donors is not None else {}),
         # angles fed by an intruder denominator (per_csf_thetas.intruder_coefficients); None when unrecorded
         'intruders_direct': int(intruders_direct) if intruders_direct not in (None, 'unrecorded') else None,
         'intruders_donor': int(intruders_donor) if intruders_donor not in (None, 'unrecorded') else None,
@@ -779,6 +828,20 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
             'error': str(e),
             'execution_time': time.time() - start_time
         }
+
+
+# the studies (results directories or molecules) already warned about an undeclared pair order, once per process
+_UNDECLARED_PAIR_ORDER_WARNED: Set[str] = set()
+
+
+def warn_once_about_an_undeclared_pair_order(study: str) -> None:
+    """One stderr warning per ``study`` whose runs declare no UCSF pair order and so get the energy loop's (behaviour unchanged)."""
+    if study in _UNDECLARED_PAIR_ORDER_WARNED:
+        return
+    _UNDECLARED_PAIR_ORDER_WARNED.add(study)
+    print(f"WARNING: {study}: no --ucsf-pair-excitation-order declared; the runs fall back to "
+          f"{SELECT_IA_PAIRS_ENERGY_LOOP_ORDER}, the dense energy-loop order (review 2026-12-04, D5). Every study declares "
+          "its pair order.", file=sys.stderr)
 
 
 def main_command(config: Dict[str, Any], results_dir: Optional[str] = None) -> Tuple[List[str], str]:
@@ -890,6 +953,7 @@ def main_command(config: Dict[str, Any], results_dir: Optional[str] = None) -> T
         ('per_state_seeding', '--per_state_seeding'),
         ('flat_sampling_within_each_state', '--flat_sampling_within_each_state'),
         ('enforce_spin_symmetry', '--enforce_spin_symmetry'),
+        ('build_the_ucsf_cache_entry_only', '--build_the_ucsf_cache_entry_only'),
     ]
     cmd.extend([flag for key, flag in flag_map if config.get(key)])
     # not for read_only, which builds no UCSFs (post-processing records carry the sample record's value)
@@ -900,6 +964,8 @@ def main_command(config: Dict[str, Any], results_dir: Optional[str] = None) -> T
     if not config.get('read_only'):
         # always passed: no order means the energy loop's (what every record without one ran), and main.py's default is
         # fermi_level_distance since 2026-11-19
+        if not config.get('ucsf_pair_excitation_order') and not config.get('no_pairs'):
+            warn_once_about_an_undeclared_pair_order(results_dir or str(molecule_path))
         cmd.extend(['--ucsf_pair_excitation_order', str(config.get('ucsf_pair_excitation_order') or SELECT_IA_PAIRS_ENERGY_LOOP_ORDER)])
         if config.get('ucsf_pair_excitation_order_seed') is not None:
             cmd.extend(['--ucsf_pair_excitation_order_seed', str(config['ucsf_pair_excitation_order_seed'])])
@@ -935,6 +1001,10 @@ def main_command(config: Dict[str, Any], results_dir: Optional[str] = None) -> T
         # reaches here only to post-process its sample (read_only).
         if config.get('initial_sectors') is not None:
             cmd.extend(['--initial_sectors', str(config['initial_sectors'])])
+        if config.get('seed_reference_determinant') is not None:
+            cmd.extend(['--seed_reference_determinant', str(config['seed_reference_determinant'])])
+        if config.get('seed_reference_name') is not None:
+            cmd.extend(['--seed_reference_name', str(config['seed_reference_name'])])
         if config.get('sector_admission_scorer') is not None:
             cmd.extend(['--sector_admission_scorer', str(config['sector_admission_scorer'])])
         if config.get('sector_admission_threshold') is not None:
@@ -1026,6 +1096,7 @@ def record_of_run(config: Dict[str, Any], returncode: int, stdout: str, stderr: 
     theta_tiers = parse_theta_tiers_from_stderr(stderr) if success else None
     theta_tiers_rebuilt = parse_rebuilt_theta_tiers_from_stderr(stderr) if success else None
     rounds_info = parse_rounds_info_from_stderr(stderr) if success else None
+    seed_info = parse_seed_info_from_stderr(stderr) if success else None
 
     return {
         'config': config,
@@ -1048,6 +1119,8 @@ def record_of_run(config: Dict[str, Any], returncode: int, stdout: str, stderr: 
         'theta_tiers': theta_tiers,
         'theta_tiers_rebuilt': theta_tiers_rebuilt,
         'rounds_info': rounds_info,
+        # only a run with a seed determinant has the key, so every other record keeps its fields
+        **({'seed_info': seed_info} if seed_info is not None else {}),
         'stderr': stderr,
         'associated SDs file': sds_file
     }
@@ -1227,11 +1300,13 @@ def config_to_key(config, include_seed=False):
                   'rotate_orbitals', 'rotation_gradient_method', 'rotation_max_macro',
                   'eigensolver_tol', 'enrich_between_rounds', 'enforce_spin_symmetry', 'per_state_seeding',
                   'flat_sampling_within_each_state', 'exploration_first_round',
-                  'initial_sectors', 'sector_expansions', 'sector_step', 'first_round_share',
+                  'initial_sectors', 'seed_reference_determinant', 'seed_reference_name', 'sector_expansions', 'sector_step',
+                  'first_round_share',
                   'first_round_uniform_frac', 'gradual_sector_growth', 'csf_span_weight_threshold',
                   'sector_admission_scorer', 'sector_admission_threshold', 'en_csf_angle_reference',
                   'en_csf_angle_donor_source', 'en_csf_angle_cap', 'en_csf_angle_cap_magnitude',
-                  'ucsf_pair_excitation_order', 'ucsf_pair_excitation_order_seed', *ROUND_POLICY_PARAMS]
+                  'ucsf_pair_excitation_order', 'ucsf_pair_excitation_order_seed', *ROUND_POLICY_PARAMS,
+                  'build_the_ucsf_cache_entry_only']
     if include_seed:
         key_params.append('seed')
     # The sample UUID distinguishes independent post-processing inputs. The molecule by its file name: records keep the absolute
@@ -1256,7 +1331,7 @@ def config_to_key(config, include_seed=False):
     # before the key existed) mean the same run, so both map to None --
     # otherwise every pre-existing row would look pending.
     falsy_as_none = {'enrich_between_rounds', 'enforce_spin_symmetry', 'per_state_seeding', 'flat_sampling_within_each_state',
-                     'exploration_first_round', 'gradual_sector_growth'}
+                     'exploration_first_round', 'gradual_sector_growth', 'build_the_ucsf_cache_entry_only'}
     # en-csf angle options (en_csf_angle_options): legacy values map to the current ones, and the default and absent (rows
     # written before the option) are one run. The cap rule (en_csf_angle_cap, 2026-10-20) of an en-csf row: recorded, or
     # the legacy one its reference value implies; rows of different rules are different runs.
@@ -1720,6 +1795,9 @@ Examples:
                        help='Only sample SDs without computing eigenvalues (Step 2)')
     parser.add_argument('--from-samples', action='store_true',
                        help='Load from existing samples and compute eigenvalues (Step 3)')
+    parser.add_argument('--build-the-ucsf-cache-entry-only', action='store_true',
+                       help='main.py --build_the_ucsf_cache_entry_only: each run builds (or finds) its UCSF cache entry in '
+                            '--cache-dir and stops there (a warm-up; with --sample-only)')
     parser.add_argument('--path-pattern', type=str, default=None,
                        help='Regex pattern applied to path fields (input_molecule, orbene_input) '
                             'in configs loaded from JSONL. Use with --path-replacement to translate '
@@ -1907,6 +1985,15 @@ Examples:
                        help='Comma-separated seniority-sector sets, each written 0-2-4 (dash separated): the seed of sector '
                             'admission, whose states are built before round 1 and that round 1 allocates over (main.py '
                             '--initial_sectors). Only with --sector-admission-scorer')
+    parser.add_argument('--seed-reference-determinant', type=str, default=None,
+                       help='Comma-separated determinants, one character per spatial orbital (2, a, b, 0), e.g. 2222200000: the '
+                            'seed of sector admission as one determinant, which is also the en-csf angle reference (main.py '
+                            '--seed_reference_determinant, which wins over --initial_sectors and --theta_ref_*). Only with '
+                            '--sector-admission-scorer and --seed-reference-name')
+    parser.add_argument('--seed-reference-name', type=str, default=None,
+                       help='Comma-separated names, one per --seed-reference-determinant and in its order, e.g. AF_seed: '
+                            'main.py --seed_reference_name, the token _<name> of its export file names. Required with '
+                            '--seed-reference-determinant, refused without it; one name per determinant')
     parser.add_argument('--sector-admission-scorer', type=str, default=None,
                        help='Comma-separated sector admission scorers (main.py --sector_admission_scorer: '
                             'support_residual_norm). Only with --initial-sectors and --sector-admission-threshold')
@@ -2186,6 +2273,9 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         enrich_between_rounds_list = parse_bool_list(
             getattr(args, 'enrich_between_rounds', 'false'))
         initial_sectors_list = _split_or_none(getattr(args, 'initial_sectors', None), str)
+        seed_reference_determinant_list = _split_or_none(getattr(args, 'seed_reference_determinant', None), str)
+        seed_reference_name_list = _split_or_none(getattr(args, 'seed_reference_name', None), str)
+        seed_reference_pairing_errors(seed_reference_determinant_list, seed_reference_name_list)
         first_round_uniform_frac_list = _split_or_none(getattr(args, 'first_round_uniform_frac', None), str)
         sector_admission_scorer_list = _split_or_none(getattr(args, 'sector_admission_scorer', None), str)
         sector_admission_threshold_list = _split_or_none(getattr(args, 'sector_admission_threshold', None), float)
@@ -2200,7 +2290,7 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
         en_bandit_skip_unfunded_list = None
         explicit_access_to_qsense_amplitudes_list = None
         enrich_between_rounds_list = None
-        initial_sectors_list = first_round_uniform_frac_list = None
+        initial_sectors_list = first_round_uniform_frac_list = seed_reference_determinant_list = seed_reference_name_list = None
         sector_admission_scorer_list = sector_admission_threshold_list = None
         en_csf_angle_reference_list = None
 
@@ -2245,6 +2335,10 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     }
     if args.sample_only:
         param_ranges['sample_only'] = [True]
+    if getattr(args, 'build_the_ucsf_cache_entry_only', False):
+        if not (args.sample_only and getattr(args, 'cache_dir', None)):
+            raise ValueError("--build-the-ucsf-cache-entry-only goes with --sample-only and --cache-dir")
+        param_ranges['build_the_ucsf_cache_entry_only'] = [True]
     if seniorities_sets_list is not None:
         param_ranges['seniorities'] = seniorities_sets_list
     if csf_span_weight_threshold_list is not None:
@@ -2277,6 +2371,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
             param_ranges['explicit_access_to_qsense_amplitudes'] = explicit_access_to_qsense_amplitudes_list
         param_ranges['enrich_between_rounds'] = enrich_between_rounds_list
         for _name, _values in (('initial_sectors', initial_sectors_list),
+                               ('seed_reference_determinant', seed_reference_determinant_list),
+                               ('seed_reference_name', seed_reference_name_list),
                                ('first_round_uniform_frac', first_round_uniform_frac_list),
                                ('sector_admission_scorer', sector_admission_scorer_list),
                                ('sector_admission_threshold', sector_admission_threshold_list),

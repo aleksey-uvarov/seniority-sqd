@@ -454,8 +454,11 @@ def test_donors_from_the_candidates_are_their_direct_rows_in_two_passes(h6):
             assert (row[1], row[2]) not in table and row[3] == 0.0
     reversed_thetas, _, _ = angles(index[::-1])
     assert [np.allclose(a, b, rtol=0, atol=1e-15) for a, b in zip(thetas, reversed_thetas[::-1])] == [True] * len(thetas)
-    with pytest.raises(ValueError):
-        _thetas(h6, psi_ref=h6["psi_ref"], ref_info=h6["ref_info"], donors_from_these_csfs=True)
+    # exactly one of a residual and a CSF psi_ref (a CSF psi_ref alone is the seed's: test_seed_angles_under_sector_admission)
+    with pytest.raises(ValueError, match="donors_from_these_csfs needs"):
+        _thetas(h6, psi_ref=None, ref_info=ref_info, donors_from_these_csfs=True)
+    with pytest.raises(ValueError, match="donors_from_these_csfs needs"):
+        _thetas(h6, psi_ref=h6["psi_ref"], ref_info=ref_info, reference_residual=residual, donors_from_these_csfs=True)
 
 
 def test_the_builder_with_candidate_donors_keys_its_cache_apart_and_refuses_candidates_in_the_bag(h6, tmp_path):

@@ -18,15 +18,22 @@ with nothing but `numpy`/`json`, and never executes arbitrary code on load.
                          # somo_dmo
         dets.npy         # float64, shape (total_dets, norb2)
         coeffs.npy       # float64, shape (total_dets,)
+    <cache_dir>/.locks/<key>.lock   # CacheEntryLock: one process builds an entry, the others wait
+
+Every get-or-build site main.py reaches (the CSF and UCSF entries, the CSF-span weights, the psi_0 rebuilds) loads first and,
+on a miss, takes the entry's lock and loads again before it builds (lock_then_load): no entry is built twice at once.
 """
 
+import fcntl
 import hashlib
 import json
 import os
 import shutil
+import sys
 import tempfile
+import time
 import warnings
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, TextIO, Tuple, TypeVar, Union
 
 import numpy as np
 
@@ -35,6 +42,95 @@ from en_csf_angle_options import DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE, EN_CSF_ANGL
 # 2: UCSF pair order made deterministic (select_ia_pairs_parallel.lowest_eigenpair /
 #    order_by_improvement); version-1 entries hold one random draw of that order.
 CACHE_VERSION = 2
+# the UCSF key's en_csf_angle_donors of sector admission's seed: the donors are the seed states' own rows
+# (per_csf_thetas.SEED_STATES_AS_DONORS, the theta summary's "donors")
+SEED_STATES_AS_DONORS = "seed_states"
+# the entry locks' folder in a cache directory (a dot folder: the globs of entries skip it)
+LOCKS_FOLDER = ".locks"
+# the key of the entry lock this process holds: never two at once, so no deadlock
+_HELD_ENTRY_LOCK: Optional[str] = None
+LoadResult = TypeVar("LoadResult")
+
+
+class CacheEntryLock:
+    """An exclusive lock on one cache entry: fcntl.flock on <cache_dir>/.locks/<key>.lock, taken after a miss and held through
+    the build and the save, so one process builds the entry and the others wait for it, then load it.
+
+    The kernel releases flock when the holder's process ends (an uncaught exception included); ``with`` releases it on an
+    exception too. A lock file that cannot be made (a read-only cache) leaves the build unlocked, as it was before the lock."""
+
+    def __init__(self, cache_dir: str, key: str) -> None:
+        self.key = key
+        self.path = os.path.join(cache_dir, LOCKS_FOLDER, f"{key}.lock")
+        self.handle: Optional[TextIO] = None
+        self.waited_seconds = 0.0
+
+    def acquire(self) -> "CacheEntryLock":
+        """Takes the lock, waiting while another process holds it; RuntimeError if this process holds another entry's lock."""
+        global _HELD_ENTRY_LOCK
+        if _HELD_ENTRY_LOCK is not None:
+            raise RuntimeError(f"the cache entry lock of {self.key} asked for while {_HELD_ENTRY_LOCK}'s is held: one lock at a "
+                               "time, so that no two processes can wait for each other")
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            handle = open(self.path, "a")
+        except OSError as error:
+            print(f"[CACHE] no lock for {self.key} ({error!r}); building without it", file=sys.stderr, flush=True)
+            return self
+        try:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:      # another process holds it: wait until it is released
+                start = time.perf_counter()
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                self.waited_seconds = time.perf_counter() - start
+        except BaseException:
+            handle.close()
+            raise
+        self.handle, _HELD_ENTRY_LOCK = handle, self.key
+        return self
+
+    def report_wait(self, found: bool) -> None:
+        """One stderr line when this process waited for the lock: whether the entry was built meanwhile."""
+        if self.waited_seconds > 0:
+            outcome = "built by another process" if found else "not built by the other process; building it here"
+            print(f"[CACHE] waited {self.waited_seconds:.1f} s for {self.key}, {outcome}", file=sys.stderr, flush=True)
+
+    def release(self) -> None:
+        """Releases the lock (LOCK_UN, so no inherited descriptor keeps it); a lock not held is left alone."""
+        global _HELD_ENTRY_LOCK
+        if self.handle is None:
+            return
+        try:
+            fcntl.flock(self.handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            self.handle.close()
+            self.handle, _HELD_ENTRY_LOCK = None, None
+
+    def __enter__(self) -> "CacheEntryLock":
+        return self.acquire()
+
+    def __exit__(self, *exception: Any) -> None:
+        self.release()
+
+
+def lock_then_load(cache_dir: str, key: str, load: Callable[[], LoadResult],
+                   found: Callable[[LoadResult], bool] = lambda result: result is not None
+                   ) -> Tuple[Optional[CacheEntryLock], LoadResult]:
+    """After a miss: the entry's lock, then ``load()`` again, since another process may have built the entry meanwhile.
+    Found: the lock is released and (None, the entry). Still a miss: (the held lock, the miss); the caller builds and saves
+    the entry, then releases the lock."""
+    lock = CacheEntryLock(cache_dir, key).acquire()
+    try:
+        result = load()
+    except BaseException:
+        lock.release()
+        raise
+    lock.report_wait(found(result))
+    if found(result):
+        lock.release()
+        return None, result
+    return lock, result
 
 
 def file_fingerprint(path: str) -> str:
@@ -65,10 +161,14 @@ def csf_cache_key(
     seniorities: Optional[Sequence[int]],
     max_seniority: int,
     mol_stem: str = "mol",
+    seed_reference: Optional[str] = None,
 ) -> Tuple[str, Dict[str, Any]]:
     """Cache key for `CSFs()` output. Mirrors `CSFs()`'s `target_seniorities`
     logic (`main.py`): explicit `seniorities` overrides the contiguous
-    `0..max_seniority` range when given.
+    `0..max_seniority` range when given. ``seed_reference`` (main.py
+    --seed_reference_determinant, over every orbital): the seed is that one
+    determinant, not the sector's CSF; a field only when given, so every other
+    key is unchanged, and the UCSF key inherits it.
     """
     seniority_spec = (
         sorted(int(s) for s in seniorities) if seniorities is not None
@@ -89,12 +189,20 @@ def csf_cache_key(
         "l_pair_ex": False,
         "l_single_spin_coupling": True,
     }
+    if seed_reference is not None:
+        fields["seed_reference"] = str(seed_reference)
     sen_tag = (
         "-".join(str(s) for s in seniority_spec) if seniorities is not None
         else f"max{max_seniority}"
     )
-    prefix = f"csf__{mol_stem}__csf{lowest_mo_csf}-{highest_mo_csf}__sen{sen_tag}"
+    prefix = (f"csf__{mol_stem}__csf{lowest_mo_csf}-{highest_mo_csf}__sen{sen_tag}"
+              + _seed_reference_prefix_token(fields))
     return _key_digest(prefix, fields), fields
+
+
+def _seed_reference_prefix_token(fields: Dict[str, Any]) -> str:
+    """The readable token of a seed determinant in a key's prefix; empty without one."""
+    return f"__seeddet{fields['seed_reference']}" if "seed_reference" in fields else ""
 
 
 def ucsf_cache_key(
@@ -113,8 +221,12 @@ def ucsf_cache_key(
     en_csf_angle_cap_magnitude: Optional[str] = None,
     ucsf_pair_excitation_order: str = "global_energy_lowering",
     ucsf_pair_excitation_order_seed: Optional[int] = None,
+    en_csf_angle_donors: Optional[str] = None,
 ) -> Tuple[str, Dict[str, Any]]:
     """Cache key for `UCSFs_from_pair_amplitudes()`/`ucsfs_from_avo()` output.
+
+    ``en_csf_angle_donors`` (en-csf only): the donor rule when it is not every sector of the connected seniorities;
+    SEED_STATES_AS_DONORS for sector admission's seed. A field and a prefix token only when given, so no other key changes.
 
     Extends the CSF-level fields (the UCSF generation always starts from a
     `list_CSF`) with everything additional that feeds pair-amplitude
@@ -162,6 +274,8 @@ def ucsf_cache_key(
         # the default pi/4, so every entry built before keeps its key
         if en_csf_angle_cap_magnitude not in (None, DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE):
             fields["en_csf_angle_cap_magnitude"] = str(en_csf_angle_cap_magnitude)
+        if en_csf_angle_donors is not None:
+            fields["en_csf_angle_donors"] = str(en_csf_angle_donors)
     if csf_span_weight_threshold is not None:
         # main.py --csf_span_weight_threshold drops CSFs before the UCSFs are built. Only present when set, so every
         # unscreened entry keeps its key.
@@ -187,6 +301,8 @@ def ucsf_cache_key(
         f"ucsf__{mol_stem}__csf{fields['lowest_mo_csf']}-{fields['highest_mo_csf']}"
         f"__ucsf{lowest_mo_ucsf}-{highest_mo_ucsf}__sen{sen_tag}"
         f"__mp2{mp2_ampld_thrsh}__avo{avo}__amp{pair_amplitude_source}"
+        + _seed_reference_prefix_token(fields)
+        + (f"__donors-{fields['en_csf_angle_donors']}" if "en_csf_angle_donors" in fields else "")
         + (f"__csfspan{float(csf_span_weight_threshold):g}" if csf_span_weight_threshold is not None else "")
         + ("" if pair_order_is_default else f"__pairorder-{ucsf_pair_excitation_order}")
         + ("" if ucsf_pair_excitation_order_seed is None else f"-seed{int(ucsf_pair_excitation_order_seed)}")

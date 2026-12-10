@@ -70,6 +70,19 @@ class FrameWeights:
         self.pattern_size = np.bincount(self.patterns, minlength=1 << norb)
 
 
+def states_ndets_match(space: FrameWeights, masks: np.ndarray, ndets: np.ndarray, row: Mapping[str, Any]) -> bool:
+    """Whether every state lists every determinant of its open-shell pattern; a seed determinant's state (main.py
+    --seed_reference_determinant) may list fewer, since spin completion fills its pattern."""
+    match = space.pattern_size[masks] == ndets
+    seed_text = row.get('seed_reference_determinant')
+    if isinstance(seed_text, str):
+        from seed_reference_determinant import open_shell_mask_of_text
+        from .registry import parse_space
+        seed_mask = open_shell_mask_of_text(seed_text, space.norb, parse_space(row['csf_space'])[0])
+        match |= (masks == seed_mask) & (ndets <= space.pattern_size[masks])
+    return bool(match.all())
+
+
 def run_index(output: Path) -> pd.DataFrame:
     """Per post-processing record (``jsonl``, ``line``): its run id and round history file."""
     links, runs = read(output, 'round_run_links'), read(output, 'round_runs')
@@ -109,7 +122,7 @@ def compute(study: Study, runs: pd.DataFrame, output: str | Path) -> tuple[pd.Da
             exact = space.pattern_weight[masks]
             check = dict(setting=group['name'], system=system, seed=int(row['seed']), replicate=int(row['replicate']), run=int(row['run']),
                          states=len(table), states_one_per_pattern=bool(len(np.unique(masks)) == len(masks)),
-                         states_ndets_match=bool((space.pattern_size[masks] == table['ndets'].to_numpy()).all()),
+                         states_ndets_match=states_ndets_match(space, masks, table['ndets'].to_numpy(), row),
                          exact_weight_sum=float(exact.sum()), weight_on_unlisted_patterns=float(1.0 - exact.sum()),
                          states_with_shots=int((table['shots_total'] > 0).sum()),
                          funded_states_round_table=int(funded.get(int(row['run']), -1)),

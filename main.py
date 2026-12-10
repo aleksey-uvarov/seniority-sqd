@@ -30,8 +30,11 @@ from ucsf_pair_excitation_orders import (
 )
 from fcidump_orbene import fcidump_to_utilcsf as _fcidump_to_utilcsf_fixed
 from csf_ucsf_cache import (
+    SEED_STATES_AS_DONORS,
+    CacheEntryLock,
     csf_cache_key,
     ucsf_cache_key,
+    lock_then_load as cache_lock_then_load,
     save_entries as cache_save_entries,
     load_entries as cache_load_entries,
     load_theta_summary as cache_load_theta_summary,
@@ -39,6 +42,8 @@ from csf_ucsf_cache import (
 )
 import per_csf_thetas
 import open_shell_sectors
+import seed_reference_determinant
+import seed_reference_name
 from psi0_referenced_angles import read_pair_selection, stamped_pair_selection, write_pair_selection
 from sector_states_at_admission import SectorStatesAtAdmission
 from en_csf_angle_options import (
@@ -82,7 +87,7 @@ from utils_sample_reallocation_optimized import (
     _spinorb_to_ab,
     open_shell_masks,
 )
-from orbital_rotation_utils import run_rotation_and_report
+from orbital_rotation_utils import pyci_spin_square, run_rotation_and_report
 
 # Total spin S of the target state: the CSFs are built with it and --enforce_spin_symmetry makes every diagonalization (the
 # adaptive rounds' and the final one) return its lowest state. Only 0 is implemented: every determinant space is M_s = 0
@@ -317,6 +322,76 @@ def en_csf_reference_state(theta_ref_hf, theta_ref_seniority, n_spatialmo, nelec
                                                           obt=obt, tbt=tbt, nparal=nparal)
 
 
+def seed_selection_and_reference(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc, obt, tbt, orbene, mp2_ampld_thrsh,
+                                 nparal, excluded_mo, pair_amplitude_source, onvec_ref, ucsf_pair_excitation_order,
+                                 ucsf_pair_excitation_order_seed, fcidump_path, nelec, theta_ref_hf, theta_ref_seniority,
+                                 n_spatialmo,
+                                 seed_determinant: Optional[seed_reference_determinant.SeedReferenceDeterminant] = None,
+                                 dense_reference_warning: Optional[str] = None):
+    """Sector admission's seed: (pair selection, psi_ref, psi_ref_info). The pair selection comes first, and psi_ref is built
+    only when some seed CSF has a selected pair; otherwise it is (selection, None, None), and no reference (dense at the
+    maximum attainable seniority) is built. A seed at that seniority has no doubly occupied or no empty active orbital, so no
+    pair (bug ledger O-55). Admission accepts only pair orders computed from the sector alone
+    (ucsf_pair_excitation_orders.ORDERS_FROM_THE_SECTOR_ALONE), which do not read psi_ref. ``seed_determinant``
+    (--seed_reference_determinant): psi_ref is that determinant, and theta_ref_* are not read (bug ledger O-56).
+    ``dense_reference_warning``: printed on stderr just before a seniority-sector reference is built."""
+    selection = compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc, obt, tbt, orbene, mp2_ampld_thrsh,
+                                       nparal, excluded_mo=excluded_mo, pair_amplitude_source=pair_amplitude_source,
+                                       onvec_ref=onvec_ref, ucsf_pair_excitation_order=ucsf_pair_excitation_order,
+                                       ucsf_pair_excitation_order_seed=ucsf_pair_excitation_order_seed,
+                                       fcidump_path=fcidump_path, nelec=nelec)
+    if not any(len(groups) for groups in selection["list_list_ia"]):
+        return selection, None, None
+    if seed_determinant is not None:
+        psi_ref, psi_ref_info = seed_reference_determinant.reference_state(seed_determinant, Enuc, obt, tbt)
+        return selection, psi_ref, psi_ref_info
+    if dense_reference_warning is not None:
+        print(dense_reference_warning, file=sys.stderr)
+    psi_ref, psi_ref_info = en_csf_reference_state(theta_ref_hf, theta_ref_seniority, n_spatialmo, nelec, actmo_start,
+                                                   actmo_end, Enuc, obt, tbt, nparal)
+    return selection, psi_ref, psi_ref_info
+
+
+def refuse_a_cached_seed_built_with_donors(theta_summary, entry_dir):
+    """A UCSF cache entry read by a run with sector admission must not hold donor angles made under the rule before 2026-12-03,
+    which borrowed from every sector of the connected seniorities (bug ledger O-55). Entries of the current rule say
+    donors=seed_states and may hold donor angles borrowed from the seed states."""
+    if (theta_summary is not None and theta_summary.get(per_csf_thetas.TIER_DONOR, 0) > 0
+            and theta_summary.get("donors") != per_csf_thetas.SEED_STATES_AS_DONORS):
+        raise RuntimeError(f"the UCSF cache entry {entry_dir} holds {theta_summary[per_csf_thetas.TIER_DONOR]} donor angles: "
+                           "made when the seed's angles borrowed from every sector of the connected seniorities, not from "
+                           "the seed states only; remove it so it is built again")
+
+
+def refuse_a_cached_entry_of_an_admission_seed(theta_summary: Optional[Dict[str, Any]], entry_dir: str) -> None:
+    """A run without sector admission must not read a UCSF cache entry of admission's seed, whose angles borrow from the seed
+    states only. Its key is this run's only for an entry made before the key carried the donor rule (bug ledger O-58)."""
+    if theta_summary is not None and theta_summary.get("donors") == per_csf_thetas.SEED_STATES_AS_DONORS:
+        raise RuntimeError(f"the UCSF cache entry {entry_dir} was made by a sector-admission seed (en-csf donors: the seed "
+                           "states only), not with the donors of every connected sector this run uses; use another "
+                           "--cache_dir, or remove the entry so it is built again")
+
+
+def seed_donor_rule(pair_amplitude_source: str, admits_sectors: bool) -> Optional[str]:
+    """The UCSF cache key's en-csf donor rule: the seed states' own rows under sector admission, None (every connected
+    sector) otherwise."""
+    return SEED_STATES_AS_DONORS if pair_amplitude_source == "en-csf" and admits_sectors else None
+
+
+def load_the_ucsf_cache_entry(cache_dir: str, key_arguments: Dict[str, Any], donor_rule: Optional[str]
+                              ) -> Tuple[str, Dict[str, Any], Optional[Any]]:
+    """(key, key fields, cached entry or None) of the UCSF cache (``key_arguments``: ucsf_cache_key's). With a donor rule the
+    key carries it, and an entry made before it did is read where it is, under the key without it."""
+    key, fields = ucsf_cache_key(**key_arguments, en_csf_angle_donors=donor_rule)
+    loaded = cache_load_entries(cache_dir, key)
+    if loaded is None and donor_rule is not None:
+        earlier_key, earlier_fields = ucsf_cache_key(**key_arguments)
+        earlier = cache_load_entries(cache_dir, earlier_key)
+        if earlier is not None:
+            return earlier_key, earlier_fields, earlier
+    return key, fields, loaded
+
+
 def UCSFs_from_pair_amplitudes(list_CSF,
                                list_SOMO_DMO, 
                                actmo_start, 
@@ -335,12 +410,16 @@ def UCSFs_from_pair_amplitudes(list_CSF,
                                angle_cap=None,
                                ucsf_pair_excitation_order=SELECT_IA_PAIRS_ENERGY_LOOP_ORDER,
                                ucsf_pair_excitation_order_seed=None,
-                               fcidump_path=None):
+                               fcidump_path=None,
+                               donors_from_these_csfs=False):
     """``pair_selection_out``: a dict to receive compute_pair_selection's result (the reference-independent half; main
     keeps it in the UCSF cache entry for en-csf). ``pair_selection``: that result, computed before for the same
     ``list_CSF`` (e.g. kept in an older cache entry), used instead of computing it. ``angle_cap``: the en-csf angle cap,
     radians (per_csf_thetas.compute_per_csf_thetas; None: pi/4). ``ucsf_pair_excitation_order``, its seed and
-    ``fcidump_path``: compute_pair_selection's."""
+    ``fcidump_path``: compute_pair_selection's. ``donors_from_these_csfs`` (en-csf, sector admission's seed): the donor tier
+    borrows from the rows of ``list_CSF`` only (compute_per_csf_thetas), so no list of other sectors is built. en-csf with
+    ``psi_ref=None`` and no selected pair in any CSF computes no angle: empty lists and a summary without a reference
+    (per_csf_thetas.theta_summary_without_a_reference)."""
     if pair_selection is None:
         pair_selection = compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc, obt, tbt, orbene,
                                                 mp2_ampld_thrsh, nparal, excluded_mo=excluded_mo,
@@ -372,22 +451,29 @@ def UCSFs_from_pair_amplitudes(list_CSF,
         # Per-CSF perturbative angles (see per_csf_thetas.py). Unlike the
         # pool path below, theta depends on WHICH CSF is being dressed, not
         # only on (i,a).
-        if psi_ref is None or psi_ref_info is None:
-            raise ValueError(
-                "pair_amplitude_source='en-csf' requires psi_ref/psi_ref_info "
-                "(build them with per_csf_thetas.build_seniority_reference_state)")
-        pool_lookup = {tuple(pair): ampld
-                       for pair, ampld in zip(sorted_ia_pair, sorted_mp2_ampld)}
-        list_list_mp2_ampld_for_Uext, theta_summary, theta_rows = \
-            per_csf_thetas.compute_per_csf_thetas(
-                list_CSF=list_CSF, list_list_ia=list_list_ia,
-                psi_ref=psi_ref, ref_info=psi_ref_info,
-                Enuc=Enuc, obt=obt, tbt=tbt,
-                n_spatialmo=n_spatialmo, nelec=nelec,
-                actmo_start=actmo_start, actmo_end=actmo_end,
-                pool_lookup=pool_lookup, nparal=nparal,
-                want_rows=return_pair_diagnostics,
-                supplement_en_by_mp2=supplement_en_by_mp2, angle_cap=angle_cap)
+        if psi_ref is None and psi_ref_info is None and not any(len(groups) for groups in list_list_ia):
+            # nothing to rotate, so no reference and no angle (sector admission's seed at the maximum attainable seniority)
+            list_list_mp2_ampld_for_Uext = [[] for _ in list_list_ia]
+            theta_summary = per_csf_thetas.theta_summary_without_a_reference()
+            theta_rows = [] if return_pair_diagnostics else None
+        else:
+            if psi_ref is None or psi_ref_info is None:
+                raise ValueError(
+                    "pair_amplitude_source='en-csf' requires psi_ref/psi_ref_info "
+                    "(build them with per_csf_thetas.build_seniority_reference_state)")
+            pool_lookup = {tuple(pair): ampld
+                           for pair, ampld in zip(sorted_ia_pair, sorted_mp2_ampld)}
+            list_list_mp2_ampld_for_Uext, theta_summary, theta_rows = \
+                per_csf_thetas.compute_per_csf_thetas(
+                    list_CSF=list_CSF, list_list_ia=list_list_ia,
+                    psi_ref=psi_ref, ref_info=psi_ref_info,
+                    Enuc=Enuc, obt=obt, tbt=tbt,
+                    n_spatialmo=n_spatialmo, nelec=nelec,
+                    actmo_start=actmo_start, actmo_end=actmo_end,
+                    pool_lookup=pool_lookup, nparal=nparal,
+                    want_rows=return_pair_diagnostics,
+                    supplement_en_by_mp2=supplement_en_by_mp2, angle_cap=angle_cap,
+                    donors_from_these_csfs=donors_from_these_csfs)
         for iref in range(len(list_list_ia)):
             assert len(list_list_mp2_ampld_for_Uext[iref]) == len(list_list_genmat[iref])
     else:
@@ -606,42 +692,27 @@ def ab_bitstrings_to_spinorb(a_str: int, b_str: int, norb: int) -> np.ndarray:
     sd[1::2] = occ_b
     return sd
 
-def compute_spin_expectation(
-    sds: List[np.ndarray], coeffs: np.ndarray, norb: int, neleca: int, nelecb: int,
-    max_dense_elems: int = 20_000_000,
-) -> Optional[Tuple[float, float]]:
-    """<S^2> and <S_z> of the state diagonalized in the sampled/projected subspace.
+def spin_expectation_of_pyci_state(wfn: Any, coeffs: np.ndarray) -> Tuple[float, float]:
+    """(<S^2>, 2S+1) of ``coeffs`` on the PyCI wave function ``wfn`` (one coefficient per determinant, in wfn's order).
 
-    `sds` (spin-orbital occupation vectors) and `coeffs` must be in the same
-    order (coeffs[i] is the amplitude of sds[i]) and share a single (neleca,
-    nelecb) sector -- true of both main diagonalization paths (the pyci
-    determinant list and the pyscf SelectedCI space).
+    ||S+ psi||^2 over the determinants one spin flip reaches (pyci_spin_square): exact, linear in the subspace,
+    with no FCI-length vector. 2S+1 as PySCF's spin_square derives it from <S^2>."""
+    ss = pyci_spin_square(wfn, coeffs)
+    s = np.sqrt(ss + .25) - .5
+    return float(ss), float(s * 2 + 1)
 
-    S^2 doesn't decompose over an arbitrary determinant subspace the way the
-    energy does (S+/S- mix in determinants outside the sampled set), so this
-    embeds the subspace's coefficients into a dense PySCF FCI vector (shape
-    (C(norb,neleca), C(norb,nelecb)), mostly zero) and reuses
-    pyscf.fci.spin_op.spin_square -- exact, and avoids re-deriving S^2's
-    second-quantized cross terms by hand. That dense array is what limits
-    this to modest active spaces; max_dense_elems skips (returns None) rather
-    than risk exhausting memory on a large one.
 
-    Returns (ss, multiplicity) i.e. (<S^2>, 2S+1), or None if skipped.
-    """
-    na = pyscf.fci.cistring.num_strings(norb, neleca)
-    nb = pyscf.fci.cistring.num_strings(norb, nelecb)
-    if na * nb > max_dense_elems:
-        return None
+def compute_spin_expectation(sds: List[np.ndarray], coeffs: np.ndarray, norb: int, neleca: int, nelecb: int
+                             ) -> Tuple[float, float]:
+    """(<S^2>, 2S+1) of the state with amplitude coeffs[i] on the spin-orbital occupation vector sds[i].
 
-    civec = np.zeros((na, nb))
-    for sd, c in zip(sds, coeffs):
-        a_str, b_str = spinorb_to_ab_bitstrings(sd)
-        addr_a = pyscf.fci.cistring.str2addr(norb, neleca, a_str)
-        addr_b = pyscf.fci.cistring.str2addr(norb, nelecb, b_str)
-        civec[addr_a, addr_b] = c
-
-    ss, multiplicity = pyscf.fci.spin_op.spin_square(civec, norb, (neleca, nelecb))
-    return float(ss), float(multiplicity)
+    The determinants must be distinct and share one (neleca, nelecb) sector; amplitudes in PyCI's (= PySCF's) convention."""
+    wfn = pyci.fullci_wfn(norb, neleca, nelecb)
+    for sd in sds:
+        wfn.add_det(list(spinorb_to_ab_bitstrings(sd)))
+    if len(wfn) != len(sds):
+        raise ValueError(f"{len(sds)} occupation vectors hold {len(wfn)} distinct determinants")
+    return spin_expectation_of_pyci_state(wfn, coeffs)
 
 # the --adaptive_sampling_scorer values the sampling dispatch below implements
 ADAPTIVE_SAMPLING_SCORERS = ("en", "en_config", "residual_norm", "residual_norm_not_squared", "uniform_sectors", "en_bandit_loo",
@@ -707,7 +778,10 @@ def export_file_stem(args: Any) -> str:
             adaptive_sampling_infix += "_enrichrounds"
         if args.enforce_spin_symmetry:
             adaptive_sampling_infix += f"_spinS{TOTAL_SPIN}"
-        if args.initial_sectors is not None:
+        if args.seed_reference_determinant is not None:
+            # the seed determinant of sector admission, by its name, in place of its seed sectors
+            adaptive_sampling_infix += seed_reference_name.file_token(args.seed_reference_name)
+        elif args.initial_sectors is not None:
             # the seed sectors of sector admission (the files of the runs until 2026-11-17 add _step<k>: the step
             # of their growth schedule)
             adaptive_sampling_infix += f"_sectors{args.initial_sectors}"
@@ -778,17 +852,51 @@ def keep_pair_selection(directory: str, pair_selection: Dict[str, Any]) -> None:
         print(f"[pair_selection] not kept in the UCSF cache entry ({error!r})", flush=True)
 
 
+def resolve_the_seed_reference_determinant(args: Any) -> None:
+    """--seed_reference_determinant wins over --initial_sectors and --theta_ref_*: one stderr warning per ignored option, which
+    is then cleared. The string alone is checked here; its length and electrons once the FCIDUMP is read."""
+    for warning in seed_reference_determinant.ignored_option_warnings(args.initial_sectors, args.theta_ref_seniority,
+                                                                      args.theta_ref_hf):
+        print(warning, file=sys.stderr)
+    args.initial_sectors, args.theta_ref_seniority, args.theta_ref_hf = None, None, False
+    errors = seed_reference_determinant.text_errors(args.seed_reference_determinant)
+    if args.seed_reference_name is None:
+        errors.append("needs --seed_reference_name, the name its export files carry (no default)")
+    else:
+        errors += [f"--seed_reference_name {args.seed_reference_name} {error}"
+                   for error in seed_reference_name.name_errors(args.seed_reference_name)]
+    if args.sector_admission_scorer is None:
+        errors.append("needs --sector_admission_scorer: it is the seed of sector admission")
+    if not args.adaptive_sampling:
+        errors.append("needs --adaptive_sampling (non-adaptive sampling has no rounds)")
+    if errors:
+        raise ValueError(f"--seed_reference_determinant {args.seed_reference_determinant}: " + "; ".join(errors))
+
+
+def seed_sector_seniorities(args: Any) -> List[int]:
+    """The seniorities of sector admission's seed: the seed determinant's, else --initial_sectors'."""
+    if args.seed_reference_determinant is not None:
+        return [seed_reference_determinant.seniority_of_text(args.seed_reference_determinant)]
+    return [int(x) for x in args.initial_sectors.split("-")]
+
+
 def validate_arguments(args: Any) -> None:
     """Validate command-line arguments."""
     round_policy_errors = fill_shots_and_rounds(args)
     if round_policy_errors:
         raise ValueError("; ".join(f"--{e}" for e in round_policy_errors))
+    if args.seed_reference_determinant is not None:
+        resolve_the_seed_reference_determinant(args)
+    elif args.seed_reference_name is not None:
+        raise ValueError(f"--seed_reference_name {args.seed_reference_name} names a --seed_reference_determinant, which is not given")
     if args.sample_only and args.sample_output is None:
         raise ValueError("--sample_only requires --sample_output")
     if args.read_only and args.read_from is None:
         raise ValueError("--read_only requires --read_from")
     if args.read_only and args.sample_only:
         raise ValueError("Cannot use both --read_only and --sample_only")
+    if args.build_the_ucsf_cache_entry_only and (args.cache_dir is None or args.no_pairs or args.read_only):
+        raise ValueError("--build_the_ucsf_cache_entry_only needs --cache_dir and UCSFs (no --no_pairs, no --read_only)")
     if args.export_round_history and not args.adaptive_sampling:
         raise ValueError("--export_round_history requires --adaptive_sampling "
                           "(non-adaptive allocation has no rounds to record)")
@@ -836,9 +944,9 @@ def validate_arguments(args: Any) -> None:
         if not args.read_only:
             # A sector's state is built when the sector is admitted (sector_states_at_admission.py), from its open-shell pattern
             # alone: nothing that needs the states, or the CSFs, of sectors not admitted yet can be combined with it.
-            if args.initial_sectors is None:
-                raise ValueError("--sector_admission_scorer needs --initial_sectors: the seniority sectors whose states are built "
-                                 "before round 1")
+            if args.initial_sectors is None and args.seed_reference_determinant is None:
+                raise ValueError("--sector_admission_scorer needs --initial_sectors (the seniority sectors whose states are built "
+                                 "before round 1) or --seed_reference_determinant")
             if args.sector_admission_scorer not in SECTOR_ADMISSION_SCORERS:
                 # the parser takes any name: a --read_only run of an older sample forwards the scorer it was drawn with
                 raise ValueError(f"--sector_admission_scorer {args.sector_admission_scorer}: the scorers are "
@@ -957,7 +1065,7 @@ def round_schedule_options(args, target_seniorities: Optional[List[int]], nelec:
     if ends_by_a_threshold(args):
         # no schedule: round 1 is the fixed shots per seed state and every later round's shots come from its scores
         if args.sector_admission_scorer is not None:
-            initial_sectors = [int(x) for x in args.initial_sectors.split("-")]
+            initial_sectors = seed_sector_seniorities(args)
             phantom = sorted(set(initial_sectors) - set(sector_universe))
             if phantom:
                 raise ValueError(f"initial sectors {phantom} are not among the run's seniorities {sector_universe}")
@@ -968,7 +1076,7 @@ def round_schedule_options(args, target_seniorities: Optional[List[int]], nelec:
                     stop_reason_fn=stop_reason_function(args.rounds_policy, args.rounds_policy_energy_lowering_threshold))
     if args.sector_admission_scorer is not None:
         # Round 1's active states are the seed sectors'; from round 2 on every sector H connects to psi_0 is a candidate.
-        initial_sectors = [int(x) for x in args.initial_sectors.split("-")]
+        initial_sectors = seed_sector_seniorities(args)
         phantom = sorted(set(initial_sectors) - set(sector_universe))
         if phantom:
             raise ValueError(f"initial sectors {phantom} are not among the run's seniorities {sector_universe}")
@@ -1098,7 +1206,12 @@ def make_parser():
                              "maximum attainable seniority of the CSF active space. Must be a "
                              "non-negative even integer no larger than that maximum. Ignored by "
                              "every other pair_amplitude_source. Mutually exclusive with "
-                             "--theta_ref_hf.")
+                             "--theta_ref_hf. Under --sector_admission_scorer psi_ref is built "
+                             "only when a seed CSF (--initial_sectors) has a selected pair, which "
+                             "a seed at the maximum attainable seniority never has; the seed's "
+                             "angles then borrow only from the seed states' own rows. Omitted under "
+                             "--sector_admission_scorer, a warning says so (bug ledger O-57). "
+                             "Ignored, with a warning, under --seed_reference_determinant.")
 
     parser.add_argument("--theta_ref_hf",
                         action="store_true",
@@ -1321,7 +1434,23 @@ def make_parser():
                         help="With --sector_admission_scorer (mandatory there, an error without it): the seed, i.e. the "
                              "seniority sectors whose states are built before round 1 and that round 1 allocates over, dash "
                              "separated (e.g. '0' or '0-2-4'); each must be among the run's seniorities. File token "
-                             "_sectors<value>.",
+                             "_sectors<value>. Ignored, with a warning, under --seed_reference_determinant.",
+                        type=str, default=None)
+    parser.add_argument("--seed_reference_determinant",
+                        help="With --sector_admission_scorer, in place of --initial_sectors (bug ledger O-56): the seed is one "
+                             "determinant, one character per spatial orbital of the CSF window or of the FCIDUMP (2 doubly "
+                             "occupied, a alpha, b beta, 0 empty; core 2, above the window 0), e.g. N2 HF 2222200000 or the "
+                             "[2Fe-2S] antiferromagnetic aaaaabbbbb. Its open shells are the seed sector; the determinant is the "
+                             "seed state the pair rotations act on and, with a selected pair, the en-csf angle reference "
+                             "(E_ref = <ref|H|ref>, nothing diagonalized). M_S = 0, the FCIDUMP's electrons, a seniority of "
+                             "the run. Wins over --initial_sectors, --theta_ref_seniority and --theta_ref_hf (each ignored "
+                             "with a warning). Needs --seed_reference_name; cache key field seed_reference.",
+                        type=str, default=None)
+    parser.add_argument("--seed_reference_name",
+                        help="The name of --seed_reference_determinant, required with it and refused without it (no default): "
+                             "the export file-name token _<name>, e.g. AF_seed or seed_full_open_shell, in place of the "
+                             "determinant, so the names stay short (bug ledger R-54). Words of letters and digits joined by "
+                             "single underscores (seed_reference_name.name_errors). Not in the cache keys.",
                         type=str, default=None)
     # no argparse choices: a --read_only run forwards the scorer its sample was drawn with (also two_state_energy_lowering,
     # which scored the pre-built states of the runs until 2026-11-17); validate_arguments checks the name of every other run
@@ -1409,6 +1538,12 @@ def make_parser():
         ),
         type=str,
         default=None,
+    )
+    parser.add_argument(
+        "--build_the_ucsf_cache_entry_only",
+        help=("Build (or find) the run's UCSF cache entry in --cache_dir, then stop: no sampling, no solve. A warm-up, so "
+              "that runs launched together do not each build the same entry (under sector admission: the seed stage)."),
+        action="store_true",
     )
 
     parser.add_argument(
@@ -1784,7 +1919,14 @@ if __name__=="__main__":
         # Sector admission builds a sector's state when it admits the sector (sector_states_at_admission.py): only the seed
         # sectors' CSFs and UCSFs are built here, and no list of the run's other sectors is ever made.
         admits_sectors = bool(args.adaptive_sampling and args.sector_admission_scorer is not None)
-        seniorities_built_here = ([int(x) for x in args.initial_sectors.split("-")] if admits_sectors else target_seniorities)
+        seniorities_built_here = seed_sector_seniorities(args) if admits_sectors else target_seniorities
+        # --seed_reference_determinant: the seed is that determinant, checked against the FCIDUMP before anything is built
+        seed_determinant: Optional[seed_reference_determinant.SeedReferenceDeterminant] = None
+        if args.seed_reference_determinant is not None:
+            seed_determinant = seed_reference_determinant.parse(
+                args.seed_reference_determinant, obt_spatial.shape[0], nelec, lowest_mo_csf, highest_mo_csf,
+                [s for s in (target_seniorities if target_seniorities is not None else range(0, args.max_seniority + 1, 2))
+                 if s <= per_csf_thetas.max_attainable_seniority(highest_mo_csf - lowest_mo_csf + 1, nelec - 2 * lowest_mo_csf)])
 
         schedule_options: Dict[str, Any] = {}
         if args.adaptive_sampling:
@@ -1799,6 +1941,8 @@ if __name__=="__main__":
         _mol_stem = os.path.splitext(os.path.basename(args.input))[0]
         csf_key, csf_fields = "", {}      # the CSF cache entry's key and fields: set with a cache directory, read only then
         cached_csfs = None
+        # held from a miss through the build and save below; an exception ends the process, which releases it
+        csf_entry_lock: Optional[CacheEntryLock] = None
         if cache_dir:
             csf_key, csf_fields = csf_cache_key(
                 molecule_fingerprint=cache_file_fingerprint(args.input),
@@ -1809,13 +1953,24 @@ if __name__=="__main__":
                 seniorities=seniorities_built_here,
                 max_seniority=args.max_seniority,
                 mol_stem=_mol_stem,
+                seed_reference=None if seed_determinant is None else seed_determinant.text_over_every_orbital,
             )
             cached_csfs = cache_load_entries(cache_dir, csf_key)
+            if cached_csfs is None:
+                csf_entry_lock, cached_csfs = cache_lock_then_load(cache_dir, csf_key,
+                                                                   lambda: cache_load_entries(cache_dir, csf_key))
 
         if cached_csfs is not None:
             filtered_CSFs, filtered_SOMO_DMO = cached_csfs
             print(f"Loaded {len(filtered_CSFs)} CSFs from cache")
             _checkpoint("csf_generation (cache hit)")
+        elif seed_determinant is not None:
+            # the seed state before its pair rotations is the determinant itself, not its sector's CSF
+            filtered_CSFs, filtered_SOMO_DMO = [seed_determinant.csf()], [seed_determinant.somo_dmo()]
+            print(f"Seed reference determinant {seed_determinant.text_as_given}: 1 seed state")
+            _checkpoint("csf_generation" + (" (cache miss)" if cache_dir else ""))
+            if cache_dir:
+                cache_save_entries(cache_dir, csf_key, csf_fields, filtered_CSFs, somo_dmo=filtered_SOMO_DMO)
         else:
             # l_single_spin_coupling=True: generate exactly one canonical CSF per
             # SOMO/DMO orbital-occupation pattern instead of every genealogical
@@ -1834,6 +1989,8 @@ if __name__=="__main__":
             if cache_dir:
                 cache_save_entries(cache_dir, csf_key, csf_fields, filtered_CSFs,
                                     somo_dmo=filtered_SOMO_DMO)
+        if csf_entry_lock is not None:      # released before any other entry's lock is taken
+            csf_entry_lock.release()
 
         filtered_SOMO_DMO = cast(List[Any], filtered_SOMO_DMO)      # a CSF cache entry always holds it
         if args.csf_span_weight_threshold is not None:
@@ -1895,7 +2052,12 @@ if __name__=="__main__":
             # UCSF cache key, so it must be pinned to a concrete value BEFORE
             # the key is built
             theta_ref_seniority = None
-            if args.pair_amplitude_source == "en-csf":
+            explicit_omega_max_warning = None      # D1: an explicit Omega_max reference with a paired seed
+            if args.pair_amplitude_source == "en-csf" and seed_determinant is None:
+                if admits_sectors and args.theta_ref_seniority is None and not args.theta_ref_hf:
+                    # D1's path: a seed CSF with a pair then builds the dense Omega_max reference
+                    print(seed_reference_determinant.omega_max_reference_warning(per_csf_thetas.max_attainable_seniority(
+                        highest_mo_csf - lowest_mo_csf + 1, nelec - lowest_mo_csf * 2)), file=sys.stderr)
                 if args.theta_ref_hf:
                     theta_ref_seniority = "hf"
                 else:
@@ -1904,6 +2066,8 @@ if __name__=="__main__":
                     _sen_max = per_csf_thetas.max_attainable_seniority(_nactorb, _nelact)
                     theta_ref_seniority = (
                         _sen_max if args.theta_ref_seniority is None else args.theta_ref_seniority) # code smell; this should just fail if the used doesn't specificy a seniority sector
+                    if admits_sectors and args.theta_ref_seniority is not None and args.theta_ref_seniority == _sen_max:
+                        explicit_omega_max_warning = seed_reference_determinant.explicit_omega_max_reference_warning(_sen_max)
                     if theta_ref_seniority > _sen_max:
                         raise ValueError(
                             f"--theta_ref_seniority {theta_ref_seniority} exceeds the maximum "
@@ -1911,6 +2075,8 @@ if __name__=="__main__":
                             f"[{lowest_mo_csf}, {highest_mo_csf}] ({_nelact} electrons in "
                             f"{_nactorb} orbitals)")
 
+            # held from a miss through the build and save below; an exception ends the process, which releases it
+            ucsf_entry_lock: Optional[CacheEntryLock] = None
             if cache_dir:
                 mo_energy_path = None
                 # Irrelevant to "en" (it never reads orbene) -- skip resolving/hashing
@@ -1918,7 +2084,7 @@ if __name__=="__main__":
                 if args.pair_amplitude_source == "mp2" and args.orbene_source in ("auto", "sidecar"):
                     mo_energy_path = _resolve_sidecar_path(args.input, args.mo_energy_file)
                 mo_energy_fp = cache_file_fingerprint(mo_energy_path) if mo_energy_path else None
-                ucsf_key, ucsf_fields = ucsf_cache_key(
+                ucsf_key_arguments: Dict[str, Any] = dict(
                     csf_fields=csf_fields,
                     orbene_source=args.orbene_source,
                     mo_energy_fingerprint=mo_energy_fp,
@@ -1935,7 +2101,13 @@ if __name__=="__main__":
                     ucsf_pair_excitation_order=args.ucsf_pair_excitation_order,
                     ucsf_pair_excitation_order_seed=args.ucsf_pair_excitation_order_seed,
                 )
-                loaded = cache_load_entries(cache_dir, ucsf_key)
+                ucsf_donor_rule = seed_donor_rule(args.pair_amplitude_source, admits_sectors)
+                ucsf_key, ucsf_fields, loaded = load_the_ucsf_cache_entry(cache_dir, ucsf_key_arguments, ucsf_donor_rule)
+                if loaded is None:
+                    # on a miss the key is the one a build writes: locked, then the load again
+                    ucsf_entry_lock, (ucsf_key, ucsf_fields, loaded) = cache_lock_then_load(
+                        cache_dir, ucsf_key, lambda: load_the_ucsf_cache_entry(cache_dir, ucsf_key_arguments, ucsf_donor_rule),
+                        found=lambda entry: entry[2] is not None)
                 if loaded is not None:
                     cached_ucsfs, _ = loaded
 
@@ -1947,6 +2119,10 @@ if __name__=="__main__":
                 print("Loaded", len(ucsfs), "UCSFs from cache")
                 if args.pair_amplitude_source == "en-csf":
                     theta_summary = cache_load_theta_summary(cache_dir, ucsf_key) if cache_dir else None 
+                    if admits_sectors:
+                        refuse_a_cached_seed_built_with_donors(theta_summary, os.path.join(cache_dir, ucsf_key))
+                    else:
+                        refuse_a_cached_entry_of_an_admission_seed(theta_summary, os.path.join(cache_dir, ucsf_key))
                     if theta_summary is not None:
                         per_csf_thetas.print_theta_summary(theta_summary, source="cache")
                 if args.export_pair_amplitudes:
@@ -1967,7 +2143,19 @@ if __name__=="__main__":
                 else:
                     ucsfs = cast(List[Any], _ucsf_result)
             else:
-                if args.pair_amplitude_source == "en-csf":
+                seed_pair_selection = None
+                if args.pair_amplitude_source == "en-csf" and admits_sectors:
+                    # the seed's pair selection first; the reference only when a seed CSF has a pair (bug ledger O-55)
+                    seed_pair_selection, psi_ref, psi_ref_info = seed_selection_and_reference(
+                        filtered_CSFs, filtered_SOMO_DMO, lowest_mo_csf, highest_mo_csf, Enuc, obt, tbt, orbene,
+                        mp2_ampld_thrsh, nparal, excluded_mo, args.pair_amplitude_source, onvec_ref,
+                        args.ucsf_pair_excitation_order, args.ucsf_pair_excitation_order_seed, args.input, nelec,
+                        args.theta_ref_hf, theta_ref_seniority, obt_spatial.shape[0], seed_determinant=seed_determinant,
+                        dense_reference_warning=explicit_omega_max_warning)
+                    if psi_ref is not None:
+                        # also the pair selection's time here; sqdlab sums the stage names it knows (load.py)
+                        _checkpoint("psi_ref_construction")
+                elif args.pair_amplitude_source == "en-csf":
                     psi_ref, psi_ref_info = en_csf_reference_state(
                         args.theta_ref_hf, theta_ref_seniority, obt_spatial.shape[0], nelec, lowest_mo_csf, highest_mo_csf,
                         Enuc, obt, tbt, nparal)
@@ -1988,7 +2176,9 @@ if __name__=="__main__":
                                                         angle_cap=en_csf_angle_cap,
                                                         ucsf_pair_excitation_order=args.ucsf_pair_excitation_order,
                                                         ucsf_pair_excitation_order_seed=args.ucsf_pair_excitation_order_seed,
-                                                        fcidump_path=args.input)
+                                                        fcidump_path=args.input,
+                                                        pair_selection=seed_pair_selection,
+                                                        donors_from_these_csfs=admits_sectors)
                 # Flat-tuple opt-ins, in declaration order: summary then diagnostics.
                 _rest = list(_ucsf_result[1:]) if isinstance(_ucsf_result, tuple) else []
                 ucsfs = cast(List[Any], _ucsf_result[0] if isinstance(_ucsf_result, tuple) else _ucsf_result)
@@ -2008,6 +2198,12 @@ if __name__=="__main__":
                                     theta_summary=theta_summary,
                                     write_extra_files=((lambda directory: keep_pair_selection(directory, cast(Dict[str, Any], pair_selection_of_run)))
                                                        if pair_selection_of_run else None))
+            if ucsf_entry_lock is not None:      # the entry is published: the processes waiting for it load it
+                ucsf_entry_lock.release()
+            if args.build_the_ucsf_cache_entry_only:
+                print(f"[CACHE] UCSF cache entry {ucsf_key} {'found' if cached_ucsfs is not None else 'built'}; stopping "
+                      "(--build_the_ucsf_cache_entry_only)", file=sys.stderr)
+                sys.exit(0)
 
             if pair_diagnostics is not None:
                 pool_rows, selection_rows = pair_diagnostics
@@ -2081,9 +2277,18 @@ if __name__=="__main__":
                 seed_tags = cast(List[Tuple[str, int]],
                                  [tag_of_sector(int(mask)) for mask in open_shell_masks(np.array([ucsf[0][0] for ucsf in ucsfs]))])
                 sector_tag = tag_of_sector
-                for ucsf, (uid, _) in zip(ucsfs, seed_tags):
-                    if f"|ndets={len(ucsf[0])}|" not in uid:
-                        raise RuntimeError(f"seed state {uid} lists {len(ucsf[0])} determinants: not its sector's whole set")
+                if seed_determinant is None:
+                    for ucsf, (uid, _) in zip(ucsfs, seed_tags):
+                        if f"|ndets={len(ucsf[0])}|" not in uid:
+                            raise RuntimeError(f"seed state {uid} lists {len(ucsf[0])} determinants: not its sector's whole set")
+                else:
+                    # a seed determinant's state may list fewer determinants than its sector: spin completion fills the rest
+                    seed_errors = seed_reference_determinant.seed_state_errors(ucsfs, seed_determinant)
+                    if seed_errors:
+                        raise RuntimeError("; ".join(seed_errors))
+                    print(seed_reference_determinant.record_line(
+                        seed_determinant, args.seed_reference_name, seed_tags[0][0], len(ucsfs[0][0]),
+                        sum(len(groups) for groups in cast(Dict[str, Any], pair_selection)["list_list_ia"][0])), file=sys.stderr)
                 tagged_states = sorted(((ucsf, uid) for ucsf, (uid, _) in zip(ucsfs, seed_tags)),
                                        key=lambda entry: dict(seed_tags)[entry[1]])
                 sector_states = SectorStatesAtAdmission(
@@ -2414,16 +2619,10 @@ if __name__=="__main__":
         print(f"Number of determinants: {len(wfn)}")
         _checkpoint("diagonalization")
 
-        spin_result = compute_spin_expectation(
-            [sd[0][0] for sd in unique_sds], e_vecs5[0, :], obt_spatial.shape[0], *occs)
-        if spin_result is not None:
-            ss, multiplicity = spin_result
-            sz = 0.5 * (occs[0] - occs[1])
-            print(f"[SPIN] <S^2>={ss:.6f}  2S+1={multiplicity:.6f}  <Sz>={sz:.6f}"
-                  + (f"  (enforced S={TOTAL_SPIN})" if args.enforce_spin_symmetry else ""), file=sys.stderr)
-        else:
-            print("[SPIN] skipped: active space too large for the dense FCI-vector "
-                  "embedding spin_square needs", file=sys.stderr)
+        ss, multiplicity = spin_expectation_of_pyci_state(wfn, e_vecs5[0, :])
+        sz = 0.5 * (occs[0] - occs[1])
+        print(f"[SPIN] <S^2>={ss:.6f}  2S+1={multiplicity:.6f}  <Sz>={sz:.6f}"
+              + (f"  (enforced S={TOTAL_SPIN})" if args.enforce_spin_symmetry else ""), file=sys.stderr)
         _checkpoint("spin_expectation")
         print(f"[TIMING] total: {time.perf_counter() - _t_start:.3f}s", file=sys.stderr)
         print(e_vals[0])

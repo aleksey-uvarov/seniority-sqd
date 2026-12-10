@@ -129,7 +129,7 @@ if __name__ == "__main__":
             list_mp2_ampld_for_Uext.append(ampld_taken)
         list_list_mp2_ampld_for_Uext.append(list_mp2_ampld_for_Uext)
 
-    Umat_full_Uext_mp2, Vmat_full_make_Uvec_full, list_list_refCSF, list_list_Uext_mp2_CSF = make_Uvec_full(list_list_ia,list_list_mp2_ampld_for_Uext,False,list_list_genmat,list_UCSF_subspace_start_end,list_list_pairex_CSF_vec,list_list_pair_ex_space,debug=True)
+    Umat_full_Uext_mp2, Vmat_full_make_Uvec_full, list_list_refCSF, list_list_Uext_mp2_CSF = make_Uvec_full(list_list_ia,list_list_mp2_ampld_for_Uext,False,list_list_genmat,list_UCSF_subspace_start_end,list_list_pairex_CSF_vec,list_list_pair_ex_space,debug=True,build_full_space_matrices=True)
 
     #print(len(list_list_refCSF),len(list_list_Uext_mp2_CSF))
     assert len(list_list_refCSF) == len(list_list_Uext_mp2_CSF)

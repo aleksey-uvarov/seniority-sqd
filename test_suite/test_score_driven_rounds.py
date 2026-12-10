@@ -197,6 +197,17 @@ def test_a_score_driven_round_of_two_to_the_60_shots_draws_exactly_that_many(h6)
     assert sum(used.values()) == 100 + 2 ** 60
 
 
+def test_a_round_past_two_to_the_40_shots_is_split_exactly_and_gives_an_unfunded_state_nothing():
+    """The float split sums to a 7.5e15-shot round yet funds the zero-weight state with a shot; the exact split does not."""
+    uids, weights, budget = ["a", "b", "c"], np.array([0.645, 0.0, 0.37]), 7494218650048626
+    float_split = sampler._distribute_weighted(uids, weights / weights.sum(), budget)
+    assert sum(float_split.values()) == budget and float_split["b"] == 1
+    split = sampler._split_score_driven_round(uids, weights, budget)
+    assert split == sampler._distribute_weighted_exactly(uids, weights, budget) and split["b"] == 0
+    below = sampler.LARGEST_BUDGET_SPLIT_IN_FLOATS
+    assert sampler._split_score_driven_round(uids, weights, below) == sampler._distribute_weighted(uids, weights / weights.sum(), below)
+
+
 def test_a_round_whose_float_split_loses_a_shot_is_split_exactly_and_other_rounds_as_before():
     """A float split one shot off (near 2^52) is redone exactly; other rounds keep the float split."""
     uids, weights = ["a", "b", "c"], np.array([0.7564671103596112, 0.11710640805159289, 0.24734122040485584])

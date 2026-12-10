@@ -9,6 +9,7 @@ from .subspace_states import FullSpaceHamiltonian
 GAMMAS = (0.35, 0.1)          # the failure probabilities tested: 0.35 is what 7 seeds can verify
 SPIN_PENALTY = 0.5             # Ha per unit of S^2: the subspace solve targets S = 0, as the runs' spin targeting does
 SUBSPACE_SOLVER_TOL = 1e-12    # Davidson's energy tolerance (Ha) of subspace_ground_energy
+SUBSPACE_SOLVER_MAX_CYCLE = 300    # its iteration limit; the solve raises when it is reached without convergence
 SHOTS_FACTORS: np.ndarray = np.logspace(-3, 6, 181)      # the b' / b scanned by smallest_shots_factor before bisection
 
 
@@ -144,9 +145,10 @@ def smallest_shots_factor(costs: np.ndarray, log_miss: np.ndarray, gamma: float,
 
 
 def subspace_ground_energy(hamiltonian: FullSpaceHamiltonian, addresses: np.ndarray, guess: np.ndarray | None = None,
-                           spin_penalty: float = SPIN_PENALTY, tol: float = SUBSPACE_SOLVER_TOL) -> dict[str, float | np.ndarray]:
+                           spin_penalty: float = SPIN_PENALTY, tol: float = SUBSPACE_SOLVER_TOL,
+                           max_cycle: int = SUBSPACE_SOLVER_MAX_CYCLE) -> dict[str, float | np.ndarray]:
     """The lowest eigenvalue of H + spin_penalty S^2 on the determinants at ``addresses`` (whole configurations), its <S^2> and vector.
-    ``guess``: a full-space start vector, zero outside is fine; Davidson (pyscf.lib.davidson) to ``tol`` Ha."""
+    ``guess``: a full-space start vector, zero outside is fine; Davidson (pyscf.lib.davidson1) to ``tol`` Ha, an error when it has not converged."""
     from pyscf import lib
     from pyscf.fci import spin_op
     norb, nelec = hamiltonian.norb, hamiltonian.nelec
@@ -162,9 +164,11 @@ def subspace_ground_energy(hamiltonian: FullSpaceHamiltonian, addresses: np.ndar
     start = np.asarray(guess, dtype=float) * mask if guess is not None else mask * (diagonal == diagonal[addresses].min())
     if not np.any(start):
         start = mask * (diagonal == diagonal[addresses].min())
-    energy, vector = lib.davidson(apply, start / np.linalg.norm(start),
-                                  lambda r, e, x: mask * r / np.where(np.abs(diagonal - e) > 1e-8, diagonal - e, 1e-8),
-                                  tol=tol, max_cycle=300, max_space=24, nroots=1, verbose=0)
-    vector = vector * mask
+    converged, energies, vectors = lib.davidson1(lambda xs: [apply(x) for x in xs], start / np.linalg.norm(start),
+                                                 lambda r, e, x: mask * r / np.where(np.abs(diagonal - e) > 1e-8, diagonal - e, 1e-8),
+                                                 tol=tol, max_cycle=max_cycle, max_space=24, nroots=1, verbose=0)
+    if not converged[0]:
+        raise RuntimeError(f"Davidson did not converge in {max_cycle} iterations to {tol} Ha ({len(addresses)} determinants)")
+    energy, vector = energies[0], vectors[0] * mask
     s2 = float(np.vdot(vector, spin_op.contract_ss(vector.reshape(hamiltonian.shape), norb, nelec).ravel()) / np.vdot(vector, vector))
     return dict(energy=float(energy) - spin_penalty * s2 + hamiltonian.ecore, s2=s2, vector=vector)

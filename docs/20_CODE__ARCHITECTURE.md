@@ -65,7 +65,8 @@ are keyed by that module's source). They read the exact ground state and are dia
    │  main.load_molecular_data → fcidump_orbene.fcidump_to_utilcsf   (integrals in spin-orbital form, orbene)
    ▼
  CSFs per seniority sector               main.CSFs → utilcsf.generate_CASCI_space          [cache: csf_ucsf_cache]
-   │                                     (under sector admission: the seed sectors' only, --initial_sectors)
+   │                                     (under sector admission: the seed sectors' only, --initial_sectors,
+   │                                      or the one seed determinant, --seed_reference_determinant)
    ▼
  (i,a) pair pool + angles                utilcsf.prepare_grouped_ia_pair_amplitudes
    │                                     mp2 | en | uniform  → one angle per (i,a)
@@ -196,6 +197,48 @@ A seed at Ω_max never has one, so no dense reference (336,336 CSFs at (22e,16o)
 refused (`main.refuse_a_cached_seed_built_with_donors`). The cache key is unchanged. The fixed sectors (no `--sector_admission_scorer`) keep the
 dense reference and the donor lists.
 
+**The seed as one determinant (since 2026-12-06, bug ledger O-56; `seed_reference_determinant.py`).** `--seed_reference_determinant STRING`
+(with `--sector_admission_scorer`, in place of `--initial_sectors`): one character per spatial orbital, `2` doubly occupied, `a` alpha, `b`
+beta, `0` empty, over the CSF window or over every orbital of the FCIDUMP (core `2`, orbitals above the window `0`). Examples: N2 (10e,10o) HF
+`2222200000`; [2Fe-2S] (10e,10o) antiferromagnetic `aaaaabbbbb` (orbitals 0-4 are one iron's 3d: exchange integrals 0.45-0.81 eV within
+{0..4} and {5..9}, ≤ 0.07 eV across; the studies' `af_blocks`); (22e,16o) CASSCF `aaaaa222222bbbbb` (orbitals 5-10 hold 1.69-1.73
+electrons, 0-4 and 11-15 1.11-1.24). What it does:
+- **Seed.** The open shells are the seed sector (uid, rank and random stream of `open_shell_sectors`, as for `--initial_sectors`); the seed state
+  before its pair rotations is the determinant itself (`SeedReferenceDeterminant.csf`), not the sector's CSF. Round 1 draws it, and spin
+  completion (`--enrich_between_rounds`) fills its spatial configuration: at (22e,16o) round 1 holds 252 determinants instead of 2,018,016.
+  `main.py` checks that the seed state lies in the seed sector (`seed_state_errors`) in place of the "whole sector" check of `--initial_sectors`.
+- **Angle reference (D1 of the review of 2026-12-04).** With a selected pair, `psi_ref` is the determinant, `E_ref = ⟨ref|H|ref⟩`
+  (`reference_state`), and the donors are the seed states' own rows (O-55's rule); without a pair no reference is built. No Ω_max reference is
+  ever built on this path. For the HF string the seed CSF, `psi_ref` and its info are the arrays of `--initial_sectors 0` with
+  `--theta_ref_seniority 0`, bit for bit (test `test_seed_reference_determinant.py`), so that run reproduces the stored N2 cells byte for byte.
+- **The configuration wins.** `main.resolve_the_seed_reference_determinant` (first in `validate_arguments`) prints one stderr warning per given
+  `--initial_sectors`, `--theta_ref_seniority`, `--theta_ref_hf` and clears it; nothing is refused. The string is checked twice: alone (characters,
+  M_S = 0, sector admission) in `validate_arguments`, and against the FCIDUMP (length, core and above-window orbitals, electrons, a seniority of
+  the run) before anything is built.
+- **Records.** CSF and UCSF cache key field `seed_reference` (the string over every orbital) and key token `__seeddet<string>`, present only when
+  given; `theta_ref_seniority` is `None` in the UCSF key.
+- **The seed's name (owner, 2026-12-06; R-54).** `--seed_reference_name NAME` is required with the determinant and refused without it (no
+  default). The export files carry `_<NAME>` where `--initial_sectors` writes `_sectors<s>` (`_AF_seed`, `_seed_full_open_shell`), not the
+  determinant, so the canonical (22e,16o) FCIDUMP name passes the 255-byte guard (longest name 240 bytes with `AF_seed`, 253 with
+  `seed_full_open_shell`; `_seeddet<string>` gave 256). The name is in no cache key, so one determinant under two names shares one entry.
+  The rule (`seed_reference_name.name_errors`), the least that keeps `sqdlab.layout.ROUND_FILE` (the one parser of these names)
+  unambiguous: words of letters and digits joined by single underscores; no word begins with a token `main.py` writes in the adaptive infix
+  around the name (`tol`, `enrichrounds`, `spinS`, `explfirstround`, `sectors`, `expand`, `step`, `firstshare`, `firstrounduniformfrac`,
+  `admit`, `angleref`, `donors`, `window`, `beta`, `skipunfunded`, `noqsenseamp`); no word is `seed<digits>`, the random seed's token of the
+  driver's sample files and the rotation outputs. `ROUND_FILE` reads the name last and shortest (`(?:_(?P<seedreferencename>…)*?)??`), and
+  `parse_round_file` refuses a name that breaks the rule: every one of the 24,163 distinct stored round-file names parses as before
+  (`experiments/seed_configuration_and_review_fixes_2026-12-06/phase5_seed_name_and_no_repeated_builds/check_round_file_parser_old_against_new.txt`).
+  Stderr line `[SEED] reference_determinant=… name=… seniority=… sector=<uid> seed_state_ndets=… selected_pairs=…`, which the sweep driver
+  keeps as `seed_info`. Driver knobs `--seed-reference-determinant` and `--seed-reference-name` (comma lists paired by position; one name per
+  determinant), both in `config_to_key`; sqdlab knobs `seed_reference_determinant` and `seed_reference_name` (round-file group
+  `seedreferencename`); `sqdlab.config.seed_reference_pairing_errors_of_the_study` refuses a study in which one name names two
+  determinants or one determinant has two names. `sqdlab.ucsf_states.RunStates` rebuilds the states of such a run, and
+  `setting_diagnostics` accepts a seed state smaller than its sector.
+- **Without the option nothing changes**, except one stderr warning (`seed_reference_determinant.omega_max_reference_warning`) when sector
+  admission resolves the angle reference to Ω_max because `--theta_ref_seniority` and `--theta_ref_hf` are omitted (D1's path: a seed CSF with a
+  pair would then diagonalize every CSF of seniority Ω_max). An explicit `--theta_ref_seniority` equal to Ω_max warns just before a seed CSF with a selected pair builds the dense reference
+  (`explicit_omega_max_reference_warning`); a seed without a pair prints nothing.
+
 Investigated and kept off `main`: angles read off the exact FCI vector ("oracle" angles), alternative rules for
 psi_ref's own angles, and a psi_ref orthogonal to the sampled spin coupling (`docs/solved/`).
 
@@ -205,7 +248,8 @@ psi_ref's own angles, and a psi_ref orthogonal to the sampled spin coupling (`do
 |---|---|
 | `select_ia_pairs_parallel.select_ia_pairs_for_CSF_E0_with_sym_CSF_parallel` | for each CSF, screens pool pairs by the energy improvement of the augmented CSF-space ground state; parallel over CSFs. Aliased as `utilcsf.select_ia_pairs_for_CSF_E0_with_sym_CSF` (`utilcsf.py`) |
 | `select_ia_pairs_parallel.lowest_eigenpair`, `order_by_improvement` (`IMPROVE_TIE_HA=1e-10`) | deterministic start vector and tie-break for the pair order (`970c2eaa`; bug ledger R-1) |
-| `utilcsf.make_pair_ex_space_fast`, `make_iapair_genmat_fast`, `make_Uvec_full` | excitation space, antisymmetric generators, and U = ∏ exp(θ T_ia) applied to each CSF |
+| `utilcsf.make_pair_ex_space_fast`, `make_iapair_genmat_fast`, `make_Uvec_full` | excitation space, antisymmetric generators, and U = ∏ exp(θ T_ia) applied to each CSF. `make_Uvec_full` returns `(None, None, reference CSFs, UCSFs)`: the two (Σ excitation-space sizes) × (states) matrices and the per-state full-length vectors no caller read are built only with `build_full_space_matrices=True` (the legacy `experiments/legacy/prepare_UCSF.py`); review 2026-12-04 D3: at the (22e,16o) seed the call's traced peak went from 2.18 to 0.74 GiB, the seed stage's max RSS from 3.41 to 2.48 GB in one run each (later runs of the new code: 2.85, 3.14 GB) |
+| `utilcsf.pair_combinations_without_repeated_orbital_sets`, `PairScreenOfOneCSF`, `pair_excitation_space_and_generators_of_one_CSF` | speed-ups that keep every output bit for bit (review 2026-12-04 table item 1, D6, D7; bug ledger O-60). `make_pair_ex_space_fast` drops a repeated pair placement by a hash of its hole and particle sets (first occurrence, same order), where it compared each product with every earlier one. The sector-local workers of `select_ia_pairs_parallel` (`_pairs_and_pair_excited_csfs`, `_pair_excitation_space_in_order`, every order but the energy loop) skip a pair whose excitation space is the reference alone (`PairScreenOfOneCSF.group_can_excite`, `make_pair_ex_space_fast`'s own inclusion rule, `pair_enters_the_excitation_space`) and stop before the zero-angle rotation whose output they discarded. `make_and_apply_U_matrix` no longer takes the determinant of the accumulated product, which nothing read. Seed stage: N2 (10e,14o) 1.10 Å 652 → 18 s, (22e,16o) seed "10" 1,497 → 53 s wall, cache entries byte-identical. The energy-loop order (`_process_one_csf`) still runs its zero-angle rotations (O-61) |
 | `ucsf_pair_excitation_orders.ordered_pairs` (branch `cheap-pair-excitation-orders`, not merged) | every pair order but the default R0 (`--ucsf_pair_excitation_order`, `--ucsf_pair_excitation_order_seed` for `uniform_random`; `fermi_level_distance` runs in any frame, by orbital index, since `--fermi_level_distance_in_any_frame` was removed on 2026-11-19): R0-exact-fast (secular equation), the diagonal gap, the 2D-subspace eigenvalue, Fermi distance, random, the 3D-subspace eigenvalue (`three_state_lowering_vs_own_csf_and_angle_reference`: against ψ_ref in round 1 and, through `Psi0ReferencedUcsfBuilder(reorder_pairs_by_three_state_lowering_against_psi0=True)`, against ψ₀ for rebuilt states; ties by the 2D-subspace order; not pursued), and the dropped R3b / R3b-ψ₀. Study page: `docs/unsolved/2026-11-16_order_of_pair_excitations_in_ucsfs.md` |
 | `main.UCSFs_from_pair_amplitudes` (`main.py`) | orchestrates pool → selection → angles → UCSFs; optional diagnostics (`--export_pair_amplitudes`) |
 
@@ -223,7 +267,7 @@ manuscript draft says preliminary tests found no noticeable difference and it is
 
 ### 3.5 CSF/UCSF cache — ACTIVE
 
-`csf_ucsf_cache.py`: `csf_cache_key`, `ucsf_cache_key`, `save_entries`, `load_entries`, `load_theta_summary`,
+`csf_ucsf_cache.py`: `csf_cache_key`, `ucsf_cache_key`, `save_entries`, `load_entries`, `load_theta_summary`, `CacheEntryLock`, `lock_then_load`,
 `file_fingerprint`. Content-addressed (FCIDUMP and sidecar bytes hashed), `.npy` + JSON manifest, never pickle.
 `CACHE_VERSION = 2` (`970c2eaa`; v1 entries hold the old random pair order). The key does **not** include the
 implementation of the angle code, so a code change in `per_csf_thetas.py` does not invalidate entries; such changes
@@ -233,6 +277,30 @@ since 2026-11-11 `en_csf_angle_cap_magnitude`, only when not π/4, and the psi_0
 (the CSF entry always holds every CSF), so unscreened entries keep their keys; `main.py` sets it for runs over a fixed set
 of sectors only (it is refused with sector admission, which has no list of every sector's CSF). A non-default `ucsf_pair_excitation_order` (and
 `uniform_random`'s seed) is a UCSF key field only when set, with a `__pairorder-<order>` suffix (branch `cheap-pair-excitation-orders`).
+**The seed-donor rule (review 2026-12-04 D9, ledger O-58).** Under sector admission the seed's en-csf angles borrow from the seed
+states' own rows only (O-55), not from every sector of the connected seniorities as runs over fixed sectors do. The UCSF key of an
+admission run carries `en_csf_angle_donors = "seed_states"` (`csf_ucsf_cache.SEED_STATES_AS_DONORS`, prefix token
+`__donors-seed_states`; en-csf only, `main.seed_donor_rule`), so a fixed-sector run with the same seniorities can never read a seed's
+entry or the reverse. No existing entry changes its key: `main.load_the_ucsf_cache_entry` (also `sqdlab.ucsf_states`) reads an
+admission entry made before the field under the key without it, where it is, with the old guard
+(`refuse_a_cached_seed_built_with_donors`); new admission entries are written under the new key (and the psi_0-rebuild fingerprints, which hash the UCSF key, follow whichever key
+was used). A fixed-sector en-csf run refuses an
+entry whose theta summary says `donors=seed_states` (`refuse_a_cached_entry_of_an_admission_seed`): such an entry shares its key only if
+made before the field. `--build_the_ucsf_cache_entry_only` (needs `--cache_dir`) stops `main.py` once the UCSF entry is built or found:
+the warm-up of §3.13.
+**No entry is built twice at once (owner 2026-12-06: "we must avoid useless repeated work always").** `csf_ucsf_cache.CacheEntryLock`:
+an exclusive `fcntl.flock` on `<cache_dir>/.locks/<key>.lock` (a dot folder, so the globs of entries skip it). Every get-or-build site
+`main.py` reaches loads first and, on a miss, takes the entry's lock, loads again and only then builds and saves (`lock_then_load`):
+the CSF entry and the UCSF entry (`main.py`), the CSF-span weights (`csf_span_screen.screen_csfs`, key `<CSF key>__csf_span_weights_tol…`)
+and the psi_0 rebuilds (`Psi0ReferencedUcsfBuilder.__call__`, key `psi0_referenced_ucsfs__<fingerprint>`). A process that finds the lock
+held blocks, then loads the entry the holder published, and prints `[CACHE] waited <s> s for <key>, built by another process`. The lock
+is taken only on a miss, so a hit writes nothing (stored caches read by replays stay untouched). A process holds one entry lock at a time
+(`RuntimeError` otherwise), so no two processes can wait for each other; `main.py` releases a lock right after the save, a `with` block
+on an exception, and the kernel when the process ends. A lock file that cannot be made (a read-only cache) leaves the build unlocked, as
+before. It covers every entry point: the driver alone with `--n-jobs` > 1, sqdlab, hand-launched runs and resumes. Checks
+(`experiments/seed_configuration_and_review_fixes_2026-12-06/phase5_seed_name_and_no_repeated_builds/`): two concurrent N2 (10e,10o) 2.50 Å headline sample stages (replicates 1 and 2) on one fresh cache built each entry once
+and wrote exactly what each wrote alone; two concurrent N2 (10e,14o) 1.10 Å seed-stage warm-ups: one built (18.8 s, 0.62 GB), the other
+waited 17.4 s and loaded (0.23 GB); the driver alone with `--n-jobs 2`: one build per entry, files equal to the stored ones.
 Cleanup 2026-11-26 (owner): the v1 entries, the en-csf entries built before the 2026-10-20 cap and the π/6 and π/3 entries were deleted
 (204 entries, 3.3 GB), and the 184 π/4 en-csf entries (25.9 GB, no current study uses them) were moved to
 `experiments/_ucsf_cache_quarantine_2026-11-26/` under their old relative paths. `experiments/ucsf_cache_cleanup_2026-11-26/` holds the
@@ -256,17 +324,18 @@ are deduplicated on the fly by their integer key `sd[1][0]` (`main.py`).
 
 **Sector admission (since 2026-11-18, `f15a2c67`, `afa5079b`, `b26c1d51`; the only admission path, and the only way the set
 of funded sectors changes over a run).**
-With `--sector_admission_scorer`, `main.py` builds the states of the seed sectors only (`--initial_sectors`): the seed's reference is built only when
+With `--sector_admission_scorer`, `main.py` builds the states of the seed sectors only (`--initial_sectors`), or of the one seed determinant
+(`--seed_reference_determinant`, §3.3, bug ledger O-56): the seed's reference is built only when
 a seed state has a selected pair, and its donors are the seed states' own rows (§3.3, bug ledger O-55). No list of
 every sector and no state of a sector that is not admitted exists. Each round after the first:
 
 | step | where | cost |
 |---|---|---|
-| H ψ₀ on the determinants outside the sampled ones ("the bag") | `residual_outside_bag`: `pyci.add_hci` at ε = 0 lists the single and double excitations of the bag, one sparse operator bag × generated gives r_D = Σ_I H_DI c_I (signed); computed once per round (`round_residual_outside_bag`) | polynomial: at most O(D N² n²) determinants for a bag of D |
+| H ψ₀ on the determinants outside the sampled ones ("the bag") | `residual_outside_bag`: `pyci.add_hci` at ε = 0 lists the single and double excitations of the bag, one sparse operator bag × generated gives r_D = Σ_I H_DI c_I (signed), built in blocks of 4,096 bag rows (O-43): per block a PyCI wave function over the block and every generated determinant (PyCI 0.6.1 takes an operator's rows from the front of its wave function, so it cannot be built once; O-60), then PyCI's operator build, which is most of the cost (N2 (10e,14o), 225,980 bag determinants, 3.6M generated: 98 s of 138 s, the 56 wave functions 5 s, `add_hci` 30 s); computed once per round (`round_residual_outside_bag`: the same ψ₀ and bag objects hit before the content key is built, O-60) | polynomial: at most O(D N² n²) determinants for a bag of D |
 | score of every sector H reaches | `sector_residual_norms`: Σ r_D² per open-shell pattern, over the determinants of the CSF window only (`ReoptScorerArgs.orbital_window`) | linear in the generated determinants |
 | admission | `adaptive_sample(sector_states_fn=…)`: every sector not yet admitted with score above the threshold; `sector_tag_fn` gives a sector's uid and rank or refuses it (outside the run's seniorities or window) | — |
-| the admitted sectors' states | `sector_states_at_admission.SectorStatesAtAdmission` (the ψ₀-referenced builder with a pair selection that grows): CSF, pairs and pair-excitation space from the open-shell pattern alone (`open_shell_sectors.py`, `main.compute_pair_selection` on the admitted batch), angles referenced to ψ₀, donors among the sectors built in the same call | emulation of the preparation: exponential in a sector's seniority only |
-| shot allocation | `make_en_scorer` reads ⟨d\|H\|ψ₀⟩ of each listed determinant from the same residual | a lookup per listed determinant |
+| the admitted sectors' states | `sector_states_at_admission.SectorStatesAtAdmission` (the ψ₀-referenced builder with a pair selection that grows): CSF, pairs and pair-excitation space from the open-shell pattern alone (`open_shell_sectors.py`, `main.compute_pair_selection` on the admitted batch), angles referenced to ψ₀, donors among the sectors built in the same call | emulation of the preparation: a dense `expm` per pair over the sector's pair placements, C(n−s, (N−s)/2) for s open shells, largest at seniority 0 (2,002 at N2 (10e,14o), 4,368 at (22e,16o); O-38) |
+| shot allocation | `make_en_scorer` reads ⟨d\|H\|ψ₀⟩ of each listed determinant from the same residual | a lookup and a Slater-Condon diagonal per listed determinant (the diagonals vectorized once per state and cached, O-60) |
 
 A sector's uid and rank are those it has in the list of every sector of the run's seniorities
 (`open_shell_sectors.sector_uid`, `sector_rank`: computed, never listed), and the rank indexes the state's random stream, so
@@ -275,6 +344,13 @@ a run draws what the same run over a pre-built pool drew (checked on 204 stored 
 `--pair_amplitude_source en-csf`, `--en_csf_angle_reference previous_round_psi0`, a pair order of
 `ORDERS_FROM_THE_SECTOR_ALONE`, the pair window equal to the CSF window. Without `--sector_admission_scorer` every state of
 the run's seniorities is built before round 1 and stays active in every round ("fixed sectors").
+**Every study declares its pair order** (owner, 2026-12-06): `pair_order` in a study (sqdlab), `--ucsf-pair-excitation-order` for the
+driver. Never rely on the fallback: a study without one gets `global_energy_lowering`, the dense energy-loop order (a dense H over every
+pool CSF and a dense solve per (CSF, pair); review 2026-12-04 D5), because the driver and sqdlab pass it when none is declared, to keep
+old records replicable. Both print a stderr warning naming the study (`warn_once_about_an_undeclared_pair_order`,
+`sqdlab.sweep.undeclared_pair_order_warning`). **Amplitude access stays on by default** (`main.py --no_explicit_access_to_qsense_amplitudes`
+turns it off; review D9): a run that omits the flag gives the emulated UCSF probabilities to shot allocation, as every record without it
+ran. It is kept for backward compatibility; every study declares `amp_access` explicitly.
 The Fermi-distance order (`main.py`'s default pair order since 2026-11-19; `SELECT_IA_PAIRS_ENERGY_LOOP_ORDER`,
 `global_energy_lowering`, names the energy loop's order, which a record or cache key without an order means) runs in any
 frame, as a distance in orbital index: its refusal where the orbital energies do not ascend and
@@ -357,7 +433,7 @@ run without one drew the same.
 | `_round_schedule` | every round's budget (round 1's uniform pool, the prior share, the scorer-driven rest); the one place that validates the round-1 knob and that every round funds its states (`ValueError`) |
 | `parse_first_round_uniform_frac`, `SCORERS_BLIND_TO_NEVER_SAMPLED_STATES` | the round-1 share as an exact fraction; the scorers `main.py` refuses under sector admission |
 | `ReoptScorerArgs`, `StateSnapshot`, `GlobalContext` | data passed to scorers |
-| `make_en_scorer` | exact PT: EN score over the full unseen-determinant distribution of each state; `explicit_access_to_qsense_amplitudes` toggles probability weighting (`--no_explicit_access_to_qsense_amplitudes`). It also records, per state and round, how many candidates its `DIV_GUARD` skip drops (`scorer.diagnostics`; `main.write_scorer_diagnostics` writes `scorer_diagnostics_<stem>.csv`). Without amplitude access every out-of-bag determinant of a state's list counts, zero-amplitude ones included (bug ledger O-33) |
+| `make_en_scorer` | exact PT: EN score over the full unseen-determinant distribution of each state; `explicit_access_to_qsense_amplitudes` toggles probability weighting (`--no_explicit_access_to_qsense_amplitudes`). It also records, per state and round, how many candidates its `DIV_GUARD` skip drops (`scorer.diagnostics`; `main.write_scorer_diagnostics` writes `scorer_diagnostics_<stem>.csv`). Without amplitude access every out-of-bag determinant of a state's list counts, zero-amplitude ones included (bug ledger O-33). The Slater-Condon diagonals of a state's listed determinants come from one call before its loop (`_make_hdiag_cache(...).fill_many`, `utilcsf.energies_of_slater_determinants`: `energy_SD`'s additions in its order, vectorized over rows, float64 integrals only), bit for bit the per-determinant values, so `skipped_by_guard` keeps its counts (O-60; 0.015 → 0.0009 ms per determinant at 14o) |
 | `make_en_config_scorer` | `--adaptive_sampling_scorer en_config` (2026-10-16): spin-adapted EN per unseen spatial configuration P. D_P = (sqrt(gap² + 4\|r_P\|²) − gap)/2, with r_P = ⟨d\|H\|ψ0⟩ on P and gap = r_P·H_PP·r_P/\|r_P\|² − E0; ≥ 0. Needs `--enrich_between_rounds` (`main.py` refuses it otherwise; a configuration partly in the bag raises). Weight per configuration: its summed sampling probability, or 1 without amplitude access |
 | `make_residual_norm_scorer` | `residual_norm` (2026-10-16), the energy gradient: Σ ⟨d\|H\|ψ0⟩² over each state's unseen determinants (Ha²), i.e. EN without its denominator; without amplitude access zero-amplitude determinants count too (O-33) |
 | `two_state_lowering`, `spatial_configuration_groups`, `configuration_hamiltonian_blocks`, `_make_unseen_residuals` | helpers of the two: the 2×2 lowering; determinants grouped by spatial occupation; per-configuration H blocks (PyCI, phase-converted to the interleaved convention, plus the core energy); one residual-operator call per round over every active state's unseen determinants (`ctx.extra['active_states']`, which `adaptive_sample` passes) |
@@ -380,6 +456,8 @@ Round 1 (2026-10-07, branch `sector-growth`; `docs/unsolved/plan_2026-10-06_unif
 | `--first_round_uniform_frac` u | round 1 is one uniform pool of `ceil(u*N)` shots over the round-1 active states (no score exists yet); rounds 2..R split the rest evenly (`_split_budget(N - ceil(u*N), R - 1)`), all scorer-driven. A decimal as typed (`0.25`) or a fraction (`1/3`), converted through its text, so 0.1 is exactly 1/10 (`Fraction(0.1)` from the float would give 1001 shots at 1e4). Needs `--adaptation 1` and R ≥ 2. Unset: round 1 is `_split_budget(N, R)[0]` = ceil(N/R), still one uniform pool, which is exactly the former e = 0 schedule. File token `_firstrounduniformfrac<value>` (`/` written `-`) |
 | `--exploration` | **retired**: accepts only 0 (`main.py`, the driver and the sqdlab knob refuse anything else; `--read_only` post-processing of old samples still accepts their value). It was a uniform slice of every round (bug ledger R-43). Kept as an option, a driver dimension and a knob so TOMLs and resume keys stay valid; `_expl0.0` stays in file names |
 | `--initial_sectors` | the seed of sector admission (above): the seniority sectors whose states are built before round 1. File token `_sectors<s>`. With `--gradual_sector_growth` and `--sector_step` it was the first set of the growth schedule (removed 2026-11-18; `--sector_expansions` was retired on 2026-10-07) |
+| `--seed_reference_determinant` | the seed of sector admission as one determinant, which is also the seed's angle reference (§3.3, bug ledger O-56); wins over `--initial_sectors` and `--theta_ref_*` with a warning each. Needs `--seed_reference_name` |
+| `--seed_reference_name` | the seed determinant's name, required with it, refused without it (§3.3, R-54): file token `_<name>`; words of letters and digits joined by single underscores (`seed_reference_name.name_errors`); in no cache key |
 
 - **Schedule and checks** live in `_round_schedule(N, R, u, number of states of round 1)`. It raises `ValueError` when
   round 1 has fewer shots than round-1 active states (the message gives the smallest N, and the smallest u when u is set) and when a
@@ -427,8 +505,8 @@ Sector admission's other pieces (2026-10-13 to 15, branch `sector-admission`;
 | piece | responsibility |
 |---|---|
 | `--sector_admission_scorer support_residual_norm`, `--sector_admission_threshold`, `--initial_sectors` | from round 2 on, a sector not yet admitted joins the active set if its D_res against the previous round's ψ0 exceeds the threshold; admitted states stay; only admitted states get shots, which the allocation scorer still splits. File tokens `_sectors<seed>` and `_admitDres<threshold>`. A `--read_only` run accepts the scorer its sample was drawn with (also `two_state_energy_lowering`, file token `D2state`) |
-| `ucsf_support_residuals` | r(d) = ⟨d\|H\|ψ0⟩ on the determinants it is given, from one PyCI operator whose rows are the smaller of bag and determinants (bug ledger R-51); the `residual_norm` and `en_config` allocation scorers use it (`psi0_referenced_angles` uses the same operator, `pyci_coupling_to_bag`) |
-| `csf_span_screen.ucsf_diagonal_energies` | ⟨U\|H\|U⟩ per UCSF (`ucsf_diagonal_energies.npy` when given a cache entry; length-checked only, bug ledger O-27); computed for the states built at admission and kept in the rebuild cache, read by nothing since the D_2state score left (bug ledger O-42, finding 5) |
+| `ucsf_support_residuals` | r(d) = ⟨d\|H\|ψ0⟩ on the determinants it is given, from PyCI operators whose rows are the smaller of bag and determinants (bug ledger R-51), 4,096 rows per operator (`RESIDUAL_ROWS_PER_OPERATOR`, as `residual_outside_bag`, O-43; the same bits whatever the blocks: SciPy's own `csr_matvec`/`csc_matvec` accumulate in the one-operator order; review D9); the `residual_norm` and `en_config` allocation scorers use it (`psi0_referenced_angles` uses the same operator, `pyci_coupling_to_bag`) |
+| `csf_span_screen.ucsf_diagonal_energies` | ⟨U\|H\|U⟩ per UCSF (`ucsf_diagonal_energies.npy` when given a cache entry; length-checked only, bug ledger O-27); computed for the states built at admission and kept in the rebuild cache, read by nothing since the D_2state score left (bug ledger O-42, finding 5; dropping it changes the rebuild files, so it stays: O-62) |
 
 `--en_bandit_skip_unfunded` (`remember_only_the_good_times`) stops a zero-shot round from writing a 0 score into the
 window. The scorers `product_space_en`, `string_novelty`, `diagonal` and the single `en_bandit` scorer are gone
@@ -448,7 +526,11 @@ shells, input first (rewritten in `caf1c0ae`). Applied once after sampling+dedup
 
 `main.py`: PyCI `fullci_wfn` + `sparse_op`, `op.solve(n=1, tol=--eigensolver_tol or 1e-9)`;
 occupations assumed `(NELEC//2, NELEC−NELEC//2)` (comment: "this is lo-key a bug", `main.py`).
-`main.compute_spin_expectation` prints `[SPIN]`. `--split_spins`: PySCF `selected_ci.kernel_fixed_space` over the
+`[SPIN]` is ⟨S²⟩ of the final state on its own determinants: `main.spin_expectation_of_pyci_state` (‖S₊ψ‖² over the determinants
+one spin flip reaches, `orbital_rotation_utils.pyci_spin_square`; 2S+1 by PySCF's formula), linear in the subspace and printed for every
+active space (review 2026-12-04 D4: the FCI-length embedding into PySCF `spin_square` it replaced took 31 s and 255 MB at (22e,16o) and
+printed `[SPIN] skipped` above 2×10⁷ elements; the two agree to 1e-12, `test_review_fixes_dense_arrays_spin_line_and_caches.py`).
+`main.compute_spin_expectation(sds, coeffs, ...)` is the same for occupation vectors. `--split_spins`: PySCF `selected_ci.kernel_fixed_space` over the
 α×β product of sampled strings (`main.py`), with `SPLIT_SPIN_DAVIDSON_MAX_CYCLE = 1000` Davidson iterations and a `RuntimeError` if it
 does not converge (PySCF's default of 100 stopped silently; bug ledger R-38, fixed on branch `sector-growth`); not used in reported results
 (`docs/current_rough_draft.tex:1125-1132`). By default there is **no spin targeting**: the lowest root of the subspace is
@@ -545,6 +627,15 @@ completed, `dir` entries since 2026-10-07) and
 entries on 2026-10-07, the recipes kept as comments) moved to `studies/old_adhoc_and_neg/` (`8da98096`, 2026-10-08). The 10-orbital sector-growth study
 (`results/n2/sector_growth`) was deleted by the owner on 2026-10-06. Cache warm-up samples the experiment's smallest declared budget
 (`sqdlab/sweep.py`, `3de808b8`; a fixed 1000 shots failed for windows with more states than that, bug ledger R-41).
+Under sector admission (review 2026-12-04 D9) the warm-up is the seed stage: `sqdlab.sweep.seed_stage_warmups` plans, per combination of
+the UCSF-key knobs and `initial_sectors` / `seed_reference_name` (the folder carries the seed's name, not its determinant, which rides
+along; one name per determinant within a study), the cell's own sampling call (first value of every other knob,
+`--nparal 1` as the runs) with the driver's `--build-the-ucsf-cache-entry-only` (`main.py --build_the_ucsf_cache_entry_only`), in
+`_cache_warmup/<molecule>_seed_<tokens>`; warm-ups run one at a time under the cache lock, so concurrent runs no longer each rebuild the
+seed (up to 6 × 3.4 GB at (22e,16o)). The key is `main.py`'s to compute, so a warm-up of a cached entry runs and stops within seconds.
+The driver itself has no warm-up and needs none: the cache entry lock (§3.5) makes the first configuration build a shared entry and the
+others wait for it and load it, whatever launched them; a resumed sweep whose warm-up record is complete but whose entry was deleted
+since builds it once the same way (both gaps closed 2026-12-06). sqdlab's warm-ups stay: they order the work.
 
 Studies since 2026-10-08 (tracked): `studies/old_adhoc_and_neg/n2_14o_window0-13_growth.toml` (window 0-13 with the CSF-span screen,
 growth against no growth; the Trillium extension), `studies/old_adhoc_and_neg/fe2s2_22e16o_growth.toml` (sketch, on hold),
@@ -1038,8 +1129,8 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
 
 ### 3.15 Physics primitives — ACTIVE
 
-`utilcsf.py` (4458 lines): `Helm_between_SDs` (Slater–Condon, interleaved spin-orbital order, `:1694`),
-`Helm_between_CSFs`, `energy_SD`, `construct_Hmat_CSFs_paral_triu`, `overlap_CSFs`, `obt_phys_spatial_to_spin`,
+`utilcsf.py` (4610 lines): `Helm_between_SDs` (Slater–Condon, interleaved spin-orbital order, `:1706`),
+`Helm_between_CSFs`, `energy_SD` (and `energies_of_slater_determinants`, the same for many rows at once, bit for bit), `construct_Hmat_CSFs_paral_triu`, `overlap_CSFs`, `obt_phys_spatial_to_spin`,
 `tbt_phys_spatial_to_spin`, generator/U-matrix helpers. `utils_ferm.py`: occupation-vector and fermion-operator
 helpers (`get_on_idx`, `get_S_squared`, …).
 
@@ -1091,7 +1182,9 @@ helpers (`get_on_idx`, `get_S_squared`, …).
 | `python -m sqdlab.prepare_ucj FCIDUMP --reference {hf,input}` | CCSD bundle for UCJ |
 
 `main.py` I/O contract: last stdout line is the energy float; `===== unique SDs ======` blocks carry the
-determinant counts the sweep parses; stderr carries `[TIMING]`, `[SPIN]`, `[THETA]`, `[ROTATION]`. Exported files:
+determinant counts the sweep parses; stderr carries `[TIMING]`, `[SPIN]`, `[THETA]`, `[ROTATION]`. With
+`--build_the_ucsf_cache_entry_only` the run stops after its UCSF cache entry, exit 0, with a `[CACHE]` stderr line and no energy (§3.5). A run
+that waited for another process's cache entry lock prints `[CACHE] waited <s> s for <key>, built by another process` (§3.5). Exported files:
 `sampled_sds_*.txt`, `shot_allocation_*.txt`, `round_history_*.csv`, `round_summary_*.csv`,
 `pair_amplitude_pool_*.csv`, `csf_pair_selection_*.csv` (15 fields, `main.write_csf_pair_selection`).
 
@@ -1141,6 +1234,10 @@ name the final state after). Footprint: Fe2S2 (10e,10o) 1e7 R = 5, 0.41 + 0.26 M
 | `test_en_amplitudes.py` (8) | EN pair amplitudes |
 | `test_per_csf_thetas.py` (30) | tiers, donor seeding, supplement flag, the π/4 cap |
 | `test_seed_angles_under_sector_admission.py` (7) | the seed's angles under admission: no reference, donor lists or angle code without a seed pair; seed donors only; the cache guard; the three `[THETA]` forms; `main.py` on H4 |
+| `test_review_fixes_dense_arrays_spin_line_and_caches.py` (17) | review 2026-12-04: `make_Uvec_full` without full-space matrices, same states (D3); subspace ⟨S²⟩ against the dense PySCF embedding at 1e-12 (D4); D1's warning for an explicit Ω_max reference; the seed-donor key field, the earlier entry read where it is, the fixed-sector refusal, `--build_the_ucsf_cache_entry_only` on H4 (D9); `pyci_coupling_to_bag` bit-identical over row blocks; sqdlab's loud CSF-span miss; the driver's and sqdlab's pair-order warnings (D5) |
+| `test_bit_identical_speedups.py` (7) | review 2026-12-04's speed-ups (O-60): the hash removal of repeated pair placements keeps what the scan kept, in order; a closed shell's placements are every choice of occupied orbitals; the vectorized diagonal and the filled diagonal cache equal `Helm_between_SDs` bit for bit; the round residual is reused for the same objects and recomputed otherwise; the space and generators without the rotation equal `prepare_UCSF_generic`'s at zero angles; the pair-screen prefilter says no only when the space is the reference alone |
+| `test_seed_reference_determinant.py` (48) | `--seed_reference_determinant` (O-56): parsing errors; the HF string's seed state and reference equal the sector seed's bit for bit; the conflict warnings; the D1 warning (O-57); the stored N2 headline cell's cache keys and export names unchanged; `main.py` on H4 byte for byte against `--initial_sectors 0`, and an open-shell determinant filled by spin completion; the driver knob and `[SEED]` record; sqdlab's round-file token and seed-state check. `--seed_reference_name` (R-54): the rule (the owner's names pass; names a parser could misread fail), every accepted name parsed back with the other knobs unchanged, required with the determinant and refused without it, the canonical (22e,16o) name under 255 bytes, one determinant under two names sharing one cache entry with the same file bytes (H4), the driver's positional pairing, sqdlab's study-level check and warm-up name |
+| `test_cache_entry_locks.py` (6) | `csf_ucsf_cache.CacheEntryLock` with real processes: two processes on one key build once (the second waits, loads and says so), also when started together; the CSF-span weights and a psi_0 rebuild solved once by two processes; `with` releases on an exception; one lock at a time; a read-only cache builds unlocked |
 | `test_scorer_gauge.py` (5) | Helm = D·H_pyci·D, oracle and LOO against pyci-only references, failed mid-run solve |
 | `test_spin_enrichment.py` (19) | spin completion, between-round enrichment |
 | `test_orbital_rotation.py` (23), `test_rotation_spin.py` (5) | rotation energy invariants, gradients, FCIDUMP round trip, spin |

@@ -29,6 +29,7 @@ import numpy as np
 import scipy.sparse as sparse
 from scipy.sparse.linalg import eigsh
 
+from csf_ucsf_cache import CacheEntryLock, lock_then_load
 from utils_sample_reallocation_optimized import _spinorb_to_ab, pyci_to_interleaved_phase
 
 # A random-start solve lower than the start-sector solve by more than this (Ha) means the start sector does not hold the span's ground
@@ -131,18 +132,37 @@ def span_ground_state_in_start_sector(span: sparse.spmatrix, tol: float = 1e-10)
     return float(energies[0]), vectors[:, 0]
 
 
+def span_weights_path(cache_entry_dir: str) -> str:
+    """The file of the CSF-span weights in a CSF cache entry (screen_csfs)."""
+    return os.path.join(cache_entry_dir, f"csf_span_weights_tol{SPAN_TOL:g}.npy")
+
+
+def span_weights_lock_key(cache_entry_dir: str) -> str:
+    """The cache lock key of a CSF entry's span weights (csf_ucsf_cache.CacheEntryLock): the entry's key and the file's stem."""
+    return f"{os.path.basename(os.path.normpath(cache_entry_dir))}__{os.path.splitext(os.path.basename(span_weights_path(cache_entry_dir)))[0]}"
+
+
 def screen_csfs(list_CSF: Sequence[Any], list_SOMO_DMO: Sequence[Any], fcidump_path: str, nelec: int,
                 threshold: float, cache_entry_dir: Optional[str] = None) -> Tuple[list, list, np.ndarray]:
     """The CSFs (and their SOMO/DMO lists) with weight > ``threshold`` in the span ground state, in their original order, and the
     weights of all of them. With ``cache_entry_dir`` (the CSF cache entry holding ``list_CSF``) the weights are read from it, or solved
     and saved there."""
-    path = os.path.join(cache_entry_dir, f"csf_span_weights_tol{SPAN_TOL:g}.npy") if cache_entry_dir else None
+    path = span_weights_path(cache_entry_dir) if cache_entry_dir else None
     weights = np.load(path) if path and os.path.isfile(path) else None
-    if weights is not None and len(weights) != len(list_CSF):
-        raise ValueError(f"{path} holds {len(weights)} weights for {len(list_CSF)} CSFs: not the weights of this CSF entry")
-    if weights is None:
-        _, weights = csf_span_ground_state(list_CSF, fcidump_path, nelec, tol=SPAN_TOL)
-        if path:
-            _save_atomically(path, weights)
+    weights_lock: Optional[CacheEntryLock] = None
+    if path and cache_entry_dir and weights is None:
+        # a miss: the weights' lock (held through the solve and the save), then the load again
+        weights_lock, weights = lock_then_load(os.path.dirname(cache_entry_dir), span_weights_lock_key(cache_entry_dir),
+                                               lambda: np.load(path) if os.path.isfile(path) else None)
+    try:
+        if weights is not None and len(weights) != len(list_CSF):
+            raise ValueError(f"{path} holds {len(weights)} weights for {len(list_CSF)} CSFs: not the weights of this CSF entry")
+        if weights is None:
+            _, weights = csf_span_ground_state(list_CSF, fcidump_path, nelec, tol=SPAN_TOL)
+            if path:
+                _save_atomically(path, weights)
+    finally:
+        if weights_lock is not None:
+            weights_lock.release()
     kept = np.flatnonzero(weights > threshold)
     return [list_CSF[i] for i in kept], [list_SOMO_DMO[i] for i in kept], weights

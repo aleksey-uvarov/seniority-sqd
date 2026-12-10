@@ -257,10 +257,11 @@ def uniform_random_order(pairs: Sequence[Any], seed: int, somo: Sequence[int]) -
 def fermi_level_distances(pairs: Sequence[Any], dmo: Sequence[int], actmo_start: int, actmo_end: int,
                           somo: Sequence[int]) -> List[int]:
     """(i_F - i) + (a - a_F) per pair group [[i, a]] of a CSF with doubly occupied orbitals ``dmo`` and singly occupied ``somo``:
-    i_F the highest doubly occupied and a_F the lowest empty orbital in the window."""
-    occupied = set(int(p) for p in dmo) | set(int(p) for p in somo)
-    i_fermi = max(int(p) for p in dmo)
-    a_fermi = min(p for p in range(actmo_start, actmo_end + 1) if p not in occupied)
+    i_F the highest doubly occupied and a_F the lowest empty orbital in the window.
+    pairs: the pair groups of a CSF, each a list of one or more pairs [[i, a]]; """
+    occupied = set(int(p) for p in dmo) | set(int(p) for p in somo) # the CSF's occupied orbitals (doubly and singly)
+    i_fermi = max(int(p) for p in dmo) # highest doubly occupied orbital in the CSF 
+    a_fermi = min(p for p in range(actmo_start, actmo_end + 1) if p not in occupied) # lowest empty orbital in the CSF's window
     return [(i_fermi - int(group[0][0])) + (int(group[0][1]) - a_fermi) for group in pairs]
 
 

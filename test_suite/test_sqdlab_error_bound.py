@@ -131,6 +131,15 @@ def test_subspace_solver_reaches_fci_on_h4():
     assert abs(out['energy'] - energy) < 1e-9 and abs(out['s2']) < 1e-8
 
 
+def test_subspace_solver_raises_when_davidson_does_not_converge():
+    if not os.path.exists(BENCH_H4):
+        pytest.skip('H4 benchmark FCIDUMP not present')
+    from sqdlab.subspace_states import FullSpaceHamiltonian
+    hamiltonian = FullSpaceHamiltonian.from_fcidump(BENCH_H4, (2, 2))
+    with pytest.raises(RuntimeError, match='did not converge'):
+        bound.subspace_ground_energy(hamiltonian, np.arange(hamiltonian.size), max_cycle=1)
+
+
 GRID_STUDY = os.path.join(ROOT, 'studies', 'n2_10o_rounds_and_shots_decided_during_the_run_grid.toml')
 
 

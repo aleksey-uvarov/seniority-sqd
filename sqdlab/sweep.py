@@ -7,7 +7,7 @@ import argparse
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -42,7 +42,8 @@ def seed_for(salt: str, system: str, replicate: int) -> int:
 
 @dataclass(frozen=True)
 class Call:
-    """One driver call of a sweep: its stage, cell, argv, output folder and seed; a warm-up's also its UCSF cache key."""
+    """One driver call of a sweep: its stage, cell, argv, output folder and seed; a warm-up's also its UCSF cache key (under
+    sector admission the seed entry's name, ``seed_entry:<name>``)."""
     stage: str
     group: str
     replicate: int
@@ -89,6 +90,34 @@ def cache_key(fcidump: Path, values: dict[str, Any]) -> str:
                                 ucsf_pair_excitation_order=values.get('pair_order', DEFAULT_PAIR_ORDER))[0]
 
 
+# with the UCSF-key knobs, the knobs that name an admission run's seed entry
+# a seed determinant goes by its name (one per determinant within a study); the determinant rides along
+SEED_ENTRY_KNOBS = ('initial_sectors', 'seed_reference_name')
+
+
+def seed_stage_warmups(molecule: Path, knobs: dict[str, Any], method: str, root: Path, cache_dir: Path) -> list[Call]:
+    """The warm-ups of a cell with sector admission: per combination of its seed-entry knobs, the cell's own sampling call (its
+    first value of every other knob) stopped once its UCSF cache entry exists (main.py --build_the_ucsf_cache_entry_only).
+
+    The entry's key is main.py's to compute: a warm-up of a cached entry finds it and stops within seconds. ``--nparal 1``, as
+    the runs themselves."""
+    entry_knobs = {name: knobs.get(name, k.defaults()) for name, k in KNOBS.items() if k.ucsf_key or name in SEED_ENTRY_KNOBS}
+    entry_knobs = {name: values for name, values in entry_knobs.items() if values}
+    first_values = {name: tuple(values)[:1] for name, values in knobs.items()}
+    warmups = []
+    for values in product(*entry_knobs.values()):
+        fixed = dict(zip(entry_knobs, values))
+        name = '_'.join([Path(molecule).name, 'seed', *(KNOBS[n].name_token(v) for n, v in fixed.items())])
+        warm = applicable_knobs({**first_values, **{n: (v,) for n, v in fixed.items()}}, method)
+        out = root / '_cache_warmup' / name
+        argv = [sys.executable, str(DRIVER), '--molecule-input', str(molecule),
+                *driver_args(warm, method, call='sample_only'), '--sample-only', '--build-the-ucsf-cache-entry-only',
+                '--cache-dir', str(cache_dir), '--output-dir', str(out), '--seed', '42', '--match-seed', '--n-jobs', '1',
+                '--nparal', '1']
+        warmups.append(Call('warmup', '', 0, method, tuple(argv), out, 42, f'seed_entry:{name}'))
+    return warmups
+
+
 def knobs_main_no_longer_has(exp: Experiment) -> list[str]:
     """The knobs ``exp`` declares whose main.py option is gone (``Knob.declared_by_stored_studies``), in registry order."""
     if exp.driver != 'qsense':
@@ -113,6 +142,7 @@ def plan(study: Study, exp: Experiment, *, replicates: Iterable[int] | None = No
     calls = []
     warmups = {}
     names = {}
+    undeclared_pair_order = False
     root = REPO_ROOT / exp.path
     reps = exp.replicates if replicates is None else tuple(replicates)
     if set(reps) - set(exp.replicates):
@@ -129,7 +159,12 @@ def plan(study: Study, exp: Experiment, *, replicates: Iterable[int] | None = No
             if only and not any(token in group.name or token == method for token in only):
                 continue
             knobs = applicable_knobs(exp.cell_knobs(group, method), method) if exp.driver == 'qsense' else exp.knobs
-            # no warm-up under sector admission: its runs build every state themselves, the others when their sector is admitted
+            if exp.driver == 'qsense' and not processing_only and 'pair_order' not in knobs:
+                undeclared_pair_order = True
+            # under sector admission only the seed's states are built before round 1: one warm-up per seed entry
+            if exp.driver == 'qsense' and not processing_only and knobs.get('sector_admission_scorer'):
+                for warmup in seed_stage_warmups(molecule, knobs, method, root, REPO_ROOT / exp.cache_dir):
+                    warmups.setdefault(warmup.cache_key, replace(warmup, group=group.name))
             if exp.driver == 'qsense' and not processing_only and not knobs.get('sector_admission_scorer'):
                 cache_knobs = {name: knobs.get(name, k.defaults()) for name, k in KNOBS.items() if k.ucsf_key}
                 cache_knobs = {k: v for k, v in cache_knobs.items() if v}
@@ -186,7 +221,16 @@ def plan(study: Study, exp: Experiment, *, replicates: Iterable[int] | None = No
                     if exp.export_subspace_ground_states:
                         argv.append('--export-subspace-ground-states')
                     calls.append(Call('pp', group.name, rep, method, tuple(argv), out, seed))
+    if undeclared_pair_order:
+        print(undeclared_pair_order_warning(study, exp), file=sys.stderr)
     return [*warmups.values(), *calls]
+
+
+def undeclared_pair_order_warning(study: Study, exp: Experiment) -> str:
+    """The warning of an experiment that declares no pair order: its runs get the driver's fallback (behaviour unchanged)."""
+    return (f"WARNING: {study.name}/{exp.name} declares no pair_order (main.py --ucsf_pair_excitation_order): its runs fall "
+            f"back to {DEFAULT_PAIR_ORDER}, the dense energy-loop order (review 2026-12-04, D5). Every study declares its "
+            "pair order.")
 
 
 def utcnow() -> str:

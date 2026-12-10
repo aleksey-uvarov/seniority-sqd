@@ -29,11 +29,12 @@ import os
 import pickle
 import tempfile
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, cast
 
 import numpy as np
 
 import per_csf_thetas
+from csf_ucsf_cache import CacheEntryLock
 from utilcsf import make_Uvec_full, occupation_decimals
 from utils_sample_reallocation_optimized import COEFF_CUTOFF, InterleavedDeterminantVector, pyci_coupling_to_bag
 
@@ -354,8 +355,6 @@ class Psi0ReferencedUcsfBuilder:
 
     # -- the rebuild ----------------------------------------------------------------------------------------------------
     def __call__(self, uids: Sequence[str], bag: List[Any], E0: float, psi0: np.ndarray):
-        from csf_span_screen import ucsf_diagonal_energies
-
         uids = list(uids)
         if not uids:
             return {}, {}, {**dict.fromkeys(self.SUMMARY_FIELDS), "rebuilt": 0}
@@ -367,11 +366,24 @@ class Psi0ReferencedUcsfBuilder:
         psi0 = np.asarray(psi0, dtype=float)
         candidate_indices = [self.index_of_uid[u] for u in uids]
         fingerprint = self._fingerprint(uids, bag_occupations, psi0, E0) if self.cache_dir else None
-        if fingerprint is not None:
-            loaded = self._load(fingerprint, uids)
-            if loaded is not None:
-                thetas, energies, summary, orders = loaded
-                return dict(zip(uids, self._states(candidate_indices, thetas, orders))), energies, summary
+        if fingerprint is None:
+            return self._build_and_save(uids, candidate_indices, bag_occupations, psi0, E0, None, t0)
+        loaded = self._load(fingerprint, uids)
+        if loaded is None:
+            # a miss: this rebuild's lock, held through the build and the save, then the load again
+            with CacheEntryLock(cast(str, self.cache_dir), f"psi0_referenced_ucsfs__{fingerprint}") as lock:
+                loaded = self._load(fingerprint, uids)
+                lock.report_wait(found=loaded is not None)
+                if loaded is None:
+                    return self._build_and_save(uids, candidate_indices, bag_occupations, psi0, E0, fingerprint, t0)
+        thetas, energies, summary, orders = loaded
+        return dict(zip(uids, self._states(candidate_indices, thetas, orders))), energies, summary
+
+    def _build_and_save(self, uids: List[str], candidate_indices: List[int], bag_occupations: np.ndarray, psi0: np.ndarray,
+                        E0: float, fingerprint: Optional[str], t0: float):
+        """A rebuild not in the cache (``__call__``): the angles against psi_0, the states and their <U|H|U>, saved under
+        ``fingerprint`` when there is one. ``t0``: when the call began (the summary's seconds_total)."""
+        from csf_span_screen import ucsf_diagonal_energies
 
         kept = np.abs(psi0) >= COEFF_CUTOFF
         if not kept.any():

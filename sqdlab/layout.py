@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from en_csf_angle_options import EN_CSF_ANGLE_DONOR_SOURCE_OF_FILE_TOKEN, EN_CSF_ANGLE_REFERENCE_OF_FILE_TOKEN
+from seed_reference_name import name_errors as seed_reference_name_errors
 
 from .registry import BASELINE, KNOBS, LEGACY_GROWTH_DEFAULT, METHOD_OF_SCORER_FILE_TOKEN, in_round_stem
 
@@ -202,7 +203,9 @@ ROUND_FILE = re.compile(
     r"_(?P<prior>uniform|clairvoyant_cut[^_]+|exp_g[^_]+|boltz_b[^_]+)"
     r"(?:_adaptive_scorer(?P<scorer>[a-z_]+?)_expl(?P<exploration>[^_]+)_adapt(?P<adaptation>[^_]+)"
     r"_rounds(?:(?P<rounds>\d+)|(?P<roundspolicy>dE)(?P<roundsthreshold>[^_]+?)(?:E2le(?P<estimatederrorthreshold>[^_]+?))?)(?:_tol(?P<tol>[^_]+))?(?P<enrichrounds>_enrichrounds)?(?P<spin>_spinS\d+)?(?P<explfirstround>_explfirstround)?"
-    r"(?:_sectors(?P<sectors>\d+(?:-\d+)*))?(?:_expand(?P<expansions>\d+))?(?:_step(?P<step>\d+))?(?:_firstshare(?P<firstshare>[^_]+?))?"
+    # the seed determinant's name (seed_reference_name): tried last and shortest, so no other token is read as a name
+    r"(?:_sectors(?P<sectors>\d+(?:-\d+)*))?(?:_(?P<seedreferencename>[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*?))??"
+    r"(?:_expand(?P<expansions>\d+))?(?:_step(?P<step>\d+))?(?:_firstshare(?P<firstshare>[^_]+?))?"
     r"(?:_firstrounduniformfrac(?P<firstrounduniformfrac>[^_]+?))?"
     r"(?:_admit(?P<sectoradmissionscorer>D2state|rootDres|Dres)(?P<sectoradmissionthreshold>[^_]+?))?"
     rf"(?:_angleref(?P<encsfanglereference>{_regex_alternation_longest_first(EN_CSF_ANGLE_REFERENCE_OF_FILE_TOKEN)}))?"
@@ -230,6 +233,8 @@ def parse_round_file(name: str) -> dict[str, Any] | None:
     if not match:
         return None
     groups = match.groupdict()
+    if groups["seedreferencename"] is not None and seed_reference_name_errors(groups["seedreferencename"]):
+        return None      # a token main.py never writes, read as a name: not a round file of this layout
     method = METHOD_OF_SCORER_FILE_TOKEN.get(groups["scorer"], groups["scorer"]) if groups["scorer"] else BASELINE
     out: dict[str, Any] = {"kind": groups["kind"], "sen_tag": groups["sen"], "method": method}
     for knob in KNOBS.values():

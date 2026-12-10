@@ -25,7 +25,7 @@ from functools import lru_cache
 import scipy.sparse as sparse
 
 from adaptive_round_policies import NO_GROUND_STATE, NO_SCORE_LEFT, SCORERS_BLIND_TO_NEVER_SAMPLED_STATES
-from utilcsf import Helm_between_SDs, occupation_decimals
+from utilcsf import Helm_between_SDs, energies_of_slater_determinants, occupation_decimals
 
 
 # ── numerical knobs ──────────────────────────────────────────────────────────
@@ -290,8 +290,8 @@ def _distribute_weighted(uids: List[str], w: np.ndarray,
     return {u: int(alloc[i]) for i, u in enumerate(uids)}
 
 
-# above 2^53 shots the float split of _distribute_weighted loses whole shots
-LARGEST_BUDGET_SPLIT_IN_FLOATS = 2 ** 53
+# the float split agrees with the exact one up to about 2^40 shots; from about 2^52 it can misplace whole shots
+LARGEST_BUDGET_SPLIT_IN_FLOATS = 2 ** 40
 
 
 def _distribute_weighted_exactly(uids: List[str], weights: np.ndarray, budget: int) -> Dict[str, int]:
@@ -306,7 +306,7 @@ def _distribute_weighted_exactly(uids: List[str], weights: np.ndarray, budget: i
 
 
 def _split_score_driven_round(uids: List[str], weights: np.ndarray, budget: int) -> Dict[str, int]:
-    """The float split stored runs drew, or the exact split past 2^53 shots or when the float split misses ``budget``."""
+    """The float split stored runs drew, or the exact split past 2^40 shots or when the float split misses ``budget``."""
     if budget > LARGEST_BUDGET_SPLIT_IN_FLOATS:
         return _distribute_weighted_exactly(uids, weights, budget)
     alloc = _distribute_weighted(uids, weights / weights.sum(), budget)
@@ -1012,6 +1012,18 @@ def _make_hdiag_cache(args: ReoptScorerArgs) -> Callable[[np.ndarray, int], floa
                 occ_vec, occ_vec, lrdm=False)
         return cache[det_decimal]
 
+    def fill_many(occupations: Any, det_decimals: List[int]) -> None:
+        """Cache the missing values of many determinants in one vectorized pass, equal bit for bit to Helm_between_SDs'
+        diagonal (energy_SD). Integrals other than float64 are left to cached_hdiag."""
+        if np.asarray(args.obt).dtype != np.float64 or np.asarray(args.tbt).dtype != np.float64:
+            return
+        missing = [k for k, decimal in enumerate(det_decimals) if decimal not in cache]
+        if missing:
+            values = energies_of_slater_determinants(args.Enuc, args.obt, args.tbt, np.asarray(occupations)[missing])
+            for k, value in zip(missing, values):
+                cache.setdefault(det_decimals[k], value)
+
+    cached_hdiag.fill_many = fill_many
     return cached_hdiag
 
 
@@ -1027,31 +1039,60 @@ class DeterminantInBagError(ValueError):
     """pyci_coupling_to_bag: a requested determinant is in the bag, or repeated."""
 
 
+RESIDUAL_ROWS_PER_OPERATOR = 4096      # operator rows per PyCI operator in residual_outside_bag and pyci_coupling_to_bag
+
+
 def pyci_coupling_to_bag(occupations: np.ndarray, bag_occupations: np.ndarray, psi0: np.ndarray, fcidump_path: str,
-                         nelec: int) -> np.ndarray:
+                         nelec: int, rows_per_operator: Optional[int] = RESIDUAL_ROWS_PER_OPERATOR) -> np.ndarray:
     """<d|H|psi_0> in PyCI's phase convention for every row d of ``occupations`` (interleaved occupation vectors, none in
-    the bag, distinct), ``psi0`` as the PyCI diagonalizer returns it, in bag order. One PyCI sparse operator: its rows are
-    the smaller of the bag and the requested determinants, its columns both, and the result is read from the off-diagonal
+    the bag, distinct), ``psi0`` as the PyCI diagonalizer returns it, in bag order. The operator's rows are the smaller of
+    the bag and the requested determinants, its columns the other side, and the result is read from that off-diagonal
     block (transposed when the rows are the bag; H is real symmetric). Raises ValueError on a requested determinant in the
-    bag or a repeated one."""
+    bag or a repeated one.
+
+    ``rows_per_operator``: one PyCI operator per that many rows, so the memory held is one block's (as residual_outside_bag,
+    bug ledger O-43). The result does not depend on it, to the last bit: SciPy's own loops accumulate each value in the
+    order one operator over every row (``None``) would."""
     import pyci
+    from scipy.sparse import _sparsetools
 
     occupations, bag_occupations = list(occupations), list(bag_occupations)
     ham = _pyci_hamiltonian(fcidump_path)
     # the smaller side are the rows: PyCI builds every row's couplings to every column, the rows' own block included
     rows_are_bag = len(bag_occupations) <= len(occupations)
-    wfn = pyci.fullci_wfn(ham.nbasis, nelec // 2, nelec - nelec // 2)
+    n_up, n_dn = nelec // 2, nelec - nelec // 2
+    wfn = pyci.fullci_wfn(ham.nbasis, n_up, n_dn)
     for occ in (bag_occupations + occupations if rows_are_bag else occupations + bag_occupations):
         wfn.add_det(list(_spinorb_to_ab(occ)))
     if len(wfn) != len(bag_occupations) + len(occupations):
         raise DeterminantInBagError("a requested determinant is in the bag, or repeated")
     n_rows = len(bag_occupations) if rows_are_bag else len(occupations)
-    # symmetric=False is required: PyCI 0.6 defaults to storing only the lower triangle, which would drop every
-    # row x later-column element here
-    op = pyci.sparse_op(ham, wfn, nrow=n_rows, ncol=len(wfn), symmetric=False)
-    block = sparse.csr_matrix((op.data(), op.indices(), op.indptr()), shape=op.shape)[:, n_rows:]
-    psi0 = np.asarray(psi0, dtype=float)
-    return block.T @ psi0 if rows_are_bag else block @ psi0
+    determinants = wfn.to_det_array()                                # the rows' side, then the columns' side
+    del wfn
+    n_columns = len(determinants) - n_rows
+    psi0 = np.ascontiguousarray(psi0, dtype=float)
+    values = np.zeros(n_columns if rows_are_bag else n_rows)        # PyCI's phase convention
+    rows = rows_per_operator or max(n_rows, 1)
+    for first in range(0, n_rows, rows):
+        last = min(first + rows, n_rows)
+        # PyCI's operator takes its rows from the front of a wave function: the block, then every column
+        block = pyci.fullci_wfn(ham.nbasis, n_up, n_dn, np.concatenate([determinants[first:last], determinants[n_rows:]]))
+        # symmetric=False is required: PyCI 0.6 defaults to storing only the lower triangle, which would drop every
+        # row x later-column element here
+        op = pyci.sparse_op(ham, block, nrow=last - first, ncol=len(block), symmetric=False)
+        data, column, row_start = op.data(), op.indices() - (last - first), op.indptr()
+        del op, block
+        kept = np.flatnonzero(column >= 0)                           # not the couplings inside the block
+        row_start = np.searchsorted(kept, row_start).astype(np.int64)
+        column, data = column[kept].astype(np.int64), np.ascontiguousarray(data[kept], dtype=float)
+        if rows_are_bag:
+            # values[d] += H_Id c_I, one bag determinant I after another: (operator over the whole bag).T @ psi0's loop
+            _sparsetools.csc_matvec(n_columns, last - first, row_start, column, data, np.ascontiguousarray(psi0[first:last]),
+                                    values)
+        else:
+            # each requested row alone, over its couplings to the bag in stored order: operator @ psi0's loop
+            _sparsetools.csr_matvec(last - first, n_columns, row_start, column, data, psi0, values[first:last])
+    return values
 
 
 def ucsf_support_residuals(states: List[Any], bag: List[Any], psi0: np.ndarray, fcidump_path: str,
@@ -1085,7 +1126,6 @@ class ResidualOutsideBag(NamedTuple):
     bag_decimals: Set[int]
 
 
-RESIDUAL_ROWS_PER_OPERATOR = 4096      # bag determinants per PyCI operator in residual_outside_bag
 RESIDUAL_DETERMINANTS_PER_PASS = 1 << 18      # generated determinants whose occupations are expanded at a time there
 
 
@@ -1180,12 +1220,20 @@ def sector_residual_norms(outside: ResidualOutsideBag) -> Dict[int, float]:
 def round_residual_outside_bag(args: ReoptScorerArgs, bag: List[Any], E0: float, psi0: np.ndarray) -> ResidualOutsideBag:
     """residual_outside_bag for this bag and psi_0, computed once: a round's admission and the exact PT allocation scorer (its
     call for every active state) read the same result, kept in ``args.residual_of_round``. The residual_norm and en_config
-    scorers do not read it (ucsf_support_residuals)."""
+    scorers do not read it (ucsf_support_residuals).
+
+    The same psi_0 object, bag object, bag length and E_0 as the stored result return it without copying psi_0: the
+    diagonalizer stores each solve's vector as a new array and nothing writes into it. Otherwise the key is psi_0's bytes."""
+    stored = args.residual_of_round
+    if (stored.get("psi0") is psi0 and stored.get("bag") is bag and stored.get("bag_length") == len(bag)
+            and stored.get("E0") == float(E0)):
+        return stored["value"]
     key = (len(bag), float(E0), np.asarray(psi0, dtype=float).tobytes())
-    if args.residual_of_round.get("key") != key:
-        args.residual_of_round.update(key=key, value=residual_outside_bag(bag, psi0, args.fcidump_path, args.nelec,
-                                                                           args.orbital_window))
-    return args.residual_of_round["value"]
+    if stored.get("key") != key:
+        stored.update(key=key, value=residual_outside_bag(bag, psi0, args.fcidump_path, args.nelec, args.orbital_window))
+    # the objects are held, so their ids cannot be reused by other arrays while stored
+    stored.update(psi0=psi0, bag=bag, bag_length=len(bag), E0=float(E0))
+    return stored["value"]
 
 
 @lru_cache(maxsize=4)
@@ -1277,6 +1325,8 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
         # state that is stale relative to the bag.
         outside = round_residual_outside_bag(args, ctx.all_discovered_sds, ground_state_energy, raw_gs_coeffs)
         residual_keys = occupation_decimals(np.asarray(snap.det_arrays)).tolist()      # the key residual_of uses
+        # every listed determinant's <d|H|d> in one vectorized pass (the same values); the loop below reads them cached
+        _cached_hdiag.fill_many(snap.det_arrays, snap.det_decimals)
 
         total_en_gain = 0.0
         n_candidates = 0

@@ -533,8 +533,6 @@ def make_and_apply_U_matrix(list_genmat,list_ampld,l_feedin_inivec=False,vec_fee
                         print(f'{i,j,genmat[i,j],genmat[j,i]}')
             sys.exit()
         expmat = expmat_one_theta@expmat
-        det_expmat = scipy.linalg.det(expmat)
-       #print(f'Accummulated det_expmat: {det_expmat}, iampld: {ii}')
        #expmat = scipy.linalg.expm(ampld*genmat)@expmat
        #if debug:
        #    print(f'genmat {ii}')
@@ -625,6 +623,52 @@ def make_iapair_genmat(list_iapair,list_basis):
 
     return list_genmat
 
+def pair_combinations_without_repeated_orbital_sets(pair_combinations: List[Tuple[Any, ...]]) -> List[Tuple[Any, ...]]:
+    """Pair combinations in order, without one whose hole and particle sets equal an earlier combination's, or that
+    repeats a hole or a particle. One hash lookup per combination; the earlier scan compared it with all earlier ones."""
+    first_position_of_combination: dict = {}
+    first_position_of_orbital_sets: dict = {}
+    kept_combinations = []
+    for position, combination in enumerate(pair_combinations):
+        holes = [pair[0] for pair in combination]
+        particles = [pair[1] for pair in combination]
+        # list.index found the first equal combination: the comparison ran over combinations before that one
+        first_equal_position = first_position_of_combination.setdefault(
+            tuple((type(pair), tuple(pair)) for pair in combination), position)
+        # two_lists_with_same_contents: same length and the same members, multiplicities ignored
+        orbital_sets = (len(holes), frozenset(holes), len(particles), frozenset(particles))
+        if first_position_of_orbital_sets.setdefault(orbital_sets, position) < first_equal_position:
+            continue
+        if len(set(holes)) < len(holes) or len(set(particles)) < len(particles):
+            continue
+        kept_combinations.append(combination)
+    return kept_combinations
+
+def open_shells_of_the_reference(list_ref_SD: List[np.ndarray]) -> List[Any]:
+    """Singly occupied spatial orbitals of a state's determinants; exits if they differ in spatial occupation."""
+    n_spatialmo = len(list_ref_SD[0]) // 2
+    on_spatialmo = list_ref_SD[0][0:2*n_spatialmo:2] + list_ref_SD[0][1:2*n_spatialmo:2]
+    for on in list_ref_SD:  # every determinant must share one spatial occupation
+        if not np.allclose(on_spatialmo, on[0:2*n_spatialmo:2] + on[1:2*n_spatialmo:2], atol=1e-14):
+            print(f'Inconsistent occupancies of spatial orbitals in a state')
+            print(on_spatialmo)
+            print(on)
+            print('bombing out')
+            sys.exit()
+    return list(np.where(on_spatialmo == 1.0)[0])
+
+def pair_enters_the_excitation_space(ia_pair: List[Any], list_somo: List[Any], list_orb_exclude: List[Any],
+                                     occupation_of_orbital: Any) -> bool:
+    """make_pair_ex_space_fast's rule: no open shell, no excluded orbital, and the pair's occupations sum to 2."""
+    l_include = True
+    nocc_pair = 0.0
+    for orb in ia_pair:
+        if orb in list_somo: l_include = False
+        if orb in list_orb_exclude: l_include = False
+        nocc_pair += occupation_of_orbital(orb)
+    if not np.isclose(nocc_pair, 2.0, atol=1e-14): l_include = False
+    return l_include
+
 def make_pair_ex_space_fast(
     list_ref_SD: List[np.ndarray],
     list_ref_idx: List[int],
@@ -637,35 +681,14 @@ def make_pair_ex_space_fast(
 
     if debug: print('\nIn make_pair_ex_space_fast')
 
-    n_spatialmo = len(list_ref_SD[0]) // 2
-    on_spatialmo = list_ref_SD[0][0:2*n_spatialmo:2] + list_ref_SD[0][1:2*n_spatialmo:2]
-    if debug: print(on_spatialmo)
-    for on in list_ref_SD:  # every determinant must share one spatial occupation
-        if not np.allclose(on_spatialmo, on[0:2*n_spatialmo:2] + on[1:2*n_spatialmo:2], atol=1e-14):
-            print(f'Inconsistent occupancies of spatial orbitals in a state')
-            print(on_spatialmo)
-            print(on)
-            print('bombing out')
-            sys.exit()
-
-    list_somo = list(np.where(on_spatialmo == 1.0)[0])
+    list_somo = open_shells_of_the_reference(list_ref_SD)
     if debug: print(f'SOMO whose occupancies remain in excitations: {list_somo}')
 
+    def occupation_of_orbital(orb: Any) -> float:
+        return nocc_spatial_orb_LCSD(list_ref_SD, list_ref_coef, orb)
 
-    pair_included = []
-   #exclude excitations that involve SOMO
-    for ia_pair in mp2_ia_pair:  # keep pairs: i doubly occupied, a empty, non-SOMO
-        l_include = True
-        nocc_pair = 0.0
-        for orb in ia_pair:
-            if orb in list_somo: l_include = False
-            if orb in list_orb_exclude: l_include = False
-            nocc_pair += nocc_spatial_orb_LCSD(list_ref_SD,list_ref_coef,orb)
-
-        if not np.isclose(nocc_pair,2.0, atol=1e-14): l_include = False
-        
-
-        if l_include: pair_included.append(ia_pair)
+    pair_included = [ia_pair for ia_pair in mp2_ia_pair
+                     if pair_enters_the_excitation_space(ia_pair, list_somo, list_orb_exclude, occupation_of_orbital)]
 
 
     sorted_pair = sorted(pair_included, key=lambda x: x[0])[::-1]  # by hole index, descending
@@ -724,51 +747,8 @@ def make_pair_ex_space_fast(
             if debug: print(f'list_tmp: {list_tmp}')
             list_tmp = list(itertools.product(*list_tmp))
             if debug: print(f'list_tmp: {list_tmp}')
-            l_remove_list = []
-            for item in list_tmp:  # drop combos reusing an earlier dmo/vmo set
-               #If there this set consists of the same set of dmos and vmos as a previous set, remove this set
-               #E.g., ([3, 6], [2, 5]) vs ([3, 5], [2, 6])
-                list_dmo_tmp = []
-                list_vmo_tmp = []
-                for pair in item:
-                    list_dmo_tmp.append(pair[0])
-                    list_vmo_tmp.append(pair[1])
-                if debug:
-                    print(f'list_dmo_tmp: {list_dmo_tmp}')
-                    print(f'list_vmo_tmp: {list_vmo_tmp}')
-                l_remove = False
-                idx_item = list_tmp.index(item)
-                for jtem in list_tmp[:idx_item]:
-                    list_dmo_jtem = []
-                    list_vmo_jtem = []
-                    for pair in jtem:
-                        list_dmo_jtem.append(pair[0])
-                        list_vmo_jtem.append(pair[1])
-                    
-                    lsame_dmo, _, _ =two_lists_with_same_contents(list_dmo_jtem,list_dmo_tmp)
-                    lsame_vmo, _, _ =two_lists_with_same_contents(list_vmo_jtem,list_vmo_tmp)
-                    if lsame_dmo and lsame_vmo: 
-                        l_remove = True
-                        break
-                if l_remove:
-                    if debug:
-                        print('This combination will be removed for containing the same dmos and vmos as a previous set')
-                    l_remove_list.append(l_remove)
-                    continue
-                for dmo in list_dmo_tmp:
-                    if len(np.where(np.array(list_dmo_tmp) == dmo)[0]) > 1:
-                        l_remove = True
-                        break
-                for vmo in list_vmo_tmp:
-                    if len(np.where(np.array(list_vmo_tmp) == vmo)[0]) > 1: 
-                        l_remove = True
-                        break
-                if l_remove:
-                    if debug: print('This combination will be removed')
-                l_remove_list.append(l_remove)
-            if debug: print(f'l_remove_list: {l_remove_list}')
-            for ii in range(len(l_remove_list)-1,-1,-1):
-                if l_remove_list[ii]: del list_tmp[ii]
+            # e.g. ([3, 6], [2, 5]) goes when ([3, 5], [2, 6]) came first: same holes, same particles
+            list_tmp = pair_combinations_without_repeated_orbital_sets(list_tmp)
             if debug: print(f'list_tmp after removals: {list_tmp}')
             list_tmp = np.array(list_tmp).tolist()
             if debug: print(f'list_tmp after conversion to list of list: {list_tmp}')
@@ -1655,6 +1635,35 @@ def energy_SD(Enuc,obt_phys,tbt_phys,onvec,lrdm=False,debug=False):
         return E_SD, list_rdm1, list_rdm2
     else:
         return E_SD
+
+ROWS_PER_PASS_OF_ENERGIES_OF_SLATER_DETERMINANTS = 1 << 16      # bounds the occupied-index matrix held at once
+
+def energies_of_slater_determinants(Enuc: float, obt_phys: np.ndarray, tbt_phys: np.ndarray,
+                                    occupation_matrix: np.ndarray) -> np.ndarray:
+    """energy_SD of every row of ``occupation_matrix`` (interleaved occupation vectors). The same additions and
+    products in the same order, applied to all rows at once, so each value equals energy_SD's bit for bit."""
+    occupation_matrix = np.asarray(occupation_matrix)
+    energies = np.empty(len(occupation_matrix))
+    occupied = occupation_matrix != 0.0
+    counts = occupied.sum(axis=1)
+    for count in np.unique(counts):
+        rows_of_count = np.flatnonzero(counts == count)
+        for first in range(0, len(rows_of_count), ROWS_PER_PASS_OF_ENERGIES_OF_SLATER_DETERMINANTS):
+            rows = rows_of_count[first:first + ROWS_PER_PASS_OF_ENERGIES_OF_SLATER_DETERMINANTS]
+            # occupied spin orbitals, ascending in each row: energy_SD's np.where(onvec != 0.0)
+            spinorb_occupied = np.nonzero(occupied[rows])[1].reshape(len(rows), int(count))
+            E1e = np.zeros(len(rows))
+            E2e = np.zeros(len(rows))
+            for ii in range(int(count)):
+                iorb = spinorb_occupied[:, ii]
+                E1e += obt_phys[iorb, iorb]
+                for jj in range(ii + 1, int(count)):
+                    jorb = spinorb_occupied[:, jj]
+                    E2e += tbt_phys[iorb, jorb, jorb, iorb] * 2.0
+                    # exchange only between equal spins, as energy_SD's (iorb + jorb) % 2 == 0
+                    E2e = np.where((iorb + jorb) % 2 == 0, E2e - tbt_phys[iorb, jorb, iorb, jorb] * 2.0, E2e)
+            energies[rows] = E1e + E2e + Enuc
+    return energies
 
 def elm_from_list_rdm1(list_rdm1,obt_phys):
     """
@@ -2947,7 +2956,41 @@ def prepare_UCSF_for_one_CSF(
 
     [UCSF], [Uvec], [list_pair_ex_space], [Umat], [list_genmat] = prepare_UCSF_generic([CSF],ungroupped_ia_pair,group_mp2_ia_pairs,group_mp2_ampld,debug)
     return UCSF, Uvec, list_pair_ex_space, Umat, list_genmat
-    
+
+def pair_excitation_space_and_generators_of_one_CSF(
+    CSF: List[Any],
+    group_mp2_ia_pairs: List[List[Tuple[int, int]]],
+) -> Tuple[List[Any], List[csr_matrix]]:
+    """prepare_UCSF_for_one_CSF's pair-excitation space and generators, by the same calls, without the rotation: callers
+    that pass zero angles read only these two."""
+    ungroupped_ia_pair = [pair for pairs in group_mp2_ia_pairs for pair in pairs]
+    [onlist, onidx_list, coefvec] = CSF
+    list_pair_ex_space, list_pair_ex_comb = make_pair_ex_space_fast(onlist, onidx_list, coefvec, ungroupped_ia_pair)
+    list_iapair_st_pairs = make_Hmat_diagonal_space(None, None, None, list_pair_ex_space, list_pair_ex_comb, False, False)
+    list_genmat = make_iapair_genmat_fast(group_mp2_ia_pairs, list_pair_ex_space, list_iapair_st_pairs, False)
+    return list_pair_ex_space, list_genmat
+
+class PairScreenOfOneCSF:
+    """Whether a pair group can excite one CSF, by make_pair_ex_space_fast's own inclusion rule. The CSF's open shells
+    and orbital occupations are computed once, on first use, instead of once per pair group."""
+
+    def __init__(self, CSF: List[Any]) -> None:
+        self.list_ref_SD, self.list_ref_coef = CSF[0], CSF[2]
+        self.list_somo: Optional[List[Any]] = None
+        self.occupation_of_orbital: dict = {}
+
+    def occupation(self, orb: Any) -> float:
+        if orb not in self.occupation_of_orbital:
+            self.occupation_of_orbital[orb] = nocc_spatial_orb_LCSD(self.list_ref_SD, self.list_ref_coef, orb)
+        return self.occupation_of_orbital[orb]
+
+    def group_can_excite(self, group_mp2_ia_pairs: List[List[Tuple[int, int]]]) -> bool:
+        """False only when make_pair_ex_space_fast would keep no pair, i.e. return the reference alone."""
+        if self.list_somo is None:
+            self.list_somo = open_shells_of_the_reference(self.list_ref_SD)
+        return any([pair_enters_the_excitation_space(pair, self.list_somo, [], self.occupation)
+                    for pairs in group_mp2_ia_pairs for pair in pairs])
+
 
 #def prepare_UCSFiiaa(list_bound,list_hf_pair_ex,Umat,debug=False):
 #    """     
@@ -3436,10 +3479,15 @@ def check_spin_adapted_CSF(list_CSF,S_by2):
                 print(CSF_bra[2][iSD],CSF_bra[0][iSD])
             sys.exit()
 
-def make_Uvec_full(list_list_ia,list_list_theta,l_use_decomp_genmat,list_list_genmat,list_UCSF_subspace_start_end,list_list_pairex_CSF_vec,list_list_pair_ex_space,debug=False):
+def make_Uvec_full(list_list_ia,list_list_theta,l_use_decomp_genmat,list_list_genmat,list_UCSF_subspace_start_end,list_list_pairex_CSF_vec,list_list_pair_ex_space,debug=False,
+                   build_full_space_matrices: bool = False):
     """
     Given the ia pairs, their therta, and the genmats in input, produce the Uvec for the reference CSF
-    in the full space with all ex space
+    in the full space with all ex space.
+
+    Returns (Umat_total, Vmat_total, list_list_refCSF, list_list_Uext_CSF). The two full-space matrices, each
+    (sum of the pair-excitation spaces) x (states), are built only with build_full_space_matrices (the legacy
+    prepare_UCSF script); otherwise both are None, so memory stays linear in the number of states.
     """
 
     if debug: print('\nIn make_Uvec_full')
@@ -3469,9 +3517,10 @@ def make_Uvec_full(list_list_ia,list_list_theta,l_use_decomp_genmat,list_list_ge
                 refCSF = LC_CSFs(list_list_pair_ex_space[iref],CSFvec)
                 list_refCSF.append(refCSF)
                 list_Uext_mp2_CSF.append(refCSF)
-                Uvec_full = np.zeros(ndim_full)
-                Uvec_full[istart:iend] = CSFvec
-                list_Uvec_full.append(Uvec_full)
+                if build_full_space_matrices:
+                    Uvec_full = np.zeros(ndim_full)
+                    Uvec_full[istart:iend] = CSFvec
+                    list_Uvec_full.append(Uvec_full)
                 n_Uvec_total += 1
 
             list_list_Uvec_full.append(list_Uvec_full)
@@ -3498,21 +3547,25 @@ def make_Uvec_full(list_list_ia,list_list_theta,l_use_decomp_genmat,list_list_ge
                 list_CSF_short.append(list_list_pair_ex_space[iref][ind])
             refCSF = LC_CSFs(list_CSF_short,vec_short)
             list_refCSF.append(refCSF)
-            vec_full = np.zeros(ndim_full)
-            vec_full[istart:iend] = vec
             Uvec = Umat@vec
             Uext_CSF = LC_CSFs(list_list_pair_ex_space[iref],Uvec)
             list_Uext_mp2_CSF.append(Uext_CSF)
-            Uvec_full = np.zeros(ndim_full)
-            Uvec_full[istart:iend] = Uvec
-            list_Uvec_full.append(Uvec_full)
-            list_vec_full.append(vec_full)
+            if build_full_space_matrices:
+                vec_full = np.zeros(ndim_full)
+                vec_full[istart:iend] = vec
+                Uvec_full = np.zeros(ndim_full)
+                Uvec_full[istart:iend] = Uvec
+                list_Uvec_full.append(Uvec_full)
+                list_vec_full.append(vec_full)
             n_Uvec_total += 1
 
         list_list_Uvec_full.append(list_Uvec_full)
         list_list_vec_full.append(list_vec_full)
         list_list_refCSF.append(list_refCSF)
         list_list_Uext_mp2_CSF.append(list_Uext_mp2_CSF)
+
+    if not build_full_space_matrices:
+        return None, None, list_list_refCSF, list_list_Uext_mp2_CSF
 
     Umat_total = np.zeros([ndim_full,n_Uvec_total])
     Vmat_total = np.zeros([ndim_full,n_Uvec_total])
