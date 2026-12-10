@@ -20,7 +20,7 @@ from .config import Study
 from .store import read
 from .figures_benchmark_after_every_round import EPSILON_1_ROLE
 from .references import DEFAULT_SOLVER_TOL_HA
-from .figures_shared import (DIMENSION, dimension_lines, emit, ERROR, figure_means, hilbert_space_dimension, Made, point_label,
+from .figures_shared import (DIMENSION, dimension_lines, drawn, emit, ERROR, figure_means, hilbert_space_dimension, Made, point_label,
                              systems_of)
 from .extension_points import figure_family
 
@@ -445,7 +445,7 @@ def hyperparameter_tuning(study: Study, data: pd.DataFrame, output: Path) -> lis
     highest = runs[runs['design'] == HIGHEST]
     systems = systems_of(study, highest)
     made = []
-    if held is not None:
+    if held is not None and drawn(study, 'one_hyperparameter_at_a_time'):
         made += [figure for system in systems if (figure := one_at_a_time(study, data, output, highest, system, held, hypers, scorers))]
     if held is not None:
         links, round_runs, metrics = read(output, 'round_run_links'), read(output, 'round_runs'), read(output, 'round_metrics')
@@ -461,6 +461,6 @@ def hyperparameter_tuning(study: Study, data: pd.DataFrame, output: Path) -> lis
                 for table in (None, dense) if dense else (None,):
                     if figure := stopping_points(study, data, output, highest, systems, hypers, held, [scorer], column, table):
                         made.append(figure)
-    if figure := score_floor(study, data, output, runs, systems, scorers):
+    if drawn(study, 'lowest_scored_policy_score_floor') and (figure := score_floor(study, data, output, runs, systems, scorers)):
         made.append(figure)
     return made

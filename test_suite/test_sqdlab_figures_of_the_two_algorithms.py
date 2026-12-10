@@ -116,7 +116,9 @@ def test_the_benchmark_after_every_round_draws_three_b_levels_with_the_inset(tmp
     blocks = study.sections['rounds_decided_during_the_run']['benchmark_after_every_round']
     assert [block['b_levels'] for block in blocks] == [[10000]]      # owner, 2026-11-26: the headline b alone, one block
     block = dict(blocks[0], name='t')
-    study = replace(study, sections={**study.sections, 'rounds_decided_during_the_run': {
+    assert figures_shared.inset_variants(study) == (False,)        # owner, 2026-12-10: the study draws the _no_inset variant alone
+    with_insets = {**study.sections['benchmark'], 'figures': {**study.sections['benchmark']['figures'], 'inset_variants': True}}
+    study = replace(study, sections={**study.sections, 'benchmark': with_insets, 'rounds_decided_during_the_run': {
         **study.sections['rounds_decided_during_the_run'], 'benchmark_after_every_round': [block]}}, fixed_conditions_in_caption=True)
     _copy_csv(GRID_REPORT, tmp_path, ('factorial_runs', 'factorial_extension_runs', 'round_run_links', 'round_runs', 'round_metrics',
                                       'benchmark_curves', 'hci'))
@@ -257,7 +259,8 @@ def test_the_policy_figure_draws_the_declared_arms_through_their_rounds(tmp_path
     assert [arm['design'] for arm in block['arms']] == ['highest_scored_state_gets_b'] * 2 + ['lowest_scored_state_gets_b'] * 2
     # this test is about the first block: the ablation blocks after it have their own test (they read the ablation experiments' runs)
     section = {**study.sections['rounds_decided_during_the_run'], 'policies_after_every_round': [block]}
-    study = replace(study, sections={**study.sections, 'rounds_decided_during_the_run': section})
+    with_insets = {**study.sections['benchmark'], 'figures': {**study.sections['benchmark']['figures'], 'inset_variants': True}}      # the study leaves them out
+    study = replace(study, sections={**study.sections, 'benchmark': with_insets, 'rounds_decided_during_the_run': section})
     _copy_csv(GRID_REPORT, tmp_path, ('factorial_runs', 'factorial_extension_runs', 'round_run_links', 'round_runs', 'round_metrics', 'hci'))
     runs = pd.concat([read(tmp_path, 'factorial_runs'), read(tmp_path, 'factorial_extension_runs')], ignore_index=True)
     assert all(len(be.arm_runs(runs, arm, study)) == 21 for arm in block['arms'])      # 3 systems x 7 seeds each
@@ -301,7 +304,7 @@ def test_an_arm_with_a_role_takes_the_headline_palette_and_a_block_has_its_own_f
     from sqdlab.figures_policies_after_every_round import arm_curve
     study = load_study_or_skip(GRID)
     curve = arm_curve(2.0, {'label': 'x', 'role': 'fixed_sectors'}, study, 2)
-    assert (curve.color, curve.marker, curve.linestyle) == (plots.HEADLINE_STYLES['fixed_sectors'][0][0], plots.HEADLINE_STYLES['fixed_sectors'][0][1], '-')
+    assert (curve.color, curve.marker, curve.linestyle) == (plots.HEADLINE_STYLES['fixed_sectors'][0][0], plots.HEADLINE_STYLES['fixed_sectors'][0][1], '--')      # sectors fixed: dashed (owner, 2026-12-09)
     ablations = [b for b in study.sections['rounds_decided_during_the_run']['policies_after_every_round'] if b['name'].startswith('ablation_of_the_method')]
     assert len(ablations) == 2 and all(b['inset'] is False and b['legend_columns'] == 2 and b['marker_size'] > 3 for b in ablations)
     assert [a['role'] for a in ablations[0]['arms']] == ['headline', 'uniform_shots_over_active_states', 'flat_draws_with_adaptive_admission',
@@ -311,6 +314,22 @@ def test_an_arm_with_a_role_takes_the_headline_palette_and_a_block_has_its_own_f
     (tmp_path / 'bad.toml').write_text(text.replace('role = "headline"', 'role = "nope"', 1))
     with pytest.raises(ConfigError, match='role: one of'):
         load_study(tmp_path / 'bad.toml')
+
+
+def test_the_caption_variant_leaves_out_the_fixed_sectors_adaptive_allocation_arm_and_its_note():
+    """2026-12-09 (owner): that arm in the box variants only; the caption variants stay clean and lean."""
+    from sqdlab.benchmark_after_every_round import policy_blocks
+    for path in (GRID, os.path.join(_ROOT, 'studies', 'n2_14o_window0-13_rounds_and_shots_decided_during_the_run.toml')):
+        study = load_study_or_skip(path)
+        box = {b['name']: b for b in policy_blocks(study) if b['name'].startswith('ablation_of_the_method')}
+        caption = {b['name']: b for b in policy_blocks(replace(study, fixed_conditions_in_caption=True)) if b['name'].startswith('ablation_of_the_method')}
+        assert box and box.keys() == caption.keys()
+        for name in box:
+            assert [a['role'] for a in box[name]['arms']] == [a['role'] for a in caption[name]['arms']][:3] + ['fixed_sectors', 'uniform']
+            assert 'fixed_sectors' not in [a['role'] for a in caption[name]['arms']]
+            assert not any(note.startswith('Fixed sectors + adaptive allocation') for note in caption[name].get('notes', ()))
+    note = [b for b in policy_blocks(study) if b['name'].startswith('ablation_of_the_method')][0]['notes'][-1]
+    assert note.startswith('Fixed sectors + adaptive allocation: round 1 has no scores yet')      # 14o: the arm's note, box variant only
 
 
 def test_no_two_curves_of_a_benchmark_or_ablation_figure_share_a_marker_and_the_star_is_the_rotations_alone():

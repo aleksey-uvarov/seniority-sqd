@@ -12,22 +12,24 @@ from . import figures_benchmark_after_every_round as round_figures
 from .config import Study
 from . import rounds_decided_during_the_run as decided
 from .store import read
-from .figures_shared import figure_hci, Made, dimension_lines, hilbert_space_dimension, emit, ERROR
+from .figures_shared import figure_hci, Made, dimension_lines, hilbert_space_dimension, emit, ERROR, inset_variants
 from .figures_benchmark_after_every_round import AFTER_EVERY_ROUND_AXES, after_every_round_figure, Curve, EPSILON_1_ROLE, NO_INSET
 from .extension_points import figure_family
 
 # marker and line style by design (the shot policy), in the order the study declares the designs
 POLICY_MARKERS: tuple[str, ...] = ('o', 'p', 'P', 'd', '>', '<')      # one per arm, in the order of the arms; none of the baselines'
 POLICY_LINESTYLES: tuple[str, ...] = ('-', '--', '-.', ':')           # one per design (the shot policy)
+# line style of an ablation arm by role: solid for the arms that admit sectors during the run, dashed and dash-dot for those that fix them (owner, 2026-12-09)
+ROLE_LINESTYLES: dict[str, str] = {'fixed_sectors': '--', 'uniform': '-.'}
 
 
 def arm_curve(key: float, arm: Mapping[str, Any], study: Study, index: int) -> Curve:
     """The curve of an arm: its scorer's colour (``plots.SCORERS``) and its design's marker and line style (:data:`POLICY_MARKERS`, :data:`POLICY_LINESTYLES`); an
     arm of an experiment (no design) takes the next style by ``index`` and its ``scorer`` knob's colour. An arm with a ``role``
-    (a key of ``plots.HEADLINE_STYLES``) takes that role's colour and marker in a solid line, so the arms of an ablation differ."""
+    (a key of ``plots.HEADLINE_STYLES``) takes that role's colour and marker, in a solid line unless the role fixes its sectors (:data:`ROLE_LINESTYLES`), so the arms of an ablation differ."""
     if 'role' in arm:
         (color, marker), *_ = plots.HEADLINE_STYLES[arm['role']]
-        return Curve(key, arm['label'], color, marker, '-')
+        return Curve(key, arm['label'], color, marker, ROLE_LINESTYLES.get(arm['role'], '-'))
     if 'design' in arm:
         designs = [d['name'] for d in decided.designs(study)]
         linestyle = POLICY_LINESTYLES[designs.index(arm['design']) % len(POLICY_LINESTYLES)]
@@ -151,7 +153,7 @@ def rounds_decided_during_the_run_policies_after_every_round(study: Study, data:
             made.extend(paired_cost_figures(study, output, block, systems, means, ends, curves, rows, setting, epsilon_1_text))
             continue
         for axis in AFTER_EVERY_ROUND_AXES:
-            insets = (True, False) if block.get('inset', True) else (False,)      # a block with ``inset = false`` has the one figure, without
+            insets = inset_variants(study) if block.get('inset', True) else (False,)      # a block with ``inset = false`` has the one figure, without
             for with_inset in insets if AFTER_EVERY_ROUND_AXES[axis].inset != NO_INSET else (True,):
                 made.append(after_every_round_figure(study, output, block['name'], block['title'], systems, axis, means, ends, curves,
                                                      list(block['benchmark_curves']), every_curve, hci, rows, subtitle_text=subtitle_text,

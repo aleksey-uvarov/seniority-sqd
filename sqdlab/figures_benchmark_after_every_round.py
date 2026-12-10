@@ -19,7 +19,8 @@ from . import stats
 from .config import Study
 from . import rounds_decided_during_the_run as decided
 from .store import read
-from .figures_shared import DIMENSION, dimension_lines, emit, ERROR, error_floor, ERROR_FLOOR_TEXT, figure_hci, hci_curves, hci_options, hilbert_space_dimension, Made
+from .figures_shared import (DIMENSION, dimension_lines, emit, ERROR, error_floor, ERROR_FLOOR_TEXT, figure_hci, hci_curves, hci_options, hilbert_space_dimension,
+                             inset_variants, Made)
 from .figures_configurations import benchmark_curves_text, benchmark_curves_drawn, CONFIGURATION_AXES, CONFIGURATION_STOP_NOTE
 from .figures_label_placement import FRAME_MARGIN
 from .extension_points import figure_family
@@ -46,8 +47,11 @@ QSENSE_ENERGIES_LINE = 'QSENSE energies:'
 SQUAD = 'SQuAD'      # the method's name in the legends (owner, 2026-11-26); the box spells it out once
 AFTER_EVERY_ROUND_ENERGIES = ('SQuAD (Sample-Based Adaptive Quantum Diagonalization) energies: after every round, before the orbital rotation '
                               '(the curves); after the rotation at the end of the run (the stars)')
-# thin, capless, half-transparent bars: the curve through ~100 close means stays legible
-AFTER_EVERY_ROUND_BARS: dict[str, float] = dict(elinewidth=.6, capsize=0, alpha=.4)
+# one-SD bars that read at publication size; a curve of many rounds is cluttered, its bars more transparent (owner, 2026-12-09:
+# alpha .35 and .15 were too faint, try about .55)
+AFTER_EVERY_ROUND_BARS: dict[str, float] = dict(elinewidth=1.0, capsize=2.5, capthick=1.0, alpha=.55)
+CLUTTERED_CURVE_ROUNDS = 12          # a curve with more points than this is cluttered
+CLUTTERED_CURVE_BARS: dict[str, float] = dict(AFTER_EVERY_ROUND_BARS, alpha=.35)
 # epsilon_1 sets the number of rounds (docs/unsolved/plan_2026-11-24_stop_on_the_estimated_error_and_second_order_corrected_energy.md)
 EPSILON_1_ROLE = '$\\epsilon_1$ sets the number of rounds, not the error, which the admission threshold and $b$ set'
 
@@ -439,7 +443,8 @@ def _qsense_curves(ax: Axes, means: pd.DataFrame, ends: pd.DataFrame, curves: Se
             continue
         ax.plot(g[x], g.error_mean, color=curve.color, lw=.8, ls=curve.linestyle, marker=curve.marker, markersize=marker_size, markeredgewidth=0 if MarkerStyle(curve.marker).is_filled() else 1.2, zorder=4,
                 label=curve.label)
-        plots.error_bars(ax, g[x], g.error_mean, ylow=g.error_low, yhigh=g.error_high, xerr=g[x_sd], color=curve.color, style=AFTER_EVERY_ROUND_BARS)
+        plots.error_bars(ax, g[x], g.error_mean, ylow=g.error_low, yhigh=g.error_high, xerr=g[x_sd], color=curve.color,
+                         style=CLUTTERED_CURVE_BARS if len(g) > CLUTTERED_CURVE_ROUNDS else AFTER_EVERY_ROUND_BARS)
         ax.plot(end[end_x], end.error_after, ls='none', marker=AFTER_ROTATION_MARKER, markersize=AFTER_ROTATION_MARKER_SIZE, color=curve.color, markeredgecolor='black',
                 markeredgewidth=.6, zorder=5)
         plots.error_bars(ax, end[end_x], end.error_after, ylow=end.error_after_low, yhigh=end.error_after_high, color=curve.color)
@@ -482,7 +487,7 @@ def rounds_decided_during_the_run_benchmark_after_every_round(study: Study, data
         epsilon_1_text = (f'The runs at the smallest $\\epsilon_1$ (${decided.power_of_ten(float(epsilon_1))}$ Ha), the longest: a larger $\\epsilon_1$ '
                           f'stops the same run after one of these rounds; {EPSILON_1_ROLE}. ' if epsilon_1 is not None else '')
         for axis in AFTER_EVERY_ROUND_AXES:
-            for with_inset in (True, False) if AFTER_EVERY_ROUND_AXES[axis].inset != NO_INSET else (True,):
+            for with_inset in inset_variants(study) if AFTER_EVERY_ROUND_AXES[axis].inset != NO_INSET else (True,):
                 made.append(after_every_round_figure(
                     study, output, block['name'], block['title'], systems, axis, means, ends, curves, list(block['benchmark_curves']), every_curve,
                     hci, rows, subtitle_text=None,

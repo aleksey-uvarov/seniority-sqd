@@ -22,7 +22,7 @@ from .config import Study
 from . import rounds_decided_during_the_run as decided
 from .store import read
 from .figures_shared import (colour_bar_label, DIMENSION, emit, ERROR, experiment_labels, figure_hci, hilbert_space_dimension, labels_of, Made,
-                             nonpositive_marks, panels, ramp_color, SHOTS_OF_THE_RUN, slug, systems_of)
+                             panels, ramp_color, SHOTS_OF_THE_RUN, slug, systems_of)
 from .figures_rounds_decided_during_the_run import POLICY_RAMPS, RATIO_DENOMINATORS, _reference_curves, rows_at
 from .figures_label_placement import keep_the_frame, label_where_it_leaves, LABEL_WITH_A_LEADER, place_labels_with_leaders, whole_space_text
 from .extension_points import figure_family
@@ -197,8 +197,8 @@ def benchmark_curves_drawn(ax: Axes, curves: pd.DataFrame, system: str, axis: st
                            floor: float | None = None) -> None:
     """Draw ``system``'s benchmark curves on a panel: per baseline, the figure-mean error with one-SD bars against ``axis``.
 
-    ``names``: the legend names by baseline (benchmark_curves.name when absent). ``floor``: the error axis's lower end; a point below it is a
-    triangle on the bottom axis and its line leaves the frame there."""
+    ``names``: the legend names by baseline (benchmark_curves.name when absent). ``floor``: the error axis's lower end; a point below it is not
+    marked (owner, 2026-12-09), its line leaves the frame at the bottom and carries no error bar."""
     column, sd_column = CONFIGURATION_AXES[axis].benchmark_column, CONFIGURATION_AXES[axis].benchmark_sd_column
     mine = curves[curves.system.astype(str) == system]
     for baseline, g in mine.groupby('baseline', sort=False):
@@ -211,7 +211,7 @@ def benchmark_curves_drawn(ax: Axes, curves: pd.DataFrame, system: str, axis: st
                 **(dict(markerfacecolor='white', markeredgewidth=1.0) if baseline in benchmark_curves.HOLLOW else {}))
         above = good & (g['error_mean'] >= floor) if floor else good
         if floor:
-            nonpositive_marks(ax, xs.to_numpy(float), g['error_mean'].where(~(good & ~above), 0).to_numpy(float), color, hollow=baseline in benchmark_curves.HOLLOW)
+            plots.curve_may_leave_the_frame(ax, xs[good], g['error_mean'][good], color)
         plots.error_bars(ax, xs.where(above), g['error_mean'], ylow=g['error_low'], yhigh=g['error_high'],
                          xerr=g[sd_column] if sd_column else None, color=color)
 

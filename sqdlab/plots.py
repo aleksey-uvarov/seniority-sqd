@@ -401,34 +401,41 @@ def _overlap(boxes: list[Bbox]) -> bool:
     return any(a.overlaps(b) for k, a in enumerate(boxes) for b in boxes[k + 1:])
 
 
-def _shrink_until_apart(fig: Figure, texts: list[Text]) -> None:
-    """Shrink the font of ``texts`` together, by a tenth of its size at a time to 60 %, until none of them overlaps another."""
+def _shrink_until_apart(fig: Figure, texts: list[Text], drawn: bool = False) -> bool:
+    """Shrink the font of ``texts`` together, by a tenth of its size at a time to 60 %, until none of them overlaps another.
+    ``drawn``: the figure is drawn as it stands, so the check at full size needs no draw. Returns whether it is drawn as it stands."""
     texts = [t for t in texts if t.get_visible() and t.get_text()]
+    if not texts:
+        return drawn
     sizes = [t.get_fontsize() for t in texts]
     for factor in (1.0, .9, .8, .7, .6):
-        for text, size in zip(texts, sizes):
-            text.set_fontsize(size * factor)
-        fig.draw_without_rendering()
+        if factor < 1.0 or not drawn:
+            for text, size in zip(texts, sizes):
+                text.set_fontsize(size * factor)
+            fig.draw_without_rendering()
         renderer = fig.canvas.get_renderer()
         if not _overlap([t.get_window_extent(renderer).padded(1.0) for t in texts]):
-            return
+            break
+    return True
 
 
 def fit_colliding_texts(fig: Figure) -> None:
     """Titles, axis labels and the major tick labels of an axis that overlap each other shrink (to 60 % at most); a tick label still overlapping
-    a kept one is hidden, minor labels first (major labels, then minor ones, each left to right or bottom to top)."""
+    a kept one is hidden, minor labels first (major labels, then minor ones, each left to right or bottom to top).
+    A draw only after a font change: every pass ends on the figure drawn as it stands (owner, 2026-12-10: redundant draws)."""
     axes = [ax for ax in fig.findobj(lambda a: hasattr(a, 'xaxis') and hasattr(a, 'yaxis')) if ax.get_visible()]      # panels, insets, secondary axes
+    drawn = False
     for kind in ('title', 'xaxis', 'yaxis'):
-        _shrink_until_apart(fig, [ax.title if kind == 'title' else getattr(ax, kind).label for ax in axes])
+        drawn = _shrink_until_apart(fig, [ax.title if kind == 'title' else getattr(ax, kind).label for ax in axes], drawn)
+    if not drawn:
+        fig.draw_without_rendering()
     for ax in axes:
         for axis in (ax.xaxis, ax.yaxis):
             majors = [t.label1 for t in axis.get_major_ticks() if t.label1.get_visible() and t.label1.get_text()
                       and min(axis.get_view_interval()) <= t.get_loc() <= max(axis.get_view_interval())]
-            fig.draw_without_rendering()
             renderer = fig.canvas.get_renderer()
             if _overlap([t.get_window_extent(renderer).padded(1.0) for t in majors]):
-                _shrink_until_apart(fig, majors)
-    fig.draw_without_rendering()
+                _shrink_until_apart(fig, majors, drawn=True)
     renderer = fig.canvas.get_renderer()
     for ax in axes:
         for axis in (ax.xaxis, ax.yaxis):
@@ -497,8 +504,8 @@ def uncertainty(frame: pd.DataFrame, x: str, y: str) -> dict[str, Any]:
     return {'ylow': low, 'yhigh': high, 'yerr': spread if y == 'mean_dim' else None, 'xerr': spread if x == 'mean_dim' else None}
 
 
-# the mean's one-SD error bars; no replicate points, no shaded bands
-ERROR_BAR: dict[str, float] = dict(elinewidth=.8, capsize=2, capthick=.8)
+# the mean's one-SD error bars; no replicate points, no shaded bands; translucent, not faint (owner, 2026-12-09: .35 too faint, try .55)
+ERROR_BAR: dict[str, float] = dict(elinewidth=.8, capsize=2, capthick=.8, alpha=.55)
 
 
 def _as_floats(values: ArrayLike) -> np.ndarray:
@@ -545,6 +552,51 @@ def curve(ax: Axes, x: ArrayLike, y: ArrayLike, *, ylow: ArrayLike | None = None
 
 # The gid of reference lines, which are named on the line, and of reference curves (HCI), whose legend entry may move into a panel.
 REFERENCE = 'reference'
+OFF_FRAME_ARROW: dict[str, Any] = dict(arrowstyle='-|>', lw=1.6, mutation_scale=12)
+OFF_FRAME_ARROW_LENGTH = .08        # the arrow's length, a share of the panel's height
+
+
+def curve_may_leave_the_frame(ax: Axes, x: ArrayLike, y: ArrayLike, color: str) -> None:
+    """Remember a curve (x ascending) for :func:`arrows_where_curves_leave`, which draws once the axes' limits are final."""
+    ax.__dict__.setdefault('curves_that_may_leave_the_frame', []).append((_as_floats(x), _as_floats(y), color))
+
+
+def arrows_where_curves_leave(fig: Figure) -> None:
+    """On every panel, a downward arrow in the curve's colour where a remembered curve crosses the bottom of the frame (owner, 2026-12-09).
+    The crossing is interpolated in log-log between the last point inside and the first below."""
+    for ax in fig.axes:
+        bottom, (left, right) = ax.get_ylim()[0], ax.get_xlim()
+        for x, y, color in getattr(ax, 'curves_that_may_leave_the_frame', []):
+            for k in range(1, len(x)):
+                if y[k - 1] >= bottom > y[k] > 0:
+                    t = (np.log(bottom) - np.log(y[k - 1])) / (np.log(y[k]) - np.log(y[k - 1]))
+                    crossing = float(np.exp(np.log(x[k - 1]) + t * (np.log(x[k]) - np.log(x[k - 1]))))
+                    if left <= crossing <= right:
+                        ax.annotate('', xy=(crossing, 0), xytext=(crossing, OFF_FRAME_ARROW_LENGTH), xycoords=('data', 'axes fraction'),
+                                    textcoords=('data', 'axes fraction'), arrowprops=dict(color=color, **OFF_FRAME_ARROW), annotation_clip=False,
+                                    zorder=6)
+                    break
+
+
+# a legend at the axis labels' size looks larger than them on the page (owner, 2026-12-09): it stays visibly smaller
+LEGEND_SHARE_OF_THE_SMALLEST_AXIS_LABEL = .85
+
+
+def largest_legend_size(fig: Figure) -> float | None:
+    """The largest legend font size allowed: a share of the smallest non-empty axis label (pt); None without axis labels."""
+    sizes = [text.get_fontsize() for ax in fig.axes for text in (ax.xaxis.label, ax.yaxis.label) if text.get_text()]
+    return LEGEND_SHARE_OF_THE_SMALLEST_AXIS_LABEL * min(sizes) if sizes else None
+
+
+def legends_no_larger_than_the_axis_labels(fig: Figure) -> None:
+    """Shrink any legend text above :func:`largest_legend_size` to it, in-panel legends added as artists included (owner, 2026-12-09, always)."""
+    largest = largest_legend_size(fig)
+    if largest is None:
+        return
+    for legend in fig.findobj(Legend):
+        for text in (*legend.get_texts(), legend.get_title()):
+            if text.get_text() and text.get_fontsize() > largest:
+                text.set_fontsize(largest)
 
 
 def reference_line(ax: Axes, value: float, label: str, *, vertical: bool, color: str = 'dimgray', ls: str = ':', lw: float = .9,

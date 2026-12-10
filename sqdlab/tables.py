@@ -1070,7 +1070,8 @@ def rounds_decided_during_the_run_supporting_tables(study: Study, output: Path, 
     return written
 
 
-TITLES = {'benchmark': 'Benchmark', 'configurations': 'Configurations (main-analysis subset)', 'ablations': 'Ablations', 'comparisons': 'Comparisons',
+TITLES = {'benchmark': 'Benchmark', 'configurations': 'Configurations (main-analysis subset)', 'ablations': 'Ablations',
+          'ablation_sampling': 'Ablation sampling', 'comparisons': 'Comparisons',
           'baselines': 'Baselines', 'diagnostics': 'Diagnostics', 'power': 'Pilot power analysis',
           'rounds_decided_during_the_run': 'Rounds and shots per round decided during the run'}
 

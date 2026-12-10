@@ -26,8 +26,15 @@ def blocks(study: Study) -> list[Mapping[str, Any]]:
 
 def policy_blocks(study: Study) -> list[Mapping[str, Any]]:
     """The declared policy figures after every round, none when absent: ``name``, ``title``, ``arms`` (label, design, held: a level per
-    factor of the design) and ``benchmark_curves``."""
-    return list(study.sections.get('rounds_decided_during_the_run', {}).get('policies_after_every_round', []))
+    factor of the design) and ``benchmark_curves``. A caption variant drops the arms marked ``left_out_when_fixed_conditions_in_caption``;
+    a kept arm's ``note`` joins the block's notes."""
+    blocks = []
+    for block in study.sections.get('rounds_decided_during_the_run', {}).get('policies_after_every_round', []):
+        arms = [arm for arm in block['arms']
+                if not (study.fixed_conditions_in_caption and arm.get('left_out_when_fixed_conditions_in_caption', False))]
+        notes = [*block.get('notes', ()), *(arm['note'] for arm in arms if 'note' in arm)]
+        blocks.append({**block, 'arms': arms, **({'notes': notes} if notes else {})})
+    return blocks
 
 
 def arm_runs(runs: pd.DataFrame, arm: Mapping[str, Any], study: Study, data: pd.DataFrame | None = None) -> pd.DataFrame:

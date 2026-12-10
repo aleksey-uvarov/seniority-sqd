@@ -694,7 +694,7 @@ reps = [3]
 split_spins = [true]
 
 [benchmark.figures]
-caption_legends = { enlarge = true }
+caption_legends = { enlarge = true, ablation_of_the_method_larger_text = true }
 font_scale = 1.4
 # spin tags in the legends (owner, 2026-12-01): each curve 'spin-pure' or 'spin-contaminated' (<S^2> > 0.1), from the runs' <S^2> (sqdlab.spin_tags)
 spin_tags = true
@@ -702,6 +702,11 @@ spin_tags = true
 hyperparameter_twin_axes = false
 by_angles = true
 by_scorer = false
+# figures the owner no longer uses (2026-12-10: "I don't really use them anymore"), each drawn unless set false: the variant with an inset of a
+# figure drawn with and without one (the _no_inset one stays), the hyperparameters one at a time, the lowest-scored policy's score floor
+inset_variants = false
+one_hyperparameter_at_a_time = false
+lowest_scored_policy_score_floor = false
 
 [benchmark.hci]
 tol = 1e-8
@@ -917,6 +922,7 @@ arms = [
 ]
 benchmark_curves = []
 
+# Fixed sectors + adaptive allocation: box variants only; the caption variants leave it out (owner, 2026-12-09: "clean and lean").
 # the ablation of the method at 14o (owner, 2026-11-29/30): the headline (replicates 1-3, and 4-5 at b = 1e6), adaptive admission with uniform shots over the admitted
 # states, fixed sectors with exact PT, the headline with uniform sampling over all SDs of a sector (b = 1e6, the headline's; the b = 1e4 and 1e3 runs reach the same error), and fixed
 # sectors with uniform shots (N fixed, 1e4 to 1e7, pi/5).
@@ -926,12 +932,12 @@ title = "the parts of the method under the variable-rounds loop, $\\epsilon_2 = 
 inset = false
 marker_size = 6.0
 legend_columns = 2
-notes = ["Uniform sampling over all SDs of a sector: each determinant a state lists is drawn with probability 1/n, whatever its amplitude (a classical control, no prepared state); run at the headline's $b = 10^{6}$ per state; at 14 orbitals every listed determinant of every admitted state is drawn, so the curve does not depend on $b$ ($b = 10^{4}$ and $10^{3}$ give the same error)", "Fixed sectors + uniform allocation: $N$ shots fixed in advance ($10^4$ to $10^8$), no rounds, equal shots for every state; its energies are after the orbital rotation", "Fixed sectors + adaptive allocation: round 1 has no scores yet, so every fixed sector is funded with $b$ shots (about $10^9$ shots, nearly the whole subspace); rounds 2 to 4 add at most 3.5 % of its shots and 0.2 % of its determinants, so its rounds fall on top of each other and it shows as one marker"]
+notes = ["Uniform sampling over all SDs of a sector: each determinant a state lists is drawn with probability 1/n, whatever its amplitude (a classical control, no prepared state); run at the headline's $b = 10^{6}$ per state; at 14 orbitals every listed determinant of every admitted state is drawn, so the curve does not depend on $b$ ($b = 10^{4}$ and $10^{3}$ give the same error)", "Fixed sectors + uniform allocation: $N$ shots fixed in advance ($10^4$ to $10^8$), no rounds, equal shots for every state; its energies are after the orbital rotation"]
 arms = [
     { label = "Adaptive sector admission + adaptive shot allocation", role = "headline", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 1000000, energy_lowering_threshold = 1e-05, admission_threshold = 1e-6 } },
     { label = "Adaptive sector admission + uniform allocation", role = "uniform_shots_over_active_states", experiment = "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_uniform_shots_over_the_admitted_states", knobs = { scorer = "uniform_sectors", shots_per_round_policy_fixed_shots = 1000000 } },
     { label = "Adaptive sector admission + uniform sampling over all SDs of a sector", role = "flat_draws_with_adaptive_admission", experiment = "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_flat_draws_at_the_headlines_b_1e6", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000000 } },
-    { label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6\\}$ + adaptive allocation", role = "fixed_sectors", experiment = "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000000 } },
+    { label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6\\}$ + adaptive allocation", role = "fixed_sectors", left_out_when_fixed_conditions_in_caption = true, note = "Fixed sectors + adaptive allocation: round 1 has no scores yet, so every fixed sector is funded with $b$ shots (about $10^9$ shots, nearly the whole subspace); rounds 2 to 4 add at most 3.5 % of its shots and 0.2 % of its determinants, so its rounds fall on top of each other and it shows as one marker", experiment = "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000000 } },
     { label = "Fixed sectors + uniform allocation", role = "uniform", experiment = ["n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_uniform_shots_n_fixed", "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_uniform_shots_n_fixed_1e8"], fixed_total_shots = true },
 ]
 benchmark_curves = []

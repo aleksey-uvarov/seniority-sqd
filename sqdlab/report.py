@@ -1,6 +1,6 @@
 """Regenerate a study's whole report from its result files: raw tables, summaries, figures and tables.
 
-    python -m sqdlab.report studies/n2.toml [--compile-tex] [--only figures_and_tables]
+    python -m sqdlab.report studies/n2.toml [--compile-tex] [--only figures_and_tables [--families <family,...>]]
 
 The outputs of an earlier report are removed first, the FCI and HCI caches and ``power/`` aside. File names start with the system and
 the sector kinds, ``<molecule>_<orbitals>o<electrons>e_fixedsectors`` (``plots.report_prefix``); ``README.md``, the manifest and ``raw/`` do not.
@@ -27,6 +27,7 @@ from . import benchmark, benchmark_curves, figures, plots, power, raw, tables
 GENERATED = ('csv', 'figures', 'tables', 'raw')
 NOTES = ('diagnostics.md', 'round_diagnostics.md', 'parity_report.md')      # the text reports the analysis modules write; prefixed by prefix_files
 GENERATED_FILES = ('README.md', MANIFEST, *NOTES)
+FIGURE_SUFFIXES = ('.png', '.pdf', '.tex')      # the files of one figure
 UNROTATED = 'unrotated'     # the folder of the ``--energy before`` report inside the study's; not GENERATED, so the main report keeps it
 CSV_LINE = '- `csv/`: the summaries every figure and table is drawn from ('      # the README's list of the csv files (finalize; read back by why_not_redrawn)
 
@@ -39,14 +40,17 @@ def report_dir(study: Study, energy: str = 'after', output_dir: str | Path | Non
 
 
 def run(study: Study, *, output_dir: str | Path | None = None, force: bool = False, dry_run: bool = False, compile_tex: bool = False,
-        only: str | None = None, energy: str = 'after') -> pd.DataFrame | None:
-    """Write the study's report under the report lock; returns the runs table, or None after a dry run."""
+        only: str | None = None, energy: str = 'after', families: Sequence[str] = ()) -> pd.DataFrame | None:
+    """Write the study's report under the report lock; returns the runs table, or None after a dry run.
+    ``families``: with ``only = 'figures_and_tables'``, redraw only these figure families (:func:`redraw_families`)."""
+    if families and only != 'figures_and_tables':
+        raise ValueError("families: only with only = 'figures_and_tables'")
     with report_lock(report_dir(study, energy, output_dir)):
-        return _run(study, output_dir=output_dir, force=force, dry_run=dry_run, compile_tex=compile_tex, only=only, energy=energy)
+        return _run(study, output_dir=output_dir, force=force, dry_run=dry_run, compile_tex=compile_tex, only=only, energy=energy, families=families)
 
 
 def _run(study: Study, *, output_dir: str | Path | None, force: bool, dry_run: bool, compile_tex: bool, only: str | None,
-         energy: str) -> pd.DataFrame | None:
+         energy: str, families: Sequence[str] = ()) -> pd.DataFrame | None:
     """Load the runs, attach the references, run the registered analysis steps, then draw the figures, tables and README."""
     if force:
         benchmark.regenerate_ucj(study, dry_run=dry_run)
@@ -62,7 +66,7 @@ def _run(study: Study, *, output_dir: str | Path | None, force: bool, dry_run: b
         power.run(study, runs, output_dir=output)
         return runs
     if only == 'figures_and_tables':
-        redraw(study, output, runs, samples, refs, issues, compile_tex=compile_tex, energy=energy)
+        redraw(study, output, runs, samples, refs, issues, compile_tex=compile_tex, energy=energy, families=families)
         return runs
     ucj = attach_errors(load_ucj(study, issues), refs)
     _remove_earlier_outputs(output)
@@ -105,18 +109,59 @@ def _figures_and_tables(study: Study, output: Path, runs: pd.DataFrame, refs: Ma
 
 
 def redraw(study: Study, output: Path, runs: pd.DataFrame, samples: pd.DataFrame, refs: Mapping[str, SystemReference], issues: LoadReport, *,
-           compile_tex: bool, energy: str) -> None:
-    """Draw the figures, tables and README again from the csv files of the last complete report; refused when they are missing or stale."""
+           compile_tex: bool, energy: str, families: Sequence[str] = ()) -> None:
+    """Draw the figures, tables and README again from the csv files of the last complete report; refused when they are missing or stale.
+    ``families``: only these figure families (:func:`redraw_families`)."""
     # the declared tables of baseline runs that the benchmark curves read are inputs too
     baseline_tables = [REPO_ROOT / source for source in benchmark_curves.declared(study).values() if source != benchmark_curves.FROM_THE_REPORT]
     why = why_not_redrawn(output, runs, samples, inputs=[path for path in baseline_tables if path.exists()])
     if why:
         raise RuntimeError(f'--only figures_and_tables refused: {why}')
+    if families:
+        redraw_families(study, output, runs, refs, issues, families)
+        return
     for name in ('figures', 'tables'):
         shutil.rmtree(output / name, ignore_errors=True)
     prefix = plots.report_prefix(study, prepare(runs, study), output)
     figures_made, tables_made = _figures_and_tables(study, output, runs, refs, issues, prefix)
     finalize(study, output, prefix, len(runs), len(samples), figures_made, tables_made, compile_tex=compile_tex, energy=energy)
+
+
+def redraw_families(study: Study, output: Path, runs: pd.DataFrame, refs: Mapping[str, SystemReference], issues: LoadReport,
+                    families: Sequence[str]) -> list[Path]:
+    """Draw the named figure families again into ``output``; every other figure, the tables, README and ``all_figures.tex`` stay.
+    A figure whose files sit elsewhere under ``figures/`` (moved into ``didnt_make_the_final_cut/``) is written there. Returns the files written."""
+    figures.chosen_families(families)       # an unknown name fails before anything is drawn
+    placed = figure_files_by_name(output / 'figures')
+    provenance = Provenance.build(study, refs, runs, issues)
+    spin_tags.configure(study, output)
+    prefix = plots.report_prefix(study, prepare(runs, study), output)
+    made = figures.run(study, runs, output_dir=output, provenance=provenance, prefix=prefix, families=families)
+    written = moved_where_they_sat(output / 'figures', list(made.figure), placed)
+    print('\n'.join(display_path(path) for path in written))
+    return written
+
+
+def figure_files_by_name(folder: Path) -> dict[str, list[Path]]:
+    """Every figure file under ``folder`` (png, pdf, tex), by its file name."""
+    placed: dict[str, list[Path]] = {}
+    for path in folder.rglob('*'):
+        if path.suffix in FIGURE_SUFFIXES:
+            placed.setdefault(path.name, []).append(path)
+    return placed
+
+
+def moved_where_they_sat(folder: Path, names: Sequence[str], placed: Mapping[str, list[Path]]) -> list[Path]:
+    """The files of the figures ``names`` just drawn under ``folder``, each moved to where a file of its name sat (``placed``) when not there."""
+    written = []
+    for name in names:
+        for suffix in FIGURE_SUFFIXES:
+            drawn = folder / (name + suffix)
+            earlier = placed.get(drawn.name, [])
+            if drawn.exists() and earlier and drawn not in earlier:      # moved by hand (didnt_make_the_final_cut/): written where it sits
+                drawn = drawn.replace(earlier[0])
+            written.append(drawn)
+    return written
 
 
 def why_not_redrawn(output: Path, runs: pd.DataFrame, samples: pd.DataFrame, inputs: Sequence[Path] = ()) -> str | None:
@@ -195,11 +240,17 @@ def main(argv: list[str] | None = None) -> None:
                              'the figures, tables and README drawn again from the csv files of the last complete report, which are not '
                              'recomputed (refused when they are missing or older than a run record; a change to what a csv file holds '
                              'needs the full report)')
+    parser.add_argument('--families', type=lambda text: tuple(text.split(',')), default=(),
+                        help='With --only figures_and_tables: redraw only these figure families (comma-separated function names, an unknown one '
+                             'lists them all), in place; the other figures, the tables, README and all_figures.tex stay, and a figure moved into '
+                             'didnt_make_the_final_cut/ is written there')
     args = parser.parse_args(argv)
+    if args.families and args.only != 'figures_and_tables':
+        parser.error('--families is for --only figures_and_tables')
     if args.dry_run and not args.force:
         parser.error('--dry-run is for -f regeneration')
     run(load_study(args.study), output_dir=args.output_dir, force=args.force, dry_run=args.dry_run,
-        compile_tex=args.compile_tex, only=args.only, energy=args.energy)
+        compile_tex=args.compile_tex, only=args.only, energy=args.energy, families=args.families)
 
 
 if __name__ == '__main__':

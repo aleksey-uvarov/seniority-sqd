@@ -683,7 +683,13 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   in `cache/round_tables/` under the content hashes of the file and its round_summary (`rounds.load`, `TABLES_CACHE_VERSION`), and match
   the files to runs by a lookup built once per folder (`rounds.Candidates`), not a scan (N2 grid: the rounds stage 217 s to 38 s; the
   full report 437 s to 249 s once the cache is warm). The rest is mostly the exact sign-flip tests of the decisions (`stats.sign_flip_p`,
-  about 110 s on the N2 grid), left exact. Since 2026-11-22 each `results/<system>/` holds only the `output_dir` of every study in `studies/*.toml` and its `_fixed_conditions_in_caption` twin; every superseded, ad hoc or negative report is in `results/<system>/old_adhoc_and_neg/`, whose `README.md` lists each folder, where it came from and what supersedes it (the original runs' report `previous_data/` is there, with its study `studies/old_adhoc_and_neg/<s>.toml`).
+  about 110 s on the N2 grid), left exact. `--families <family,...>` (2026-12-10, with `--only figures_and_tables`; also in the caption
+  twin script) redraws only those figure families, in place (`report.redraw_families`; the names are the `@figure_family` functions,
+  `figures.chosen_families` lists them on an unknown one): no folder is removed, the tables, README and `all_figures.tex` stay, and a
+  figure whose file sits elsewhere under `figures/` (moved into `didnt_make_the_final_cut/`) is written there (`report.moved_where_they_sat`).
+  24-63 s against 4-15 min for a full redraw, PNGs pixel-identical (`experiments/redraw_speed_and_figure_placement_2026-12-10/`); a renamed
+  figure leaves its old file. `plots.fit_colliding_texts` draws only after a font change (every pass ends on the figure drawn as it stands;
+  before 2026-12-10 it drew before every axis). Since 2026-11-22 each `results/<system>/` holds only the `output_dir` of every study in `studies/*.toml` and its `_fixed_conditions_in_caption` twin; every superseded, ad hoc or negative report is in `results/<system>/old_adhoc_and_neg/`, whose `README.md` lists each folder, where it came from and what supersedes it (the original runs' report `previous_data/` is there, with its study `studies/old_adhoc_and_neg/<s>.toml`).
   `sqdlab/legacy/` (`history.py` `CODE_CHANGES`, `windows.py`, `probes.py`) tags legacy data by code epoch and is
   declared temporary.
   Report conventions (`studies/*_important_reruns.toml`): the energy of a rotated run is `err_after`, and every rotated run also
@@ -929,7 +935,9 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   largest ⟨S²⟩ and the spin-contaminated seed-points (`figures_configurations.baseline_spin_lines`; the benchmark figures' UCJ-SQD
   line, `figures_benchmark.ucj_spin_lines`). HCI stays any spin (owner, 2026-11-26). Setting diagnostics (2026-11-25,
   `sqdlab/setting_diagnostics.py`): `[[rounds_decided_during_the_run.setting_diagnostics]]` (`name`, `title`, `design`, `held`: one
-  level per factor of the design, `remaining_exact_weight`, `remaining_exact_weight_per_round = "points" | "heat_map"`) selects the
+  level per factor of the design, `remaining_exact_weight`, `remaining_exact_weight_per_round = "points" | "heat_map"`,
+  `figures_ranked_by_exact_weight`: false leaves out the per-state figures ranked by exact weight, the CSVs unchanged; the N2 and
+  [2Fe-2S] grids set it false, owner 2026-12-10: "never used them") selects the
   runs of one setting and writes `setting_diagnostics_{states, states_by_round, runs, score_histogram}` (per run and UCSF state, and
   per round: shots, determinants seen, the FCI ground state's weight on the state's determinants and the part of it outside the
   diagonalized space; the per-run checks) and the figures of `figures/diagnostics/`
@@ -1009,7 +1017,9 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   `Curve` list through `after_every_round_figure`; the heat maps span the grid's and the extension's levels, one figure per system. Rules of
   these figures: every curve inside the frame; against the dimension an inset at the ends of the runs (the headline's largest runs for fixed
   rounds), in the corner covering the fewest drawn points, 44 % then 34 % of the panel, none where every corner hides a curve, and a
-  `_no_inset` twin of every inset figure; the method's curve "SQuAD" (spelled out once in the box) in electric blue with its b, epsilon_1 and
+  `_no_inset` twin of every inset figure (`[benchmark.figures] inset_variants = false`: the `_no_inset` twin alone; the three
+  studies of these runs set it, with `one_hyperparameter_at_a_time = false` and `lowest_scored_policy_score_floor = false`, owner
+  2026-12-10: "I don't really use them anymore"; `config.FIGURES_A_STUDY_MAY_LEAVE_OUT`, `figures_shared.drawn`, each drawn unless false); the method's curve "SQuAD" (spelled out once in the box) in electric blue with its b, epsilon_1 and
   epsilon_2 in the legend (`plots.part_kind` keys a math part by its symbol, `plots.LEGEND_KEEPS`); the after-rotation star 10 % larger than
   the largest marker; HCI points labelled by their threshold and HCI's legend entry inside the first panel (`plots.legend_below(inside=)`);
   panel titles the system name alone (`emit(plain_titles=True)`), no subtitle; the vertical dimension line "FCI dimension"; HCI only in the
@@ -1048,7 +1058,8 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
     next to individual curves were tried and rejected. Report a genuinely unresolvable fit rather than dropping keys or silently resizing.
   - **Short names, complete evidence.** Benchmark/ablation legends use `SQuAD` alone (no b or epsilon values: the final correction overrides
     the earlier request to retain them), `UCJ-SQD`, `SDs`, `sampled SDs` without "only", `Cartesian product`, `Adaptive sectors`, and
-    `Adaptive allocation`. Remove spin annotations and seed-point counts from legends. Retain the full parameters, spin qualifications,
+    `Adaptive allocation`; the two longest ablation entries read `Adaptive sectors and allocation` and `Adaptive sectors and allocation +
+    uniform sampling` (owner, 2026-12-09). Remove spin annotations and seed-point counts from legends. Retain the full parameters, spin qualifications,
     seed information, units and protocol in the scientific caption; distinct curves must remain separately keyed after shortening.
   - **Sampling/scorer comparison exception.** Use `PT`, `Residual norm`, `Uniform`, `Winner takes it all`, and the star key `After rotations`.
     Uniform here means uniform shot allocation over admitted states, not flat determinant sampling; the caption spells this out and
@@ -1075,6 +1086,8 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   Percentages are cumulative settings for these families, not instructions to multiply already-rendered files on every redraw. Other
   benchmark/ablation views preserve their approved typography. Current benchmark canvases remain N2 15 x 4.8 inches and Fe2S2 7 x 5 inches;
   other families keep their own original sizes. The paired comparison adds two original-sized panels, as explicitly requested.
+
+  **Ablation of the method (owner, 2026-12-09).** The arm "fixed sectors + adaptive allocation" is drawn in the box variants only (its round 1 funds every fixed sector with b shots and finds more than 99.5 % of its SDs, so its x position is set by b): in the three studies' `ablation_of_the_method[_with_baselines]` blocks it carries `left_out_when_fixed_conditions_in_caption = true`, and `benchmark_after_every_round.policy_blocks` drops such an arm when `fixed_conditions_in_caption` is on, so the caption variants' ablation files are named `..._expandingsectors_ablation_of_the_method_...` and the box variants' `..._fixed_and_expandingsectors_...`; an arm's own `note` (the 14o one on this arm) joins the block's notes only when the arm is kept; an arm's line style now tells the sector rule apart: solid for arms that admit sectors during the run, dashed for fixed sectors + adaptive allocation, dash-dot for fixed sectors + uniform allocation (`figures_policies_after_every_round.ROLE_LINESTYLES`). `[benchmark.figures.caption_legends] ablation_of_the_method_larger_text = true` (caption variants only) fits those figures' legends with the `enlarge` search (up to the legend cap below) and enlarges the x-axis label by 5 % (`figures_shared.ABLATION_X_LABEL_SCALE`) and the reference-line names by 10 % (`ABLATION_REFERENCE_SCALE`). In every figure `emit` finishes with `plots.legends_no_larger_than_the_axis_labels`: no legend text, in-panel legends added as artists included, exceeds `plots.LEGEND_SHARE_OF_THE_SMALLEST_AXIS_LABEL` (.85) of the smallest axis label, and `figure_legends.grouped` fits the caption legends under the same cap (a legend at the label's size looked larger on the page, [2Fe-2S], owner 2026-12-09). One-SD bars of benchmark and ablation figures are translucent (`plots.ERROR_BAR` and `figures_benchmark_after_every_round.AFTER_EVERY_ROUND_BARS` alpha .55; `CLUTTERED_CURVE_BARS` alpha .35 for a curve of more than 12 rounds; .35 and .15 were too faint); hyperparameter figures keep their shaded bands. A baseline point below the error axis is not marked; the curve leaves the frame at the bottom and `plots.arrows_where_curves_leave` draws a downward arrow in its colour at the crossing. In the caption variants the manuscript figures of `benchmark/` and `ablations/` stay in the folder; every other figure of the two moves into `didnt_make_the_final_cut/` (owner, 2026-12-09).
 
   **One shared implementation.** `report.run` -> `figures.run` dispatches plot-family modules shared across molecules. These benchmarks
   use `figures_benchmark_after_every_round`; the paired comparison uses `figures_policies_after_every_round.paired_cost_figures`;
@@ -1112,7 +1125,8 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   (false: the one figure, no inset, no `_no_inset` in its name), `marker_size` (points), `legend_columns` (a single panel is 10 inches wide
   then), `notes` (box lines for what a legend cannot say). Options of an arm: `role` (a key of `plots.HEADLINE_STYLES`: its colour and
   marker in a solid line, so the arms differ from HCI and the baselines), `fixed_total_shots` (an experiment with no rounds: one point per
-  shot budget through `benchmark_after_every_round.fixed_budget_means`, energies after the rotation, its own seed count in the box). This
+  shot budget through `benchmark_after_every_round.fixed_budget_means`, energies after the rotation, its own seed count in the box),
+  `left_out_when_fixed_conditions_in_caption` (true: drawn in the box variant only) and `note` (a box line kept only with the arm). This
   block draws a fixed-N arm in the variable-rounds figure set, which the standing rule keeps apart: the owner asked for it ("it has different
   shot budgets and dimensions; plot that"). Tests: `test_sqdlab_benchmark_after_every_round.py` (the reference columns of an experiment arm,
   `fixed_budget_means`, an arm without runs), `test_sqdlab_figures_of_the_two_algorithms.py` (roles, block options, a bad role). Drawn from
@@ -1126,6 +1140,26 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   uniform arm reads its N = 1e4 to 1e7 folder and the N = 1e8 folder (a generator block of its own, suffix `..._n_fixed_1e8`, replicates 1-5, so
   the finished budgets are not rerun; `experiments/n2_14o_ablation_and_tuning_2026-11-29/run_arm1_n_1e8.sh`). Reports were redrawn in place
   with the full `sqdlab.report` (the run records were newer than the CSVs, which `--only figures_and_tables` refuses) and the twin script.
+
+  Sampling diagnostics (owner, 2026-12-07; `sqdlab.ablation_sampling`): each method-ablation block also draws admitted dimension versus
+  actual cumulative shots and distinct sampled SDs versus shots, keeping all its arms and adding the pooled-string UCJ-SQD baseline
+  only to these new figures. The baseline-expanded twin is not duplicated. Adaptive curves keep stopped seeds at their last round,
+  as the energy figures do. Raw distinct counts U sum cumulative `seen_count` over the disjoint UCSF supports, checked against
+  `first_drawn_round > 0` when the round-state export exists; neither `new_this_round` nor the completed bag dimension is a raw draw count.
+  Fixed uniform runs use their actual shot-allocation TOTAL (integer truncation can make it smaller than requested N); UCJ uses
+  `SDs_pre_split` of the matching retained source row. The definition table distinguishes U/N (distinct-sample fraction), 1-U/N
+  (repetition), and D (admitted solve dimension, including spin completion or UCJ string-product expansion). A numerical endpoint table
+  averages ratios per seed before averaging over seeds. Missing raw evidence remains missing, with an issue in the per-run CSV.
+  Paired views overlay the two counts for every arm (same colour/marker, solid filled D and dotted open U). UCJ's expansion is a string
+  product, not SQuAD spin completion. The fully linear and zoomed views were superseded and removed at the owner's request on
+  2026-12-08, including their generation path; the removal inventory is in the experiment folder. The separate sampled-only and
+  admitted-only logarithmic views were also removed after the owner's clarification: exactly one combined log-log plot per system.
+  Full-budget alternatives: `_log_shots_linear_sds` (log x, linear y) and `_loglog` (both log), retaining the paired U/D styles.
+  Both combined views show dashed grey U=N, one new raw sampled SD per shot. The reference is clipped to
+  the existing data frame without expanding either axis; it bounds U, not D. `generate.py --saved-means` redraws the two views per
+  system without rereading raw histories or changing counts and tables.
+  All sampling views label the y axis `Number of SDs`; legends identify both U and D in the same plot.
+  Isolated generated artifacts and their input hashes: `experiments/ablation_sampling_2026-12-07/`; no simulations or cache rebuilds.
 
 ### 3.15 Physics primitives — ACTIVE
 

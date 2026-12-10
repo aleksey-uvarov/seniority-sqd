@@ -108,7 +108,8 @@ def test_the_n2_curves_end_at_the_run_tables_and_are_drawn_from_the_report(tmp_p
     import matplotlib.pyplot as plt
     from sqdlab import figures_benchmark_after_every_round, figures_shared
     study = load_study_or_skip(GRID)
-    study = replace(study, sections={**study.sections, 'rounds_decided_during_the_run': {
+    with_insets = {**study.sections['benchmark'], 'figures': {**study.sections['benchmark']['figures'], 'inset_variants': True}}      # the study leaves them out
+    study = replace(study, sections={**study.sections, 'benchmark': with_insets, 'rounds_decided_during_the_run': {
         **study.sections['rounds_decided_during_the_run'], 'benchmark_after_every_round': [dict(BLOCK, held={**BLOCK['held'], 'admission_threshold': 0.0001})]}})
     runs = pd.concat([read(REPORT, 'factorial_runs'), read(REPORT, 'factorial_extension_runs')], ignore_index=True)
     chosen = be.selected_runs(runs, BLOCK, study)

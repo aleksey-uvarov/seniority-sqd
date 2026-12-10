@@ -498,7 +498,8 @@ def rounds_decided_during_the_run_setting_diagnostics(study: Study, data: pd.Dat
         states, checks = states_all[states_all.setting == group['name']], checks_all[checks_all.setting == group['name']]
         records = links[links.run.isin(set(checks.run))][['jsonl', 'line', 'run']]
         rows = data.merge(records, on=['jsonl', 'line'], how='inner')
-        for system in systems_of(study, states):
+        # the figures per UCSF state ranked by its exact weight: left out by figures_ranked_by_exact_weight = false
+        for system in systems_of(study, states) if group.get('figures_ranked_by_exact_weight', True) else []:
             mine = checks[checks.system.astype(str) == system]
             run_ids, here = set(mine.run), rows[rows.system.astype(str) == system]
             notes = (f'Setting: {group["title"]}', CONFIGURATION_STOP_NOTE)

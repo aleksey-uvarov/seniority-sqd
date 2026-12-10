@@ -19,6 +19,9 @@ def short_label(label: str) -> str:
     label = label.replace('Adaptive sector admission', 'Adaptive sectors').replace('adaptive sector admission', 'adaptive sectors')
     label = label.replace('adaptive shot allocation', 'adaptive allocation').replace('Adaptive shot allocation', 'Adaptive allocation')
     label = label.replace(' (uniform random bitstrings + configuration recovery)', '')
+    # the two longest ablation entries, shorter (owner, 2026-12-09)
+    label = label.replace('Adaptive sectors + adaptive allocation', 'Adaptive sectors and allocation')
+    label = label.replace('Adaptive sectors + uniform sampling over all SDs of a sector', 'Adaptive sectors and allocation + uniform sampling')
     if label.startswith('SQuAD'):
         return 'SQuAD'
     return label.strip(' ,;')
@@ -60,7 +63,7 @@ LEGEND_FONT_RATIOS = tuple(np.linspace(1.0, .3, 15))
 LEGEND_WIDTHS = (.94, .85, .75, .65, .55, .45, .35, .3, .26, .22)
 
 
-def grouped(fig: Figure, *, enlarge: bool = False, column_counts: tuple[int, ...] | None = None) -> bool:
+def grouped(fig: Figure, *, enlarge: bool = False, column_counts: tuple[int, ...] | None = None, at_most_the_axis_labels: bool = False) -> bool:
     """Place the largest clear grouped legend inside the original-sized figure.
 
     Figure dimensions, axis/title/tick fonts, inset positions and data limits stay
@@ -72,6 +75,8 @@ def grouped(fig: Figure, *, enlarge: bool = False, column_counts: tuple[int, ...
     label_sizes = [axis.label.get_fontsize() for ax in fig.axes for axis in (ax.xaxis, ax.yaxis) if axis.label.get_text()]
     target = float(np.median(label_sizes)) if label_sizes else plots.LEGEND_SIZE
     ratios = tuple(np.linspace(1.2, .3, 73)) if enlarge else LEGEND_FONT_RATIOS
+    if at_most_the_axis_labels and label_sizes:          # owner, 2026-12-09: the legend visibly smaller than every axis label
+        ratios = tuple(r for r in ratios if target * r <= plots.largest_legend_size(fig) + 1e-9)
     sizes = tuple(target * ratio / plots.REFERENCE_SIZE for ratio in ratios)
     widths = tuple(np.linspace(.94, .22, 37)) if enlarge else LEGEND_WIDTHS
     if plots.legend_into_a_panel(fig, size_factors=sizes, width_fractions=widths,

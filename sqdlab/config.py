@@ -573,17 +573,24 @@ def _declared_and_extension_levels(factor: Mapping[str, Any]) -> list[Any]:
     return [*factor["levels"], *factor.get("extension_levels", [])]
 
 
+# [benchmark.figures] switches of figures a study may leave out, each drawn unless set false (owner, 2026-12-10: "I don't really use them")
+FIGURES_A_STUDY_MAY_LEAVE_OUT = ("inset_variants", "one_hyperparameter_at_a_time", "lowest_scored_policy_score_floor")
+
+
 def _check_benchmark_figures(raw: Mapping[str, Any], tags: set[str]) -> None:
     """Check ``[benchmark.figures]``."""
-    figures = _check_keys(raw, "benchmark.figures", (), ("by_angles", "by_scorer", "filter", "drop_replicate_points", "font_scale", "spin_tags", "hyperparameter_twin_axes", "caption_legends"))
-    legends = _check_keys(figures.get("caption_legends", {}), "benchmark.figures.caption_legends", (), ("enlarge", "dimension_columns"))
-    if not isinstance(legends.get("enlarge", False), bool):
-        raise ConfigError("benchmark.figures.caption_legends.enlarge must be true or false")
+    figures = _check_keys(raw, "benchmark.figures", (), ("by_angles", "by_scorer", "filter", "drop_replicate_points", "font_scale", "spin_tags", "hyperparameter_twin_axes", "caption_legends",
+                                                       *FIGURES_A_STUDY_MAY_LEAVE_OUT))
+    legends = _check_keys(figures.get("caption_legends", {}), "benchmark.figures.caption_legends", (), ("enlarge", "dimension_columns", "ablation_of_the_method_larger_text"))
+    if not all(isinstance(legends.get(key, False), bool) for key in ("enlarge", "ablation_of_the_method_larger_text")):
+        raise ConfigError("benchmark.figures.caption_legends.enlarge and ablation_of_the_method_larger_text must be true or false")
     if "dimension_columns" in legends and (not isinstance(legends["dimension_columns"], list) or not legends["dimension_columns"]
             or any(type(n) is not int or n < 1 for n in legends["dimension_columns"])):
         raise ConfigError("benchmark.figures.caption_legends.dimension_columns must be a list of positive integers")
-    if not all(isinstance(figures.get(key, True), bool) for key in ("by_angles", "by_scorer", "drop_replicate_points", "spin_tags", "hyperparameter_twin_axes")):
-        raise ConfigError("benchmark.figures.by_angles, by_scorer, drop_replicate_points, spin_tags and hyperparameter_twin_axes must be true or false")
+    if not all(isinstance(figures.get(key, True), bool) for key in ("by_angles", "by_scorer", "drop_replicate_points", "spin_tags", "hyperparameter_twin_axes",
+                                                                    *FIGURES_A_STUDY_MAY_LEAVE_OUT)):
+        raise ConfigError("benchmark.figures.by_angles, by_scorer, drop_replicate_points, spin_tags, hyperparameter_twin_axes, "
+                          + ", ".join(FIGURES_A_STUDY_MAY_LEAVE_OUT) + " must be true or false")
     scale = figures.get("font_scale", 1.15)
     if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0 < scale <= 5:
         raise ConfigError("benchmark.figures.font_scale must be a number in (0, 5]: every text size of the figures, 1.15 by default")
@@ -919,7 +926,9 @@ def _check_setting_diagnostics(blocks: Iterable[Mapping[str, Any]], designs_by_n
     for i, raw in enumerate(blocks):
         # remaining_exact_weight: the FCI weight per state the runs never diagonalized
         where = f"rounds_decided_during_the_run.setting_diagnostics[{i}]"
-        block = _check_keys(raw, where, ("name", "title", "design", "held"), ("remaining_exact_weight", "remaining_exact_weight_per_round"))
+        # figures_ranked_by_exact_weight: the figures per UCSF state ranked by its exact weight (drawn unless false; the csv files unchanged)
+        block = _check_keys(raw, where, ("name", "title", "design", "held"),
+                            ("remaining_exact_weight", "remaining_exact_weight_per_round", "figures_ranked_by_exact_weight"))
         _check_figure_name(block["name"], where)
         design = designs_by_name.get(block["design"])
         held = block.get("held", {})
@@ -927,6 +936,7 @@ def _check_setting_diagnostics(blocks: Iterable[Mapping[str, Any]], designs_by_n
                 v not in _declared_and_extension_levels(declared_factors[n]) for n, v in held.items()):
             raise ConfigError(f"{where}: a declared design and, in held, one level (declared or extension) for each of its factors")
         _check_true_or_false(block, "remaining_exact_weight", where)
+        _check_true_or_false(block, "figures_ranked_by_exact_weight", where)
         # remaining_exact_weight_per_round: that weight after every round, as points or as a heat map of state against round
         per_round = block.get("remaining_exact_weight_per_round")
         if per_round is not None and (per_round not in ("points", "heat_map") or not block.get("remaining_exact_weight", False)):
@@ -978,15 +988,21 @@ def _check_policies_after_every_round(blocks: Iterable[Mapping[str, Any]], desig
         if not isinstance(block["arms"], list) or len(block["arms"]) < 2:
             raise ConfigError(f"{where}.arms: a list of two or more arms")
         for k, raw_arm in enumerate(block["arms"]):
+            if not isinstance(raw_arm.get("left_out_when_fixed_conditions_in_caption", False), bool):
+                raise ConfigError(f"{where}.arms[{k}].left_out_when_fixed_conditions_in_caption: a boolean")
+            if not isinstance(raw_arm.get("note", ""), str):
+                raise ConfigError(f"{where}.arms[{k}].note: a string, a box line drawn only with the arm")
             if "experiment" in raw_arm:
                 # an arm of any declared experiment (the ablation arms to come), selected by run-column values
-                arm = _check_keys(raw_arm, f"{where}.arms[{k}]", ("label", "experiment"), ("knobs", "role", "fixed_total_shots"))
+                arm = _check_keys(raw_arm, f"{where}.arms[{k}]", ("label", "experiment"),
+                                  ("knobs", "role", "fixed_total_shots", "left_out_when_fixed_conditions_in_caption", "note"))
                 named = [arm["experiment"]] if isinstance(arm["experiment"], str) else list(arm["experiment"])      # one experiment, or several joined
                 if conditions is not None and not set(named) <= conditions:
                     raise ConfigError(f"{where}.arms[{k}].experiment: not a declared experiment ({arm['experiment']})")
                 _check_columns(arm.get("knobs", {}), _RUN_COLUMNS, f"{where}.arms[{k}].knobs")
                 continue
-            arm = _check_keys(raw_arm, f"{where}.arms[{k}]", ("label", "design", "held"), ("role",))
+            arm = _check_keys(raw_arm, f"{where}.arms[{k}]", ("label", "design", "held"),
+                              ("role", "left_out_when_fixed_conditions_in_caption", "note"))
             design = designs_by_name.get(arm["design"])
             held = arm["held"]
             if design is None or not isinstance(held, Mapping) or set(held) != set(design["factors"]) or any(

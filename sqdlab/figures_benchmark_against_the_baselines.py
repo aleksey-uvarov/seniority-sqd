@@ -12,7 +12,7 @@ from .benchmark import role_curves
 from .config import Study
 from .store import headline_selection, read
 from .figures_shared import (DIMENSION, dimension_lines, emit, ERROR, error_bar_note, error_floor, ERROR_FLOOR_TEXT, figure_hci, hci_curves, hci_options,
-                             headline_text, hilbert_space_dimension, Made, panels, systems_of)
+                             headline_text, hilbert_space_dimension, inset_variants, Made, panels, systems_of)
 from .figures_benchmark import COST_AXES, system_rows
 from .figures_benchmark_after_every_round import (finish_inset, HCI_INSIDE, INSET_HALF_WIDTH_DECADES, inset_in_the_emptiest_corner, INSET_WINDOW_MARGIN, keep_the_legend_off,
                                                   log_span, window_around, Window)
@@ -76,7 +76,7 @@ def benchmark_against_the_baselines(study: Study, data: pd.DataFrame, output: Pa
     made = []
     for x, axis_label, what, file_word in COST_AXES:
         made += [_figure(study, output, headline, curves, every_curve, listed, names, hci, systems, x, axis_label, what, file_word, with_inset)
-                 for with_inset in ((True, False) if x == 'mean_dim' else (True,))]
+                 for with_inset in (inset_variants(study) if x == 'mean_dim' else (True,))]
     return made
 
 
