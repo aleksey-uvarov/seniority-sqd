@@ -585,7 +585,7 @@ def _check_benchmark_figures(raw: Mapping[str, Any], tags: set[str]) -> None:
     legends = _check_keys(figures.get("caption_legends", {}), "benchmark.figures.caption_legends", (),
                           ("enlarge", "dimension_columns", "ablation_of_the_method_larger_text", "dimension_enlarge", "dimension_reference_label_scale",
                            "dimension_hci_threshold_interval", "ablation_of_the_method_text_scale", "ablation_of_the_method_arm_names",
-                           "benchmark_text_scale"))
+                           "benchmark_text_scale", "stopping_points_dimension_chemical_accuracy_below"))
     # benchmark_text_scale: per view (dimension, shots), the caption benchmark figures' axis titles, panel titles and reference names
     views = legends.get("benchmark_text_scale", {})
     if not isinstance(views, Mapping) or set(views) - {"dimension", "shots"} or any(
@@ -596,6 +596,9 @@ def _check_benchmark_figures(raw: Mapping[str, Any], tags: set[str]) -> None:
     if not all(isinstance(legends.get(key, False), bool) for key in booleans):
         raise ConfigError("benchmark.figures.caption_legends." + ", ".join(booleans) + " must be true or false")
     # ablation_of_the_method_text_scale: every text of the larger-text ablation figures, ticks included, times this; 1 by default
+    # stopping_points_dimension_chemical_accuracy_below: the name of the chemical-accuracy line below its line in the caption stopping-point figures versus dimension
+    if not isinstance(legends.get("stopping_points_dimension_chemical_accuracy_below", False), bool):
+        raise ConfigError("benchmark.figures.caption_legends.stopping_points_dimension_chemical_accuracy_below must be true or false")
     for key in ("dimension_reference_label_scale", "ablation_of_the_method_text_scale"):
         scale = legends.get(key, 1.0)
         if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0 < scale <= 3:
@@ -657,9 +660,13 @@ def _check_benchmark_ucj(benchmark: Mapping[str, Any]) -> None:
 
 def _check_benchmark_hci(raw: Mapping[str, Any], frames: set[str]) -> None:
     """Check ``[benchmark.hci]``: its thresholds, frames and seeds."""
-    hci = _check_keys(raw, "benchmark.hci", ("frames", "eps"), ("seeds", "af_valid_frames", "tol", "lines", "labelled_eps", "singlet", "spin_table"))
+    hci = _check_keys(raw, "benchmark.hci", ("frames", "eps"), ("seeds", "af_valid_frames", "tol", "lines", "labelled_eps", "singlet",
+                                                                  "spin_completion_every_iteration", "spin_table"))
     if not isinstance(hci.get("singlet", False), bool):
         raise ConfigError("benchmark.hci.singlet must be true or false (true: the grid also with the singlet enforced, drawn beside it)")
+    if not isinstance(hci.get("spin_completion_every_iteration", False), bool):
+        raise ConfigError("benchmark.hci.spin_completion_every_iteration must be true or false (true: the grid also with the determinant set spin completed "
+                          "after every HCI iteration and the lowest root of any spin, drawn beside it)")
     eps = hci["eps"]
     lists = list(eps.values()) if isinstance(eps, dict) else [eps]
     if (isinstance(eps, dict) and set(eps) - {"hf", "af"}) or not all(

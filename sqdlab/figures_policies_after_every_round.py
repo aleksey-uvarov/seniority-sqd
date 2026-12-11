@@ -73,6 +73,8 @@ def paired_cost_figures(study: Study, output: Path, block: Mapping[str, Any], sy
     for i, system in enumerate(systems):
         fig, axes = plots.grid(1, 2, panel=(5.0, 4.8) if len(systems) > 1 else (7.0, 5.0))
         fig.paired_scorer_comparison = True
+        revised = study.fixed_conditions_in_caption and block.get('folder') == 'hyperparameter_tuning'      # owner, 2026-12-10: no panel titles, larger ticks
+        fig.caption_text_revision = revised
         for j, (axis, view) in enumerate(AFTER_EVERY_ROUND_AXES.items()):
             ax = axes[0, j]
             round_figures._qsense_curves(ax, *mine[system], curves, view.column, view.sd_column, view.end_column,
@@ -86,7 +88,8 @@ def paired_cost_figures(study: Study, output: Path, block: Mapping[str, Any], sy
             plots.loglog(ax, view.label, ERROR if j == 0 else '', chem=study.chem_acc_ha)
             ax.set_xlim(*frames[axis][i][0])
             ax.set_ylim(*(y_ranges[axis] or frames[axis][i][1]))
-            ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
+            if not revised:
+                ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
         plots.place_point_labels(fig)
         plots.legend_below(fig, axes, columns=block.get('legend_columns', 2))
         seeds = int(mine[system][1].seeds.max())

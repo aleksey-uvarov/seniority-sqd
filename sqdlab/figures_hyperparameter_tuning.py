@@ -39,9 +39,10 @@ FLOOR_LEVELS = ('low', 'middle', 'high')        # the score floor's levels, lowe
 SEEDS_NOTE = 'A point: the geometric mean over the seeds, with one-SD bars'
 BAR_STYLE = dict(elinewidth=.9, capsize=2.5, capthick=.9, alpha=.65)      # one-SD bars of a stop: capped, visible (owner, 2026-11-28)
 EPSILON_2_DRAWN = (1e-4, 1e-3, 1e-2)      # the stopping-point figures keep the decades of epsilon_2 (Ha); the half decades fall on them (owner, 2026-11-28)
-BAND_ALPHA = .2      # the dense figures shade the one-SD range of the error instead of drawing a bar per stop (owner, 2026-11-28)
+BAND_ALPHA = .3      # the dense figures shade the one-SD range of the error instead of drawing a bar per stop (owner, 2026-11-28; .2 to .3 on 2026-12-10)
 LEVEL_COLOURS, LEVEL_MARKERS = ('#1F51FF', '#E3170A', '#00A651', '#FF8C00'), ('o', '>', 'p', '<')      # a vivid colour and a marker per level of the hyperparameter drawn
 ERROR_DECREASING = 'Error before rotation (Ha), decreasing $\\rightarrow$'
+CAPTION_ERROR = 'Energy error (Ha)'      # the caption variants' stopping-point figures: one line, so the ticks can grow (owner, 2026-12-10)
 DENSE_EPSILON_1 = tuple(10.0 ** (-k / 4) for k in range(4, 49))      # the stops of the dense figures: epsilon_1 from 1e-1 to 1e-12, four a decade
 
 
@@ -208,7 +209,9 @@ def stopping_points(study: Study, data: pd.DataFrame, output: Path, runs: pd.Dat
         return None
     fig, axes = plots.grid(len(systems), 2, panel=(5.2, 3.8))
     against_dimension = column == 'dim'
-    ylabel = ERROR
+    caption = study.fixed_conditions_in_caption      # owner, 2026-12-10: "Energy error", no panel title, no epsilon_1 labels, larger ticks
+    fig.caption_text_revision = caption
+    ylabel = CAPTION_ERROR if caption else ERROR
     cmap, used = colormaps['viridis_r'], []
     size = plots.MARKER_SIZE if dense is None else .75 * plots.MARKER_SIZE      # more points on a dense curve
     for i, system in enumerate(systems):
@@ -245,7 +248,7 @@ def stopping_points(study: Study, data: pd.DataFrame, output: Path, runs: pd.Dat
                                          xlow=curve[f'{column}_low'], xhigh=curve[f'{column}_high'], color=color, style=BAR_STYLE)
                     else:
                         ax.fill_between(curve[column], curve['err_after_low'], curve['err_after_high'], color=color, alpha=BAND_ALPHA, lw=0, zorder=2)
-                    if k == 0 and np.isclose(vary.value(level), vary.value(held[vary.column])):      # the headline's curve: where epsilon_1 starts and ends
+                    if not caption and k == 0 and np.isclose(vary.value(level), vary.value(held[vary.column])):      # the headline's curve: where epsilon_1 starts and ends
                         for place, (_, point) in enumerate(curve.iterrows()):
                             end = place in (0, len(curve) - 1)
                             text = epsilon_1_text(levels[point['stop']], dense is not None, ('high' if place == 0 else 'low') if end else None)
@@ -254,7 +257,7 @@ def stopping_points(study: Study, data: pd.DataFrame, output: Path, runs: pd.Dat
             if against_dimension:
                 dimension_lines(ax, study, system, pd.DataFrame())
             plots.loglog(ax, (DIMENSION if against_dimension else SHOTS) if i == len(systems) - 1 else '', ylabel if j == 0 else '', chem=study.chem_acc_ha)
-            if j == 0:
+            if j == 0 and not caption:
                 ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE, loc='right')
             bar = fig.colorbar(ScalarMappable(norm=norm, cmap=cmap), ax=ax, pad=.02)
             bar.set_label(vary.label, fontsize=1.2 * plots.LEGEND_SIZE)
@@ -271,7 +274,8 @@ def stopping_points(study: Study, data: pd.DataFrame, output: Path, runs: pd.Dat
     kind = 'after the rotation (the runs\' own stops)' if dense is None else ('before the rotation, every stop cut from the longest runs\' rounds: '
                                                                               'epsilon_1 from $10^{-1}$ to $10^{-12}$, four per decade')
     names = ' and '.join(NAMES[s] for s in tables)
-    labels = ('every stop of the headline\'s curve is labelled in the left panels with the exponent of its $\\epsilon_1$ (Ha)' + (', the decades only' if dense is not None else '')
+    labels = ('the curves carry no $\\epsilon_1$ labels' if caption else
+              'every stop of the headline\'s curve is labelled in the left panels with the exponent of its $\\epsilon_1$ (Ha)' + (', the decades only' if dense is not None else '')
               + ' ($-1\u2026-2$: the levels that stop at the same rounds), its two ends in full, and the two ends alone in the right panels')
     description = (f'{", ".join(plots.system_title(study, s) for s in systems)}: the error {kind} against the {where} of the run, shots '
                    f'allocated by {names} (a marker each: {", ".join(f"{NAMES[s]} {chr(40)}{CURVE_STYLES[s][1]}{chr(41)}" for s in tables)}; the first solid, the next dashed), '

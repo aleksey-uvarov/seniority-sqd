@@ -13,6 +13,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.colors import Colormap
 from matplotlib.figure import Figure
+from matplotlib.legend import Legend
 from matplotlib.text import Text
 from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import blended_transform_factory
@@ -32,10 +33,10 @@ SHOTS = 'Total shots of the run (N)'      # a run at a declared budget N: its to
 # which shots a shots axis of the new loop counts: a run's total, those drawn up to and including a round, or a round's own
 SHOTS_OF_THE_RUN = 'Total shots of the run'
 SHOTS_UP_TO_THE_ROUND = 'Shots drawn up to and including the round'
-DIMENSION_OF_THE_ROUND = 'Subspace dimension after the round (SDs)'
+DIMENSION_OF_THE_ROUND = 'Subspace dimension after the round'
 SHOTS_IN_THE_ROUND = 'Shots drawn in the round'
 ERROR = 'Absolute energy error (Ha)'
-DIMENSION = 'Subspace dimension (SDs)'
+DIMENSION = 'Subspace dimension'
 RUNTIME = 'Wall time per calculation (s)'
 RUNTIME_CAVEAT = ('Wall times are subprocess times as recorded; the load of the machine at the time (other sweep drivers, memory pressure) '
                   'is not recorded, so compare levels measured together rather than read them as an absolute cost.')
@@ -45,6 +46,9 @@ HCI_MARKERS = plots.HCI_MARKERS      # one per HCI curve of a figure; the star i
 LEGEND_INSIDE_FOLDERS = ('benchmark', 'ablations', 'hyperparameter_tuning')      # the figures whose legend goes inside a panel when a place is free
 ABLATION_X_LABEL_SCALE = 1.05       # owner, 2026-12-09: the ablation-of-the-method figures' x-axis label 5 % larger
 ABLATION_REFERENCE_SCALE = 1.1       # and their reference-line names (Chemical accuracy, FCI dimension) 10 % larger
+CAPTION_TICK_SCALE = 1.3      # owner, 2026-12-10: tick numbers of the stopping-point and scorer figures 30 % larger (a figure's caption_text_revision)
+FCI_DIMENSION = 'FCI dimension'      # the name of the line of the Hilbert space's dimension
+CAPTION_CHEMICAL_ACCURACY_SCALE = 1.14      # the names of the chemical-accuracy and FCI-dimension lines at least 14 % larger (1.2, then 5 % smaller); larger while they stand clear
 ABLATION_TEXT_SCALE = 1.15      # owner, 2026-12-10: then both axis titles, reference names and panel titles 15 % larger, legends about 20 %
 SUBSET_KEYS: list[str] = [*CURVE, 'shots']
 HATCHES: tuple[str | None, ...] = (None, '//', 'xx', '..')
@@ -183,6 +187,8 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
     name = plots.prefixed(plots.tagged(name, data) + view, plots.name_prefix(study, kinds) if study is not None else '')
     if study is not None and not plain_titles:
         plots.mark_sector_kinds(fig, study, kinds)
+    if study is not None and study.fixed_conditions_in_caption:      # owner, 2026-12-11: no [2Fe-2S] subtitle, N2 panels titled by the bond distance alone
+        plots.drop_system_names(fig, study)
     fixed = [next((new for start, new in (replaced or {}).items() if line.startswith(start)), line) for line in fixed_conditions_lines(study, data)]
     if study is not None and decided.admission_named_by_its_symbol(study) and mentions(fig, fixed + list(notes), '\\epsilon_2'):
         fixed.append(decided.ADMISSION_DEFINITION)          # the admission symbol is defined once in every box that uses it
@@ -205,6 +211,9 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
         plots.fixed_box(fig, [*lines, *counts])
     text_scale = (enlarge_hyperparameter_text(fig) if study is not None and study.fixed_conditions_in_caption
                   and name.split('/')[0] == 'hyperparameter_tuning' else 1.0)
+    revised = text_scale > 1.0 and getattr(fig, 'caption_text_revision', False)
+    if revised:          # the ticks grow before the legend and the reference names are placed: they move the axes
+        larger_ticks(fig)
     larger_text = compact_legend and bool(caption_legends.get('ablation_of_the_method_larger_text')) and 'ablation_of_the_method' in name
     # a study's own extra scale of every text of these figures, tick labels included (owner, 2026-12-10: [2Fe-2S] "even bigger everything")
     extra = caption_legends.get('ablation_of_the_method_text_scale', 1.0) if larger_text else 1.0
@@ -250,7 +259,19 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
     if compact_legend and name.split('/')[0] == 'benchmark' and '_vs_dimension' in name:      # owner, 2026-12-10: [2Fe-2S] versus dimension
         reference_scale *= caption_legends.get('dimension_reference_label_scale', 1.0)
     reference_scale *= benchmark_scale
-    plots.name_reference_lines(fig, fontsize=plots.REFERENCE_SIZE * reference_scale)
+    stopping_dimension = revised and 'stopping_points' in name and '_vs_dimension' in name      # owner, 2026-12-11: a study's own side for its name
+    below = (plots.CHEMICAL_ACCURACY,) if stopping_dimension and caption_legends.get('stopping_points_dimension_chemical_accuracy_below', False) else ()
+    if revised:      # owner, 2026-12-11: "larger is always better": the chemical-accuracy name as large as it stands clear, the FCI-dimension name at the same factor,
+        base = plots.REFERENCE_SIZE * reference_scale      # neither larger than the legends (they may be as large) nor than the axis titles
+        plots.legends_no_larger_than_the_axis_labels(fig)      # the legends' final sizes
+        legends = [legend for legend in fig.findobj(Legend) if legend.get_visible()]      # also the ones added to a panel as artists
+        cap = min([ax.xaxis.label.get_fontsize() for ax in fig.axes if ax.get_visible() and ax.xaxis.label.get_text()]
+                  + [text.get_fontsize() for legend in legends for text in legend.get_texts()]
+                  + [ax.yaxis.label.get_fontsize() for ax in fig.axes if ax.get_label() == '<colorbar>' and ax.yaxis.label.get_text()], default=base) / base      # a colour bar's title names the curves too
+        plots.largest_clean_reference_names(fig, (plots.CHEMICAL_ACCURACY, FCI_DIMENSION), (plots.CHEMICAL_ACCURACY,), fontsize=base, at_most=cap,
+                                            at_least=min(CAPTION_CHEMICAL_ACCURACY_SCALE, cap), below=below)
+    else:
+        plots.name_reference_lines(fig, fontsize=plots.REFERENCE_SIZE * reference_scale)
     plots.legends_no_larger_than_the_axis_labels(fig)
     plots.arrows_where_curves_leave(fig)
     plots.save(fig, Path(output) / 'figures' / name)
@@ -273,7 +294,7 @@ def enlarge_hyperparameter_text(fig: Figure) -> float:
     # overlap fitter, silently undoing part of the requested font increase.
     fig.draw_without_rendering()
     renderer = fig.canvas.get_renderer()
-    wrapped = {ERROR: 'Absolute energy\nerror (Ha)', DIMENSION: 'Subspace dimension\n(SDs)'}
+    wrapped = {ERROR: 'Absolute energy\nerror (Ha)', DIMENSION: 'Subspace\ndimension'}
     for ax in fig.axes:
         label = ax.yaxis.label
         if label.get_text() in wrapped and label.get_window_extent(renderer).height > .9 * ax.get_window_extent(renderer).height:
@@ -284,6 +305,16 @@ def enlarge_hyperparameter_text(fig: Figure) -> float:
     if any(text.get_gid() == plots.POINT_LABEL for ax in fig.axes for text in ax.texts):
         plots.place_point_labels(fig)
     return scale
+
+
+def larger_ticks(fig: Figure, scale: float = CAPTION_TICK_SCALE) -> None:
+    """Make the tick numbers of every axis, colour bars included, ``scale`` times as large as they are drawn now."""
+    fig.draw_without_rendering()
+    for ax in fig.axes:
+        for axis in ('x', 'y'):
+            ticks = [label for label in getattr(ax, f'{axis}axis').get_ticklabels() if label.get_text()]
+            if ticks:
+                ax.tick_params(axis=axis, which='both', labelsize=ticks[0].get_fontsize() * scale)
 
 
 def mentions(fig: Figure, lines: list[str], token: str) -> bool:
@@ -561,14 +592,16 @@ def hci_options(study: Study) -> dict[str, Any]:
 
 
 def figure_hci(output: Path) -> pd.DataFrame:
-    """The HCI points the figures draw: csv/hci.csv (lowest root of any spin) and, under ``[benchmark.hci] singlet``, csv/hci_singlet.csv."""
+    """The HCI points the figures draw: csv/hci.csv (lowest root of any spin) and, under ``[benchmark.hci] singlet`` or
+    ``spin_completion_every_iteration``, csv/hci_singlet.csv or csv/hci_completed.csv."""
     any_spin = read(output, 'hci').assign(spin='any')
-    both = stacked(any_spin, read(output, 'hci_singlet').assign(spin='singlet'))
-    return both if len(both) else any_spin          # an empty table keeps its columns
+    every = stacked(any_spin, read(output, 'hci_singlet').assign(spin='singlet'), read(output, 'hci_completed').assign(spin='completed'))
+    return every if len(every) else any_spin          # an empty table keeps its columns
 
 
 def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', hf_color: str = plots.style.CB_PURPLE, lines: bool = True) -> None:
-    """Draw an HCI curve per (seed, orbital frame, spin): colour by seed, a marker shape per curve; singlet-enforced curves dashed and hollow.
+    """Draw an HCI curve per (seed, orbital frame, spin): colour by seed, a marker shape per curve; singlet-enforced curves dashed and hollow,
+    curves spin completed every iteration dash-dotted.
     The points carry no labels: the legend entry names the range of the selection thresholds (owner, 2026-11-26). ``lines`` False: markers only."""
     if frame.empty:
         return
@@ -579,10 +612,10 @@ def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', hf_color: str = 
     curves.sort(key=lambda item: (item[0][0] != 'hf', frames.index(item[0][1]), item[0][2]))      # HF seed first: its marker is the same in every panel
     for index, ((seed, name, kind), g) in enumerate(curves):
         color, singlet = hf_color if seed == 'hf' else 'gray', kind == 'singlet'
-        which = (', singlet enforced' if singlet else ', lowest root of any spin') if both else ''
+        which = {'any': ', lowest root of any spin', 'singlet': ', singlet enforced', 'completed': ', spin completed every iteration'}[kind] if both else ''
         thresholds = f'$\\epsilon$ from {eps_text(g["eps"].max())} to {eps_text(g["eps"].min())}' if 'eps' in g else '$\\epsilon$ thresholds'
         plots.curve(ax, g['dim'], g['err'], label=f'HCI ({thresholds}), {seed.upper()} seed, {name} frame{which}', color=color,
-                    ls=('--' if singlet else ls) if lines else 'none', hollow=singlet,
+                    ls={'any': ls, 'singlet': '--', 'completed': '-.'}[kind] if lines else 'none', hollow=singlet,
                     marker=HCI_MARKERS[index % len(HCI_MARKERS)], gid=plots.REFERENCE)
 
 
@@ -626,7 +659,7 @@ def dimension_lines(ax: Axes, study: Study, system: str, frame: pd.DataFrame, *,
     ``colors``: a set's colour, else a distinct one; ``vertical`` False: horizontal lines, for the dimension on the y axis."""
     sensets = list(dict.fromkeys(frame['senset'].dropna().astype(str))) if 'senset' in frame else []
     (_, space), *sectors = sector_dimension_lines(study, system, sensets)
-    hilbert = 'FCI dimension'          # short: named on the line (plots.name_reference_lines); owner 2026-11-26, was 'Hilbert space'
+    hilbert = FCI_DIMENSION          # short: named on the line (plots.name_reference_lines); owner 2026-11-26, was 'Hilbert space'
     palette = itertools.cycle(DIMENSION_COLORS)
     drawn = []
     for senset, (_, value) in zip(sensets, sectors):

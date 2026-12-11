@@ -2,7 +2,7 @@
 and the box of fixed conditions. The text sizes follow the study's font scale (:func:`set_font_scale`)."""
 from __future__ import annotations
 import itertools
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 import re
@@ -13,6 +13,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
+from matplotlib.collections import PolyCollection
 from matplotlib.figure import Figure
 from matplotlib.text import Text
 from matplotlib.legend import Legend
@@ -396,6 +397,19 @@ def system_title(study: Study, system: str) -> str:
     return study.systems[system].label.replace('\\AA{}', 'Å').replace('\\AA', 'Å').replace('--', '–')
 
 
+def drop_system_names(fig: Figure, study: Study) -> None:
+    """Caption variants (owner, 2026-12-11): a panel title loses the system's name; an N$_2$ title keeps the bond distance alone ("1.10 Å"), a
+    [2Fe-2S] title is left with what follows its name, if anything."""
+    names = {system_title(study, system): system for system in study.systems}
+    titles = [title for ax in fig.axes for title in (ax.title, ax._left_title, ax._right_title)] + ([fig._suptitle] if fig._suptitle is not None else [])
+    for title in titles:
+        text = title.get_text()
+        for name in names:
+            if name in text:
+                text = text.replace(name, name.removeprefix('N$_2$ ') if name.startswith('N$_2$ ') else '')
+        title.set_text(text.strip(' ,:;\n'))
+
+
 def _overlap(boxes: list[Bbox]) -> bool:
     """Whether any two boxes overlap."""
     return any(a.overlaps(b) for k, a in enumerate(boxes) for b in boxes[k + 1:])
@@ -607,8 +621,9 @@ def reference_line(ax: Axes, value: float, label: str, *, vertical: bool, color:
     line.reference_name, line.reference_value, line.reference_vertical = label, value, vertical
 
 
-def _data_points(ax: Axes, step: float = 3.0) -> np.ndarray:
-    """The display positions of an axes' data: its curve and scatter points, its line segments sampled every ``step`` display units."""
+def _data_points(ax: Axes, step: float = 3.0, bands: bool = False) -> np.ndarray:
+    """The display positions of an axes' data: its curve and scatter points, its line segments sampled every ``step`` display units;
+    ``bands``: the outlines of its filled bands (``fill_between``) too."""
     points = []
     for line in ax.get_lines():
         if getattr(line, 'reference_name', None) or not line.get_visible() or line.get_transform() != ax.transData:
@@ -624,6 +639,13 @@ def _data_points(ax: Axes, step: float = 3.0) -> np.ndarray:
         offsets = collection.get_offsets()
         if len(offsets) and collection.get_visible():
             points.append(collection.get_offset_transform().transform(np.asarray(offsets, float)))
+        if bands and collection.get_visible() and isinstance(collection, PolyCollection):
+            for path in collection.get_paths():
+                xy = collection.get_transform().transform(path.vertices)
+                xy = xy[np.isfinite(xy).all(axis=1)]
+                for (x0, y0), (x1, y1) in zip(xy[:-1], xy[1:]):
+                    n = int(min(max(np.hypot(x1 - x0, y1 - y0) / step, 2), 2000))
+                    points.append(np.column_stack([np.linspace(x0, x1, n), np.linspace(y0, y1, n)]))
     return np.vstack(points) if points else np.empty((0, 2))
 
 
@@ -642,26 +664,52 @@ def _leaves(frame: Bbox, box: Bbox) -> bool:
     return not (frame.x0 <= box.x0 and box.x1 <= frame.x1 and frame.y0 <= box.y0 and box.y1 <= frame.y1)
 
 
-def _reference_name_places(ax: Axes, line: Line2D) -> list[dict[str, Any]]:
+CHEMICAL_ACCURACY = 'Chemical accuracy'      # the name of the chemical-accuracy line
+BELOW_THE_LINE_BONUS = 6      # covered data points a name below its line may cover more than one elsewhere and still stand there
+TOP_OF_THE_PANEL_PENALTY = 8      # covered data points the very top of a panel must save over every place beside the line
+MARKER_CLEARANCE = 6      # display pixels around a name that may stand at the top of a panel: the radius of a marker beside its point
+
+
+def _reference_name_places(ax: Axes, line: Line2D, at_the_top: bool = False) -> list[dict[str, Any]]:
     """The places a reference line's name may take, best first: the top or bottom of a vertical line on either side; either end or
-    the middle of a horizontal one, above or below."""
+    the middle of a horizontal one, above or below. ``at_the_top``: a horizontal line's name may also stand beside it at other
+    stretches of the line, and at the very top of the panel, either end or the middle, the last choice."""
     if line.reference_vertical:
         return [dict(x=line.reference_value, y=y, va=va, ha=ha, dx=dx, dy=0, transform=blended_transform_factory(ax.transData, ax.transAxes),
                      rotation=90) for y, va in ((.98, 'top'), (.02, 'bottom')) for ha, dx in (('right', -2), ('left', 2))]
-    return [dict(x=x, y=line.reference_value, va=va, ha=ha, dx=0, dy=dy, transform=blended_transform_factory(ax.transAxes, ax.transData),
-                 rotation=0) for x, ha in ((.98, 'right'), (.02, 'left'), (.5, 'center')) for va, dy in (('bottom', 1.5), ('top', -1.5))]
+    places = [dict(x=x, y=line.reference_value, va=va, ha=ha, dx=0, dy=dy, transform=blended_transform_factory(ax.transAxes, ax.transData),
+                   rotation=0) for x, ha in ((.98, 'right'), (.02, 'left'), (.5, 'center')) for va, dy in (('bottom', 1.5), ('top', -1.5))]
+    if at_the_top:      # first every other stretch of the line, beside it; the very top of the panel only when none is free
+        places += [dict(x=x, y=line.reference_value, va=va, ha=ha, dx=0, dy=dy, transform=blended_transform_factory(ax.transAxes, ax.transData), rotation=0)
+                   for x, ha in ((.98 - .12 * k, 'right') for k in range(1, 4)) for va, dy in (('bottom', 1.5), ('top', -1.5))]
+        places += [dict(x=x, y=line.reference_value, va=va, ha=ha, dx=0, dy=dy, transform=blended_transform_factory(ax.transAxes, ax.transData), rotation=0)
+                   for x, ha in ((.02 + .12 * k, 'left') for k in range(1, 4)) for va, dy in (('bottom', 1.5), ('top', -1.5))]
+        places += [dict(x=vertical.reference_value, y=line.reference_value, va=va, ha=ha, dx=dx, dy=dy, transform=ax.transData, rotation=0)      # against a vertical line
+                   for vertical in _visible_reference_lines(ax) if vertical.reference_vertical
+                   for ha, dx in (('right', -4), ('left', 4)) for va, dy in (('bottom', 1.5), ('top', -1.5))]
+        places += [dict(x=x, y=.99, va='top', ha=ha, dx=0, dy=0, transform=ax.transAxes, rotation=0)
+                   for x, ha in ((.98, 'right'), (.02, 'left'), (.5, 'center'))]
+    return places
 
 
-def name_reference_lines(fig: Figure, *, fontsize: float | None = None) -> None:
+def name_reference_lines(fig: Figure, *, fontsize: float | None = None, larger: Mapping[str, float] | None = None, below: Collection[str] = (),
+                         clean_only: Collection[str] = (), decisive: Collection[str] | None = None) -> tuple[bool, list[Text]]:
     """Write each reference line's name on it, at the end or side that covers the fewest data points, names, other lines and legends.
+    ``larger``: name -> factor of the font size of that name; such a name may also stand at the very top of the panel when every place
+    beside its line covers more. ``below``: names that prefer the side below their horizontal line, by ``BELOW_THE_LINE_BONUS`` covered points.
+    ``clean_only``: names for which a place that covers a data point, a text or a line is the last choice. Returns whether each of
+    ``decisive`` (``clean_only`` by default) stands clean, and the names' texts.
     Call once the figure is complete."""
+    larger = larger or {}
+    clean, written = True, []
+    decisive = clean_only if decisive is None else decisive
     fig.draw_without_rendering()
     renderer = fig.canvas.get_renderer()
     for ax in fig.axes:
         lines = _visible_reference_lines(ax)
         if not ax.get_visible() or not lines:
             continue
-        points = _data_points(ax)
+        points = _data_points(ax, bands=bool(larger))
         frame = ax.get_window_extent(renderer)
         blocked = [text.get_window_extent(renderer) for text in ax.texts if text.get_visible()]
         if ax.get_legend() is not None:
@@ -670,25 +718,51 @@ def name_reference_lines(fig: Figure, *, fontsize: float | None = None) -> None:
         positions = {id(line): ax.transData.transform((line.reference_value, line.reference_value)) for line in lines}
         for line in sorted(lines, key=lambda l: not l.reference_vertical):        # vertical names first: they have fewer places to go
             best = None
-            for rank, place in enumerate(_reference_name_places(ax, line)):
+            places = _reference_name_places(ax, line, line.reference_name in larger)
+            for rank, place in enumerate(places):
                 text = ax.text(place['x'], place['y'], line.reference_name, ha=place['ha'], va=place['va'], rotation=place['rotation'],
-                               fontsize=REFERENCE_SIZE if fontsize is None else fontsize, color=line.get_color(),
+                               fontsize=(REFERENCE_SIZE if fontsize is None else fontsize) * larger.get(line.reference_name, 1.0), color=line.get_color(),
                                transform=offset_copy(place['transform'], fig=fig, x=place['dx'], y=place['dy'], units='points'),
                                bbox={'boxstyle': 'square,pad=0.1', 'facecolor': 'white', 'edgecolor': 'none', 'alpha': .7})
                 text.set_in_layout(False)
-                box = text.get_window_extent(renderer).padded(1)
+                box = text.get_window_extent(renderer).padded(MARKER_CLEARANCE if line.reference_name in larger else 1)      # a marker has a radius
                 inside = _points_inside(points, box)
                 crossings = sum(1 for other in lines if other is not line and (
                     box.x0 <= positions[id(other)][0] <= box.x1 if other.reference_vertical else box.y0 <= positions[id(other)][1] <= box.y1))
-                outside = _leaves(frame, box)
-                score = int(inside.sum()) + 1000 * sum(box.overlaps(b) for b in blocked) + 50 * crossings + 500 * outside + .01 * rank
+                outside = _leaves(frame, text.get_window_extent(renderer) if line.reference_name in larger else box)      # its clearance may reach the frame
+                covered = int(inside.sum()) + 1000 * sum(box.overlaps(b) for b in blocked) + 50 * crossings * (not line.reference_vertical) + 500 * outside
+                score = covered + 50 * crossings * line.reference_vertical + .01 * rank + (1e6 if line.reference_name in clean_only and covered else 0)      # a vertical name may cross a horizontal line
+                if line.reference_name in below and place['va'] == 'top' and place['y'] != .99:      # below its line: worth a few covered points
+                    score -= BELOW_THE_LINE_BONUS
+                if line.reference_name in larger and place['y'] == .99:      # far from its line: only when beside it covers much more
+                    score += TOP_OF_THE_PANEL_PENALTY
                 if best is None or score < best[0]:
                     if best is not None:
                         best[1].remove()
-                    best = (score, text, box)
+                    best = (score, text, box, covered)
                 else:
                     text.remove()
             blocked.append(best[2])
+            written.append(best[1])
+            clean = clean and (best[3] == 0 or line.reference_name not in decisive)
+    return clean, written
+
+
+def largest_clean_reference_names(fig: Figure, names: Collection[str], must_be_clean: Collection[str], *, fontsize: float, at_most: float, at_least: float = 1.0,
+                                  below: Collection[str] = (), step: float = .93) -> float:
+    """Write the reference lines' names, those in ``names`` by one factor, the largest at which those in ``must_be_clean`` stand clear, the others in a clear place if there is one
+    (:func:`name_reference_lines` with ``clean_only``): the factor of ``fontsize`` falls from ``at_most`` by ``step`` to ``at_least``, where the names are written however they stand.
+    Returns the factor."""
+    factor = at_most
+    while factor > at_least:
+        clean, written = name_reference_lines(fig, fontsize=fontsize, larger={name: factor for name in names}, below=below, clean_only=names, decisive=must_be_clean)
+        if clean:
+            return factor
+        for text in written:
+            text.remove()
+        factor *= step
+    name_reference_lines(fig, fontsize=fontsize, larger={name: at_least for name in names}, below=below)
+    return at_least
 
 
 # The gid of a point label (the HCI thresholds), and its places by the point, best first: (dx, dy) in points and the alignment.
@@ -738,7 +812,7 @@ def loglog(ax: Axes, xlabel: str, ylabel: str, *, chem: float | None = None) -> 
     if high > 10 * low:
         ax.xaxis.set_minor_formatter(NullFormatter())
     if chem:
-        reference_line(ax, chem, 'Chemical accuracy', vertical=False)
+        reference_line(ax, chem, CHEMICAL_ACCURACY, vertical=False)
 
 
 def width_of(fig: Figure, artist: Artist) -> float:

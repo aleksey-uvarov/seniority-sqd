@@ -201,6 +201,41 @@ def grow_pyci_hci_singlet(fcidump_path, occs, eps, seed="hf", fe1_orbs=DEFAULT_F
     return pd.DataFrame({"num_dets": sizes, "energy": energies}), wfn, vector
 
 
+def grow_pyci_hci_spin_completed(fcidump_path, occs, eps, seed="hf", fe1_orbs=DEFAULT_FE1_ORBS,
+                                 fe2_orbs=DEFAULT_FE2_ORBS, tol=1.0e-9):
+    """grow_pyci_hci with the determinant set spin completed (spin_complete_pyci) after every pyci.add_hci (owner, 2026-12-11): the
+    selection sees the completed set. The solve is PyCI's lowest root of any spin, as grow_pyci_hci, not the singlet of
+    grow_pyci_hci_singlet. Stops when an iteration adds nothing; the dimension is the completed one. Compared with completing the
+    plain set afterwards, the sets are 20-25 % smaller at equal eps on [2Fe-2S] and the same on N2 10o
+    (experiments/determinant_set_comparison_2026-12-10/in_loop_spin_completion_check.py)."""
+    ham = pyci.hamiltonian(str(fcidump_path))
+    wfn = pyci.fullci_wfn(ham.nbasis, *occs)
+    if seed == "hf":
+        wfn.add_hartreefock_det()
+    elif seed == "af":
+        alpha_up, beta_dn, alpha_dn, beta_up = af_seed_bits(fe1_orbs, fe2_orbs)
+        wfn.add_det([alpha_up, beta_dn])
+        wfn.add_det([alpha_dn, beta_up])
+    else:
+        raise ValueError(f"unknown seed {seed!r}, expected 'hf' or 'af'")
+    done = set()
+    spin_complete_pyci(wfn, done)
+    op = pyci.sparse_op(ham, wfn)
+    e_vals, e_vecs = op.solve(n=1, tol=tol)
+    sizes, energies = [len(wfn)], [e_vals[0]]
+    while True:
+        before = len(wfn)
+        pyci.add_hci(ham, wfn, e_vecs[0], eps=eps)
+        spin_complete_pyci(wfn, done)
+        if len(wfn) == before:
+            break
+        op.update(ham, wfn)
+        e_vals, e_vecs = op.solve(n=1, tol=tol)
+        sizes.append(len(wfn))
+        energies.append(e_vals[0])
+    return pd.DataFrame({"num_dets": sizes, "energy": energies}), wfn, e_vecs[0]
+
+
 def run_pyci_hci_convergence_curve(fcidump_path, occs, eps_list, seed="hf",
                                     fe1_orbs=DEFAULT_FE1_ORBS, fe2_orbs=DEFAULT_FE2_ORBS,
                                     tol=1.0e-9):

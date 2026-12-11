@@ -298,14 +298,16 @@ def _unmarked_cells(data: pd.DataFrame) -> pd.DataFrame:
 
 
 def _hci_tables(study: Study, settings: Mapping[str, Any], refs: Mapping[str, SystemReference], output: Path) -> pd.DataFrame:
-    """Write csv/hci.csv and, with ``[benchmark.hci] singlet``, csv/hci_singlet.csv; returns the HCI grid."""
+    """Write csv/hci.csv and, with ``[benchmark.hci] singlet`` or ``spin_completion_every_iteration``, csv/hci_singlet.csv or csv/hci_completed.csv;
+    returns the HCI grid."""
     csv = output / 'csv'
     hci_variants = hci(study, settings.get('hci'), refs, output)
     hci_variants.to_csv(csv / 'hci.csv', index=False)
-    # the singlet-enforced grid is a table of its own, so every comparison with HCI still reads hci.csv
-    (csv / 'hci_singlet.csv').unlink(missing_ok=True)
-    if (settings.get('hci') or {}).get('singlet', False):
-        hci(study, settings['hci'], refs, output, singlet=True).to_csv(csv / 'hci_singlet.csv', index=False)
+    # the other spin kinds are tables of their own, so every comparison with HCI still reads hci.csv
+    for spin, flag in (('singlet', 'singlet'), ('completed', 'spin_completion_every_iteration')):
+        (csv / f'hci_{spin}.csv').unlink(missing_ok=True)
+        if (settings.get('hci') or {}).get(flag, False):
+            hci(study, settings['hci'], refs, output, spin=spin).to_csv(csv / f'hci_{spin}.csv', index=False)
     return hci_variants
 
 

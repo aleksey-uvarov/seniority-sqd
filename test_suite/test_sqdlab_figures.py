@@ -441,6 +441,43 @@ def test_hci_is_drawn_with_and_without_the_singlet_enforced_and_the_any_spin_cac
         assert len(baselines.cached_curve(path, system, settings, 'hf', cached)) == 1
 
 
+def test_hci_spin_completed_every_iteration_is_a_third_curve_with_its_own_cache_key_and_the_others_keep_theirs(tmp_path):
+    # owner, 2026-12-11: HCI with the determinant set spin completed after every iteration (any-spin root), drawn beside the plain curve
+    import hashlib
+    import json
+    from unittest import mock
+    import matplotlib.pyplot as plt
+    from sqdlab import baselines
+    (tmp_path / 'csv').mkdir()
+    points = pd.DataFrame({'system': ['1.10'] * 2, 'frame': ['HF'] * 2, 'seed': ['hf'] * 2, 'eps': [1e-3, 1e-4], 'dim': [100, 1000], 'E': [-1., -1.1], 'err': [1e-2, 1e-3]})
+    points.to_csv(tmp_path / 'csv' / 'hci.csv', index=False)
+    points.assign(dim=[140, 1300], err=[.8e-2, .7e-3]).to_csv(tmp_path / 'csv' / 'hci_completed.csv', index=False)
+    drawn = figures_shared.figure_hci(tmp_path)
+    assert sorted(drawn.spin.unique()) == ['any', 'completed'] and len(drawn) == 4
+    fig, ax = plt.subplots()
+    figures_shared.hci_curves(ax, drawn)
+    lines = {line.get_label(): line for line in ax.get_lines()}
+    plt.close(fig)
+    completed, = (line for label, line in lines.items() if 'spin completed every iteration' in label)
+    assert completed.get_linestyle() == '-.' and list(completed.get_xdata()) == [140, 1300] and any('lowest root of any spin' in label for label in lines)
+    # every spin kind has a cache key of its own, the any-spin and singlet ones as before the completed kind existed
+    path = tmp_path / 'FCIDUMP'
+    path.write_text('x')
+    system, settings = SimpleNamespace(nelec=(5, 5), af_blocks=None), {'eps': [1e-3], 'tol': 1e-9}
+    identity = {'sha256': hashlib.sha256(b'x').hexdigest(), 'nelec': (5, 5), 'eps': [1e-3], 'seed': 'hf', 'blocks': None, 'tol': 1e-9, 'version': baselines.CACHE_VERSION}
+    cached = tmp_path / 'cache'
+    cached.mkdir()
+    pd.DataFrame({'num_sds': [1], 'energy': [-1.], 'eps': [1e-3], 'iteration': [0]}).to_csv(
+        cached / f'{hashlib.sha256(json.dumps({**identity, "spin": "singlet"}, sort_keys=True).encode()).hexdigest()}.csv', index=False)
+    trajectory = pd.DataFrame({'num_dets': [1, 5], 'energy': [-1., -1.5]})
+    with mock.patch('experiments.fe2s2_hci_seed_comparison.grow_pyci_hci_singlet', side_effect=AssertionError('recomputed')), \
+            mock.patch('experiments.fe2s2_hci_seed_comparison.grow_pyci_hci_spin_completed', return_value=(trajectory, None, None)) as grown:
+        assert len(baselines.cached_curve(path, system, settings, 'hf', cached, spin='singlet')) == 1
+        assert baselines.cached_curve(path, system, settings, 'hf', cached, spin='completed').num_sds.tolist() == [1, 5] and grown.call_count == 1
+        baselines.cached_curve(path, system, settings, 'hf', cached, spin='completed')
+        assert grown.call_count == 1          # the second call reads the cache
+
+
 GRID_STUDY = 'studies/n2_10o_rounds_and_shots_decided_during_the_run_grid.toml'
 
 

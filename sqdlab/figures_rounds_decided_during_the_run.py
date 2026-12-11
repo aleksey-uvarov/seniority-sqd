@@ -808,7 +808,7 @@ RATIO_DENOMINATORS = {'energy_for_the_shots': "the stored fixed-N headline's err
 RATIO_QUANTITIES = (('error_after_rotation', 'Error after rotation'),
                     ('energy_for_the_shots', 'Error / headline error\nat the same shots'),
                     ('energy_for_the_dimension_against_the_headline', 'Error / headline error\nat the same dimension'),
-                    ('shots_used', 'Total shots of the run'), ('dimension', 'Subspace dimension (SDs)'))
+                    ('shots_used', 'Total shots of the run'), ('dimension', 'Subspace dimension'))
 
 
 def ratio_axis(ax: Axes, ylabel: str) -> None:
