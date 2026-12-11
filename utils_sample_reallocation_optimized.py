@@ -60,6 +60,7 @@ class ReoptScorerArgs:
     explicit_access_to_qsense_amplitudes: bool = True  # if True, make_en_scorer weights each unseen det's EN correction by its true sampling probability; if False, every unseen det is weighted equally (an ablation -- only consulted by the oracle EN scorer, not the oracle-free EN-bandit variants)
     residual_of_round: Dict[str, Any] = field(default_factory=dict)  # round_residual_outside_bag's last result and its key: admission and the allocation scorer of a round share one H|psi_0>
     orbital_window: Optional[Tuple[int, int]] = None  # (lowest, highest) orbital of the run's determinant space when it is narrower than the FCIDUMP's: residual_outside_bag then keeps only determinants inside it (sector admission; None: every generated determinant)
+    residual_outside_bag_of_round: Optional[Callable[[List[Any], np.ndarray], ResidualOutsideBag]] = None  # (bag, psi_0) -> residual_outside_bag's result, computed another way (O-67); None: residual_outside_bag
 
 
 @dataclass
@@ -1151,7 +1152,6 @@ def residual_outside_bag(bag: List[Any], psi0: np.ndarray, fcidump_path: str, ne
     placed above it); they carry the open-shell pattern of a sector of the window without being determinants any of its
     states can hold, so a run confined to a window must not count them in that sector's D_res."""
     import pyci
-    from scipy.sparse import _sparsetools
 
     ham = _pyci_hamiltonian(fcidump_path)
     if ham.nbasis > 64:
@@ -1172,11 +1172,23 @@ def residual_outside_bag(bag: List[Any], psi0: np.ndarray, fcidump_path: str, ne
     del wfn
     strings = determinants[n_bag:, :, 0]                             # (generated, alpha/beta) bit strings
     values = np.zeros(len(strings))                                  # sum_I H_DI c_I, PyCI's phase convention
-    rows = rows_per_operator or max(n_bag, 1)
-    for first in range(0, n_bag, rows):
-        last = min(first + rows, n_bag)
+    add_bag_rows_to_residual(ham, n_up, n_dn, determinants[:n_bag], determinants[n_bag:], psi0, values, rows_per_operator)
+    return outside_bag_result(strings, values, ham.nbasis, orbital_window, bag_occupations)
+
+
+def add_bag_rows_to_residual(ham: Any, n_up: int, n_dn: int, row_determinants: np.ndarray,
+                             generated_determinants: np.ndarray, psi0_of_rows: np.ndarray, values: np.ndarray,
+                             rows_per_operator: Optional[int]) -> None:
+    """values[D] += H_DI c_I over the given bag rows I in order; D indexes generated_determinants (bug ledger O-67)."""
+    import pyci
+    from scipy.sparse import _sparsetools
+
+    n_rows = len(row_determinants)
+    rows = rows_per_operator or max(n_rows, 1)
+    for first in range(0, n_rows, rows):
+        last = min(first + rows, n_rows)
         # PyCI's operator takes its rows from the front of a wave function: the block, then every generated determinant
-        block = pyci.fullci_wfn(ham.nbasis, n_up, n_dn, np.concatenate([determinants[first:last], determinants[n_bag:]]))
+        block = pyci.fullci_wfn(ham.nbasis, n_up, n_dn, np.concatenate([row_determinants[first:last], generated_determinants]))
         # symmetric=False: PyCI 0.6 would otherwise store only the lower triangle (see pyci_coupling_to_bag)
         op = pyci.sparse_op(ham, block, nrow=last - first, ncol=len(block), symmetric=False)
         data, destination, row_start = op.data(), op.indices() - (last - first), op.indptr()
@@ -1186,12 +1198,17 @@ def residual_outside_bag(bag: List[Any], psi0: np.ndarray, fcidump_path: str, ne
         # SciPy's own loop (a product of each block added afterwards would round differently and depend on the blocks)
         _sparsetools.csc_matvec(len(values), last - first, np.searchsorted(kept, row_start).astype(np.int64),
                                 destination[kept].astype(np.int64), np.ascontiguousarray(data[kept], dtype=float),
-                                np.ascontiguousarray(psi0[first:last]), values)
-    orbitals = np.arange(ham.nbasis, dtype=np.uint64)
+                                np.ascontiguousarray(psi0_of_rows[first:last]), values)
+
+
+def outside_bag_result(strings: np.ndarray, values: np.ndarray, nbasis: int, orbital_window: Optional[Tuple[int, int]],
+                       bag_occupations: np.ndarray) -> ResidualOutsideBag:
+    """residual_outside_bag's result from the generated determinants' (alpha, beta) strings and their sum_I H_DI c_I."""
+    orbitals = np.arange(nbasis, dtype=np.uint64)
     passes = []          # (decimals, sectors, residual) of a slice of the generated determinants: the occupation matrix of
     for first in range(0, max(len(strings), 1), RESIDUAL_DETERMINANTS_PER_PASS):      # millions of them would be gigabytes
         part = strings[first:first + RESIDUAL_DETERMINANTS_PER_PASS]
-        occupations = np.zeros((len(part), 2 * ham.nbasis), dtype=np.int8)
+        occupations = np.zeros((len(part), 2 * nbasis), dtype=np.int8)
         occupations[:, 0::2] = (part[:, :1] >> orbitals) & np.uint64(1)
         occupations[:, 1::2] = (part[:, 1:] >> orbitals) & np.uint64(1)
         # H_interleaved = D H_pyci D and psi0_interleaved = D psi0, so r_interleaved = D (H_pyci psi0) (ucsf_support_residuals)
@@ -1230,7 +1247,10 @@ def round_residual_outside_bag(args: ReoptScorerArgs, bag: List[Any], E0: float,
         return stored["value"]
     key = (len(bag), float(E0), np.asarray(psi0, dtype=float).tobytes())
     if stored.get("key") != key:
-        stored.update(key=key, value=residual_outside_bag(bag, psi0, args.fcidump_path, args.nelec, args.orbital_window))
+        if args.residual_outside_bag_of_round is not None:
+            stored.update(key=key, value=args.residual_outside_bag_of_round(bag, psi0))
+        else:
+            stored.update(key=key, value=residual_outside_bag(bag, psi0, args.fcidump_path, args.nelec, args.orbital_window))
     # the objects are held, so their ids cannot be reused by other arrays while stored
     stored.update(psi0=psi0, bag=bag, bag_length=len(bag), E0=float(E0))
     return stored["value"]

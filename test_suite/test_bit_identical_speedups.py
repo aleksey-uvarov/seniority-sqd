@@ -100,7 +100,7 @@ def test_filled_diagonal_cache_returns_the_values_computed_one_at_a_time():
 def test_round_residual_is_reused_for_the_same_objects_and_recomputed_otherwise(monkeypatch):
     calls = []
     monkeypatch.setattr(sampler, "residual_outside_bag", lambda bag, psi0, *rest: calls.append(psi0.copy()) or object())
-    args = SimpleNamespace(residual_of_round={}, fcidump_path="", nelec=2, orbital_window=None)
+    args = SimpleNamespace(residual_of_round={}, fcidump_path="", nelec=2, orbital_window=None, residual_outside_bag_of_round=None)
     bag, psi0 = [1, 2, 3], np.array([0.6, 0.0, 0.8])
     first = sampler.round_residual_outside_bag(args, bag, -1.0, psi0)
     assert sampler.round_residual_outside_bag(args, bag, -1.0, psi0) is first and len(calls) == 1
@@ -140,3 +140,42 @@ def test_prefilter_says_no_only_when_the_space_is_the_reference_alone():
         for i, a in itertools.permutations(range(norb), 2):
             space, _ = u.make_pair_ex_space_fast([det], [get_on_idx(det)], np.array([1.0]), [[i, a]])
             assert screen.group_can_excite([[[i, a]]]) == (len(space) > 1), (det, i, a)
+
+
+def generators_by_setitem(list_iapair: list, list_basis: list, list_iapair_st_pairs: list) -> list:
+    """make_iapair_genmat_fast before 2026-12-10: one CSR __setitem__ per element (checks and debug prints dropped)."""
+    from scipy.sparse import csr_matrix
+    list_genmat = []
+    for pairs in list_iapair:
+        genmat = csr_matrix((len(list_basis), len(list_basis)))
+        for pair in pairs:
+            states_coupled = next((item[1:] for item in list_iapair_st_pairs if item[0] == pair), None)
+            for states_pair in states_coupled or []:
+                genmat[states_pair[0], states_pair[1]] = 1.0
+                genmat[states_pair[1], states_pair[0]] = -1.0
+        list_genmat.append(genmat)
+    return list_genmat
+
+
+def test_generators_built_from_lists_equal_the_setitem_build_to_the_pickle_byte():
+    import pickle
+    import warnings
+    from open_shell_sectors import sector_csf
+    norb, nelec = 6, 6
+    single = [[[i, a]] for i in range(norb) for a in range(norb) if i < a]
+    grouped = [[[0, 3], [1, 4]], [[0, 4], [0, 5]], [[1, 3], [2, 3]], [[2, 5]]]      # a later pair may set a position again
+    nonzeros = 0
+    for mask in (0b0, 0b11, 0b101000, 0b1111, 0b110011):
+        csf, _ = sector_csf(mask, norb, nelec, 0, norb - 1)
+        for groups in (single, grouped):
+            space, combinations = u.make_pair_ex_space_fast(csf[0], csf[1], csf[2], [p for pairs in groups for p in pairs])
+            st_pairs = u.make_Hmat_diagonal_space(None, None, None, space, combinations, False, False)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")      # the reference's SparseEfficiencyWarning
+                reference = generators_by_setitem(groups, space, st_pairs)
+            built = u.make_iapair_genmat_fast(groups, space, st_pairs, False)
+            assert len(built) == len(reference)
+            nonzeros += sum(g.nnz for g in built)
+            for g, h in zip(built, reference):
+                assert pickle.dumps(g) == pickle.dumps(h)
+    assert nonzeros > 0

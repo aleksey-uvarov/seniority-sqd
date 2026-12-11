@@ -1,4 +1,8 @@
 import argparse
+import hashlib
+import json
+import os
+import re
 import numpy as np
 import pyscf
 import pyscf.ao2mo
@@ -229,112 +233,67 @@ def ucj_interaction_pairs(connectivity: str, norb: int) -> Optional[tuple]:
     raise ValueError(f"unknown connectivity {connectivity}")
 
 
-if __name__=="__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("fcidump", help="Path to the FCIDUMP file")
-    parser.add_argument("ccsd_t1", help="Path to the CCSD T1 file")
-    parser.add_argument("ccsd_t2", help="Path to the CCSD T2 file")
-    parser.add_argument("--ccsd_preparation", help="CCSD bundle with reference-to-input basis rotation")
-    parser.add_argument("--allow_nonconverged_ccsd", action="store_true")
-    parser.add_argument("--reps", help="Size of the UCJ ansatz", type=int, default=1)
-    parser.add_argument("--ucj_interaction_pairs_connectivity", choices=["all_to_all", "square_lattice", "heavy_hex"],
-                        default="all_to_all",
-                        help="Diagonal-Coulomb pairs kept (LUCJ); all_to_all is the UCJ ansatz. Without "
-                             "--ucj_compressed_double_factorization the other entries are zeroed after the exact factorization")
-    parser.add_argument("--ucj_compressed_double_factorization", action="store_true",
-                        help="Refit the n_reps-term factorization of t2 (ffsim optimize=True, default optimizer settings)")
-    parser.add_argument("--shots", help="Number of measurements", type=int, default=1000)
-    parser.add_argument("--seed", help="RNG seed", type=int, default=None)
-    parser.add_argument("--eigensolver_tol", type=float, default=None,
-                        help="Tolerance for initial and rotated solves; omitted preserves solver defaults")
-    parser.add_argument("--pick_top_sds", help="Use deterministic choice of SDs",
-                        action="store_true")
-    parser.add_argument("--split_spins", help="Treat alpha and beta configurations separately",
-                        action="store_true")
-    parser.add_argument("--pool_alpha_and_beta_strings", action="store_true",
-                        help="With --split_spins: diagonalize in U x U, U = the sorted union of the sampled alpha and beta strings, "
-                             "used for both spins (the space of Robledo-Moreno et al. 2025, 'Conservation of spin'; qiskit-addon-sqd "
-                             "bitstring_matrix_to_ci_strs(open_shell=False)), instead of A x B. The recipe's soft singlet constraint "
-                             "is --soft_singlet_penalty. Off unless given")
-    parser.add_argument("--soft_singlet_penalty", type=soft_singlet_penalty_argument, default=None,
-                        help=f"lambda (Ha) of the published recipe's soft singlet constraint: the lowest root of H + lambda (S^2)^2, "
-                             f"S^2 restricted to the solved space (the product of strings, or the sampled determinants without "
-                             f"--split_spins), its <H> reported (Robledo-Moreno et al. 2025, Eq. 12). Default "
-                             f"{DEFAULT_SOFT_SINGLET_PENALTY}; 'none' or 0: the lowest root of any spin (the stored runs). Other spins "
-                             f"penalized, not excluded: check <S^2> (the [SPIN] line). Refused with --rotate_orbitals")
-    parser.add_argument("--sample_only", help="Only sample SDs without diagonalization",
-                        action="store_true")
-    parser.add_argument("--sample_output", help="File to dump the sampled Slater determinants",
-                        type=str, default=None)
-    parser.add_argument(
-        "--rotate_orbitals",
-        help=(
-            "After the final diagonalization, extract RDMs, optimize an orbital "
-            "rotation minimizing the frozen-RDM energy, and re-diagonalize in the "
-            "same sampled subspace with the rotated integrals (guaranteed to not "
-            "increase the energy). Writes a rotated FCIDUMP + orbital-energy "
-            "sidecar to --rotation_output_dir. The energy printed to stdout is "
-            "still the unrotated one; the rotated result is logged to stderr. "
-            "Not implemented with --split_spins."
-        ),
-        action="store_true",
-    )
-    parser.add_argument(
-        "--rotation_gradient_method",
-        help=(
-            "Gradient for the orbital-rotation optimizer. 'fd' (default, "
-            "recommended): scipy's numerical differentiation of the exact "
-            "frozen-RDM energy. 'analytical': the generalized-Fock gradient, "
-            "exact only at kappa=0 -- never increases the energy (line-search "
-            "safe) but can converge to a materially worse local minimum than "
-            "'fd' on realistic (non-contiguous) determinant subspaces."
-        ),
-        type=str, choices=["fd", "analytical"], default="fd",
-    )
-    parser.add_argument(
-        "--rotation_max_macro",
-        help="Max micro-CASSCF (rotate + re-diag) cycles. Default 1 reproduces "
-             "the original single-shot rotate-then-re-diag behavior; pass a "
-             "larger value to alternate multiple cycles (each logged to stderr "
-             "as it runs), monotonically lowering the energy further.",
-        type=int, default=1,
-    )
-    parser.add_argument(
-        "--rotation_output_dir",
-        help="Directory for the rotated FCIDUMP + orbital-energy sidecar (only used with --rotate_orbitals).",
-        type=str, default=".",
-    )
+SAMPLE_IDENTITY_SUFFIX = ".identity.json"
 
-    args = parser.parse_args()
-    if args.eigensolver_tol is not None and (not np.isfinite(args.eigensolver_tol) or args.eigensolver_tol <= 0):
-        parser.error("--eigensolver_tol must be finite and positive")
-    if args.pool_alpha_and_beta_strings and not args.split_spins:
-        parser.error("--pool_alpha_and_beta_strings needs --split_spins (it pools the strings of the alpha x beta product)")
-    if args.rotate_orbitals and resolved_soft_singlet_penalty(args.soft_singlet_penalty) is not None:
-        parser.error("--rotate_orbitals re-solves for the root of any spin: pass --soft_singlet_penalty none with it")
 
-    mol_data = ffsim.MolecularData.from_fcidump(args.fcidump)
-    norb = mol_data.norb
-    nelec = mol_data.nelec
+def sha256_of(path: str) -> str:
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
 
-    if nelec[0] != nelec[1] and args.split_spins:
-        raise NotImplementedError()
 
-    if args.rotate_orbitals and args.split_spins:
-        raise NotImplementedError("--rotate_orbitals is not implemented with --split_spins.")
+def sample_identity(args: argparse.Namespace) -> dict:
+    """What fixes the drawn determinants: Hamiltonian, CCSD input, UCJ ansatz and draw. The solve is not part of it."""
+    ccsd_files = [args.ccsd_preparation] if args.ccsd_preparation else [args.ccsd_t1, args.ccsd_t2]
+    return dict(fcidump_sha256=sha256_of(args.fcidump), ccsd_sha256=[sha256_of(f) for f in ccsd_files], reps=args.reps,
+                connectivity=args.ucj_interaction_pairs_connectivity,
+                compressed_double_factorization=args.ucj_compressed_double_factorization,
+                shots=args.shots, seed=args.seed, pick_top_sds=args.pick_top_sds)
 
-    if args.rotate_orbitals and nelec[0] != nelec[1]:
-        raise NotImplementedError(
-            "--rotate_orbitals is not implemented for open-shell systems "
-            "(write_rotated_fcidump always writes MS2=0)."
-        )
 
-    if args.rotate_orbitals and args.rotation_max_macro < 1:
-        raise ValueError("--rotation_max_macro must be >= 1.")
+def write_whole_or_not_at_all(path: str, text: str) -> None:
+    temporary = f"{path}.{os.getpid()}.tmp"
+    with open(temporary, "w") as f:
+        f.write(text)
+    os.replace(temporary, path)
 
-    mol_hamiltonian = mol_data.hamiltonian
-    hamiltonian = ffsim.linear_operator(mol_hamiltonian, norb=norb, nelec=nelec)
 
+def write_sample(path: str, strings: list, identity: dict) -> None:
+    """The sampled determinants, one interleaved occupation array per line, and their identity beside them (written first)."""
+    write_whole_or_not_at_all(path + SAMPLE_IDENTITY_SUFFIX, json.dumps(identity, indent=1) + "\n")
+    write_whole_or_not_at_all(path, "".join(f"{bitstring_to_array(revert_and_interleave(s))}\n" for s in strings))
+
+
+def read_sample(path: str, identity: dict, norb: int, nelec: tuple) -> list:
+    """(alpha, beta) integer strings of a --sample_output file, in its order. Refused unless its identity file matches ``identity``."""
+    stored = read_sample_identity(path)
+    differing = sorted(k for k in set(stored) | set(identity) if stored.get(k) != identity.get(k))
+    if differing:
+        raise ValueError(f"{path} was drawn with other settings: {differing}")
+    return sample_determinants(path, norb, nelec)
+
+
+def read_sample_identity(path: str) -> dict:
+    """The identity file beside a --sample_output file."""
+    identity_path = path + SAMPLE_IDENTITY_SUFFIX
+    if not os.path.exists(identity_path):
+        raise ValueError(f"{path} has no {SAMPLE_IDENTITY_SUFFIX} file beside it, so what it was drawn from is unknown")
+    with open(identity_path) as f:
+        return json.load(f)
+
+
+def sample_determinants(path: str, norb: int, nelec: tuple) -> list:
+    """(alpha, beta) integer strings of a --sample_output file, bit p set for spatial orbital p (PyCI's convention), in its order."""
+    with open(path) as f:
+        occupations = np.array(re.findall(r"[01]", f.read()), dtype=np.int64).reshape(-1, 2 * norb)   # robust to wrapped lines
+    weights = 1 << np.arange(norb, dtype=np.int64)
+    alpha, beta = occupations[:, 0::2] @ weights, occupations[:, 1::2] @ weights
+    if (occupations[:, 0::2].sum(axis=1) != nelec[0]).any() or (occupations[:, 1::2].sum(axis=1) != nelec[1]).any():
+        raise ValueError(f"{path} holds a determinant that does not have {nelec} electrons")
+    return list(zip(alpha.tolist(), beta.tolist()))
+
+
+def draw_from_ucj_circuit(args: argparse.Namespace, norb: int, nelec: tuple) -> list:
+    """ffsim STRING bitstrings of the distinct determinants drawn from the UCJ circuit state (the costly part of a run)."""
     if args.ccsd_preparation:
         from sqdlab.prepare_ucj import load_preparation
         t1, t2, reference_to_input, preparation = load_preparation(
@@ -382,21 +341,142 @@ if __name__=="__main__":
     strings = ffsim.addresses_to_strings(
         chosen_amplitudes, norb=norb, nelec=nelec, bitstring_type=ffsim.BitstringType.STRING
     )
-    print("Unique strings sampled:", len(chosen_amplitudes))
+    return strings
 
-    ci_dets = [ffsim_string_to_alpha_beta(x, norb) for x in strings]
-    if args.sample_only:
-        print(f"Writing {len(strings)} unique sampled SDs to {args.sample_output}")
-        with open(args.sample_output, "w") as f:
-            for s in strings:
-                s_converted = bitstring_to_array(revert_and_interleave(s))
-                f.write(f"{s_converted}\n")
-        #     for a, b in ci_dets:
-        #         # a_str, b_str = spinorb_to_ab_bitstrings(sd[0][0])
-        #         f.write(f"[{a}, {b}]\n")
-        #     # for sd in strings:
-        #     #     f.write(f"{sd[0][0]}\n")
-        exit(0)
+
+
+if __name__=="__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("fcidump", help="Path to the FCIDUMP file")
+    parser.add_argument("ccsd_t1", help="Path to the CCSD T1 file")
+    parser.add_argument("ccsd_t2", help="Path to the CCSD T2 file")
+    parser.add_argument("--ccsd_preparation", help="CCSD bundle with reference-to-input basis rotation")
+    parser.add_argument("--allow_nonconverged_ccsd", action="store_true")
+    parser.add_argument("--reps", help="Size of the UCJ ansatz", type=int, default=1)
+    parser.add_argument("--ucj_interaction_pairs_connectivity", choices=["all_to_all", "square_lattice", "heavy_hex"],
+                        default="all_to_all",
+                        help="Diagonal-Coulomb pairs kept (LUCJ); all_to_all is the UCJ ansatz. Without "
+                             "--ucj_compressed_double_factorization the other entries are zeroed after the exact factorization")
+    parser.add_argument("--ucj_compressed_double_factorization", action="store_true",
+                        help="Refit the n_reps-term factorization of t2 (ffsim optimize=True, default optimizer settings)")
+    parser.add_argument("--shots", help="Number of measurements", type=int, default=1000)
+    parser.add_argument("--seed", help="RNG seed", type=int, default=None)
+    parser.add_argument("--eigensolver_tol", type=float, default=None,
+                        help="Tolerance for initial and rotated solves; omitted preserves solver defaults")
+    parser.add_argument("--pick_top_sds", help="Use deterministic choice of SDs",
+                        action="store_true")
+    parser.add_argument("--split_spins", help="Treat alpha and beta configurations separately",
+                        action="store_true")
+    parser.add_argument("--pool_alpha_and_beta_strings", action="store_true",
+                        help="With --split_spins: diagonalize in U x U, U = the sorted union of the sampled alpha and beta strings, "
+                             "used for both spins (the space of Robledo-Moreno et al. 2025, 'Conservation of spin'; qiskit-addon-sqd "
+                             "bitstring_matrix_to_ci_strs(open_shell=False)), instead of A x B. The recipe's soft singlet constraint "
+                             "is --soft_singlet_penalty. Off unless given")
+    parser.add_argument("--soft_singlet_penalty", type=soft_singlet_penalty_argument, default=None,
+                        help=f"lambda (Ha) of the published recipe's soft singlet constraint: the lowest root of H + lambda (S^2)^2, "
+                             f"S^2 restricted to the solved space (the product of strings, or the sampled determinants without "
+                             f"--split_spins), its <H> reported (Robledo-Moreno et al. 2025, Eq. 12). Default "
+                             f"{DEFAULT_SOFT_SINGLET_PENALTY}; 'none' or 0: the lowest root of any spin (the stored runs). Other spins "
+                             f"penalized, not excluded: check <S^2> (the [SPIN] line). Refused with --rotate_orbitals")
+    parser.add_argument("--sample_only", help="Only sample SDs without diagonalization",
+                        action="store_true")
+    parser.add_argument("--sample_output", help="File to dump the sampled Slater determinants, with its identity file "
+                        "(<file>.identity.json: FCIDUMP, CCSD input, reps, shots, seed) beside it. Without --sample_only the run "
+                        "goes on to diagonalize",
+                        type=str, default=None)
+    parser.add_argument("--sample_input", type=str, default=None,
+                        help="Read the sampled Slater determinants of a --sample_output file instead of building the UCJ circuit "
+                             "and drawing, refused unless its identity file matches this run's FCIDUMP, CCSD input, reps, shots "
+                             "and seed. Same determinants in the same order, so the result is the same. ALWAYS PREFER IT: when an "
+                             "ancestor run with the same seed and configuration (differing only after the draw: split_spins, "
+                             "pool_alpha_and_beta_strings, soft_singlet_penalty, eigensolver_tol, rotation) stored its samples, "
+                             "read them; the circuit is the costly step")
+    parser.add_argument(
+        "--rotate_orbitals",
+        help=(
+            "After the final diagonalization, extract RDMs, optimize an orbital "
+            "rotation minimizing the frozen-RDM energy, and re-diagonalize in the "
+            "same sampled subspace with the rotated integrals (guaranteed to not "
+            "increase the energy). Writes a rotated FCIDUMP + orbital-energy "
+            "sidecar to --rotation_output_dir. The energy printed to stdout is "
+            "still the unrotated one; the rotated result is logged to stderr. "
+            "Not implemented with --split_spins."
+        ),
+        action="store_true",
+    )
+    parser.add_argument(
+        "--rotation_gradient_method",
+        help=(
+            "Gradient for the orbital-rotation optimizer. 'fd' (default, "
+            "recommended): scipy's numerical differentiation of the exact "
+            "frozen-RDM energy. 'analytical': the generalized-Fock gradient, "
+            "exact only at kappa=0 -- never increases the energy (line-search "
+            "safe) but can converge to a materially worse local minimum than "
+            "'fd' on realistic (non-contiguous) determinant subspaces."
+        ),
+        type=str, choices=["fd", "analytical"], default="fd",
+    )
+    parser.add_argument(
+        "--rotation_max_macro",
+        help="Max micro-CASSCF (rotate + re-diag) cycles. Default 1 reproduces "
+             "the original single-shot rotate-then-re-diag behavior; pass a "
+             "larger value to alternate multiple cycles (each logged to stderr "
+             "as it runs), monotonically lowering the energy further.",
+        type=int, default=1,
+    )
+    parser.add_argument(
+        "--rotation_output_dir",
+        help="Directory for the rotated FCIDUMP + orbital-energy sidecar (only used with --rotate_orbitals).",
+        type=str, default=".",
+    )
+
+    args = parser.parse_args()
+    if args.eigensolver_tol is not None and (not np.isfinite(args.eigensolver_tol) or args.eigensolver_tol <= 0):
+        parser.error("--eigensolver_tol must be finite and positive")
+    if args.pool_alpha_and_beta_strings and not args.split_spins:
+        parser.error("--pool_alpha_and_beta_strings needs --split_spins (it pools the strings of the alpha x beta product)")
+    if args.sample_input and (args.sample_output or args.sample_only):
+        parser.error("--sample_input reads a sample: it cannot be combined with --sample_output or --sample_only")
+    if args.sample_only and not args.sample_output:
+        parser.error("--sample_only needs --sample_output")
+    if args.rotate_orbitals and resolved_soft_singlet_penalty(args.soft_singlet_penalty) is not None:
+        parser.error("--rotate_orbitals re-solves for the root of any spin: pass --soft_singlet_penalty none with it")
+
+    mol_data = ffsim.MolecularData.from_fcidump(args.fcidump)
+    norb = mol_data.norb
+    nelec = mol_data.nelec
+
+    if nelec[0] != nelec[1] and args.split_spins:
+        raise NotImplementedError()
+
+    if args.rotate_orbitals and args.split_spins:
+        raise NotImplementedError("--rotate_orbitals is not implemented with --split_spins.")
+
+    if args.rotate_orbitals and nelec[0] != nelec[1]:
+        raise NotImplementedError(
+            "--rotate_orbitals is not implemented for open-shell systems "
+            "(write_rotated_fcidump always writes MS2=0)."
+        )
+
+    if args.rotate_orbitals and args.rotation_max_macro < 1:
+        raise ValueError("--rotation_max_macro must be >= 1.")
+
+    mol_hamiltonian = mol_data.hamiltonian
+    hamiltonian = ffsim.linear_operator(mol_hamiltonian, norb=norb, nelec=nelec)
+
+    if args.sample_input:
+        ci_dets = read_sample(args.sample_input, sample_identity(args), norb, nelec)
+        print("Unique strings sampled:", len(ci_dets))
+        print(f"Read {len(ci_dets)} sampled SDs from {args.sample_input}; the UCJ circuit was not built", file=sys.stderr)
+    else:
+        strings = draw_from_ucj_circuit(args, norb, nelec)
+        print("Unique strings sampled:", len(strings))
+        ci_dets = [ffsim_string_to_alpha_beta(x, norb) for x in strings]
+        if args.sample_output:
+            print(f"Writing {len(strings)} unique sampled SDs to {args.sample_output}")
+            write_sample(args.sample_output, strings, sample_identity(args))
+        if args.sample_only:
+            exit(0)
 
     if not args.split_spins:
         ham = pyci.hamiltonian(args.fcidump)
@@ -422,7 +502,7 @@ if __name__=="__main__":
             # so that print never lands after them and corrupts the contract.
             Enuc, obt_spatial, tbt_spatial = load_spatial_integrals_from_fcidump(args.fcidump)
 
-        print(len(chosen_amplitudes))
+        print(len(ci_dets))
         print(energy)
 
         if args.rotate_orbitals:
@@ -478,7 +558,7 @@ if __name__=="__main__":
         print(f"[SPIN] <S^2>={spin_square:.6f} soft_singlet_penalty={'none' if soft_singlet_penalty is None else soft_singlet_penalty}",
               file=sys.stderr)
         w = (energy,)
-        print(len(chosen_amplitudes))
+        print(len(ci_dets))
         print(len(ci_strs_a) * len(ci_strs_b))
         print(w[0])
 

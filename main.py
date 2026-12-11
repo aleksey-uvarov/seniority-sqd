@@ -66,6 +66,7 @@ from adaptive_round_policies import (
     shots_file_tag,
     shots_of_round_function,
     stop_reason_function,
+    stop_reason_or_a_stop_file,
 )
 from utils_sample_reallocation_optimized import (
     adaptive_sample,
@@ -84,9 +85,11 @@ from utils_sample_reallocation_optimized import (
     SECTOR_ADMISSION_SCORER,
     SECTOR_ADMISSION_SCORERS,
     SECTOR_ADMISSION_FILE_TOKENS,
+    RESIDUAL_ROWS_PER_OPERATOR,
     _spinorb_to_ab,
     open_shell_masks,
 )
+from residual_outside_bag_across_rounds import ResidualOutsideBagAcrossRounds
 from orbital_rotation_utils import pyci_spin_square, run_rotation_and_report
 
 # Total spin S of the target state: the CSFs are built with it and --enforce_spin_symmetry makes every diagonalization (the
@@ -889,6 +892,10 @@ def validate_arguments(args: Any) -> None:
         resolve_the_seed_reference_determinant(args)
     elif args.seed_reference_name is not None:
         raise ValueError(f"--seed_reference_name {args.seed_reference_name} names a --seed_reference_determinant, which is not given")
+    if not args.residual_couplings_kept_across_rounds_gib >= 0:
+        raise ValueError(f"--residual_couplings_kept_across_rounds_gib must be 0 or more, got {args.residual_couplings_kept_across_rounds_gib}")
+    if args.file_that_stops_the_rounds is not None and not ends_by_a_threshold(args):
+        raise ValueError("--file_that_stops_the_rounds needs --rounds_policy until_energy_lowering_below_threshold")
     if args.sample_only and args.sample_output is None:
         raise ValueError("--sample_only requires --sample_output")
     if args.read_only and args.read_from is None:
@@ -1069,11 +1076,14 @@ def round_schedule_options(args, target_seniorities: Optional[List[int]], nelec:
             phantom = sorted(set(initial_sectors) - set(sector_universe))
             if phantom:
                 raise ValueError(f"initial sectors {phantom} are not among the run's seniorities {sector_universe}")
+        stop_reason = stop_reason_function(args.rounds_policy, args.rounds_policy_energy_lowering_threshold)
+        if args.file_that_stops_the_rounds is not None:
+            stop_reason = stop_reason_or_a_stop_file(stop_reason, args.file_that_stops_the_rounds)
         return dict(schedule_options,
                     shots_of_round_fn=shots_of_round_function(args.shots_per_round_policy,
                                                               args.shots_per_round_policy_fixed_shots,
                                                               score_floor=args.shots_per_round_policy_score_floor),
-                    stop_reason_fn=stop_reason_function(args.rounds_policy, args.rounds_policy_energy_lowering_threshold))
+                    stop_reason_fn=stop_reason)
     if args.sector_admission_scorer is not None:
         # Round 1's active states are the seed sectors'; from round 2 on every sector H connects to psi_0 is a candidate.
         initial_sectors = seed_sector_seniorities(args)
@@ -1370,6 +1380,12 @@ def make_parser():
                              "with a score-driven --shots_per_round_policy and with neither --shots nor --adaptive_n_rounds.")
     parser.add_argument("--rounds_policy_energy_lowering_threshold", type=float, default=None,
                         help="With --rounds_policy until_energy_lowering_below_threshold (needed there): epsilon_1, Ha.")
+    parser.add_argument("--file_that_stops_the_rounds",
+                        help="With --rounds_policy until_energy_lowering_below_threshold: after each round, if this file exists "
+                             "and holds a round number the run has reached, or no number, the rounds end there as by the rule "
+                             "(stop_reason stop_file) and every output is written. While it is absent, nothing changes. For a "
+                             "long run that must stop with its energies and determinants ([2Fe-2S] (22e,16o) on a laptop).",
+                        default=None)
     parser.add_argument("--shots_per_round_policy", choices=list(SHOTS_PER_ROUND_POLICIES), default=DEFAULT_SHOTS_PER_ROUND_POLICY,
                         help="How each adaptive round's shots are set. even_split_of_total_shots (default): --shots over the "
                              "rounds. fixed_shots_to_lowest_scored_state: the lowest-scored funded state gets "
@@ -1424,6 +1440,14 @@ def make_parser():
                              "with --adaptive_sampling, every round's (needs --enrich_between_rounds), so the allocation scorer "
                              "and sector admission steer by a target-spin psi_0. Refused with --split_spins and en_bandit_block.",
                         action="store_true")
+    parser.add_argument("--residual_couplings_kept_across_rounds_gib",
+                        help="Adaptive sampling only: memory (GiB) for each bag determinant's couplings H_DI to the determinants "
+                             "outside the bag, kept from round to round so a round's residual H|psi_0> (sector admission, exact "
+                             "PT) evaluates only the new determinants' couplings. Past it, a run keeps the couplings that fit "
+                             "and evaluates the later bag determinants' every round; 0 keeps none. Results are the same to the "
+                             "last bit either way. N2 (10e,14o) 1.10 A headline cell: 1.4 GiB, sampling 1,227 -> 523 s (bug "
+                             "ledger O-67).",
+                        type=float, default=4.0)
     parser.add_argument("--first_round_uniform_frac",
                         help="Adaptive sampling only: round 1 is one uniform pool of ceil(u*N) shots over the round-1 active states "
                              "(no score exists yet), the other rounds split the rest evenly, all scorer-driven. A decimal as typed "
@@ -2372,6 +2396,10 @@ if __name__=="__main__":
                 # sector admission sums H|psi_0> by sector over the determinants of the CSF window only
                 orbital_window=(lowest_mo_csf, highest_mo_csf) if admits_sectors else None,
             )
+            if args.residual_couplings_kept_across_rounds_gib > 0:
+                scorer_args.residual_outside_bag_of_round = ResidualOutsideBagAcrossRounds(
+                    args.input, nelec, scorer_args.orbital_window, RESIDUAL_ROWS_PER_OPERATOR,
+                    int(args.residual_couplings_kept_across_rounds_gib * 2 ** 30))
 
             # built once; each scorer below that needs psi_0 takes it (it loads the Hamiltonian on its first call)
             round_diagonalizer = make_pyci_diagonalizer(args.input, nelec, total_spin=target_total_spin)

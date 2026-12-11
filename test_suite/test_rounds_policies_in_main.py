@@ -106,6 +106,51 @@ def test_a_sampling_call_and_its_post_processing_with_the_rotation_under_the_thr
     assert rotated and all("shotsbmin10f0.001" in n for n in rotated)
 
 
+def test_a_stop_file_ends_the_rounds_at_the_round_it_names_and_the_rule_still_ends_them_first(tmp_path):
+    from adaptive_round_policies import ENERGY_LOWERING_BELOW_THRESHOLD, STOP_FILE, stop_reason_or_a_stop_file
+    stop_file = tmp_path / "stop"
+    rule = stop_reason_or_a_stop_file(lambda rows: ENERGY_LOWERING_BELOW_THRESHOLD if rows[-1]["E0"] == 0 else None,
+                                      str(stop_file))
+    two_rounds = [{"E0": -1.0}, {"E0": -2.0}]
+    assert rule(two_rounds) is None                                  # no file
+    stop_file.write_text("3\n")
+    assert rule(two_rounds) is None                                  # round 3 not reached
+    stop_file.write_text("2\n")
+    assert rule(two_rounds) == STOP_FILE
+    stop_file.write_text("")
+    assert rule(two_rounds[:1]) == STOP_FILE                         # no number: after the round in progress
+    assert rule([{"E0": -1.0}, {"E0": 0}]) == ENERGY_LOWERING_BELOW_THRESHOLD
+    with pytest.raises(ValueError, match="needs --rounds_policy until_energy_lowering_below_threshold"):
+        from main import validate_arguments
+        validate_arguments(_args("--file_that_stops_the_rounds", str(stop_file)))
+
+
+@pytest.mark.skipif(not os.path.exists(BENCH_H4), reason="H4 benchmark FCIDUMP not present")
+def test_a_run_stopped_by_its_stop_file_writes_every_output_equal_to_the_same_rounds_of_the_run_without_it(tmp_path):
+    """H4: the stop file names round 1, so the run ends after it with stop_reason stop_file and writes its round files and its
+    sample; round 1's psi_0, energy and bag equal those of the same run without a stop file, which goes on to round 2 or more."""
+    import numpy as np
+    runs = {}
+    for name, extra in (("full", ()), ("stopped", ("--file_that_stops_the_rounds", str(tmp_path / "stop")))):
+        (tmp_path / "stop").write_text("1\n")
+        out = tmp_path / name
+        run = subprocess.run(_h4_command(str(BENCH_H4), out, tmp_path / f"cache_{name}", "--adaptive_sampling_scorer", "en",
+                                         "--sample_only", "--sample_output", str(out / "sampled_sds.txt"), *extra),
+                             cwd=_ROOT, capture_output=True, text=True, timeout=600)
+        assert run.returncode == 0, run.stderr[-3000:]
+        [psi0_file] = glob.glob(str(out / "round_psi0_*.npz"))
+        runs[name] = (np.load(psi0_file), open(glob.glob(str(out / "round_summary_*.csv"))[0]).read().splitlines(),
+                      os.path.exists(out / "sampled_sds.txt"))
+    (full, full_rows, _), (stopped, stopped_rows, stopped_sample) = runs["full"], runs["stopped"]
+    assert len(full_rows) >= 3 and len(stopped_rows) == 2 and stopped_rows[-1].split(",")[-1] == "stop_file"
+    assert stopped_sample and list(stopped["round"]) == [1]
+    assert stopped["energy"].tobytes() == full["energy"][:1].tobytes()
+    assert stopped["coefficients_round1"].tobytes() == full["coefficients_round1"].tobytes()
+    n = int(stopped["bag_size"][0])
+    for strings in ("alpha_strings", "beta_strings"):
+        assert stopped[strings].tobytes() == full[strings][:n].tobytes()
+
+
 def _fe2s2_admission_arguments(*extra):
     """Arguments of a [2Fe-2S] grid cell's sampling call (or --read_only call); ``extra`` replaces or adds options."""
     from main import make_parser

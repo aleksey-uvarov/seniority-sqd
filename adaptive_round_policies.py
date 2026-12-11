@@ -26,6 +26,7 @@ arguments named after the policy (--shots_per_round_policy_<parameter>, --rounds
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -35,6 +36,7 @@ import numpy as np
 ENERGY_LOWERING_BELOW_THRESHOLD = "energy_lowering_below_threshold"
 NO_SCORE_LEFT = "no_score_left"                 # the next round would fund no state: every score 0, or all below the floor
 NO_GROUND_STATE = "no_ground_state"             # the last round's diagonalization failed: nothing to score the next round against
+STOP_FILE = "stop_file"                         # main.py --file_that_stops_the_rounds: stopped by hand, with every output
 
 # The most shots one round can draw: numpy's multinomial count is an int64
 MOST_SHOTS_A_ROUND_CAN_DRAW = 2 ** 63 - 1
@@ -193,6 +195,18 @@ def stop_reason_function(policy: str, energy_lowering_threshold: float) -> StopR
     if rule is None:
         raise ValueError(f"{policy} ends no run")
     return lambda round_summary: rule(round_summary, energy_lowering_threshold)
+
+
+def stop_reason_or_a_stop_file(stop_reason: StopReason, stop_file: str) -> StopReason:
+    """``stop_reason``, else STOP_FILE once ``stop_file`` exists and holds a round number the run has reached; a file without
+    a number stops after the round in progress. The run then ends as by the rule, writing every output."""
+    def reason(round_summary: Sequence[Dict[str, Any]]) -> Optional[str]:
+        by_the_rule = stop_reason(round_summary)
+        if by_the_rule is not None or not os.path.exists(stop_file):
+            return by_the_rule
+        text = open(stop_file).read().strip()
+        return STOP_FILE if not text.isdigit() or len(round_summary) >= int(text) else None
+    return reason
 
 
 def shots_file_tag(total_shots: Optional[int], shots_per_round_policy: str, fixed_shots: Optional[int],
