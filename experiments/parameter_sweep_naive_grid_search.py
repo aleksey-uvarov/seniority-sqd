@@ -923,6 +923,8 @@ def main_command(config: Dict[str, Any], results_dir: Optional[str] = None) -> T
         cmd.extend(['--eigensolver_tol', str(config['eigensolver_tol'])])
     if config.get('csf_span_weight_threshold') is not None:
         cmd.extend(['--csf_span_weight_threshold', str(config['csf_span_weight_threshold'])])
+    if config.get('residual_couplings_kept_across_rounds_gib') is not None:
+        cmd.extend(['--residual_couplings_kept_across_rounds_gib', str(config['residual_couplings_kept_across_rounds_gib'])])
 
     # Forward the CSF/UCSF generation cache dir, if configured (see
     # csf_ucsf_cache.py) — lets identical (molecule, active-space, seniority,
@@ -2068,6 +2070,10 @@ Examples:
                              'everything directly into --output-dir.')
     parser.add_argument("--replicates", type=int, default=1,
                        help="Number of replicates for each parameter combination (default: 1)")
+    parser.add_argument('--residual-couplings-kept-across-rounds-gib', type=float, default=None,
+                        help='Forwarded to main.py --residual_couplings_kept_across_rounds_gib (memory for the couplings a '
+                             'round residual keeps; 0 keeps none). Not part of a run\'s identity: results are the same to the '
+                             'last bit. Omitted: main.py\'s own value.')
     parser.add_argument('--nparal', type=int, default=None,
                    help='OS processes per worker passed to main.py as --nparal (a nested joblib '
                         'loky pool, not threads); each of --n-jobs outer workers spawns its own '
@@ -2630,6 +2636,10 @@ if __name__ == "__main__":
 
     # Expand allocation_mode tuples into individual config keys
     configs = [expand_allocation_mode(c) for c in configs]
+    # a run-level setting like nparal, outside key_params: it changes memory and speed, never results
+    if args.residual_couplings_kept_across_rounds_gib is not None:
+        for cfg in configs:
+            cfg['residual_couplings_kept_across_rounds_gib'] = args.residual_couplings_kept_across_rounds_gib
 
     # Drop adaptive-sampling configs that are invalid or redundant:
     #

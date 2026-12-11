@@ -98,7 +98,7 @@ def extract_stretch_distance(fcidump_path: Path) -> str:
 def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, sample_only=False, sample_output_dir=None, seed=None,
                           rotate_orbitals=False, rotation_gradient_method=None, rotation_max_macro=None, rotation_output_dir=None,
                           eigensolver_tol=None, ccsd_preparation=None, allow_nonconverged_ccsd=False,
-                          pool_alpha_and_beta_strings=False, soft_singlet_penalty=None):
+                          pool_alpha_and_beta_strings=False, soft_singlet_penalty=None, samples_dir=None):
     """Run a single experiment with given configuration.
 
     Args:
@@ -119,6 +119,10 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
         pool_alpha_and_beta_strings: With split_spins, forward --pool_alpha_and_beta_strings (diagonalize in U x U, U the pooled
             alpha and beta strings, instead of A x B)
         soft_singlet_penalty: forward --soft_singlet_penalty as given ('none' or a lambda); None: not passed, standard_sqd.py's default
+        samples_dir: Directory of stored draws, one file per (molecule, shots, reps, seed). A cell whose file exists reads it
+            (--sample_input: no circuit, same determinants); otherwise the full run writes it (--sample_output). Always prefer
+            reading: an ancestor run with the same seed and settings up to the draw (split_spins, pooling, penalty, rotation
+            differ after it) has already paid for the circuit. Needs a seed
 
     Returns:
         Dictionary with experiment results
@@ -192,6 +196,16 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
         
         cmd.extend(["--sample_only", "--sample_output", str(sample_file)])
 
+    sample_record = {}
+    if samples_dir and not sample_only:
+        if seed is None:
+            raise ValueError("samples_dir needs a seed: a draw without one cannot be told from another")
+        stored = Path(samples_dir) / f"sampled_sds_{Path(fcidump).stem}_shots{shots}_reps{reps}_seed{seed}.txt"
+        stored.parent.mkdir(parents=True, exist_ok=True)
+        read_it = stored.exists()
+        cmd.extend(["--sample_input" if read_it else "--sample_output", str(stored.resolve())])
+        sample_record = {'sample_file': str(stored), 'sample_source': 'read' if read_it else 'written'}
+
     start_time = time.time()
 
     try:
@@ -228,6 +242,7 @@ def run_single_experiment(fcidump, ccsd_t1, ccsd_t2, shots, split_spins, reps, s
         else:
             # Regular mode - parse energy and SD counts
             output_dict = {
+                **sample_record,
                 'E': None,
                 'SDs_final': None,
                 'SDs_pre_split': None,
@@ -382,11 +397,20 @@ if __name__ == "__main__":
                         help="Forwarded to every call as standard_sqd.py --soft_singlet_penalty: a lambda (Ha) or 'none' "
                              "(the lowest root of any spin); not given: standard_sqd.py's default. Each record writes the lambda "
                              "the run used (None: any spin, also in records without the field) and S2, <S^2> of the root")
+    parser.add_argument("--samples-dir", default=None,
+                        help="Directory of stored draws, one file per (molecule, shots, reps, seed), read when it exists and "
+                             "written by the full run when it does not (standard_sqd.py --sample_input / --sample_output). Always "
+                             "prefer reading a draw of an ancestor run with the same seed and settings up to the draw: it saves "
+                             "the UCJ circuit. Needs --seed. Each record writes sample_file and sample_source (read or written)")
     args = parser.parse_args()
     if args.eigensolver_tol is not None and (not np.isfinite(args.eigensolver_tol) or args.eigensolver_tol <= 0):
         parser.error("--eigensolver-tol must be finite and positive")
     if args.seed is not None and args.replicates != 1:
         parser.error("--seed requires --replicates 1")
+    if args.samples_dir and args.seed is None:
+        parser.error("--samples-dir needs --seed: a draw without one cannot be told from another")
+    if args.samples_dir and args.sample_only:
+        parser.error("--samples-dir is for full runs; --sample-only already writes samples")
     pool_alpha_and_beta_strings = args.pool_alpha_and_beta_strings == "true"
 
     # Parse parameter ranges
@@ -598,6 +622,7 @@ if __name__ == "__main__":
                     allow_nonconverged_ccsd=args.allow_nonconverged_ccsd == "true",
                     pool_alpha_and_beta_strings=pool_alpha_and_beta_strings,
                     soft_singlet_penalty=args.soft_singlet_penalty,
+                    samples_dir=args.samples_dir,
                     rotate_orbitals=config.get('rotate_orbitals', False),
                     rotation_gradient_method=config.get('rotation_gradient_method'),
                     rotation_max_macro=config.get('rotation_max_macro'),
@@ -640,6 +665,8 @@ if __name__ == "__main__":
                     })
                 else:
                     result_with_meta.update({
+                        "sample_file": result.get("sample_file"),
+                        "sample_source": result.get("sample_source"),
                         "E": result.get("E"),
                         "SDs_pre_split": result.get("SDs_pre_split"),
                         "SDs_final": result.get("SDs_final"),
