@@ -387,6 +387,21 @@ run whose export names would pass 255 bytes before anything is built (bug ledger
 when the rows have them: `summed_dres_newly_admitted`, `summed_dres_left_outside` (Ha², every run with admission; empty in
 round 1) and `shots_round`, `stop_reason` (score-driven runs). The sweep driver and sqdlab (plan 3.5, owner 2026-11-19: "extend
 sqdlab and the driver"): §3.13 and §3.14.
+**Stopping and resuming a long run (2026-12-11, 2026-12-13).** `--file_that_stops_the_rounds <file>`
+(`adaptive_round_policies.stop_reason_or_a_stop_file`): after each round, a file holding a round number the run has reached, or no
+number, ends the rounds there (`stop_reason` `stop_file`) with every output written; outputs are written only when the rounds end, so
+a signal loses them. `--resume_after_the_rounds_in_round_psi0_file <round_psi0 file>` (`rounds_of_a_saved_run.py`,
+`adaptive_sample(saved_rounds=…)`; needs `--per_state_seeding` and the threshold rounds policy): each saved round is replayed, its
+admitted sectors (their states from the rebuild cache, or rebuilt) and shots drawn again from the per-state seeds, its E0 and ψ0 read,
+not solved; the replayed bag must equal the saved one after every round, so a setting of the draws that differs raises at the first
+round it changes. The saved history, summary and scorer-diagnostics rows are kept (an admission score recomputed only under another
+admission scorer); only the last replayed round can end the run, so a stop file naming it rewrites the saved run without a solve.
+The next solve builds its operator once and starts from the saved eigenpair (`make_pyci_diagonalizer(...).start_from`), as the
+uninterrupted run's extension does. The admission threshold, scorers, shots and rounds policies may differ from the saved run's.
+Checks: on N2 (10e,10o) a run resumed after round 1, 3 or 5 writes every output of the uninterrupted run bit for bit
+(`test_suite/test_resume_after_the_rounds_of_a_saved_run.py`); the six rounds of the [2Fe-2S] (22e,16o) run of 2026-12-12 replay
+in 3 min at a 9.6 GB peak, against about 10 h, and rewrite every one of its output files identical
+(`experiments/fe2s2_22e16o_overnight_past_round_4_af_seed_2026-12-12/README.md`).
 **Stop on the estimated error (2026-11-24; plan `docs/unsolved/plan_2026-11-24_stop_on_the_estimated_error_and_second_order_corrected_energy.md`).
 PARKED, not on `main` (owner, 2026-11-25: a promising future direction, not current development; bug ledger O-51).** The code is commit
 `e2a081ec` on branch `estimated-error-stop-and-second-order-energy` (worktree `../seniority-sqd-estimated-error-stop`, based on `4fada148`),
@@ -441,7 +456,7 @@ run without one drew the same.
 | `make_en_bandit_loo_scorer` | oracle-free "deflated PT"/MLE: closed form q_d = c_d²(h_dd−E0)/(1−c_d²) |
 | `make_en_bandit_block_scorer` | oracle-free leave-out re-diagonalization of each state's latest batch |
 | `make_en_bandit_loo_goodturing_scorer` | oracle-free, scores off Good–Turing singletons across cumulative draws |
-| `make_pyci_diagonalizer` | incremental, warm-started PyCI ground-state solver kept in a closure; its operators are built and extended into reserved room (below) |
+| `make_pyci_diagonalizer` | incremental, warm-started PyCI ground-state solver kept in a closure; its operators are built and extended into reserved room (below); `start_from(bag_keys, energy, psi0)` starts its first build from a saved round's eigenpair (a resumed run) |
 | `new_pyci_operator_without_growth_copies`, `extend_pyci_operator_without_growth_copies`, `determinants_reached_by_single_and_double_excitations` | `pyci.sparse_op` / `op.update` bit for bit, after `op.reserve` of every new row at its longest (the single and double excitations plus the diagonal): no 1.5× growth copies, peak about the operator instead of 3–4× (bug ledger O-69) |
 | `pyci_to_interleaved_phase` | converts pyci (α-string then β-string) eigenvector signs to the interleaved convention of `utilcsf.Helm_between_SDs` |
 | `P_MIN`, `COEFF_CUTOFF`, `DIV_GUARD` | numerical guards (`docs/adaptive_scorer_gauge_and_floors.md` §3) |
@@ -1322,6 +1337,7 @@ name the final state after). Footprint: Fe2S2 (10e,10o) 1e7 R = 5, 0.41 + 0.26 M
 | `test_sqdlab_pairing.py` (11) | pairing of runs across arms |
 | `test_first_round_uniform_frac.py` (33), `test_sector_growth.py` (16), `test_exploration_first_round.py` (4) | round-1 schedules: golden fixtures of the old options replayed draw for draw through the new ones (`test_suite/data/round_one_fixtures.json`; its cases of the growth runs left with the growth schedule, 2026-11-18), the R = 9 at `1/3` against R = 3 pairing, the round-1 guard, the seed-sector check in `main.py`, the legacy knobs; the records and round files of the growth runs still key and parse |
 | `test_sector_admission_without_a_pool.py` (8), `test_sector_admission.py` (27), `test_sector_states_at_admission.py` | sector admission: the run replayed against `test_suite/data/sector_admission_without_a_pool_fixtures.json` (recorded at `219b9ba5`, where it drew what the same run over a pool of pre-built states drew); H ψ₀ on the generated determinants against explicit sums; a record made with the growth schedule and the same run without it share a resume key, a sqdlab cell and their round files; the states built at admission against the builder over a full pair selection |
+| `test_resume_after_the_rounds_of_a_saved_run.py` (8) | a stopped and resumed N2 (10e,10o) run writes the uninterrupted run's outputs bit for bit; the squared admission scorer on resume; other draws refused |
 | `test_pair_ex_reverse_sign.py` (3) | one sign flip per reverse pair move (R-40) |
 | `test_ucj_string_order_and_split_spin.py` (3) | ffsim STRING order against ffsim's own alpha/beta split; the split-spin Davidson cap reaches FCI on the full Fe2S2 RHF-basis space (R-38, R-39) |
 

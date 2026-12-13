@@ -91,6 +91,7 @@ from utils_sample_reallocation_optimized import (
     open_shell_masks,
 )
 from residual_outside_bag_across_rounds import ResidualOutsideBagAcrossRounds
+from rounds_of_a_saved_run import read_saved_rounds
 from orbital_rotation_utils import pyci_spin_square, run_rotation_and_report
 
 # Total spin S of the target state: the CSFs are built with it and --enforce_spin_symmetry makes every diagonalization (the
@@ -897,6 +898,12 @@ def validate_arguments(args: Any) -> None:
         raise ValueError(f"--residual_couplings_kept_across_rounds_gib must be 0 or more, got {args.residual_couplings_kept_across_rounds_gib}")
     if args.file_that_stops_the_rounds is not None and not ends_by_a_threshold(args):
         raise ValueError("--file_that_stops_the_rounds needs --rounds_policy until_energy_lowering_below_threshold")
+    if args.resume_after_the_rounds_in_round_psi0_file is not None:
+        if args.read_only or not (args.adaptive_sampling and args.per_state_seeding and ends_by_a_threshold(args)):
+            raise ValueError("--resume_after_the_rounds_in_round_psi0_file replays draws: it needs a sampling run with "
+                             "--adaptive_sampling, --per_state_seeding and --rounds_policy until_energy_lowering_below_threshold")
+        if not os.path.isfile(args.resume_after_the_rounds_in_round_psi0_file):
+            raise ValueError(f"--resume_after_the_rounds_in_round_psi0_file: no file {args.resume_after_the_rounds_in_round_psi0_file}")
     if args.sample_only and args.sample_output is None:
         raise ValueError("--sample_only requires --sample_output")
     if args.read_only and args.read_from is None:
@@ -1387,6 +1394,13 @@ def make_parser():
                              "(stop_reason stop_file) and every output is written. While it is absent, nothing changes. For a "
                              "long run that must stop with its energies and determinants ([2Fe-2S] (22e,16o) on a laptop).",
                         default=None)
+    parser.add_argument("--resume_after_the_rounds_in_round_psi0_file", default=None,
+                        help="A round_psi0 file of an earlier run (its round_history, round_summary and scorer_diagnostics "
+                             "files beside it): its rounds are replayed, the same draws from the per-state seeds with its psi_0 "
+                             "read, not solved, and the run goes on after its last round. The replayed bag must equal the saved "
+                             "one, so the settings of the draws must be its; the admission threshold, scorers, shots and rounds "
+                             "policies may differ. The next solve starts from its last psi_0. Needs --per_state_seeding and "
+                             "--rounds_policy until_energy_lowering_below_threshold.")
     parser.add_argument("--shots_per_round_policy", choices=list(SHOTS_PER_ROUND_POLICIES), default=DEFAULT_SHOTS_PER_ROUND_POLICY,
                         help="How each adaptive round's shots are set. even_split_of_total_shots (default): --shots over the "
                              "rounds. fixed_shots_to_lowest_scored_state: the lowest-scored funded state gets "
@@ -2479,6 +2493,17 @@ if __name__=="__main__":
                     bag_size=len(bag), coefficients=np.array(coefficients, dtype=float),
                     active_uids=np.array(active_uids, dtype=str), active_shots=np.array(shots, dtype=np.int64)))
 
+            saved_rounds = None
+            if args.resume_after_the_rounds_in_round_psi0_file is not None:
+                saved_rounds = read_saved_rounds(
+                    args.resume_after_the_rounds_in_round_psi0_file,
+                    (lambda uid: open_shell_sectors.sector_at_rank(int(uid.split("|")[0][len("ucsf_"):]), *sector_space,
+                                                                   run_seniorities)) if admits_sectors else None)
+                round_diagonalizer.start_from(saved_rounds.bag_decimals, saved_rounds.energies[-1], saved_rounds.coefficients[-1])
+                if hasattr(scorer, "diagnostics"):
+                    scorer.diagnostics.extend(saved_rounds.scorer_diagnostics)
+                print(f"[RESUME] rounds 1-{saved_rounds.n_rounds} replayed from {saved_rounds.source}", file=sys.stderr)
+
             unique_sds_adaptive, shot_allocator, round_history, round_summary = adaptive_sample(
                 tagged_states=tagged_states,
                 total_shots=args.shots,
@@ -2497,6 +2522,7 @@ if __name__=="__main__":
                 rank_of_uid=dict(seed_tags) if admits_sectors else None,
                 sector_tag_fn=sector_tag,
                 sector_states_fn=sector_states.states_of_sectors if sector_states is not None else None,
+                saved_rounds=saved_rounds,
                 **schedule_options,
             )
             if admits_sectors:

@@ -26,6 +26,7 @@ from math import comb
 import scipy.sparse as sparse
 
 from adaptive_round_policies import NO_GROUND_STATE, NO_SCORE_LEFT, SCORERS_BLIND_TO_NEVER_SAMPLED_STATES
+from rounds_of_a_saved_run import SavedRounds
 from utilcsf import Helm_between_SDs, energies_of_slater_determinants, occupation_decimals
 
 
@@ -421,6 +422,7 @@ def adaptive_sample(
                                         Tuple[Dict[int, Any], Dict[str, Any]]]] = None,
     shots_of_round_fn: Optional[Callable[[Optional[np.ndarray], int], Tuple[int, np.ndarray]]] = None,
     stop_reason_fn: Optional[Callable[[List[Dict[str, Any]]], Optional[str]]] = None,
+    saved_rounds: Optional[SavedRounds] = None,
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
@@ -440,6 +442,10 @@ def adaptive_sample(
         ``stop_reason_fn(round_summary)`` gives the reason the run ends there, or None. Admission refuses no
         round with fewer shots than admitted states (a low-scored state may get none). The round summary gets
         ``shots_round`` and ``stop_reason`` (None but in the last row).
+    saved_rounds : the first rounds of an earlier run (rounds_of_a_saved_run), score-driven with per-state seeds. Each is
+        replayed: its admitted states and shots, the same draws, its psi_0 read, not solved; a replayed bag unequal to the
+        saved one raises. Its records are kept (admission scores recomputed with this run's scorer); this run's rules may end
+        the run after the last replayed round only.
     flat_sampling_within_each_state : bool, default False
         Draw each state's shots with probability 1/n over the n determinants it lists, whatever their amplitudes,
         instead of |c_d|^2 (main.py --flat_sampling_within_each_state: a classical control, no prepared state). Scorers
@@ -586,7 +592,17 @@ def adaptive_sample(
                              "stop_reason_fn")
         schedule = _round_schedule(total_shots, n_rounds, first_round_uniform_frac, S, adaptation=adaptation,
                                    sector_admission=admits_sectors)
+    if saved_rounds is not None and (not score_driven or per_state_seed is None):
+        raise ValueError("saved rounds are replayed draw for draw: they need score-driven rounds and per-state seeds")
     admission_score_of = SECTOR_ADMISSION_SCORERS.get(sector_admission_scorer) if admits_sectors else None
+
+    def rescored_by_this_run(row: Dict[str, Any]) -> Dict[str, Any]:
+        """A saved history row; its admission score recomputed only when the saved run's scorer differs (CSV digits otherwise)."""
+        dres, saved_score = row.get(f"admission_{SECTOR_ADMISSION_SCORER}"), row.get("admission_score")
+        if dres is None:
+            return row
+        score = admission_score_of(dres)
+        return row if saved_score is not None and abs(saved_score - score) <= 1e-12 * abs(score) else dict(row, admission_score=score)
 
     # ── prior weights (normalised) ──
     # a state admitted later (sector_states_fn) has no entry in ``wisdom``: it gets the seed states' mean weight
@@ -646,7 +662,10 @@ def adaptive_sample(
         if schedule is not None and r == len(schedule):
             break
         budgets = schedule[r] if schedule is not None else {}
+        replaying = saved_rounds is not None and r < saved_rounds.n_rounds
         print(f"\n  -- round {r+1}/{n_rounds} " if schedule is not None else f"\n  -- round {r+1} ", end="")
+        if replaying:
+            print("(replayed) ", end="")
 
         admission_scores: Dict[str, float] = {}
         support_residual_norms: Dict[str, float] = {}
@@ -666,15 +685,20 @@ def adaptive_sample(
 
         if admits_sectors:
             if r > 0 and '_vec' in diag_cache:
-                # D_res of every sector H connects to psi_0, from the determinants generated out of the bag
-                norms = sector_residual_norms(
-                    round_residual_outside_bag(scorer_args, unique_sds, diag_cache['_E0'], diag_cache['_vec']))
-                built = set(open_shell_mask_by_uid.values())
-                scored = {mask: (*tag, value) for mask, value in norms.items() if mask not in built
-                          for tag in [sector_tag_fn(mask)] if tag is not None}
-                newly = sorted((mask for mask, (_, _, value) in scored.items()
-                                if admission_score_of(value) > sector_admission_threshold),
-                               key=lambda mask: scored[mask][1])
+                if replaying:
+                    # the saved round's admitted sectors; their D_res is in the saved records
+                    scored = {mask: (*sector_tag_fn(mask), None) for mask in saved_rounds.newly_admitted_masks[r]}
+                    newly = sorted(scored, key=lambda mask: scored[mask][1])
+                else:
+                    # D_res of every sector H connects to psi_0, from the determinants generated out of the bag
+                    norms = sector_residual_norms(
+                        round_residual_outside_bag(scorer_args, unique_sds, diag_cache['_E0'], diag_cache['_vec']))
+                    built = set(open_shell_mask_by_uid.values())
+                    scored = {mask: (*tag, value) for mask, value in norms.items() if mask not in built
+                              for tag in [sector_tag_fn(mask)] if tag is not None}
+                    newly = sorted((mask for mask, (_, _, value) in scored.items()
+                                    if admission_score_of(value) > sector_admission_threshold),
+                                   key=lambda mask: scored[mask][1])
                 if newly:
                     refuse_fewer_shots_than_states(S + len(newly))      # before the admitted sectors' states are built
                     new_states, rebuild_summary = sector_states_fn(newly, unique_sds, diag_cache['_E0'], diag_cache['_vec'])
@@ -689,14 +713,17 @@ def adaptive_sample(
                     all_uids = [uid for _, uid in tagged_states]
                     S = len(all_uids)
                     raw_w, w_norm = prior_weights()
-                admission_scores = {uid: admission_score_of(value) for uid, _, value in scored.values()}
-                support_residual_norms = {uid: value for uid, _, value in scored.values()}
-                summed_dres_newly_admitted = float(sum(scored[mask][2] for mask in newly))
-                summed_dres_left_outside = float(sum(value for mask, (_, _, value) in scored.items() if mask not in set(newly)))
+                if not replaying:
+                    admission_scores = {uid: admission_score_of(value) for uid, _, value in scored.values()}
+                    support_residual_norms = {uid: value for uid, _, value in scored.values()}
+                    summed_dres_newly_admitted = float(sum(scored[mask][2] for mask in newly))
+                    summed_dres_left_outside = float(sum(value for mask, (_, _, value) in scored.items()
+                                                         if mask not in set(newly)))
                 n_newly_admitted = len(newly)
             elif r > 0:
                 print("| no ground state, nothing admitted ", end="")
-            print(f"| admitted {S} (+{n_newly_admitted} of {len(admission_scores)} connected) ", end="")
+            print(f"| admitted {S} (+{n_newly_admitted} of {len(admission_scores)} connected) " if not replaying
+                  else f"| admitted {S} (+{n_newly_admitted}) ", end="")
         act_idx = list(range(S))          # every state that exists: under sector admission, the admitted ones
         act_uids = [all_uids[i] for i in act_idx]
         refuse_fewer_shots_than_states(len(act_uids))
@@ -757,7 +784,12 @@ def adaptive_sample(
         explore_alloc: Dict[str, int] = {}
         wisdom_alloc: Dict[str, int] = {}
         adapt_alloc: Dict[str, int] = {}
-        if schedule is None:
+        if replaying:
+            if set(saved_rounds.active_uids[r]) != set(act_uids):
+                raise ValueError(f"round {r + 1}: the replayed states are not those of {saved_rounds.source}")
+            for u, shots in zip(saved_rounds.active_uids[r], saved_rounds.active_shots[r]):
+                budget[u] = shots
+        elif schedule is None:
             # score-driven: round 1 the rule's shots split evenly (no score exists yet), later rounds the rule on the scores
             if r == 0:
                 round_shots, _ = shots_of_round_fn(None, len(act_uids))
@@ -898,8 +930,11 @@ def adaptive_sample(
               + f" ({len(unique_sds)} total)")
 
         act_set = set(act_uids)
-        for u in all_uids:
-            round_history.append({
+        if replaying:
+            round_history.extend(row if not admits_sectors else rescored_by_this_run(row)
+                                 for row in saved_rounds.round_history if row["round"] == r + 1)
+        else:
+            round_history.extend({
                 "round": r + 1,
                 "uid": u,
                 "score": scores_this_round.get(u),
@@ -913,7 +948,7 @@ def adaptive_sample(
                 "active": int(u in act_set),
                 "admission_score": admission_scores.get(u),
                 f"admission_{SECTOR_ADMISSION_SCORER}": support_residual_norms.get(u),
-            })
+            } for u in all_uids)
         for u, admission_score in admission_scores.items():
             if u not in info:       # a sector that was scored and not admitted: it has no state
                 round_history.append({
@@ -926,7 +961,15 @@ def adaptive_sample(
         _round_E0: Optional[float] = None
         _round_tol: Optional[float] = None
         no_score_left = schedule is None and round_total == 0
-        if no_score_left:
+        if replaying:
+            n_saved = saved_rounds.bag_sizes[r]
+            if len(unique_sds) != n_saved or [int(sd[1][0]) for sd in unique_sds] != saved_rounds.bag_decimals[:n_saved]:
+                raise ValueError(f"round {r + 1}: the replayed bag ({len(unique_sds)} determinants) is not that of "
+                                 f"{saved_rounds.source} ({n_saved}); a setting of the draws differs")
+            diag_cache['_E0'], diag_cache['_vec'] = saved_rounds.energies[r], saved_rounds.coefficients[r]
+            _round_E0, _round_tol = saved_rounds.energies[r], saved_rounds.eigensolver_tols[r]
+            print(f"     E0 = {_round_E0:.8f} Ha (saved)")
+        elif no_score_left:
             # nothing was drawn: the bag and psi_0 are the last round's, so it is not solved again
             _round_E0, _round_tol = round_summary[-1]["E0"], round_summary[-1]["diag_tol"]
         elif scorer_args.diagonalize_fn is not None and len(unique_sds) > 0:
@@ -956,26 +999,32 @@ def adaptive_sample(
                                   coefficients=diag_cache['_vec'], enrichment_only_decimals=enrichment_only_decimals,
                                   active_uids=act_uids, shots=[budget[u] for u in act_uids])
 
-        round_summary.append({
-            "round": r + 1,
-            "n_active": n_active,
-            "active_sectors": "",      # the sectors a growth schedule had opened (runs until 2026-11-17); kept as a column
-            "new_this_round": new_this_round,
-            "enriched_this_round": enriched_this_round,
-            "cumulative_unique_dets": len(unique_sds),
-            "E0": _round_E0,
-            "diag_tol": _round_tol,
-            "n_admitted": len(act_uids),
-            "n_candidates": len(admission_scores),
-            "n_newly_admitted": n_newly_admitted,
-            # the summary of the build of the admitted sectors' states (Psi0ReferencedUcsfBuilder.SUMMARY_FIELDS);
-            # main.write_round_summary leaves a round without one empty in those columns
-            **{f"rebuild_{k}": v for k, v in rebuild_summary.items()},
-            # D_res (Ha^2) of the round's candidates, summed over the admitted ones and over those left outside
-            **({"summed_dres_newly_admitted": summed_dres_newly_admitted,
-                "summed_dres_left_outside": summed_dres_left_outside} if admits_sectors else {}),
-            **({"shots_round": round_total, "stop_reason": None} if schedule is None else {}),
-        })
+        if replaying:
+            # the saved row, with E0 to the last bit; the saved run's end is not this run's
+            round_summary.append(dict(saved_rounds.round_summary[r], E0=_round_E0, diag_tol=_round_tol, stop_reason=None))
+            if r < saved_rounds.n_rounds - 1:
+                continue
+        else:
+            round_summary.append({
+                "round": r + 1,
+                "n_active": n_active,
+                "active_sectors": "",      # the sectors a growth schedule had opened (runs until 2026-11-17); kept as a column
+                "new_this_round": new_this_round,
+                "enriched_this_round": enriched_this_round,
+                "cumulative_unique_dets": len(unique_sds),
+                "E0": _round_E0,
+                "diag_tol": _round_tol,
+                "n_admitted": len(act_uids),
+                "n_candidates": len(admission_scores),
+                "n_newly_admitted": n_newly_admitted,
+                # the summary of the build of the admitted sectors' states (Psi0ReferencedUcsfBuilder.SUMMARY_FIELDS);
+                # main.write_round_summary leaves a round without one empty in those columns
+                **{f"rebuild_{k}": v for k, v in rebuild_summary.items()},
+                # D_res (Ha^2) of the round's candidates, summed over the admitted ones and over those left outside
+                **({"summed_dres_newly_admitted": summed_dres_newly_admitted,
+                    "summed_dres_left_outside": summed_dres_left_outside} if admits_sectors else {}),
+                **({"shots_round": round_total, "stop_reason": None} if schedule is None else {}),
+            })
         if schedule is None:
             # a failed solve ends the run whatever the rule: no psi_0 to score the next round against
             reason = (NO_SCORE_LEFT if no_score_left else NO_GROUND_STATE if round_summary[-1]["E0"] is None
@@ -2325,6 +2374,8 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[i
         ARPACK convergence tolerance for this call.  The adaptive loop and the
         block scorer pass ``ReoptScorerArgs.eigensolver_tol``.
 
+    ``diagonalize.start_from(bag_keys, energy, psi0)``: the first chain build starts from a saved round's eigenpair (a resumed run).
+
     With ``total_spin`` (only 0) every solve returns the lowest singlet
     (ground_state), so every set it is called on must be closed under S^2.
     """
@@ -2341,6 +2392,7 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[i
         "chain_keys": [],     # decimal keys in the wfn, in insertion order
         "prev_vec": None,     # last ground-state eigenvector (len == len(chain_keys))
         "prev_energy": None,  # last ground-state energy
+        "saved_start": None,  # (bag keys, E0, psi_0) of a saved round: where the first chain build starts (start_from)
     }
 
     def _get_ham():
@@ -2356,6 +2408,22 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[i
         """ground_state on the chain's (or a cold) wave function, with this diagonalizer's total_spin."""
         return ground_state(op, wfn, _get_ham().ecore, tol=tol, total_spin=total_spin, c0=c0)
 
+    def _saved_eigenpair(keys: List[int]) -> Optional[Tuple[float, np.ndarray]]:
+        """(E0, psi_0) given by start_from, once, for a bag that extends its bag; None without one."""
+        saved, state["saved_start"] = state["saved_start"], None
+        if saved is None:
+            return None
+        saved_keys, energy, psi0 = saved
+        if keys[:len(saved_keys)] != saved_keys:
+            raise ValueError("the first solved bag does not extend the bag of the saved psi_0 it starts from")
+        return energy, psi0
+
+    def start_from(bag_keys: List[int], energy: float, psi0: np.ndarray) -> None:
+        """Start the first chain build from a saved round's eigenpair, as the next round of that run would."""
+        if len(bag_keys) != len(psi0):
+            raise ValueError(f"a psi_0 of {len(psi0)} coefficients for a bag of {len(bag_keys)} determinants")
+        state["saved_start"] = (list(bag_keys), float(energy), np.asarray(psi0, dtype=float))
+
     def _rebuild_chain(all_sds: List[Any], tol: float) -> Tuple[float, np.ndarray]:
         """Build the persistent chain from scratch (ham reused).  Bit-for-bit
         equivalent to the original from-scratch diagonalization; used to seed
@@ -2369,7 +2437,15 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[i
             wfn.add_det([a, b])
             keys.append(int(sd[1][0]))
         op = new_pyci_operator_without_growth_copies(ham, wfn)
-        e0, vec = _solve(op, wfn, None, tol)
+        saved = _saved_eigenpair(keys)
+        if saved is not None and len(saved[1]) == len(keys):
+            e0, vec = saved         # no new determinant: the saved eigenpair, as an extension of that run's chain returns it
+        else:
+            c0 = None
+            if saved is not None:   # the saved psi_0 padded with zeros, as an extension of that run's chain starts
+                c0 = np.zeros(len(keys), dtype=float)
+                c0[:len(saved[1])] = saved[1]
+            e0, vec = _solve(op, wfn, c0, tol)
         state["wfn"], state["op"], state["chain_keys"] = wfn, op, keys
         state["prev_energy"], state["prev_vec"] = e0, vec
         return e0, vec
@@ -2450,4 +2526,5 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[i
         state["prev_energy"], state["prev_vec"] = e0, vec
         return e0, vec
 
+    diagonalize.start_from = start_from
     return diagonalize
