@@ -331,7 +331,7 @@ every sector and no state of a sector that is not admitted exists. Each round af
 
 | step | where | cost |
 |---|---|---|
-| H ψ₀ on the determinants outside the sampled ones ("the bag") | `residual_outside_bag`: `pyci.add_hci` at ε = 0 lists the single and double excitations of the bag, one sparse operator bag × generated gives r_D = Σ_I H_DI c_I (signed), built in blocks of 4,096 bag rows (O-43): per block a PyCI wave function over the block and every generated determinant (PyCI 0.6.1 takes an operator's rows from the front of its wave function, so it cannot be built once; O-60), then PyCI's operator build, which is most of the cost (N2 (10e,14o), 225,980 bag determinants, 3.6M generated: 98 s of 138 s, the 56 wave functions 5 s, `add_hci` 30 s); computed once per round (`round_residual_outside_bag`: the same ψ₀ and bag objects hit before the content key is built, O-60) | polynomial: at most O(D N² n²) determinants for a bag of D |
+| H ψ₀ on the determinants outside the sampled ones ("the bag") | `residual_outside_bag`: `pyci.add_hci` at ε = 0 lists the single and double excitations of the bag, one sparse operator bag × generated gives r_D = Σ_I H_DI c_I (signed), built in blocks of 4,096 bag rows (O-43): per block a PyCI wave function over the block and every generated determinant (PyCI 0.6.1 takes an operator's rows from the front of its wave function, so it cannot be built once; O-60), then PyCI's operator build, which is most of the cost (N2 (10e,14o), 225,980 bag determinants, 3.6M generated: 98 s of 138 s, the 56 wave functions 5 s, `add_hci` 30 s); computed once per round (`round_residual_outside_bag`: the same ψ₀ and bag objects hit before the content key is built, O-60); with `--residual_couplings_kept_across_rounds_gib` above 0 (default 4 GiB, a memory cap), `residual_outside_bag_across_rounds` evaluates each bag determinant's couplings once, when it enters, and a round runs only `add_hci` and the product, byte-identical (O-67); past the cap, the rows that fit stay kept and the later rows' couplings are evaluated every round (`add_bag_rows_to_residual`, the same loop) | polynomial: at most O(D N² n²) determinants for a bag of D |
 | score of every sector H reaches | `sector_residual_norms`: Σ r_D² per open-shell pattern, over the determinants of the CSF window only (`ReoptScorerArgs.orbital_window`) | linear in the generated determinants |
 | admission | `adaptive_sample(sector_states_fn=…)`: every sector not yet admitted with score above the threshold; `sector_tag_fn` gives a sector's uid and rank or refuses it (outside the run's seniorities or window) | — |
 | the admitted sectors' states | `sector_states_at_admission.SectorStatesAtAdmission` (the ψ₀-referenced builder with a pair selection that grows): CSF, pairs and pair-excitation space from the open-shell pattern alone (`open_shell_sectors.py`, `main.compute_pair_selection` on the admitted batch), angles referenced to ψ₀, donors among the sectors built in the same call | emulation of the preparation: a dense `expm` per pair over the sector's pair placements, C(n−s, (N−s)/2) for s open shells, largest at seniority 0 (2,002 at N2 (10e,14o), 4,368 at (22e,16o); O-38) |
@@ -441,7 +441,8 @@ run without one drew the same.
 | `make_en_bandit_loo_scorer` | oracle-free "deflated PT"/MLE: closed form q_d = c_d²(h_dd−E0)/(1−c_d²) |
 | `make_en_bandit_block_scorer` | oracle-free leave-out re-diagonalization of each state's latest batch |
 | `make_en_bandit_loo_goodturing_scorer` | oracle-free, scores off Good–Turing singletons across cumulative draws |
-| `make_pyci_diagonalizer` | incremental, warm-started PyCI ground-state solver kept in a closure |
+| `make_pyci_diagonalizer` | incremental, warm-started PyCI ground-state solver kept in a closure; its operators are built and extended into reserved room (below) |
+| `new_pyci_operator_without_growth_copies`, `extend_pyci_operator_without_growth_copies`, `determinants_reached_by_single_and_double_excitations` | `pyci.sparse_op` / `op.update` bit for bit, after `op.reserve` of every new row at its longest (the single and double excitations plus the diagonal): no 1.5× growth copies, peak about the operator instead of 3–4× (bug ledger O-69) |
 | `pyci_to_interleaved_phase` | converts pyci (α-string then β-string) eigenvector signs to the interleaved convention of `utilcsf.Helm_between_SDs` |
 | `P_MIN`, `COEFF_CUTOFF`, `DIV_GUARD` | numerical guards (`docs/adaptive_scorer_gauge_and_floors.md` §3) |
 
@@ -524,7 +525,7 @@ shells, input first (rewritten in `caf1c0ae`). Applied once after sampling+dedup
 
 ### 3.10 Diagonalization and spin diagnostics — ACTIVE
 
-`main.py`: PyCI `fullci_wfn` + `sparse_op`, `op.solve(n=1, tol=--eigensolver_tol or 1e-9)`;
+`main.py`: PyCI `fullci_wfn` + `sparse_op` (built into reserved room, `new_pyci_operator_without_growth_copies`, bug ledger O-69), `op.solve(n=1, tol=--eigensolver_tol or 1e-9)`;
 occupations assumed `(NELEC//2, NELEC−NELEC//2)` (comment: "this is lo-key a bug", `main.py`).
 `[SPIN]` is ⟨S²⟩ of the final state on its own determinants: `main.spin_expectation_of_pyci_state` (‖S₊ψ‖² over the determinants
 one spin flip reaches, `orbital_rotation_utils.pyci_spin_square`; 2S+1 by PySCF's formula), linear in the subspace and printed for every
@@ -586,6 +587,21 @@ With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_s
   (`docs/ucj_original_basis.md`†). Sweeps: `experiments/parameter_sweep_standard_sqd.py`. N2: the benchmark curve is UCJ-SQD with
   split spins on since 2026-10-20 (owner), from the experiment `studies/n2_important_reruns.toml` declares (run 2026-10-20, reps 1-3,
   5 replicates, the CCSD sidecars next to each FCIDUMP, no CCSD bundle); the legacy split-spins-off data stays as a variant.
+  **Stored draws (owner, 2026-12-10).** `--sample_output F` stores the distinct sampled determinants (also in a full run, which then goes
+  on to solve) with `F.identity.json` (FCIDUMP and CCSD hashes, reps, connectivity, shots, seed); `--sample_input F` reads them instead of
+  building the circuit, and refuses a file whose identity differs or is missing. Always prefer reading: when an ancestor run with the same
+  seed and settings up to the draw (it may differ in `--split_spins`, pooling, penalty, tolerance, rotation) stored its samples, read them,
+  the circuit being the costly step. `experiments/parameter_sweep_standard_sqd.py --samples-dir D` does it per (molecule, shots, reps, seed):
+  the first call writes, later calls read, and each record notes `sample_file` and `sample_source`. Rerun of the 14o, 10o and [2Fe-2S]
+  baselines with stored samples: `experiments/ucj_sqd_with_stored_samples_2026-12-10/` (dimensions equal the stored runs'; the energies
+  differ by at most the solver's changes since those runs, see its `verify_against_stored.py`). `standard_sqd.sample_determinants` reads a
+  stored draw without the identity guard (bit p = orbital p, PyCI's convention). Tests: `test_suite/test_standard_sqd_sample_input.py`.
+  **The stored UCJ-SQD draws exist:** 315 draws (5 seeds each) in `experiments/ucj_sqd_with_stored_samples_2026-12-10/run_1/samples/` for N2
+  10o and 14o at 1.10, 1.50, 2.50 A and [2Fe-2S] (10e,10o); inventory, file format and readers in that folder's `README.md`. Read them before
+  rerunning a circuit.
+  **Determinant sets of the three methods (owner, 2026-12-10).** `experiments/determinant_set_comparison_2026-12-10/`: HCI (rebuilt), UCJ-SQD
+  (stored draws: raw, A x B, U x U) and the SQuAD headline's `round_psi0` bags in one convention (`determinant_sets.py`), overlaps and the weight of
+  the exact state each set represents (`compare_determinant_sets.py`, `summarize.py`; `sanity_checks.txt`). Test: `test_suite/test_determinant_set_comparison.py`.
 - Random bitstrings with configuration recovery: `random_cr_sqd.py` (owner, 2026-11-18; `4fada148`). Uniform draws over the full Fock
   space, optionally plus the reference determinant; qiskit-addon-sqd's `recover_configurations` with the occupancies of the iteration
   before; the lowest root in the product of the distinct alpha and beta strings, solved with `standard_sqd.py`'s split-spin settings;

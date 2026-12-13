@@ -69,6 +69,7 @@ from adaptive_round_policies import (
     stop_reason_or_a_stop_file,
 )
 from utils_sample_reallocation_optimized import (
+    new_pyci_operator_without_growth_copies,
     adaptive_sample,
     _round_schedule,
     ReoptScorerArgs,
@@ -2640,7 +2641,7 @@ if __name__=="__main__":
             a_str, b_str = spinorb_to_ab_bitstrings(sd[0][0])
             wfn.add_det([a_str, b_str])
 
-        op = pyci.sparse_op(ham, wfn)
+        op = new_pyci_operator_without_growth_copies(ham, wfn)
         final_tol = args.eigensolver_tol if args.eigensolver_tol is not None else 1.0e-9
         e0, vec = ground_state(op, wfn, ham.ecore, tol=final_tol, total_spin=target_total_spin)
         e_vals, e_vecs5 = np.array([e0]), vec[np.newaxis, :]

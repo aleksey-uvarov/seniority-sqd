@@ -3,7 +3,7 @@
 Snapshot: written 2026-09-29 against the working tree, updated 2026-09-30 for `main` after the repository cleanup
 (fix commits below are `main` commits), and updated 2026-10-06 against the working tree of branch `sector-growth` (R-38 to R-43,
 O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21), and on 2026-10-15 against branch `sector-admission` at `36785f52`
-(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; on 2026-10-22 against `main` (O-33; status of O-2 and O-23); on 2026-10-26 against `main` at `934a5f11` (O-34); on 2026-10-28 against `main` at `66fec44c` with uncommitted report changes (O-35); on 2026-10-30 against `main` at `ba3a2037` with uncommitted analysis (O-36); on 2026-12-06 in the worktree of branch `seed-configuration-and-review-fixes`, uncommitted (O-56 to O-62; phase 5: O-63 to O-65, R-54's row); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
+(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; on 2026-10-22 against `main` (O-33; status of O-2 and O-23); on 2026-10-26 against `main` at `934a5f11` (O-34); on 2026-10-28 against `main` at `66fec44c` with uncommitted report changes (O-35); on 2026-10-30 against `main` at `ba3a2037` with uncommitted analysis (O-36); on 2026-12-06 in the worktree of branch `seed-configuration-and-review-fixes`, uncommitted (O-56 to O-62; phase 5: O-63 to O-65, R-54's row); on 2026-12-10 against `main` at `fe4cf93f2`, uncommitted (O-67, O-68); on 2026-12-12 against `main` at `c31c9784f`, uncommitted (O-69); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
 `sqdlab/legacy/history.py` (`CODE_CHANGES`). Paths marked † live on the tag `investigations-2026-09-30`
 (`docs/solved/README.md`).
 
@@ -1077,7 +1077,7 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
   identical to the stored grid's (`check4_driver_alone_two_jobs_main_folder_fcidump.txt`); the three 10o baseline cells identical to
   phase 4's (`check5_*`); tests in `test_suite/test_cache_entry_locks.py` (6, real processes).
 
-### O-65 Admitted sectors' pair selections are computed again in every run — OPEN (engineering, stretch goal; 2026-12-06)
+### O-65 Admitted sectors' pair selections are computed again in every run — CLOSED, not worth doing (owner, 2026-12-12; opened 2026-12-06 as an engineering stretch goal)
 
 - **What the code does.** `SectorStatesAtAdmission.states_of_sectors` computes the pair selection (`main.compute_pair_selection`) of each
   sector the run admits, the first time it is admitted, in every run; it is cached nowhere, also when the ψ₀ rebuild itself is a cache
@@ -1087,6 +1087,12 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
   (`rebuild_seconds_*` start after it).
 - Looked at and not repeated work: the driver's planning (reads FCIDUMP headers), sqdlab's warm-ups on resume (now covered by O-64), the
   post-processing calls (each run's own final solve and rotation), the ψ₀ rebuilds of different runs (their fingerprints hash ψ₀).
+- **Closed 2026-12-12: not worth it (owner).** The cost is now measured and small:
+  - 1–2.4 % of the N2 (10e,14o) sampling stage (2026-12-10, `experiments/pair_selection_cache_o65_2026-12-10/`).
+  - At (22e,16o), 4 / 9 / 15 / 89 ms per sector at seniority 10 / 8 / 6 / 4: about 17 s for round 4's 2,807 sectors
+    (`experiments/profiling_pyci_threads_and_subspace_solves_2026-12-12/`).
+- `sector_pair_selection_cache.py` and its test were committed in `e7a79d305`, whose title lists O-65, but nothing calls the
+  module. Runs compute every selection as before.
 
 ### O-66 The `[SPIN]` line's memory grows with the final subspace, and it comes before the printed final energy — OPEN (Low; 2026-12-07)
 
@@ -1097,6 +1103,114 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
   older ordering).
 - **Why not fixed now.** Post-processing only, rerunnable from the sample file; the subspace operator is far larger. Moving the energy
   line before `[SPIN]` changes the stdout order the driver parses; not done without checking the parser.
+
+### O-67 Every round evaluated every bag determinant's couplings to the outside again — FIXED (2026-12-10, `e7a79d305`; on by default up to `--residual_couplings_kept_across_rounds_gib 4`)
+
+- **What the code did (and does at `--residual_couplings_kept_across_rounds_gib 0`).** `residual_outside_bag` computes r = H_ℰ𝒮 c, i.e. r_D = ⟨D|H|ψ₀⟩ for every D
+  outside the bag 𝒮 that H reaches (the set ℰ), from scratch each round. `pyci.add_hci` finds ℰ. Then, for each block of 4,096 bag rows,
+  a PyCI wave function "block ∪ ℰ" and its operator evaluate every H_DI again. The H_DI never change and the bag grows by appending (under
+  1 % per round late in a run), so about 99 % of the evaluation repeats the last round's. The per-round cost is the order of the bound
+  O(D N_e² M²), but with a large constant: about 280 ns per coupling (two evaluations and the hashing) against about 11 ns for the product.
+  The block wave functions are the one super-linear term, O((D/4,096)·|ℰ|), since each rehashes all of ℰ.
+- **Measured** on N2 (10e,14o) 1.10 Å (headline cell: exact PT, b 1e5, ε₂ 1e-3 Ha, replicate 1;
+  `experiments/pair_selection_cache_o65_2026-12-10/`). `residual_outside_bag` took 79 % of the sampling stage. In round 17 (103,564 bag
+  determinants, 3,366,457 outside, 2.59e8 couplings) it took 92.5 s: operator builds 60.5 s, `add_hci` 11.8 s, block wave functions 6.4 s,
+  product 2.8 s.
+- **Fix.** `residual_outside_bag_across_rounds.ResidualOutsideBagAcrossRounds`, set as `ReoptScorerArgs.residual_outside_bag_of_round`
+  whenever `--residual_couplings_kept_across_rounds_gib` is above 0 (default 4).
+  - Each entering bag determinant's couplings to the determinants then outside the bag are evaluated once (PyCI `add_hci` at
+    coefficients 1, then PyCI's operator, 4,096 rows at a time). They are kept as an int32 determinant id and a float64 value, without
+    exact zeros.
+  - A round runs the unchanged `add_hci` for ℰ and its order, then SciPy's `csc_matvec` over the kept couplings in bag order.
+  - A bag that does not extend the last one goes to `residual_outside_bag`.
+  - The shared bookkeeping moved unchanged into `outside_bag_result`.
+  - The kept couplings stay in memory for the run, 12 bytes per nonzero coupling (1.37 GiB at round 17 of the cell above; 41 % of the
+    couplings PyCI evaluated were exact zeros), plus 16 bytes per determinant id.
+  - Memory cap (since 2026-12-10, late; plan `docs/unsolved/plan_2026-12-10_keep_the_couplings_that_fit_past_the_memory_cap.md`):
+    the block of 4,096 rows that would pass the setting (GiB) is undone, with its determinant ids, and a `[RESIDUAL]` line on stderr
+    names the bag row where keeping stopped. The rows kept so far, a prefix of the bag, stay kept. Every later round multiplies them
+    by ψ₀, then evaluates the remaining rows' couplings with `residual_outside_bag`'s own block loop (`add_bag_rows_to_residual`)
+    into the same array, so each r_D still sums over the bag in bag order. Every call that extends the bag prints the kept rows and
+    GiB on stderr. The first version (same day, one run) dropped everything at the cap and fell back to `residual_outside_bag`.
+  - Owner, 2026-12-10: on by default. 4 GiB covers the N2 (10e,14o) 1.10 Å headline cell (1.37 GiB). It does not cover 2.50 Å:
+    20.6 kB per bag determinant there against 14.2 kB at 1.10 Å, so about 4.8 GiB for the final 248,659. The 1.50 Å cell
+    (212,546) would need 2.8 to 4.1 GiB, not measured. A (22e,16o) run passes the cap near 85k bag determinants (about 4,200 single
+    and double excitations each, few symmetry zeros), then keeps those rows and evaluates the later ones every round.
+  - The cap bounds the kept couplings of one process, not the machine: a run holds up to the cap (plus a block's transient, about
+    0.5 GB at 2.50 Å) until it ends, so several processes at the default can pass the laptop's 24 GB (2.50 Å checks below).
+  - The sweep driver forwards `--residual-couplings-kept-across-rounds-gib` when given. It is outside `key_params`, like `nparal`.
+- **Checks** (`experiments/residual_couplings_across_rounds_o67_2026-12-10/`).
+  - `test_suite/test_residual_outside_bag_across_rounds.py`.
+  - Byte-identical decimals, sectors, residuals, `residual_of` and D_res on every stored round of the cell above, with zeros kept. With
+    zeros dropped, the same at rounds 2, 3, 4 and 17. Rounds 4–17 took 12–25 s against 63–93 s for the plain path; all 17 rounds took
+    299 s against 1,111 s.
+  - The cell's sample stage, run end to end with the flag off and on at once (fresh caches). Every output file is equal between the arms
+    and equal to the stored run: ψ₀ of all 17 rounds, scores, allocations, sampled determinants, states (only the `rebuild_seconds_*`
+    columns left out). Wall time 1,227 s → 523 s; peak memory footprint 3.6 → 4.8 GB.
+  - The 2.50 Å headline cell's sample stage at the default, alone, fresh caches: every output equal to the stored run. Kept 3.11 GiB
+    at 162,309 bag determinants (third residual), passed 4 GiB at 211,461 of 219,204 (fourth) and fell back for the other 21 of 25
+    rounds. Wall 4,321 s; no off arm on today's code (stored: 5,421 s alone on 11-27). Peak memory footprint 8.9 GB.
+  - Keeping what fits (2026-12-11; four sample stages launched at once went swap-bound, so CPU times are the comparison, two runs
+    were paused; every row in the study README):
+    - Unit tests 19 passed (two new: past the limit the kept rows stay; a 1-byte limit keeps nothing and restores the ids);
+      main-driven tests 119 passed, as before the change.
+    - Stored 1.10 Å bags, all 17 rounds, limit 0.5 GiB (kept 34,200 of 79,370 from round 3): byte-identical every round; 836 s
+      against 1,138 s for the plain path.
+    - Sample stages against the stored runs, every output equal: 1.10 Å at 1 GiB (kept 71,064 from round 4), 1.50 Å at
+      1.5 GiB (124,309 from round 3), 2.50 Å at the default (207,365 of 219,204 from round 4, 84 % of the final bag). 2.50 Å
+      default against off, run together: user + sys 2,068 s against 4,448 s; peak footprint 10.5 GB against 4.1 GB.
+    - [2Fe-2S] (10e,10o) headline cell (b 1e3): default (0.14 GiB, never at the cap), off and 0.05 GiB all equal; equal to the
+      11-25 record except the `rebuild_cache` column (warm shared cache there, fresh caches here).
+  - Scope of the byte identity: finite psi_0 whose products H_DI c_I do not underflow. Exact-zero couplings are not kept, so for
+    c_I below about 1e-317 a zero r_D can come out -0 instead of +0, and NaN or inf in psi_0 spreads to fewer r_D than in the plain
+    path (hostile review 2026-12-10, `experiments/residual_couplings_across_rounds_o67_2026-12-10/hostile_review_2026-12-10/`).
+    Neither occurs for a ground state from the diagonalizer. Determinant ranks need an FCI space below 2^63 (about 35 half-filled
+    orbitals); larger spaces are refused with a ValueError.
+- **Open.** The process-parallel builds are O-68. Whether the default 4 GiB should stay for multi-process sweeps is the owner's
+  call (cap bullet above).
+
+### O-68 One run's coupling builds use one core — OPEN (engineering, stretch goal; 2026-12-10)
+
+- **What the code does.** `residual_outside_bag`, and `ResidualOutsideBagAcrossRounds` for entering determinants, build PyCI's operators
+  one block after another in one process. PyCI threads would split that work, but they change the order of the generated determinants,
+  so D_res differs in the last bits: with 8 threads, 3.7e-15 relative on 6,495 of 7,828 sectors (N2 (10e,14o) 1.10 Å, round 17).
+- **Proposed design.** Build the blocks' (destination, value) arrays in worker processes. The parent accumulates them in block order
+  with the same SciPy loop, which is bit-identical. It is the same CPU work spread over cores.
+- **Scope and value.** It shortens one run's wall time only. It gains nothing when 5–6 runs already fill the cores, the usual sweep.
+  The owner put it down as future work on 2026-12-10, after O-67.
+- **Acceptance.** Byte comparison on stored round bags at 1 and N workers, as in
+  `experiments/residual_couplings_across_rounds_o67_2026-12-10/check_against_residual_outside_bag.py`. Report peak memory per worker.
+
+### O-69 PyCI's operator builds held 3–4× the operator in memory — FIXED for the subspace solves (2026-12-12)
+
+- **What the code did.** `pyci.sparse_op` and `op.update` append each stored element (a float64 value and an int64 column
+  index, 16 B) to C++ vectors. When a vector is full, PyCI allocates a block 1.5× larger, copies, and frees the old one
+  (`PYCI_SPARSEOP_RESIZE_FACTOR`, `sparseop.cpp` `append`). Old and new blocks coexist during each copy, and the freed blocks
+  stayed in the process footprint.
+  - Peak: 7.7 GB for the 2.49 GB operator of (22e,16o) round 3 (434,776 determinants), and 2.7 GB for the 0.65 GB operator
+    of N2 (10e,14o) 2.50 Å round 25.
+  - Data impact: none, memory only. Under memory pressure the copies go to swap, as in the (22e,16o) runs of 2026-12-07 and
+    2026-12-11.
+- **Fix** (owner, 2026-12-12; no PyCI change).
+  - `utils_sample_reallocation_optimized.new_pyci_operator_without_growth_copies` and
+    `extend_pyci_operator_without_growth_copies` start from an empty operator, `op.reserve` room for every new row at its
+    longest, then call `op.update`.
+  - A row's longest is `determinants_reached_by_single_and_double_excitations` + 1. One more element is reserved because PyCI
+    grows when size + 1 reaches the capacity.
+  - Room never written is not in the footprint (checked to 99 GB reserved).
+  - Used by `make_pyci_diagonalizer` (first build, cold builds, every round's extension) and by `main.py`'s final solve.
+- **Checks** (`experiments/profiling_pyci_threads_and_subspace_solves_2026-12-12/`, README last section).
+  - `test_suite/test_pyci_operator_without_growth_copies.py`. Every row of the full H6 space has the count + 1 elements,
+    at M_s 0 and 1. An operator built at once, or extended in four steps, is `pyci.sparse_op` bit for bit.
+  - From-scratch builds: data, indices, indptr and a matvec are bit-identical. Peak 2.6 against 7.7 GB at (22e,16o)
+    round 3, and 0.75 against 2.7 GB at 14o 2.50 Å round 25.
+  - Stored runs replayed through the diagonalizer: ψ0 and energy are bit-identical in every round. Peak 3.85 against
+    6.37 GB at (22e,16o) rounds 1–3, and 2.16 against 2.82 GB at 14o 2.50 Å rounds 1–25.
+  - 243 tests over the 17 files that reach the diagonalizer or `main.py`'s solve pass, including the stored-round-file match
+    in `test_sector_admission.py`. With the diagonalizer changed and `main.py` not yet changed, 164 of them passed.
+- **Not changed.** The residual's and the configuration blocks' operators (`pyci_coupling_to_bag`, `add_bag_rows_to_residual`,
+  `configuration_hamiltonian_blocks`, `ResidualOutsideBagAcrossRounds`) still build with growth copies, about 0.3 GB per
+  4,096-row block at (22e,16o). Round 4 of (22e,16o) has not been replayed.
 
 ## 2. Fixed (most important first)
 

@@ -21,6 +21,7 @@ import itertools
 import os
 import inspect
 from functools import lru_cache
+from math import comb
 
 import scipy.sparse as sparse
 
@@ -2243,6 +2244,31 @@ def ground_state(op: Any, wfn: Any, ecore: float, *, tol: float = 1e-8, total_sp
     return float(e_vals[0]), np.asarray(e_vecs[0, :], dtype=float).copy()
 
 
+def determinants_reached_by_single_and_double_excitations(nbasis: int, n_up: int, n_dn: int) -> int:
+    """Determinants one determinant reaches by one single or double excitation at fixed M_s: a row's most off-diagonal elements."""
+    virtual_up, virtual_dn = nbasis - n_up, nbasis - n_dn
+    singles_up, singles_dn = n_up * virtual_up, n_dn * virtual_dn
+    return (singles_up + singles_dn + comb(n_up, 2) * comb(virtual_up, 2) + comb(n_dn, 2) * comb(virtual_dn, 2)
+            + singles_up * singles_dn)
+
+
+def extend_pyci_operator_without_growth_copies(op: Any, ham: Any, wfn: Any) -> None:
+    """``op.update(ham, wfn)`` with room reserved for every new row at its longest. Same operator, without PyCI's 1.5x growth copies."""
+    longest_row = min(len(wfn), determinants_reached_by_single_and_double_excitations(ham.nbasis, wfn.nocc_up, wfn.nocc_dn) + 1)
+    # room never written costs no memory; +1 because PyCI grows when size + 1 reaches the capacity
+    op.reserve(op.size + (len(wfn) - op.shape[0]) * longest_row + 1)
+    op.update(ham, wfn)
+
+
+def new_pyci_operator_without_growth_copies(ham: Any, wfn: Any) -> Any:
+    """``pyci.sparse_op(ham, wfn)``, bit for bit, built into reserved room: peak memory about the operator, not 3-4x."""
+    import pyci
+
+    op = pyci.sparse_op(ham, wfn, nrow=0, ncol=0)
+    extend_pyci_operator_without_growth_copies(op, ham, wfn)
+    return op
+
+
 def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[int] = None):
     """Returns ``(all_sds[, tol]) -> (E0, eigenvector)`` for ScorerArgs.diagonalize_fn.
 
@@ -2342,7 +2368,7 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[i
             a, b = _spinorb_to_ab(sd[0][0])
             wfn.add_det([a, b])
             keys.append(int(sd[1][0]))
-        op = pyci.sparse_op(ham, wfn)
+        op = new_pyci_operator_without_growth_copies(ham, wfn)
         e0, vec = _solve(op, wfn, None, tol)
         state["wfn"], state["op"], state["chain_keys"] = wfn, op, keys
         state["prev_energy"], state["prev_vec"] = e0, vec
@@ -2356,7 +2382,7 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[i
         for sd in all_sds:
             a, b = _spinorb_to_ab(sd[0][0])
             wfn.add_det([a, b])
-        op = pyci.sparse_op(ham, wfn)
+        op = new_pyci_operator_without_growth_copies(ham, wfn)
         return _solve(op, wfn, None, tol)
 
     def diagonalize(all_sds: List[Any], tol: float = 1e-8) -> Tuple[float, np.ndarray]:
@@ -2405,7 +2431,7 @@ def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[i
                 chain_keys.append(incoming_keys[k])
 
             # Extend the operator in place over the enlarged wfn (no reconstruction).
-            state["op"].update(ham, wfn)
+            extend_pyci_operator_without_growth_copies(state["op"], ham, wfn)
             op = state["op"]
             n_now = len(chain_keys)
 
