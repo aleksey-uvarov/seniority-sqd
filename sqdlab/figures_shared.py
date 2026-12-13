@@ -51,6 +51,7 @@ FCI_DIMENSION = 'FCI dimension'      # the name of the line of the Hilbert space
 CAPTION_CHEMICAL_ACCURACY_SCALE = 1.14      # the names of the chemical-accuracy and FCI-dimension lines at least 14 % larger (1.2, then 5 % smaller); larger while they stand clear
 ABLATION_TEXT_SCALE = 1.15      # owner, 2026-12-10: then both axis titles, reference names and panel titles 15 % larger, legends about 20 %
 SUBSET_KEYS: list[str] = [*CURVE, 'shots']
+CAPTION_REFERENCE_NAME_SHARE = .8      # the chemical-accuracy and FCI-dimension names at most this share of the legends (owner, 2026-12-12)
 HATCHES: tuple[str | None, ...] = (None, '//', 'xx', '..')
 AXES = {'shots': SHOTS, 'error_mean': ERROR, 'mean_dim': DIMENSION}      # axis labels of the cost-axis views
 
@@ -187,8 +188,6 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
     name = plots.prefixed(plots.tagged(name, data) + view, plots.name_prefix(study, kinds) if study is not None else '')
     if study is not None and not plain_titles:
         plots.mark_sector_kinds(fig, study, kinds)
-    if study is not None and study.fixed_conditions_in_caption:      # owner, 2026-12-11: no [2Fe-2S] subtitle, N2 panels titled by the bond distance alone
-        plots.drop_system_names(fig, study)
     fixed = [next((new for start, new in (replaced or {}).items() if line.startswith(start)), line) for line in fixed_conditions_lines(study, data)]
     if study is not None and decided.admission_named_by_its_symbol(study) and mentions(fig, fixed + list(notes), '\\epsilon_2'):
         fixed.append(decided.ADMISSION_DEFINITION)          # the admission symbol is defined once in every box that uses it
@@ -242,6 +241,8 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
                               finer_sizes=benchmark_scale != 1.0)
     elif name.split('/')[0] in LEGEND_INSIDE_FOLDERS:
         paired = getattr(fig, 'paired_scorer_comparison', False) and text_scale > 1.0
+        if name.split('/')[0] == 'benchmark' and '_vs_shots' in name and 'shots_legend_share_of_the_axis_labels' in caption_legends:      # owner, 2026-12-12
+            fig.legend_share = caption_legends['shots_legend_share_of_the_axis_labels']
         legend_scale = text_scale * (1.1 if paired else 1.0)
         if paired:
             for legend in fig.legends:
@@ -261,13 +262,16 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
     reference_scale *= benchmark_scale
     stopping_dimension = revised and 'stopping_points' in name and '_vs_dimension' in name      # owner, 2026-12-11: a study's own side for its name
     below = (plots.CHEMICAL_ACCURACY,) if stopping_dimension and caption_legends.get('stopping_points_dimension_chemical_accuracy_below', False) else ()
-    if revised:      # owner, 2026-12-11: "larger is always better": the chemical-accuracy name as large as it stands clear, the FCI-dimension name at the same factor,
-        base = plots.REFERENCE_SIZE * reference_scale      # neither larger than the legends (they may be as large) nor than the axis titles
+    if study is not None and study.fixed_conditions_in_caption:      # owner, 2026-12-11/12: the chemical-accuracy name as large as it stands clear, the FCI-dimension name
+        base = plots.REFERENCE_SIZE * reference_scale      # at the same factor, at most CAPTION_REFERENCE_NAME_SHARE of the legends and never above the axis titles
         plots.legends_no_larger_than_the_axis_labels(fig)      # the legends' final sizes
         legends = [legend for legend in fig.findobj(Legend) if legend.get_visible()]      # also the ones added to a panel as artists
-        cap = min([ax.xaxis.label.get_fontsize() for ax in fig.axes if ax.get_visible() and ax.xaxis.label.get_text()]
-                  + [text.get_fontsize() for legend in legends for text in legend.get_texts()]
-                  + [ax.yaxis.label.get_fontsize() for ax in fig.axes if ax.get_label() == '<colorbar>' and ax.yaxis.label.get_text()], default=base) / base      # a colour bar's title names the curves too
+        named = ([text.get_fontsize() for legend in legends for text in legend.get_texts() if text.get_text()]
+                 + [ax.yaxis.label.get_fontsize() for ax in fig.axes if ax.get_label() == '<colorbar>' and ax.yaxis.label.get_text()])      # a colour bar's title names the curves too
+        titles = [ax.xaxis.label.get_fontsize() for ax in fig.axes if ax.get_visible() and ax.xaxis.label.get_text()]
+        largest = min(CAPTION_REFERENCE_NAME_SHARE * min(named) if named else CAPTION_REFERENCE_NAME_SHARE * min(titles, default=base),
+                      min(titles, default=base))
+        cap = largest / base
         plots.largest_clean_reference_names(fig, (plots.CHEMICAL_ACCURACY, FCI_DIMENSION), (plots.CHEMICAL_ACCURACY,), fontsize=base, at_most=cap,
                                             at_least=min(CAPTION_CHEMICAL_ACCURACY_SCALE, cap), below=below)
     else:
@@ -281,6 +285,8 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
 def enlarge_hyperparameter_text(fig: Figure) -> float:
     """Enlarge text without resizing a canvas or changing numerical frames; return the legend/reference font multiplier."""
     paired = getattr(fig, 'paired_scorer_comparison', False)
+    if study is not None and study.fixed_conditions_in_caption:      # owner, 2026-12-11: no [2Fe-2S] subtitle, N2 panels titled by the bond distance alone;
+        plots.drop_system_names(fig, study)      # after the legends are fitted: the freed height must not make a legend larger
     scale = 1.2 * 1.1 if paired else 1.3
     texts = ([axis.label for ax in fig.axes for axis in (ax.xaxis, ax.yaxis)] if paired else fig.findobj(Text))
     if paired:

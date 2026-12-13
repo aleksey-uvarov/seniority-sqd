@@ -284,7 +284,7 @@ split_spins = [true]
 # the ablation figures: every text 20 % larger again, ticks included (owner, 2026-12-10: "we could totally use like even bigger everything")
 # ablation arms named by what each ablates: Fully adaptive, Shot-allocation ablation, Q-SENSE state ablation, No adaptation (owner, 2026-12-10)
 # benchmark figures (owner, 2026-12-10): axis titles, panel titles and Chemical accuracy 15 % larger, versus dimension only ("shots is good"); HCI's thresholds as an interval
-caption_legends = { dimension_columns = [5, 3], dimension_enlarge = true, dimension_reference_label_scale = 1.2, ablation_of_the_method_larger_text = true, ablation_of_the_method_text_scale = 1.2, ablation_of_the_method_arm_names = true, benchmark_text_scale = { dimension = 1.15 }, dimension_hci_threshold_interval = true }
+caption_legends = { dimension_columns = [5, 3], dimension_enlarge = true, dimension_reference_label_scale = 1.2, ablation_of_the_method_larger_text = true, ablation_of_the_method_text_scale = 1.2, ablation_of_the_method_arm_names = true, benchmark_text_scale = { dimension = 1.15 }, dimension_hci_threshold_interval = true, shots_legend_share_of_the_axis_labels = 0.75 }
 font_scale = 1.4
 by_angles = true
 by_scorer = false

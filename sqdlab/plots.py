@@ -600,7 +600,7 @@ LEGEND_SHARE_OF_THE_SMALLEST_AXIS_LABEL = .9
 def largest_legend_size(fig: Figure) -> float | None:
     """The largest legend font size allowed: a share of the smallest non-empty axis label (pt); None without axis labels."""
     sizes = [text.get_fontsize() for ax in fig.axes for text in (ax.xaxis.label, ax.yaxis.label) if text.get_text()]
-    return LEGEND_SHARE_OF_THE_SMALLEST_AXIS_LABEL * min(sizes) if sizes else None
+    return getattr(fig, 'legend_share', LEGEND_SHARE_OF_THE_SMALLEST_AXIS_LABEL) * min(sizes) if sizes else None      # ``fig.legend_share``: a study's own share
 
 
 def legends_no_larger_than_the_axis_labels(fig: Figure) -> None:

@@ -585,7 +585,7 @@ def _check_benchmark_figures(raw: Mapping[str, Any], tags: set[str]) -> None:
     legends = _check_keys(figures.get("caption_legends", {}), "benchmark.figures.caption_legends", (),
                           ("enlarge", "dimension_columns", "ablation_of_the_method_larger_text", "dimension_enlarge", "dimension_reference_label_scale",
                            "dimension_hci_threshold_interval", "ablation_of_the_method_text_scale", "ablation_of_the_method_arm_names",
-                           "benchmark_text_scale", "stopping_points_dimension_chemical_accuracy_below"))
+                           "benchmark_text_scale", "stopping_points_dimension_chemical_accuracy_below", "shots_legend_share_of_the_axis_labels"))
     # benchmark_text_scale: per view (dimension, shots), the caption benchmark figures' axis titles, panel titles and reference names
     views = legends.get("benchmark_text_scale", {})
     if not isinstance(views, Mapping) or set(views) - {"dimension", "shots"} or any(
@@ -599,7 +599,8 @@ def _check_benchmark_figures(raw: Mapping[str, Any], tags: set[str]) -> None:
     # stopping_points_dimension_chemical_accuracy_below: the name of the chemical-accuracy line below its line in the caption stopping-point figures versus dimension
     if not isinstance(legends.get("stopping_points_dimension_chemical_accuracy_below", False), bool):
         raise ConfigError("benchmark.figures.caption_legends.stopping_points_dimension_chemical_accuracy_below must be true or false")
-    for key in ("dimension_reference_label_scale", "ablation_of_the_method_text_scale"):
+    # shots_legend_share_of_the_axis_labels: the share of the smallest axis label the legend of a caption benchmark figure versus shots may take (.9 by default)
+    for key in ("dimension_reference_label_scale", "ablation_of_the_method_text_scale", "shots_legend_share_of_the_axis_labels"):
         scale = legends.get(key, 1.0)
         if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0 < scale <= 3:
             raise ConfigError(f"benchmark.figures.caption_legends.{key} must be a number in (0, 3]")
