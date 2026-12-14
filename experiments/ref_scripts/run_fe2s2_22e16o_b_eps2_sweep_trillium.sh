@@ -17,7 +17,10 @@
 # fermi_level_distance, spin targeting, diag_h1, sample only. Changed: b and epsilon_2 per cell; the admission scorer is
 # support_residual_norm_not_squared with epsilon_2 in Ha (the laptop passed the squared scorer, 1e-6 Ha^2 = 1e-3 Ha); seeds are the
 # [2Fe-2S] headline's replicate seeds (sqdlab.sweep.seed_for('fe2s2', 'fe2s2', r); replicate 1 = 2689948329, the laptop's);
-# --nparal 8, PYCI_NUM_THREADS 12, --residual_couplings_kept_across_rounds_gib 8 (same results to the last bit, O-67).
+# --nparal 8, PYCI_NUM_THREADS 12, --residual_couplings_kept_across_rounds_gib 64 (laptop: 0; same results to the last bit, O-67).
+# Kept couplings cost ~48 kB per bag determinant at (22e,16o) (~4,000 x 12 B), so 64 GiB keeps the first ~1.4M determinants and saves
+# ~1.1 ms per kept determinant every later round (O-67: ~280 ns per coupling evaluation); the four runs' 256 GiB of the node's
+# ~755 GiB leave ~390 GiB under the guard's 85 % for solves, ~24M determinants summed at ~16 kB each.
 # Check: replicate 1 at b = 1e5 must print round 1's E0 = -116.07118287 Ha, the laptop's (epsilon_2 acts from round 2 on).
 #
 # WALL TIME. main.py writes its outputs only when its rounds end; a kill at the time limit loses every round. The guard
@@ -31,12 +34,13 @@
 #   JOB=$(sbatch --parsable --dependency=afterany:$JOB $SCRIPT)      # day 2, and again for day 3
 # More replicates later: sbatch --array=4-5 $SCRIPT (two more nodes).
 #
-# MEMORY. Laptop: ~16 kB per bag determinant at the solve's peak (3.14M determinants, 51 GB), so a node holds roughly 40M
-# determinants summed over its four runs. epsilon_2 = 3e-4 admits ~6x the sectors of 1e-3 per round (laptop round 6 scores) and
-# b = 1e6 draws 10x the shots, so the (1e6, 3e-4) run should reach the node's memory first. The guard predicts each run's next
-# bag from its last bag ratio and stops the largest predicted peak after its round in progress when the four would pass 85 % of
-# the node; such a run is finished ("memory"), not resumed. A solve that fails anyway (MemoryError) ends the run with its outputs
-# (no_ground_state); only the kernel's OOM killer loses one.
+# MEMORY. A Trillium CPU node has 768 GiB, ~755 GiB usable (Trillium Quickstart); jobs get whole nodes. Laptop: ~16 kB per bag
+# determinant at the solve's peak without kept couplings (3.14M determinants, 51 GB); with the 64 GiB of couplings per run, the
+# four runs' bags can sum to ~24M determinants. epsilon_2 = 3e-4 admits ~6x the sectors of 1e-3 per round (laptop round 6
+# scores) and b = 1e6 draws 10x the shots, so the (1e6, 3e-4) run should reach the node's memory first. The guard predicts each
+# run's next bag from its last bag ratio and its peak from its last solved round, and stops the largest predicted peak after its
+# round in progress when the four would pass 85 % of the node; such a run is finished ("memory"), not resumed. A solve that
+# fails anyway (MemoryError) ends the run with its outputs (no_ground_state); only the kernel's OOM killer loses one.
 # CORES. PyCI 0.6.1 builds the operator and runs the matvec on one core, so a run cannot use more than its angle workers and
 # PyCI threads: about 48 of the 192 cores are busy at most. The node is taken for its memory.
 #
@@ -57,7 +61,7 @@ SEED=${SEEDS[$(( REPLICATE - 1 ))]:?no seed for replicate $REPLICATE}
 B_VALUES=(100000 1000000)
 EPSILON_2_VALUES=(3e-3 3e-4)
 ANGLE_WORKERS=8                  # --nparal; 15 deadlocked a pair selection once (bug ledger O-19), 9 and below ran
-RESIDUAL_COUPLINGS_GIB=8
+RESIDUAL_COUPLINGS_GIB=64          # a speed knob (results identical); more keeps more rows' couplings, less leaves more room for the bag
 FCIDUMP=hamiltonians/Fe2S2/FFP/fe2s2_22e16o_casscf_FCIDUMP_20261009
 STUDY=experiments/fe2s2_22e16o_b_eps2_sweep_trillium_2026-12-13
 GUARD=experiments/ref_scripts/guard_rounds_against_wall_time_and_node_memory.py
@@ -139,9 +143,11 @@ done
 sleep 5
 for i in "${!PIDS[@]}"; do
     MAIN_PID=$(pgrep -P "${PIDS[$i]}" -f main.py | head -1)
-    GUARD_CELLS+=(--cell "${CELLS[$i]}" "${MAIN_PID:-${PIDS[$i]}}" "${PARTS[$i]}/main.stdout" "${CELLS[$i]}/stop_after_round")
+    GUARD_CELLS+=(--cell "${CELLS[$i]}" "${MAIN_PID:-${PIDS[$i]}}" "${PARTS[$i]}/main.stdout" "${PARTS[$i]}/main.stderr"
+                  "${CELLS[$i]}/stop_after_round")
 done
 python "$GUARD" --deadline_epoch "$DEADLINE" --margin_seconds 3600 --memory_fraction 0.85 --part "job$SLURM_JOB_ID" \
+    --residual_couplings_kept_across_rounds_gib "$RESIDUAL_COUPLINGS_GIB" \
     --memory_log "$REPLICATE_DIR/node_memory_$SLURM_JOB_ID.csv" "${GUARD_CELLS[@]}" > "$REPLICATE_DIR/guard_$SLURM_JOB_ID.log" 2>&1 &
 GUARD_PID=$!
 # without the guard the time limit would kill the runs mid-round: stop them after their round in progress, to be resumed

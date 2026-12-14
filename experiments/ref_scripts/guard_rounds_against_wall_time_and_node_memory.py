@@ -10,7 +10,9 @@ sampling, "E0 = ... Ha" ends a solved round, "E0 = ... Ha (saved)" a replayed on
              the deadline less --margin_seconds;
   memory     the next round's predicted peak resident memory of every run that goes on, summed, exceeds --memory_fraction of the
              node's memory. A run is stopped only once its current bag is known; the largest predicted peak is stopped first.
-Each solved round's seconds, bag and peak resident memory go to <cell>/round_times.tsv, which later jobs read as their prior.
+A peak is predicted from the run's last solved round: its peak without the kept residual couplings (stderr "[RESIDUAL] couplings
+kept ... GiB"), plus a per-determinant slope over the determinants added, plus the couplings at their full budget.
+Each solved round's seconds, bag, peak resident memory and kept couplings go to <cell>/round_times.tsv, read by later jobs.
 """
 from __future__ import annotations
 
@@ -28,46 +30,57 @@ ROUND_TIME_GROWTH = 2.5
 FIRST_ROUND_SECONDS = 1800.0
 # Next bag ratio = last bag ratio ** 0.6; the laptop's ratios 125, 13.7, 3.35, 1.75, 1.23 follow roughly ** 0.5.
 BAG_RATIO_DECAY = 0.6
-# Peak resident bytes per bag determinant before a cell measures its own; laptop 15.7-16.3 kB.
+# Least peak resident bytes per added bag determinant; laptop 15.7-16.3 kB per determinant at 2.5-3.1M, no couplings kept.
 BYTES_PER_DETERMINANT_FLOOR = 16e3
 
 ROUND_START = re.compile(r"-- round (\d+)")
 BAG = re.compile(r"\((\d+) total\)")
 ROUND_END = re.compile(r"E0 = (-?\d+\.\d+) Ha( \(saved\))?")
 RUN_ENDS = re.compile(r"run ends after round (\d+): (\w+)")
+KEPT_COUPLINGS = re.compile(r"\[RESIDUAL\] couplings kept for \d+ of \d+ bag determinants: ([\d.]+) GiB")
 PAGE_BYTES = os.sysconf("SC_PAGE_SIZE")
 
 
 @dataclass
 class Cell:
-    """One main.py process of the job, its stdout and its stop file."""
+    """One main.py process of the job, its stdout, stderr and stop file."""
     directory: Path
     pid: int
     stdout: Path
+    stderr: Path
     stop_file: Path
     offset: int = 0
+    stderr_offset: int = 0
+    kept_couplings_bytes: int = 0
     round_in_progress: int = 0
     round_started: float = field(default_factory=time.time)
     bags: Dict[int, int] = field(default_factory=dict)
     peak_resident_bytes: int = 0
     stopped_after_round: Optional[int] = None
     ended: bool = False
-    # (round, seconds, bag, peak resident bytes) of every round of this cell solved in any job
+    # (round, seconds, bag, peak resident bytes, kept coupling bytes) of every round of this cell solved in any job
     solved: List[tuple] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         record = self.directory / "round_times.tsv"
         if record.is_file():
             for line in record.read_text().splitlines()[1:]:
-                part, round_, seconds, bag, peak = line.split("\t")
-                self.solved.append((int(round_), float(seconds), int(bag), int(peak)))
+                part, round_, seconds, bag, peak, kept = line.split("\t")
+                self.solved.append((int(round_), float(seconds), int(bag), int(peak), int(kept)))
 
     def last_round_seconds(self) -> float:
         return self.solved[-1][1] if self.solved else FIRST_ROUND_SECONDS
 
-    def bytes_per_determinant(self) -> float:
-        measured = [peak / bag for _, _, bag, peak in self.solved if bag > 0]
-        return max([BYTES_PER_DETERMINANT_FLOOR] + measured)
+    def predicted_peak_bytes(self, bag: int, couplings_budget_bytes: float) -> float:
+        """Peak at ``bag``: the last measured peak without kept couplings, a slope over the added determinants, the full budget."""
+        measured = [(row[2], row[3] - row[4]) for row in self.solved if row[2] > 0 and row[3] > 0]
+        if not measured:
+            return BYTES_PER_DETERMINANT_FLOOR * bag + couplings_budget_bytes
+        last_bag, last_rest = measured[-1]
+        slope = BYTES_PER_DETERMINANT_FLOOR
+        if len(measured) >= 2 and last_bag > measured[-2][0]:
+            slope = max(slope, (last_rest - measured[-2][1]) / (last_bag - measured[-2][0]))
+        return last_rest + slope * max(bag - last_bag, 0) + couplings_budget_bytes
 
     def predicted_next_bag(self) -> Optional[int]:
         """The bag one round after the last known one: the last ratio damped by BAG_RATIO_DECAY."""
@@ -136,16 +149,25 @@ def write_stop_file(cell: Cell, reason: str, detail: str) -> None:
     log(f"{cell.directory.name}: stop after round {cell.round_in_progress} ({reason}: {detail})")
 
 
-def read_new_lines(cell: Cell, part: str, now: float) -> None:
-    """Advance a cell through the stdout printed since the last poll; time and record each solved round."""
-    if not cell.stdout.is_file():
-        return
-    with cell.stdout.open("rb") as handle:
-        handle.seek(cell.offset)
+def complete_lines_since(path: Path, offset: int) -> tuple:
+    """The whole lines written to ``path`` past byte ``offset``, and the offset after them."""
+    if not path.is_file():
+        return [], offset
+    with path.open("rb") as handle:
+        handle.seek(offset)
         data = handle.read()
     complete = data.rfind(b"\n") + 1
-    cell.offset += complete
-    for line in data[:complete].decode(errors="replace").splitlines():
+    return data[:complete].decode(errors="replace").splitlines(), offset + complete
+
+
+def read_new_lines(cell: Cell, part: str, now: float) -> None:
+    """Advance a cell through the stdout and stderr printed since the last poll; time and record each solved round."""
+    stderr_lines, cell.stderr_offset = complete_lines_since(cell.stderr, cell.stderr_offset)
+    for line in stderr_lines:
+        for match in KEPT_COUPLINGS.finditer(line):
+            cell.kept_couplings_bytes = int(float(match.group(1)) * 2**30)
+    lines, cell.offset = complete_lines_since(cell.stdout, cell.offset)
+    for line in lines:
         for match in ROUND_START.finditer(line):
             cell.round_in_progress = int(match.group(1))
             cell.round_started = now
@@ -156,15 +178,15 @@ def read_new_lines(cell: Cell, part: str, now: float) -> None:
             if match.group(2):
                 continue
             row = (cell.round_in_progress, now - cell.round_started, cell.bags.get(cell.round_in_progress, 0),
-                   cell.peak_resident_bytes)
+                   cell.peak_resident_bytes, cell.kept_couplings_bytes)
             cell.solved.append(row)
             record = cell.directory / "round_times.tsv"
             if not record.is_file():
-                record.write_text("part\tround\tseconds\tbag\tpeak_resident_bytes\n")
+                record.write_text("part\tround\tseconds\tbag\tpeak_resident_bytes\tkept_coupling_bytes\n")
             with record.open("a") as out:
                 out.write(f"{part}\t" + "\t".join(str(int(value)) for value in row) + "\n")
             log(f"{cell.directory.name}: round {row[0]} solved in {row[1] / 60:.0f} min, bag {row[2]:,}, "
-                f"peak {row[3] / 2**30:.1f} GiB")
+                f"peak {row[3] / 2**30:.1f} GiB, couplings kept {row[4] / 2**30:.1f} GiB")
         if RUN_ENDS.search(line):
             cell.ended = True
 
@@ -180,7 +202,7 @@ def apply_wall_time_rule(cell: Cell, now: float, deadline: float, margin: float)
                                       f"{(predicted_end - deadline + margin) / 60:.0f} min past the deadline less the margin")
 
 
-def apply_memory_rule(cells: List[Cell], budget: float) -> None:
+def apply_memory_rule(cells: List[Cell], budget: float, couplings_budget_bytes: float) -> None:
     """Stop the largest predicted next peaks, among runs whose current bag is known, until the sum fits the budget."""
     def predicted_peak(cell: Cell) -> float:
         """The coming peak: one round past the last known bag, or the current round's bag once a stopped run knows it."""
@@ -191,7 +213,7 @@ def apply_memory_rule(cells: List[Cell], budget: float) -> None:
             bag = cell.bags[cell.round_in_progress]
         else:
             bag = next_bag
-        return cell.bytes_per_determinant() * bag
+        return cell.predicted_peak_bytes(bag, couplings_budget_bytes)
 
     running = [cell for cell in cells if not cell.ended]
     peaks = {id(cell): predicted_peak(cell) for cell in running}
@@ -214,13 +236,18 @@ def main() -> None:
     parser.add_argument("--margin_seconds", type=float, default=3600.0,
                         help="Kept free before the deadline for the last round's outputs.")
     parser.add_argument("--memory_fraction", type=float, default=0.85, help="Share of the node's memory the runs may use.")
+    parser.add_argument("--residual_couplings_kept_across_rounds_gib", type=float, required=True,
+                        help="main.py's value: each run's kept couplings are counted at this size.")
     parser.add_argument("--poll_seconds", type=float, default=60.0)
     parser.add_argument("--part", required=True, help="This job's part label, written into round_times.tsv.")
     parser.add_argument("--memory_log", type=Path, required=True, help="CSV of node and per-run memory, one row per poll.")
-    parser.add_argument("--cell", nargs=4, action="append", required=True, metavar=("DIRECTORY", "PID", "STDOUT", "STOP_FILE"))
+    parser.add_argument("--cell", nargs=5, action="append", required=True,
+                        metavar=("DIRECTORY", "PID", "STDOUT", "STDERR", "STOP_FILE"))
     args = parser.parse_args()
 
-    cells = [Cell(Path(directory), int(pid), Path(stdout), Path(stop_file)) for directory, pid, stdout, stop_file in args.cell]
+    cells = [Cell(Path(directory), int(pid), Path(stdout), Path(stderr), Path(stop_file))
+             for directory, pid, stdout, stderr, stop_file in args.cell]
+    couplings_budget_bytes = args.residual_couplings_kept_across_rounds_gib * 2**30
     budget = args.memory_fraction * node_memory_bytes()
     log(f"guarding {len(cells)} runs; deadline {time.strftime('%F %T', time.localtime(args.deadline_epoch))}, margin "
         f"{args.margin_seconds / 60:.0f} min, memory budget {budget / 2**30:.0f} GiB")
@@ -239,7 +266,7 @@ def main() -> None:
             read_new_lines(cell, args.part, now)
             if cell.stopped_after_round is None and cell.round_in_progress > 0 and not cell.ended:
                 apply_wall_time_rule(cell, now, args.deadline_epoch, args.margin_seconds)
-        apply_memory_rule(cells, budget)
+        apply_memory_rule(cells, budget, couplings_budget_bytes)
         available = next(int(line.split()[1]) * 1024 for line in Path("/proc/meminfo").read_text().splitlines()
                          if line.startswith("MemAvailable:"))
         with args.memory_log.open("a") as out:
