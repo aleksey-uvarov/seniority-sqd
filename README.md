@@ -339,3 +339,10 @@ Containers** VS Code extension, then **Dev Containers: Reopen in Container**.
 See `env/README.md` for details, including memory/shm sizing guidance and the
 `claude` CLI login flow.
 
+## License
+
+Unless otherwise stated, the original source code in this repository is licensed
+under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full text.
+Third-party code and dependencies retain their respective licenses; this license
+does not relicense them.
+

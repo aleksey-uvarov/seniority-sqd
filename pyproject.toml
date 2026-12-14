@@ -2,6 +2,7 @@
 name = "seniority-sqd"
 version = "0.1.0"
 description = "Research toolbox for sample-efficient quantum subspace methods (QSENSE / SQD)"
+license = "Apache-2.0"
 requires-python = ">=3.11"
 dependencies = [
     "numpy",
