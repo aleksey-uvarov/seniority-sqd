@@ -15,17 +15,22 @@ the resulting subspace.  QSENSE replaces the UCJ state with a family of states w
 disjoint determinant supports: one singlet configuration state function (CSF) per
 local-seniority (open-shell) pattern, dressed with pair-excitation rotations. The
 rotation angles come from per-CSF Epstein–Nesbet perturbation theory (`en-csf`,
-every angle capped at π/4), from MP2, EN or uniform estimates, or from variational
-optimization (AVO). Samples are drawn classically from the exact state amplitudes.
+every angle capped, at π/4 by default), from MP2, EN or uniform estimates, or from
+variational optimization (AVO). Samples are drawn classically from the exact state
+amplitudes.
 
 On top of that sit **adaptive multi-round sampling**, where each round's shots are
 reallocated across states by a scorer evaluated against the previous round's SQD
 ground state (exact Epstein–Nesbet PT with or without amplitude access, residual norm,
 configuration EN, sample-based deflated-PT estimators, or uniform over the active
 states), and **sector admission**, where states join the sampled set when their
-residual against that ground state exceeds a threshold. Spin completion, singlet
-targeting (`--enforce_spin_symmetry`) and a post-sampling orbital rotation inside the
-sampled determinant set are optional steps of the same pipeline.
+residual norm against that ground state exceeds a threshold ε₂. The run can also
+decide its rounds and each round's shots: the highest-scored state gets b shots and
+the others shots in proportion to their scores, and the rounds end after the first
+round that lowers the energy by less than ε₁ (`--shots_per_round_policy`,
+`--rounds_policy`). Spin completion, singlet targeting (`--enforce_spin_symmetry`)
+and a post-sampling orbital rotation inside the sampled determinant set are optional
+steps of the same pipeline.
 
 A typical workflow looks like:
 
@@ -78,42 +83,63 @@ End-to-end script: reads an FCIDUMP Hamiltonian, builds one CSF per open-shell
 pattern of the requested seniorities and dresses it into a UCSF state with pair
 rotations, samples Slater determinants, and diagonalizes the subspace Hamiltonian
 with PyCI. The positional arguments are the CSF window and the pair-excitation
-window (lowest and highest orbital, inclusive). This example runs sector admission
-with exact-PT allocation and singlet targeting on N₂ (10e,10o) at 1.10 Å, with the
-knobs of the end-to-end studies' D_res arm (`studies/*_end_to_end.toml`). It took
-two minutes on 2026-10-22, nearly all of it computing ⟨U|H|U⟩ for the admission
-scores, which the cache keeps for later runs:
+window (lowest and highest orbital, inclusive). This example is the headline
+configuration of `studies/n2_10o_rounds_and_shots_decided_during_the_run_grid.toml`
+on N₂ (10e,10o) at 1.10 Å: sector admission seeded with the closed-shell sector,
+exact-PT allocation without amplitude access, b = 10³ shots to the highest-scored
+state, ε₁ = 10⁻⁵ Ha, ε₂ = 10⁻³ Ha, en-csf angles referenced to the previous round's
+ψ₀ and capped at π/5, singlet targeting, then the orbital rotation. On 2026-12-13 it
+ran 12 rounds in 20 s on a laptop and ended at −109.04673789 Ha on 2,405
+determinants (before the rotation):
 
 ```bash
 python main.py hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_10o10e_FCIDUMP 0 9 0 9 \
-    --pair_amplitude_source en-csf --theta_ref_seniority 0 --seniorities 0,2,4,6 \
-    --shots 100000 --seed 1 --per_state_seeding --enrich_samples \
+    --max_seniority 10 --pair_amplitude_source en-csf --theta_ref_seniority 0 --orbene_source sidecar \
+    --en_csf_angle_reference previous_round_psi0 --en_csf_angle_cap_magnitude fifth_pi \
+    --ucsf_pair_excitation_order fermi_level_distance \
+    --seed 1 --per_state_seeding --enrich_samples --enrich_between_rounds --enforce_spin_symmetry \
     --adaptive_sampling --adaptive_sampling_scorer en --no_explicit_access_to_qsense_amplitudes \
-    --adaptive_n_rounds 3 --enrich_between_rounds --enforce_spin_symmetry \
-    --gradual_sector_growth --initial_sectors 0 --sector_step 6 \
-    --sector_admission_scorer support_residual_norm --sector_admission_threshold 1e-6 \
+    --exploration 0.0 --adaptation 1.0 \
+    --rounds_policy until_energy_lowering_below_threshold --rounds_policy_energy_lowering_threshold 1e-5 \
+    --shots_per_round_policy fixed_shots_to_highest_scored_state --shots_per_round_policy_fixed_shots 1000 \
+    --initial_sectors 0 --sector_admission_scorer support_residual_norm_not_squared --sector_admission_threshold 1e-3 \
     --rotate_orbitals --rotation_gradient_method analytical --rotation_max_macro 20 \
-    --cache_dir experiments/my_run/ucsf_cache
+    --cache_dir experiments/my_run/ucsf_cache --output_dir experiments/my_run --rotation_output_dir experiments/my_run
 ```
 
-The last stdout line is the energy before the rotation; the rotated energy is on the
-`[ROTATION]` stderr line.
+Each round prints its admitted states, shots and E0; the last stdout line is the
+energy before the rotation, and the rotated energy is on the `[ROTATION]` stderr
+line. `--output_dir` and `--rotation_output_dir` default to the current directory.
 
 Key flags:
 - states: `--seniorities` / `--max_seniority`, `--csf_span_weight_threshold`
-  (Q-SENSE's ε₁ screen), `--pair_amplitude_source` (`mp2`, `en`, `en-csf`,
+  (the CSF-span screen), `--pair_amplitude_source` (`mp2`, `en`, `en-csf`,
   `uniform`), `--theta_ref_seniority`, `--en_csf_angle_reference`
-  (`fixed_reference`, `previous_round_psi0`), `--en_csf_angle_donor_source`, `--avo`;
+  (`fixed_reference`, `previous_round_psi0`), `--en_csf_angle_donor_source`, `--avo`,
+  `--en_csf_angle_cap_magnitude` (`quarter_pi` default, `fifth_pi`, ...),
+  `--ucsf_pair_excitation_order` (`fermi_level_distance` default);
 - sampling: `--shots`, `--seed`, `--per_state_seeding`, `--adaptive_sampling`,
   `--adaptive_sampling_scorer` (`en`, `en_config`, `residual_norm`,
-  `en_bandit_loo`, `en_bandit_loo_goodturing`, `en_bandit_block`,
-  `uniform_sectors`), `--no_explicit_access_to_qsense_amplitudes`,
-  `--adaptive_n_rounds`, `--first_round_uniform_frac`;
-- sectors: `--gradual_sector_growth`, `--initial_sectors`, `--sector_step`,
-  `--sector_admission_scorer`, `--sector_admission_threshold`;
+  `residual_norm_not_squared`, `uniform_sectors`, `en_bandit_loo`, ...),
+  `--no_explicit_access_to_qsense_amplitudes`, `--adaptive_n_rounds`,
+  `--first_round_uniform_frac`, `--flat_sampling_within_each_state`;
+- rounds and shots per round: `--rounds_policy` (`fixed_number_of_rounds` default,
+  `until_energy_lowering_below_threshold` with
+  `--rounds_policy_energy_lowering_threshold` = ε₁), `--shots_per_round_policy`
+  (`even_split_of_total_shots` default, `fixed_shots_to_highest_scored_state`, ...,
+  with `--shots_per_round_policy_fixed_shots` = b);
+- sectors: `--sector_admission_scorer` (`support_residual_norm_not_squared`, threshold
+  ε₂ in Ha; `support_residual_norm`, in Ha²), `--sector_admission_threshold`, and the
+  seed: `--initial_sectors` or one determinant, `--seed_reference_determinant`
+  (e.g. `aaaaa222222bbbbb`) with `--seed_reference_name`;
 - solve: `--enrich_samples`, `--enrich_between_rounds`, `--enforce_spin_symmetry`,
   `--split_spins`, `--eigensolver_tol`, `--rotate_orbitals`;
-- I/O: `--sample_only`, `--read_only`, `--cache_dir`, `--export_round_history`.
+- long runs: `--file_that_stops_the_rounds` (ends the rounds after a given round, with
+  every output written), `--resume_after_the_rounds_in_round_psi0_file` (replays a
+  saved run's rounds, then continues), `--residual_couplings_kept_across_rounds_gib`
+  (memory for the residual's couplings, kept between rounds; same results);
+- I/O: `--sample_only`, `--read_only`, `--cache_dir`, `--output_dir`,
+  `--export_round_history`, `--export_subspace_ground_states`.
 
 `docs/20_CODE__ARCHITECTURE.md` describes every stage and the options' rules.
 
@@ -139,7 +165,16 @@ python standard_sqd.py $D/n2_1_10_ccpvdz_10o10e_FCIDUMP \
 ```
 
 Key flags: `--reps`, `--shots`, `--seed`, `--pick_top_sds`, `--split_spins`,
-`--sample_only`, `--sample_output`.
+`--pool_alpha_and_beta_strings`, `--soft_singlet_penalty`, `--ccsd_preparation`,
+`--sample_only`, `--sample_output`, `--sample_input` (reuses stored draws).
+
+#### `random_cr_sqd.py` — random-CR baseline
+
+SQD from uniform random bitstrings with qiskit-addon-sqd's self-consistent
+configuration recovery (one CSV row per recovery iteration), diagonalized like
+`standard_sqd.py --split_spins`, with `--pool_alpha_and_beta_strings` and
+`--diagonalize_in_the_span_of_the_configurations_only` as options. `python
+random_cr_sqd.py --help` lists the arguments.
 
 #### `make_fcidump_and_ccsd.py` — Hamiltonian & amplitude generator
 
@@ -231,14 +266,34 @@ correctly invalidate stale entries. The key does not cover the angle code itself
 Cache directories are treated as regenerable scratch data, not source — see
 `.gitignore`.
 
+### Long runs on a cluster
+
+main.py writes its outputs only when its rounds end, so a run killed mid-round (a
+SLURM time limit, the OOM killer) loses every round. Two flags make long runs safe:
+`--file_that_stops_the_rounds` ends the rounds after a given round with every output
+written, and `--resume_after_the_rounds_in_round_psi0_file` replays a finished
+run's rounds from its `round_psi0` file (bit for bit, from the per-state seeds) and
+continues. `experiments/ref_scripts/run_fe2s2_22e16o_b_eps2_sweep_trillium.sh` uses
+both on Trillium for [2Fe-2S] (22e,16o): one node per replicate, its four (b, ε₂)
+runs side by side, and a guard
+(`experiments/ref_scripts/guard_rounds_against_wall_time_and_node_memory.py`) that
+writes each run's stop file before the wall time or the node's memory would cut a
+round; the next job of the chain resumes the runs it stopped. Its header gives the
+submission commands, the memory estimate and the output layout.
+
 ### Benchmarks & tests
 
 - `benchmark_parallelizations/` — standalone scripts benchmarking CSF
   generation and pair-excitation selection under serial vs. parallel
   execution (`benchmark_csf_generation.py`, `benchmark_select_ia_pairs*.py`).
-- `test_suite/` — `python -m pytest -q test_suite` (2026-10-22, with the sweep data
-  on disk: 710 passed, 3 skipped). Tests that load real studies fail instead of
-  skipping in a checkout without the sweep data (bug ledger O-20).
+- `test_suite/` — `python -m pytest -q test_suite` (2026-12-13, with the sweep data
+  on disk: 1,275 passed, 3 skipped, 17 failed in 8.5 min). The failures touch no code
+  that main.py runs: 12 in `test_but_why_lib.py` miss UCSF cache entries of the
+  2026-10-21/22 end-to-end runs, 4 sqdlab tests expect an older report layout, and
+  `test_sqdlab_registry.py` finds the parked knob
+  `--rounds-policy-estimated-error-threshold` (bug ledger O-51) in the registry but
+  not in the driver. Tests that load real studies fail instead of skipping in a
+  checkout without the sweep data (bug ledger O-20).
 
 ## Documentation
 
