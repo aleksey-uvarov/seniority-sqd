@@ -295,6 +295,11 @@ fcidump_test.dat
 
 # Archived raw run output under experiments/ (CSV/JSONL are ignored above).
 experiments/**/*.zip
+# Cached states, vectors and lock files of the runs: 75k untracked files that VS Code counted as changes (2026-12-16).
+experiments/**/*.pkl
+experiments/**/*.npz
+experiments/**/*.npy
+experiments/**/*.lock
 
 # Orbital-rotation outputs written next to sweep results (--rotate_orbitals); no extension, so the
 # CSV/JSONL rules above miss them. Tracked Hamiltonians never start with this prefix.
