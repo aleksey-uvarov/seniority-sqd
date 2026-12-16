@@ -532,8 +532,7 @@ Sector admission's other pieces (2026-10-13 to 15, branch `sector-admission`;
 
 `--en_bandit_skip_unfunded` (`remember_only_the_good_times`) stops a zero-shot round from writing a 0 score into the
 window. The scorers `product_space_en`, `string_novelty`, `diagonal` and the single `en_bandit` scorer are gone
-(`8aa8a0a7`, `ce8462eb`, `0e80a8aa`) but still appear in `--adaptive_sampling_scorer`'s help text (`main.py`)
-and in plot palettes (`notebooks/plot_n2.py`, `notebooks/plot_fe2s2.py`); passing them raises `ValueError`
+(`8aa8a0a7`, `ce8462eb`, `0e80a8aa`) but still appear in `--adaptive_sampling_scorer`'s help text (`main.py`); passing them raises `ValueError`
 (`main.py`).
 
 `benchmark_parallelizations/utils_sample_reallocation_unoptimized.py` is the LEGACY pre-optimization version.
@@ -664,8 +663,8 @@ With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_s
 | file | responsibility |
 |---|---|
 | `experiments/parameter_sweep_naive_grid_search.py` | grid expansion (`generate_parameter_grid*`, `build_param_ranges_from_args`), subprocess execution of `main.py` (`run_single_experiment`), stdout/stderr parsers (`parse_energy_from_stdout`, `parse_sds_from_stdout`, `parse_spin_info_from_stderr`, `parse_theta_tiers_from_stderr`), resume/dedup (`config_to_key`, `load_completed_configs`, `filter_pending_configs`), `--from-samples` post-processing (`matchmaker`, `generate_param_grid_from_samples`) |
-| `experiments/ref_scripts/*.sh` | the launchers behind every existing sweep: `warmup_*` (fill UCSF cache), `*_sample_only_local.sh`, `*_pp.sh` |
-| `experiments/run_step3_postprocess.py` | parallel `--from-samples` over replicate folders |
+| `experiments/ref_scripts/` | the Trillium launcher of the [2Fe-2S] (22e,16o) sweep and its guard (`run_fe2s2_22e16o_b_eps2_sweep_trillium.sh`, `guard_rounds_against_wall_time_and_node_memory.py`); the launchers of the sweeps before 2026-10-06 (`warmup_*`, `*_sample_only_local.sh`, `*_pp.sh`)† were deleted on 2026-12-16 |
+| `experiments/run_step3_postprocess.py`† | parallel `--from-samples` over replicate folders (deleted on 2026-12-16) |
 | `sqdlab/sweep.py` + `studies/*_important_reruns.toml` | orchestrator: one `[[experiment]]` per results directory, deterministic seeds shared by every method of a replicate, `sweep_manifest.jsonl`. The N2 and Fe2S2 re-run recipes (2026-09-30): en-csf and MP2 angles × exact PT with and without amplitude access, MLE and Good-Turing deflated PT, per-state seeding on. Run 2026-10-03: R = 3, 9, 12 everywhere; Fe2S2 EN-CSF experiments 10 replicates (MP2 5); window W = 3 for the bandit scorers in separate EN-CSF experiments (the window is part of the experiment name); uniform sampling in the Fe2S2 main experiments; exact PT with amplitude access only in replicates 1-5 at R = 3 and 9 (`amp_access = [false]` since). Resume is per configuration (the driver reads every JSONL in a results directory), so a longer `rounds` list runs only the new rounds and the pp stage skips processed samples. Directory names (2026-10-04): `[study] name_knobs` (opt-in; both studies use senset, angles, window, enrich_between_rounds, enrich, split_spins, pp_rot) names an experiment by those knobs only and drops the systems list, e.g. `fe2s2_CASSCF_sen6-8-10+8-10_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins`; the existing directories were moved, old to new in `<sweep_root>/RENAMED_2026-10-04.json`. Runs link by file basename, so moving a directory keeps resume and loading intact |
 
 Other studies (2026-10-02 to 06): `studies/old_adhoc_and_neg/n2_14o_pilot.toml` (N2 14o, three CSF windows `0-9`, `2-11`, `2-13`, pair window `0-13`,
@@ -929,11 +928,12 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   read-out. In a report with `[rounds_decided_during_the_run] error_bound_lines = true` (off by default; on in the five new-loop studies),
   `rounds_decided_during_the_run.run` writes `csv/error_bound_runs.csv` (`error_bound_runs.report_bounds`: each run's own estimate only,
   no exact admission, cached per run in `cache/error_bound/runs/<key>.json`), and the epsilon_2 figures draw the bound's lines from it.
-- Notebooks (LEGACY for figures, per `docs/sqdlab_analysis_coverage.md`†): `notebooks/*.ipynb` with helpers
-  `plot_fe2s2.py`, `plot_n2.py`, `plot_adaptive.py`, `plot_style.py`, `sweep_loading.py`, `fitting_models.py`,
-  `adaptive_sampling_lib.py`, `latex_formating_utils.py`, `utils_comparing_prob_dist.py` (`FCIAnalyzer`, imported
-  by `main.py` for `--clairvoyant`), `fe2s2_generate_tables_manuscript.py`.
-- `experiments/analyze_param_sweep_results.py`: LEGACY analysis of the earlier sweep generation.
+- Notebooks: `notebooks/but_why.ipynb` (with `but_why_appendix.ipynb`, `but_why_lib.py`, `but_why_views.py`),
+  `notebooks/on_picking_a_good_reference_state_v2.ipynb` (the procedure of `sqdlab/dmrg.py`), `notebooks/plot_style.py`
+  (imported by `sqdlab/plots.py`) and four early notebooks by Alexey Uvarov. The older notebooks, their helpers
+  (`plot_fe2s2.py`, `plot_n2.py`, `plot_adaptive.py`, `sweep_loading.py`, `fitting_models.py`, `adaptive_sampling_lib.py`,
+  `latex_formating_utils.py`, `utils_comparing_prob_dist.py`, `fe2s2_generate_tables_manuscript.py`)† and
+  `experiments/analyze_param_sweep_results.py`† were deleted on 2026-12-16.
 
 - Rounds and shots per round decided during the run (2026-11-19, uncommitted; plan 3.5). Knobs `rounds_policy`,
   `rounds_policy_energy_lowering_threshold`, `shots_per_round_policy`, `shots_per_round_policy_fixed_shots`,
@@ -1280,7 +1280,7 @@ tracked. See `docs/README.md` for the documentation policy.
 
 | item | evidence |
 |---|---|
-| `experiments/legacy/{prepare_UCSF.py,run_qsense.py,run_fe2s2_sweep.sh,warmup_fe2s2_cache.sh}` | moved in `60defde6`, `44a115c7`, `4adebeed` |
+| `experiments/legacy/prepare_UCSF.py` (`run_qsense.py`, `run_fe2s2_sweep.sh`, `warmup_fe2s2_cache.sh`† were deleted on 2026-12-16) | moved in `60defde6`, `44a115c7`, `4adebeed` |
 | `main.fcidump_to_utilcsf` / `--orbene_source broken` | "deprecated HF reconstruction" warning (`main.py`), yet declared for Fe2S2 MP2 re-runs |
 | `--orbene_source diag_h1` | DeprecationWarning in `fcidump_orbene.py` |
 | `--theta_ref_hf`, `build_hf_reference_state` | deprecated in `d5f0eabf` |

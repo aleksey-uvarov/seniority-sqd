@@ -125,7 +125,7 @@ entry lists its scope and what would be needed to reopen it.
 Evidence conflicts:
 - Draft OLS over N2 and Fe2S2: no test significant after BH (best: block, N2 unrotated, fold 0.88, p_BH 0.26)
   (`docs/current_rough_draft.tex`, "Window-size significance model").
-- `notebooks/fe2s2_three_bases_comparison.ipynb`: "W=1 significantly outperforms W=3 at the high round tier, for
+- `notebooks/fe2s2_three_bases_comparison.ipynb`†: "W=1 significantly outperforms W=3 at the high round tier, for
   both bandit scorers".
 - Commit `447ad428`: widening W helps "by diluting zero rounds" without making either estimator accurate.
 - Current report: N2 fold 0.92 (q=0.004, W=3 better); Fe2S2 0.95 (q=0.25); H2O 0.93 (q=0.36).
@@ -167,20 +167,20 @@ an ablation in `studies/fe2s2.toml`.
 
 - **Tried.** Allocate shots ∝ 1/p* from exact FCI (`--clairvoyant`), then approximate that with fitted models of
   sector energy (`--approx_clairvoyance_exp`, `--approx_clairvoyance_boltzmann`; `83911cf9`).
-- **Evidence.** `notebooks/gamma_universality_N2_stretch_v3.ipynb`: efficiency (extra samples vs optimal) ~9× for the
+- **Evidence.** `notebooks/gamma_universality_N2_stretch_v3.ipynb`†: efficiency (extra samples vs optimal) ~9× for the
   2-parameter exponential, ~11× for a DNN, ~35× Boltzmann, ~42× seniority-aware Boltzmann ("higher R² but worse
   allocation").
 - **Status.** Replaced by adaptive sampling from 2026-03 (`fe7cfd4c`); all prior modes off in the recorded grids
   (`docs/current_rough_draft.tex:1564-1567`). The clairvoyant branch carries `# didn't work` (`main.py`) with no
   explanation; early clairvoyant results were also affected by the key-mismatch bug R-13. Whether clairvoyant
   allocation beat uniform after the fix is UNKNOWN from the text sources read here
-  (`notebooks/partition_sampling_more_real_numerics.ipynb`, `clairvoyant_vs_oblivious_figures.ipynb` hold the plots).
+  (`notebooks/partition_sampling_more_real_numerics.ipynb`†, `clairvoyant_vs_oblivious_figures.ipynb`† hold the plots).
 
 ### A12. Removed scorers: `product_space_en`, `string_novelty`, `diagonal`, single `en_bandit` — SUPERSEDED
 
 Removed in `8aa8a0a7` ("removed useless scoreres"), `ce8462eb` (`make_diagonal_scorer`) and `0e80a8aa` (split into
 loo/block). No measurement recorded in commit messages or docs; the reason beyond "useless" is UNKNOWN. Results
-using them remain in older notebooks (`notebooks/plot_n2.py`, `plot_fe2s2.py` style entries).
+using them remained in older notebooks (`notebooks/plot_n2.py`†, `plot_fe2s2.py`† style entries).
 
 ### A13. Two-by-two intruder-safe EN score — NOT PURSUED
 
@@ -488,7 +488,7 @@ en-csf angle is capped, as an empirical regularizer rather than a first-order bo
 ### C2. Orbital frames rotated to concentrate weight in low seniority (FCI- or DMRG-cost) — INCONCLUSIVE
 
 Report: DMRG frame vs HF, N2 fold 1.03 (q=0.83); DMRG vs CASSCF, Fe2S2 1.23 (q=0.03, n=11)
-(`ablation_tests.csv`, `orbital_frame`). `notebooks/n2_three_bases_comparison.ipynb` was written to test whether the
+(`ablation_tests.csv`, `orbital_frame`). `notebooks/n2_three_bases_comparison.ipynb`† was written to test whether the
 DMRG-rotated basis is behind the FCI-rotated one at 1.50 Å; its OLS conclusion is not in the markdown.
 2026-10-08: the rotation's objective itself does not concentrate seniority: at N2 1.50 Å both the DMRG- and FCI-referenced
 rotations lower the commutator cost by 24 % while ⟨Ω⟩ grows ×4.9, and the N2 rotations start from `HF_other_pi_mixing`, not the
@@ -500,7 +500,7 @@ rotations lower the commutator cost by 24 % while ⟨Ω⟩ grows ×4.9, and the 
 
 Fold 0.88 (N2 HF, analytical_max20), 0.92 (N2 DMRG frame), 0.30 (Fe2S2, n=5). Listed only because `analytical` can
 converge to a worse local minimum than `fd` on scattered subspaces (`main.py` help for
-`--rotation_gradient_method`; `notebooks/n2_dmrg_rotated.ipynb`).
+`--rotation_gradient_method`; `notebooks/n2_dmrg_rotated.ipynb`†).
 
 ### C4. `--freeze_orbitals` CCSD for Fe2S2 UCJ — FAILED
 
@@ -584,7 +584,7 @@ eigensolver is bug ledger O-21. Open: 2.50 Å (3.6 mHa at 1e7), replicates, and 
 
 ### D4. Uniform sampling of all determinants (negative control) — control, not an approach
 
-`experiments/ad_hoc_notebooks/negative_control.ipynb`; H2O senset 0-2 vs 0-2-4 fold 167. Recorded so that the
+`experiments/ad_hoc_notebooks/negative_control.ipynb`†; H2O senset 0-2 vs 0-2-4 fold 167. Recorded so that the
 controls are not mistaken for abandoned methods.
 
 ### D6. Fe2S2 (22e,16o) with an orbital window or a seniority cap — FAILED to reach chemical accuracy

@@ -100,8 +100,8 @@ Any future code that combines a pyci vector with `Helm_between_SDs` (or other
 - `wfn.to_occ_array()` pads the shorter spin row to max(nα, nβ) columns with
   index 0: `fullci_wfn(4, 3, 1)` with β = {2} gives `[2, 0, 0]`. Truncate to
   `[:nα]` / `[:nβ]`; don't deduplicate. `format_fci_as_dataframe` in
-  `notebooks/utils_comparing_prob_dist.py` gets this wrong for nα ≠ nβ
-  (tracked as a separate task).
+  `notebooks/utils_comparing_prob_dist.py` (deleted from `main` on 2026-12-16; on
+  tag `investigations-2026-09-30`) got this wrong for nα ≠ nβ.
 
 ---
 

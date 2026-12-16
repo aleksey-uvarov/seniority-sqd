@@ -108,11 +108,12 @@ at 1e-4 in the re-run (`docs/old_investigations/adaptive_scorer_investigation_ha
 - `--en_bandit_window` and `--en_bandit_beta` help say they apply to `en_bandit_loo` and `en_bandit_block` only; `main.py` passes both
   to `en_bandit_loo_goodturing` too, and that scorer uses the window (checked 2026-10-06; the question was open in the 2026-10-03 handoff).
 
-### O-11 `format_fci_as_dataframe` wrong for nα ≠ nβ — OPEN (latent)
+### O-11 `format_fci_as_dataframe` wrong for nα ≠ nβ — CLOSED, code deleted (2026-12-16)
 
-`wfn.to_occ_array()` pads the shorter spin row with index 0; `notebooks/utils_comparing_prob_dist.py` ORs
+`wfn.to_occ_array()` pads the shorter spin row with index 0; `notebooks/utils_comparing_prob_dist.py`† ORs
 every entry into the bitstring, so bit 0 would be set spuriously (`docs/adaptive_scorer_gauge_and_floors.md` §1,
-"Two related pyci traps"). All systems analysed are nα = nβ; no known data impact.
+"Two related pyci traps"). All systems analysed are nα = nβ; no known data impact. The helper was deleted from
+`main` on 2026-12-16 without a fix.
 
 ### O-12 sqdlab review items left open — OPEN (engineering)
 
@@ -1238,7 +1239,7 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 | R-20 | `--freeze_orbitals` raised `NameError` (lost `dm = make_rdm1(...)` line) | `docs/n2_stretched_spin_and_mp2_handoff.md`† "State of the tree" | `af853509` | none (crashed) |
 | R-21 | Two different `Helm_between_CSFs` implementations used depending on call path | `79635540` body ("split-brain bug") | `79635540` | stated as behaviourally equivalent for `lrdm=False` |
 | R-22 | `parse_csfs_from_stdout` read the last "Total # of CSF states" line (a donor sector's size) | `447ad428` body | read the first line | `num CSFs` field of en-csf JSONL rows before 09-19 |
-| R-23 | Output filenames did not encode bandit window/β/tol/enrich/amp access, so runs overwrote each other's exports | `1d0c236b` body; comments at `main.py` | infixes added | `notebooks/n2_seniority_chemical_accuracy.ipynb` labels ambiguous joins |
+| R-23 | Output filenames did not encode bandit window/β/tol/enrich/amp access, so runs overwrote each other's exports | `1d0c236b` body; comments at `main.py` | infixes added | `notebooks/n2_seniority_chemical_accuracy.ipynb`† labels ambiguous joins |
 | R-24 | Sweep passed `--adaptive-sampling` as a bare flag → exit 2 for every adaptive method | `a8a00f3c` | `a8a00f3c` | failed cluster runs (no data) |
 | R-25 | Sweep crashed when all configs of a geometry were complete; replicate dir nesting; resume timestamp window | `8bf00e53`, `64369688` | same commits | none |
 | R-26 | Resume key drift re-ran MP2-RHF `block`/`uniform` cells by accident | `docs/adaptive_scorer_gauge_and_floors.md` §6 Caveats | old files archived in `experiments/Fe2S2_sweep_pre_phasefix/` | mixed regimes; documented |
@@ -1335,7 +1336,7 @@ other than intended.
   (`docs/adaptive_scorer_gauge_and_floors.md` §1).
 - The per-round `E0` in `round_summary_*.csv` is pre-enrichment and not comparable to the final energy; this is a
   definition, recorded to avoid repeating R-27.
-- `notebooks/compare_fe2s2_en_per_csf.py`: `groupby("csf_index")` → `groupby("occ_csf")` change marked "not
+- `notebooks/compare_fe2s2_en_per_csf.py`†: `groupby("csf_index")` → `groupby("occ_csf")` change marked "not
   independently re-run" (`docs/solved/2026-09-23_en_csf_reference_state_and_donor_coverage.md`).
 - `utilcsf.make_pair_ex_space_fast`: when a pair combination is skipped ("MO … is not doubly occupied or empty"), the loop breaks
   but the partly modified determinants are still appended to the excitation space. Not traced to any result.

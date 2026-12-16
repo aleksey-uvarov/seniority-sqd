@@ -234,28 +234,27 @@ Key flags: `--molecule-input`, `--max-seniority` / `--seniorities-sets`,
 `--shots`, `--split-spins`, `--avo`, `--adaptive-sampling`,
 `--adaptive-sampling-scorer`, `--cache-dir`, `--output-dir`, `--sample-only`.
 
-### Analysis notebooks (legacy)
+### Analysis notebooks
 
 One-off scripts and prototypes belong in `experiments/`; see
 [the experiment directory guide](experiments/README.md) for the relocated
 Krylov baseline and SCF basin diagnostic. Hamiltonian generation
 tools live in `hamiltonians/`. Root helper modules are used by the main pipeline.
 
-The reports come from `python -m sqdlab.report`; the notebooks below produced the
-earlier figures.
+The reports come from `python -m sqdlab.report`. `notebooks/` keeps:
 
-- `notebooks/plot_fe2s2.py` — shared plotting helpers (method styling, ranking
-  tables) used by the Fe₂S₂ benchmark notebooks.
-- `notebooks/shot_allocation_analysis.ipynb` — parses `main.py
-  --export_allocation`'s `shot_allocation_*.txt` files and visualizes how
-  adaptive scorers reallocate shots across UCSF/CSF states relative to the
-  uniform baseline (rank-sorted allocation profiles, Shannon-entropy
-  concentration, per-state Δshots by seniority class, cross-replicate
-  reproducibility). Driven entirely by an `EXPERIMENT_DIR` variable, so it
-  works unchanged against any sweep that used `--export_allocation`.
-- `notebooks/n2_seniority_chemical_accuracy.ipynb` — extends the shot-allocation
-  analysis across a multi-geometry N₂ sweep and cross-references allocations
-  against chemical accuracy (1 kcal/mol vs. FCI) per run.
+- `notebooks/plot_style.py` — the plot style that `sqdlab/plots.py` imports.
+- `notebooks/but_why.ipynb`, with `but_why_appendix.ipynb`, `but_why_lib.py` and
+  `but_why_views.py` — why the tested HCI runs reach comparable energies with
+  smaller determinant spaces than adaptive QSENSE-SQD.
+- `notebooks/on_picking_a_good_reference_state_v2.ipynb` — the reference-state
+  procedure that `sqdlab/dmrg.py` follows.
+- Four early notebooks by Alexey Uvarov on important determinants, spin splitting
+  and sharing shots between states: `CI coverage.ipynb`, `QSENSE probabilities.ipynb`,
+  `why is spin splitting so good.ipynb`, `Sampling from multiple distributions.ipynb`.
+
+The notebooks and scripts of the clairvoyant allocation, of sector growth and of
+earlier work were deleted on 2026-12-16; they remain in the git history.
 
 ### Caching CSF/UCSF generation
 

@@ -262,7 +262,7 @@ round 1, so the 0.3333 arms would repeat (a) and (c). **Pending, not run: the fo
 blocks and share ablations are kept as comments in the TOML. The first launch (03:07) failed on a `main.py` bug (`adaptation` passed twice to `adaptive_sample`, fixed by the
 round-1 refactor session); no sample from it exists.
 
-Reported (descriptive, one replicate, no test; script `experiments/window2-13_growth_analysis_2026-10-07/window2-13_growth_table.py`): per geometry and budget, the error against
+Reported (descriptive, one replicate, no test; script `experiments/window2-13_growth_analysis_2026-10-07/window2-13_growth_table.py` (deleted on 2026-12-16; last on `main` at `6cdac2bd0`)): per geometry and budget, the error against
 FCI after the final rotation and before it, the ratio growth / no growth, the diagonalized dimension of each arm and their ratio, and how far each run sits above the window floor
 (unrotated error minus the unrotated floor; at 1.50 A also the rotated error minus 34.2, indicative). The study declares one ablation, `growth_exact_pt`.
 
@@ -337,7 +337,7 @@ Study `studies/old_adhoc_and_neg/n2_14o_window0-13_growth.toml` (declared 2026-1
   Both use the even split: 1/3 of the budget in round 1. At 1e5 the no-growth arm's round 1 gives 33,333 shots to 1,432 to 1,620 states (21 to 23 each).
 - Caveat: per-state seeding indexes the random streams by the state's position, so these runs share no streams with the unscreened runs of Parts 2 and 5.
 
-Reported (descriptive, one replicate, no test; script `experiments/window0-13_growth_analysis_2026-10-08/window0-13_growth_table.py`, the Part 5 script
+Reported (descriptive, one replicate, no test; script `experiments/window0-13_growth_analysis_2026-10-08/window0-13_growth_table.py` (deleted on 2026-12-16; last on `main` at `6cdac2bd0`), the Part 5 script
 with this study's paths and floors): per arm, geometry and budget, the error against FCI before and after the final rotation; the ratio growth / no growth;
 the diagonalized dimension of each arm and their ratio; how far each run sits above the screened floor (unrotated error minus the screened floor); the
 warm-up cost (wall time and peak memory over the process tree) and the sampling and post-processing wall time per call; and whether the no-growth arm

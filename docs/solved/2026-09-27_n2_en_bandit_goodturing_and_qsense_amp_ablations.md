@@ -2,8 +2,9 @@
 
 **Status: superseded by the 2026-09-30 re-runs**, which redo exactly these comparisons (exact PT with and without
 amplitude access, MLE and Good-Turing deflated PT) with the deterministic UCSF pair order, the capped psi_ref
-self-row and per-state seeding (`studies/{n2,fe2s2}_important_reruns.toml`). The plotting scripts are on `main`:
-`experiments/N2_sweep/qsense_amp_ablation_plots{,_stable_HF}.py`, `experiments/Fe2S2_sweep/qsense_amp_ablation_plots.py`.
+self-row and per-state seeding (`studies/{n2,fe2s2}_important_reruns.toml`). The plotting scripts
+`experiments/N2_sweep/qsense_amp_ablation_plots{,_stable_HF}.py`, `experiments/Fe2S2_sweep/qsense_amp_ablation_plots.py`
+were deleted from `main` on 2026-12-16 and are on tag `investigations-2026-09-30`.
 The Good-Turing analysis scripts (`experiments/{N2,Fe2S2}_sweep/en_bandit_goodturing_ablation_{main_effects,
 winners_by_shots}.py`) and the launchers that are not on `main` are on tag `investigations-2026-09-30`.
 

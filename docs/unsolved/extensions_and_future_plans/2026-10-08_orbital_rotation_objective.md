@@ -190,7 +190,7 @@ writes the rotated FCIDUMP of a saved rotation, and `src/orbital_rotation.py` ho
   exist here).
 - Rotation code: outside this repository, in `../quasisymmetry` (`optimize_dmrg.py`, `optimize_symmetries.py`,
   `run_seniority_oo_n2_minimal.py`, `run_seniority_oo_fe2s2.py`).
-- Older notebooks on the frames: `notebooks/n2_three_bases_comparison.ipynb`, `notebooks/n2_four_way_rotation_comparison.ipynb`,
+- Older notebooks on the frames (deleted from `main` on 2026-12-16; on tag `investigations-2026-09-30`): `notebooks/n2_three_bases_comparison.ipynb`, `notebooks/n2_four_way_rotation_comparison.ipynb`,
   `notebooks/fe2s2_three_bases_comparison.ipynb`, `notebooks/fe2s2_CASSCF_four_way_rotation_comparison.ipynb`.
 - Natural-orbital frames (2026-10-09, local, not committed): N2 (10e,14o) `experiments/n2_14o_natural_orbital_sectors_2026-10-09/`
   (`sectors.csv`, natural-orbital FCIDUMPs); Fe2S2 (22e,16o) `experiments/fe2s2_22e16o_windows_2026-10-09/` (natural-orbital FCIDUMPs of

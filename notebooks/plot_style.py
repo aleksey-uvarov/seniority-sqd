@@ -4,8 +4,8 @@ plot_style.py
 Shared visual style constants and helpers for all notebooks in this project.
 
 Imported by:
-  - plot_adaptive.py   (N2 / multi-geometry faceted convergence plots)
-  - plot_fe2s2.py      (Fe₂S₂-specific plots)
+  - sqdlab/plots.py    (the report figures)
+  - a few scripts under experiments/ (but_why follow-up, cheap pair orders, sampling from FCI)
 
 Sections
 --------
@@ -142,7 +142,7 @@ FIGSIZE_TALL2  = (4.0, 6.3)
 COL_WIDTH  = 4.0   # inches per geometry column
 ROW_HEIGHT = 3.2   # inches per n_rounds row
 
-# ── Fe2S2-specific panel/figure sizes (plot_fe2s2.py, fe2s2_0-9.ipynb) ────────
+# ── Fe2S2-specific panel/figure sizes (set for the deleted plot_fe2s2.py) ────────
 PANEL_WIDTH_2X2   = 4.6   # per-column width, plot_main_comparison_2x2
 PANEL_HEIGHT_2X2  = 6.8   # total height, plot_main_comparison_2x2
 PANEL_WIDTH_PERSEN  = 5.2  # per-seniority-panel width, plot_per_seniority
