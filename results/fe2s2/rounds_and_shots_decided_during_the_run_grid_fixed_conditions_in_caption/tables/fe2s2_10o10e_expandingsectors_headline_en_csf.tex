@@ -1,0 +1,23 @@
+\begin{longtable}{llllllllll}
+\caption[{Declared headline scorers against the best-reps UCJ-SQD on both cost axes}]{\parbox[t]{\linewidth}{Declared headline scorers against the best-reps UCJ-SQD on both cost axes. Error: geometric mean in mHa with the multiplicative SEM; underlined: at or below chemical accuracy. $D$: mean $\pm$ standard deviation of the diagonalized dimension. Fold$_E$ = UCJ error / adaptive error (above 1: adaptive more accurate); Fold$_D$ = adaptive $D$ / UCJ $D$ (above 1: adaptive diagonalizes more determinants). UCJ has no spin completion; -- means no matched baseline. Orbital frames differ (UCJ-SQD in the reopt frame, the adaptive runs in the CASSCF frame): both are scored against the one FCI energy of the system. $\epsilon_2$: a sector is admitted when its residual norm, $\sqrt{D_\mathrm{res}}$, is above $\epsilon_2$ (Ha). Generated 2026-12-15 by sqdlab.report from fe2s2\_10o\_rounds\_and\_shots\_decided\_during\_the\_run\_grid.toml at git commit 6cdac2bd0f (uncommitted changes in the working tree). Experiments: fe2s2\_10o\_final\_improved\_supercharged\_end\_to\_end\_CASSCF\_sen0-2-4-6-8-10\_angles-en-csf\_pprot-analytical\_max20\_spin\_admission\_Dres\_1e-6\_states\_built\_at\_admission (Sector admission scorer: $\epsilon_2 = 10^{-3}$ Ha, $N$ fixed, R = 5 (the stored final study); code regime BC, C; stale tags en\_csf\_donor\_bidirectional?, en\_csf\_donor\_table?, en\_csf\_psi\_ref\_sampled\_space?, ucsf\_order\_deterministic?; sweep commit 82c7c82300+dirty, bbb29e8e47+dirty, ccb4dcf86b+dirty). Data: adaptive rounds R = 5; pair-amplitude (angle) source: EN-CSF; seniority set: 0-2-4-6-8-10; orbital frame: CASSCF; post-sampling rotation: analytical\_max20.}} \\
+\toprule
+System & Scorer & R & $N$ & Adaptive $|\Delta E|$ (mHa) & Adaptive $D$ & UCJ $|\Delta E|$ (mHa) & UCJ $D$ & Fold$_E$ & Fold$_D$ \\
+\midrule
+\endfirsthead
+\caption[]{(continued)} \\
+\toprule
+System & Scorer & R & $N$ & Adaptive $|\Delta E|$ (mHa) & Adaptive $D$ & UCJ $|\Delta E|$ (mHa) & UCJ $D$ & Fold$_E$ & Fold$_D$ \\
+\midrule
+\endhead
+\midrule
+\multicolumn{10}{r}{Continued on next page} \\
+\midrule
+\endfoot
+\bottomrule
+\endlastfoot
+{[2Fe{-}2S]} & PT, no amplitude access & 5 & $10^{3}$ & \underline{0.456\,($\times$1.03)} & 9270 $\pm$ 221 & -- & -- & -- & -- \\
+{[2Fe{-}2S]} & PT, no amplitude access & 5 & $10^{4}$ & \underline{0.131\,($\times$1.02)} & 17\,371 $\pm$ 168 & 233\,($\times$1.00) & 1853 $\pm$ 125 & 1\,785 & 9.4 \\
+{[2Fe{-}2S]} & PT, no amplitude access & 5 & $10^{5}$ & \underline{0.098\,($\times$1.01)} & 18\,468 $\pm$ 65.2 & 220\,($\times$1.00) & 5778 $\pm$ 537 & 2\,245 & 3.2 \\
+{[2Fe{-}2S]} & PT, no amplitude access & 5 & $10^{6}$ & \underline{0.0946\,($\times$1.00)} & 18\,645 $\pm$ 2.68 & 202\,($\times$1.00) & 11\,502 $\pm$ 497 & 2\,140 & 1.6 \\
+{[2Fe{-}2S]} & PT, no amplitude access & 5 & $10^{7}$ & \underline{0.0946\,($\times$1.00)} & 18\,652 $\pm$ 0 & 182\,($\times$1.01) & 22\,586 $\pm$ 340 & 1\,928 & 0.83 \\
+\end{longtable}

@@ -1,0 +1,1434 @@
+**
+(n2_14o10e_expandingsectors_all_tables.tex
+LaTeX2e <2021-11-15> patch level 1
+L3 programming layer <2022-02-24> (article.cls
+Document Class: article 2021/10/04 v1.4n Standard LaTeX document class
+(size10.clo
+File: size10.clo 2021/10/04 v1.4n Standard LaTeX file (size option)
+)
+\c@part=\count181
+\c@section=\count182
+\c@subsection=\count183
+\c@subsubsection=\count184
+\c@paragraph=\count185
+\c@subparagraph=\count186
+\c@figure=\count187
+\c@table=\count188
+\abovecaptionskip=\skip47
+\belowcaptionskip=\skip48
+\bibindent=\dimen138
+) (geometry.sty
+Package: geometry 2020/01/02 v5.9 Page Geometry
+ (keyval.sty
+Package: keyval 2014/10/28 v1.15 key=value parser (DPC)
+\KV@toks@=\toks16
+) (ifvtex.sty
+Package: ifvtex 2019/10/25 v1.7 ifvtex legacy package. Use iftex instead.
+ (iftex.sty
+Package: iftex 2022/02/03 v1.0f TeX engine tests
+))
+\Gm@cnth=\count189
+\Gm@cntv=\count190
+\c@Gm@tempcnt=\count191
+\Gm@bindingoffset=\dimen139
+\Gm@wd@mp=\dimen140
+\Gm@odd@mp=\dimen141
+\Gm@even@mp=\dimen142
+\Gm@layoutwidth=\dimen143
+\Gm@layoutheight=\dimen144
+\Gm@layouthoffset=\dimen145
+\Gm@layoutvoffset=\dimen146
+\Gm@dimlist=\toks17
+)
+(booktabs.sty
+Package: booktabs 2020/01/12 v1.61803398 Publication quality tables
+\heavyrulewidth=\dimen147
+\lightrulewidth=\dimen148
+\cmidrulewidth=\dimen149
+\belowrulesep=\dimen150
+\belowbottomsep=\dimen151
+\aboverulesep=\dimen152
+\abovetopsep=\dimen153
+\cmidrulesep=\dimen154
+\cmidrulekern=\dimen155
+\defaultaddspace=\dimen156
+\@cmidla=\count192
+\@cmidlb=\count193
+\@aboverulesep=\dimen157
+\@belowrulesep=\dimen158
+\@thisruleclass=\count194
+\@lastruleclass=\count195
+\@thisrulewidth=\dimen159
+) (longtable.sty
+Package: longtable 2021-09-01 v4.17 Multi-page Table package (DPC)
+\LTleft=\skip49
+\LTright=\skip50
+\LTpre=\skip51
+\LTpost=\skip52
+\LTchunksize=\count196
+\LTcapwidth=\dimen160
+\LT@head=\box50
+\LT@firsthead=\box51
+\LT@foot=\box52
+\LT@lastfoot=\box53
+\LT@gbox=\box54
+\LT@cols=\count197
+\LT@rows=\count198
+\c@LT@tables=\count199
+\c@LT@chunks=\count266
+\LT@p@ftn=\toks18
+) (fontenc.sty
+Package: fontenc 2021/04/29 v2.0v Standard LaTeX package
+LaTeX Font Info:    Trying to load font information for T1+lmr on input line 11
+2.
+ (t1lmr.fd
+File: t1lmr.fd 2015/05/01 v1.6.1 Font defs for Latin Modern
+)) (l3backend-xetex.def
+File: l3backend-xetex.def 2022-02-07 L3 backend support: XeTeX
+\c__kernel_sys_dvipdfmx_version_int=\count267
+\l__color_backend_stack_int=\count268
+\g__color_backend_stack_int=\count269
+\g__graphics_track_int=\count270
+\l__pdf_internal_box=\box55
+\g__pdf_backend_object_int=\count271
+\g__pdf_backend_annotation_int=\count272
+\g__pdf_backend_link_int=\count273
+)
+(n2_14o10e_expandingsectors_all_tables.aux)
+\openout1 = `n2_14o10e_expandingsectors_all_tables.aux'.
+
+LaTeX Font Info:    Checking defaults for OML/cmm/m/it on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for OMS/cmsy/m/n on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input line 6.
+LaTeX Font Info:    Trying to load font information for TS1+cmr on input line 6
+.
+ (ts1cmr.fd
+File: ts1cmr.fd 2019/12/16 v2.5j Standard LaTeX font definitions
+)
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for TU/lmr/m/n on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for OMX/cmex/m/n on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for U/cmr/m/n on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+
+*geometry* driver: auto-detecting
+*geometry* detected driver: xetex
+*geometry* verbose mode - [ preamble ] result:
+* driver: xetex
+* paper: <default>
+* layout: <same size as paper>
+* layoutoffset:(h,v)=(0.0pt,0.0pt)
+* modes: landscape 
+* h-part:(L,W,R)=(42.67912pt, 709.61174pt, 42.67912pt)
+* v-part:(T,H,B)=(42.67912pt, 528.93675pt, 42.67912pt)
+* \paperwidth=794.96999pt
+* \paperheight=614.295pt
+* \textwidth=709.61174pt
+* \textheight=528.93675pt
+* \oddsidemargin=-29.59087pt
+* \evensidemargin=-29.59087pt
+* \topmargin=-66.59087pt
+* \headheight=12.0pt
+* \headsep=25.0pt
+* \topskip=10.0pt
+* \footskip=30.0pt
+* \marginparwidth=65.0pt
+* \marginparsep=11.0pt
+* \columnsep=10.0pt
+* \skip\footins=9.0pt plus 4.0pt minus 2.0pt
+* \hoffset=0.0pt
+* \voffset=0.0pt
+* \mag=1000
+* \@twocolumnfalse
+* \@twosidefalse
+* \@mparswitchfalse
+* \@reversemarginfalse
+* (1in=72.27pt=25.4mm, 1cm=28.453pt)
+
+(n2_14o10e_expandingsectors_headline_en_csf.tex
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <7> on input line 2.
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <5> on input line 2.
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 n2_14o_window0-13_final_improved_supercharged_end_to_end_HF_sen0-
+
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dr
+es_1e-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 6_states_built_at_admission (Sec-tor ad-mis-sion scorer: $\OML/cm
+m/m/it/7 ^^O[] \OT1/cmr/m/n/7 = 10[]$
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 Ha, $\OML/cmm/m/it/7 N$ \T1/lmr/m/n/7 fixed, R = 5 (the stored 14
+o fi-nal study, stopped 2026-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 11-18: 1e5-1e7, its post-processing partly done); code regime BC,
+
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 C; stale tags en_csf_donor_bidirectional?, en_csf_donor_table?,
+ []
+
+
+Underfull \hbox (badness 7981) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?; sweep c
+om-mit
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 n2_14o_window0-13_final_improved_supercharged_end_to_end_HF_sen0-
+
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dr
+es_1e-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 6_states_built_at_admission (Sec-tor ad-mis-sion scorer: $\OML/cm
+m/m/it/7 ^^O[] \OT1/cmr/m/n/7 = 10[]$
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 Ha, $\OML/cmm/m/it/7 N$ \T1/lmr/m/n/7 fixed, R = 5 (the stored 14
+o fi-nal study, stopped 2026-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 11-18: 1e5-1e7, its post-processing partly done); code regime BC,
+
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 C; stale tags en_csf_donor_bidirectional?, en_csf_donor_table?,
+ []
+
+
+Underfull \hbox (badness 7981) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?; sweep c
+om-mit
+ []
+
+
+Overfull \hbox (30.49313pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 1: [] 
+ []
+
+) [1
+
+] (n2_14o10e_expandingsectors_ablation_sampling_definitions.tex) [2
+
+]
+(n2_14o10e_expandingsectors_ablation_of_the_method_admission_above_1e_3_ha_samp
+le_repetition.tex
+Underfull \hbox (badness 3746) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run.toml at git com-mit
+ []
+
+) [3
+
+] (n2_14o10e_expandingsectors_ucj_reps.tex
+Overfull \hbox (30.49313pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 4: [] 
+ []
+
+
+Overfull \hbox (110.56604pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (110.56604pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (110.56604pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (110.56604pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (110.56604pt too wide) in alignment at lines 17--33
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+) [4
+
+] (n2_14o10e_expandingsectors_dimension_at_accuracy.tex
+Underfull \hbox (badness 2012) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Diagonalized di-men-sion at chem-i-cal ac-cu-racy for the main-
+analysis sub-set,
+ []
+
+
+Underfull \hbox (badness 3919) in paragraph at lines 2--2
+\T1/lmr/m/n/7 UCJ-SQD and HCI: log-log in-ter-po-lated be-tween brack-et-ing ob
+-ser-va-tions,
+ []
+
+
+Underfull \hbox (badness 1609) in paragraph at lines 2--2
+\T1/lmr/m/n/7 an up-per bound if al-ready ac-cu-rate at the small-est di-men-si
+on, never ex-
+ []
+
+
+Underfull \hbox (badness 1320) in paragraph at lines 2--2
+\T1/lmr/m/n/7 trap-o-lated. Gen-er-ated 2026-12-13 by sqd-lab.report from n2_14
+o_window0-
+ []
+
+
+Underfull \hbox (badness 2012) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Diagonalized di-men-sion at chem-i-cal ac-cu-racy for the main-
+analysis sub-set,
+ []
+
+
+Underfull \hbox (badness 3919) in paragraph at lines 2--2
+\T1/lmr/m/n/7 UCJ-SQD and HCI: log-log in-ter-po-lated be-tween brack-et-ing ob
+-ser-va-tions,
+ []
+
+
+Underfull \hbox (badness 1609) in paragraph at lines 2--2
+\T1/lmr/m/n/7 an up-per bound if al-ready ac-cu-rate at the small-est di-men-si
+on, never ex-
+ []
+
+
+Underfull \hbox (badness 1320) in paragraph at lines 2--2
+\T1/lmr/m/n/7 trap-o-lated. Gen-er-ated 2026-12-13 by sqd-lab.report from n2_14
+o_window0-
+ []
+
+
+Overfull \hbox (30.49313pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 5: [] 
+ []
+
+
+Overfull \hbox (1740.17502pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1740.17502pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1740.17502pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1740.17502pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1740.17502pt too wide) in alignment at lines 17--157
+ [] [] [] [] [] 
+ []
+
+[5
+
+] [6]) [7] (n2_14o10e_expandingsectors_hci_matched_dimension.tex
+Overfull \hbox (30.49313pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 6: [] 
+ []
+
+) [8
+
+] (n2_14o10e_expandingsectors_seniority_weights.tex
+Underfull \hbox (badness 1540) in paragraph at lines 2--2
+\T1/lmr/m/n/7 mul-ti-plets), in each de-clared or-bital frame, and the de-ter-m
+i-nant count of
+ []
+
+
+Underfull \hbox (badness 1158) in paragraph at lines 2--2
+\T1/lmr/m/n/7 the sec-tor. Gen-er-ated 2026-12-13 by sqd-lab.report from n2_14o
+_window0-
+ []
+
+
+Underfull \hbox (badness 1540) in paragraph at lines 2--2
+\T1/lmr/m/n/7 mul-ti-plets), in each de-clared or-bital frame, and the de-ter-m
+i-nant count of
+ []
+
+
+Underfull \hbox (badness 1158) in paragraph at lines 2--2
+\T1/lmr/m/n/7 the sec-tor. Gen-er-ated 2026-12-13 by sqd-lab.report from n2_14o
+_window0-
+ []
+
+
+Overfull \hbox (30.49313pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 7: [] 
+ []
+
+) [9
+
+] (n2_14o10e_expandingsectors_software.tex
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+[]\T1/lmr/m/n/10 Software ver-sions of the en-vi-ron-ment that gen-er-ated this
+ re-port. Gen-er-ated 2026-12-13 by sqd-lab.report from n2_14o_window0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+[]\T1/lmr/m/n/10 Software ver-sions of the en-vi-ron-ment that gen-er-ated this
+ re-port. Gen-er-ated 2026-12-13 by sqd-lab.report from n2_14o_window0-
+ []
+
+
+Overfull \hbox (38.05527pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/10 Table 8: [] 
+ []
+
+) [10] (n2_14o10e_expandingsectors_rounds_decided_during_the_run_en_csf.tex
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_highest_scored_state_gets_b (Highes
+t-scored
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_donor_table?, en_csf_psi_ref_sampled_space?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Overfull \hbox (34.49783pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_highest_scored_state_gets_b_energy_
+lowering_threshold
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 (Highest-scored state gets $\OML/cmm/m/it/7 b$ \T1/lmr/m/n/7 shot
+s, $\OML/cmm/m/it/7 ^^O[]$ \T1/lmr/m/n/7 1e-4 and 1e-6 Ha (B1-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 B2); code regime C; stale tags en_csf_donor_bidirectional?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_donor_table?, en_csf_psi_ref_sampled_space?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Overfull \hbox (27.25745pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_highest_scored_state_gets_b_admissi
+on_threshold_1e-
+ []
+
+
+Underfull \hbox (badness 3907) in paragraph at lines 2--2
+\T1/lmr/m/n/7 7 (Highest-scored state gets $\OML/cmm/m/it/7 b$ \T1/lmr/m/n/7 sh
+ots, $\OML/cmm/m/it/7 ^^O[]$ \T1/lmr/m/n/7 1e-6 Ha, $\OML/cmm/m/it/7 ^^O[] \OT1
+/cmr/m/n/7 = 3\OML/cmm/m/it/7 :\OT1/cmr/m/n/7 2 \OMS/cmsy/m/n/7 ^^B \OT1/cmr/m/
+n/7 10[]$
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 Ha (C1-C2); code regime C; stale tags en_csf_donor_bidirectional?
+,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_donor_table?, en_csf_psi_ref_sampled_space?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Overfull \hbox (22.94496pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_highest_scored_state_gets_b_admissi
+on_not_squared
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 regime C; stale tags en_csf_donor_bidirectional?, en_csf_donor_ta
+ble?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?;
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 no sweep man-i-fest (legacy data)); n2_14o_window0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Overfull \hbox (19.2851pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_highest_scored_state_gets_b_residua
+l_norm_scorers
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 (Highest-scored state gets $\OML/cmm/m/it/7 b$ \T1/lmr/m/n/7 shot
+s (D2-D3); code regime BC;
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 stale tags en_csf_donor_bidirectional?, en_csf_donor_table?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?;
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 sweep com-mit 4fada148cb+dirty); n2_14o_window0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_lowest_scored_state_gets_b_with_flo
+or
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 regime C; stale tags en_csf_donor_bidirectional?, en_csf_donor_ta
+ble?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?;
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 no sweep man-i-fest (legacy data)); n2_14o_window0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_lowest_scored_state_gets_b_without_
+floor
+ []
+
+
+Underfull \hbox (badness 3168) in paragraph at lines 2--2
+\T1/lmr/m/n/7 (Lowest-scored funded state gets $\OML/cmm/m/it/7 b$ \T1/lmr/m/n/
+7 shots, no score floor (A7-A8); code
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 regime C; stale tags en_csf_donor_bidirectional?, en_csf_donor_ta
+ble?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?;
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 no sweep man-i-fest (legacy data)); n2_14o_window0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Overfull \hbox (30.94243pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_lowest_scored_state_gets_b_energy_l
+owering_threshold
+ []
+
+
+Underfull \hbox (badness 2343) in paragraph at lines 2--2
+\T1/lmr/m/n/7 1e-6 Ha (B3-B4); code regime C; stale tags en_csf_donor_bidirecti
+onal?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_donor_table?, en_csf_psi_ref_sampled_space?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Overfull \hbox (15.72969pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_lowest_scored_state_gets_b_residual
+_norm_scorers
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_donor_table?, en_csf_psi_ref_sampled_space?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-
+ []
+
+
+Overfull \hbox (48.20912pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headlin
+e_exact_pt_b_1e5_1e6
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 (Highest-scored state gets $\OML/cmm/m/it/7 b$ \T1/lmr/m/n/7 shot
+s; code regime C; stale
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 tags en_csf_donor_bidirectional?, en_csf_donor_table?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?; sweep
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 com-mit 0963b98749+dirty, 2b790edaf7+dirty); n2_14o_window0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-
+ []
+
+
+Overfull \hbox (67.53694pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headlin
+e_residual_norm_b_1e5_1e6
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 (Highest-scored state gets $\OML/cmm/m/it/7 b$ \T1/lmr/m/n/7 shot
+s; code regime BC;
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 stale tags en_csf_donor_bidirectional?, en_csf_donor_table?,
+ []
+
+
+Underfull \hbox (badness 7981) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?; sweep c
+om-mit
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_highest_scored_state_gets_b (Highes
+t-scored
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_donor_table?, en_csf_psi_ref_sampled_space?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Overfull \hbox (34.49783pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_highest_scored_state_gets_b_energy_
+lowering_threshold
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 (Highest-scored state gets $\OML/cmm/m/it/7 b$ \T1/lmr/m/n/7 shot
+s, $\OML/cmm/m/it/7 ^^O[]$ \T1/lmr/m/n/7 1e-4 and 1e-6 Ha (B1-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 B2); code regime C; stale tags en_csf_donor_bidirectional?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_donor_table?, en_csf_psi_ref_sampled_space?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Overfull \hbox (27.25745pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_highest_scored_state_gets_b_admissi
+on_threshold_1e-
+ []
+
+
+Underfull \hbox (badness 3907) in paragraph at lines 2--2
+\T1/lmr/m/n/7 7 (Highest-scored state gets $\OML/cmm/m/it/7 b$ \T1/lmr/m/n/7 sh
+ots, $\OML/cmm/m/it/7 ^^O[]$ \T1/lmr/m/n/7 1e-6 Ha, $\OML/cmm/m/it/7 ^^O[] \OT1
+/cmr/m/n/7 = 3\OML/cmm/m/it/7 :\OT1/cmr/m/n/7 2 \OMS/cmsy/m/n/7 ^^B \OT1/cmr/m/
+n/7 10[]$
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 Ha (C1-C2); code regime C; stale tags en_csf_donor_bidirectional?
+,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_donor_table?, en_csf_psi_ref_sampled_space?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Overfull \hbox (22.94496pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_highest_scored_state_gets_b_admissi
+on_not_squared
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 regime C; stale tags en_csf_donor_bidirectional?, en_csf_donor_ta
+ble?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?;
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 no sweep man-i-fest (legacy data)); n2_14o_window0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Overfull \hbox (19.2851pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_highest_scored_state_gets_b_residua
+l_norm_scorers
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 (Highest-scored state gets $\OML/cmm/m/it/7 b$ \T1/lmr/m/n/7 shot
+s (D2-D3); code regime BC;
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 stale tags en_csf_donor_bidirectional?, en_csf_donor_table?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?;
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 sweep com-mit 4fada148cb+dirty); n2_14o_window0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_lowest_scored_state_gets_b_with_flo
+or
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 regime C; stale tags en_csf_donor_bidirectional?, en_csf_donor_ta
+ble?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?;
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 no sweep man-i-fest (legacy data)); n2_14o_window0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_lowest_scored_state_gets_b_without_
+floor
+ []
+
+
+Underfull \hbox (badness 3168) in paragraph at lines 2--2
+\T1/lmr/m/n/7 (Lowest-scored funded state gets $\OML/cmm/m/it/7 b$ \T1/lmr/m/n/
+7 shots, no score floor (A7-A8); code
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 regime C; stale tags en_csf_donor_bidirectional?, en_csf_donor_ta
+ble?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?;
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 no sweep man-i-fest (legacy data)); n2_14o_window0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Overfull \hbox (30.94243pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_lowest_scored_state_gets_b_energy_l
+owering_threshold
+ []
+
+
+Underfull \hbox (badness 2343) in paragraph at lines 2--2
+\T1/lmr/m/n/7 1e-6 Ha (B3-B4); code regime C; stale tags en_csf_donor_bidirecti
+onal?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_donor_table?, en_csf_psi_ref_sampled_space?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_HF_sen0-2-4-6-8-10_ang
+les-
+ []
+
+
+Overfull \hbox (15.72969pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en-csf_pprot-analytical_max20_lowest_scored_state_gets_b_residual
+_norm_scorers
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_donor_table?, en_csf_psi_ref_sampled_space?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-
+ []
+
+
+Overfull \hbox (48.20912pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headlin
+e_exact_pt_b_1e5_1e6
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 (Highest-scored state gets $\OML/cmm/m/it/7 b$ \T1/lmr/m/n/7 shot
+s; code regime C; stale
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 tags en_csf_donor_bidirectional?, en_csf_donor_table?,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?; sweep
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 com-mit 0963b98749+dirty, 2b790edaf7+dirty); n2_14o_window0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-
+ []
+
+
+Overfull \hbox (67.53694pt too wide) in paragraph at lines 2--2
+\T1/lmr/m/n/7 5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headlin
+e_residual_norm_b_1e5_1e6
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 (Highest-scored state gets $\OML/cmm/m/it/7 b$ \T1/lmr/m/n/7 shot
+s; code regime BC;
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 stale tags en_csf_donor_bidirectional?, en_csf_donor_table?,
+ []
+
+
+Underfull \hbox (badness 7981) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?; sweep c
+om-mit
+ []
+
+
+Overfull \hbox (30.49313pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 9: [] 
+ []
+
+
+Overfull \hbox (873.8908pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (873.8908pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (873.8908pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (873.8908pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (873.8908pt too wide) in alignment at lines 17--99
+ [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[11
+
+
+] [12] [13]) [14]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_arm_decision_allocati
+on_scorer.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 10: [] 
+ []
+
+
+Overfull \hbox (1212.03857pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1212.03857pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1212.03857pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1212.03857pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1212.03857pt too wide) in alignment at lines 17--218
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1212.03857pt too wide) in alignment at lines 218--218
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[15
+
+] [16] [17]) [18]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_arm_decision_admissio
+n_scorer.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 11: [] 
+ []
+
+
+Overfull \hbox (1027.321pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1027.321pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1027.321pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1027.321pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1027.321pt too wide) in alignment at lines 17--50
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+) [19
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_arm_decision_energy_l
+owering_threshold.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 12: [] 
+ []
+
+
+Overfull \hbox (1022.82266pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1022.82266pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1022.82266pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1022.82266pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1022.82266pt too wide) in alignment at lines 17--218
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1022.82266pt too wide) in alignment at lines 218--222
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[20
+
+] [21] [22]) [23]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_arm_decision_admissio
+n_threshold.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 13: [] 
+ []
+
+
+Overfull \hbox (956.8475pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (956.8475pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (956.8475pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (956.8475pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (956.8475pt too wide) in alignment at lines 17--50
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+) [24
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_arm_decision_score_fl
+oor.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 14: [] 
+ []
+
+
+Overfull \hbox (960.77304pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (960.77304pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (960.77304pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (960.77304pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (960.77304pt too wide) in alignment at lines 17--86
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[25
+
+]) [26]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_arm_decision_admissio
+n_scorer_same_samples.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 15: [] 
+ []
+
+
+Overfull \hbox (281.60193pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (281.60193pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (281.60193pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (281.60193pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (281.60193pt too wide) in alignment at lines 17--21
+ [] [] [] [] [] [] [] [] 
+ []
+
+) [27
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_configurations_for_a_
+target_error.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 16: [] 
+ []
+
+
+Overfull \hbox (506.35295pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (506.35295pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (506.35295pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (506.35295pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (506.35295pt too wide) in alignment at lines 17--48
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+) [28
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_fronts_against_the_re
+ferences.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 17: [] 
+ []
+
+
+Overfull \hbox (607.36028pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (607.36028pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (607.36028pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (607.36028pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (607.36028pt too wide) in alignment at lines 17--30
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+) [29
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_variance_shares.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 18: [] 
+ []
+
+
+Overfull \hbox (323.73828pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (323.73828pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (323.73828pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (323.73828pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (323.73828pt too wide) in alignment at lines 17--54
+ [] [] [] [] [] [] [] [] 
+ []
+
+) [30
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_rounds_and_endings.te
+x
+Underfull \hbox (badness 2469) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Rounds and end-ings (plan sec-tion 4): per shot pol-icy, sys-te
+m, $\OML/cmm/m/it/7 ^^O[]$ \T1/lmr/m/n/7 and
+ []
+
+
+Underfull \hbox (badness 1838) in paragraph at lines 2--2
+\OML/cmm/m/it/7 ^^O[]$\T1/lmr/m/n/7 , over the runs of ev-ery other set-ting, t
+he rounds run, the stop rea-
+ []
+
+
+Underfull \hbox (badness 2469) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Rounds and end-ings (plan sec-tion 4): per shot pol-icy, sys-te
+m, $\OML/cmm/m/it/7 ^^O[]$ \T1/lmr/m/n/7 and
+ []
+
+
+Underfull \hbox (badness 1838) in paragraph at lines 2--2
+\OML/cmm/m/it/7 ^^O[]$\T1/lmr/m/n/7 , over the runs of ev-ery other set-ting, t
+he rounds run, the stop rea-
+ []
+
+
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 19: [] 
+ []
+
+
+Overfull \hbox (130.19681pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (130.19681pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (130.19681pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (130.19681pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (130.19681pt too wide) in alignment at lines 17--24
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+) [31
+
+] (n2_14o10e_expandingsectors_all_tables.aux) )
+Output written on n2_14o10e_expandingsectors_all_tables.xdv (31 pages, 378468 b
+ytes).

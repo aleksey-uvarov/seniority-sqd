@@ -1,0 +1,54 @@
+\begin{longtable}{llrlllll}
+\caption[{Sample repetition at each adaptive run's final round and at every fixed shot budget}]{\parbox[t]{\dimexpr\linewidth-4em\relax}{Sample repetition at each adaptive run's final round and at every fixed shot budget. Arithmetic means over seeds; ratios are computed per run before averaging. N is actual shots, U distinct sampled SDs, D admitted SDs. Adaptive endpoints may have different shot counts and stopping rounds. Full: adaptive admission and allocation; uniform shots: adaptive admission, uniform allocation; flat draws: uniform sampling within each sector; fixed sectors: adaptive allocation; fixed + uniform: neither adaptive step. Missing evidence is shown as --; exact per-seed counts and source paths are in the sampling CSV. Generated 2026-12-13 by sqdlab.report from n2\_10o\_rounds\_and\_shots\_decided\_during\_the\_run\_grid.toml at git commit 6c3ccd5e18 (uncommitted changes in the working tree).}} \\
+\toprule
+System & Arm & Seeds & $N$ & $U$ & $D$ & $U/N$ & $1-U/N$ \\
+\midrule
+\endfirsthead
+\caption[]{(continued)} \\
+\toprule
+System & Arm & Seeds & $N$ & $U$ & $D$ & $U/N$ & $1-U/N$ \\
+\midrule
+\endhead
+\midrule
+\multicolumn{8}{r}{Continued on next page} \\
+\midrule
+\endfoot
+\bottomrule
+\endlastfoot
+1.10 & Full & 7 & 9.107e+05 & 3152 & 5931 & 0.003606 & 0.99639378 \\
+1.50 & Full & 7 & 2.57e+06 & 5857 & 9172 & 0.002466 & 0.99753397 \\
+2.50 & Full & 7 & 1.417e+06 & 4290 & 6933 & 0.003312 & 0.99668846 \\
+1.10 & Uniform shots & 7 & 5.064e+07 & 9275 & 1.104e+04 & 0.000196 & 0.99980402 \\
+1.50 & Uniform shots & 7 & 5.411e+07 & 1.114e+04 & 1.276e+04 & 0.0002175 & 0.99978253 \\
+2.50 & Uniform shots & 7 & 3.999e+07 & 9117 & 1.062e+04 & 0.0002382 & 0.99976177 \\
+1.10 & Flat draws & 7 & 1.591e+05 & 1.239e+04 & 1.467e+04 & 0.07864 & 0.92136171 \\
+1.50 & Flat draws & 7 & 1.611e+05 & 1.176e+04 & 1.577e+04 & 0.07323 & 0.92676936 \\
+2.50 & Flat draws & 7 & 2.086e+05 & 1.216e+04 & 1.546e+04 & 0.05845 & 0.94154779 \\
+1.10 & Fixed + uniform & 5 & 9786 & 3853 & 8166 & 0.3937 & 0.60625383 \\
+1.10 & Fixed + uniform & 5 & 9.972e+04 & 7945 & 1.142e+04 & 0.07967 & 0.92032811 \\
+1.10 & Fixed + uniform & 5 & 9.996e+05 & 1.123e+04 & 1.812e+04 & 0.01123 & 0.98876557 \\
+1.10 & Fixed + uniform & 5 & 1e+07 & 1.774e+04 & 2.985e+04 & 0.001774 & 0.99822550 \\
+1.50 & Fixed + uniform & 5 & 9786 & 4577 & 1.142e+04 & 0.4677 & 0.53229103 \\
+1.50 & Fixed + uniform & 5 & 9.972e+04 & 1.091e+04 & 1.741e+04 & 0.1094 & 0.89058401 \\
+1.50 & Fixed + uniform & 5 & 9.996e+05 & 1.673e+04 & 2.734e+04 & 0.01674 & 0.98325880 \\
+1.50 & Fixed + uniform & 5 & 1e+07 & 2.636e+04 & 3.508e+04 & 0.002636 & 0.99736415 \\
+2.50 & Fixed + uniform & 5 & 9786 & 5251 & 1.396e+04 & 0.5366 & 0.46343756 \\
+2.50 & Fixed + uniform & 5 & 9.972e+04 & 1.33e+04 & 2.017e+04 & 0.1334 & 0.86662789 \\
+2.50 & Fixed + uniform & 5 & 9.996e+05 & 1.963e+04 & 2.843e+04 & 0.01964 & 0.98036276 \\
+2.50 & Fixed + uniform & 5 & 1e+07 & 2.784e+04 & 3.581e+04 & 0.002784 & 0.99721601 \\
+1.10 & UCJ-SQD & 7 & 1000 & 12.71 & 89.14 & 0.01271 & 0.98728571 \\
+1.10 & UCJ-SQD & 7 & 1e+04 & 36.71 & 360.6 & 0.003671 & 0.99632857 \\
+1.10 & UCJ-SQD & 7 & 1e+05 & 92.43 & 1114 & 0.0009243 & 0.99907571 \\
+1.10 & UCJ-SQD & 7 & 1e+06 & 166.3 & 2783 & 0.0001663 & 0.99983371 \\
+1.10 & UCJ-SQD & 7 & 1e+07 & 352.4 & 5151 & 3.524e-05 & 0.99996476 \\
+1.50 & UCJ-SQD & 7 & 1000 & 44.29 & 397 & 0.04429 & 0.95571429 \\
+1.50 & UCJ-SQD & 7 & 1e+04 & 115 & 1054 & 0.0115 & 0.98850000 \\
+1.50 & UCJ-SQD & 7 & 1e+05 & 233.9 & 2251 & 0.002339 & 0.99766143 \\
+1.50 & UCJ-SQD & 7 & 1e+06 & 437.4 & 3957 & 0.0004374 & 0.99956257 \\
+1.50 & UCJ-SQD & 7 & 1e+07 & 772.3 & 6087 & 7.723e-05 & 0.99992277 \\
+2.50 & UCJ-SQD & 7 & 1000 & 46 & 227.9 & 0.046 & 0.95400000 \\
+2.50 & UCJ-SQD & 7 & 1e+04 & 98.43 & 546.4 & 0.009843 & 0.99015714 \\
+2.50 & UCJ-SQD & 7 & 1e+05 & 160 & 1246 & 0.0016 & 0.99840000 \\
+2.50 & UCJ-SQD & 7 & 1e+06 & 311.6 & 1729 & 0.0003116 & 0.99968843 \\
+2.50 & UCJ-SQD & 7 & 1e+07 & 498.4 & 2185 & 4.984e-05 & 0.99995016 \\
+\end{longtable}

@@ -1,0 +1,627 @@
+**
+(n2_14o10e_expandingsectors_all_figures.tex
+LaTeX2e <2021-11-15> patch level 1
+L3 programming layer <2022-02-24> (article.cls
+Document Class: article 2021/10/04 v1.4n Standard LaTeX document class
+(size10.clo
+File: size10.clo 2021/10/04 v1.4n Standard LaTeX file (size option)
+)
+\c@part=\count181
+\c@section=\count182
+\c@subsection=\count183
+\c@subsubsection=\count184
+\c@paragraph=\count185
+\c@subparagraph=\count186
+\c@figure=\count187
+\c@table=\count188
+\abovecaptionskip=\skip47
+\belowcaptionskip=\skip48
+\bibindent=\dimen138
+) (geometry.sty
+Package: geometry 2020/01/02 v5.9 Page Geometry
+ (keyval.sty
+Package: keyval 2014/10/28 v1.15 key=value parser (DPC)
+\KV@toks@=\toks16
+) (ifvtex.sty
+Package: ifvtex 2019/10/25 v1.7 ifvtex legacy package. Use iftex instead.
+ (iftex.sty
+Package: iftex 2022/02/03 v1.0f TeX engine tests
+))
+\Gm@cnth=\count189
+\Gm@cntv=\count190
+\c@Gm@tempcnt=\count191
+\Gm@bindingoffset=\dimen139
+\Gm@wd@mp=\dimen140
+\Gm@odd@mp=\dimen141
+\Gm@even@mp=\dimen142
+\Gm@layoutwidth=\dimen143
+\Gm@layoutheight=\dimen144
+\Gm@layouthoffset=\dimen145
+\Gm@layoutvoffset=\dimen146
+\Gm@dimlist=\toks17
+)
+(graphicx.sty
+Package: graphicx 2021/09/16 v1.2d Enhanced LaTeX Graphics (DPC,SPQR)
+ (graphics.sty
+Package: graphics 2021/03/04 v1.4d Standard LaTeX Graphics (DPC,SPQR)
+ (trig.sty
+Package: trig 2021/08/11 v1.11 sin cos tan (DPC)
+) (graphics.cfg
+File: graphics.cfg 2016/06/04 v1.11 sample graphics configuration
+)
+Package graphics Info: Driver file: xetex.def on input line 107.
+ (xetex.def
+File: xetex.def 2021/03/18 v5.0k Graphics/color driver for xetex
+))
+\Gin@req@height=\dimen147
+\Gin@req@width=\dimen148
+)
+(fontenc.sty
+Package: fontenc 2021/04/29 v2.0v Standard LaTeX package
+LaTeX Font Info:    Trying to load font information for T1+lmr on input line 11
+2.
+ (t1lmr.fd
+File: t1lmr.fd 2015/05/01 v1.6.1 Font defs for Latin Modern
+)) (float.sty
+Package: float 2001/11/08 v1.3d Float enhancements (AL)
+\c@float@type=\count192
+\float@exts=\toks18
+\float@box=\box50
+\@float@everytoks=\toks19
+\@floatcapt=\box51
+) (caption.sty
+Package: caption 2022/03/01 v3.6b Customizing captions (AR)
+ (caption3.sty
+Package: caption3 2022/03/17 v2.3b caption3 kernel (AR)
+\caption@tempdima=\dimen149
+\captionmargin=\dimen150
+\caption@leftmargin=\dimen151
+\caption@rightmargin=\dimen152
+\caption@width=\dimen153
+\caption@indent=\dimen154
+\caption@parindent=\dimen155
+\caption@hangindent=\dimen156
+Package caption Info: Standard document class detected.
+)
+\c@caption@flags=\count193
+\c@continuedfloat=\count194
+Package caption Info: float package is loaded.
+)
+(l3backend-xetex.def
+File: l3backend-xetex.def 2022-02-07 L3 backend support: XeTeX
+\c__kernel_sys_dvipdfmx_version_int=\count195
+\l__color_backend_stack_int=\count196
+\g__color_backend_stack_int=\count197
+\g__graphics_track_int=\count198
+\l__pdf_internal_box=\box52
+\g__pdf_backend_object_int=\count199
+\g__pdf_backend_annotation_int=\count266
+\g__pdf_backend_link_int=\count267
+) (n2_14o10e_expandingsectors_all_figures.aux)
+\openout1 = `n2_14o10e_expandingsectors_all_figures.aux'.
+
+LaTeX Font Info:    Checking defaults for OML/cmm/m/it on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for OMS/cmsy/m/n on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input line 8.
+LaTeX Font Info:    Trying to load font information for TS1+cmr on input line 8
+.
+ (ts1cmr.fd
+File: ts1cmr.fd 2019/12/16 v2.5j Standard LaTeX font definitions
+)
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for TU/lmr/m/n on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for OMX/cmex/m/n on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for U/cmr/m/n on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+
+*geometry* driver: auto-detecting
+*geometry* detected driver: xetex
+*geometry* verbose mode - [ preamble ] result:
+* driver: xetex
+* paper: <default>
+* layout: <same size as paper>
+* layoutoffset:(h,v)=(0.0pt,0.0pt)
+* modes: 
+* h-part:(L,W,R)=(56.9055pt, 500.484pt, 56.9055pt)
+* v-part:(T,H,B)=(56.9055pt, 681.15898pt, 56.9055pt)
+* \paperwidth=614.295pt
+* \paperheight=794.96999pt
+* \textwidth=500.484pt
+* \textheight=681.15898pt
+* \oddsidemargin=-15.36449pt
+* \evensidemargin=-15.36449pt
+* \topmargin=-52.36449pt
+* \headheight=12.0pt
+* \headsep=25.0pt
+* \topskip=10.0pt
+* \footskip=30.0pt
+* \marginparwidth=65.0pt
+* \marginparsep=11.0pt
+* \columnsep=10.0pt
+* \skip\footins=9.0pt plus 4.0pt minus 2.0pt
+* \hoffset=0.0pt
+* \voffset=0.0pt
+* \mag=1000
+* \@twocolumnfalse
+* \@twosidefalse
+* \@mparswitchfalse
+* \@reversemarginfalse
+* (1in=72.27pt=25.4mm, 1cm=28.453pt)
+
+Package caption Info: Begin \AtBeginDocument code.
+Package caption Info: End \AtBeginDocument code.
+
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_vs_shots_used_h
+ighest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_vs_shots_
+used_highest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_vs_shots_u
+sed_highest_scored_state_gets_b_en_csf.pdf>
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <7> on input line 4.
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <5> on input line 4.
+) [1]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_vs_dimension_hi
+ghest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_vs_dimens
+ion_highest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_vs_dimensi
+on_highest_scored_state_gets_b_en_csf.pdf>
+) [2]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_energy_lowering_by_ro
+und_highest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_energy_lowering
+_by_round_highest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_energy_lowering_
+by_round_highest_scored_state_gets_b_en_csf.pdf>
+) [3]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_shots_by_round_highes
+t_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_shots_by_round_
+highest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_shots_by_round_h
+ighest_scored_state_gets_b_en_csf.pdf>
+) [4]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_by_round_vs_sho
+ts_so_far_highest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_
+vs_shots_so_far_highest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_v
+s_shots_so_far_highest_scored_state_gets_b_en_csf.pdf>
+) [5]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_vs_shots_used_l
+owest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_vs_shots_
+used_lowest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_vs_shots_u
+sed_lowest_scored_state_gets_b_en_csf.pdf>
+) [6
+
+
+
+
+
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_vs_dimension_lo
+west_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_vs_dimens
+ion_lowest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_vs_dimensi
+on_lowest_scored_state_gets_b_en_csf.pdf>
+) [7]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_energy_lowering_by_ro
+und_lowest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_energy_lowering
+_by_round_lowest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_energy_lowering_
+by_round_lowest_scored_state_gets_b_en_csf.pdf>
+) [8]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_shots_by_round_lowest
+_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_shots_by_round_
+lowest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_shots_by_round_l
+owest_scored_state_gets_b_en_csf.pdf>
+) [9
+
+
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_by_round_vs_sho
+ts_so_far_lowest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_
+vs_shots_so_far_lowest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_v
+s_shots_so_far_lowest_scored_state_gets_b_en_csf.pdf>
+) [10]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_vs_shots_used_h
+ighest_scored_state_gets_b_1e5_and_1e6_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_vs_shots_
+used_highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf Graphic file (type pdf)
+
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_vs_shots_u
+sed_highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf>
+) [11
+
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_vs_dimension_hi
+ghest_scored_state_gets_b_1e5_and_1e6_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_vs_dimens
+ion_highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_vs_dimensi
+on_highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf>
+) [12
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_energy_lowering_by_ro
+und_highest_scored_state_gets_b_1e5_and_1e6_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_energy_lowering
+_by_round_highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf Graphic file (type
+ pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_energy_lowering_
+by_round_highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf>
+) [13
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_shots_by_round_highes
+t_scored_state_gets_b_1e5_and_1e6_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_shots_by_round_
+highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_shots_by_round_h
+ighest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf>
+) [14
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_by_round_vs_sho
+ts_so_far_highest_scored_state_gets_b_1e5_and_1e6_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_
+vs_shots_so_far_highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf Graphic file
+ (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_v
+s_shots_so_far_highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf>
+) [15
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_by_round_vs_sho
+ts_so_far_mean_over_seeds_highest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_
+vs_shots_so_far_mean_over_seeds_highest_scored_state_gets_b_en_csf.pdf Graphic 
+file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_v
+s_shots_so_far_mean_over_seeds_highest_scored_state_gets_b_en_csf.pdf>
+) [16
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_by_round_vs_dim
+ension_mean_over_seeds_highest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_
+vs_dimension_mean_over_seeds_highest_scored_state_gets_b_en_csf.pdf Graphic fil
+e (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_v
+s_dimension_mean_over_seeds_highest_scored_state_gets_b_en_csf.pdf>
+) [17
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_by_round_vs_sho
+ts_so_far_mean_over_seeds_lowest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_
+vs_shots_so_far_mean_over_seeds_lowest_scored_state_gets_b_en_csf.pdf Graphic f
+ile (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_v
+s_shots_so_far_mean_over_seeds_lowest_scored_state_gets_b_en_csf.pdf>
+) [18
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_by_round_vs_dim
+ension_mean_over_seeds_lowest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_
+vs_dimension_mean_over_seeds_lowest_scored_state_gets_b_en_csf.pdf Graphic file
+ (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_v
+s_dimension_mean_over_seeds_lowest_scored_state_gets_b_en_csf.pdf>
+) [19
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_by_round_vs_sho
+ts_so_far_mean_over_seeds_highest_scored_state_gets_b_1e5_and_1e6_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_
+vs_shots_so_far_mean_over_seeds_highest_scored_state_gets_b_1e5_and_1e6_en_csf.
+pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_v
+s_shots_so_far_mean_over_seeds_highest_scored_state_gets_b_1e5_and_1e6_en_csf.p
+df>
+)
+[20
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_by_round_vs_dim
+ension_mean_over_seeds_highest_scored_state_gets_b_1e5_and_1e6_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_
+vs_dimension_mean_over_seeds_highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf
+ Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_v
+s_dimension_mean_over_seeds_highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf>
+
+)
+[21
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_by_round_smalle
+st_and_largest_b_highest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_
+smallest_and_largest_b_highest_scored_state_gets_b_en_csf.pdf Graphic file (typ
+e pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_s
+mallest_and_largest_b_highest_scored_state_gets_b_en_csf.pdf>
+) [22]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_by_round_smalle
+st_and_largest_b_lowest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_
+smallest_and_largest_b_lowest_scored_state_gets_b_en_csf.pdf Graphic file (type
+ pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_s
+mallest_and_largest_b_lowest_scored_state_gets_b_en_csf.pdf>
+) [23]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_error_by_round_smalle
+st_and_largest_b_highest_scored_state_gets_b_1e5_and_1e6_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_
+smallest_and_largest_b_highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf Graph
+ic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_error_by_round_s
+mallest_and_largest_b_highest_scored_state_gets_b_1e5_and_1e6_en_csf.pdf>
+) [24]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_decision_allocation_s
+corer_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_decision_alloca
+tion_scorer_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_decision_allocat
+ion_scorer_en_csf.pdf>
+
+
+LaTeX Warning: Float too large for page by 9.53618pt on input line 6.
+
+) [25]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_decision_admission_sc
+orer_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_decision_admiss
+ion_scorer_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_decision_admissi
+on_scorer_en_csf.pdf>
+) [26]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_decision_fixed_shots_
+and_rule_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_decision_fixed_
+shots_and_rule_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_decision_fixed_s
+hots_and_rule_en_csf.pdf>
+) [27]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_decision_energy_lower
+ing_threshold_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_decision_energy
+_lowering_threshold_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_decision_energy_
+lowering_threshold_en_csf.pdf>
+) [28]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_decision_admission_th
+reshold_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_decision_admiss
+ion_threshold_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_decision_admissi
+on_threshold_en_csf.pdf>
+) [29]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_decision_score_floor_
+en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_decision_score_
+floor_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_decision_score_f
+loor_en_csf.pdf>
+) [30]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_scorer_ratio_bars_hig
+hest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_scorer_ratio_ba
+rs_highest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_scorer_ratio_bar
+s_highest_scored_state_gets_b_en_csf.pdf>
+) [31]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_configurations_vs_sho
+ts_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_configurations_
+vs_shots_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_configurations_v
+s_shots_en_csf.pdf>
+
+
+LaTeX Warning: Float too large for page by 201.53061pt on input line 6.
+
+) [32]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_configurations_vs_dim
+ension_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_configurations_
+vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_configurations_v
+s_dimension_en_csf.pdf>
+
+
+LaTeX Warning: Float too large for page by 161.54231pt on input line 6.
+
+) [33]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_variance_shares_en_cs
+f.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_variance_shares
+_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_variance_shares_
+en_csf.pdf>
+) [34
+
+
+
+
+
+
+
+
+
+
+
+
+
+]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_two_settings_highest_
+scored_state_gets_b_energy_for_the_shots_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_two_settings_hi
+ghest_scored_state_gets_b_energy_for_the_shots_en_csf.pdf Graphic file (type pd
+f)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_two_settings_hig
+hest_scored_state_gets_b_energy_for_the_shots_en_csf.pdf>
+) [35]
+(rounds_decided_during_the_run/n2_14o10e_expandingsectors_rounds_run_by_energy_
+lowering_threshold_en_csf.tex
+File: rounds_decided_during_the_run//n2_14o10e_expandingsectors_rounds_run_by_e
+nergy_lowering_threshold_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//n2_14o10e_expandingsectors_rounds_run_by_en
+ergy_lowering_threshold_en_csf.pdf>
+) [36
+
+
+]
+(benchmark/n2_14o10e_expandingsectors_highest_scored_state_gets_b_exact_pt_admi
+ssion_above_1e_3_ha_vs_dimension_no_inset_en_csf.tex
+File: benchmark//n2_14o10e_expandingsectors_highest_scored_state_gets_b_exact_p
+t_admission_above_1e_3_ha_vs_dimension_no_inset_en_csf.pdf Graphic file (type p
+df)
+<use benchmark//n2_14o10e_expandingsectors_highest_scored_state_gets_b_exact_pt
+_admission_above_1e_3_ha_vs_dimension_no_inset_en_csf.pdf>
+) [37]
+(benchmark/n2_14o10e_expandingsectors_highest_scored_state_gets_b_exact_pt_admi
+ssion_above_1e_3_ha_vs_shots_en_csf.tex
+File: benchmark//n2_14o10e_expandingsectors_highest_scored_state_gets_b_exact_p
+t_admission_above_1e_3_ha_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use benchmark//n2_14o10e_expandingsectors_highest_scored_state_gets_b_exact_pt
+_admission_above_1e_3_ha_vs_shots_en_csf.pdf>
+) [38]
+(ablations/n2_14o10e_expandingsectors_policies_exact_pt_and_residual_norm_highe
+st_scored_admission_above_1e_3_ha_vs_dimension_no_inset_en_csf.tex
+File: ablations//n2_14o10e_expandingsectors_policies_exact_pt_and_residual_norm
+_highest_scored_admission_above_1e_3_ha_vs_dimension_no_inset_en_csf.pdf Graphi
+c file (type pdf)
+<use ablations//n2_14o10e_expandingsectors_policies_exact_pt_and_residual_norm_
+highest_scored_admission_above_1e_3_ha_vs_dimension_no_inset_en_csf.pdf>
+) [39
+
+
+
+]
+(ablations/n2_14o10e_expandingsectors_policies_exact_pt_and_residual_norm_highe
+st_scored_admission_above_1e_3_ha_vs_shots_en_csf.tex
+File: ablations//n2_14o10e_expandingsectors_policies_exact_pt_and_residual_norm
+_highest_scored_admission_above_1e_3_ha_vs_shots_en_csf.pdf Graphic file (type 
+pdf)
+<use ablations//n2_14o10e_expandingsectors_policies_exact_pt_and_residual_norm_
+highest_scored_admission_above_1e_3_ha_vs_shots_en_csf.pdf>
+) [40
+
+]
+(ablations/n2_14o10e_expandingsectors_ablation_of_the_method_admission_above_1e
+_3_ha_vs_dimension_en_csf.tex
+File: ablations//n2_14o10e_expandingsectors_ablation_of_the_method_admission_ab
+ove_1e_3_ha_vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use ablations//n2_14o10e_expandingsectors_ablation_of_the_method_admission_abo
+ve_1e_3_ha_vs_dimension_en_csf.pdf>
+) [41]
+(ablations/n2_14o10e_expandingsectors_ablation_of_the_method_admission_above_1e
+_3_ha_vs_shots_en_csf.tex
+File: ablations//n2_14o10e_expandingsectors_ablation_of_the_method_admission_ab
+ove_1e_3_ha_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use ablations//n2_14o10e_expandingsectors_ablation_of_the_method_admission_abo
+ve_1e_3_ha_vs_shots_en_csf.pdf>
+) [42]
+(ablations/n2_14o10e_ablation_of_the_method_admission_above_1e_3_ha_sampled_and
+_admitted_vs_shots_log_shots_linear_sds.tex
+File: ablations//n2_14o10e_ablation_of_the_method_admission_above_1e_3_ha_sampl
+ed_and_admitted_vs_shots_log_shots_linear_sds.pdf Graphic file (type pdf)
+<use ablations//n2_14o10e_ablation_of_the_method_admission_above_1e_3_ha_sample
+d_and_admitted_vs_shots_log_shots_linear_sds.pdf>
+) [43
+
+
+
+]
+(ablations/n2_14o10e_ablation_of_the_method_admission_above_1e_3_ha_sampled_and
+_admitted_vs_shots_loglog.tex
+File: ablations//n2_14o10e_ablation_of_the_method_admission_above_1e_3_ha_sampl
+ed_and_admitted_vs_shots_loglog.pdf Graphic file (type pdf)
+<use ablations//n2_14o10e_ablation_of_the_method_admission_above_1e_3_ha_sample
+d_and_admitted_vs_shots_loglog.pdf>
+) [44
+
+]
+(hyperparameter_tuning/n2_14o10e_expandingsectors_stopping_points_exact_pt_vs_d
+imension_en_csf.tex
+File: hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_exact_p
+t_vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_exact_pt
+_vs_dimension_en_csf.pdf>
+) [45]
+(hyperparameter_tuning/n2_14o10e_expandingsectors_stopping_points_dense_exact_p
+t_vs_dimension_en_csf.tex
+File: hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_dense_e
+xact_pt_vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_dense_ex
+act_pt_vs_dimension_en_csf.pdf>
+) [46]
+(hyperparameter_tuning/n2_14o10e_expandingsectors_stopping_points_exact_pt_vs_s
+hots_en_csf.tex
+File: hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_exact_p
+t_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_exact_pt
+_vs_shots_en_csf.pdf>
+) [47]
+(hyperparameter_tuning/n2_14o10e_expandingsectors_stopping_points_dense_exact_p
+t_vs_shots_en_csf.tex
+File: hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_dense_e
+xact_pt_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_dense_ex
+act_pt_vs_shots_en_csf.pdf>
+) [48]
+(hyperparameter_tuning/n2_14o10e_expandingsectors_stopping_points_residual_norm
+_not_squared_vs_dimension_en_csf.tex
+File: hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_residua
+l_norm_not_squared_vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_residual
+_norm_not_squared_vs_dimension_en_csf.pdf>
+) [49]
+(hyperparameter_tuning/n2_14o10e_expandingsectors_stopping_points_dense_residua
+l_norm_not_squared_vs_dimension_en_csf.tex
+File: hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_dense_r
+esidual_norm_not_squared_vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_dense_re
+sidual_norm_not_squared_vs_dimension_en_csf.pdf>
+) [50]
+(hyperparameter_tuning/n2_14o10e_expandingsectors_stopping_points_residual_norm
+_not_squared_vs_shots_en_csf.tex
+File: hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_residua
+l_norm_not_squared_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_residual
+_norm_not_squared_vs_shots_en_csf.pdf>
+) [51]
+(hyperparameter_tuning/n2_14o10e_expandingsectors_stopping_points_dense_residua
+l_norm_not_squared_vs_shots_en_csf.tex
+File: hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_dense_r
+esidual_norm_not_squared_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//n2_14o10e_expandingsectors_stopping_points_dense_re
+sidual_norm_not_squared_vs_shots_en_csf.pdf>
+) [52]
+(n2_14o10e_expandingsectors_all_figures.aux) )
+Output written on n2_14o10e_expandingsectors_all_figures.xdv (52 pages, 310160 
+bytes).

@@ -1,0 +1,15 @@
+\begin{table}[!ht]
+\caption[{Sample repetition and determinant-count definitions}]{\parbox[t]{\dimexpr\linewidth-4em\relax}{Sample repetition and determinant-count definitions. SD means Slater determinant. SQuAD admits spin partners; UCJ-SQD admits a pooled alpha/beta string product. Such added SDs are not sampled unless actually drawn. D/N is not a sampling yield and can exceed one. Sector admission selects prepared states, distinct from admitting SDs to the solve. Generated 2026-12-15 by sqdlab.report from fe2s2\_10o\_rounds\_and\_shots\_decided\_during\_the\_run\_grid.toml at git commit 6cdac2bd0f (uncommitted changes in the working tree).}}
+\begin{tabular}{lp{0.72\linewidth}}
+\toprule
+Quantity & Definition \\
+\midrule
+$N$ & Actual shots drawn, summed over rounds; includes repeated outcomes. \\
+$U$ & Distinct sampled SDs: raw outcomes deduplicated over shots and rounds. \\
+$D$ & Admitted SDs: dimension of the diagonalized determinant subspace. \\
+$U/N$ & Distinct-sample fraction (sampling yield); larger means fewer repetitions. \\
+$1-U/N$ & Sample repetition: fraction of draws that repeat an earlier outcome. \\
+$D-U$ & Unobserved admitted SDs added by spin completion or string-product expansion. \\
+\bottomrule
+\end{tabular}
+\end{table}

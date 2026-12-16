@@ -1,0 +1,714 @@
+**
+(fe2s2_10o10e_expandingsectors_all_figures.tex
+LaTeX2e <2021-11-15> patch level 1
+L3 programming layer <2022-02-24> (article.cls
+Document Class: article 2021/10/04 v1.4n Standard LaTeX document class
+(size10.clo
+File: size10.clo 2021/10/04 v1.4n Standard LaTeX file (size option)
+)
+\c@part=\count181
+\c@section=\count182
+\c@subsection=\count183
+\c@subsubsection=\count184
+\c@paragraph=\count185
+\c@subparagraph=\count186
+\c@figure=\count187
+\c@table=\count188
+\abovecaptionskip=\skip47
+\belowcaptionskip=\skip48
+\bibindent=\dimen138
+) (geometry.sty
+Package: geometry 2020/01/02 v5.9 Page Geometry
+ (keyval.sty
+Package: keyval 2014/10/28 v1.15 key=value parser (DPC)
+\KV@toks@=\toks16
+) (ifvtex.sty
+Package: ifvtex 2019/10/25 v1.7 ifvtex legacy package. Use iftex instead.
+ (iftex.sty
+Package: iftex 2022/02/03 v1.0f TeX engine tests
+))
+\Gm@cnth=\count189
+\Gm@cntv=\count190
+\c@Gm@tempcnt=\count191
+\Gm@bindingoffset=\dimen139
+\Gm@wd@mp=\dimen140
+\Gm@odd@mp=\dimen141
+\Gm@even@mp=\dimen142
+\Gm@layoutwidth=\dimen143
+\Gm@layoutheight=\dimen144
+\Gm@layouthoffset=\dimen145
+\Gm@layoutvoffset=\dimen146
+\Gm@dimlist=\toks17
+)
+(graphicx.sty
+Package: graphicx 2021/09/16 v1.2d Enhanced LaTeX Graphics (DPC,SPQR)
+ (graphics.sty
+Package: graphics 2021/03/04 v1.4d Standard LaTeX Graphics (DPC,SPQR)
+ (trig.sty
+Package: trig 2021/08/11 v1.11 sin cos tan (DPC)
+) (graphics.cfg
+File: graphics.cfg 2016/06/04 v1.11 sample graphics configuration
+)
+Package graphics Info: Driver file: xetex.def on input line 107.
+ (xetex.def
+File: xetex.def 2021/03/18 v5.0k Graphics/color driver for xetex
+))
+\Gin@req@height=\dimen147
+\Gin@req@width=\dimen148
+)
+(fontenc.sty
+Package: fontenc 2021/04/29 v2.0v Standard LaTeX package
+LaTeX Font Info:    Trying to load font information for T1+lmr on input line 11
+2.
+ (t1lmr.fd
+File: t1lmr.fd 2015/05/01 v1.6.1 Font defs for Latin Modern
+)) (float.sty
+Package: float 2001/11/08 v1.3d Float enhancements (AL)
+\c@float@type=\count192
+\float@exts=\toks18
+\float@box=\box50
+\@float@everytoks=\toks19
+\@floatcapt=\box51
+) (caption.sty
+Package: caption 2022/03/01 v3.6b Customizing captions (AR)
+ (caption3.sty
+Package: caption3 2022/03/17 v2.3b caption3 kernel (AR)
+\caption@tempdima=\dimen149
+\captionmargin=\dimen150
+\caption@leftmargin=\dimen151
+\caption@rightmargin=\dimen152
+\caption@width=\dimen153
+\caption@indent=\dimen154
+\caption@parindent=\dimen155
+\caption@hangindent=\dimen156
+Package caption Info: Standard document class detected.
+)
+\c@caption@flags=\count193
+\c@continuedfloat=\count194
+Package caption Info: float package is loaded.
+)
+(l3backend-xetex.def
+File: l3backend-xetex.def 2022-02-07 L3 backend support: XeTeX
+\c__kernel_sys_dvipdfmx_version_int=\count195
+\l__color_backend_stack_int=\count196
+\g__color_backend_stack_int=\count197
+\g__graphics_track_int=\count198
+\l__pdf_internal_box=\box52
+\g__pdf_backend_object_int=\count199
+\g__pdf_backend_annotation_int=\count266
+\g__pdf_backend_link_int=\count267
+) (fe2s2_10o10e_expandingsectors_all_figures.aux)
+\openout1 = `fe2s2_10o10e_expandingsectors_all_figures.aux'.
+
+LaTeX Font Info:    Checking defaults for OML/cmm/m/it on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for OMS/cmsy/m/n on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input line 8.
+LaTeX Font Info:    Trying to load font information for TS1+cmr on input line 8
+.
+
+(ts1cmr.fd
+File: ts1cmr.fd 2019/12/16 v2.5j Standard LaTeX font definitions
+)
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for TU/lmr/m/n on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for OMX/cmex/m/n on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+LaTeX Font Info:    Checking defaults for U/cmr/m/n on input line 8.
+LaTeX Font Info:    ... okay on input line 8.
+
+*geometry* driver: auto-detecting
+*geometry* detected driver: xetex
+*geometry* verbose mode - [ preamble ] result:
+* driver: xetex
+* paper: <default>
+* layout: <same size as paper>
+* layoutoffset:(h,v)=(0.0pt,0.0pt)
+* modes: 
+* h-part:(L,W,R)=(56.9055pt, 500.484pt, 56.9055pt)
+* v-part:(T,H,B)=(56.9055pt, 681.15898pt, 56.9055pt)
+* \paperwidth=614.295pt
+* \paperheight=794.96999pt
+* \textwidth=500.484pt
+* \textheight=681.15898pt
+* \oddsidemargin=-15.36449pt
+* \evensidemargin=-15.36449pt
+* \topmargin=-52.36449pt
+* \headheight=12.0pt
+* \headsep=25.0pt
+* \topskip=10.0pt
+* \footskip=30.0pt
+* \marginparwidth=65.0pt
+* \marginparsep=11.0pt
+* \columnsep=10.0pt
+* \skip\footins=9.0pt plus 4.0pt minus 2.0pt
+* \hoffset=0.0pt
+* \voffset=0.0pt
+* \mag=1000
+* \@twocolumnfalse
+* \@twosidefalse
+* \@mparswitchfalse
+* \@reversemarginfalse
+* (1in=72.27pt=25.4mm, 1cm=28.453pt)
+
+Package caption Info: Begin \AtBeginDocument code.
+Package caption Info: End \AtBeginDocument code.
+
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_error_by_round_vs_
+shots_so_far_mean_over_seeds_highest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_by_rou
+nd_vs_shots_so_far_mean_over_seeds_highest_scored_state_gets_b_en_csf.pdf Graph
+ic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_by_roun
+d_vs_shots_so_far_mean_over_seeds_highest_scored_state_gets_b_en_csf.pdf>
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <7> on input line 4.
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <5> on input line 4.
+) [1]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_error_by_round_vs_
+dimension_mean_over_seeds_highest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_by_rou
+nd_vs_dimension_mean_over_seeds_highest_scored_state_gets_b_en_csf.pdf Graphic 
+file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_by_roun
+d_vs_dimension_mean_over_seeds_highest_scored_state_gets_b_en_csf.pdf>
+) [2]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_error_by_round_vs_
+shots_so_far_mean_over_seeds_lowest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_by_rou
+nd_vs_shots_so_far_mean_over_seeds_lowest_scored_state_gets_b_en_csf.pdf Graphi
+c file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_by_roun
+d_vs_shots_so_far_mean_over_seeds_lowest_scored_state_gets_b_en_csf.pdf>
+) [3]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_error_by_round_vs_
+dimension_mean_over_seeds_lowest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_by_rou
+nd_vs_dimension_mean_over_seeds_lowest_scored_state_gets_b_en_csf.pdf Graphic f
+ile (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_by_roun
+d_vs_dimension_mean_over_seeds_lowest_scored_state_gets_b_en_csf.pdf>
+) [4]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_error_by_round_sma
+llest_and_largest_b_highest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_by_rou
+nd_smallest_and_largest_b_highest_scored_state_gets_b_en_csf.pdf Graphic file (
+type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_by_roun
+d_smallest_and_largest_b_highest_scored_state_gets_b_en_csf.pdf>
+) [5]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_error_by_round_sma
+llest_and_largest_b_lowest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_by_rou
+nd_smallest_and_largest_b_lowest_scored_state_gets_b_en_csf.pdf Graphic file (t
+ype pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_by_roun
+d_smallest_and_largest_b_lowest_scored_state_gets_b_en_csf.pdf>
+) [6]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_factor_decision_al
+location_scorer_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_decis
+ion_allocation_scorer_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_decisi
+on_allocation_scorer_en_csf.pdf>
+) [7]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_factor_decision_sc
+ore_floor_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_decis
+ion_score_floor_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_decisi
+on_score_floor_en_csf.pdf>
+) [8
+
+
+
+
+
+
+
+
+]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_factor_decision_en
+ergy_lowering_threshold_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_decis
+ion_energy_lowering_threshold_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_decisi
+on_energy_lowering_threshold_en_csf.pdf>
+) [9]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_factor_decision_ad
+mission_threshold_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_decis
+ion_admission_threshold_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_decisi
+on_admission_threshold_en_csf.pdf>
+) [10]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_factor_bars_alloca
+tion_scorer_highest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_bars_
+allocation_scorer_highest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf
+)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_bars_a
+llocation_scorer_highest_scored_state_gets_b_en_csf.pdf>
+) [11]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_factor_bars_alloca
+tion_scorer_lowest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_bars_
+allocation_scorer_lowest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_bars_a
+llocation_scorer_lowest_scored_state_gets_b_en_csf.pdf>
+) [12]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_factor_bars_score_
+floor_lowest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_bars_
+score_floor_lowest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_bars_s
+core_floor_lowest_scored_state_gets_b_en_csf.pdf>
+) [13]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_factor_bars_admiss
+ion_threshold_highest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_bars_
+admission_threshold_highest_scored_state_gets_b_en_csf.pdf Graphic file (type p
+df)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_bars_a
+dmission_threshold_highest_scored_state_gets_b_en_csf.pdf>
+) [14]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_factor_bars_admiss
+ion_threshold_lowest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_bars_
+admission_threshold_lowest_scored_state_gets_b_en_csf.pdf Graphic file (type pd
+f)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_factor_bars_a
+dmission_threshold_lowest_scored_state_gets_b_en_csf.pdf>
+) [15]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_scorer_ratio_bars_
+highest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_scorer_ratio
+_bars_highest_scored_state_gets_b_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_scorer_ratio_
+bars_highest_scored_state_gets_b_en_csf.pdf>
+) [16]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_policy_decision_sh
+ot_policy_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_policy_decis
+ion_shot_policy_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_policy_decisi
+on_shot_policy_en_csf.pdf>
+) [17]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_configurations_vs_
+shots_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_configuratio
+ns_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_configuration
+s_vs_shots_en_csf.pdf>
+
+
+LaTeX Warning: Float too large for page by 49.86784pt on input line 6.
+
+) [18]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_configurations_vs_
+dimension_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_configuratio
+ns_vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_configuration
+s_vs_dimension_en_csf.pdf>
+
+
+LaTeX Warning: Float too large for page by 44.43323pt on input line 6.
+
+) [19]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_variance_shares_en
+_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_variance_sha
+res_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_variance_shar
+es_en_csf.pdf>
+) [20]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_two_settings_highe
+st_scored_state_gets_b_energy_for_the_shots_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_two_settings
+_highest_scored_state_gets_b_energy_for_the_shots_en_csf.pdf Graphic file (type
+ pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_two_settings_
+highest_scored_state_gets_b_energy_for_the_shots_en_csf.pdf>
+) [21
+
+
+
+
+
+
+
+
+
+
+
+
+
+]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_two_settings_highe
+st_scored_state_gets_b_energy_for_the_dimension_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_two_settings
+_highest_scored_state_gets_b_energy_for_the_dimension_en_csf.pdf Graphic file (
+type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_two_settings_
+highest_scored_state_gets_b_energy_for_the_dimension_en_csf.pdf>
+) [22
+
+]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_two_settings_highe
+st_scored_state_gets_b_energy_for_the_dimension_against_af_seeded_hci_en_csf.te
+x
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_two_settings
+_highest_scored_state_gets_b_energy_for_the_dimension_against_af_seeded_hci_en_
+csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_two_settings_
+highest_scored_state_gets_b_energy_for_the_dimension_against_af_seeded_hci_en_c
+sf.pdf>
+) [23
+
+]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_two_settings_lowes
+t_scored_state_gets_b_energy_for_the_shots_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_two_settings
+_lowest_scored_state_gets_b_energy_for_the_shots_en_csf.pdf Graphic file (type 
+pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_two_settings_
+lowest_scored_state_gets_b_energy_for_the_shots_en_csf.pdf>
+) [24
+
+]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_two_settings_lowes
+t_scored_state_gets_b_energy_for_the_dimension_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_two_settings
+_lowest_scored_state_gets_b_energy_for_the_dimension_en_csf.pdf Graphic file (t
+ype pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_two_settings_
+lowest_scored_state_gets_b_energy_for_the_dimension_en_csf.pdf>
+) [25
+
+]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_two_settings_lowes
+t_scored_state_gets_b_energy_for_the_dimension_against_af_seeded_hci_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_two_settings
+_lowest_scored_state_gets_b_energy_for_the_dimension_against_af_seeded_hci_en_c
+sf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_two_settings_
+lowest_scored_state_gets_b_energy_for_the_dimension_against_af_seeded_hci_en_cs
+f.pdf>
+) [26
+
+]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_rounds_run_by_ener
+gy_lowering_threshold_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_rounds_run_b
+y_energy_lowering_threshold_en_csf.pdf Graphic file (type pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_rounds_run_by
+_energy_lowering_threshold_en_csf.pdf>
+) [27]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_error_over_b_epsil
+on_1_and_epsilon_2_highest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_over_b
+_epsilon_1_and_epsilon_2_highest_scored_state_gets_b_en_csf.pdf Graphic file (t
+ype pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_over_b_
+epsilon_1_and_epsilon_2_highest_scored_state_gets_b_en_csf.pdf>
+) [28]
+(rounds_decided_during_the_run/fe2s2_10o10e_expandingsectors_error_over_b_epsil
+on_1_and_epsilon_2_lowest_scored_state_gets_b_en_csf.tex
+File: rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_over_b
+_epsilon_1_and_epsilon_2_lowest_scored_state_gets_b_en_csf.pdf Graphic file (ty
+pe pdf)
+<use rounds_decided_during_the_run//fe2s2_10o10e_expandingsectors_error_over_b_
+epsilon_1_and_epsilon_2_lowest_scored_state_gets_b_en_csf.pdf>
+) [29
+
+
+
+]
+(diagnostics/fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_system_ro
+und_scores_fe2s2_en_csf.tex
+File: diagnostics//fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_sys
+tem_round_scores_fe2s2_en_csf.pdf Graphic file (type pdf)
+<use diagnostics//fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_syst
+em_round_scores_fe2s2_en_csf.pdf>
+) [30]
+(diagnostics/fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_system_ro
+und_score_distribution_fe2s2_en_csf.tex
+File: diagnostics//fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_sys
+tem_round_score_distribution_fe2s2_en_csf.pdf Graphic file (type pdf)
+<use diagnostics//fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_syst
+em_round_score_distribution_fe2s2_en_csf.pdf>
+) [31]
+(diagnostics/fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_system_er
+ror_vs_funded_ucsf_states_fe2s2_en_csf.tex
+File: diagnostics//fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_sys
+tem_error_vs_funded_ucsf_states_fe2s2_en_csf.pdf Graphic file (type pdf)
+<use diagnostics//fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_syst
+em_error_vs_funded_ucsf_states_fe2s2_en_csf.pdf>
+) [32]
+(diagnostics/fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_system_se
+ctor_shots_round_fe2s2_en_csf.tex
+File: diagnostics//fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_sys
+tem_sector_shots_round_fe2s2_en_csf.pdf Graphic file (type pdf)
+<use diagnostics//fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_syst
+em_sector_shots_round_fe2s2_en_csf.pdf>
+) [33]
+(diagnostics/fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_system_se
+ctor_new_dets_round_fe2s2_en_csf.tex
+File: diagnostics//fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_sys
+tem_sector_new_dets_round_fe2s2_en_csf.pdf Graphic file (type pdf)
+<use diagnostics//fe2s2_10o10e_expandingsectors_chemical_accuracy_at_every_syst
+em_sector_new_dets_round_fe2s2_en_csf.pdf>
+) [34]
+(diagnostics/fe2s2_10o10e_seniority_weights_fe2s2.tex
+File: diagnostics//fe2s2_10o10e_seniority_weights_fe2s2.pdf Graphic file (type 
+pdf)
+<use diagnostics//fe2s2_10o10e_seniority_weights_fe2s2.pdf>
+) [35
+
+
+
+
+
+
+]
+(benchmark/fe2s2_10o10e_expandingsectors_highest_scored_state_gets_b_exact_pt_a
+dmission_above_1e_3_ha_vs_dimension_no_inset_en_csf.tex
+File: benchmark//fe2s2_10o10e_expandingsectors_highest_scored_state_gets_b_exac
+t_pt_admission_above_1e_3_ha_vs_dimension_no_inset_en_csf.pdf Graphic file (typ
+e pdf)
+<use benchmark//fe2s2_10o10e_expandingsectors_highest_scored_state_gets_b_exact
+_pt_admission_above_1e_3_ha_vs_dimension_no_inset_en_csf.pdf>
+
+
+LaTeX Warning: Float too large for page by 100.94324pt on input line 6.
+
+) [36]
+(benchmark/fe2s2_10o10e_expandingsectors_highest_scored_state_gets_b_exact_pt_a
+dmission_above_1e_3_ha_vs_shots_en_csf.tex
+File: benchmark//fe2s2_10o10e_expandingsectors_highest_scored_state_gets_b_exac
+t_pt_admission_above_1e_3_ha_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use benchmark//fe2s2_10o10e_expandingsectors_highest_scored_state_gets_b_exact
+_pt_admission_above_1e_3_ha_vs_shots_en_csf.pdf>
+
+
+LaTeX Warning: Float too large for page by 98.74094pt on input line 6.
+
+) [37]
+(ablations/fe2s2_10o10e_expandingsectors_policies_exact_pt_and_residual_norm_hi
+ghest_and_lowest_scored_admission_above_1e_3_ha_vs_dimension_no_inset_en_csf.te
+x
+File: ablations//fe2s2_10o10e_expandingsectors_policies_exact_pt_and_residual_n
+orm_highest_and_lowest_scored_admission_above_1e_3_ha_vs_dimension_no_inset_en_
+csf.pdf Graphic file (type pdf)
+<use ablations//fe2s2_10o10e_expandingsectors_policies_exact_pt_and_residual_no
+rm_highest_and_lowest_scored_admission_above_1e_3_ha_vs_dimension_no_inset_en_c
+sf.pdf>
+
+
+LaTeX Warning: Float too large for page by 26.74094pt on input line 6.
+
+) [38]
+(ablations/fe2s2_10o10e_expandingsectors_policies_exact_pt_and_residual_norm_hi
+ghest_and_lowest_scored_admission_above_1e_3_ha_vs_shots_en_csf.tex
+File: ablations//fe2s2_10o10e_expandingsectors_policies_exact_pt_and_residual_n
+orm_highest_and_lowest_scored_admission_above_1e_3_ha_vs_shots_en_csf.pdf Graph
+ic file (type pdf)
+<use ablations//fe2s2_10o10e_expandingsectors_policies_exact_pt_and_residual_no
+rm_highest_and_lowest_scored_admission_above_1e_3_ha_vs_shots_en_csf.pdf>
+
+
+LaTeX Warning: Float too large for page by 10.74094pt on input line 6.
+
+) [39]
+(ablations/fe2s2_10o10e_expandingsectors_ablation_of_the_method_admission_above
+_1e_3_ha_vs_dimension_en_csf.tex
+File: ablations//fe2s2_10o10e_expandingsectors_ablation_of_the_method_admission
+_above_1e_3_ha_vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use ablations//fe2s2_10o10e_expandingsectors_ablation_of_the_method_admission_
+above_1e_3_ha_vs_dimension_en_csf.pdf>
+) [40]
+(ablations/fe2s2_10o10e_expandingsectors_ablation_of_the_method_admission_above
+_1e_3_ha_vs_shots_en_csf.tex
+File: ablations//fe2s2_10o10e_expandingsectors_ablation_of_the_method_admission
+_above_1e_3_ha_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use ablations//fe2s2_10o10e_expandingsectors_ablation_of_the_method_admission_
+above_1e_3_ha_vs_shots_en_csf.pdf>
+) [41]
+(ablations/fe2s2_10o10e_expandingsectors_ablation_of_the_method_with_baselines_
+admission_above_1e_3_ha_vs_dimension_en_csf.tex
+File: ablations//fe2s2_10o10e_expandingsectors_ablation_of_the_method_with_base
+lines_admission_above_1e_3_ha_vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use ablations//fe2s2_10o10e_expandingsectors_ablation_of_the_method_with_basel
+ines_admission_above_1e_3_ha_vs_dimension_en_csf.pdf>
+
+
+LaTeX Warning: Float too large for page by 126.46045pt on input line 6.
+
+) [42]
+(ablations/fe2s2_10o10e_expandingsectors_ablation_of_the_method_with_baselines_
+admission_above_1e_3_ha_vs_shots_en_csf.tex
+File: ablations//fe2s2_10o10e_expandingsectors_ablation_of_the_method_with_base
+lines_admission_above_1e_3_ha_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use ablations//fe2s2_10o10e_expandingsectors_ablation_of_the_method_with_basel
+ines_admission_above_1e_3_ha_vs_shots_en_csf.pdf>
+
+
+LaTeX Warning: Float too large for page by 118.46045pt on input line 6.
+
+) [43]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_scorers_exact_pt_residual_
+norm_and_uniform_admission_above_1e_3_ha_fe2s2_vs_dimension_and_shots_en_csf.te
+x
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_scorers_exact_pt_res
+idual_norm_and_uniform_admission_above_1e_3_ha_fe2s2_vs_dimension_and_shots_en_
+csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_scorers_exact_pt_resi
+dual_norm_and_uniform_admission_above_1e_3_ha_fe2s2_vs_dimension_and_shots_en_c
+sf.pdf>
+) [44
+
+
+
+
+
+
+
+
+
+]
+(ablations/fe2s2_10o10e_ablation_of_the_method_admission_above_1e_3_ha_sampled_
+and_admitted_vs_shots_log_shots_linear_sds.tex
+File: ablations//fe2s2_10o10e_ablation_of_the_method_admission_above_1e_3_ha_sa
+mpled_and_admitted_vs_shots_log_shots_linear_sds.pdf Graphic file (type pdf)
+<use ablations//fe2s2_10o10e_ablation_of_the_method_admission_above_1e_3_ha_sam
+pled_and_admitted_vs_shots_log_shots_linear_sds.pdf>
+) [45]
+(ablations/fe2s2_10o10e_ablation_of_the_method_admission_above_1e_3_ha_sampled_
+and_admitted_vs_shots_loglog.tex
+File: ablations//fe2s2_10o10e_ablation_of_the_method_admission_above_1e_3_ha_sa
+mpled_and_admitted_vs_shots_loglog.pdf Graphic file (type pdf)
+<use ablations//fe2s2_10o10e_ablation_of_the_method_admission_above_1e_3_ha_sam
+pled_and_admitted_vs_shots_loglog.pdf>
+) [46]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_error_against_shots_and_di
+mension_by_b_exact_pt_en_csf.tex
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_error_against_shots_
+and_dimension_by_b_exact_pt_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_error_against_shots_a
+nd_dimension_by_b_exact_pt_en_csf.pdf>
+) [47
+
+
+
+]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_error_against_shots_and_di
+mension_by_epsilon_2_exact_pt_en_csf.tex
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_error_against_shots_
+and_dimension_by_epsilon_2_exact_pt_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_error_against_shots_a
+nd_dimension_by_epsilon_2_exact_pt_en_csf.pdf>
+) [48]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_error_against_shots_and_di
+mension_by_b_residual_norm_not_squared_en_csf.tex
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_error_against_shots_
+and_dimension_by_b_residual_norm_not_squared_en_csf.pdf Graphic file (type pdf)
+
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_error_against_shots_a
+nd_dimension_by_b_residual_norm_not_squared_en_csf.pdf>
+) [49
+
+
+]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_error_against_shots_and_di
+mension_by_epsilon_2_residual_norm_not_squared_en_csf.tex
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_error_against_shots_
+and_dimension_by_epsilon_2_residual_norm_not_squared_en_csf.pdf Graphic file (t
+ype pdf)
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_error_against_shots_a
+nd_dimension_by_epsilon_2_residual_norm_not_squared_en_csf.pdf>
+) [50]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_stopping_points_exact_pt_v
+s_dimension_en_csf.tex
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_exac
+t_pt_vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_exact
+_pt_vs_dimension_en_csf.pdf>
+) [51
+
+
+]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_stopping_points_dense_exac
+t_pt_vs_dimension_en_csf.tex
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_dens
+e_exact_pt_vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_dense
+_exact_pt_vs_dimension_en_csf.pdf>
+) [52
+
+]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_stopping_points_exact_pt_v
+s_shots_en_csf.tex
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_exac
+t_pt_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_exact
+_pt_vs_shots_en_csf.pdf>
+) [53
+
+]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_stopping_points_dense_exac
+t_pt_vs_shots_en_csf.tex
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_dens
+e_exact_pt_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_dense
+_exact_pt_vs_shots_en_csf.pdf>
+) [54
+
+]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_stopping_points_residual_n
+orm_not_squared_vs_dimension_en_csf.tex
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_resi
+dual_norm_not_squared_vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_resid
+ual_norm_not_squared_vs_dimension_en_csf.pdf>
+) [55
+
+]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_stopping_points_dense_resi
+dual_norm_not_squared_vs_dimension_en_csf.tex
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_dens
+e_residual_norm_not_squared_vs_dimension_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_dense
+_residual_norm_not_squared_vs_dimension_en_csf.pdf>
+) [56
+
+]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_stopping_points_residual_n
+orm_not_squared_vs_shots_en_csf.tex
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_resi
+dual_norm_not_squared_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_resid
+ual_norm_not_squared_vs_shots_en_csf.pdf>
+) [57
+
+]
+(hyperparameter_tuning/fe2s2_10o10e_expandingsectors_stopping_points_dense_resi
+dual_norm_not_squared_vs_shots_en_csf.tex
+File: hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_dens
+e_residual_norm_not_squared_vs_shots_en_csf.pdf Graphic file (type pdf)
+<use hyperparameter_tuning//fe2s2_10o10e_expandingsectors_stopping_points_dense
+_residual_norm_not_squared_vs_shots_en_csf.pdf>
+) [58
+
+]
+(fe2s2_10o10e_expandingsectors_all_figures.aux) )
+Output written on fe2s2_10o10e_expandingsectors_all_figures.xdv (58 pages, 3267
+32 bytes).

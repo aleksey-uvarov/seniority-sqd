@@ -1,0 +1,1324 @@
+**
+(n2_10o10e_expandingsectors_all_tables.tex
+LaTeX2e <2021-11-15> patch level 1
+L3 programming layer <2022-02-24> (article.cls
+Document Class: article 2021/10/04 v1.4n Standard LaTeX document class
+(size10.clo
+File: size10.clo 2021/10/04 v1.4n Standard LaTeX file (size option)
+)
+\c@part=\count181
+\c@section=\count182
+\c@subsection=\count183
+\c@subsubsection=\count184
+\c@paragraph=\count185
+\c@subparagraph=\count186
+\c@figure=\count187
+\c@table=\count188
+\abovecaptionskip=\skip47
+\belowcaptionskip=\skip48
+\bibindent=\dimen138
+) (geometry.sty
+Package: geometry 2020/01/02 v5.9 Page Geometry
+ (keyval.sty
+Package: keyval 2014/10/28 v1.15 key=value parser (DPC)
+\KV@toks@=\toks16
+) (ifvtex.sty
+Package: ifvtex 2019/10/25 v1.7 ifvtex legacy package. Use iftex instead.
+ (iftex.sty
+Package: iftex 2022/02/03 v1.0f TeX engine tests
+))
+\Gm@cnth=\count189
+\Gm@cntv=\count190
+\c@Gm@tempcnt=\count191
+\Gm@bindingoffset=\dimen139
+\Gm@wd@mp=\dimen140
+\Gm@odd@mp=\dimen141
+\Gm@even@mp=\dimen142
+\Gm@layoutwidth=\dimen143
+\Gm@layoutheight=\dimen144
+\Gm@layouthoffset=\dimen145
+\Gm@layoutvoffset=\dimen146
+\Gm@dimlist=\toks17
+)
+(booktabs.sty
+Package: booktabs 2020/01/12 v1.61803398 Publication quality tables
+\heavyrulewidth=\dimen147
+\lightrulewidth=\dimen148
+\cmidrulewidth=\dimen149
+\belowrulesep=\dimen150
+\belowbottomsep=\dimen151
+\aboverulesep=\dimen152
+\abovetopsep=\dimen153
+\cmidrulesep=\dimen154
+\cmidrulekern=\dimen155
+\defaultaddspace=\dimen156
+\@cmidla=\count192
+\@cmidlb=\count193
+\@aboverulesep=\dimen157
+\@belowrulesep=\dimen158
+\@thisruleclass=\count194
+\@lastruleclass=\count195
+\@thisrulewidth=\dimen159
+) (longtable.sty
+Package: longtable 2021-09-01 v4.17 Multi-page Table package (DPC)
+\LTleft=\skip49
+\LTright=\skip50
+\LTpre=\skip51
+\LTpost=\skip52
+\LTchunksize=\count196
+\LTcapwidth=\dimen160
+\LT@head=\box50
+\LT@firsthead=\box51
+\LT@foot=\box52
+\LT@lastfoot=\box53
+\LT@gbox=\box54
+\LT@cols=\count197
+\LT@rows=\count198
+\c@LT@tables=\count199
+\c@LT@chunks=\count266
+\LT@p@ftn=\toks18
+) (fontenc.sty
+Package: fontenc 2021/04/29 v2.0v Standard LaTeX package
+LaTeX Font Info:    Trying to load font information for T1+lmr on input line 11
+2.
+ (t1lmr.fd
+File: t1lmr.fd 2015/05/01 v1.6.1 Font defs for Latin Modern
+)) (l3backend-xetex.def
+File: l3backend-xetex.def 2022-02-07 L3 backend support: XeTeX
+\c__kernel_sys_dvipdfmx_version_int=\count267
+\l__color_backend_stack_int=\count268
+\g__color_backend_stack_int=\count269
+\g__graphics_track_int=\count270
+\l__pdf_internal_box=\box55
+\g__pdf_backend_object_int=\count271
+\g__pdf_backend_annotation_int=\count272
+\g__pdf_backend_link_int=\count273
+)
+(n2_10o10e_expandingsectors_all_tables.aux)
+\openout1 = `n2_10o10e_expandingsectors_all_tables.aux'.
+
+LaTeX Font Info:    Checking defaults for OML/cmm/m/it on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for OMS/cmsy/m/n on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input line 6.
+LaTeX Font Info:    Trying to load font information for TS1+cmr on input line 6
+.
+ (ts1cmr.fd
+File: ts1cmr.fd 2019/12/16 v2.5j Standard LaTeX font definitions
+)
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for TU/lmr/m/n on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for OMX/cmex/m/n on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+LaTeX Font Info:    Checking defaults for U/cmr/m/n on input line 6.
+LaTeX Font Info:    ... okay on input line 6.
+
+*geometry* driver: auto-detecting
+*geometry* detected driver: xetex
+*geometry* verbose mode - [ preamble ] result:
+* driver: xetex
+* paper: <default>
+* layout: <same size as paper>
+* layoutoffset:(h,v)=(0.0pt,0.0pt)
+* modes: landscape 
+* h-part:(L,W,R)=(42.67912pt, 709.61174pt, 42.67912pt)
+* v-part:(T,H,B)=(42.67912pt, 528.93675pt, 42.67912pt)
+* \paperwidth=794.96999pt
+* \paperheight=614.295pt
+* \textwidth=709.61174pt
+* \textheight=528.93675pt
+* \oddsidemargin=-29.59087pt
+* \evensidemargin=-29.59087pt
+* \topmargin=-66.59087pt
+* \headheight=12.0pt
+* \headsep=25.0pt
+* \topskip=10.0pt
+* \footskip=30.0pt
+* \marginparwidth=65.0pt
+* \marginparsep=11.0pt
+* \columnsep=10.0pt
+* \skip\footins=9.0pt plus 4.0pt minus 2.0pt
+* \hoffset=0.0pt
+* \voffset=0.0pt
+* \mag=1000
+* \@twocolumnfalse
+* \@twosidefalse
+* \@mparswitchfalse
+* \@reversemarginfalse
+* (1in=72.27pt=25.4mm, 1cm=28.453pt)
+
+(n2_10o10e_expandingsectors_headline_en_csf.tex
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <7> on input line 2.
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <5> on input line 2.
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 per-i-ments: n2_10o_final_improved_supercharged_end_to_end_HF_sen
+0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dr
+es_1e-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 6_states_built_at_admission (Sec-tor ad-mis-sion scorer: $\OML/cm
+m/m/it/7 ^^O[] \OT1/cmr/m/n/7 = 10[]$
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 Ha, $\OML/cmm/m/it/7 N$ \T1/lmr/m/n/7 fixed, R = 5 (the stored fi
+-nal study); code regime BC,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 C; stale tags en_csf_donor_bidirectional?, en_csf_donor_table?,
+ []
+
+
+Underfull \hbox (badness 7981) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?; sweep c
+om-mit
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 per-i-ments: n2_10o_final_improved_supercharged_end_to_end_HF_sen
+0-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dr
+es_1e-
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 6_states_built_at_admission (Sec-tor ad-mis-sion scorer: $\OML/cm
+m/m/it/7 ^^O[] \OT1/cmr/m/n/7 = 10[]$
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 Ha, $\OML/cmm/m/it/7 N$ \T1/lmr/m/n/7 fixed, R = 5 (the stored fi
+-nal study); code regime BC,
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 C; stale tags en_csf_donor_bidirectional?, en_csf_donor_table?,
+ []
+
+
+Underfull \hbox (badness 7981) in paragraph at lines 2--2
+\T1/lmr/m/n/7 en_csf_psi_ref_sampled_space?, ucsf_order_deterministic?; sweep c
+om-mit
+ []
+
+
+Overfull \hbox (30.49313pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 1: [] 
+ []
+
+) [1
+
+] (n2_10o10e_expandingsectors_ablation_sampling_definitions.tex
+Underfull \hbox (badness 1365) in paragraph at lines 2--2
+[]\T1/lmr/m/n/10 Sample rep-e-ti-tion and determinant-count def-i-ni-tions. SD 
+means Slater de-ter-mi-nant. SQuAD ad-mits spin part-ners; UCJ-SQD ad-mits a
+ []
+
+
+Underfull \hbox (badness 1005) in paragraph at lines 2--2
+\T1/lmr/m/n/10 pooled al-pha/beta string prod-uct. Such added SDs are not sam-p
+led un-less ac-tu-ally drawn. D/N is not a sam-pling yield and can ex-
+ []
+
+) [2
+
+]
+(n2_10o10e_expandingsectors_ablation_of_the_method_admission_above_1e_3_ha_samp
+le_repetition.tex) [3
+
+] (n2_10o10e_expandingsectors_ucj_reps.tex
+Underfull \hbox (badness 3568) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 UCJ-SQD ab-so-lute en-ergy er-ror (mHa, ge-o-met-ric mean with 
+the mul-ti-
+ []
+
+
+Underfull \hbox (badness 3568) in paragraph at lines 2--2
+\T1/lmr/m/n/7 plica-tive SEM; un-der-lined: at or be-low chem-i-cal ac-cu-racy)
+ against the
+ []
+
+
+Underfull \hbox (badness 5050) in paragraph at lines 2--2
+\T1/lmr/m/n/7 num-ber of UCJ rep-e-ti-tion lay-ers. Legacy data are in-cluded o
+nly if
+ []
+
+
+Underfull \hbox (badness 4120) in paragraph at lines 2--2
+\T1/lmr/m/n/7 the study de-clares them. Gen-er-ated 2026-12-13 by sqd-lab.repor
+t from
+ []
+
+
+Underfull \hbox (badness 3568) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 UCJ-SQD ab-so-lute en-ergy er-ror (mHa, ge-o-met-ric mean with 
+the mul-ti-
+ []
+
+
+Underfull \hbox (badness 3568) in paragraph at lines 2--2
+\T1/lmr/m/n/7 plica-tive SEM; un-der-lined: at or be-low chem-i-cal ac-cu-racy)
+ against the
+ []
+
+
+Underfull \hbox (badness 5050) in paragraph at lines 2--2
+\T1/lmr/m/n/7 num-ber of UCJ rep-e-ti-tion lay-ers. Legacy data are in-cluded o
+nly if
+ []
+
+
+Underfull \hbox (badness 4120) in paragraph at lines 2--2
+\T1/lmr/m/n/7 the study de-clares them. Gen-er-ated 2026-12-13 by sqd-lab.repor
+t from
+ []
+
+
+Overfull \hbox (30.49313pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 4: [] 
+ []
+
+
+Overfull \hbox (36.2524pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (36.2524pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (36.2524pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (36.2524pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (36.2524pt too wide) in alignment at lines 17--30
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+) [4
+
+] (n2_10o10e_expandingsectors_dimension_at_accuracy.tex
+Underfull \hbox (badness 4792) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Diagonalized di-men-sion at chem-i-cal ac-cu-racy for the main-
+analysis sub-
+ []
+
+
+Underfull \hbox (badness 5359) in paragraph at lines 2--2
+\T1/lmr/m/n/7 set, UCJ-SQD and HCI: log-log in-ter-po-lated be-tween brack-et-i
+ng ob-ser-
+ []
+
+
+Underfull \hbox (badness 7133) in paragraph at lines 2--2
+\T1/lmr/m/n/7 va-tions, an up-per bound if al-ready ac-cu-rate at the small-est
+ di-men-
+ []
+
+
+Underfull \hbox (badness 5105) in paragraph at lines 2--2
+\T1/lmr/m/n/7 sion, never ex-trap-o-lated. Gen-er-ated 2026-12-13 by sqd-lab.re
+port from
+ []
+
+
+Underfull \hbox (badness 4792) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Diagonalized di-men-sion at chem-i-cal ac-cu-racy for the main-
+analysis sub-
+ []
+
+
+Underfull \hbox (badness 5359) in paragraph at lines 2--2
+\T1/lmr/m/n/7 set, UCJ-SQD and HCI: log-log in-ter-po-lated be-tween brack-et-i
+ng ob-ser-
+ []
+
+
+Underfull \hbox (badness 7133) in paragraph at lines 2--2
+\T1/lmr/m/n/7 va-tions, an up-per bound if al-ready ac-cu-rate at the small-est
+ di-men-
+ []
+
+
+Underfull \hbox (badness 5105) in paragraph at lines 2--2
+\T1/lmr/m/n/7 sion, never ex-trap-o-lated. Gen-er-ated 2026-12-13 by sqd-lab.re
+port from
+ []
+
+
+Overfull \hbox (30.49313pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 5: [] 
+ []
+
+
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 17--218
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 218--418
+ [] [] [] [] [] 
+ []
+
+[5
+
+] [6] [7]
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 418--618
+ [] [] [] [] [] 
+ []
+
+[8] [9] [10]
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 618--818
+ [] [] [] [] [] 
+ []
+
+[11] [12] [13] [14]
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 818--1018
+ [] [] [] [] [] 
+ []
+
+[15] [16] [17]
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 1018--1218
+ [] [] [] [] [] 
+ []
+
+[18] [19] [20]
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 1218--1418
+ [] [] [] [] [] 
+ []
+
+[21] [22] [23] [24]
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 1418--1618
+ [] [] [] [] [] 
+ []
+
+[25] [26] [27]
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 1618--1818
+ [] [] [] [] [] 
+ []
+
+[28] [29] [30]
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 1818--2018
+ [] [] [] [] [] 
+ []
+
+[31] [32] [33] [34]
+Overfull \hbox (1573.4375pt too wide) in alignment at lines 2018--2019
+ [] [] [] [] [] 
+ []
+
+[35] [36] [37]) [38] (n2_10o10e_expandingsectors_hci_matched_dimension.tex
+Overfull \hbox (30.49313pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 6: [] 
+ []
+
+) [39
+
+] (n2_10o10e_expandingsectors_seniority_weights.tex
+Underfull \hbox (badness 2261) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Probability weight of each se-nior-ity sec-tor of the FCI groun
+d state and
+ []
+
+
+Underfull \hbox (badness 6608) in paragraph at lines 2--2
+\T1/lmr/m/n/7 of the DMRG ground states at the de-clared bond di-men-sions (spi
+n-
+ []
+
+
+Underfull \hbox (badness 1609) in paragraph at lines 2--2
+\T1/lmr/m/n/7 adapted MPS: mul-ti-plets), in each de-clared or-bital frame, and
+ the de-ter-
+ []
+
+
+Underfull \hbox (badness 1590) in paragraph at lines 2--2
+\T1/lmr/m/n/7 mi-nant count of the sec-tor. Gen-er-ated 2026-12-13 by sqd-lab.r
+eport from
+ []
+
+
+Underfull \hbox (badness 2261) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Probability weight of each se-nior-ity sec-tor of the FCI groun
+d state and
+ []
+
+
+Underfull \hbox (badness 6608) in paragraph at lines 2--2
+\T1/lmr/m/n/7 of the DMRG ground states at the de-clared bond di-men-sions (spi
+n-
+ []
+
+
+Underfull \hbox (badness 1609) in paragraph at lines 2--2
+\T1/lmr/m/n/7 adapted MPS: mul-ti-plets), in each de-clared or-bital frame, and
+ the de-ter-
+ []
+
+
+Underfull \hbox (badness 1590) in paragraph at lines 2--2
+\T1/lmr/m/n/7 mi-nant count of the sec-tor. Gen-er-ated 2026-12-13 by sqd-lab.r
+eport from
+ []
+
+
+Overfull \hbox (30.49313pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 7: [] 
+ []
+
+) [40
+
+] (n2_10o10e_expandingsectors_software.tex
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+[]\T1/lmr/m/n/10 Software ver-sions of the en-vi-ron-ment that gen-er-ated this
+ re-port. Gen-er-ated 2026-12-13 by sqd-lab.report from
+ []
+
+
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+[]\T1/lmr/m/n/10 Software ver-sions of the en-vi-ron-ment that gen-er-ated this
+ re-port. Gen-er-ated 2026-12-13 by sqd-lab.report from
+ []
+
+
+Overfull \hbox (38.05527pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/10 Table 8: [] 
+ []
+
+) [41]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_alloc
+ation_scorer.tex
+Overfull \hbox (30.49313pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 9: [] 
+ []
+
+
+Overfull \hbox (1049.43848pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1049.43848pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1049.43848pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1049.43848pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1049.43848pt too wide) in alignment at lines 17--218
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1049.43848pt too wide) in alignment at lines 218--234
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[42
+
+
+] [43] [44] [45]) [46]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_alloc
+ation_scorer_picks.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 10: [] 
+ []
+
+
+Overfull \hbox (1410.01498pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1410.01498pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1410.01498pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1410.01498pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1410.01498pt too wide) in alignment at lines 17--24
+ [] [] [] [] [] 
+ []
+
+) [47
+
+]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_fixed
+_shots_to_highest_scored_state.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 11: [] 
+ []
+
+
+Overfull \hbox (753.8122pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (753.8122pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (753.8122pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (753.8122pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (753.8122pt too wide) in alignment at lines 17--218
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (753.8122pt too wide) in alignment at lines 218--234
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[48
+
+] [49] [50] [51]) [52]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_fixed
+_shots_to_highest_scored_state_picks.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 12: [] 
+ []
+
+
+Overfull \hbox (466.86095pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (466.86095pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (466.86095pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (466.86095pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (466.86095pt too wide) in alignment at lines 17--21
+ [] [] [] [] [] 
+ []
+
+) [53
+
+]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_fixed
+_shots_to_lowest_scored_state.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 13: [] 
+ []
+
+
+Overfull \hbox (822.71573pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (822.71573pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (822.71573pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (822.71573pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (822.71573pt too wide) in alignment at lines 17--218
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (822.71573pt too wide) in alignment at lines 218--234
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[54
+
+] [55] [56] [57]) [58]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_fixed
+_shots_to_lowest_scored_state_picks.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 14: [] 
+ []
+
+
+Overfull \hbox (274.35222pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (274.35222pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (274.35222pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (274.35222pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (274.35222pt too wide) in alignment at lines 17--21
+ [] [] [] [] [] 
+ []
+
+) [59
+
+]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_score
+_floor.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 15: [] 
+ []
+
+
+Overfull \hbox (886.27394pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (886.27394pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (886.27394pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (886.27394pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (886.27394pt too wide) in alignment at lines 17--126
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[60
+
+] [61]) [62]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_score
+_floor_picks.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 16: [] 
+ []
+
+
+Overfull \hbox (130.6885pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (130.6885pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (130.6885pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (130.6885pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (130.6885pt too wide) in alignment at lines 17--21
+ [] [] [] [] [] 
+ []
+
+) [63
+
+]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_energ
+y_lowering_threshold.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 17: [] 
+ []
+
+
+Overfull \hbox (866.07109pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (866.07109pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (866.07109pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (866.07109pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (866.07109pt too wide) in alignment at lines 17--218
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (866.07109pt too wide) in alignment at lines 218--234
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[64
+
+] [65] [66] [67]) [68]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_energ
+y_lowering_threshold_picks.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 18: [] 
+ []
+
+
+Overfull \hbox (499.15602pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (499.15602pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (499.15602pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (499.15602pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (499.15602pt too wide) in alignment at lines 17--24
+ [] [] [] [] [] 
+ []
+
+) [69
+
+]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_admis
+sion_threshold.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 19: [] 
+ []
+
+
+Overfull \hbox (886.31033pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (886.31033pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (886.31033pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (886.31033pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (886.31033pt too wide) in alignment at lines 17--218
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (886.31033pt too wide) in alignment at lines 218--234
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[70
+
+] [71] [72] [73]) [74]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_admis
+sion_threshold_picks.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 20: [] 
+ []
+
+
+Overfull \hbox (460.16531pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (460.16531pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (460.16531pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (460.16531pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (460.16531pt too wide) in alignment at lines 17--24
+ [] [] [] [] [] 
+ []
+
+) [75
+
+]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_energ
+y_lowering_threshold_extension.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 21: [] 
+ []
+
+
+Overfull \hbox (883.83672pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (883.83672pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (883.83672pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (883.83672pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (883.83672pt too wide) in alignment at lines 17--218
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (883.83672pt too wide) in alignment at lines 218--418
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[76
+
+] [77] [78]
+Overfull \hbox (883.83672pt too wide) in alignment at lines 418--618
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[79] [80] [81] [82]
+Overfull \hbox (883.83672pt too wide) in alignment at lines 618--774
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[83] [84] [85] [86] [87] [88] [89]) [90]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_admis
+sion_threshold_extension.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 22: [] 
+ []
+
+
+Overfull \hbox (900.67313pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (900.67313pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (900.67313pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (900.67313pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (900.67313pt too wide) in alignment at lines 17--218
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (900.67313pt too wide) in alignment at lines 218--378
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[91
+
+] [92] [93] [94] [95] [96]) [97]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_policy_decision_shot_
+policy.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 23: [] 
+ []
+
+
+Overfull \hbox (1003.92073pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1003.92073pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1003.92073pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1003.92073pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (1003.92073pt too wide) in alignment at lines 17--102
+ [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[98
+
+]) [99]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_policy_decision_shot_
+policy_picks.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 24: [] 
+ []
+
+) [100
+
+]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_configurations_for_a_
+target_error.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 25: [] 
+ []
+
+
+Overfull \hbox (590.11133pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (590.11133pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (590.11133pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (590.11133pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (590.11133pt too wide) in alignment at lines 17--68
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+[101
+
+]) [102]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_fronts_against_the_re
+ferences.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 26: [] 
+ []
+
+
+Overfull \hbox (734.68915pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (734.68915pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (734.68915pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (734.68915pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (734.68915pt too wide) in alignment at lines 17--30
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+) [103
+
+]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_every_setting.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 27: [] 
+ []
+
+
+Overfull \hbox (283.05797pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (283.05797pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (283.05797pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (283.05797pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (283.05797pt too wide) in alignment at lines 17--218
+ [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (283.05797pt too wide) in alignment at lines 218--418
+ [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[104
+
+] [105] [106] [107]
+Overfull \hbox (283.05797pt too wide) in alignment at lines 418--618
+ [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[108] [109] [110]
+Overfull \hbox (283.05797pt too wide) in alignment at lines 618--818
+ [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[111] [112] [113] [114]
+Overfull \hbox (283.05797pt too wide) in alignment at lines 818--966
+ [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] 
+ []
+
+[115] [116] [117] [118] [119] [120]) [121]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_variance_shares.tex
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 28: [] 
+ []
+
+
+Overfull \hbox (402.02122pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (402.02122pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (402.02122pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (402.02122pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (402.02122pt too wide) in alignment at lines 17--105
+ [] [] [] [] [] [] [] [] 
+ []
+
+[122
+
+]) [123]
+(rounds_decided_during_the_run/n2_10o10e_expandingsectors_rounds_and_endings.te
+x
+Underfull \hbox (badness 2469) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Rounds and end-ings (plan sec-tion 4): per shot pol-icy, sys-te
+m, $\OML/cmm/m/it/7 ^^O[]$ \T1/lmr/m/n/7 and
+ []
+
+
+Underfull \hbox (badness 1838) in paragraph at lines 2--2
+\OML/cmm/m/it/7 ^^O[]$\T1/lmr/m/n/7 , over the runs of ev-ery other set-ting, t
+he rounds run, the stop rea-
+ []
+
+
+Underfull \hbox (badness 2469) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Rounds and end-ings (plan sec-tion 4): per shot pol-icy, sys-te
+m, $\OML/cmm/m/it/7 ^^O[]$ \T1/lmr/m/n/7 and
+ []
+
+
+Underfull \hbox (badness 1838) in paragraph at lines 2--2
+\OML/cmm/m/it/7 ^^O[]$\T1/lmr/m/n/7 , over the runs of ev-ery other set-ting, t
+he rounds run, the stop rea-
+ []
+
+
+Overfull \hbox (34.47913pt too wide) in paragraph at lines 2--2
+[]\T1/lmr/m/n/7 Table 29: [] 
+ []
+
+
+Overfull \hbox (193.99011pt too wide) in alignment at lines 1--6
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (193.99011pt too wide) in alignment at lines 6--11
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (193.99011pt too wide) in alignment at lines 11--15
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (193.99011pt too wide) in alignment at lines 15--17
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+
+Overfull \hbox (193.99011pt too wide) in alignment at lines 17--72
+ [] [] [] [] [] [] [] [] [] 
+ []
+
+[124
+
+]) [125] (n2_10o10e_expandingsectors_all_tables.aux) )
+Output written on n2_10o10e_expandingsectors_all_tables.xdv (125 pages, 2594280
+ bytes).

@@ -286,9 +286,22 @@ experiments/old/
 # Written by test_suite/test_avo_simple.py into the working directory.
 fcidump_test.dat
 
-# sqdlab report output (python -m sqdlab.report studies/<study>.toml): regenerable
-# from the sweep data, which is not tracked either.
-/results/
+# sqdlab report output (python -m sqdlab.report studies/<study>.toml): regenerable from the sweep data, which is
+# not tracked. Public: the three manuscript reports (caption variants), without their caches of FCI vectors and
+# determinant sets (owner, 2026-12-16). latest_figures_manifest.json is a stale index from another pipeline.
+/results/*
+!/results/n2/
+!/results/n2_14o/
+!/results/fe2s2/
+/results/n2/*
+/results/n2_14o/*
+/results/fe2s2/*
+!/results/n2/rounds_and_shots_decided_during_the_run_grid_fixed_conditions_in_caption/
+!/results/n2_14o/rounds_and_shots_decided_during_the_run_fixed_conditions_in_caption/
+!/results/fe2s2/rounds_and_shots_decided_during_the_run_grid_fixed_conditions_in_caption/
+!/results/*/*_fixed_conditions_in_caption/**
+/results/*/*_fixed_conditions_in_caption/cache/
+/results/*/*_fixed_conditions_in_caption/latest_figures_manifest.json
 
 # Orbital-visualization grids (hamiltonians/utils_vis.py, pyscf cubegen): regenerable.
 *.cube

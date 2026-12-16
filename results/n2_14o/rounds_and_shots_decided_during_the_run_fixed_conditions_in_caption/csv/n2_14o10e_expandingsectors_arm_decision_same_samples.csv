@@ -1,0 +1,19 @@
+decision,series,arm_a,arm_b,system,seed,present,identical_files,same_determinants,determinants_a,determinants_b,only_in_a,only_in_b
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,1.10,1089877331,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,1.10,2045531778,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,1.10,2213607565,True,True,True,54413.0,54413.0,0.0,0.0
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,1.10,3367219592,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,1.10,3802457722,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,1.10,3817107215,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,1.50,1438010032,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,1.50,1454089198,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,1.50,235887696,True,True,True,128071.0,128071.0,0.0,0.0
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,1.50,2443621134,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,1.50,4254984210,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,1.50,49203111,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,2.50,1115214226,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,2.50,2098030577,True,True,True,169523.0,169523.0,0.0,0.0
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,2.50,2316829855,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,2.50,3324166975,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,2.50,475087029,False,,,,,,
+admission_scorer,"Highest-scored state gets $b = 10^4$, shot allocation by exact PT (A2, D1)",D1,A2,2.50,578632195,False,,,,,,

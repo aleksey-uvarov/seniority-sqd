@@ -1,0 +1,316 @@
+{
+  "energy_reported": "after",
+  "ucj_energy_reported": "before",
+  "ucj_spin_completion": false,
+  "ucj_legacy_rows": 120,
+  "reference_energies": {
+    "fe2s2": -116.51718030417177
+  },
+  "warnings": [
+    "QSENSE: 0 selected rows have unknown spin for the reported energy.",
+    "QSENSE and UCJ use different orbital frames; both are compared against the one reference energy of the system.",
+    "Baseline coverage or replicate counts differ from QSENSE."
+  ],
+  "hci_selection": [
+    {
+      "dim": 35274,
+      "E": -116.51709964960396,
+      "eps": 5e-05,
+      "iteration": 9,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 8.06545678102566e-05
+    },
+    {
+      "dim": 28872,
+      "E": -116.51701858026128,
+      "eps": 7e-05,
+      "iteration": 9,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.00016172391049451562
+    },
+    {
+      "dim": 15023,
+      "E": -116.51690210768554,
+      "eps": 8.069719410696352e-05,
+      "iteration": 31,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "af",
+      "err": 0.00027819648623506055
+    },
+    {
+      "dim": 20104,
+      "E": -116.51687725117208,
+      "eps": 0.0001,
+      "iteration": 25,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.00030305299969768384
+    },
+    {
+      "dim": 16009,
+      "E": -116.5162979778882,
+      "eps": 0.0001017766541271,
+      "iteration": 14,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.0008823262835733203
+    },
+    {
+      "dim": 8206,
+      "E": -116.51629195212168,
+      "eps": 8.069768403005823e-05,
+      "iteration": 11,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "af",
+      "err": 0.0008883520500972963
+    },
+    {
+      "dim": 7525,
+      "E": -116.51627620507608,
+      "eps": 9e-05,
+      "iteration": 10,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "af",
+      "err": 0.0009040990956918904
+    },
+    {
+      "dim": 14421,
+      "E": -116.51626083914344,
+      "eps": 0.0001147608381262,
+      "iteration": 13,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.0009194650283319561
+    },
+    {
+      "dim": 13473,
+      "E": -116.51624880406344,
+      "eps": 0.00012,
+      "iteration": 16,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.000931500108336536
+    },
+    {
+      "dim": 12365,
+      "E": -116.51621147969558,
+      "eps": 0.0001324701300313,
+      "iteration": 16,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.0009688244761889564
+    },
+    {
+      "dim": 11138,
+      "E": -116.51616598129942,
+      "eps": 0.00015,
+      "iteration": 20,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.0010143228723507036
+    },
+    {
+      "dim": 10600,
+      "E": -116.51613100869008,
+      "eps": 0.0001573940331691,
+      "iteration": 22,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.0010492954816925248
+    },
+    {
+      "dim": 7207,
+      "E": -116.51568951363684,
+      "eps": 0.0002,
+      "iteration": 11,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.0014907905349303974
+    },
+    {
+      "dim": 8493,
+      "E": -116.51562505971108,
+      "eps": 0.0001779609281282,
+      "iteration": 11,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.0015552444606896643
+    },
+    {
+      "dim": 1339,
+      "E": -116.51549607065346,
+      "eps": 0.0003,
+      "iteration": 8,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "af",
+      "err": 0.0016842335183184787
+    },
+    {
+      "dim": 2169,
+      "E": -116.51501629587185,
+      "eps": 0.001,
+      "iteration": 12,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "hf",
+      "err": 0.002164008299928355
+    },
+    {
+      "dim": 445,
+      "E": -116.51428400623053,
+      "eps": 0.0005,
+      "iteration": 5,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "af",
+      "err": 0.002896297941248349
+    },
+    {
+      "dim": 307,
+      "E": -116.51405447320204,
+      "eps": 0.0007,
+      "iteration": 5,
+      "system": "fe2s2",
+      "frame": "CASSCF",
+      "seed": "af",
+      "err": 0.0031258309697363984
+    }
+  ],
+  "uniform_conditions": [
+    "fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve"
+  ],
+  "qsense_selection": {
+    "method": [
+      "en"
+    ],
+    "rounds": [
+      5
+    ],
+    "pp_rot": "analytical_max20",
+    "condition": [
+      "fe2s2_10o_final_improved_supercharged_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dres_1e-6_states_built_at_admission"
+    ],
+    "amp_access": [
+      false
+    ]
+  },
+  "ucj_selection": [
+    {
+      "system": "fe2s2",
+      "frame": "reopt",
+      "source": "fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none_softsingletpenalty0.2",
+      "reps": 3,
+      "split_spins": true,
+      "pool_alpha_and_beta_strings": false,
+      "soft_singlet_penalty": 0.2,
+      "pp_rot": "none",
+      "tol": 1e-08,
+      "shots": 10000000,
+      "n": 5,
+      "geom_mean": 0.1823325447474129,
+      "geom_sem_factor": 1.0061612246071134,
+      "geom_sd_factor": 1.0138294028317572,
+      "error_mean": 0.1823325447474129,
+      "error_low": 0.17984539039618935,
+      "error_high": 0.18485409495806426,
+      "mean_dim": 22585.8,
+      "std_dim": 340.18259802641285,
+      "n_spin_unknown": 0,
+      "err_floor": 1e-08,
+      "ccsd_status": "CCSD NOT converged",
+      "ccsd_status_source": "preparation metadata (JSON)"
+    },
+    {
+      "system": "fe2s2",
+      "frame": "reopt",
+      "source": "fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none_softsingletpenalty0.2",
+      "reps": 3,
+      "split_spins": true,
+      "pool_alpha_and_beta_strings": false,
+      "soft_singlet_penalty": 0.2,
+      "pp_rot": "none",
+      "tol": 1e-08,
+      "shots": 1000000,
+      "n": 5,
+      "geom_mean": 0.20238969060868808,
+      "geom_sem_factor": 1.0028086074938118,
+      "geom_sd_factor": 1.0062911410156568,
+      "error_mean": 0.20238969060868808,
+      "error_low": 0.20112438871757804,
+      "error_high": 0.2036629526924225,
+      "mean_dim": 11501.8,
+      "std_dim": 496.53620210413663,
+      "n_spin_unknown": 0,
+      "err_floor": 1e-08,
+      "ccsd_status": "CCSD NOT converged",
+      "ccsd_status_source": "preparation metadata (JSON)"
+    },
+    {
+      "system": "fe2s2",
+      "frame": "reopt",
+      "source": "fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none_softsingletpenalty0.2",
+      "reps": 3,
+      "split_spins": true,
+      "pool_alpha_and_beta_strings": false,
+      "soft_singlet_penalty": 0.2,
+      "pp_rot": "none",
+      "tol": 1e-08,
+      "shots": 100000,
+      "n": 5,
+      "geom_mean": 0.21995008649524903,
+      "geom_sem_factor": 1.0049586230601482,
+      "geom_sd_factor": 1.0111218111843512,
+      "error_mean": 0.21995008649524903,
+      "error_low": 0.21753075056072246,
+      "error_high": 0.2223963298272309,
+      "mean_dim": 5777.6,
+      "std_dim": 536.696189664134,
+      "n_spin_unknown": 0,
+      "err_floor": 1e-08,
+      "ccsd_status": "CCSD NOT converged",
+      "ccsd_status_source": "preparation metadata (JSON)"
+    },
+    {
+      "system": "fe2s2",
+      "frame": "reopt",
+      "source": "fe2s2_10o_end_to_end_fe2s2_reopt_ucj_ccsdreference-input_allownonconvergedccsd_tol1e-08_pprot-none_softsingletpenalty0.2",
+      "reps": 3,
+      "split_spins": true,
+      "pool_alpha_and_beta_strings": false,
+      "soft_singlet_penalty": 0.2,
+      "pp_rot": "none",
+      "tol": 1e-08,
+      "shots": 10000,
+      "n": 5,
+      "geom_mean": 0.23297840691454302,
+      "geom_sem_factor": 1.001438708837996,
+      "geom_sd_factor": 1.0032199115934606,
+      "error_mean": 0.23297840691454302,
+      "error_low": 0.2322306447690942,
+      "error_high": 0.23372857678799314,
+      "mean_dim": 1853.2,
+      "std_dim": 124.9667955898686,
+      "n_spin_unknown": 0,
+      "err_floor": 1e-08,
+      "ccsd_status": "CCSD NOT converged",
+      "ccsd_status_source": "preparation metadata (JSON)"
+    }
+  ]
+}
