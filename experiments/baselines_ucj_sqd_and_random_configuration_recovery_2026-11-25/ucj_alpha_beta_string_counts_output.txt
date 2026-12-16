@@ -1,4 +1,0 @@
-168 rows; reproduced (distinct determinants and |A| x |B| equal to the CSV's) in 168
-Empty DataFrame
-Columns: [source_file, system, replicate, seed, shots, n_sampled_determinants, n_alpha_strings, n_beta_strings, dim, reproduced, sample_file]
-Index: []

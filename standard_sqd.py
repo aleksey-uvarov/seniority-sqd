@@ -15,7 +15,7 @@ from itertools import chain
 import pyci
 from typing import Callable, Optional, Any
 
-import framesqd
+import sqd
 from orbital_rotation_utils import load_spatial_integrals_from_fcidump, run_rotation_and_report
 
 # Split-spin solves (pyscf SelectedCI) stop silently at pyscf's default of 100 Davidson iterations, which is
@@ -328,7 +328,7 @@ def draw_from_ucj_circuit(args: argparse.Namespace, norb: int, nelec: tuple) -> 
     # print("start time", t0)
 
     if args.pick_top_sds:
-        dimensions = [framesqd.expected_unique(p, args.shots // k) for p in p_distributions]
+        dimensions = [sqd.expected_unique(p, args.shots // k) for p in p_distributions]
         print(dimensions)
         print(sum(dimensions))
 
@@ -514,15 +514,6 @@ if __name__=="__main__":
                 filename_tag=f"shots{args.shots}_reps{args.reps}_seed{args.seed}_{args.rotation_gradient_method}",
             )
 
-        # H = framesqd.two_frame_matrix_elements(
-        #             hamiltonian,
-        #             rotations[0], rotations[0],
-        #             chosen_amplitudes, chosen_amplitudes,
-        #             norb, nelec)
-        #
-        # energies = spla.eigsh(H, k=6, which="SA",
-        #                       return_eigenvectors=False)
-        # print("SQD energy:", np.min(energies))
     else:
 
         ci_strs_a = set()

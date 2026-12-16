@@ -144,3 +144,33 @@ def test_the_benchmark_text_scale_is_given_per_view():
     for wrong in ({'benchmark_text_scale': {'inset': 1.15}}, {'benchmark_text_scale': {'shots': True}}, {'benchmark_text_scale': 1.15}):
         with pytest.raises(config.ConfigError):
             config._check_benchmark_figures({'caption_legends': wrong}, set())
+
+
+def test_two_legends_go_to_their_corners_at_one_size_and_the_option_is_checked():
+    # owner, 2026-12-11 ([2Fe-2S] versus dimension): HCI in a legend at lower left, every other curve at upper right
+    from sqdlab import config
+    from sqdlab.figures_shared import HCI_LOWER_LEFT_OTHERS_UPPER_RIGHT
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.loglog([2, 100], [1, .002], 'o-', label='SQuAD')         # upper left to lower right: both other corners are free
+    ax.plot([3, 90], [.8, .003], 's-', label='UCJ-SQD')
+    ax.plot([2.5, 80], [.9, .0025], 'P:', label='HCI, HF seed')
+    ax.plot([2.2, 70], [.7, .004], 'X:', label='HCI, AF seed')
+    ax.set(xlim=(1, 200), ylim=(.001, 2), xlabel='Subspace dimension', ylabel='Absolute energy error (Ha)')
+    plots.legend_below(fig, np.array([[ax]]))
+    assert figure_legends.grouped(fig, corner_groups=HCI_LOWER_LEFT_OTHERS_UPPER_RIGHT)
+    fig.draw_without_rendering()
+    legends = [artist for artist in ax.get_children() if isinstance(artist, Legend)]
+    assert len(legends) == 2 and not fig.legends
+    frame = ax.get_window_extent()
+    for legend in legends:
+        labels, box = [t.get_text().replace('\n', ' ') for t in legend.get_texts()], legend.get_window_extent()
+        right, upper = (box.x0 + box.x1) / 2 > (frame.x0 + frame.x1) / 2, (box.y0 + box.y1) / 2 > (frame.y0 + frame.y1) / 2
+        assert (labels, right, upper) in ((['SQuAD', 'UCJ-SQD'], True, True), (['HCI, HF seed', 'HCI, AF seed'], False, False))
+    assert len({legend.get_texts()[0].get_fontsize() for legend in legends}) == 1
+    assert not legends[0].get_window_extent().overlaps(legends[1].get_window_extent())
+    plt.close(fig)
+    config._check_benchmark_figures({'dimension_hci_legend_lower_left_others_upper_right': True}, set())
+    for wrong in ({'dimension_hci_legend_lower_left_others_upper_right': 'yes'},
+                  {'dimension_hci_legend_lower_left_others_upper_right': True, 'caption_legends': {'dimension_columns': [2, 2]}}):
+        with pytest.raises(config.ConfigError):
+            config._check_benchmark_figures(wrong, set())

@@ -6,7 +6,7 @@
 # between-round spin completion, per-state seeding, no split spins, final analytical rotation (20), exact PT without amplitude
 # access (en). Seeds {10} (the seniority-10 CSFs, as in the growth and admission pilots); sector_step = 10 opens every sector from
 # round 2, so the admission score alone decides. In the pilot, without spin targeting, admission never left the seed (spin trap,
-# docs/unsolved/2026-10-14_sector_admission_pilot.md section 5); here every adaptive arm is spin-targeted.
+# docs/solved/2026-10-14_sector_admission_pilot.md section 5); here every adaptive arm is spin-targeted.
 # Arms, in run order: uniform baseline; D_res > 1e-6 fixed / psi_0 angles; D_2state > 1e-6 fixed / psi_0 angles (en and
 # uniform_sectors); every state from round 1 (en); extra: the uniform baseline with a spin-targeted final solve.
 # Extended 2026-10-22 (owner; docs/handoff_2026-10-22_end_to_end_extension.md), same sweep root (sqdlab resumes per cell): the residual

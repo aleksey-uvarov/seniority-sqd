@@ -67,5 +67,5 @@ The `_mp2` ablation prints "no data" by design.
 
 ## Open items (not part of this run)
 
-- The UCJ preparation question (`docs/unsolved/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md`): the Fe2S2 UCJ baseline (`ccsd_reference = "input"` in two frames) is a placeholder.
+- The UCJ preparation question (`docs/solved/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md`): the Fe2S2 UCJ baseline (`ccsd_reference = "input"` in two frames) is a placeholder.
 - H2O re-runs are still not launched.

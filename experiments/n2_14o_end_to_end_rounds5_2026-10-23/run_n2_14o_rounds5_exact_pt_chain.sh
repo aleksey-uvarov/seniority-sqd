@@ -1,6 +1,6 @@
 #!/bin/zsh
 # R = 5 in the two D_res > 1e-6 arms of studies/n2_14o_window0-13_end_to_end.toml (fixed-reference and psi_0 angles), exact PT
-# without amplitude access only, 1e5-1e8: docs/unsolved/pending_experiments.md entry 2 (owner's pick, 2026-10-23). 24 new cells; the
+# without amplitude access only, 1e5-1e8: docs/unsolved/extensions_and_future_plans/pending_experiments.md entry 2 (owner's pick, 2026-10-23). 24 new cells; the
 # driver's own resume filter was checked before launch (4 per geometry and arm, all R = 5, no R = 3 cell reruns). The sweep driver
 # resumes per cell, so only the R = 5 cells run. Two lanes at once (one per angle reference, different experiment directories):
 #   1. 1e5-1e7 from the phase-1 copy of the study (1e8 removed, 3 main.py per lane: 6 at once, owner's 5-6 for 1e5-1e7);

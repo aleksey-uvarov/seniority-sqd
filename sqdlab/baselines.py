@@ -93,6 +93,8 @@ def hci(study: Study, settings: Mapping[str, Any] | None, refs: Mapping[str, Sys
     if not settings:
         return pd.DataFrame(columns=HCI_COLUMNS)
     seeds = settings.get('seeds', ['hf', 'af'])
+    if spin == 'completed':      # a study may run the spin-completed grid for some seeds only
+        seeds = [seed for seed in seeds if seed in settings.get('spin_completion_every_iteration_seeds', seeds)]
     cache = Path(output) / 'cache' / 'hci'
     cache.mkdir(parents=True, exist_ok=True)
     curves, trajectories = [], []

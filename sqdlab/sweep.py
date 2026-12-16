@@ -76,6 +76,12 @@ def cache_key(fcidump: Path, values: dict[str, Any]) -> str:
             theta = min(2 * (hi - lo + 1) - (meta['NELEC'] - 2 * lo), meta['NELEC'] - 2 * lo)
         elif theta != 'hf':
             theta = int(theta)
+        if values.get('theta_ref_determinant'):
+            from seed_reference_determinant import parse
+            max_unpaired = min(2 * (hi - lo + 1) - (meta['NELEC'] - 2 * lo), meta['NELEC'] - 2 * lo)
+            reference = parse(values['theta_ref_determinant'], meta['NORB'], meta['NELEC'], lo, hi,
+                              range(0, max_unpaired + 1, 2))
+            theta = 'det_' + reference.text_over_every_orbital
     if angle == 'mp2' and orbene in ('auto', 'sidecar'):
         explicit = values.get('orbene_file')
         sidecar = _resolve_sidecar_path(str(fcidump), str(REPO_ROOT / explicit) if explicit else None)

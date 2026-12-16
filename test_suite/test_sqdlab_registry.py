@@ -114,6 +114,15 @@ def _flag(argv: list[str], name: str) -> str:
     return argv[argv.index(name) + 1]
 
 
+def test_single_determinant_angle_reference_is_forwarded_as_a_distinct_cache_knob():
+    knobs = {"csf_space": ["0-9"], "ucsf_space": ["0-9"], "senset": ["0-2-4-6-8-10"],
+             "shots": [1000], "angles": ["en-csf"], "orbene": ["diag_h1"],
+             "theta_ref_determinant": ["aaaaabbbbb"]}
+    argv = driver_args(knobs, "uniform", call="sample_only")
+    assert _flag(argv, "--theta-ref-determinant") == "aaaaabbbbb"
+    assert KNOBS["theta_ref_determinant"].ucsf_key
+
+
 def test_sample_only_argv_matches_the_goodturing_launcher() -> None:
     argv = driver_args(_launcher_knobs(), "en_bandit_loo_goodturing", call="sample_only")
     assert _flag(argv, "--adaptive-sampling-scorer") == "en_bandit_loo_goodturing"

@@ -319,4 +319,4 @@ The existing `visualize_pair_amplitudes_n2.py` and its outputs are unchanged.
   the cap alone gives most of it at 1.10 / 1.50 Å, the new reference most of it at 2.50 Å. After
   the 20-step rotation the new reference adds ×0.87 / ×0.80 to the cap at 1.10 / 1.50 Å (1e7) and
   nothing at 2.50 Å (×1.03 against the baseline). Results and open questions:
-  `docs/unsolved/2026-10-18_psi0_referenced_angles.md`.
+  `docs/solved/2026-10-18_psi0_referenced_angles.md`.

@@ -12,7 +12,7 @@ Inventory before launch (successful post-processed records on disk, 2026-10-26 1
 
 Not run, by the owner's decision: `uniform_sectors` (uniform over the admitted states) stays at one replicate (it is in the
 allocation ablations, supporting information); R = 5 for every state from round 1 on N2 (10e,14o) is an overnight job for later
-(docs/unsolved/pending_experiments.md).
+(docs/unsolved/extensions_and_future_plans/pending_experiments.md).
 
 Run: `write_run_copies.py` (run copy `n2_10o_replicates_and_1e4.toml`), then `run_manuscript_datapoints_chain.sh <scratch folder>`,
 launched 2026-10-26 17:57 at 5978c8c0 + `logs/code_diff_at_launch.patch`. UCJ: `run_ucj_1e8_in_scratch.py` (the record's commands with

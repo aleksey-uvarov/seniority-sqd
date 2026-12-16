@@ -1,5 +1,5 @@
 # EN-CSF angles referenced to the previous round's psi_0, under sector admission, on N2 (10e,14o), CSF window 0-13 (declared 2026-10-18,
-# before any run; Phase 1 of the plan in docs/unsolved/2026-10-18_psi0_referenced_angles.md).
+# before any run; Phase 1 of the plan in docs/solved/2026-10-18_psi0_referenced_angles.md).
 # main.py --en_csf_angle_reference previous_round_psi0: at every admission round each candidate UCSF is rebuilt with its EN-CSF angles
 # referenced to the previous round's ground state (psi_ref := psi_0, E_ref := E_0, same tiers and pair selection), then scored; admitted
 # states keep those angles, the round-1 seed keeps the closed-shell reference's. 2026-10-19: every rebuilt angle is capped at pi/4

@@ -1,4 +1,4 @@
-"""Window 0-13 sector-growth table (docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md, Part 6): descriptive, one replicate, no tests.
+"""Window 0-13 sector-growth table (docs/solved/2026-10-06_n2_14o_window_floor_and_sector_growth.md, Part 6): descriptive, one replicate, no tests.
 
 Per geometry and budget, for the two arms of studies/n2_14o_window0-13_growth.toml (R = 3, a no growth and c growth, both with the even split, CSF-span
 screen at 1e-12) and non-adaptive uniform sampling over every state (u, added 2026-10-08 to the no-growth experiment): the error after the final rotation

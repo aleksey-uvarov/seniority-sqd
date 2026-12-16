@@ -553,7 +553,7 @@ def readout(output: Path, names: list[str]) -> None:
     for name, frame in (('admission_constants', constants), ('second_order_check', checks), ('calibration', calibrated),
                         ('prescriptions', prescribed), ('function_value', values)):
         frame.to_csv(output / f'readout_{name}.csv', index=False)
-    text = ['# Read-out of the error bound (plan docs/unsolved/plan_2026-11-23_error_bound_delta_gamma.md)', '',
+    text = ['# Read-out of the error bound (plan docs/solved/plan_2026-11-23_error_bound_delta_gamma.md)', '',
             f'Runs: {len(table)} computed, {len(issues)} not done; core set {len(core)}.', '',
             '## T1 admission constants', markdown(constants), '', '## T1 and T2 (a) second order', markdown(checks), '',
             '## T2 (b) and T3 calibration and tightness', markdown(calibrated), '', '## The function', markdown(values), '',

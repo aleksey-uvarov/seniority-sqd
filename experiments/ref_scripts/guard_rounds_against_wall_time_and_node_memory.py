@@ -33,7 +33,7 @@ BAG_RATIO_DECAY = 0.6
 # Least peak resident bytes per added bag determinant; laptop 15.7-16.3 kB per determinant at 2.5-3.1M, no couplings kept.
 BYTES_PER_DETERMINANT_FLOOR = 16e3
 
-ROUND_START = re.compile(r"-- round (\d+)")
+ROUND_START = re.compile(r"-- round (\d+)(?:/\d+)?(?: \[started_epoch=([\d.]+)\])?")
 BAG = re.compile(r"\((\d+) total\)")
 ROUND_END = re.compile(r"E0 = (-?\d+\.\d+) Ha( \(saved\))?")
 RUN_ENDS = re.compile(r"run ends after round (\d+): (\w+)")
@@ -69,7 +69,8 @@ class Cell:
                 self.solved.append((int(round_), float(seconds), int(bag), int(peak), int(kept)))
 
     def last_round_seconds(self) -> float:
-        return self.solved[-1][1] if self.solved else FIRST_ROUND_SECONDS
+        # Older polling records can contain zero seconds for a whole sub-poll round.
+        return self.solved[-1][1] if self.solved and self.solved[-1][1] > 0 else FIRST_ROUND_SECONDS
 
     def predicted_peak_bytes(self, bag: int, couplings_budget_bytes: float) -> float:
         """Peak at ``bag``: the last measured peak without kept couplings, a slope over the added determinants, the full budget."""
@@ -160,8 +161,9 @@ def complete_lines_since(path: Path, offset: int) -> tuple:
     return data[:complete].decode(errors="replace").splitlines(), offset + complete
 
 
-def read_new_lines(cell: Cell, part: str, now: float) -> None:
+def read_new_lines(cell: Cell, part: str, now: float, resident_bytes: int = 0, poll_seconds: float = 60.0) -> None:
     """Advance a cell through the stdout and stderr printed since the last poll; time and record each solved round."""
+    cell.peak_resident_bytes = max(cell.peak_resident_bytes, resident_bytes)
     stderr_lines, cell.stderr_offset = complete_lines_since(cell.stderr, cell.stderr_offset)
     for line in stderr_lines:
         for match in KEPT_COUPLINGS.finditer(line):
@@ -170,8 +172,10 @@ def read_new_lines(cell: Cell, part: str, now: float) -> None:
     for line in lines:
         for match in ROUND_START.finditer(line):
             cell.round_in_progress = int(match.group(1))
-            cell.round_started = now
-            cell.peak_resident_bytes = 0
+            # Timestamped starts include admission time, even when several events arrive in one poll.
+            # For old stdout, use the previous poll as a conservative start instead of recording zero.
+            cell.round_started = float(match.group(2)) if match.group(2) else now - poll_seconds
+            cell.peak_resident_bytes = resident_bytes
         for match in BAG.finditer(line):
             cell.bags[cell.round_in_progress] = int(match.group(1))
         for match in ROUND_END.finditer(line):
@@ -184,7 +188,7 @@ def read_new_lines(cell: Cell, part: str, now: float) -> None:
             if not record.is_file():
                 record.write_text("part\tround\tseconds\tbag\tpeak_resident_bytes\tkept_coupling_bytes\n")
             with record.open("a") as out:
-                out.write(f"{part}\t" + "\t".join(str(int(value)) for value in row) + "\n")
+                out.write(f"{part}\t{row[0]}\t{row[1]:.6f}\t{row[2]}\t{row[3]}\t{row[4]}\n")
             log(f"{cell.directory.name}: round {row[0]} solved in {row[1] / 60:.0f} min, bag {row[2]:,}, "
                 f"peak {row[3] / 2**30:.1f} GiB, couplings kept {row[4] / 2**30:.1f} GiB")
         if RUN_ENDS.search(line):
@@ -262,8 +266,7 @@ def main() -> None:
                 cell.ended = True
                 continue
             resident[cell.pid] = resident_bytes_of_tree(cell.pid, parents)
-            cell.peak_resident_bytes = max(cell.peak_resident_bytes, resident[cell.pid])
-            read_new_lines(cell, args.part, now)
+            read_new_lines(cell, args.part, now, resident_bytes=resident[cell.pid], poll_seconds=args.poll_seconds)
             if cell.stopped_after_round is None and cell.round_in_progress > 0 and not cell.ended:
                 apply_wall_time_rule(cell, now, args.deadline_epoch, args.margin_seconds)
         apply_memory_rule(cells, budget, couplings_budget_bytes)

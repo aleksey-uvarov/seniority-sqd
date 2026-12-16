@@ -1,9 +1,0 @@
-system,rounds,replicate,new_sds,recorded_sds,same_sampled_determinants,same_round_history,energy_difference_mha
-N2 10o 1.50,3,1,8765,8765,True,True,0.0
-N2 10o 1.50,3,2,8782,8782,True,True,0.0
-N2 10o 1.50,3,3,8828,8828,True,True,0.0
-N2 10o 1.50,5,1,9119,9119,True,True,0.0
-N2 10o 2.50,3,1,7569,7569,True,True,0.0
-N2 10o 2.50,3,2,7763,7763,True,True,0.0
-N2 10o 2.50,3,3,7607,7607,True,True,0.0
-N2 10o 2.50,5,1,7954,7954,True,True,0.0

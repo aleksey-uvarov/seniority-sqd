@@ -1,5 +1,5 @@
 # The first runs of the loop whose rounds and shots per round are decided during the run (plan
-# docs/unsolved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md, section 5; declared 2026-11-19 before any run):
+# docs/solved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md, section 5; declared 2026-11-19 before any run):
 # N2 (10e,10o), the 19 arms of the declaration as 9 experiments (arms that differ only in a knob main.py writes into its file names share
 # an experiment: b, epsilon_1, the allocation scorer). Everything else is the final configuration of
 # studies/n2_10o_final_improved_supercharged_end_to_end.toml, whose seeds these are (seed_salt "n2", replicates 1-5; 4 and 5 added 2026-11-21 through the sweep driver).

@@ -1,0 +1,67 @@
+# DELETED RUNS (owner, 2026-11-27): the any-spin runs this study generated were deleted ("benchmarks should enforce singlet
+# baseline"); the singlet-penalized reruns of the same cells are in experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/
+# ucj_sqd_soft_singlet_penalty_2026-11-26/ (bug ledger O-52). Its sweep root is gone.
+#
+# NOTE (owner, 2026-11-25): an ad hoc study. It was written during a working discussion with the owner to generate one set of
+# runs; it is not one of the main studies and marks no milestone of the project yet.
+#
+# Generator of the pooled UCJ-SQD baseline at N2 (10e,10o) (owner, 2026-11-25: "did you also do the union+cartesian prod diag for UCJ samples? if
+# not, you should, and rerun the figures"; experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/NOTES.md section 7).
+# A generator only: it is not read by any report, and its output_dir is never written.
+#
+# The UCJ-SQD rows of the benchmark curve (UCJ reps 3, split spins on, eigensolver tol 1e-8, no rotation, the CCSD amplitudes of the t1/t2
+# sidecars, not optimized) with the split-spin space pooled: U x U, U = the sampled alpha and beta strings together (standard_sqd.py
+# --pool_alpha_and_beta_strings; the published closed-shell recipe), instead of A x B. Shots 1e2-1e7, replicates 1-7, seed_salt "n2" as
+# every unpooled row (studies/n2_important_reruns.toml, studies/n2_10o_ucj_sqd_baseline_more_seeds_and_fewer_shots.toml): each pooled row
+# draws the samples of its unpooled partner (one fresh default_rng(seed) per row in standard_sqd.py).
+# Resources: two calls at a time, two jobs each (--n-jobs 2 as every unpooled call): at most 4 processes.
+
+[study]
+name = "n2_10o_ucj_sqd_baseline_pooled_alpha_and_beta_strings"
+label = "N$_2$ (cc-pVDZ, 10e,10o): UCJ-SQD baseline, alpha and beta strings pooled (2026-11-25)"
+chem_acc_ha = 0.0016
+min_shots = 100
+fixed_conditions = ["N$_2$, cc-pVDZ basis, HF orbitals", "(10e, 10o) active space"]
+output_dir = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/no_report_is_generated_from_these_study_files"
+sweep_root = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/ucj_sqd_pooled_sweep_root_n2"
+
+[systems."1.10"]
+geometry = "1.10"
+label = "N$_2$ 1.10 \\AA"
+nelec = [5, 5]
+[systems."1.10".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_10o10e_FCIDUMP"
+
+[systems."1.50"]
+geometry = "1.50"
+label = "N$_2$ 1.50 \\AA"
+nelec = [5, 5]
+[systems."1.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_1_50_ccpvdz_10o10e_FCIDUMP"
+
+[systems."2.50"]
+geometry = "2.50"
+label = "N$_2$ 2.50 \\AA"
+nelec = [5, 5]
+[systems."2.50".frames]
+HF = "hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_2_50_ccpvdz_10o10e_FCIDUMP"
+
+[[experiment]]
+driver = "ucj"
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+replicates = 7
+seed_salt = "n2"
+label = "UCJ-SQD, split spins on, alpha and beta strings pooled (U x U): shots 1e2-1e7, replicates 1-7"
+
+[experiment.knobs]
+tol = 1e-8
+reps = [3]
+shots = [100, 1000, 10000, 100000, 1000000, 10000000]
+split_spins = [true]
+pool_alpha_and_beta_strings = true
+pp_rot = "none"
+
+[experiment.resources]
+max_concurrent = 2
+cores = 4

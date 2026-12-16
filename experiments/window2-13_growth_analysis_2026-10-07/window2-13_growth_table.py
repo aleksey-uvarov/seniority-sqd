@@ -1,4 +1,4 @@
-"""Window 2-13 sector-growth table (docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md, Part 5): descriptive, one replicate, no tests.
+"""Window 2-13 sector-growth table (docs/solved/2026-10-06_n2_14o_window_floor_and_sector_growth.md, Part 5): descriptive, one replicate, no tests.
 
 Per geometry and budget, for the arms of studies/n2_14o_window2-13_growth.toml (as run, owner 2026-10-07: R = 3, arms a no growth and c growth,
 both with the even split; the R = 9 arms b no growth 0.3333 and d growth 0.3333 are pending and come out empty): the error after the final rotation and before it (mHa), the diagonalized

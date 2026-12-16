@@ -11,7 +11,7 @@
 
 Branch `main`, commit `9f648e45` (the 2026-10-02 commits `92b0903b` and `6baa4e8b` are the five-replicate / CSF-completion work). The five-replicate and CSF-completion sweeps are finished and reported
 (`docs/solved/handoff_2026-10-01_five_replicates_and_csf_completion.md`, section "Outcome"): every QSENSE curve has n = 5, UCJ n = 5, and the EN-CSF completion experiments (N2, Fe2S2; R = 3 and 9, with and
-without amplitude access) have data. A separate session is running the N2 (10e,14o) pilot (`studies/n2_14o_pilot.toml`, `docs/unsolved/handoff_2026-10-02_n2_14o_pilot.md`); do not touch it. Uncommitted files that are not yours: the two modified
+without amplitude access) have data. A separate session is running the N2 (10e,14o) pilot (`studies/n2_14o_pilot.toml`, `docs/solved/handoff_2026-10-02_n2_14o_pilot.md`); do not touch it. Uncommitted files that are not yours: the two modified
 `docs/investigations/` files, `docs/unsolved/2026-10-02_ucj_support_and_preparation_report.md`, `docs/solved/PT_angle_investigation*`, `experiments/ucj_support_investigation_2026-10-02/`,
 `hamiltonians/.../14o/gs_seniority_14o.ipynb` and `utils_gs_sector_seclection_cheating.py`.
 
@@ -67,7 +67,7 @@ and Fe2S2 replicates 6 to 10 are 2.5 times the replicates 4 and 5 workload. So "
 - Is window 3 for N2 as well, or Fe2S2 only? Is it also for the completion experiments, the MP2 angles, and the restricted seniority sets?
 - Is R = 12 for the restricted seniority sets and the completion experiments too?
 - Are replicates 6 to 10 for Fe2S2 only the EN-CSF main experiment plus its completion counterpart (the minimum the ablation needs), or also MP2 and the restricted sets (then their curves read n = 10 and the others n = 5)?
-UCJ-SQD stays at 5 replicates (the Fe2S2 UCJ baseline is a placeholder, see `docs/unsolved/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md`).
+UCJ-SQD stays at 5 replicates (the Fe2S2 UCJ baseline is a placeholder, see `docs/solved/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md`).
 
 Run rules from the last session: at most two sweeps at once; check `sysctl vm.swapusage` first (it sat at 14 to 19 GB of 15 to 20 GB with no failed call, the rotation phase is what grows it); interrupting is safe, the same command resumes.
 Do not use `$?` after a command substitution to log exit codes (that bug made the last status log say 0 for everything); read each log's per-call "exit N" lines instead. A Monitor that pipes through `cut` shows nothing until the buffer fills; use `grep --line-buffered` only.

@@ -568,6 +568,9 @@ KNOBS: dict[str, Knob] = {k.name: k for k in (
     Knob(name="theta_ref", label=r"$\psi_\mathrm{ref}$", read=_read_theta_ref, encode=_single(_encode_theta_ref),
          canonical=_canonical_theta_ref, applies=_en_csf, depends_on=("angles",), default=("max",),
          listable=False, ucsf_key=True),
+    _simple("theta_ref_determinant", "theta_ref_determinant", "--theta-ref-determinant", cast=str,
+            label="angle reference determinant", applies=_en_csf, depends_on=("angles",),
+            default=Default.OMIT, listable=False, ucsf_key=True),
     # records older than the flag always ran the MP2 fallback
     _simple("supplement_mp2", "supplement_en_by_mp2", "--supplement-en-by-mp2", cast=parse_bool,
             label="MP2 fallback", missing=True, applies=_en_csf, depends_on=("angles",), default=(False,),

@@ -7,7 +7,7 @@ are kept locally with the runs (in this folder of the main checkout, untracked; 
 worktree on 2026-10-21). Bug ledger O-22.
 
 Every number here is conditional on the fixed-reference EN-CSF angles. Each UCSF's angles are computed once from the closed-shell
-reference and never updated from the round's ψ0 (`docs/unsolved/2026-10-15_n2_14o_sector_admission.md`, Limitation 3; the
+reference and never updated from the round's ψ0 (`docs/solved/2026-10-15_n2_14o_sector_admission.md`, Limitation 3; the
 owner's next step, 2026-10-18). Updating them changes which determinants each state can return, so the absolute errors are
 expected to move, and the arm differences may too. The scorer comparison is probably less exposed than the errors: without amplitude
 access, en, en_config and the gradient read only ψ0 and each state's support, not the angles (untested).
@@ -304,7 +304,7 @@ was not profiled. The 14o R = 3 times are from the cloud container and cannot be
     gain is mostly admission, not allocation. The two are confounded in this comparison.
   - **N2 10o**: admission is identical, so this cell isolates more rounds of allocation. This differs from the
     2026-10-04 exploration-share runs (no admission, no targeting), where R = 9 at an even round 1 looked worse on N2 (exact PT
-    ×1.30, not significant; `docs/unsolved/2026-10-04_exploration_share.md` §0). Which setting difference causes this is not
+    ×1.30, not significant; `docs/solved/2026-10-04_exploration_share.md` §0). Which setting difference causes this is not
     tested. The gain is 0–13% at 1e5–1e6 (median 6%,
     all 16 cells below 1). At 1e7 it is within ±5% on 1–2 pairs, and 1.50 Å is 1–2% worse.
   - **N2 14o**: 4–11% better at 1e6, mixed (0.97–1.03) at 1e5. Admission also grew (5–7% more states at 1.10 Å,
@@ -343,7 +343,7 @@ was not profiled. The 14o R = 3 times are from the cloud container and cannot be
   two thirds above 1, it reads as "it hurts". Anything else reads as no detectable effect. With 3 replicates per cell, effects
   of a few percent cannot be resolved.
 
-**Context.** Without admission or targeting (`docs/unsolved/2026-10-04_exploration_share.md` §0), N2 preferred about 0.1 to
+**Context.** Without admission or targeting (`docs/solved/2026-10-04_exploration_share.md` §0), N2 preferred about 0.1 to
 1/3 of the budget in round 1 and Fe2S2 more, all within bootstrap noise.
 
 **Results (2026-10-18; 152 runs, all exit 0, ⟨S²⟩ = 0, no configuration below E0).** Per-run rows: `u_test_runs.csv`.
@@ -424,6 +424,6 @@ Per cell: fold against u = 1/9 (pairs below 1), en_config / gradient.
 - Configuration-level LOO / Good-Turing (in-bag deflation by whole configurations, which is ≥ 0 by the singlet
   variational principle). Those scorers are refused under growth/admission anyway.
 - sqdlab registry and plot entries for the new scorers.
-- Angles referenced to the round's ψ0: implemented 2026-10-20 (`docs/unsolved/2026-10-18_psi0_referenced_angles.md`), together
+- Angles referenced to the round's ψ0: implemented 2026-10-20 (`docs/solved/2026-10-18_psi0_referenced_angles.md`), together
   with the π/4 cap on every EN-CSF angle (bug ledger O-31). These runs predate both: their angles cap only psi_ref's own rows.
   Nothing here has been rerun with either change.

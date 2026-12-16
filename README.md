@@ -176,13 +176,13 @@ configuration recovery (one CSV row per recovery iteration), diagonalized like
 `--diagonalize_in_the_span_of_the_configurations_only` as options. `python
 random_cr_sqd.py --help` lists the arguments.
 
-#### `make_fcidump_and_ccsd.py` — Hamiltonian & amplitude generator
+#### `hamiltonians/make_fcidump_and_ccsd.py` — Hamiltonian & amplitude generator
 
 Runs PySCF's RHF → CCSD pipeline for a given molecule, writes an FCIDUMP file and
 CCSD T1/T2 amplitude files.  Optionally runs a CASCI calculation.
 
 ```bash
-python make_fcidump_and_ccsd.py n2_output --mol "N 0 0 0; N 0 0 1.2" \
+python hamiltonians/make_fcidump_and_ccsd.py --outname n2_output --mol "N 0 0 0; N 0 0 1.2" \
     --basis cc-pvdz --ncas 10 --nelecas 10
 ```
 
@@ -235,6 +235,11 @@ Key flags: `--molecule-input`, `--max-seniority` / `--seniorities-sets`,
 `--adaptive-sampling-scorer`, `--cache-dir`, `--output-dir`, `--sample-only`.
 
 ### Analysis notebooks (legacy)
+
+One-off scripts and prototypes belong in `experiments/`; see
+[the experiment directory guide](experiments/README.md) for the relocated
+Krylov baseline and SCF basin diagnostic. Hamiltonian generation
+tools live in `hamiltonians/`. Root helper modules are used by the main pipeline.
 
 The reports come from `python -m sqdlab.report`; the notebooks below produced the
 earlier figures.
@@ -297,6 +302,7 @@ submission commands, the memory estimate and the output layout.
 
 ## Documentation
 
+- [Documentation guide](docs/README.md) — current references and retention policy.
 - `AGENTS.md` — instructions for coding agents (imported by `CLAUDE.md`).
 - `docs/20_CODE__ARCHITECTURE.md` — the pipeline, file by file.
 - `docs/21_CODE__BUG_LEDGER.md` — open and fixed bugs, known limitations.

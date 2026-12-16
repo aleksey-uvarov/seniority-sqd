@@ -1,9 +1,0 @@
-140 cells; success 140, failed 0
-same_sample: holds in 140 of 140
-dim_not_above_product: holds in 140 of 140
-energy_not_below_product: holds in 140 of 140
-against today's 8-root reruns of the stored N2 partners (60 cells): E_span >= E_rerun - 1e-9 in 60
-dense check (|D| <= 3000): 140 rows; max |E_span - E_dense| = 3.27e-13 Ha; rows above 1e-8: 0
-[2Fe-2S]: 35 rows; equal (energy bit for bit, dimension) to the earlier split-spins-off rows in 35 (max |dE| 0.0e+00 Ha)
-E_span - E_product: min +2.755e-04, max +1.074e-01 Ha
-OMP_NUM_THREADS=2 PYTHONPATH=. .venv/bin/python  2>&1  73.86s user 0.59s system 98% cpu 1:15.38 total

@@ -1,4 +1,4 @@
-"""Golden fixtures for the round-1 refactor (docs/unsolved/plan_2026-10-06_unify_first_round_share.md, S1).
+"""Golden fixtures for the round-1 refactor (docs/solved/plan_2026-10-06_unify_first_round_share.md, S1).
 
 test_suite/data/round_one_fixtures.json was recorded from the code BEFORE the refactor (old options: --exploration_first_round,
 --first_round_share). For every run it holds the old settings, the new settings of the plan's mapping table, and the

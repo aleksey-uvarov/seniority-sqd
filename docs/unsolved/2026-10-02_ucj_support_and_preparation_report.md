@@ -1,6 +1,6 @@
 # UCJ-SQD on Fe2S2 (10e,10o): is the code right, does the ansatz have support, and what is a fair UCJ baseline?
 
-Date: 2026-10-02 (overnight run). Follows [2026-10-01_ucj_ansatz_preparation_input_vs_hf](2026-10-01_ucj_ansatz_preparation_input_vs_hf.md).
+Date: 2026-10-02 (overnight run). Follows [2026-10-01_ucj_ansatz_preparation_input_vs_hf](../solved/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md).
 Status: **findings complete; decisions open** (section 9). Update 2026-10-06: code changes 1 and 2 of section 9 are made (split-spin
 Davidson cap with a convergence check in `standard_sqd.py` and `main.py`; ffsim alpha/beta order in `standard_sqd.py`, including
 `revert_and_interleave`); bug ledger R-38, R-39. The affected split-spin rows were not re-solved. Nothing in `standard_sqd.py`, `sqdlab/`, `studies/` or the existing sweep data was changed.

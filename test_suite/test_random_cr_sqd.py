@@ -24,6 +24,34 @@ SETTINGS = dict(cr_iterations=5, carryover_threshold=None, include_reference=Tru
                 davidson_tol=1e-8, davidson_max_cycle=1000, soft_singlet_penalty=None)
 
 
+def test_open_shell_reference_appends_the_specified_determinant_not_aufbau():
+    rows, states = rcr.run_random_configuration_recovery(
+        H4, shots=0, seed=7, fci_energy=H4_FCI, **{**SETTINGS, 'cr_iterations': 0},
+        reference_determinant="aabb", diagonalize_in_the_span_of_the_configurations_only=True, keep_strings=True)
+    alpha, beta, _, occupations = states[0]
+    assert alpha.tolist() == [0b0011] and beta.tolist() == [0b1100]
+    assert rows[0]['reference_determinant'] == 'aabb' and rows[0]['include_reference']
+    assert not rows[0]['include_hf'] and rows[0]['SDs_final'] == 1
+    assert np.array_equal(occupations[0], [1, 1, 0, 0])
+    assert np.array_equal(occupations[1], [0, 0, 1, 1])
+
+
+@pytest.mark.parametrize('reference', ['aab', 'aacb', 'aaab', '2222'])
+def test_explicit_reference_rejects_wrong_length_characters_or_electron_counts(reference):
+    with pytest.raises(ValueError, match='reference_determinant'):
+        rcr.run_random_configuration_recovery(H4, shots=0, seed=7, fci_energy=H4_FCI,
+                                              **SETTINGS, reference_determinant=reference)
+
+
+def test_explicit_closed_shell_reference_replays_the_old_reference_numerically():
+    old, _ = rcr.run_random_configuration_recovery(H4, shots=30, seed=7, fci_energy=H4_FCI, **SETTINGS)
+    new, _ = rcr.run_random_configuration_recovery(H4, shots=30, seed=7, fci_energy=H4_FCI,
+                                                **SETTINGS, reference_determinant='2200')
+    for left, right in zip(old, new):
+        for key in ['E', 'S2', 'SDs_final', 'SDs_recovered', 'max_delta_occ']:
+            assert left[key] == right[key]
+
+
 def test_rows_are_read_by_the_package_as_beta_left_alpha_right():
     norb = 5
     x = np.unique(np.random.default_rng(1).integers(0, 1 << (2 * norb), size=200, dtype=np.uint64))

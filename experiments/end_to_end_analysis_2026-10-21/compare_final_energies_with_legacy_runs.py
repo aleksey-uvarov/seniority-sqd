@@ -1,6 +1,6 @@
 """Bit-identity check of the 2026-10-21 end-to-end N2 14o runs against the legacy spin-targeted runs (2026-10-20).
 
-With seed {0} at N2 14o, round 1 has no angle the 2026-10-20 cap rule changes (docs/unsolved/2026-10-18_psi0_referenced_angles.md
+With seed {0} at N2 14o, round 1 has no angle the 2026-10-20 cap rule changes (docs/solved/2026-10-18_psi0_referenced_angles.md
 section 3, step 5), so a new D_res arm must reproduce its legacy arm bit for bit: same seeds, replicate 1, 1e5-1e7. For every
 (geometry, method, shots) post-processing record present in both experiment directories, compares the final energy before and
 after the rotation exactly. Prints one line per pair.

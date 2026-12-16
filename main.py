@@ -316,9 +316,17 @@ def compute_pair_selection(list_CSF, list_SOMO_DMO, actmo_start, actmo_end, Enuc
 
 
 def en_csf_reference_state(theta_ref_hf, theta_ref_seniority, n_spatialmo, nelec, actmo_start, actmo_end, Enuc, obt, tbt,
-                           nparal):
-    """The fixed reference (psi_ref, psi_ref_info) of the en-csf angles: the HF determinant (--theta_ref_hf) or the
-    ground state of one seniority sector (--theta_ref_seniority)."""
+                           nparal, reference_determinant=None):
+    """Fixed en-csf reference: a literal determinant, HF/Aufbau, or a seniority-sector ground state.
+
+    A literal determinant supplies its diagonal physical energy without a sector solve; it need not be spin pure.
+    This choice sets angles only and does not restrict the sampled sectors.
+    """
+    if reference_determinant is not None:
+        reference, info = seed_reference_determinant.reference_state(reference_determinant, Enuc, obt, tbt)
+        print(f"[ANGLE_REFERENCE] determinant={reference_determinant.text_over_every_orbital} "
+              f"ndets=1 E_ref={info['E_ref']:.12f}")
+        return reference, info
     if theta_ref_hf:
         return per_csf_thetas.build_hf_reference_state(n_spatialmo=n_spatialmo, nelec=nelec, actmo_start=actmo_start,
                                                        actmo_end=actmo_end, Enuc=Enuc, obt=obt, tbt=tbt)
@@ -894,6 +902,15 @@ def validate_arguments(args: Any) -> None:
         resolve_the_seed_reference_determinant(args)
     elif args.seed_reference_name is not None:
         raise ValueError(f"--seed_reference_name {args.seed_reference_name} names a --seed_reference_determinant, which is not given")
+    if getattr(args, 'theta_ref_determinant', None) is not None:
+        if (args.pair_amplitude_source != 'en-csf' or args.sector_admission_scorer is not None
+                or args.seed_reference_determinant is not None or args.avo or args.no_pairs):
+            raise ValueError("--theta_ref_determinant applies to fixed-sector en-csf states, without AVO, --no_pairs or sector admission")
+        if args.theta_ref_hf or args.theta_ref_seniority is not None:
+            raise ValueError("--theta_ref_determinant excludes --theta_ref_hf and --theta_ref_seniority")
+        errors = seed_reference_determinant.text_errors(args.theta_ref_determinant)
+        if errors:
+            raise ValueError("--theta_ref_determinant: " + "; ".join(errors))
     if not args.residual_couplings_kept_across_rounds_gib >= 0:
         raise ValueError(f"--residual_couplings_kept_across_rounds_gib must be 0 or more, got {args.residual_couplings_kept_across_rounds_gib}")
     if args.file_that_stops_the_rounds is not None and not ends_by_a_threshold(args):
@@ -1240,6 +1257,11 @@ def make_parser():
                              "build/diagonalization) and a qualitatively different reference "
                              "(seniority 0, one determinant) from the default. Mutually "
                              "exclusive with --theta_ref_seniority.")
+    parser.add_argument("--theta_ref_determinant", type=str, default=None,
+                        help="For fixed-sector en-csf states, set the angle reference to one determinant (2, a, b, 0 per "
+                             "spatial orbital), e.g. aaaaabbbbb. E_ref is its physical diagonal energy; no reference "
+                             "diagonalization or spin completion. Does not restrict which sectors are sampled. Excludes "
+                             "--theta_ref_seniority, --theta_ref_hf and sector admission. Included in UCSF cache identity.")
 
     parser.add_argument("--supplement_en_by_mp2",
                         action="store_true",
@@ -1966,6 +1988,12 @@ if __name__=="__main__":
                 args.seed_reference_determinant, obt_spatial.shape[0], nelec, lowest_mo_csf, highest_mo_csf,
                 [s for s in (target_seniorities if target_seniorities is not None else range(0, args.max_seniority + 1, 2))
                  if s <= per_csf_thetas.max_attainable_seniority(highest_mo_csf - lowest_mo_csf + 1, nelec - 2 * lowest_mo_csf)])
+        angle_reference_determinant = None
+        if args.theta_ref_determinant is not None:
+            angle_reference_determinant = seed_reference_determinant.parse(
+                args.theta_ref_determinant, obt_spatial.shape[0], nelec, lowest_mo_csf, highest_mo_csf,
+                range(0, per_csf_thetas.max_attainable_seniority(
+                    highest_mo_csf - lowest_mo_csf + 1, nelec - 2 * lowest_mo_csf) + 1, 2))
 
         schedule_options: Dict[str, Any] = {}
         if args.adaptive_sampling:
@@ -2092,7 +2120,11 @@ if __name__=="__main__":
             # the key is built
             theta_ref_seniority = None
             explicit_omega_max_warning = None      # D1: an explicit Omega_max reference with a paired seed
-            if args.pair_amplitude_source == "en-csf" and seed_determinant is None:
+            if angle_reference_determinant is not None:
+                # This existing cache field also accepts literal references ("hf"); the complete determinant makes
+                # this entry distinct from every old seniority-sector reference, without changing old cache keys.
+                theta_ref_seniority = "det_" + angle_reference_determinant.text_over_every_orbital
+            elif args.pair_amplitude_source == "en-csf" and seed_determinant is None:
                 if admits_sectors and args.theta_ref_seniority is None and not args.theta_ref_hf:
                     # D1's path: a seed CSF with a pair then builds the dense Omega_max reference
                     print(seed_reference_determinant.omega_max_reference_warning(per_csf_thetas.max_attainable_seniority(
@@ -2197,7 +2229,7 @@ if __name__=="__main__":
                 elif args.pair_amplitude_source == "en-csf":
                     psi_ref, psi_ref_info = en_csf_reference_state(
                         args.theta_ref_hf, theta_ref_seniority, obt_spatial.shape[0], nelec, lowest_mo_csf, highest_mo_csf,
-                        Enuc, obt, tbt, nparal)
+                        Enuc, obt, tbt, nparal, reference_determinant=angle_reference_determinant)
                     _checkpoint("psi_ref_construction")
 
                 _want_summary = args.pair_amplitude_source == "en-csf"

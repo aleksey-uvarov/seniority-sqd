@@ -417,7 +417,7 @@ rotated = false             # UCJ-SQD energy before any rotation
 every_frame_in_figures = true     # A is in frame reopt, QSENSE in CASSCF; both scored against the one FCI energy
 
 # The benchmark curve is ONE fixed configuration, not the best variant at each budget (that choice used the true error and was noise: reps barely matters, see
-# docs/unsolved/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md). Every variant of the declared source (option A, [benchmark.ucj] source) stays in
+# docs/solved/2026-10-01_ucj_ansatz_preparation_input_vs_hf.md). Every variant of the declared source (option A, [benchmark.ucj] source) stays in
 # csv/ucj_variants.csv and benchmark/ucj_reps; this study's own `input` UCJ experiments (CASSCF and RHF basis) are in raw/ only.
 [benchmark.ucj.curve]
 reps = [3]

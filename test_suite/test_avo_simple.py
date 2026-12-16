@@ -60,11 +60,12 @@ def generate_super_simple_diagonal_hamiltonian(filename="fcidump_test.dat"):
 
 
 @pytest.mark.parametrize("max_seniority", [0])
-def test_two_orbital_diagonal_hamiltonian_manual_csf_contruction(max_seniority):
+def test_two_orbital_diagonal_hamiltonian_manual_csf_contruction(max_seniority, tmp_path):
     highest_mo_csf = 1
     lowest_mo_csf = 0
-    generate_super_simple_diagonal_hamiltonian(filename="fcidump_test.dat")
-    fcidump_data = pyscf.tools.fcidump.read("fcidump_test.dat")
+    filename = str(tmp_path / "fcidump_test.dat")
+    generate_super_simple_diagonal_hamiltonian(filename=filename)
+    fcidump_data = pyscf.tools.fcidump.read(filename)
 
     Enuc, obt_spatial, tbt_spatial, orbene, nelec = fcidump_to_utilcsf(fcidump_data)
     obt = obt_phys_spatial_to_spin(obt_spatial) # one-body integrals in spin-orbital basis

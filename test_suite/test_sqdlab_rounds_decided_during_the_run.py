@@ -125,7 +125,7 @@ def test_level_text():
     assert level_text({"sector_admission_threshold": 1e-08}, ["sector_admission_threshold"]) == "$\\epsilon_2 = 10^{-4}$ Ha"
 
 
-# ── the factorial grid (plan docs/unsolved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md, section 7) ────────────
+# ── the factorial grid (plan docs/solved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md, section 7) ────────────
 
 from types import SimpleNamespace  # noqa: E402
 

@@ -1,7 +1,7 @@
 # Candidate-sector proposals: which labels should admission score? (2026-10-15/16)
 
 **Superseded on 2026-11-17.** The owner chose another proposal rule: H ψ₀ on the single and double excitations of the sampled
-determinants, grouped by label (`docs/unsolved/2026-11-16_final_policy_convergence.md`, section P1). The four generators below
+determinants, grouped by label (`docs/solved/2026-11-16_final_policy_convergence.md`, section P1). The four generators below
 only filter a pool of states built beforehand, which that rule does not need. No default was ever chosen from this page. The
 branch `candidate-proposals` was deleted at the owner's request (head `64c7c5ad`); its code is not on `main`. The run data is
 in the main folder, `experiments/candidate_proposals/` (not in git), with the branch's seven commits and its uncommitted edits

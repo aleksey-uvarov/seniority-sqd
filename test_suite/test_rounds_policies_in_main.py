@@ -1,6 +1,6 @@
 """main.py under the rounds and shots-per-round policies (--rounds_policy, --shots_per_round_policy; adaptive_round_policies):
 the validation, a sampling call and its --read_only post-processing call with the orbital rotation on H4, and the length of
-the longest file name the first runs write (plan docs/unsolved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md
+the longest file name the first runs write (plan docs/solved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md
 section 3.3)."""
 import glob
 import os

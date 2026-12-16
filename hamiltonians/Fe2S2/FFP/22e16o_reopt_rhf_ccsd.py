@@ -23,7 +23,7 @@ from pathlib import Path
 from pyscf import tools
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from make_fcidump_and_ccsd import run_ccsd, save_results, setup_casci
+from hamiltonians.make_fcidump_and_ccsd import run_ccsd, save_results, setup_casci
 
 directory = Path(__file__).resolve().parent
 fcidump = directory / 'fe2s2_22e16o_casci_FCIDUMP_20261008'

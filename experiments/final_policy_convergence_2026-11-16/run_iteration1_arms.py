@@ -1,4 +1,4 @@
-"""Iteration-1 arms of the final policy convergence (ledger docs/unsolved/2026-11-16_final_policy_convergence.md; design:
+"""Iteration-1 arms of the final policy convergence (ledger docs/solved/2026-11-16_final_policy_convergence.md; design:
 DECLARED_DESIGN.md next to this file).
 
 Every call is the stored pi/5 headline sampling command (experiments/{N2,Fe2S2}_sweep_angle_cap_magnitudes_2026-11-11, groups

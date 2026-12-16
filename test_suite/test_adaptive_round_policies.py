@@ -1,5 +1,5 @@
 """adaptive_round_policies: the shots-per-round rules on hand-made scores, the rounds rule on hand-made round summaries, the file
-tags and every validation message (plan docs/unsolved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md)."""
+tags and every validation message (plan docs/solved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md)."""
 import os
 import sys
 

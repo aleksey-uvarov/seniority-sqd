@@ -16,9 +16,9 @@ same afternoon; row 36 (2026-10-23) is `pending_experiments.md` entry 2, N2 14o 
 and § 2-3 still count rows 1-30 only. Scope: the experiments
 of branches `sector-admission` (from 2026-10-14) and `psi0-referenced-angles` (from 2026-10-18), both merged into `main`
 (`6492103e`), plus a separate block for `candidate-proposals` (same line of work, not merged; the owner decides whether it belongs
-here). Task: `docs/unsolved/handoff_2026-10-21_experiment_inventory.md`.
+here). Task: `docs/solved/handoff_2026-10-21_experiment_inventory.md`.
 
-**Update 2026-10-30:** rows 41-42 add the two N2 (10e,10o) studies of that day. The analyses around them used no sampling, apart from the angle-cap screen, which draws from frozen allocations and is not a run (`docs/unsolved/pending_experiments.md` entry 5): `docs/unsolved/2026-10-30_why_hci_is_smaller.md`, `docs/unsolved/2026-10-30_why_hci_is_smaller_than_qsense_report.md`.
+**Update 2026-10-30:** rows 41-42 add the two N2 (10e,10o) studies of that day. The analyses around them used no sampling, apart from the angle-cap screen, which draws from frozen allocations and is not a run (`docs/unsolved/extensions_and_future_plans/pending_experiments.md` entry 5): `docs/unsolved/2026-10-30_why_hci_is_smaller.md`, `docs/unsolved/2026-10-30_why_hci_is_smaller_than_qsense_report.md`.
 
 **Update 2026-11-02:** the FCI-sampling studies of 2026-10-30 to 11-02 have no row. They are scripted simulations, not sqdlab sweeps:
 - **What they draw:** shots from the FCI state, and from FCI projected on each QSENSE sector.

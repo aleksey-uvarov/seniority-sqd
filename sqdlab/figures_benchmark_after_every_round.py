@@ -52,7 +52,7 @@ AFTER_EVERY_ROUND_ENERGIES = ('SQuAD (Sample-Based Adaptive Quantum Diagonalizat
 AFTER_EVERY_ROUND_BARS: dict[str, float] = dict(elinewidth=1.0, capsize=2.5, capthick=1.0, alpha=.55)
 CLUTTERED_CURVE_ROUNDS = 12          # a curve with more points than this is cluttered
 CLUTTERED_CURVE_BARS: dict[str, float] = dict(AFTER_EVERY_ROUND_BARS, alpha=.35)
-# epsilon_1 sets the number of rounds (docs/unsolved/plan_2026-11-24_stop_on_the_estimated_error_and_second_order_corrected_energy.md)
+# epsilon_1 sets the number of rounds (docs/unsolved/extensions_and_future_plans/plan_2026-11-24_stop_on_the_estimated_error_and_second_order_corrected_energy.md)
 EPSILON_1_ROLE = '$\\epsilon_1$ sets the number of rounds, not the error, which the admission threshold and $b$ set'
 
 # the inset's window: around the ends of the runs (the stars), around the QSENSE point nearest HCI, or none

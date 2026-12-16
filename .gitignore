@@ -303,5 +303,13 @@ rotated_FCIDUMP_*
 # Session handoff notes stay local, off main (owner, 2026-10-05)
 docs/handoff_*.md
 
+# Retired drafts, implementation journals and session prompts (cleanup 2026-12-15).
+# Local copies remain available; their committed versions are in Git history.
+/docs/previous_rough_draft.tex
+/docs/plan_2026-11-25_sqdlab_refactor.md
+/docs/manuscript_numerics_2026-10-27/prompt_ucj_pooled_strings.md
+/docs/investigations/handoff_2026-10-04_exploration_share.md
+/docs/solved/PT_angle_investigation_review/REVIEW_R3_style.md
+
 # Paper SI (ct1c00589) and its extracted archive: local reference material, never committed.
 hamiltonians/Fe2S2/fes_si_ct1c00589/

@@ -1,6 +1,6 @@
 # Declared design: iteration-1 arms of the final policy convergence (written 2026-11-17 00:45, before any run)
 
-Ledger: `docs/unsolved/2026-11-16_final_policy_convergence.md` (gate G1 answered by the owner on 2026-11-17).
+Ledger: `docs/solved/2026-11-16_final_policy_convergence.md` (gate G1 answered by the owner on 2026-11-17).
 Launcher: `run_iteration1_arms.py` (this folder). Analysis: `analyze_iteration1_arms.py` (this folder, written before the
 runs finish; it reads the run records only).
 

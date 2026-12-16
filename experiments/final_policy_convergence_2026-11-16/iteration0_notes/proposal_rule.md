@@ -327,7 +327,7 @@ File-name token: `_donorscand` = `round_candidates` (every connected candidate r
   - n_admitted after round 3 identical in all 18 cells (e.g. 1.10 Å 1e7: 837 = 837; 2.50 Å 1e7 exact PT: 1,132 = 1,132).
   - states rebuilt in round 3: 1,233 / 1,319 / 1,397-1,401 (every candidate) vs 619-638 / 796-820 / 889-911 (admitted only) at
     1.10 / 1.50 / 2.50 Å; round-3 rebuild time 157-165 / 168-182 / 176-194 s vs 63-65 / 86-91 / 99-103 s.
-  DOC (MAIN/docs/unsolved/2026-10-18_psi0_referenced_angles.md §7.4) says final energies equal "to 1 µHa in 16 of 18 cells; the
+  DOC (MAIN/docs/solved/2026-10-18_psi0_referenced_angles.md §7.4) says final energies equal "to 1 µHa in 16 of 18 cells; the
   other two ... (exact PT 1e6: −48 µHa; uniform_sectors 1e7: −10 µHa)". Same 16/18 and the same two cells; the magnitudes differ
   (−50.7 vs −48; −38.2 vs −10) because the doc quotes final energies (after rotation) and I read round-3 E0. Not a conflict in
   kind; the −10 µHa figure is not what the round summaries show before rotation.

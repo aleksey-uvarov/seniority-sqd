@@ -1,0 +1,59 @@
+# DELETED RUNS (owner, 2026-11-27): the any-spin runs this study generated were deleted ("benchmarks should enforce singlet
+# baseline"); its sweep root holds their singlet-penalized replay, <experiment>_softsingletpenalty0.2 (bug ledger O-52).
+#
+# NOTE (owner, 2026-11-25): an ad hoc study. It was written during a working discussion with the owner to generate one set of
+# runs; it is not one of the main studies and marks no milestone of the project yet.
+#
+# Generator of the UCJ-SQD baseline diagonalized in the span of the sampled determinants only, with no product of strings, at [2Fe-2S] (10e,10o)
+# (owner, 2026-11-25: "show for UCJ-SQD and random+CR with and without cartesian prod diagonalization (i.e, can we try actually just
+# diagonalizing in the span of sampled determinants?"; experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/NOTES.md
+# section 8). A generator only: it is not read by any report, and its output_dir is never written.
+#
+# The UCJ-SQD rows of the benchmark curve (option A of 2026-10-22: the RHF-CCSD UCJ state in its own basis, frame reopt; CCSD amplitudes not optimized, the
+# unconverged CCSD accepted; UCJ reps 3, eigensolver tol 1e-8, no rotation) with split spins OFF:
+# standard_sqd.py without --split_spins diagonalizes the distinct sampled determinants themselves (its PyCI branch: sparse_op, one root,
+# Lanczos), not the product of their strings. No code change. Shots 1e3-1e7, replicates 1-7, seed_salt "fe2s2" as every split-spin row, so
+# that each row draws the samples of its split-spin partner (one fresh default_rng(seed) per row in standard_sqd.py).
+# The stored and the 2026-11-25 [2Fe-2S] calls already ran split spins off beside on (reps 1-3): these rows repeat theirs at reps 3 and
+# are compared with them (they must be identical).
+# Resources: two calls at a time, two jobs each (--n-jobs 2 as every split-spin call): at most 4 processes.
+
+[study]
+name = "fe2s2_10o_ucj_sqd_baseline_sampled_determinants_only"
+label = "[2Fe--2S] (10e,10o): UCJ-SQD baseline, the span of the sampled determinants (2026-11-25)"
+chem_acc_ha = 0.0016
+min_shots = 1000
+fixed_conditions = ["[Fe$_2$S$_2$(SCH$_3$)$_4$]$^{2-}$, (30e,20o) model of Li and Chan (2017): TZP-DKH basis, sf-X2C Hamiltonian", "(10e,10o) CASSCF active space within it"]
+output_dir = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/no_report_is_generated_from_these_study_files"
+sweep_root = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/ucj_sqd_sampled_determinants_only_sweep_root_fe2s2"
+
+[systems."fe2s2"]
+geometry = "fe2s2"
+label = "[2Fe--2S]"
+nelec = [5, 5]
+af_blocks = [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]
+[systems."fe2s2".frames]
+CASSCF = "hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805"
+# reopt: the same Hamiltonian in the orbital basis of an RHF re-optimized inside the active space; only UCJ-SQD uses it
+reopt = "hamiltonians/Fe2S2/CASSF_ROHF_orbenes/fe2s2_10e10o_casscf_20260827_reopt_FCIDUMP"
+
+[[experiment]]
+driver = "ucj"
+systems = ["fe2s2"]
+frame = "reopt"
+replicates = 7
+seed_salt = "fe2s2"
+label = "UCJ-SQD, RHF-CCSD in the RHF basis, split spins off (the span of the sampled determinants): shots 1e3-1e7, replicates 1-7"
+
+[experiment.knobs]
+ccsd_reference = "input"
+allow_nonconverged_ccsd = true
+tol = 1e-8
+reps = [3]
+shots = [1000, 10000, 100000, 1000000, 10000000]
+split_spins = [false]
+pp_rot = "none"
+
+[experiment.resources]
+max_concurrent = 2
+cores = 4

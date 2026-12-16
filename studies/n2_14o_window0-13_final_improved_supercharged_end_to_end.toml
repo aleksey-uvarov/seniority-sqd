@@ -2,7 +2,7 @@
 # studies/n2_10o_final_improved_supercharged_end_to_end.toml with the 14-orbital Hamiltonians and nothing else changed in the
 # method. Declared 2026-11-18, before any run of it; one cell was run before for its cost (N2 1.50 A, 1e5 shots, seed 7, not a
 # seed of this study: experiments/final_policy_convergence_2026-11-16/cost_14_orbitals_2026-11-18). Ledger:
-# docs/unsolved/2026-11-16_final_policy_convergence.md, section 5.14.
+# docs/solved/2026-11-16_final_policy_convergence.md, section 5.14.
 #
 # The method: sectors (open-shell patterns) are admitted each round from H|psi_0> on the single and double excitations of the
 # sampled determinants (D_res > 1e-6 Ha^2); a sector's state is built when the sector is admitted, with EN-CSF angles referenced to

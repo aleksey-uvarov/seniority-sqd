@@ -320,7 +320,7 @@ Fixed-reference states cannot reach 5,720 and 5,726 SDs of the uncapped N2 10o s
 
 ### 5.9 Screen of other angle caps (your probabilistic cap)
 
-A screen, not a run: replicate 2 of the D_res > 1e-6 ψ0 arm, R = 3, with its own sectors, per-state shots and ψ0. Only the cap on rebuilt states changes, and round 1 stays as run. Raw angles come from the run's own rebuild path with the cap lifted, and clipping them at π/4 reproduces the stored angles exactly. The as-run rule reproduces the real runs at 1e7. Proposed arms: `docs/unsolved/pending_experiments.md`, entry 5. I read your 3π/5 to 7π/5 as π/4 × (3/5 to 7/5), because a cap above π/2 never binds.
+A screen, not a run: replicate 2 of the D_res > 1e-6 ψ0 arm, R = 3, with its own sectors, per-state shots and ψ0. Only the cap on rebuilt states changes, and round 1 stays as run. Raw angles come from the run's own rebuild path with the cap lifted, and clipping them at π/4 reproduces the stored angles exactly. The as-run rule reproduces the real runs at 1e7. Proposed arms: `docs/unsolved/extensions_and_future_plans/pending_experiments.md`, entry 5. I read your 3π/5 to 7π/5 as π/4 × (3/5 to 7/5), because a cap above π/2 never binds.
 
 Ten draws per rule, two for no cap:
 

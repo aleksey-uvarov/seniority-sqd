@@ -460,6 +460,12 @@ admitted candidates only, a second change.
 
 ## 10. Decisions and open items
 
+Status 2026-12-13: `fermi_level_distance` is main.py's default order since `eab826b9d` (2026-11-19). Of the open items below: 1 not
+decided, though admission runs use no screen and the fixed-sector arms of the 14-orbital studies keep the 1e-12 screen; 2 done,
+sector states are built at admission with the Fermi order (`afa5079b`, 2026-11-18); 3 open, an extension
+(`docs/unsolved/extensions_and_future_plans/README.md`); 4 open, every study passes π/5 and the code default stays π/4 (O-36); 5 not
+done.
+
 Decided (owner, 2026-11-16): R0-exact-fast becomes the default order, in a later session (bug ledger O-32 lists what to handle,
 the cache key first); the $\pi/5$ cap for every further test; the one-sided rule; R3b and R3b-$\psi_0$ dropped from the figures
 and this page's main text (Appendix D).

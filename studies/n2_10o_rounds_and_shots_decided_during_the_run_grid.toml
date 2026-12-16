@@ -307,7 +307,7 @@ seeds = ["hf"]
 af_valid_frames = []
 
 # ── the decisions read from the grid (sqdlab.rounds_decided_during_the_run; plan
-#    docs/unsolved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md, sections 2 and 3) ─────────────────────────────
+#    docs/solved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md, sections 2 and 3) ─────────────────────────────
 # A factor: the run column it reads, its levels in order, and the reference level, which is only the B of "A / B" in the tables; every two
 # levels are compared, and no level is a default. rank_by_least_work: the owner's step 3 (plan 3.5), 0 for the least work or new formalism. The score floor is
 # declared by level, its values per allocation scorer (the same states pass under the residual norm and its square root). A design: one

@@ -13,7 +13,7 @@ Status: started. Findings appended as they come.
 
 ## 1. DOC findings read so far (not verified unless marked RAW later)
 
-### 1.1 psi_0-referenced vs fixed angles — DOC MAIN/docs/unsolved/2026-10-18_psi0_referenced_angles.md
+### 1.1 psi_0-referenced vs fixed angles — DOC MAIN/docs/solved/2026-10-18_psi0_referenced_angles.md
 - System measured: N2 (10e,14o) window 0-13, D_res > 1e-6, R = 3, seed {0}, spin-targeted, ONE replicate, 1e5-1e7 shots (§7.2, 72 runs 2026-10-20). Arms: baseline (fixed closed-shell ref, only psi_ref's own rows capped), cap-all control (fixed ref, every angle capped pi/4), method (psi_0 ref, capped pi/4, candidate donors), cheaper variant (admitted-candidate donors).
 - §7.3 table, final error AFTER rotation (20 macro iterations, unconverged in all 72), exact PT, mHa:
   | geom, shots | baseline | cap-all (fixed ref, pi/4) | psi_0 (pi/4) | psi_0/baseline | psi_0/cap-all |
@@ -53,7 +53,7 @@ Status: started. Findings appended as they come.
 - N2 2.50 A R=5 1e7: 0.210 (pi/4) -> 0.191 (pi/5) / 0.190 (pi/6); pi/3 0.280.
 - Reports results/{fe2s2,n2}/angle_cap_magnitudes/.
 
-### 1.5 Probabilistic cap — DOC MAIN/docs/unsolved/pending_experiments.md entry 5
+### 1.5 Probabilistic cap — DOC MAIN/docs/unsolved/extensions_and_future_plans/pending_experiments.md entry 5
 - Definition (owner, 2026-10-30): cap each angle at a RANDOM value instead of exactly pi/4; owner's range "3pi/5 to 7pi/5 or something like that", read as pi/4 x (3/5 to 7/5).
 - "Status 2026-11-10 (owner): pending decision. Nothing is launched and the pi/4 rule is unchanged."
 - Only data = frozen screens (not runs): replicate 2 of D_res>1e-6 psi_0 arm, sectors/shots/psi_0 frozen, only the cap on rebuilt states changed, round 1 as run, error BEFORE rotation, mHa:

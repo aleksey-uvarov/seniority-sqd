@@ -14,7 +14,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from standard_sqd import ffsim_string_to_alpha_beta  # noqa: E402
-from standard_skqd import split_spin_solve  # noqa: E402
+from experiments.standard_skqd import split_spin_solve  # noqa: E402
 
 parser = argparse.ArgumentParser()
 parser.add_argument("fcidump")

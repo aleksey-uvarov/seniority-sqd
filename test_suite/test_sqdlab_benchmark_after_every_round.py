@@ -308,6 +308,16 @@ def test_a_fixed_budget_arm_is_a_point_per_shot_budget_in_the_order_of_the_budge
     assert means.error_mean.iloc[1] == pytest.approx(np.sqrt(1e-3 * 4e-3))                  # the geometric mean, as the round curves
 
 
+def test_actual_fixed_budget_draws_do_not_change_nominal_budget_selection():
+    rows = pd.DataFrame({'system': ['fe2s2', 'fe2s2'], 'shots': [1000, 1000],
+                         'shots_used': [512, 512], 'seed': [1, 2], 'err': [1e-3, 1e-3], 'dim': [100, 100]})
+    selected = rows[rows.shots >= 1000]
+    means = be.fixed_budget_means(selected, 3.0)
+    assert len(means) == 1 and means.iloc[0].shots_so_far == 512
+    assert means.iloc[0].shots_so_far_sd == 0
+    assert selected.shots.tolist() == [1000, 1000]
+
+
 def test_an_arm_of_an_experiment_without_runs_is_empty_and_not_an_error(tmp_path):
     study = load_study_or_skip(GRID)
     name = next(e for e in study.experiments if 'energy_lowering_threshold_1e-12' in e and 'exact_pt' in e)

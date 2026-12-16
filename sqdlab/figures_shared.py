@@ -44,14 +44,18 @@ RUNTIME_CAVEAT = ('Wall times are subprocess times as recorded; the load of the 
 DIMENSION_COLORS = ('#cc79a7', '#8c564b', '#17becf', '#7f7f7f')
 HCI_MARKERS = plots.HCI_MARKERS      # one per HCI curve of a figure; the star is the energy after the rotation's alone (owner, 2026-11-27)
 LEGEND_INSIDE_FOLDERS = ('benchmark', 'ablations', 'hyperparameter_tuning')      # the figures whose legend goes inside a panel when a place is free
+COMPLETED_HCI_COLOR = '#7B2CBF'      # owner, 2026-12-11: the HCI curves spin completed every iteration in purple
+# owner, 2026-12-11 ([benchmark.figures] dimension_hci_legend_lower_left_others_upper_right): two legends versus dimension
+HCI_LOWER_LEFT_OTHERS_UPPER_RIGHT: plots.CornerGroups = (('upper right', lambda label: not label.startswith('HCI')),
+                                                         ('lower left', lambda label: label.startswith('HCI')))
 ABLATION_X_LABEL_SCALE = 1.05       # owner, 2026-12-09: the ablation-of-the-method figures' x-axis label 5 % larger
 ABLATION_REFERENCE_SCALE = 1.1       # and their reference-line names (Chemical accuracy, FCI dimension) 10 % larger
 CAPTION_TICK_SCALE = 1.3      # owner, 2026-12-10: tick numbers of the stopping-point and scorer figures 30 % larger (a figure's caption_text_revision)
+CAPTION_REFERENCE_NAME_SHARE = .8      # the chemical-accuracy and FCI-dimension names at most this share of the legends (owner, 2026-12-12)
 FCI_DIMENSION = 'FCI dimension'      # the name of the line of the Hilbert space's dimension
 CAPTION_CHEMICAL_ACCURACY_SCALE = 1.14      # the names of the chemical-accuracy and FCI-dimension lines at least 14 % larger (1.2, then 5 % smaller); larger while they stand clear
 ABLATION_TEXT_SCALE = 1.15      # owner, 2026-12-10: then both axis titles, reference names and panel titles 15 % larger, legends about 20 %
 SUBSET_KEYS: list[str] = [*CURVE, 'shots']
-CAPTION_REFERENCE_NAME_SHARE = .8      # the chemical-accuracy and FCI-dimension names at most this share of the legends (owner, 2026-12-12)
 HATCHES: tuple[str | None, ...] = (None, '//', 'xx', '..')
 AXES = {'shots': SHOTS, 'error_mean': ERROR, 'mean_dim': DIMENSION}      # axis labels of the cost-axis views
 
@@ -198,6 +202,9 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
     lines = [*fixed, *notes, *shared_lines(moved, fixed), *spin_tags.detail_lines(fig)]
     compact_legend = study is not None and study.fixed_conditions_in_caption and name.split('/')[0] in ('benchmark', 'ablations')
     caption_legends = study.sections.get('benchmark', {}).get('figures', {}).get('caption_legends', {}) if study is not None else {}
+    two_legends = (study is not None and name.split('/')[0] == 'benchmark' and '_vs_dimension' in name and
+                   study.sections.get('benchmark', {}).get('figures', {}).get('dimension_hci_legend_lower_left_others_upper_right', False))
+    corner_groups = HCI_LOWER_LEFT_OTHERS_UPPER_RIGHT if two_legends else None
     if compact_legend:
         from . import figure_legends
         interval = name.split('/')[0] == 'benchmark' and '_vs_dimension' in name and caption_legends.get('dimension_hci_threshold_interval', False)
@@ -234,15 +241,15 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
                 text.set_fontsize(text.get_fontsize() * benchmark_scale)
     if compact_legend:
         options = caption_legends if name.split('/')[0] == 'benchmark' else {}
+        if name.split('/')[0] == 'benchmark' and '_vs_shots' in name and 'shots_legend_share_of_the_axis_labels' in caption_legends:      # owner, 2026-12-12
+            fig.legend_share = caption_legends['shots_legend_share_of_the_axis_labels']
         columns = options.get('dimension_columns') if '_vs_dimension' in name else None
         dimension_enlarge = '_vs_dimension' in name and options.get('dimension_enlarge', False)
         figure_legends.grouped(fig, enlarge=options.get('enlarge', False) or dimension_enlarge or larger_text,
                               column_counts=tuple(columns) if columns is not None else None, at_most_the_axis_labels=True,
-                              finer_sizes=benchmark_scale != 1.0)
+                              finer_sizes=benchmark_scale != 1.0, corner_groups=corner_groups)
     elif name.split('/')[0] in LEGEND_INSIDE_FOLDERS:
         paired = getattr(fig, 'paired_scorer_comparison', False) and text_scale > 1.0
-        if name.split('/')[0] == 'benchmark' and '_vs_shots' in name and 'shots_legend_share_of_the_axis_labels' in caption_legends:      # owner, 2026-12-12
-            fig.legend_share = caption_legends['shots_legend_share_of_the_axis_labels']
         legend_scale = text_scale * (1.1 if paired else 1.0)
         if paired:
             for legend in fig.legends:
@@ -253,7 +260,7 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
                  else tuple(s * legend_scale for s in plots.INSIDE_LEGEND_SIZES))
         plots.legend_into_a_panel(fig, size_factors=sizes,
                                   width_fractions=(.94, .85, .75, .65, .55, .45, .35, .3, .26, .22) if paired else plots.INSIDE_LEGEND_WIDTHS,
-                                  compact_spacing=paired, avoid_error_bars=paired, label_spacing=.1 if paired else None)
+                                  compact_spacing=paired, avoid_error_bars=paired, label_spacing=.1 if paired else None, corner_groups=corner_groups)
     reference_scale = 1.2 * 1.2 if getattr(fig, 'paired_scorer_comparison', False) and text_scale > 1.0 else text_scale
     if larger_text:
         reference_scale *= ABLATION_REFERENCE_SCALE * ABLATION_TEXT_SCALE * extra
@@ -278,6 +285,8 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
         plots.name_reference_lines(fig, fontsize=plots.REFERENCE_SIZE * reference_scale)
     plots.legends_no_larger_than_the_axis_labels(fig)
     plots.arrows_where_curves_leave(fig)
+    if study is not None and study.fixed_conditions_in_caption:      # owner, 2026-12-11: no [2Fe-2S] subtitle, N2 panels titled by the bond distance alone;
+        plots.drop_system_names(fig, study)      # after the legends are fitted: the freed height must not make a legend larger
     plots.save(fig, Path(output) / 'figures' / name)
     return Made(name, description, data, selection, result, conditions, counts)
 
@@ -285,8 +294,6 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
 def enlarge_hyperparameter_text(fig: Figure) -> float:
     """Enlarge text without resizing a canvas or changing numerical frames; return the legend/reference font multiplier."""
     paired = getattr(fig, 'paired_scorer_comparison', False)
-    if study is not None and study.fixed_conditions_in_caption:      # owner, 2026-12-11: no [2Fe-2S] subtitle, N2 panels titled by the bond distance alone;
-        plots.drop_system_names(fig, study)      # after the legends are fitted: the freed height must not make a legend larger
     scale = 1.2 * 1.1 if paired else 1.3
     texts = ([axis.label for ax in fig.axes for axis in (ax.xaxis, ax.yaxis)] if paired else fig.findobj(Text))
     if paired:
@@ -617,7 +624,7 @@ def hci_curves(ax: Axes, frame: pd.DataFrame, *, ls: str = ':', hf_color: str = 
     curves = list(frame.assign(spin=spin).groupby(['seed', 'frame', 'spin'], sort=False))
     curves.sort(key=lambda item: (item[0][0] != 'hf', frames.index(item[0][1]), item[0][2]))      # HF seed first: its marker is the same in every panel
     for index, ((seed, name, kind), g) in enumerate(curves):
-        color, singlet = hf_color if seed == 'hf' else 'gray', kind == 'singlet'
+        color, singlet = COMPLETED_HCI_COLOR if kind == 'completed' else hf_color if seed == 'hf' else 'gray', kind == 'singlet'
         which = {'any': ', lowest root of any spin', 'singlet': ', singlet enforced', 'completed': ', spin completed every iteration'}[kind] if both else ''
         thresholds = f'$\\epsilon$ from {eps_text(g["eps"].max())} to {eps_text(g["eps"].min())}' if 'eps' in g else '$\\epsilon$ thresholds'
         plots.curve(ax, g['dim'], g['err'], label=f'HCI ({thresholds}), {seed.upper()} seed, {name} frame{which}', color=color,

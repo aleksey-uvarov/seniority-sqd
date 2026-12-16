@@ -1,7 +1,7 @@
 # psi_0-referenced EN-CSF angles: analysis scripts
 
-Scripts behind `docs/unsolved/2026-10-18_psi0_referenced_angles.md` (section numbers below) and the blockers audit in
-`docs/unsolved/2026-10-15_n2_14o_sector_admission.md` §6. Run them with the repo's Python from the repo root; each prints its usage
+Scripts behind `docs/solved/2026-10-18_psi0_referenced_angles.md` (section numbers below) and the blockers audit in
+`docs/solved/2026-10-15_n2_14o_sector_admission.md` §6. Run them with the repo's Python from the repo root; each prints its usage
 in its docstring. FCI vectors are the sqdlab report caches (`results/<report>/cache/fci/<sha>_5_5_S0.npz`); UCSF cache entries
 are `experiments/N2_14o_sweep_psi0_referenced_angles/ucsf_cache/ucsf__*` (they hold `dets.npy`, `coeffs.npy`, `manifest.json`
 and the kept `pair_selection.pkl`). Run data are not committed.

@@ -1,0 +1,59 @@
+# DELETED RUNS (owner, 2026-11-27): the any-spin runs this study generated were deleted ("benchmarks should enforce singlet
+# baseline"); the singlet-penalized reruns of the same cells are in experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/
+# ucj_sqd_soft_singlet_penalty_2026-11-26/ (bug ledger O-52). Its sweep root is gone.
+#
+# NOTE (owner, 2026-11-25): an ad hoc study. It was written during a working discussion with the owner to generate one set of
+# runs; it is not one of the main studies and marks no milestone of the project yet.
+#
+# Generator of the pooled UCJ-SQD baseline at [2Fe-2S] (10e,10o) (owner, 2026-11-25: "did you also do the union+cartesian prod diag for UCJ
+# samples? if not, you should, and rerun the figures"; experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/NOTES.md
+# section 7). A generator only: it is not read by any report, and its output_dir is never written.
+#
+# The UCJ-SQD rows of the benchmark curve (option A of 2026-10-22: the RHF-CCSD UCJ state in its own basis, frame reopt; CCSD amplitudes not
+# optimized, the unconverged CCSD accepted; UCJ reps 3, split spins on, eigensolver tol 1e-8, never rotated) with the split-spin space pooled:
+# U x U, U = the sampled alpha and beta strings together (standard_sqd.py --pool_alpha_and_beta_strings; the published closed-shell
+# recipe), instead of A x B. Shots 1e2-1e7, replicates 1-7, seed_salt "fe2s2" as every unpooled row (studies/fe2s2_10o_end_to_end.toml,
+# studies/fe2s2_10o_ucj_sqd_baseline_more_seeds_and_fewer_shots.toml): each pooled row draws the samples of its unpooled partner. The CCSD
+# preparation is read from its cache (results/ucj_ccsd/9e2487..._input_v1.npz).
+# Resources: two calls at a time, two jobs each (--n-jobs 2 as every unpooled call): at most 4 processes.
+
+[study]
+name = "fe2s2_10o_ucj_sqd_baseline_pooled_alpha_and_beta_strings"
+label = "[2Fe--2S] (10e,10o): UCJ-SQD baseline, alpha and beta strings pooled (2026-11-25)"
+chem_acc_ha = 0.0016
+min_shots = 100
+fixed_conditions = ["[Fe$_2$S$_2$(SCH$_3$)$_4$]$^{2-}$, (30e,20o) model of Li and Chan (2017): TZP-DKH basis, sf-X2C Hamiltonian", "(10e,10o) CASSCF active space within it"]
+output_dir = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/no_report_is_generated_from_these_study_files"
+sweep_root = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/ucj_sqd_pooled_sweep_root_fe2s2"
+
+[systems."fe2s2"]
+geometry = "fe2s2"
+label = "[2Fe--2S]"
+nelec = [5, 5]
+af_blocks = [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]
+[systems."fe2s2".frames]
+CASSCF = "hamiltonians/Fe2S2/FFP/fe2s2_10e10o_casscf_FCIDUMP_20260805"
+# reopt: the same Hamiltonian in the orbital basis of an RHF re-optimized inside the active space; only UCJ-SQD uses it
+reopt = "hamiltonians/Fe2S2/CASSF_ROHF_orbenes/fe2s2_10e10o_casscf_20260827_reopt_FCIDUMP"
+
+[[experiment]]
+driver = "ucj"
+systems = ["fe2s2"]
+frame = "reopt"
+replicates = 7
+seed_salt = "fe2s2"
+label = "UCJ-SQD, RHF-CCSD in the RHF basis, split spins on, alpha and beta strings pooled (U x U): shots 1e2-1e7, replicates 1-7"
+
+[experiment.knobs]
+ccsd_reference = "input"
+allow_nonconverged_ccsd = true
+tol = 1e-8
+reps = [3]
+shots = [100, 1000, 10000, 100000, 1000000, 10000000]
+split_spins = [true]
+pool_alpha_and_beta_strings = true
+pp_rot = "none"
+
+[experiment.resources]
+max_concurrent = 2
+cores = 4

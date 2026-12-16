@@ -1,6 +1,6 @@
 # Phase B acceptance runs: declared design (2026-11-17, written before any run)
 
-Ledger: `docs/unsolved/2026-11-16_final_policy_convergence.md`, section 5. Launcher: `run_phase_b_acceptance.py`. Comparison:
+Ledger: `docs/solved/2026-11-16_final_policy_convergence.md`, section 5. Launcher: `run_phase_b_acceptance.py`. Comparison:
 `compare_phase_b_acceptance.py`. Run data: `phase_b_acceptance_runs/<step>/` (not in git).
 
 ## What is tested

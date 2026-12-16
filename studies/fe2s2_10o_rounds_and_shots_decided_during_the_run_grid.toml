@@ -219,7 +219,7 @@ generate = false
 label = "Ablation: adaptive sector admission, uniform shots over the admitted states, $b = 10^{3}$ per state"
 
 [[experiment]]
-dir = "experiments/ablation_of_the_variable_rounds_loop_2026-11-26/sweep_root_fe2s2/fe2s2_10o_rounds_and_shots_decided_during_the_run_ablation_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b_1e3"
+dir = "experiments/fe2s2_af_reference_controls_2026-12-15/variable_fixed_sector_sweep/fe2s2_10o_variable_rounds_fixed_sector_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b_1e3"
 generate = false
 label = "Ablation: fixed sectors, exact PT, the highest-scored state gets $b = 10^{3}$"
 
@@ -237,7 +237,7 @@ label = "Ablation: adaptive sector admission, exact PT, only the highest-scored 
 
 # arm 1 of the ablation (owner, 2026-11-26): uniform shots over the fixed sectors, N fixed (1e4 to 1e7), no rounds; the stored final study's runs, 5 seeds, pi/5, rotated
 [[experiment]]
-dir = "experiments/Fe2S2_sweep_final_improved_supercharged_end_to_end_2026-11-18/fe2s2_10o_final_improved_supercharged_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_uniform_spin_targeted_final_solve"
+dir = "experiments/fe2s2_af_reference_controls_2026-12-15/fixed_sector_sweep/fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve"
 generate = false
 label = "Ablation: uniform shots over the fixed sectors, $N$ fixed (the stored final study)"
 
@@ -283,8 +283,10 @@ split_spins = [true]
 # and the chemical-accuracy label too (reference-line names x 1.2); the shots figure stays as it is ("shots is good").
 # the ablation figures: every text 20 % larger again, ticks included (owner, 2026-12-10: "we could totally use like even bigger everything")
 # ablation arms named by what each ablates: Fully adaptive, Shot-allocation ablation, Q-SENSE state ablation, No adaptation (owner, 2026-12-10)
+# owner, 2026-12-11: versus dimension two legends, HCI at lower left, SQuAD, UCJ-SQD and Random-CR at upper right (replaces dimension_columns [5, 3])
 # benchmark figures (owner, 2026-12-10): axis titles, panel titles and Chemical accuracy 15 % larger, versus dimension only ("shots is good"); HCI's thresholds as an interval
-caption_legends = { dimension_columns = [5, 3], dimension_enlarge = true, dimension_reference_label_scale = 1.2, ablation_of_the_method_larger_text = true, ablation_of_the_method_text_scale = 1.2, ablation_of_the_method_arm_names = true, benchmark_text_scale = { dimension = 1.15 }, dimension_hci_threshold_interval = true, shots_legend_share_of_the_axis_labels = 0.75 }
+caption_legends = { dimension_enlarge = true, dimension_reference_label_scale = 1.2, ablation_of_the_method_larger_text = true, ablation_of_the_method_text_scale = 1.2, ablation_of_the_method_arm_names = true, benchmark_text_scale = { dimension = 1.15 }, dimension_hci_threshold_interval = true, stopping_points_dimension_chemical_accuracy_below = true, shots_legend_share_of_the_axis_labels = 0.75 }
+dimension_hci_legend_lower_left_others_upper_right = true
 font_scale = 1.4
 by_angles = true
 by_scorer = false
@@ -300,6 +302,8 @@ frames = ["CASSCF"]
 seeds = ["hf", "af"]
 af_valid_frames = ["CASSCF"]
 labelled_eps = [1e-3, 1e-4]
+spin_completion_every_iteration = true      # owner, 2026-12-11: also the grid with the set spin completed after every iteration (csv/hci_completed.csv)
+spin_completion_every_iteration_seeds = ["af"]      # owner, 2026-12-11: "just draw the AF one"
 
 [benchmark.hci.eps]
 # both seeds span 1e-3 to 5e-5 Ha, the range of SQuAD's runs (owner, 2026-11-26); the earlier thresholds inside it stay
@@ -307,7 +311,7 @@ hf = [0.001, 0.0002, 0.0001779609281282, 0.0001573940331691, 0.00015, 0.00013247
 af = [0.001, 0.0007, 0.0005, 0.0003, 0.0002, 0.00015, 0.00012, 0.0001, 9e-05, 8.069768403005823e-05, 8.069719410696352e-05, 7e-05, 5e-05]
 
 # ── the decisions read from the grid (sqdlab.rounds_decided_during_the_run; plan
-#    docs/unsolved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md, sections 2 and 3) ─────────────────────────────
+#    docs/solved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md, sections 2 and 3) ─────────────────────────────
 # A factor: the run column it reads, its levels in order, and the reference level, which is only the B of "A / B" in the tables; every two
 # levels are compared, and no level is a default. rank_by_least_work: the owner's step 3 (plan 3.5), 0 for the least work or new formalism. The score floor is
 # declared by level, its values per allocation scorer (the same states pass under the residual norm and its square root). A design: one
@@ -342,15 +346,15 @@ benchmark_curves_smallest_shots = { ucj_sqd = 1000, ucj_sqd_pooled_alpha_and_bet
 [rounds_decided_during_the_run.benchmark_curves]
 # UCJ-SQD from the baseline table since 2026-11-25 (main session): its stored runs and the new ones pooled, 7 seeds, from 1e2 shots; the
 # report's own [benchmark.ucj] section and csv/ucj_variants.csv are unchanged (benchmark.run picks one source per budget, it does not pool)
-ucj_sqd = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv"
-random_cr = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv"
+ucj_sqd = "experiments/latest_figure_refresh_2026-12-15/baseline_runs_with_fe2s2_af_reference.csv"
+random_cr = "experiments/latest_figure_refresh_2026-12-15/baseline_runs_with_fe2s2_af_reference.csv"
 # the arms diagonalized in U x U, U the sampled alpha and beta strings pooled (drawn: benchmark_curves_drawn)
-ucj_sqd_pooled_alpha_and_beta_strings = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv"
-random_cr_pooled_alpha_and_beta_strings = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv"
+ucj_sqd_pooled_alpha_and_beta_strings = "experiments/latest_figure_refresh_2026-12-15/baseline_runs_with_fe2s2_af_reference.csv"
+random_cr_pooled_alpha_and_beta_strings = "experiments/latest_figure_refresh_2026-12-15/baseline_runs_with_fe2s2_af_reference.csv"
 # the arms diagonalized in the span of the sampled determinants only, no product of strings (owner, 2026-11-25: "can we try actually
 # just diagonalizing in the span of sampled determinants?"); drawn in the benchmark figures after every round, not in the configurations ones
-ucj_sqd_sampled_determinants_only = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv"
-random_cr_sampled_determinants_only = "experiments/baselines_ucj_sqd_and_random_configuration_recovery_2026-11-25/baseline_runs.csv"
+ucj_sqd_sampled_determinants_only = "experiments/latest_figure_refresh_2026-12-15/baseline_runs_with_fe2s2_af_reference.csv"
+random_cr_sampled_determinants_only = "experiments/latest_figure_refresh_2026-12-15/baseline_runs_with_fe2s2_af_reference.csv"
 
 [[rounds_decided_during_the_run.factor]]
 name = "allocation_scorer"
@@ -588,8 +592,8 @@ arms = [
     { label = "Adaptive sector admission + adaptive shot allocation", role = "headline", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 1000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },
     { label = "Adaptive sector admission + uniform allocation", role = "uniform_shots_over_active_states", experiment = "fe2s2_10o_rounds_and_shots_decided_during_the_run_ablation_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_uniform_shots_over_the_admitted_states_b_1e3", knobs = { scorer = "uniform_sectors", shots_per_round_policy_fixed_shots = 1000, rounds_policy_energy_lowering_threshold = 1e-12, sector_admission_threshold = 1e-6 } },
     { label = "Adaptive sector admission + uniform sampling over all SDs of a sector", role = "flat_draws_with_adaptive_admission", experiment = "fe2s2_10o_rounds_and_shots_decided_during_the_run_ablation_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_adaptive_allocation_flat_draws_within_each_state_b_1e3", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000, rounds_policy_energy_lowering_threshold = 1e-12 } },
-    { label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6, 8, 10\\}$ + adaptive allocation", role = "fixed_sectors", left_out_when_fixed_conditions_in_caption = true, experiment = "fe2s2_10o_rounds_and_shots_decided_during_the_run_ablation_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b_1e3", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000, rounds_policy_energy_lowering_threshold = 1e-12 } },
-    { label = "Fixed sectors + uniform allocation", role = "uniform", experiment = "fe2s2_10o_final_improved_supercharged_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_uniform_spin_targeted_final_solve", fixed_total_shots = true },
+    { label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6, 8, 10\\}$ + adaptive allocation", role = "fixed_sectors", left_out_when_fixed_conditions_in_caption = true, experiment = "fe2s2_10o_variable_rounds_fixed_sector_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b_1e3", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000, rounds_policy_energy_lowering_threshold = 1e-12 } },
+    { label = "Fixed sectors + uniform allocation", role = "uniform", experiment = "fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve", fixed_total_shots = true },
 ]
 benchmark_curves = []
 
@@ -606,8 +610,8 @@ arms = [
     { label = "Adaptive sector admission + adaptive shot allocation", role = "headline", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 1000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },
     { label = "Adaptive sector admission + uniform allocation", role = "uniform_shots_over_active_states", experiment = "fe2s2_10o_rounds_and_shots_decided_during_the_run_ablation_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_uniform_shots_over_the_admitted_states_b_1e3", knobs = { scorer = "uniform_sectors", shots_per_round_policy_fixed_shots = 1000, rounds_policy_energy_lowering_threshold = 1e-12, sector_admission_threshold = 1e-6 } },
     { label = "Adaptive sector admission + uniform sampling over all SDs of a sector", role = "flat_draws_with_adaptive_admission", experiment = "fe2s2_10o_rounds_and_shots_decided_during_the_run_ablation_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_adaptive_allocation_flat_draws_within_each_state_b_1e3", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000, rounds_policy_energy_lowering_threshold = 1e-12 } },
-    { label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6, 8, 10\\}$ + adaptive allocation", role = "fixed_sectors", left_out_when_fixed_conditions_in_caption = true, experiment = "fe2s2_10o_rounds_and_shots_decided_during_the_run_ablation_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b_1e3", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000, rounds_policy_energy_lowering_threshold = 1e-12 } },
-    { label = "Fixed sectors + uniform allocation", role = "uniform", experiment = "fe2s2_10o_final_improved_supercharged_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_uniform_spin_targeted_final_solve", fixed_total_shots = true },
+    { label = "Fixed sectors $\\Omega \\in \\{0, 2, 4, 6, 8, 10\\}$ + adaptive allocation", role = "fixed_sectors", left_out_when_fixed_conditions_in_caption = true, experiment = "fe2s2_10o_variable_rounds_fixed_sector_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b_1e3", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 1000, rounds_policy_energy_lowering_threshold = 1e-12 } },
+    { label = "Fixed sectors + uniform allocation", role = "uniform", experiment = "fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve", fixed_total_shots = true },
 ]
 benchmark_curves = ["ucj_sqd_pooled_alpha_and_beta_strings", "ucj_sqd_sampled_determinants_only", "random_cr_pooled_alpha_and_beta_strings", "random_cr_sampled_determinants_only"]
 

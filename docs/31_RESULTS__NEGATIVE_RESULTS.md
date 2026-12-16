@@ -64,7 +64,7 @@ entry lists its scope and what would be needed to reopen it.
   Outcome). N2: every adaptive scorer beats uniform (`docs/manuscript_outdated_items.md`, "New results"). So the label holds for
   Fe2S2 and not for N2.
 - **Reopen with.** An estimator that is not zero after an unfunded round, or a nonzero exploration floor (A6, A7). Opened
-  2026-10-06 as the Good-UCB scorer (`docs/unsolved/2026-10-06_en_bandit_goodturing_ucb.md`, pre-registered, not implemented).
+  2026-10-06 as the Good-UCB scorer (`docs/unsolved/extensions_and_future_plans/2026-10-06_en_bandit_goodturing_ucb.md`, pre-registered, not implemented).
 
 ### A2. Oracle-free block leave-out scorer (`en_bandit_block`) versus uniform — FAILED
 
@@ -108,7 +108,7 @@ entry lists its scope and what would be needed to reopen it.
   rounds; the N2 2.50 Å spin trap below ~16k determinants.
 - **Round 1 held fixed (2026-10-04/05).** With 1/3 of the budget uniform in round 1 at R = 9 (round 1 identical to R = 3), R = 9 beats
   R = 3 on Fe2S2 (exact PT 0.867, Good-Turing 0.703, q 0.008) and shows no detectable difference on N2 (1.055, 1.035); pooled 0.903,
-  p 0.020, Fe2S2-driven, confirmation not independent (`docs/unsolved/2026-10-04_exploration_share.md`). Whether this becomes
+  p 0.020, Fe2S2-driven, confirmation not independent (`docs/solved/2026-10-04_exploration_share.md`). Whether this becomes
   the headline is the owner's decision (open).
 - **Label now.** EXPLAINED for e = 0; mixed (Fe2S2 gain, N2 null) with round 1 fixed.
 
@@ -192,12 +192,12 @@ comparability and because intruder frequency was never measured. The measurement
 The exploration budget was split evenly over the rounds instead of spent in round 1, so the 2026-10-04 narrow exploration grid
 never tested more initial exploration (bug ledger R-43). Those data were deleted on 2026-10-06; `--exploration_first_round` replaced
 the schedule, and on 2026-10-07 `--exploration` was retired (accepts only 0) in favour of `first_round_uniform_frac`, the only
-uniform budget (`docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, implemented on branch `sector-growth`).
+uniform budget (`docs/solved/plan_2026-10-06_unify_first_round_share.md`, implemented on branch `sector-growth`).
 
 ### A15. Gradual sector growth (round 1 on a few seniority sectors, then growing) — INCONCLUSIVE
 
 - **Tried.** `--initial_sectors` with `--sector_expansions` and `--sector_step` (branch `sector-growth`), exact PT and
-  uniform over the active sectors (`docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md`, Part 2). Since 2026-10-07 the
+  uniform over the active sectors (`docs/solved/2026-10-06_n2_14o_window_floor_and_sector_growth.md`, Part 2). Since 2026-10-07 the
   mode is `--gradual_sector_growth` with `--initial_sectors` and `--sector_step`; it grows until every built sector is active, so the
   10o two-expansion cap below can no longer happen (`--sector_expansions` is retired).
 - **Evidence.** N2 10o (3 replicates): exact PT with growth is worse at R = 3 (1.25–1.34) and neutral at R = 9; the {0} starts were
@@ -221,7 +221,7 @@ uniform budget (`docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, impl
 
 - **Tried.** `--sector_admission_scorer support_residual_norm` (D_res, Ha²) with `--gradual_sector_growth` as the envelope: from round 2
   a state not yet admitted joins when its residual norm against the previous round's psi_0 exceeds the threshold
-  (`docs/unsolved/2026-10-14_sector_admission_pilot.md`, `docs/unsolved/2026-10-15_n2_14o_sector_admission.md`).
+  (`docs/solved/2026-10-14_sector_admission_pilot.md`, `docs/solved/2026-10-15_n2_14o_sector_admission.md`).
 - **Evidence.** N2 (10e,14o), window 0-13, three replicates, own-row cap, no spin targeting: at D_res > 1e-6 the error matches
   timetable growth (×1.01-1.05 at 1e7) and never beats the fixed set of all states per shot; at equal dimension it is 10-20 % below
   growth and 1.7-3× below the fixed set (14o report, Summary). End to end (2026-10-21, every angle capped, singlet-targeted, one
@@ -379,7 +379,7 @@ against MP2 comparison at 2.50 Å reflects the discard tier as much as the angle
 owner considers the angle question closed (the cap); this entry records the caveat.
 **Update 2026-10-18 to 20.** The blockers audit measured the same mechanism at N2 (10e,14o) 2.50 Å: 1.8e-3 of the FCI weight sits
 on determinants with sampling probability exactly 0, reached only through discarded rows; adding them to the 1e7 set lowers the
-unrotated error 5.75 → 2.47 mHa (`docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 2). psi_0-referenced angles leave almost
+unrotated error 5.75 → 2.47 mHa (`docs/solved/2026-10-18_psi0_referenced_angles.md` § 2). psi_0-referenced angles leave almost
 no row at θ = 0 (B16).
 
 ### B6. Three-state (3×3) angle formula — NOT PURSUED
@@ -429,7 +429,7 @@ every recorded grid.
 The rule of 2026-09-29 (B13, bug ledger R-36) left every other direct angle free up to π/2: the cached N2 (10e,14o) closed-shell
 angles had 7 / 67 / 122 above π/4 at 1.10 / 1.50 / 2.50 Å (up to 1.56 rad). Capping every angle lowered the spin-targeted N2 14o
 error before the rotation ×0.54-0.72 at 1.10 / 1.50 Å and ×0.91 at 2.50 Å, after the rotation ×0.79-1.00 and ×0.97-1.01, with 0-5 %
-more determinants; one replicate (bug ledger O-31; `docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 7.3). Since 2026-10-20 every
+more determinants; one replicate (bug ledger O-31; `docs/solved/2026-10-18_psi0_referenced_angles.md` § 7.3). Since 2026-10-20 every
 en-csf angle is capped, as an empirical regularizer rather than a first-order bound (owner).
 
 ### B16. EN-CSF angles referenced to the previous round's psi_0 — INCONCLUSIVE
@@ -448,7 +448,7 @@ en-csf angle is capped, as an empirical regularizer rather than a first-order bo
 
 - **Found.** Fe2S2 states have whole configurations of zero amplitude, from exact cancellation between routes through several rotations (bug ledger O-36). They hold 1.04e-3 of the FCI weight and 0.245 of the 0.459 mHa at R = 3, 1e7; adding them gives 14,594 SDs at 0.213 mHa (`docs/unsolved/2026-10-30_why_hci_is_smaller.md` § 3.6, § 5.5).
 - **Tried, states only.** Configurations with p < 1e-20 / p < 1e-4 per shot, of 9,850: as run 399 / 994; fixed 0.99 × π/4 33 / 939; fixed 0.9 × π/4 40 / 460; random per angle in 0.99-1 × π/4 0 / 969; in 0.9-1 × π/4 0 / 553 (`experiments/but_why_2026-10-29/followup_2026-10-30/cap_variants.py`, one replicate, angles clipped after the fact).
-- **Tried, frozen-allocation screen, energies.** Replicate 2's own sectors, shots and psi_0, round 1 as run, 1e7 (`docs/unsolved/pending_experiments.md` entry 5): Fe2S2 0.459-0.460 mHa as run, 0.212-0.237 for random caps in 0.6-1.4, 0.6-1.0 and 0.9-1.0 × π/4, 0.214-0.215 for fixed 0.9 × π/4, 0.283-0.287 with no cap. The floor on all admitted sectors is 0.212. Raw angles: 67.6 % above π/4, 55.4 % above 1.4 × π/4. Random draws can land near a cancellation on a heavy configuration: one draw reached 2.76 mHa at N2 1.50 Å.
+- **Tried, frozen-allocation screen, energies.** Replicate 2's own sectors, shots and psi_0, round 1 as run, 1e7 (`docs/unsolved/extensions_and_future_plans/pending_experiments.md` entry 5): Fe2S2 0.459-0.460 mHa as run, 0.212-0.237 for random caps in 0.6-1.4, 0.6-1.0 and 0.9-1.0 × π/4, 0.214-0.215 for fixed 0.9 × π/4, 0.283-0.287 with no cap. The floor on all admitted sectors is 0.212. Raw angles: 67.6 % above π/4, 55.4 % above 1.4 × π/4. Random draws can land near a cancellation on a heavy configuration: one draw reached 2.76 mHa at N2 1.50 Å.
 - **Reopen with.** A real run of fixed 0.9 × π/4, random 0.6-1.0 × π/4 and random 0.6-1.4 × π/4, on Fe2S2 and N2 10o without the seniority cap (pending entry 5). O-31's gains are from N2 14o; legacy Fe2S2 runs with the cap on psi_ref's rows only are lower at 1e7 and higher at 1e4 (`docs/unsolved/2026-10-30_why_hci_is_smaller_than_qsense_report.md` § 6). It needs a code change and the owner's decision.
 
 ### B18. Choosing the UCSF pair order to lower the error — FAILED under π/5 (no order differs from R0 beyond noise)
@@ -492,7 +492,7 @@ Report: DMRG frame vs HF, N2 fold 1.03 (q=0.83); DMRG vs CASSCF, Fe2S2 1.23 (q=0
 DMRG-rotated basis is behind the FCI-rotated one at 1.50 Å; its OLS conclusion is not in the markdown.
 2026-10-08: the rotation's objective itself does not concentrate seniority: at N2 1.50 Å both the DMRG- and FCI-referenced
 rotations lower the commutator cost by 24 % while ⟨Ω⟩ grows ×4.9, and the N2 rotations start from `HF_other_pi_mixing`, not the
-`HF` frame they are compared with (`docs/unsolved/2026-10-08_orbital_rotation_objective.md`).
+`HF` frame they are compared with (`docs/unsolved/extensions_and_future_plans/2026-10-08_orbital_rotation_objective.md`).
 2026-10-09: FCI natural orbitals as a frame are not a seniority objective either. Fe2S2 (22e,16o) moves from 87 % at seniority 10
 (localized orbitals) to 53 % at seniority 4 and 22 % at 0; N2 (10e,14o) barely changes (`docs/unsolved/README.md` #6).
 
@@ -568,7 +568,7 @@ the spin trap (wrong-spin runs out of 30 at R = 3: 10 off, 21 on). Label: mixed 
 The 14o pilot plateaus at 35–40 mHa from 1e6 shots for every CSF window, above chemical accuracy and above CCSD (23 mHa at 1.50 Å).
 The floor is the window's confinement of open shells: the sampler reaches the best state the window allows to within ~1 mHa;
 dimension and the rotation cap are rejected as causes; the window order depends on the geometry (2-11 beats 0-9 at 2.50 Å)
-(`docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md`, Part 1; one replicate, 1.50 Å for the sample-based rows).
+(`docs/solved/2026-10-06_n2_14o_window_floor_and_sector_growth.md`, Part 1; one replicate, 1.50 Å for the sample-based rows).
 Larger windows raise the shots-per-state problem (Part 3, nothing implemented). **A lower floor did not help (2026-10-07, Part 5):**
 window 2-13 has a lower unrotated floor than 0-9 (35.5 / 46.6 / 38.9 against 58.9 / 64.8 / 58.7 mHa) and the sampler again reaches it
 (0.7–3 mHa above at 1e7), but after the final rotation the errors (34.5 / 34.6 / 33.7 mHa at 1e7, growth arm) are no better than
@@ -597,7 +597,7 @@ seniority (30,827 states) are exact (`experiments/fe2s2_22e16o_windows_2026-10-0
 ### D7. Sector admission on Fe2S2 without spin targeting — FAILED (spin trap); resolved by targeting
 
 Without targeting, every admission arm at every threshold and budget stays on the seed UCSF (252 determinants, 15.78 mHa): psi_0 is
-the S = 5 state, an exact eigenstate of H that couples to no configuration with a pair (`docs/unsolved/2026-10-14_sector_admission_pilot.md`
+the S = 5 state, an exact eigenstate of H that couples to no configuration with a pair (`docs/solved/2026-10-14_sector_admission_pilot.md`
 § 5). With `--enforce_spin_symmetry`, admission leaves the seed: 15.78 → 0.22 mHa
 (`experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`, "Reading"). Every untargeted Fe2S2 admission number is trapped.
 

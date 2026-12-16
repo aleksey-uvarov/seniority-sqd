@@ -1,5 +1,5 @@
 # Sector admission on N2 (10e,14o), CSF window 0-13, seniority set 0-2-4-6-8 (declared 2026-10-15, before any run; handoff
-# docs/handoff_2026-10-15_n2_14o_sector_admission.md Part B, pilot docs/unsolved/2026-10-14_sector_admission_pilot.md).
+# docs/handoff_2026-10-15_n2_14o_sector_admission.md Part B, pilot docs/solved/2026-10-14_sector_admission_pilot.md).
 # From round 2 on, a state gets shots only once H connects its open-shell pattern to the previous round's psi_0 and its admission score
 # passes a threshold (main.py --sector_admission_scorer; Izmaylov's adaptive subspace expansion note, 2026-10-10). Every sector is open
 # from round 2 (sector_step = 8 spans the seniority set), so admission alone decides. Arms, exact PT without amplitude access (en) and

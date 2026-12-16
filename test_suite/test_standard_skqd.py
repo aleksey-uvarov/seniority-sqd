@@ -11,7 +11,7 @@ import pytest
 import scipy.linalg
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import standard_skqd  # noqa: E402
+from experiments import standard_skqd  # noqa: E402
 
 H6_BOND_LENGTH_ANGSTROM = 1.2
 

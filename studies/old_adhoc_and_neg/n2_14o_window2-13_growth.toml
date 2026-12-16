@@ -1,4 +1,4 @@
-# Sector growth on N2 (10e,14o), CSF window 2-13 (seniority <= 6: only 6 electrons in the window). Declared 2026-10-07; docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md, Part 5.
+# Sector growth on N2 (10e,14o), CSF window 2-13 (seniority <= 6: only 6 electrons in the window). Declared 2026-10-07; docs/solved/2026-10-06_n2_14o_window_floor_and_sector_growth.md, Part 5.
 # Two arms, paired under per-state seeding: (a) no growth, (c) growth from {0} (1.10, 1.50 A) or {0, 2, 4} (2.50 A), step 4. Exact PT without amplitude access, R = 3, even split,
 # 1e5 / 1e6 / 1e7 shots, one replicate. Window floors (mHa above FCI, unrotated): 35.5 / 46.6 / 38.9 at 1.10 / 1.50 / 2.50 A.
 # Pending, not run: the four-arm R = 9 design (round-1 share 1/9 vs 0.3333, with and without growth); arms (b), (d) and their ablations are commented out below.

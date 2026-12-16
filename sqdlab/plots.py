@@ -1027,6 +1027,7 @@ INSIDE_LEGEND_WIDTHS: tuple[float, ...] = (.6, .5, .42, .35, .3, .26, .22)
 # font sizes tried, shares of REFERENCE_SIZE, largest first: the largest at which the legend fits inside a panel hides nothing (owner, 2026-11-27)
 INSIDE_LEGEND_SIZES: tuple[float, ...] = (1.33, 1.22, 1.12, 1.03, .94, .85, .78, .72)
 INSIDE_LEGEND_GRID = 24            # candidate places per axis, the lower left corner of the legend on a grid over the panel
+CornerGroups = Sequence[tuple[str, Callable[[str], bool]]]      # (corner, which legend labels): one legend per group (legend_into_a_panel)
 INSIDE_LEGEND_MARGIN = 6.0
 INSIDE_LEGEND_LINE_ROOM = 30.0      # display units kept free beside a vertical reference line: its name is written there
 
@@ -1034,19 +1035,24 @@ INSIDE_LEGEND_LINE_ROOM = 30.0      # display units kept free beside a vertical 
 def legend_into_a_panel(fig: Figure, *, size_factors: Sequence[float] = INSIDE_LEGEND_SIZES,
                        width_fractions: Sequence[float] = INSIDE_LEGEND_WIDTHS, avoid_error_bars: bool = False,
                        compact_spacing: bool = False, label_spacing: float | None = None,
-                       column_counts: Sequence[int] | None = None) -> bool:
+                       column_counts: Sequence[int] | None = None,
+                       corner_groups: CornerGroups | None = None) -> bool:
     """Replace the legend below the figure (and the small one inside the first panel) by one legend with every entry inside a panel, where it
     hides no curve, no point label, no inset and no reference line (a line is crossed by any box that spans its value); False, and nothing
     changed, when no panel has such a place. Call once the figure is complete, before the box and the names on the reference lines.
     ``size_factors``: descending multiples of REFERENCE_SIZE; ``width_fractions``: candidate wrapping widths as shares of a panel;
     ``avoid_error_bars`` includes line collections in the occupied area; ``compact_spacing`` shortens key and row gaps;
-    ``label_spacing`` overrides the row gap in font-size units; ``column_counts`` requests an unequal split of entries."""
+    ``label_spacing`` overrides the row gap in font-size units; ``column_counts`` requests an unequal split of entries.
+    ``corner_groups``: (corner, which labels) pairs, one legend each in that corner's quarter (_free_place), all at one size."""
     entries = getattr(fig, 'legend_entries', None)
     panels = [ax for ax in fig.axes if ax.get_visible()]
     if not entries or not panels:
         return False
     if column_counts is not None and (sum(column_counts) != len(entries) or any(n < 1 for n in column_counts)):
         raise ValueError('Legend column counts must be positive and account for every entry.')
+    groups = [(None, entries)] if corner_groups is None else [(corner, {k: v for k, v in entries.items() if keep(k)}) for corner, keep in corner_groups]
+    if corner_groups is not None and (column_counts is not None or sum(len(group) for _, group in groups) != len(entries) or not all(g for _, g in groups)):
+        raise ValueError('Corner groups take no column counts, and each entry goes to exactly one non-empty group.')
     fig.draw_without_rendering()
     renderer = fig.canvas.get_renderer()
     points_of = _data_points
@@ -1074,7 +1080,7 @@ def legend_into_a_panel(fig: Figure, *, size_factors: Sequence[float] = INSIDE_L
             return Bbox.union([box for box in boxes if box is not None])
     taken = {id(ax): (points_of(ax), [a.get_window_extent(renderer) for a in [*ax.texts, *ax.patches] if a.get_visible()],
                       [inset_box(c) for c in ax.child_axes if c.get_visible()], _visible_reference_lines(ax)) for ax in panels}
-    def attempt(size_factor: float) -> tuple[Axes, Legend, tuple[float, float]] | None:
+    def attempt(size_factor: float, entries: Mapping[str, Any], corner: str | None, avoid: list[Bbox]) -> tuple[Axes, Legend, tuple[float, float]] | None:
         """The legend at ``size_factor`` (panel, legend, lower left corner in display units) in the first columns and width and panel with a free
         place; None when there is none. The legend is added to its panel and nothing else changes."""
         for columns, width in itertools.product((len(column_counts),) if column_counts else (1, 2), width_fractions):
@@ -1100,30 +1106,44 @@ def legend_into_a_panel(fig: Figure, *, size_factors: Sequence[float] = INSIDE_L
                 legend = Legend(ax, handles, labels,
                                 loc='lower left', fontsize=font, framealpha=.9, borderaxespad=0, ncol=columns, **spacing)
                 ax.add_artist(legend)      # not ax.legend: that would drop the panel's own legend, which stays if no place is free
-                place = _free_place(ax, frame, legend.get_window_extent(renderer), *taken[id(ax)])
+                points, texts, insets, lines = taken[id(ax)]
+                place = _free_place(ax, frame, legend.get_window_extent(renderer), points, [*texts, *avoid], insets, lines, nearest_corner=corner)
                 if place is not None:
                     return ax, legend, place
                 legend.remove()
         return None
 
+    def attempt_every_group(size_factor: float) -> list[tuple[Axes, Legend, tuple[float, float]]] | None:
+        """Every group's legend at ``size_factor``, each clear of the ones before; None, and nothing added, when one has no place."""
+        placed: list[tuple[Axes, Legend, tuple[float, float]]] = []
+        for corner, group in groups:
+            found = attempt(size_factor, group, corner, [Bbox.from_bounds(*at, *legend.get_window_extent(renderer).size) for _, legend, at in placed])
+            if found is None:
+                for _, legend, _ in placed:
+                    legend.remove()
+                return None
+            placed.append(found)
+        return placed
+
     # a legend that fits at one size fits at a smaller one: bisect for the largest size, then draw it
     low, high, fits = 0, len(size_factors), None      # sizes[low:high] undecided, largest first; sizes[high:] fit
     while low < high:
         mid = (low + high) // 2
-        found = attempt(size_factors[mid])
+        found = attempt_every_group(size_factors[mid])
         if found is None:
             low = mid + 1
         else:
-            found[1].remove()      # a trial only
+            for _, legend, _ in found:      # a trial only
+                legend.remove()
             fits, high = mid, mid
-    found = attempt(size_factors[fits]) if fits is not None else None
+    found = attempt_every_group(size_factors[fits]) if fits is not None else None
     if found is None:
         return False
-    ax, legend, place = found
     for other in [*fig.legends, *(a.get_legend() for a in panels)]:      # the legend below and the small ones inside give way
         if other is not None:
             other.remove()
-    legend.set_bbox_to_anchor((*ax.transAxes.inverted().transform(place), 0, 0), transform=ax.transAxes)
+    for ax, legend, place in found:
+        legend.set_bbox_to_anchor((*ax.transAxes.inverted().transform(place), 0, 0), transform=ax.transAxes)
     return True
 
 
@@ -1146,9 +1166,11 @@ def move_legend_to_a_free_place(ax: Axes, avoid: Sequence[Bbox] = ()) -> bool:
     return True
 
 
-def _free_place(ax: Axes, frame: Bbox, size: Bbox, points: np.ndarray, texts: list[Bbox], insets: list[Bbox], lines: list[Line2D]) -> tuple[float, float] | None:
+def _free_place(ax: Axes, frame: Bbox, size: Bbox, points: np.ndarray, texts: list[Bbox], insets: list[Bbox], lines: list[Line2D],
+                nearest_corner: str | None = None) -> tuple[float, float] | None:
     """The display position of the lower left corner of a box of ``size`` inside ``frame`` that covers no point, text, inset or reference
-    line, the one nearest a corner of the frame; None when there is none."""
+    line, the one nearest a corner of the frame; None when there is none. ``nearest_corner`` ('upper right', 'lower left', ...): the box's
+    centre in that corner's quarter of the frame, nearest that corner."""
     room = INSIDE_LEGEND_MARGIN
     xs = np.linspace(frame.x0 + room, frame.x1 - room - size.width, INSIDE_LEGEND_GRID)
     ys = np.linspace(frame.y0 + room, frame.y1 - room - size.height, INSIDE_LEGEND_GRID)
@@ -1164,7 +1186,15 @@ def _free_place(ax: Axes, frame: Bbox, size: Bbox, points: np.ndarray, texts: li
             if any(box.x0 - INSIDE_LEGEND_LINE_ROOM <= at[0] <= box.x1 + INSIDE_LEGEND_LINE_ROOM if line.reference_vertical else box.y0 <= at[1] <= box.y1
                    for line, at in zip(lines, marks)):
                 continue
-            corner = min(x0 - frame.x0, frame.x1 - x0 - size.width) ** 2 + min(y0 - frame.y0, frame.y1 - y0 - size.height) ** 2
+            if nearest_corner is None:
+                corner = min(x0 - frame.x0, frame.x1 - x0 - size.width) ** 2 + min(y0 - frame.y0, frame.y1 - y0 - size.height) ** 2
+            else:
+                vertical, horizontal = nearest_corner.split()
+                right, upper = x0 + size.width / 2 > (frame.x0 + frame.x1) / 2, y0 + size.height / 2 > (frame.y0 + frame.y1) / 2
+                if right != (horizontal == 'right') or upper != (vertical == 'upper'):
+                    continue
+                corner = ((frame.x1 - x0 - size.width if right else x0 - frame.x0) ** 2
+                          + (frame.y1 - y0 - size.height if upper else y0 - frame.y0) ** 2)
             if best is None or corner < best[0]:
                 best = (corner, (x0, y0))
     return None if best is None else best[1]

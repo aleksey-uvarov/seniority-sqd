@@ -116,7 +116,7 @@ def test_preparation_forwarded_to_ucj_process(monkeypatch):
 def test_preparation_cache_reuses_amplitudes_without_writing_hamiltonian(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from pyscf.tools import fcidump
-    import make_fcidump_and_ccsd as source
+    from hamiltonians import make_fcidump_and_ccsd as source
     from sqdlab.prepare_ucj import prepare
     dump = tmp_path / 'FCIDUMP'; dump.write_text('unchanged input')
     mf = SimpleNamespace(mo_coeff=np.eye(2), e_tot=-1., converged=True)

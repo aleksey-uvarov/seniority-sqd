@@ -59,7 +59,7 @@ are keyed by that module's source). They read the exact ground state and are dia
 
 ```
  molecule spec / existing FCIDUMP
-   │  make_fcidump_and_ccsd.py            (RHF [+stability repair] → CASCI/CCSD → FCIDUMP, T1/T2, mo_energy sidecar)
+   │  hamiltonians/make_fcidump_and_ccsd.py            (RHF [+stability repair] → CASCI/CCSD → FCIDUMP, T1/T2, mo_energy sidecar)
    ▼
  FCIDUMP (+ <name>_mo_energy.npy sidecar)
    │  main.load_molecular_data → fcidump_orbene.fcidump_to_utilcsf   (integrals in spin-orbital form, orbene)
@@ -110,7 +110,7 @@ are keyed by that module's source). They read the exact ground state and are dia
 
 | file / function | responsibility |
 |---|---|
-| `make_fcidump_and_ccsd.py` `parse_arguments`, `build_molecule` | CLI: `--mol`, `--basis`, `--ncas/--nelecas`, `--run_casci`, `--fcidump_file`, `--freeze_orbitals`, `--stabilize`, `--no_stability_probe`, `--dm0_from`, `--allow_uhf`, `--no_cheating` |
+| `hamiltonians/make_fcidump_and_ccsd.py` `parse_arguments`, `build_molecule` | CLI: `--mol`, `--basis`, `--ncas/--nelecas`, `--run_casci`, `--fcidump_file`, `--freeze_orbitals`, `--stabilize`, `--no_stability_probe`, `--dm0_from`, `--allow_uhf`, `--no_cheating` |
 | `check_stability`, `repair_internal_instability`, `resolve_reference` | RHF internal/external stability analysis; `--stabilize` follows the internal-instability eigenvector until stable (commit `af853509`) |
 | `save_scf_provenance` | writes `<name>_scf_provenance.json` and `<name>_dm0.npy` |
 | `freeze_reference_from_fcidump` | `--freeze_orbitals`: CCSD in the FCIDUMP's own orbital basis instead of re-running `mf.kernel()` (commit `1d0c236b`) |
@@ -118,7 +118,7 @@ are keyed by that module's source). They read the exact ground state and are dia
 | `setup_casci`, `get_active_orbital_energies`, `save_results` | CASCI, FCIDUMP and the active-window `mo_energy` sidecar |
 | `hamiltonians/generate_fcidump_sweep.py` | runs the above over a list of geometries; forwards `--stabilize`, `--chain-dm0`, etc. |
 | `hamiltonians/Fe2S2/FFP/10e10o_active_space_rrf.py` | generation script of the Fe2S2 FFP CASSCF FCIDUMP (per commit `879a9ade`) |
-| `scf_basin_map.py` | diagnostic: maps SCF solutions reached from different starts/algorithms (`run_one`, `stabilize`, `make_plot`); output `scf_basin_map.{csv,png}` at the repo root |
+| `experiments/scf_basin_map_2026-09-23/scf_basin_map.py` | diagnostic: maps SCF solutions reached from different starts/algorithms (`run_one`, `stabilize`, `make_plot`); output `scf_basin_map.{csv,png}` beside the diagnostic by default |
 
 Orbital-energy input for MP2 angles:
 
@@ -340,7 +340,7 @@ every sector and no state of a sector that is not admitted exists. Each round af
 A sector's uid and rank are those it has in the list of every sector of the run's seniorities
 (`open_shell_sectors.sector_uid`, `sector_rank`: computed, never listed), and the rank indexes the state's random stream, so
 a run draws what the same run over a pre-built pool drew (checked on 204 stored cells, ledger
-`docs/unsolved/2026-11-16_final_policy_convergence.md` §5.7 and §5.9). Required under admission (`main.validate_arguments`):
+`docs/solved/2026-11-16_final_policy_convergence.md` §5.7 and §5.9). Required under admission (`main.validate_arguments`):
 `--pair_amplitude_source en-csf`, `--en_csf_angle_reference previous_round_psi0`, a pair order of
 `ORDERS_FROM_THE_SECTOR_ALONE`, the pair window equal to the CSF window. Without `--sector_admission_scorer` every state of
 the run's seniorities is built before round 1 and stays active in every round ("fixed sectors").
@@ -358,7 +358,7 @@ frame, as a distance in orbital index: its refusal where the orbital energies do
 fewer shots than admitted states is refused before that round's states are built. Measured cost at 14 orbitals and its
 memory: bug ledger O-43.
 **Rounds and shots per round decided during the run (2026-11-19; plan
-`docs/unsolved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md`).** `adaptive_round_policies.py` holds
+`docs/solved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md`).** `adaptive_round_policies.py` holds
 the values of `--rounds_policy` (`fixed_number_of_rounds`, default: `--adaptive_n_rounds`; `until_energy_lowering_below_threshold`:
 the run ends after the first round r ≥ 2 with E0_{r−1} − E0_r below `--rounds_policy_energy_lowering_threshold` ε1, Ha) and
 `--shots_per_round_policy` (`even_split_of_total_shots`, default: `--shots` over the rounds; `fixed_shots_to_lowest_scored_state`
@@ -402,7 +402,7 @@ Checks: on N2 (10e,10o) a run resumed after round 1, 3 or 5 writes every output 
 (`test_suite/test_resume_after_the_rounds_of_a_saved_run.py`); the six rounds of the [2Fe-2S] (22e,16o) run of 2026-12-12 replay
 in 3 min at a 9.6 GB peak, against about 10 h, and rewrite every one of its output files identical
 (`experiments/fe2s2_22e16o_overnight_past_round_4_af_seed_2026-12-12/README.md`).
-**Stop on the estimated error (2026-11-24; plan `docs/unsolved/plan_2026-11-24_stop_on_the_estimated_error_and_second_order_corrected_energy.md`).
+**Stop on the estimated error (2026-11-24; plan `docs/unsolved/extensions_and_future_plans/plan_2026-11-24_stop_on_the_estimated_error_and_second_order_corrected_energy.md`).
 PARKED, not on `main` (owner, 2026-11-25: a promising future direction, not current development; bug ledger O-51).** The code is commit
 `e2a081ec` on branch `estimated-error-stop-and-second-order-energy` (worktree `../seniority-sqd-estimated-error-stop`, based on `4fada148`),
 with the plan, its test file and two studies; `main.py` on `main` has none of what follows. The description is that branch's:
@@ -461,10 +461,16 @@ run without one drew the same.
 | `pyci_to_interleaved_phase` | converts pyci (α-string then β-string) eigenvector signs to the interleaved convention of `utilcsf.Helm_between_SDs` |
 | `P_MIN`, `COEFF_CUTOFF`, `DIV_GUARD` | numerical guards (`docs/adaptive_scorer_gauge_and_floors.md` §3) |
 
+`adaptive_sample` owns the bag, completion, and reference solve. A round scores admission and allocation against
+the preceding round's bag and eigenpair, then samples, appends missing spin partners if `enrich_list_fn` is supplied,
+and diagonalizes. Every allocation scorer in that round sees the same bag. Completion partners belong to the bag
+but do not enter per-state draw histories until actually sampled. `main.py` supplies `spin_complete_determinant_list`
+only with `--enrich_between_rounds`; `--enrich_samples` alone affects the final post-sampling space.
+
 `make_uniform_scorer` (`--adaptive_sampling_scorer uniform_sectors`, branch `sector-growth`) scores every active state the same; it is the
 uniform-allocation arm under sector admission.
 
-Round 1 (2026-10-07, branch `sector-growth`; `docs/unsolved/plan_2026-10-06_unify_first_round_share.md`, revision 7;
+Round 1 (2026-10-07, branch `sector-growth`; `docs/solved/plan_2026-10-06_unify_first_round_share.md`, revision 7;
 `adaptive_sample` arguments, `main.py` options, driver options with dashes, sqdlab knobs of the same names):
 
 | option | effect |
@@ -484,7 +490,7 @@ Round 1 (2026-10-07, branch `sector-growth`; `docs/unsolved/plan_2026-10-06_unif
   in the scorer like every other active state. Exact PT scores a never-sampled state from its full unseen distribution (a fresh sector
   may take most of a round: the scorer doing its job); `uniform_sectors` scores every active state the same. MLE, Good-Turing and block
   deflated PT score a never-sampled state exactly 0 at β = 0 (and at the wrong scale for β > 0, negative result A6), so `main.py`
-  refuses them with sector admission whatever β is; the Good-UCB scorer (`docs/unsolved/2026-10-06_en_bandit_goodturing_ucb.md`) is
+  refuses them with sector admission whatever β is; the Good-UCB scorer (`docs/unsolved/extensions_and_future_plans/2026-10-06_en_bandit_goodturing_ucb.md`) is
   meant to be allowed there.
 - **Old settings** map exactly (golden fixtures `test_suite/data/round_one_fixtures.json`, recorded from the code before the change and
   replayed draw for draw by `test_first_round_uniform_frac.py`): `--exploration_first_round` with e = 0.1 / 0.25 is u = 0.4 / 0.5 at R = 3
@@ -516,7 +522,7 @@ Round 1 (2026-10-07, branch `sector-growth`; `docs/unsolved/plan_2026-10-06_unif
   `nogradualsectorgrowth` to every adaptive curve, and spin completion is named only when off (`noenrich`; owner, 2026-10-07).
 
 Sector admission's other pieces (2026-10-13 to 15, branch `sector-admission`;
-`docs/unsolved/2026-10-14_sector_admission_pilot.md`; the pool-based ones are listed as removed above):
+`docs/solved/2026-10-14_sector_admission_pilot.md`; the pool-based ones are listed as removed above):
 
 | piece | responsibility |
 |---|---|
@@ -535,8 +541,11 @@ and in plot palettes (`notebooks/plot_n2.py`, `notebooks/plot_fe2s2.py`); passin
 ### 3.9 Spin completion — ACTIVE
 
 `utilcsf.check_and_enrich_ucsf` (`utilcsf.py`): all C(k, n_up) same-M_s arrangements of a determinant's k open
-shells, input first (rewritten in `caf1c0ae`). Applied once after sampling+dedup (`main.py`) or on the read path
-(`main.py`). UCJ receives no spin completion by design (`sqdlab/PREFERENCES.md`†, "UCJ spin completion").
+shells, input first. `spin_complete_determinant_list` applies the same completion to a list with deduplication.
+With `--enrich_between_rounds`, `adaptive_sample` appends missing partners of newly sampled determinants before
+each round's solve. With `--enrich_samples`, `main.py` completes the final sampled or reloaded list. Spin completion
+makes the space invariant under S²; selecting a singlet additionally requires spin targeting. UCJ receives no spin
+completion by design (`sqdlab/PREFERENCES.md`†, "UCJ spin completion").
 
 ### 3.10 Diagonalization and spin diagnostics — ACTIVE
 
@@ -577,7 +586,7 @@ With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_s
   `--allow_nonconverged_ccsd`, rotation flags). Sampled ffsim `STRING` bitstrings are the beta string followed by the alpha string;
   `ffsim_string_to_alpha_beta` splits them and `revert_and_interleave` writes the interleaved `--sample_only` files (until 2026-10-06 both
   read them as alpha then beta, bug ledger R-39, fixed on branch `sector-growth`). `--split_spins` solves with `lowest_root_in_product_of_strings`
-  (R-38, R-52), the one split-spin solve of `main.py --split_spins`, `standard_skqd.py`, `random_cr_sqd.py` and
+  (R-38, R-52), the one split-spin solve of `main.py --split_spins`, `experiments/standard_skqd.py`, `random_cr_sqd.py` and
   `sqdlab/baseline_states.py` since 2026-11-26; without `--split_spins`, `lowest_root_in_the_span_of_determinants` (PyCI, the span of the
   sampled determinants). Both print `[SPIN] <S^2>=… soft_singlet_penalty=…` (the root's ⟨S²⟩ and the λ used) to stderr, which the UCJ
   driver records as `S2` and `soft_singlet_penalty`. `--soft_singlet_penalty λ` (bug ledger O-52) solves for the lowest root of
@@ -640,6 +649,15 @@ With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_s
   (`experiments/fe2s2_hci_seed_comparison.grow_pyci_hci_singlet`: spin completion and the lowest root of H + S² at every iteration,
   as main.py's `--enforce_spin_symmetry`; its own cache identity) into `csv/hci_singlet.csv`, which only the figures read
   (`figures.figure_hci`: drawn dashed beside the any-spin curve); every comparison with HCI reads `csv/hci.csv`.
+  `spin_completion_every_iteration = true` (2026-12-11, owner; off by default; the [2Fe-2S] grid study sets it, for the AF seed only through
+  `spin_completion_every_iteration_seeds = ["af"]`, every seed of `seeds` by default) runs the grid with the determinant set
+  spin completed after every `add_hci` and PyCI's lowest root of any spin (`grow_pyci_hci_spin_completed`: the selection sees the completed
+  set; not the singlet solve) into `csv/hci_completed.csv`, drawn dash-dotted and purple (`figures_shared.COMPLETED_HCI_COLOR`) beside the others (`baselines.SPIN_KINDS`: `any`, `singlet`,
+  `completed`, one cache identity each, the first two unchanged). On [2Fe-2S] its sets are 20-25 % smaller than completing the finished plain
+  set at equal eps and 1.2-1.6x worse at equal dimension; on N2 10o the same (`experiments/determinant_set_comparison_2026-12-10/`).
+  `[benchmark.figures] dimension_hci_legend_lower_left_others_upper_right = true` (2026-12-11, owner; [2Fe-2S]): the benchmark figures versus
+  dimension, both variants, carry two legends, HCI nearest the lower left corner and every other curve nearest the upper right, at one size
+  (`plots.legend_into_a_panel(corner_groups=...)`, each legend's centre in its corner's quarter); it replaces `caption_legends.dimension_columns`.
 
 ### 3.13 Sweep orchestration — ACTIVE
 
@@ -719,7 +737,24 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   `figures.chosen_families` lists them on an unknown one): no folder is removed, the tables, README and `all_figures.tex` stay, and a
   figure whose file sits elsewhere under `figures/` (moved into `didnt_make_the_final_cut/`) is written there (`report.moved_where_they_sat`).
   24-63 s against 4-15 min for a full redraw, PNGs pixel-identical (`experiments/redraw_speed_and_figure_placement_2026-12-10/`); a renamed
-  figure leaves its old file. `plots.fit_colliding_texts` draws only after a font change (every pass ends on the figure drawn as it stands;
+  figure leaves its old file.
+
+  **Manuscript figures and `didnt_make_the_final_cut/` (owner, 2026-12-09/10; restated 2026-12-15).** In every `_fixed_conditions_in_caption`
+  folder, three family folders keep only the manuscript figures at their top level; every other figure of those families sits in the family's
+  own `didnt_make_the_final_cut/` (png, pdf and tex together). These are the variants without text boxes, which the manuscript uses; the
+  variants with text boxes are not sorted.
+
+  | Folder | Top level (manuscript) | Inside `didnt_make_the_final_cut/` |
+  |---|---|---|
+  | `benchmark/` | `..._highest_scored_state_gets_b_exact_pt_admission_above_1e_3_ha_vs_dimension_no_inset_en_csf`, `..._vs_shots_en_csf` | every other benchmark figure (e.g. the with-inset one) |
+  | `ablations/` | `..._expandingsectors_ablation_of_the_method_admission_above_1e_3_ha_vs_{dimension,shots}_en_csf` | `sampled_and_admitted`, `policies`, `with_baselines`, the N2 10o per-geometry views (`_1_10_`, `_1_50_`, `_2_50_`) |
+  | `hyperparameter_tuning/` | `stopping_points_*` (eight per system), `scorers_*` | `error_against_shots_and_dimension_by_*`, `lowest_scored_policy_score_floor`, `one_hyperparameter_at_a_time_*` |
+
+  A full report and a whole-variant redraw (`--only figures_and_tables` without `--families`) remove `figures/`, and with it these
+  subfolders: that is how all three caption folders lost them on 2026-12-12 (about 23:36, the caption legend revision). After either,
+  move the figures back by this table; `--families` keeps the placement on its own.
+
+  `plots.fit_colliding_texts` draws only after a font change (every pass ends on the figure drawn as it stands;
   before 2026-12-10 it drew before every axis). Since 2026-11-22 each `results/<system>/` holds only the `output_dir` of every study in `studies/*.toml` and its `_fixed_conditions_in_caption` twin; every superseded, ad hoc or negative report is in `results/<system>/old_adhoc_and_neg/`, whose `README.md` lists each folder, where it came from and what supersedes it (the original runs' report `previous_data/` is there, with its study `studies/old_adhoc_and_neg/<s>.toml`).
   `sqdlab/legacy/` (`history.py` `CODE_CHANGES`, `windows.py`, `probes.py`) tags legacy data by code epoch and is
   declared temporary.
@@ -886,7 +921,7 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   the UCSF cache entry keyed by the seed seniorities, every admitted state through a `SectorStatesAtAdmission` that grows its pair
   selection from the sectors' open-shell patterns (`RunStates.grow_pair_selection`) and reads the build's angles from the rebuild cache.
 - `sqdlab/error_bound.py` (kernel, no I/O) and `sqdlab/error_bound_runs.py` (per run, read-out; 2026-11-23, plan
-  `docs/unsolved/plan_2026-11-23_error_bound_delta_gamma.md`): the bound on a run's error at probability 1 - gamma. Per run: the states
+  `docs/solved/plan_2026-11-23_error_bound_delta_gamma.md`): the bound on a run's error at probability 1 - gamma. Per run: the states
   rebuilt and checked by drawing the run's draws again (per-state seeding: every state's recorded `seen_count` must come out), the
   miss probability of every configuration of the admitted sectors, second-order costs from the FCI vector (arm A) and from the run's final
   psi_0 (arm B), E_adm exactly (two matrix-free Davidson solves, a spin penalty for S = 0) and by the certificate, and the union and
@@ -918,7 +953,7 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   `studies/{n2_10o,fe2s2_10o,n2_14o_window0-13}_rounds_and_shots_decided_during_the_run.toml` (reports in
   `results/{n2,fe2s2,n2_14o}/rounds_and_shots_decided_during_the_run/`).
 - The decisions of the factorial grid (2026-11-20/21, uncommitted; plan
-  `docs/unsolved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md`). Declared in
+  `docs/solved/plan_2026-11-20_analysis_of_the_factorial_grid_of_the_new_loop.md`). Declared in
   `studies/{n2,fe2s2}_10o_rounds_and_shots_decided_during_the_run_grid.toml`: `[[rounds_decided_during_the_run.factor]]` (run column,
   levels, reference, `rank_by_least_work`; the score floor by level with its `values` per scorer), `.design` (an experiment and the factors
   it varies), decisions of kind `factor` (`split_by`) and `policy` (two designs that share no b, `each_level_of`); a paired arm decision of
@@ -1159,6 +1194,7 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   rotation, dimension, shots against b, epsilon_1, epsilon_2, a curve per scorer, the other two at the first benchmark block's headline),
   `stopping_points_<scorer>_vs_dimension|shots` (one figure per scorer, colour by b or epsilon_2 level; the headline's curve labels the exponent of epsilon_1 at every stop in the left panels, the two ends in the right; `stopping_points` can draw several scorers, markers and line styles told apart, but the family calls it per scorer, owner 2026-11-30) and `stopping_points_dense_<scorer>_vs_...` (the same with every stop cut retroactively from the epsilon_1 = 1e-12 runs' rounds, epsilon_1 four per decade, 1e-1 to 1e-12; the error before the rotation; the cut reproduces every stored stop; bars capped, `BAR_STYLE`, in the dense figures a shaded one-SD band, `BAND_ALPHA`; the epsilon_2 panels draw the decades `EPSILON_2_DRAWN` only); `error_against_shots_and_dimension_by_<b|epsilon_2>_<scorer>` (owner's layout 2026-11-29): one panel per system, shots on the left axis (filled markers, solid lines) and dimension on a right axis (open markers, dashed lines) against one error axis falling to the right, a colour and a marker per level of b or epsilon_2 (the other at the headline, named in the legend); the two y scales are independent, so a crossing of a shots and a dimension curve means nothing; stacked and two-column variants were tried and dropped
   and `lowest_scored_policy_score_floor` (the floor's low/middle/high at b = 10, the smallest epsilon_1 it ran, epsilon_2 = 1e-3 Ha).
+  **Hyperparameter figures in the caption variants (owner, 2026-12-10).** In `hyperparameter_tuning/` the manuscript figures are `stopping_points_*` (all eight: exact PT and residual norm, stored and dense stops, against dimension and shots) and the scorer comparison (`..._scorers_..._vs_dimension_and_shots`); `error_against_shots_and_dimension_by_*`, `lowest_scored_policy_score_floor` and `one_hyperparameter_at_a_time_*` sit in `didnt_make_the_final_cut/` for [2Fe-2S], N2 and 14o. A figure sets `fig.caption_text_revision` (caption variant only): the stopping-point figures then say "Energy error (Ha)" (`CAPTION_ERROR`), draw no panel title and no epsilon_1 labels; the scorer comparison draws no panel title; `emit` makes the tick numbers 1.3 times as large (`figures_shared.larger_ticks`, before the legend and the reference names are placed, since larger ticks move the axes) and the "Chemical accuracy" name 1.2 times as large, which `plots.name_reference_lines(larger=...)` may put at the very top of the panel when every place beside its line covers a curve, a marker or a shaded band (`plots.MARKER_CLEARANCE`). 2026-12-11: the "Chemical accuracy" name is no longer a fixed 1.2 times: `plots.largest_clean_reference_names` writes it, and the "FCI dimension" name at the same factor, as large as the chemical-accuracy name stands clear of every curve, marker, band and text (in every caption figure, owner 2026-12-12: at most `figures_shared.CAPTION_REFERENCE_NAME_SHARE` = .8 of the smallest legend text, or of the colour bars' titles when there is no legend, whose final sizes it reads, and never above the axis titles; by steps of .93 down to 1.14, or to that cap when it is lower), per figure; the FCI name takes a clear place when there is one, and may cross a horizontal line. A study may ask for the name below its line (`[benchmark.figures].caption_legends.stopping_points_dimension_chemical_accuracy_below`, [2Fe-2S]; `plots.BELOW_THE_LINE_BONUS`); the very top of the panel costs `plots.TOP_OF_THE_PANEL_PENALTY` covered points. A study may lower the legend's share of the smallest axis title for its caption benchmark figures versus shots (`caption_legends.shots_legend_share_of_the_axis_labels`, .9 by default; [2Fe-2S] .75, owner 2026-12-12: "way bigger than the axis titles"; `fig.legend_share`). Every dimension axis title lost its "(SDs)". In every caption variant `emit` calls `plots.drop_system_names`: no [2Fe-2S] panel subtitle, and an N$_2$ panel title is its bond distance alone ("1.10 Å"; owner, 2026-12-11). The box variants and every other family keep their files byte-identical.
 
   The ablation of the variable-rounds algorithm (owner, 2026-11-26: "Plot as ablations+"). Runs: `experiments/ablation_of_the_variable_rounds_loop_2026-11-26/`
   (README; generator studies `studies/{n2,fe2s2}_10o_rounds_and_shots_decided_during_the_run_ablation.toml`, which only generate runs, their
@@ -1168,7 +1204,6 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   `no_score_left`, every listed determinant sampled); epsilon_1 = 1e-12 Ha, epsilon_2 = 1e-3 Ha, b = 1e4 at N2 and 1e3 at [2Fe-2S], the
   grid's seeds. The grid studies read them as `[[experiment]] dir = ... generate = false`, plus the stored final study's uniform
   fixed-sector runs (N fixed, no rounds, 5 seeds, already π/5), and declare two `policies_after_every_round` blocks,
-  **Hyperparameter figures in the caption variants (owner, 2026-12-10).** In `hyperparameter_tuning/` the manuscript figures are `stopping_points_*` (all eight: exact PT and residual norm, stored and dense stops, against dimension and shots) and the scorer comparison (`..._scorers_..._vs_dimension_and_shots`); `error_against_shots_and_dimension_by_*`, `lowest_scored_policy_score_floor` and `one_hyperparameter_at_a_time_*` sit in `didnt_make_the_final_cut/` for [2Fe-2S], N2 and 14o. A figure sets `fig.caption_text_revision` (caption variant only): the stopping-point figures then say "Energy error (Ha)" (`CAPTION_ERROR`), draw no panel title and no epsilon_1 labels; the scorer comparison draws no panel title; `emit` makes the tick numbers 1.3 times as large (`figures_shared.larger_ticks`, before the legend and the reference names are placed, since larger ticks move the axes) and the "Chemical accuracy" name 1.2 times as large, which `plots.name_reference_lines(larger=...)` may put at the very top of the panel when every place beside its line covers a curve, a marker or a shaded band (`plots.MARKER_CLEARANCE`). 2026-12-11: the "Chemical accuracy" name is no longer a fixed 1.2 times: `plots.largest_clean_reference_names` writes it, and the "FCI dimension" name at the same factor, as large as the chemical-accuracy name stands clear of every curve, marker, band and text (in every caption figure, owner 2026-12-12: at most `figures_shared.CAPTION_REFERENCE_NAME_SHARE` = .8 of the smallest legend text, or of the colour bars' titles when there is no legend, whose final sizes it reads, and never above the axis titles; by steps of .93 down to 1.14, or to that cap when it is lower), per figure; the FCI name takes a clear place when there is one, and may cross a horizontal line. A study may ask for the name below its line (`[benchmark.figures].caption_legends.stopping_points_dimension_chemical_accuracy_below`, [2Fe-2S]; `plots.BELOW_THE_LINE_BONUS`); the very top of the panel costs `plots.TOP_OF_THE_PANEL_PENALTY` covered points. A study may lower the legend's share of the smallest axis title for its caption benchmark figures versus shots (`caption_legends.shots_legend_share_of_the_axis_labels`, .9 by default; [2Fe-2S] .75, owner 2026-12-12: "way bigger than the axis titles"; `fig.legend_share`). Every dimension axis title lost its "(SDs)". In every caption variant `emit` calls `plots.drop_system_names`: no [2Fe-2S] panel subtitle, and an N$_2$ panel title is its bond distance alone ("1.10 Å"; owner, 2026-12-11). The box variants and every other family keep their files byte-identical.
   `ablation_of_the_method[_with_baselines]_admission_above_1e_3_ha`, so `python -m sqdlab.report studies/<grid>.toml` (and the box-free twin
   script) draws them every time, under `figures/ablations/` with the system and sector kind in the file name. Options of a block: `inset`
   (false: the one figure, no inset, no `_no_inset` in its name), `marker_size` (points), `legend_columns` (a single panel is 10 inches wide
@@ -1221,10 +1256,9 @@ helpers (`get_on_idx`, `get_S_squared`, …).
 
 | file | what it is | status |
 |---|---|---|
-| `framesqd.py` | generalized eigenproblem over several rotated frames (`sqd_eigenvalue_problem`, `find_noci_rotations`, `find_complex_orbital_rotations`) | imported by nothing on the production path; last touched `83911cf9`; purpose beyond the docstrings UNKNOWN |
-| `sqd.py` | `expected_unique(p, n)` | used only by `main.sample_from_csf`'s non-default `method="pick_top"` branch (`main.py`); production runs use `"honest"` |
+| `experiments/standard_skqd.py` | classically emulated Krylov baseline | used by `experiments/lucj_krylov_sample_quality_grid.py`; shares `standard_sqd.py`'s split-spin solve |
+| `sqd.py` | `expected_unique(p, n)` | used by `main.sample_from_csf`'s non-default `method="pick_top"` branch and `standard_sqd.py --pick_top_sds`; production sampling uses `"honest"` |
 | `study_amplitudes/three_state_theta_probe.py` | numbers for `docs/three_state_theta_alternative.tex` | set aside (see negative results) |
-| `study_amplitudes/generate_qsense_states*.py`, `get_ucj_distribution.py` | save states/amplitudes instead of regenerating | LEGACY per `60defde6` |
 | `experiments/N2_sweep/n2_pair_amplitude_investigation/{generate,compare}_angle_conditions.py`† | computes every angle scheme on identical rows (`docs/unsolved/pt_angles_reference_choice.md` §7) | investigation |
 | `notebooks/on_picking_a_good_reference_state{,_v2}.ipynb`† | FCI/DMRG references for judging `psi_ref` | investigation; some cells stale |
 
@@ -1236,6 +1270,14 @@ helpers (`get_on_idx`, `get_S_squared`, …).
 
 ### 3.18 Legacy and deprecated code
 
+The unused frame prototype (`framesqd.py`) and the three legacy state exporters
+(`study_amplitudes/generate_qsense_states.py`, `generate_qsense_states_sweep.py`,
+`get_ucj_distribution.py`) were deleted on 2026-12-15. The identical
+`sqd.expected_unique` helper remains in use by both run entry points. Generated
+experiment tables, figures and readouts stay local; tracked notebooks preserve
+their saved outputs. Reference Hamiltonians and regression fixtures remain
+tracked. See `docs/README.md` for the documentation policy.
+
 | item | evidence |
 |---|---|
 | `experiments/legacy/{prepare_UCSF.py,run_qsense.py,run_fe2s2_sweep.sh,warmup_fe2s2_cache.sh}` | moved in `60defde6`, `44a115c7`, `4adebeed` |
@@ -1244,7 +1286,7 @@ helpers (`get_on_idx`, `get_S_squared`, …).
 | `--theta_ref_hf`, `build_hf_reference_state` | deprecated in `d5f0eabf` |
 | `--supplement_en_by_mp2` | kept only to reproduce pre-existing runs (`main.py`) |
 | `sqdlab/legacy/` | "Temporary. Delete this package …" (`sqdlab/legacy/__init__.py`) |
-| `fcidump_test.dat`, `rotated_FCIDUMP_*` | written by `test_avo_simple.py` into the working directory, and by `--rotate_orbitals` next to sweep results; both ignored |
+| `fcidump_test.dat`, `rotated_FCIDUMP_*` | written by `test_avo_simple.py` into pytest's temporary directory, and by `--rotate_orbitals` next to sweep results; both ignored |
 
 ---
 
@@ -1255,7 +1297,7 @@ helpers (`get_on_idx`, `get_S_squared`, …).
 | `python main.py FCIDUMP lowest_mo_csf highest_mo_csf lowest_mo_ucsf highest_mo_ucsf [flags]` | QSENSE-SQD run (`make_parser`, `main.py`) |
 | `python standard_sqd.py FCIDUMP T1 T2 [--reps --shots --ccsd_preparation …]` | UCJ-SQD baseline |
 | `python random_cr_sqd.py FCIDUMP --output file.csv [--shots --seed --cr_iterations …]` | random bitstrings with configuration recovery (qiskit-addon-sqd 0.14.1) |
-| `python make_fcidump_and_ccsd.py <prefix> --mol … | --fcidump_file …` | Hamiltonian + CCSD generation |
+| `python hamiltonians/make_fcidump_and_ccsd.py --outname <prefix> --mol … | --fcidump_file …` | Hamiltonian + CCSD generation |
 | `python hamiltonians/generate_fcidump_sweep.py …` | Hamiltonians over geometries |
 | `python experiments/parameter_sweep_naive_grid_search.py …` | grid sweeps of `main.py`, resume, `--from-samples` |
 | `python experiments/parameter_sweep_standard_sqd.py …` | grid sweeps of `standard_sqd.py` |
@@ -1346,7 +1388,6 @@ name the final state after). Footprint: Fe2S2 (10e,10o) 1e7 R = 5, 0.41 + 0.26 M
 
 ## 7. Unknowns
 
-- Purpose and status of `framesqd.py`.
 - What "didn't work" refers to at `main.py`.
 - Why `product_space_en`, `string_novelty` and `diagonal` scorers were removed ("removed useless scoreres",
   `8aa8a0a7`; no measurements recorded).

@@ -138,14 +138,18 @@ def one_at_a_time(study: Study, data: pd.DataFrame, output: Path, runs: pd.DataF
                 notes=(f'Held at the headline: {text}', 'Highest-scored state gets $b$ shots each round'), plain_titles=True)
 
 
-def cell_means(rows: pd.DataFrame, keys: list[str], columns: Sequence[str]) -> pd.DataFrame:
-    """Per setting (``keys``): the figure mean and the ends of the one-SD bar of each of ``columns`` (``<column>``, ``_low``, ``_high``)."""
+def cell_means(rows: pd.DataFrame, keys: list[str], error_column: str, cost_columns: Sequence[str]) -> pd.DataFrame:
+    """Per setting (``keys``): the error's figure mean and the arithmetic mean of each cost (shots, dimension; owner), each with the ends of
+    its one-SD bar (``<column>``, ``_low``, ``_high``)."""
     parts = []
     for key, group in rows.groupby(keys, sort=True):
         row = dict(zip(keys, key if isinstance(key, tuple) else (key,)))
-        for column in columns:
-            mean = stats.figure_error_mean(pd.to_numeric(group[column], errors='coerce').dropna())
-            row.update({column: mean['error_mean'], f'{column}_low': mean['error_low'], f'{column}_high': mean['error_high']})
+        mean = stats.figure_error_mean(pd.to_numeric(group[error_column], errors='coerce').dropna())
+        row.update({error_column: mean['error_mean'], f'{error_column}_low': mean['error_low'], f'{error_column}_high': mean['error_high']})
+        for column in cost_columns:
+            values = pd.to_numeric(group[column], errors='coerce').dropna()
+            centre, spread = float(values.mean()), float(values.std(ddof=1)) if len(values) > 1 else 0.0
+            row.update({column: centre, f'{column}_low': centre - spread, f'{column}_high': centre + spread})
         parts.append(row)
     return pd.DataFrame(parts)
 
@@ -221,7 +225,7 @@ def stopping_points(study: Study, data: pd.DataFrame, output: Path, runs: pd.Dat
             for scorer, table in tables.items():
                 own = table[table.system.astype(str) == system]
                 own = own[at_level(own[hold.column], held[hold.column])]
-                found = cell_means(own.assign(system=system), [vary.column, EPSILON_1], ['err_after', column]) if len(own) else own
+                found = cell_means(own.assign(system=system), [vary.column, EPSILON_1], 'err_after', [column]) if len(own) else own
                 if len(found):
                     found = found[found.err_after > 0]
                     if vary is epsilon_2:
@@ -283,7 +287,7 @@ def stopping_points(study: Study, data: pd.DataFrame, output: Path, runs: pd.Dat
                    f'right: a curve per $\\epsilon_2$ in the decades $10^{{-4}}$, $10^{{-3}}$, $10^{{-2}}$ Ha ($b$ at the headline); the headline is {text}. A curve joins the stops $\\epsilon_1$ gives, from '
                    '$\\epsilon_1 = 10^{-1}$ (the earliest) to $10^{-12}$ (the latest), a larger $\\epsilon_1$ stopping the same run after an earlier '
                    f'round; {labels}. '
-                   + (f'{SEEDS_NOTE}, faint. ' if dense is None else 'A point: the geometric mean over the seeds; the shaded band: one SD of the error. ') + ('The FCI dimension is drawn. ' if against_dimension else '') + EPSILON_1_ROLE + '.')
+                   + (f'{SEEDS_NOTE}, faint. ' if dense is None else f'A point: the geometric mean of the error and the arithmetic mean of the {where} over the seeds; the shaded band: one SD of the error. ') + ('The FCI dimension is drawn. ' if against_dimension else '') + EPSILON_1_ROLE + '.')
     chosen = pd.concat(used)[['jsonl', 'line']].drop_duplicates()
     return emit(fig, output, f'{FOLDER}/stopping_points{"" if dense is None else "_dense"}{"_" + SLUGS[scorers[0]] if len(scorers) == 1 else ""}_vs_{where}', description, data.merge(chosen, on=['jsonl', 'line']),
                 notes=(*((f'Shot allocation scorer: {NAMES[scorers[0]]}',) if len(tables) == 1 else ()), f'Headline: {text}', 'Highest-scored state gets $b$ shots each round'), plain_titles=True)
@@ -327,7 +331,7 @@ def error_against_both_costs(study: Study, data: pd.DataFrame, output: Path, sys
     for i, system in enumerate(systems):
         ax, ax2 = axes[0, i], axes[0, i].twinx()
         own = rows[(rows.system == system) & at_level(rows[hold.column], held[hold.column])]
-        cells = cell_means(own, [vary.column, EPSILON_1], ['err_after', 'shots_used', 'dim'])
+        cells = cell_means(own, [vary.column, EPSILON_1], 'err_after', ['shots_used', 'dim'])
         cells = cells[(cells.err_after > 0) & cells[vary.column].isin(every_level)]
         if cells.empty:
             continue

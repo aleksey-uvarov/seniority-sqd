@@ -1,6 +1,0 @@
-1.10: E_ref -109.0482316439; lowest roots [-109.0482316439, -108.7505930097, -108.7342010901, -108.7311860775], <S^2> [0.0, 2.0, 2.0, 2.0]; E_lowest - E_ref = 1.421e-13 Ha; converged [np.True_, np.True_, np.True_, np.True_]
-1.50: E_ref -108.9230197183; lowest roots [-108.9230197183, -108.8343123651, -108.7794693741, -108.7778186547], <S^2> [0.0, 2.0, 2.0, 2.0]; E_lowest - E_ref = 1.563e-13 Ha; converged [np.True_, np.True_, np.True_, np.True_]
-2.50: E_ref -108.7570336919; lowest roots [-108.7570336919, -108.7554690163, -108.7520502849, -108.7458676809], <S^2> [0.0, 2.0, 6.0, 12.0]; E_lowest - E_ref = 1.421e-14 Ha; converged [np.True_, np.True_, np.True_, np.True_]
-fe2s2 CASSCF: E_ref -116.5171803042; lowest roots [-116.5171803042, -116.5161985413, -116.5141707639, -116.510988014], <S^2> [0.0, 2.0, 6.0, 12.0]; E_lowest - E_ref = 1.421e-14 Ha; converged [np.True_, np.True_, np.True_, np.True_]
-fe2s2 reopt: E_ref -116.5171803042; lowest roots [-116.5171803042, -116.5161985406, -116.5141707617, -116.5109880092], <S^2> [0.0, 2.0, 6.0, 12.0]; E_lowest - E_ref = -3.695e-11 Ha; converged [np.True_, np.True_, np.True_, np.True_]
-OMP_NUM_THREADS=2 PYTHONPATH=. .venv/bin/python  2>&1  20.60s user 0.61s system 95% cpu 22.285 total

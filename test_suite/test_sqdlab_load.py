@@ -214,13 +214,16 @@ def test_analysis_sections_are_validated(tmp_path: Path) -> None:
     hci = '[benchmark.hci]\nframes = ["canonical"]\neps = [0.1]\n'
     load_study(write_study(tmp_path, ANALYSIS + hci))
     load_study(write_study(tmp_path, ANALYSIS + hci.replace('eps = [0.1]', 'eps = [0.1]\nspin_completion_every_iteration = true')))
+    load_study(write_study(tmp_path, ANALYSIS + hci.replace('eps = [0.1]', 'eps = [0.1]\nspin_completion_every_iteration_seeds = ["af"]')))
     for old, new, message in (('frames = ["canonical"]', 'frames = ["nope"]', "not frames of any system"),
                               ('eps = [0.1]', 'epss = [0.1]', "missing key"),
                               ('eps = [0.1]', 'eps = [0.1]\nseeds = ["xx"]', "seeds"),
                               ('eps = [0.1]', 'eps = { hf = [0.1], xx = [0.2] }', "one such list per seed"),
                               ('eps = [0.1]', 'eps = { hf = [] }', "one such list per seed"),
                               ('eps = [0.1]', 'eps = [0.1]\nlines = "no"', "lines"),
-                              ('eps = [0.1]', 'eps = [0.1]\nspin_completion_every_iteration = "yes"', "spin_completion_every_iteration")):
+                              ('eps = [0.1]', 'eps = [0.1]\nspin_completion_every_iteration = "yes"', "spin_completion_every_iteration"),
+                              ('eps = [0.1]', 'eps = [0.1]\nseeds = ["hf"]\nspin_completion_every_iteration_seeds = ["af"]', "spin_completion_every_iteration_seeds"),
+                              ('eps = [0.1]', 'eps = [0.1]\nspin_completion_every_iteration_seeds = []', "spin_completion_every_iteration_seeds")):
         with pytest.raises(ConfigError, match=message):
             load_study(write_study(tmp_path, ANALYSIS + hci.replace(old, new)))
     # 2026-10-27 (owner, the Fe2S2 dense grid): one threshold list per seed; a single list still serves every seed (same cache identity)

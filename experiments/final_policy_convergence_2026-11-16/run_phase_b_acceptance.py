@@ -1,4 +1,4 @@
-"""Phase B acceptance runs of the final policy convergence (ledger docs/unsolved/2026-11-16_final_policy_convergence.md, section 5;
+"""Phase B acceptance runs of the final policy convergence (ledger docs/solved/2026-11-16_final_policy_convergence.md, section 5;
 design: PHASE_B_ACCEPTANCE_DESIGN.md next to this file).
 
 Every call is a stored pi/5 command run again with the code of the main checkout as it is at launch (owner, 2026-11-17: the

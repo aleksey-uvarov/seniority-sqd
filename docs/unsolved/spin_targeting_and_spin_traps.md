@@ -6,7 +6,7 @@ of branch `candidate-proposals` (`experiments/run_candidate_proposals_reference_
 > 1e-4, 1e6 shots), which carry the EN denominator problem below (O-22); an exploratory study, 2026-10-16 to 18
 (`experiments/spin_targeted_allocation_scorers_2026-10-16/README.md`), which found that targeting frees Fe2S2 admission from the
 S = 5 trap and that the EN denominator problem is empty in the setups in use (Proposed fixes 2); the psi_0-referenced angle study,
-2026-10-20 (`studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_angles_spin_targeted.toml`, `docs/unsolved/2026-10-18_psi0_referenced_angles.md` § 7),
+2026-10-20 (`studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_angles_spin_targeted.toml`, `docs/solved/2026-10-18_psi0_referenced_angles.md` § 7),
 whose psi_0 angles require the flag (O-28); and every adaptive arm of the end-to-end studies, 2026-10-21
 (`studies/n2_14o_window0-13_end_to_end.toml`, `studies/fe2s2_10o_end_to_end.toml`). The benchmark numbers of the important
 reruns (2026-10-01 to 03) predate the flag and are untargeted. This page collects
@@ -30,8 +30,8 @@ the reports** (`docs/unsolved/handoff_2026-10-01_sqdlab_report_revisions.md` §6
 | N2 2.50 Å, stable frame, MP2 angles | the drawable space has a triplet ground state (2.89 mHa; lowest singlet 63.9 mHa) | same |
 | N2 2.50 Å, stable frame, oracle-FCI angles study | only the capped oracle reaches the singlet (1e7 shots); en-csf with or without the cap stays at 11.87 mHa, non-singlet | `docs/solved/2026-09-29_oracle_fci_angles_saddle_vs_stable_frames.md` |
 | N2 2.50 Å, re-runs (cap in place), 1e4 to 1e5 shots | runs fall into wrong-spin states below about 16k diagonalized determinants; completion between rounds does not prevent it | `docs/solved/handoff_2026-10-03_rounds_check_and_next_sweeps.md`, Outcome |
-| same, by configuration (wrong-spin runs out of 30, 1e4 and 1e5) | R = 3 completion off: 10; R = 3 on: 21; R = 9 off: 26; R = 9 on: 27; R = 12 off: 25-26; R = 12 on: 30 | `docs/unsolved/2026-10-04_main_text_default_configuration.md`, Step 4 |
-| same, with a larger uniform round 1 (out of 20 = 10 units × 2 scorers, not independent) | R = 3: about 7 at every round-1 share; R = 9: 17, 13 (or 18), 9 (or 12) at e = 0, 0.1, 0.25 (two runs of the analysis) | `docs/unsolved/2026-10-04_exploration_share.md` §0 and Results |
+| same, by configuration (wrong-spin runs out of 30, 1e4 and 1e5) | R = 3 completion off: 10; R = 3 on: 21; R = 9 off: 26; R = 9 on: 27; R = 12 off: 25-26; R = 12 on: 30 | `docs/solved/2026-10-04_main_text_default_configuration.md`, Step 4 |
+| same, with a larger uniform round 1 (out of 20 = 10 units × 2 scorers, not independent) | R = 3: about 7 at every round-1 share; R = 9: 17, 13 (or 18), 9 (or 12) at e = 0, 0.1, 0.25 (two runs of the analysis) | `docs/solved/2026-10-04_exploration_share.md` §0 and Results |
 | Fe2S2, MP2 angles with `broken` orbital energies | every run (all scorers, uniform sampling included, all budgets) reports −116.501403315 Ha, the exact S = 5 eigenstate, <S^2> = 30, 15.78 mHa above the singlet FCI; zero replicate spread | bug ledger O-3; `docs/solved/handoff_2026-10-03_rounds_check_and_next_sweeps.md` |
 | Fe2S2, en-csf, sector admission from {10} (D_res > 1e-6) | without targeting, every admission arm stays on the seed's S = 5 state (15.78 mHa); with `--enforce_spin_symmetry`: 0.22 mHa at 1e7 (R = 3), 0.11 mHa (R = 9), ⟨S²⟩ = 0 | `2026-10-14_sector_admission_pilot.md` §5; `experiments/spin_targeted_allocation_scorers_2026-10-16/README.md` |
 | Fe2S2, en-csf, MLE deflated PT, R = 9, 1e4 | one wrong-spin row | `docs/unsolved/handoff_2026-10-01_sqdlab_report_revisions.md` §3.5 |
@@ -112,7 +112,7 @@ The report draws the wrong-spin fraction per scorer, R and budget: `figures/diag
 5. **psi_0-referenced angles (2026-10-19, bug ledger O-28):** with `--en_csf_angle_reference previous_round_psi0` the round's
    psi_0 also sets the angles of newly admitted states. A non-singlet psi_0 couples to no singlet CSF, so every rebuilt angle falls
    to the discarded tier; not observed in the N2 14o runs. Since 2026-10-20 those angles require `--enforce_spin_symmetry` (O-28
-   fixed; `docs/unsolved/2026-10-18_psi0_referenced_angles.md`).
+   fixed; `docs/solved/2026-10-18_psi0_referenced_angles.md`).
 
 ## What the manuscript must say until this is solved
 

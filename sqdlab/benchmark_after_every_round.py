@@ -104,15 +104,18 @@ def round_means(values: pd.DataFrame) -> pd.DataFrame:
 
 def fixed_budget_means(rows: pd.DataFrame, key: float) -> pd.DataFrame:
     """MEAN_COLUMNS of a run at a fixed total of shots (no rounds), per system: one point per shot budget N, numbered 1, 2, ... in the
-    order of N, so it draws like a curve through rounds. The error is after the orbital rotation (the runs' own), as everywhere for these runs."""
+    order of N, so it draws like a curve through rounds. ``shots`` selects requested budgets; when recorded, ``shots_used``
+    supplies the plotted draw count without losing a budget whose actual count lies below the report's nominal minimum.
+    The error is after the orbital rotation (the runs' own), as everywhere for these runs."""
     points = []
     for system, by_system in rows.groupby('system', sort=False):
         for number, (shots, g) in enumerate(sorted(by_system.groupby('shots'), key=lambda item: item[0]), start=1):
             error = figure_error_mean(g['err'].to_numpy(float))
+            used = pd.to_numeric(g['shots_used'], errors='coerce').fillna(float(shots)) if 'shots_used' in g else pd.Series(float(shots), index=g.index)
             points.append({'system': system, 'b': key, 'round': number, 'seeds': g['seed'].nunique(), 'running': g['seed'].nunique(),
                            'error_mean': error['error_mean'], 'error_low': error['error_low'], 'error_high': error['error_high'],
                            'dimension': float(g['dim'].mean()), 'dimension_sd': float(g['dim'].std(ddof=1)),
-                           'shots_so_far': float(shots), 'shots_so_far_sd': 0.0})
+                           'shots_so_far': float(used.mean()), 'shots_so_far_sd': float(used.std(ddof=1)) if len(used) > 1 else 0.0})
     return pd.DataFrame(points, columns=MEAN_COLUMNS)
 
 

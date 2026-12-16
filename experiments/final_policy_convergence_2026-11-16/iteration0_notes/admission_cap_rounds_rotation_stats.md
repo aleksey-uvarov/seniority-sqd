@@ -89,7 +89,7 @@ Inventory rows (MAIN/docs/unsolved/2026-10-21_experiment_inventory.md §1):
   headline at 14o and then 10o (`15987ebc`).
 - Row 10: 14o reps 2-3 for D_res > 1e-6 only. D_res > 1e-4 has ONE replicate at 14o ("dropped after replicate 1, owner").
 
-14o per-cell table (DOC: MAIN/docs/unsolved/2026-10-15_n2_14o_sector_admission.md §3; replicate 1, 1e7 shots, R=3, exact PT without
+14o per-cell table (DOC: MAIN/docs/solved/2026-10-15_n2_14o_sector_admission.md §3; replicate 1, 1e7 shots, R=3, exact PT without
 amplitude access, NOT spin-targeted, fixed-reference angles pre-cap, after 20-iteration rotation). error mHa / dimension (dets):
 | arm | 1.10 A | 1.50 A | 2.50 A |
 | D_res > 1e-8 | 0.570 / 119,212 | 1.410 / 152,125 | = growth (3.668 / 225,980) |
@@ -184,7 +184,7 @@ so at 2.50 A 1e-4 lies BELOW growth's error-vs-dimension curve; 1.10/1.50 not in
   admission; under flat sampling (S1 option) the guard is hit. To spot-check in RAW (scorer_diagnostics).
 - candidate-proposals C1: 6 singlet-targeted reference runs at D_res > 1e-4, 1e6, R=3 (only spin-targeted 1e-4 runs known).
 
-### C1: the 2026-10-04 main-text default page (DOC: MAIN/docs/unsolved/2026-10-04_main_text_default_configuration.md)
+### C1: the 2026-10-04 main-text default page (DOC: MAIN/docs/solved/2026-10-04_main_text_default_configuration.md)
 Population = LEGACY important reruns (no admission, no spin targeting, fixed sectors, seniority set N2 0-2-4-6 / Fe2S2 0-...-10,
 EN-CSF fixed-reference angles pre-cap-all), N2 5 replicates per geometry, Fe2S2 10; budgets 1e4-1e7; R in {3, 9, 12}.
 - Step 1 regret table: R=3,W=1,off GMR pooled 1.131 (N2 1.061, Fe2S2 1.368); R=9,W=1,off 1.362 (N2 1.339, Fe2S2 1.435);

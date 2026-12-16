@@ -1,7 +1,0 @@
-rival,s_wins_before_rotation,s_wins_after_rotation,at_r3,at_r5,cells
-"plain AF, converged",15,15,12,3,24
-"post hoc closure, cached parents",1,3,1,0,24
-"post hoc closure, with eps 1.23e-4",0,2,0,0,24
-"grown closed, even sector, converged",12,12,12,0,24
-"grown closed, any root, converged",12,12,12,0,24
-"grown closed, even sector, iterates",0,3,0,0,24

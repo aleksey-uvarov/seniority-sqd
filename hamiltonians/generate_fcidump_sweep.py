@@ -243,7 +243,7 @@ def run_fcidump_generation(geometry: str, spin: int, ncas: int,
     
     # Compute relative path to make_fcidump_and_ccsd.py
     script_dir = Path(__file__).parent
-    fcidump_script = script_dir / ".." / "make_fcidump_and_ccsd.py"
+    fcidump_script = script_dir / "make_fcidump_and_ccsd.py"
     fcidump_script = fcidump_script.resolve()
     
     cmd = [

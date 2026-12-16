@@ -1,14 +1,15 @@
 """
-Adaptive sampling optimizer for Q-SENSE.
+Adaptive Q-SENSE sampling, allocation scorers, residuals, and PyCI solves.
 
-The budget has two parts:
+The loop owns the cumulative determinant bag and its reference eigenpair.
+Each round admits sectors, allocates shots, samples, optionally spin-completes
+the new determinants, then solves. Scorers read the preceding round's bag and
+eigenpair; they do not perform spin completion.
 
-    adaptation   -- round 1 is one uniform pool over the active states (no score exists yet; its size is
-                    first_round_uniform_frac of the budget, or an even 1/R share), rounds 2..R are scorer-driven
-    wisdom       -- = 1 - adaptation  (trust whatever prior you fed in)
-
-The former third part, `exploration` (a uniform slice of every round), is retired; first_round_uniform_frac is the
-only uniform budget (docs/unsolved/plan_2026-10-06_unify_first_round_share.md).
+Fixed-budget runs split shots between a prior (``1 - adaptation``) and an
+adaptive pool: uniform in round 1, scorer-driven later. Score-driven runs
+instead obtain each round's budget and stopping decision from callbacks.
+See docs/20_CODE__ARCHITECTURE.md, section 3.8, for the full protocol.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from typing import Any, Callable, Deque, Dict, List, NamedTuple, Optional, Set, 
 import itertools
 import os
 import inspect
+import time
 from functools import lru_cache
 from math import comb
 
@@ -31,12 +33,8 @@ from utilcsf import Helm_between_SDs, energies_of_slater_determinants, occupatio
 
 
 # ── numerical knobs ──────────────────────────────────────────────────────────
-# Defined once, used everywhere.  They are deliberately NOT one shared epsilon:
-# each compares a different kind of quantity, and a numerator cutoff (drops
-# terms that are small anyway) fails in the opposite direction from a
-# denominator guard (would drop the terms that are largest).  Sign corrections
-# implied by the variational principle are max(., 0) in place, not knobs.
-# See docs/adaptive_scorer_gauge_and_floors.md.
+# These guards compare different quantities; keep them separate.
+# Rationale and limitations: docs/adaptive_scorer_gauge_and_floors.md, section 3.
 P_MIN = 1e-16         # sampling probability below which an unseen det is ignored
 COEFF_CUTOFF = 1e-13  # |c_d'| (normalised bag amplitude) below which d' is not part of psi_0 as an angle reference (psi0_referenced_angles)
 DIV_GUARD = 1e-13     # smallest denominator trusted in a division (h_dd - E_0, 1 - c_d^2)
@@ -59,10 +57,10 @@ class ReoptScorerArgs:
     p_min: float = P_MIN                    # ignore unseen dets below this prob (see P_MIN)
     diagonalize_fn: Optional[Callable] = None   # (all_sds[, tol]) -> (E0, vec); vec in pyci's phase convention (see pyci_to_interleaved_phase)
     eigensolver_tol: float = 1e-8           # op.solve tol= for every round-loop diagonalization
-    explicit_access_to_qsense_amplitudes: bool = True  # if True, make_en_scorer weights each unseen det's EN correction by its true sampling probability; if False, every unseen det is weighted equally (an ablation -- only consulted by the oracle EN scorer, not the oracle-free EN-bandit variants)
-    residual_of_round: Dict[str, Any] = field(default_factory=dict)  # round_residual_outside_bag's last result and its key: admission and the allocation scorer of a round share one H|psi_0>
-    orbital_window: Optional[Tuple[int, int]] = None  # (lowest, highest) orbital of the run's determinant space when it is narrower than the FCIDUMP's: residual_outside_bag then keeps only determinants inside it (sector admission; None: every generated determinant)
-    residual_outside_bag_of_round: Optional[Callable[[List[Any], np.ndarray], ResidualOutsideBag]] = None  # (bag, psi_0) -> residual_outside_bag's result, computed another way (O-67); None: residual_outside_bag
+    explicit_access_to_qsense_amplitudes: bool = True  # probability weighting for en, en_config, and residual_norm; ignored by bandits
+    residual_of_round: Dict[str, Any] = field(default_factory=dict)  # residual cache shared by admission and exact PT only
+    orbital_window: Optional[Tuple[int, int]] = None  # inclusive (lowest, highest); None keeps all generated determinants
+    residual_outside_bag_of_round: Optional[Callable[[List[Any], np.ndarray], ResidualOutsideBag]] = None  # optional (bag, psi_0) residual provider
 
 
 @dataclass
@@ -70,7 +68,7 @@ class StateSnapshot:
     """Per-state info handed to the scorer each checkpoint."""
     uid: str
     state: Any                              # CSF/UCSF triplet
-    seen_indices: Set[int]                  # decimal indices of discovered dets
+    seen_indices: Set[int]                  # determinant keys actually drawn from this state; excludes completion-only partners
     unseen_probs: Dict[int, float]          # {det_decimal: p_i} for unseen dets
     samples_drawn: int
     prior_weight: float                     # this state's normalised prior weight
@@ -255,10 +253,7 @@ def _call_diagonalize(fn: Callable, all_sds: List[Any], tol: float) -> Tuple[flo
 
 
 def _split_budget(total: int, n: int) -> List[int]:
-    """
-    Split `total` shots into `n` rounds as evenly as possible.
-     Returns list of length n, summing to total.
-     """
+    """Split ``total`` shots into ``n`` rounds; earlier rounds receive the remainder."""
     base, rem = divmod(total, n)
     return [base + (1 if i < rem else 0) for i in range(n)]
 
@@ -276,12 +271,7 @@ def _distribute_uniform(uids: List[str], budget: int) -> Dict[str, int]:
 
 def _distribute_weighted(uids: List[str], w: np.ndarray,
                          budget: int) -> Dict[str, int]:
-    """
-    Distribute `budget` shots across `uids` according to weights `w`.
-    here is how it workd:
-    number
-    
-    Returns dict {uid: shots} summing to budget."""
+    """Split ``budget`` using normalized weights ``w`` and largest fractional remainders."""
     if budget <= 0 or len(uids) == 0:
         return {u: 0 for u in uids}
     raw = w * budget
@@ -397,6 +387,67 @@ def _round_schedule(
     return schedule
 
 
+# ── round records ────────────────────────────────────────────────────────────
+
+def _round_history_rows(
+    round_number: int, all_uids: List[str], active_uids: List[str], info: Dict[str, dict], *,
+    scores: Dict[str, Optional[float]], explore_alloc: Dict[str, int], wisdom_alloc: Dict[str, int],
+    adapt_alloc: Dict[str, int], budget: Dict[str, int], total_shots_used: Dict[str, int],
+    new_dets_by_uid: Dict[str, int], admission_scores: Dict[str, float], support_residual_norms: Dict[str, float],
+) -> List[Dict[str, Any]]:
+    """Build state rows in sampling order, followed by scored sectors that were not admitted."""
+    active = set(active_uids)
+    rows = [{
+        "round": round_number,
+        "uid": u,
+        "score": scores.get(u),
+        "shots_explore": explore_alloc.get(u, 0),
+        "shots_wisdom": wisdom_alloc.get(u, 0),
+        "shots_adapt": adapt_alloc.get(u, 0),
+        "shots_round_total": budget[u],
+        "shots_cumulative": total_shots_used[u],
+        "new_dets_this_round": new_dets_by_uid[u],
+        "seen_count": len(info[u]["seen"]),
+        "active": int(u in active),
+        "admission_score": admission_scores.get(u),
+        f"admission_{SECTOR_ADMISSION_SCORER}": support_residual_norms.get(u),
+    } for u in all_uids]
+    for u, admission_score in admission_scores.items():
+        if u not in info:
+            rows.append({
+                "round": round_number, "uid": u, "score": None, "shots_explore": 0, "shots_wisdom": 0, "shots_adapt": 0,
+                "shots_round_total": 0, "shots_cumulative": 0, "new_dets_this_round": 0, "seen_count": 0, "active": 0,
+                "admission_score": admission_score, f"admission_{SECTOR_ADMISSION_SCORER}": support_residual_norms[u],
+            })
+    return rows
+
+
+def _round_summary_row(
+    round_number: int, *, n_active: int, new_this_round: int, enriched_this_round: int, bag_size: int,
+    energy: Optional[float], diag_tol: Optional[float], n_admitted: int, n_candidates: int, n_newly_admitted: int,
+    rebuild_summary: Dict[str, Any], admits_sectors: bool, summed_dres_newly_admitted: Optional[float],
+    summed_dres_left_outside: Optional[float], shots_round: Optional[int],
+) -> Dict[str, Any]:
+    """Build a round summary; admission totals and score-driven fields are conditional."""
+    return {
+        "round": round_number,
+        "n_active": n_active,
+        "active_sectors": "",      # retained for output compatibility
+        "new_this_round": new_this_round,
+        "enriched_this_round": enriched_this_round,
+        "cumulative_unique_dets": bag_size,
+        "E0": energy,
+        "diag_tol": diag_tol,
+        "n_admitted": n_admitted,
+        "n_candidates": n_candidates,
+        "n_newly_admitted": n_newly_admitted,
+        **{f"rebuild_{k}": v for k, v in rebuild_summary.items()},
+        **({"summed_dres_newly_admitted": summed_dres_newly_admitted,
+            "summed_dres_left_outside": summed_dres_left_outside} if admits_sectors else {}),
+        **({"shots_round": shots_round, "stop_reason": None} if shots_round is not None else {}),
+    }
+
+
 # ── main loop ────────────────────────────────────────────────────────────────
 
 def adaptive_sample(
@@ -426,6 +477,11 @@ def adaptive_sample(
 ) -> Tuple[List[Any], Dict[str, int], List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Adaptive multi-round sampler with pluggable quality scorer.
+
+    Round order: admit sectors and score against the previous bag/eigenpair,
+    allocate shots, append new samples and optional spin partners, then solve.
+    All states scored in a round see the same bag. Completion is owned here,
+    independently of the scorer; without ``enrich_list_fn`` the bag is raw samples.
 
     Parameters
     ----------
@@ -484,7 +540,7 @@ def adaptive_sample(
         If given, state i's draws in round r come from default_rng([per_state_seed, r, i]) instead of the
         shared `rng`, so a state's random numbers do not depend on how many shots OTHER states got.
     wisdom : dict {uid: weight}
-        Normalised prior allocation weights (e.g. from Boltzmann model).
+        Prior allocation weights (normalized internally).
         States with weight 0 are still reachable via round 1 and the scorer.
     enrich_list_fn : callable(list of sd) -> list of sd, optional
         Spin-completion applied to each round's newly-sampled determinants (the list of them in, the list with their
@@ -510,7 +566,7 @@ def adaptive_sample(
         One record per (round, state), in round order, with keys:
         ``round`` (1-indexed), ``uid``, ``score`` (the scorer's output for
         that state this round, or ``None`` when adaptation fell back to the
-        prior/uniform for the round -- e.g. round 0, or before the ground
+        prior/uniform for the round -- e.g. round 1, or before the ground
         state was available), ``shots_explore`` (round 1's uniform pool),
         ``shots_wisdom``, ``shots_adapt`` (the three budget components actually allocated to
         the state this round), ``shots_round_total`` (their sum),
@@ -526,7 +582,7 @@ def adaptive_sample(
     round_summary : list of dict
         One record per round, with keys: ``round`` (1-indexed), ``n_active``
         (number of states with nonzero budget this round), ``active_sectors``
-        ("": the sectors a growth schedule had opened, in runs until 2026-11-17), ``new_this_round``
+        (empty string, retained for output compatibility), ``new_this_round``
         (globally-novel SAMPLED SDs added to the bag this round),
         ``enriched_this_round`` (spin partners added by enrich_list_fn this round;
         0 without it), ``cumulative_unique_dets``
@@ -663,7 +719,9 @@ def adaptive_sample(
             break
         budgets = schedule[r] if schedule is not None else {}
         replaying = saved_rounds is not None and r < saved_rounds.n_rounds
-        print(f"\n  -- round {r+1}/{n_rounds} " if schedule is not None else f"\n  -- round {r+1} ", end="")
+        # The cluster guard must see the start before admission/rebuilding, which can take hours.
+        round_label = f"{r+1}/{n_rounds}" if schedule is not None else str(r+1)
+        print(f"\n  -- round {round_label} [started_epoch={time.time():.6f}]", flush=True)
         if replaying:
             print("(replayed) ", end="")
 
@@ -734,12 +792,7 @@ def adaptive_sample(
         scores_this_round: Dict[str, Optional[float]] = {u: None for u in all_uids}
 
         def score_active_states() -> Dict[str, float]:
-            # `total_shots_used` is incremented only AFTER the sampling step
-            # below, so at this point it holds the cumulative shot count
-            # through round r-1 -- exactly the T_{r-1} that SW-UCB's ln(t) term
-            # needs.  We hand it to the scorer through ctx.extra so the
-            # EN-bandit variants do not have to reconstruct it (and so every
-            # state scored within round r sees the SAME value).
+            # Counts still cover completed rounds only: every scorer sees the same T_{r-1}.
             ctx = GlobalContext(
                 all_discovered_sds=unique_sds,
                 all_discovered_decimals=unique_decimal_repr_of_sampled_states,
@@ -758,7 +811,7 @@ def adaptive_sample(
             scores = {}
             for i in act_idx:
                 uid = all_uids[i]
-                curr_state_info = info[uid] # unpack the info dict for this state to construct the snapshot
+                curr_state_info = info[uid]
                 snap = StateSnapshot(
                     uid=uid, state=curr_state_info["state"],
                     seen_indices=curr_state_info["seen"],
@@ -768,7 +821,7 @@ def adaptive_sample(
                         if int(dec) not in curr_state_info["seen"]
                         and curr_state_info["probs"][j] > scorer_args.p_min
                     },
-                    samples_drawn=curr_state_info["k"], # k is how many times we've sampled from this state so far
+                    samples_drawn=curr_state_info["k"],
                     prior_weight=float(w_norm[i]),
                     probabilities=curr_state_info["probs"],
                     det_arrays=curr_state_info["det_arrays"],
@@ -823,10 +876,7 @@ def adaptive_sample(
             adapt_budget = budgets["scorer"]
             if r == 0 or adapt_budget == 0 or (_diag_needed and not _diag_ready):
                 if r > 0 and adapt_budget > 0 and _diag_needed and not _diag_ready:
-                    # diag_cache is still empty -- the round-0 diagonalization either
-                    # failed (exception caught silently) or was skipped because too few
-                    # SDs were collected.  Fall back to the prior rather than crashing
-                    # inside the EN scorer.
+                    # No reference from a completed round: use uniform adaptation.
                     print("     | ground state not yet available (diag hiccup?), "
                           "falling back to uniform for adaptation")
                 adapt_alloc = _distribute_uniform(act_uids, adapt_budget)
@@ -896,11 +946,7 @@ def adaptive_sample(
                 dec = int(dec)
                 draw_counts[dec] = draw_counts.get(dec, 0) + int(cnt)
 
-            # Globally novel dets are the ones that weren't already in the bag.
-            # We have to walk these in Python because we need the corresponding
-            # det_array from curr_state_info["det_arrays"], and we have to grow
-            # `unique_sds` / `unique_decimal_repr_of_sampled_states` together.
-            # But the loop is now over O(unique outcomes) ~ few hundred, not O(n).
+            # Append each globally new outcome once, keeping bag order and keys aligned.
             for i, decinal_repr_of_sampled_SD in zip(unique_indices_drawn, decimals_drawn):
                 decinal_repr_of_sampled_SD = int(decinal_repr_of_sampled_SD)
                 if decinal_repr_of_sampled_SD not in unique_decimal_repr_of_sampled_states:
@@ -929,33 +975,15 @@ def adaptive_sample(
               + (f" +{enriched_this_round} spin partners" if enrich_list_fn is not None else "")
               + f" ({len(unique_sds)} total)")
 
-        act_set = set(act_uids)
         if replaying:
             round_history.extend(row if not admits_sectors else rescored_by_this_run(row)
                                  for row in saved_rounds.round_history if row["round"] == r + 1)
         else:
-            round_history.extend({
-                "round": r + 1,
-                "uid": u,
-                "score": scores_this_round.get(u),
-                "shots_explore": explore_alloc.get(u, 0),
-                "shots_wisdom": wisdom_alloc.get(u, 0),
-                "shots_adapt": adapt_alloc.get(u, 0),
-                "shots_round_total": budget[u],
-                "shots_cumulative": total_shots_used[u],
-                "new_dets_this_round": new_dets_by_uid[u],
-                "seen_count": len(info[u]["seen"]),
-                "active": int(u in act_set),
-                "admission_score": admission_scores.get(u),
-                f"admission_{SECTOR_ADMISSION_SCORER}": support_residual_norms.get(u),
-            } for u in all_uids)
-        for u, admission_score in admission_scores.items():
-            if u not in info:       # a sector that was scored and not admitted: it has no state
-                round_history.append({
-                    "round": r + 1, "uid": u, "score": None, "shots_explore": 0, "shots_wisdom": 0, "shots_adapt": 0,
-                    "shots_round_total": 0, "shots_cumulative": 0, "new_dets_this_round": 0, "seen_count": 0, "active": 0,
-                    "admission_score": admission_score, f"admission_{SECTOR_ADMISSION_SCORER}": support_residual_norms[u],
-                })
+            round_history.extend(_round_history_rows(
+                r + 1, all_uids, act_uids, info, scores=scores_this_round,
+                explore_alloc=explore_alloc, wisdom_alloc=wisdom_alloc, adapt_alloc=adapt_alloc,
+                budget=budget, total_shots_used=total_shots_used, new_dets_by_uid=new_dets_by_uid,
+                admission_scores=admission_scores, support_residual_norms=support_residual_norms))
 
         # ── intermediate diag (if scorer needs it) ──
         _round_E0: Optional[float] = None
@@ -1005,26 +1033,12 @@ def adaptive_sample(
             if r < saved_rounds.n_rounds - 1:
                 continue
         else:
-            round_summary.append({
-                "round": r + 1,
-                "n_active": n_active,
-                "active_sectors": "",      # the sectors a growth schedule had opened (runs until 2026-11-17); kept as a column
-                "new_this_round": new_this_round,
-                "enriched_this_round": enriched_this_round,
-                "cumulative_unique_dets": len(unique_sds),
-                "E0": _round_E0,
-                "diag_tol": _round_tol,
-                "n_admitted": len(act_uids),
-                "n_candidates": len(admission_scores),
-                "n_newly_admitted": n_newly_admitted,
-                # the summary of the build of the admitted sectors' states (Psi0ReferencedUcsfBuilder.SUMMARY_FIELDS);
-                # main.write_round_summary leaves a round without one empty in those columns
-                **{f"rebuild_{k}": v for k, v in rebuild_summary.items()},
-                # D_res (Ha^2) of the round's candidates, summed over the admitted ones and over those left outside
-                **({"summed_dres_newly_admitted": summed_dres_newly_admitted,
-                    "summed_dres_left_outside": summed_dres_left_outside} if admits_sectors else {}),
-                **({"shots_round": round_total, "stop_reason": None} if schedule is None else {}),
-            })
+            round_summary.append(_round_summary_row(
+                r + 1, n_active=n_active, new_this_round=new_this_round, enriched_this_round=enriched_this_round,
+                bag_size=len(unique_sds), energy=_round_E0, diag_tol=_round_tol, n_admitted=len(act_uids),
+                n_candidates=len(admission_scores), n_newly_admitted=n_newly_admitted, rebuild_summary=rebuild_summary,
+                admits_sectors=admits_sectors, summed_dres_newly_admitted=summed_dres_newly_admitted,
+                summed_dres_left_outside=summed_dres_left_outside, shots_round=round_total if schedule is None else None))
         if schedule is None:
             # a failed solve ends the run whatever the rule: no psi_0 to score the next round against
             reason = (NO_SCORE_LEFT if no_score_left else NO_GROUND_STATE if round_summary[-1]["E0"] is None
@@ -1319,10 +1333,7 @@ def two_state_lowering(v2: float, gap: float) -> float:
     return 2.0 * v2 / (root + gap) if gap > 0 else (root - gap) / 2.0
 
 
-# The admission scores (main.py --sector_admission_scorer), from D_res of a sector (Ha^2, sector_residual_norms): D_res itself,
-# or its square root (Ha; owner, 2026-11-19), so that a threshold can be set in Ha. The score of a sector's state against
-# psi_0 alone (two_state_energy_lowering, D_2state) left with the pool of pre-built states (2026-11-18); records and file
-# names of runs until then carry it. SECTOR_ADMISSION_SCORER is the first, the one of every run until 2026-11-19.
+# Admission thresholds apply to D_res (Ha^2) or its square root (Ha).
 SECTOR_ADMISSION_SCORER = "support_residual_norm"
 SECTOR_ADMISSION_SCORERS: Dict[str, Callable[[float], float]] = {
     SECTOR_ADMISSION_SCORER: lambda support_residual_norm: support_residual_norm,
@@ -1351,28 +1362,20 @@ def make_uniform_scorer() -> ScorerFn:
 
 def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
     """
-    à la factory design pattern
     Epstein–Nesbet perturbative score for a state alpha:
 
         en_correction_i = |<d_i|H|psi_0>|^2 / (<d_i|H|d_i> - E_0)
         score_alpha     = sum_{unseen i} en_correction_i * sampling_prob_i
 
-    Candidates are the state's own unseen determinants. State supports are disjoint
-    by construction, so no candidate is already in the bag S (EN assumes i is outside
-    S; a determinant in S would score E_0^2 c_i^2 / (h_ii - E_0)). Candidates with
-    <d_i|H|d_i> - E_0 < DIV_GUARD are skipped: EN is undefined there (see the inline
-    comment on intruders).
+    State supports are disjoint. Candidates exclude this state's measured
+    determinants and completion-only partners already in the shared bag.
+    Without amplitude access the weight is 1. Denominators below DIV_GUARD
+    are skipped, including negative gaps (see the intruder caveat below).
 
-    Requires ctx.ground_state_energy and ctx.ground_state_vector to be populated
-    (i.e. a diagonalize_fn must be provided in ReoptScorerArgs so that the first
-    partial diagonalization runs at the end of round 0).
-
-    h_coupling = <d_i|H|psi_0> is read from the round's residual_outside_bag (H|psi_0> on the single and double
-    excitations of the bag, one PyCI operator per round, shared with admission): a candidate that result does not list
-    has no coupling. Until 2026-11-17 it was a sum of Helm_between_SDs elements over the bag for every candidate
-    (with bag coefficients below COEFF_CUTOFF dropped); the scores agree to round-off
-    (88,009 recorded scores of 10-orbital runs: at most 5.2e-16 Ha apart outside the denominator guard's regime).
-    Only h_coupling^2 enters, so the phase convention of the residual does not matter here.
+    Requires the preceding round's energy and vector in ``ctx``; the loop obtains
+    them through ``args.diagonalize_fn``. Couplings come from the round residual
+    shared with admission, built in operator blocks or supplied by the across-round
+    cache. Unlisted candidates have zero coupling. Only squared couplings enter.
     """
     if not args.fcidump_path or not args.nelec:
         raise ValueError("make_en_scorer needs args.fcidump_path and args.nelec: H|psi_0> is a PyCI operator")
@@ -1515,7 +1518,7 @@ def configuration_hamiltonian_blocks(det_arrays: List[np.ndarray], fcidump_path:
 
 def _make_unseen_residuals(args: ReoptScorerArgs) -> Callable[[StateSnapshot, GlobalContext], Tuple[np.ndarray, np.ndarray]]:
     """(positions of the state's out-of-bag determinants in its determinant list, r = <d|H|psi_0> on them, interleaved
-    convention). A round's first call computes r for every active state (ctx.extra['active_states']) in one PyCI operator;
+    convention). A round's first call computes r for every active state (ctx.extra['active_states']) in one batched pass;
     later calls of the round read that. A direct call without the active states computes the one state."""
     cache: Dict[str, Any] = {"key": None, "by_uid": {}}
 
@@ -1603,8 +1606,8 @@ def make_en_config_scorer(args: ReoptScorerArgs) -> ScorerFn:
 
 def make_residual_norm_scorer(args: ReoptScorerArgs, squared: bool = True) -> ScorerFn:
     """Residual norm (see the section comment): sum over the state's unseen determinants of p_d r_d^2 with explicit
-    amplitude access (p_d >= args.p_min), else of r_d^2 (Ha^2). ``squared=False`` (main.py residual_norm_not_squared; owner,
-    2026-11-19): the square root of that sum (Ha). Requires args.diagonalize_fn."""
+    amplitude access (p_d >= args.p_min), else of r_d^2 (Ha^2). ``squared=False``
+    returns the square root of that sum (Ha). Requires args.diagonalize_fn."""
     if args.diagonalize_fn is None:
         raise ValueError("residual_norm needs args.diagonalize_fn (psi_0 every round)")
     unseen_residuals = _make_unseen_residuals(args)
@@ -1632,77 +1635,19 @@ def make_residual_norm_scorer(args: ReoptScorerArgs, squared: bool = True) -> Sc
 #  Oracle-Free EN-Bandit  (SW-UCB tempered, sliding-window)
 # ══════════════════════════════════════════════════════════════════════════════
 #
-# Two variants of the oracle-free Epstein-Nesbet bandit scorer.  Both are
-# drop-in replacements for the deprecated single-function make_en_bandit_scorer
-# and share the SAME signature as make_en_scorer:
+# The bandit scorers estimate per-shot gains from measured determinants:
+#   loo:         additive deflated-LOO gains from newly observed determinants;
+#   block:       reoptimized energy lift when the newly observed batch is removed;
+#   goodturing:  deflated-LOO gains estimated from cumulative singletons.
+# _make_en_bandit_core shares their sliding-window mean and confidence bonus.
+# The loop supplies completed-round shot totals in ctx.extra['total_shots_so_far'];
+# direct callers without that entry use the stored previous snapshots instead.
 #
-#     scorer = make_en_bandit_loo_scorer(args, window=W, beta=BETA)     # Variant 1
-#     scorer = make_en_bandit_block_scorer(args, window=W, beta=BETA)   # Variant 2
-#     adaptive_sample(..., scorer=scorer, ...)
-#
-# Why "oracle-free"?  The oracle EN scorer (make_en_scorer) walks the FULL
-# unseen-determinant distribution {p_{alpha,i}} of each state and computes the
-# exact expected per-shot energy lowering
-#
-#       theta_alpha = sum_{i in U_alpha} p_{alpha,i} * q_{alpha,i} .
-#
-# A real quantum device never hands us {p_{alpha,i}} -- it hands us SHOTS.  Both
-# variants below estimate theta_alpha from the random sample of SDs that actually
-# surfaced last round (N_alpha^{(r-1)} = the SDs first revealed by state alpha),
-# divided by the shots spent (n_alpha^{(r-1)}).  That makes G_hat a Monte-Carlo
-# estimator of theta_alpha rather than the exact quantity.
-#
-# Because theta_alpha DECAYS as the unseen tail U_alpha is depleted (each shot
-# can only reveal an SD once), this is a *rotting* bandit: the per-shot reward
-# of an arm shrinks the more it is pulled.  The sliding window of length W is
-# the standard remedy -- it forgets stale rounds so G_bar tracks the current
-# (shrinking) reward rather than an inflated lifetime average.
-#
-# References
-# ----------
-#   Auer, Cesa-Bianchi & Fischer, Machine Learning 47 (2002) -- origin of the
-#       UCB confidence radius sqrt(ln t / n).  UCB1 itself is stationary and is
-#       NOT used here; only its confidence-radius idea is borrowed.
-#   Garivier & Moulines, ALT (2011) -- sliding-window UCB (SW-UCB): the bonus
-#       this core implements (windowed count, log capped at Theta_W).
-#   Levine, Crammer & Mannor, NeurIPS 30 (2017) -- rotting bandits; motivates
-#       the sliding window (theta_alpha decays, their Assumption 2.1).
-#   Seznec et al., AISTATS (2019) -- justifies the window-mean + bonus combo.
-#
-# The two variants differ ONLY in how G_hat_alpha^{(r-1)} is formed; the
-# window / SW-UCB / T_{r-1} machinery is identical and lives in the shared core
-# _make_en_bandit_core below.
-#
-#   Variant 1 -- Deflated leave-one-out (make_en_bandit_loo_scorer)
-#       Per newly-revealed SD d, the energy raise from projecting d out of
-#       |psi_0>:  q_d = c_d^2 (h_dd - E_0) / (1 - c_d^2).  This is the deflated
-#       EN term sigma_tilde_d^2 / [(1 - c_d^2)(h_dd - E_0)] in closed form:
-#       d already sits in S, so (H c)_d = E_0 c_d.  G_hat is the per-shot sum
-#       of q_d over d in N_alpha^{(r-1)}.  Cost: 0 extra diagonalisations and
-#       no off-diagonal H elements.  Treats the batch additively.
-#
-#   Variant 2 -- Block leave-out (make_en_bandit_block_scorer)
-#       Re-diagonalises H on S^{(r-1)} \ N_alpha^{(r-1)} -- the pooled set with
-#       state alpha's whole new batch removed -- giving E_alpha^-.  By the
-#       variational principle E_alpha^- >= E_0, and G_hat = (E_alpha^- - E_0) /
-#       n_alpha^{(r-1)} is the EXACT joint per-shot energy the batch bought.
-#       Unlike Variant 1 this captures redundancy / synergy WITHIN a batch
-#       (non-additive).  Cost: S reduced diagonalisations per round (one per
-#       state), embarrassingly parallel across alpha.
-#
-# Bookkeeping notes
-# -----------------
-# The StateSnapshot carries `seen_indices` (cumulative) and `samples_drawn`
-# (cumulative).  To recover N_alpha^{(r-1)} and n_alpha^{(r-1)} we diff against
-# the previous round's snapshot; those per-round deltas are tracked inside the
-# scorer's closure rather than by extending the dataclasses, so this remains a
-# purely additive change.
-#
-# T_{r-1} (the "t" in SW-UCB's ln t) is supplied exactly by the adaptive_sample
-# loop through ctx.extra['total_shots_so_far'].  A self-contained fallback is
-# kept for safety if the scorer is ever driven by an un-patched loop.
- 
- 
+# Rationale: rotting rewards as unseen support is depleted (Levine et al., 2017);
+# sliding-window confidence bonuses (Garivier & Moulines, 2011; Seznec et al., 2019).
+# These scores drive proportional allocation, rather than UCB1's arg-max rule.
+# Formula details: each scorer's docstring and docs/adaptive_scorer_gauge_and_floors.md.
+
 def _make_en_bandit_core(
     args,
     *,
@@ -1762,9 +1707,7 @@ def _make_en_bandit_core(
     def scorer(snap: "StateSnapshot", ctx: "GlobalContext") -> float:
         """Return SWO_alpha^{(r)} for state alpha in the upcoming round r."""
         if ctx.ground_state_energy is None:
-            # adaptive_sample falls back to the prior when the round-0
-            # diagonalisation has not run, so this scorer should never be
-            # invoked in that case -- but be defensive.
+            # Direct callers must supply a reference, as the round loop does.
             raise ValueError(
                 f"{name} scorer requires ground state energy in ctx "
                 "(set args.diagonalize_fn)"
@@ -2033,10 +1976,9 @@ def make_en_bandit_block_scorer(
  
     Note
     ----
-    args.diagonalize_fn (make_pyci_diagonalizer) rebuilds the PyCI Hamiltonian
-    from the FCIDUMP on every call.  For large S a diagonalize_fn that caches
-    the Hamiltonian object across calls would cut the per-round overhead
-    substantially; the scoring logic here is agnostic to that optimisation.
+    ``make_pyci_diagonalizer`` caches the Hamiltonian across calls. Reduced
+    leave-out bags use temporary wave functions and operators, preserving the
+    cumulative bag's incremental chain.
     """
     if args.diagonalize_fn is None:
         raise ValueError(
@@ -2224,9 +2166,10 @@ def make_en_bandit_loo_goodturing_scorer(
 
 def singlet_ground_state(op: Any, wfn: Any, ecore: float, *, tol: float = 1e-8,
                          c0: Optional[np.ndarray] = None) -> Tuple[float, np.ndarray]:
-    """Lowest singlet of H on the PyCI wave function ``wfn`` (operator ``op``, closed under S^2): the lowest root of
+    """Target the lowest singlet of H on ``wfn`` (operator ``op``, closed under S^2) using the lowest root of
     H + SPIN_PENALTY_HA S^2, dense below DENSE_SPIN_SOLVE_MAX_DETS determinants, else ARPACK from ``c0``. On a set closed
-    under S^2, H and S^2 commute, so the root is an exact eigenvector of H. Returns (<H> with ``ecore``, vector in PyCI's
+    under S^2, projected H and S^2 commute; the numerical root is a Ritz vector of projected H, within solver tolerance.
+    Returns (<H> with ``ecore``, vector in PyCI's
     phase convention). Raises SpinTargetingError when it cannot return a singlet (any failure of the solve is one).
     Not caught: ARPACK can stop on an excited singlet when the start has too little weight on the lowest one; the
     random part of the start (SINGLET_SOLVE_START_PERTURBATION) makes that unlikely, not impossible."""
@@ -2319,65 +2262,24 @@ def new_pyci_operator_without_growth_copies(ham: Any, wfn: Any) -> Any:
 
 
 def make_pyci_diagonalizer(fcidump_path: str, nelec: int, total_spin: Optional[int] = None):
-    """Returns ``(all_sds[, tol]) -> (E0, eigenvector)`` for ScorerArgs.diagonalize_fn.
+    """Return ``diagonalize(all_sds, tol=1e-8) -> (energy, vector)``.
 
+    ``all_sds`` is an ordered bag of triplets ``[[occ], [decimal], amp]``.
+    Energy includes the core constant; coefficients follow bag order in PyCI's
+    alpha-string-then-beta-string phase convention. Convert with
+    ``InterleavedDeterminantVector.from_pyci`` before interleaved contractions.
 
-    Incremental, warm-started PyCI ground-state diagonalizer.
+    The Hamiltonian is loaded once. A bag extending the cached bag as a prefix
+    grows the wave function and operator in place and warm-starts from the last
+    vector. Subsets and reordered bags use temporary wave functions/operators
+    with the same Hamiltonian, leaving the incremental chain intact. An unchanged
+    bag reuses its eigenpair. A failed incremental solve resets the chain.
 
-    The original implementation reloaded the FCIDUMP from disk and rebuilt the
-    FullCI wave function (and the sparse CI operator) from scratch on *every*
-    round, then ran a cold ARPACK solve from a random vector.  Across
-    ``n_rounds`` checkpoints that made the cost O(n_rounds * |bag_final|) and
-    left the diagonalization as a single-threaded serial bottleneck.
-
-    This version keeps three things alive in the closure across calls:
-
-      * ``ham``  -- loaded from the FCIDUMP exactly once;
-      * ``wfn``  -- the FullCI wave function, grown in place;
-      * ``op``   -- the sparse operator, extended in place via
-                    ``sparse_op.update`` (PyCI's HCI grow-and-resolve hook)
-                    rather than reconstructed.
-
-    so that when round ``r`` adds only a handful of determinants to the bag,
-    only those determinants are added and only their rows/columns of the CI
-    matrix are assembled.  The previous ground-state eigenvector is reused as
-    the Lanczos/ARPACK initial guess (``c0`` -- padded with zeros for the newly
-    added rows), which collapses the iteration count because successive rounds
-    perturb ``E0`` only slightly.
-
-    Fast (incremental) path -- taken iff the incoming ``all_sds`` is an
-    order-preserving *extension* of the cached determinant list (cached list is
-    a prefix of the incoming one).  This is exactly the monotonic growth the
-    adaptive loop's end-of-round call produces.
-
-    Cold path -- any other call: a strict subset, or a reordering, e.g. the
-    block leave-out scorer's reduced subspaces ``S \\ N_alpha``.  These are
-    diagonalized on a throwaway wave function that still *reuses the cached
-    Hamiltonian object*, so no FCIDUMP reload happens there either, and the
-    cached incremental chain is left untouched.
-
-    Determinant insertion order is preserved exactly, so the returned
-    eigenvector is indexed consistently with ``all_sds`` -- bit-for-bit the
-    same contract the original code exposed, which the EN / EN-bandit scorers
-    rely on when mapping bag positions to coefficients ``c_d = <d|psi_0>``.
-    The vector is in pyci's own (alpha-string x beta-string) phase convention;
-    anything contracting it with Helm_between_SDs elements converts it with
-    ``InterleavedDeterminantVector.from_pyci`` (psi0_referenced_angles does).  It is left in
-    pyci's convention here because it is also the warm-start seed and is
-    validated against ``sparse_op.matvec`` in bench_reallocation.py.
-
-    Parameters of the returned closure
-    ----------------------------------
-    all_sds : list
-        Determinant bag in the triplet format ``[[occ], [decimal], amp]``.
-    tol : float, optional (default 1e-8)
-        ARPACK convergence tolerance for this call.  The adaptive loop and the
-        block scorer pass ``ReoptScorerArgs.eigensolver_tol``.
-
-    ``diagonalize.start_from(bag_keys, energy, psi0)``: the first chain build starts from a saved round's eigenpair (a resumed run).
-
-    With ``total_spin`` (only 0) every solve returns the lowest singlet
-    (ground_state), so every set it is called on must be closed under S^2.
+    ``diagonalize.start_from(bag_keys, energy, psi0)`` supplies a saved eigenpair
+    for the first chain build; that build's bag must extend the saved bag.
+    With ``total_spin=0`` every bag must be closed under S^2; the solve uses a
+    finite spin penalty and checks <S^2>. Lowest-singlet convergence is not
+    guaranteed; see ``singlet_ground_state`` for failure modes.
     """
     import pyci
 

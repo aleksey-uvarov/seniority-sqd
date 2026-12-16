@@ -7,7 +7,7 @@
 # fixed-reference angles, 1e4-1e7 shots, 5 replicates with the same seeds (seed_salt "n2"), the same sweep root and UCSF cache.
 # The headline (sector admission, exact PT) and UCJ-SQD are read from that study's folders, not rerun. Declared before any run of
 # the two arms. A report of its own, because one report draws one uniform curve per seniority set. Not done for [2Fe-2S]: every
-# one of its 512 sectors has weight. Ledger: docs/unsolved/2026-11-16_final_policy_convergence.md, section 5.15.
+# one of its 512 sectors has weight. Ledger: docs/solved/2026-11-16_final_policy_convergence.md, section 5.15.
 
 [study]
 export_subspace_ground_states = true

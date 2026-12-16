@@ -319,6 +319,19 @@ def validate_config(config, n_orbitals, n_electrons):
                   "(mutually exclusive)")
             return False
 
+    determinant = config.get('theta_ref_determinant')
+    if determinant is not None:
+        if (config.get('pair_amplitude_source') != 'en-csf' or tref is not None
+                or config.get('theta_ref_hf') or config.get('sector_admission_scorer')
+                or config.get('seed_reference_determinant') or config.get('no_pairs')):
+            print('Invalid theta_ref_determinant: requires fixed-sector en-csf with no other reference')
+            return False
+        if (n_electrons % 2 or len(determinant) != n_orbitals or set(determinant) - set('2ab0')
+                or sum(c in '2a' for c in determinant) != n_electrons // 2
+                or sum(c in '2b' for c in determinant) != n_electrons // 2):
+            print('Invalid theta_ref_determinant: orbital count or singlet-Ms electron counts do not match')
+            return False
+
     # --supplement-en-by-mp2 restores the old (pre-fix) `pool`-tier fallback
     # (arctan of the plain MP2 pair amplitude) instead of the default
     # theta=0.0 for a (CSF,i,a) with no direct EN signal and no donor either.
@@ -446,6 +459,7 @@ _ROTATION_ONLY_PARAMS = frozenset({
 _ENCSF_ONLY_PARAMS = frozenset({
     'theta_ref_seniority',
     'theta_ref_hf',
+    'theta_ref_determinant',
     'supplement_en_by_mp2',
     'en_csf_angle_cap_magnitude',
 })
@@ -877,6 +891,8 @@ def main_command(config: Dict[str, Any], results_dir: Optional[str] = None) -> T
         unique_id_for_this_run += f"_tref{config['theta_ref_seniority']}"
     if config.get('theta_ref_hf'):
         unique_id_for_this_run += "_trefhf"
+    if config.get('theta_ref_determinant'):
+        unique_id_for_this_run += f"_trefdet{config['theta_ref_determinant']}"
     if config.get('supplement_en_by_mp2'):
         unique_id_for_this_run += "_suppmp2"
     if 'seed' in config and config['seed'] is not None:
@@ -919,6 +935,8 @@ def main_command(config: Dict[str, Any], results_dir: Optional[str] = None) -> T
     if (config.get('pair_amplitude_source') == 'en-csf'
             and config.get('theta_ref_seniority') not in (None, 'auto')):
         cmd.extend(['--theta_ref_seniority', str(config['theta_ref_seniority'])])
+    if config.get('theta_ref_determinant') is not None:
+        cmd.extend(['--theta_ref_determinant', config['theta_ref_determinant']])
     if config.get('eigensolver_tol') is not None:
         cmd.extend(['--eigensolver_tol', str(config['eigensolver_tol'])])
     if config.get('csf_span_weight_threshold') is not None:
@@ -1144,6 +1162,7 @@ def format_error_output(result: Dict[str, Any]) -> Dict[str, Any]:
             'mp2_ampld_thrsh': cfg.get('mp2_ampld_thrsh', 0.0),
             'pair_amplitude_source': cfg.get('pair_amplitude_source', 'mp2'),
             'theta_ref_seniority': cfg.get('theta_ref_seniority'),
+            'theta_ref_determinant': cfg.get('theta_ref_determinant'),
             'options': {k: v for k, v in cfg.items() if k in ['no_pairs', 'split_spins', 'enrich_samples', 'avo'] and v}
         }
     }
@@ -1291,7 +1310,7 @@ def config_to_key(config, include_seed=False):
     key_params = ['orbene_source', 'orbene_input', 'input_molecule', 'lowest_mo_csf', 'highest_mo_csf', 'lowest_mo_ucsf', 'highest_mo_ucsf',
                   'max_seniority', 'seniorities', 'shots', 'mp2_ampld_thrsh', 'no_pairs', 'split_spins',
                   'enrich_samples', 'avo', 'pair_amplitude_source', 'theta_ref_seniority',
-                  'theta_ref_hf', 'supplement_en_by_mp2',
+                  'theta_ref_hf', 'theta_ref_determinant', 'supplement_en_by_mp2',
                   'clairvoyant', 'clairvoyant_cutoff',
                   'approx_clairvoyance_exp', 'exp_gamma',
                   'approx_clairvoyance_boltzmann', 'boltzmann_beta',
@@ -1875,6 +1894,9 @@ Examples:
                             'active space. Only enters the grid when "en-csf" is among '
                             '--pair-amplitude-source, so it never multiplies mp2/en runs. '
                             'Mutually exclusive with --theta-ref-hf.')
+    parser.add_argument('--theta-ref-determinant', type=str, default=None,
+                       help='One literal 2/a/b/0 determinant as the fixed-sector en-csf angle reference; '
+                            'excludes the seniority/HF references and sector admission.')
     parser.add_argument('--theta-ref-hf', type=str, default='false',
                        help='Comma-separated true/false: use the literal single HF/Aufbau '
                             'determinant as en-csf psi_ref instead of diagonalizing a '
@@ -2356,6 +2378,8 @@ def build_param_ranges_from_args(args, n_orbitals: int) -> Dict[str, List[Any]]:
     if 'en-csf' in pair_amplitude_source_list:
         param_ranges['theta_ref_seniority'] = theta_ref_seniority_list
         param_ranges['theta_ref_hf'] = theta_ref_hf_list
+        if getattr(args, 'theta_ref_determinant', None) is not None:
+            param_ranges['theta_ref_determinant'] = [args.theta_ref_determinant]
         param_ranges['supplement_en_by_mp2'] = supplement_en_by_mp2_list
         if en_csf_angle_cap_magnitude_list is not None:
             param_ranges['en_csf_angle_cap_magnitude'] = en_csf_angle_cap_magnitude_list

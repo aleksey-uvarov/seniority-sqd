@@ -478,6 +478,20 @@ def test_hci_spin_completed_every_iteration_is_a_third_curve_with_its_own_cache_
         assert grown.call_count == 1          # the second call reads the cache
 
 
+def test_the_spin_completed_grid_runs_for_the_declared_seeds_only_and_the_other_kinds_for_every_seed(tmp_path):
+    # owner, 2026-12-11: [2Fe-2S] draws the spin-completed HCI curve for the AF seed only
+    from unittest import mock
+    from sqdlab import baselines
+    (tmp_path / 'csv').mkdir()
+    system = SimpleNamespace(frames={'HF': 'x'}, fcidump=lambda frame: 'FCIDUMP', af_blocks=((0,), (1,)))
+    study, refs = SimpleNamespace(systems={'1.10': system}), {'1.10': SimpleNamespace(energy=-1.1)}
+    settings = {'frames': ['HF'], 'af_valid_frames': ['HF'], 'eps': [1e-3], 'seeds': ['hf', 'af'], 'spin_completion_every_iteration_seeds': ['af']}
+    curve = pd.DataFrame({'num_sds': [5], 'energy': [-1.], 'eps': [1e-3], 'iteration': [0]})
+    with mock.patch.object(baselines, 'cached_curve', return_value=curve):
+        assert baselines.hci(study, settings, refs, tmp_path, spin='completed').seed.tolist() == ['af']
+        assert baselines.hci(study, settings, refs, tmp_path, spin='any').seed.tolist() == ['hf', 'af']
+
+
 GRID_STUDY = 'studies/n2_10o_rounds_and_shots_decided_during_the_run_grid.toml'
 
 

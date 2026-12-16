@@ -18,7 +18,7 @@ highest-scored state alone, so no state gets more than the fixed shots in a roun
 after the first round r >= 2 whose energy lowering
 E0_{r-1} - E0_r is below a threshold, or before a round in which no state is funded. Neither policy caps the shots or the
 rounds (owner, 2026-11-19). Plan and the numbers behind it:
-docs/unsolved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md.
+docs/solved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md.
 
 To add a rule: one function with the signature of the ones below and one entry in its table; its parameters as main.py
 arguments named after the policy (--shots_per_round_policy_<parameter>, --rounds_policy_<parameter>).

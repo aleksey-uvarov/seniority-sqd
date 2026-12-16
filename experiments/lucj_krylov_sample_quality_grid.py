@@ -127,7 +127,7 @@ def skqd_jobs():
                     arm = f"SKQD_{initial}_dt-{dt}_d{KRYLOV_DIMENSION}"
                     for shots in BUDGETS:
                         key = f"{arm}_{system}_rep{replicate}_shots{shots}"
-                        argv = [sys.executable, str(WORKTREE / "standard_skqd.py"), str(SYSTEMS[system]["fcidump"]),
+                        argv = [sys.executable, str(WORKTREE / "experiments" / "standard_skqd.py"), str(SYSTEMS[system]["fcidump"]),
                                 "--shots", str(shots), "--seed", str(seed), "--eigensolver_tol", EIGENSOLVER_TOL,
                                 "--split_spins", "--krylov_dimension", str(KRYLOV_DIMENSION), "--krylov_time_step", dt,
                                 "--krylov_initial_determinant", initial, "--krylov_state_cache_dir", str(cache),
@@ -154,9 +154,9 @@ def job_key(job):
 
 def provenance():
     head = subprocess.run(["git", "-C", str(WORKTREE), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    diff = subprocess.run(["git", "-C", str(WORKTREE), "diff", "HEAD", "--", "standard_sqd.py", "standard_skqd.py"],
+    diff = subprocess.run(["git", "-C", str(WORKTREE), "diff", "HEAD", "--", "standard_sqd.py", "experiments/standard_skqd.py"],
                           capture_output=True, text=True).stdout
-    untracked = subprocess.run(["git", "-C", str(WORKTREE), "status", "--porcelain", "--", "standard_skqd.py"],
+    untracked = subprocess.run(["git", "-C", str(WORKTREE), "status", "--porcelain", "--", "experiments/standard_skqd.py"],
                                capture_output=True, text=True).stdout.strip()
     return dict(git_commit=head, code_diff_sha256=hashlib.sha256(diff.encode()).hexdigest() if diff else None,
                 standard_skqd_untracked=untracked.startswith("??"))

@@ -19,6 +19,15 @@ def test_results_tag_matches_driver():
         assert results_tag(Path(name)) == extract_stretch_distance(Path(name)), name
 
 
+def test_angle_reference_determinant_does_not_claim_a_round_filename_token():
+    from sqdlab.registry import KNOBS, in_round_stem
+    assert not in_round_stem(KNOBS['theta_ref_determinant'], 'en')
+    name = ('round_history_fe2s2_10e10o_casscf_FCIDUMP_csf0-9_ucsf0-9_sen10_shotsbmax1000'
+            '_uniform_adaptive_scoreren_expl0.0_adapt1.0_roundsdE1e-12_tol1e-08_enrichrounds_spinS0_noqsenseamp.csv')
+    parsed = parse_round_file(name)
+    assert parsed is not None and parsed['method'] == 'en'
+
+
 def test_locate_sample_pp_and_regenerated_pp(tmp_path):
     base = tmp_path / "n2_1_10" / "replicate_3" / "en" / "Results_1.10A_stretch"
     sample = locate(tmp_path, base / "a.jsonl")

@@ -3,7 +3,7 @@
 Owner, 2026-11-18: "let's try to figure out why adaptive sampling plus adaptive sector selection plateaus". The curve in
 question: sector admission (D_res > 1e-6 Ha²) with exact PT shot allocation, R = 5, π/5, Fermi order, in
 `results/fe2s2/final_improved_supercharged_end_to_end/`: 0.461, 0.127, 0.098, 0.095, 0.095 mHa at 1e3-1e7 shots, 18,652
-determinants from 1e6. Ledger: `docs/unsolved/2026-11-16_final_policy_convergence.md` §5.12.
+determinants from 1e6. Ledger: `docs/solved/2026-11-16_final_policy_convergence.md` §5.12.
 
 ## Part 1: exact, offline (`analyze_plateau.py`, no sampling; written before its numbers were seen except for one cell)
 

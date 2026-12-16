@@ -1,5 +1,5 @@
 """sqdlab.error_bound, the kernel of the bound on a run's error at probability 1 - gamma (plan
-docs/unsolved/plan_2026-11-23_error_bound_delta_gamma.md).
+docs/solved/plan_2026-11-23_error_bound_delta_gamma.md).
 
 Checked:
 - the miss probabilities of configurations against prod (1 - P_C)^shots by hand, an undrawable and a certain configuration;

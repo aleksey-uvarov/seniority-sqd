@@ -1,5 +1,5 @@
 # Sector growth on N2 (10e,14o), declared 2026-10-06 before the runs (branch sector-growth). The 10o counterpart (studies/n2_sector_growth.toml) was dropped on 2026-10-06; same mechanism
-# (docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md, "14-orbital addendum"): round 1 allocates only over the states of the initial seniority sectors, the active set grows by the
+# (docs/solved/2026-10-06_n2_14o_window_floor_and_sector_growth.md, "14-orbital addendum"): round 1 allocates only over the states of the initial seniority sectors, the active set grows by the
 # sectors 2 above and below at the start of rounds 2 and 3; each expansion adds every sector within 4 of an active one ({0} -> {0, 2, 4} -> {0, 2, 4, 6, 8}). Initial sectors {0} at 1.10 and 1.50 A, {0, 2, 4} at 2.50 A (owner, from the 14o exact ground state).
 # Window 0-9 (owner's choice), pair window 0-13, seniority set 0-2-4-6, exact PT without amplitude access and uniform over the active states, R = 3 and 9, round-1 share
 # even / 10 % / 25 %, 1e4 to 1e7 shots, ONE replicate (owner: compute). The no-growth baseline (exact PT, R = 3 and 9, and non-adaptive uniform) is run in the same study at all
@@ -41,7 +41,7 @@ HF = "hamiltonians/N2_at_different_stretch_distances/14o/minimal_examples_no_che
 # retired on 2026-10-07: growth switched on by initial_sectors alone, sector_expansions, and first_round_share. In today's options each
 # growth arm is --gradual_sector_growth with the same initial sectors and sector_step 4 (growth now runs until every sector of 0-2-4-6
 # is active, which here is the same per round as the two expansions that ran), and first_round_share f is first_round_uniform_frac f
-# (docs/unsolved/plan_2026-10-06_unify_first_round_share.md, sections 2 and 9).
+# (docs/solved/plan_2026-10-06_unify_first_round_share.md, sections 2 and 9).
 [[experiment]]
 dir = "experiments/N2_14o_sweep_sector_growth/n2_14o_sector_growth_HF_sen0-2-4-6_angles-en-csf_window1_noenrichrounds_enrich_nosplitspins_pprot-analytical_max20_baseline"
 generate = false
@@ -546,7 +546,7 @@ eps = [0.01, 0.003, 0.001, 0.0003, 0.0001]
 seeds = ["hf"]
 af_valid_frames = []
 
-# ── analysis declarations (before the data; docs/unsolved/2026-10-06_n2_14o_window_floor_and_sector_growth.md) ──────────────────────────────
+# ── analysis declarations (before the data; docs/solved/2026-10-06_n2_14o_window_floor_and_sector_growth.md) ──────────────────────────────
 # A figure draws each level of a factor from ONE experiment, so every contrast names one round-1 share through round1_share ("none" = a run without growth, "even" = growth with the even split).
 # Growth against no growth (the question): pairs on system, R, budget and replicate; the growth arm differs from its baseline in the growth knobs, which are not matched on.
 

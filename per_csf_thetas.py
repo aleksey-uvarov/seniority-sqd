@@ -43,7 +43,7 @@ first-order prediction whenever |c2| > |c1|, even with both far below 1
 (H6 with psi_0 angles: c1 = 5e-4, c2 = 1.2e-2).  It was chosen on the
 energies, one replicate: capping every angle lowered the spin-targeted
 N2 14o error at 1.10 / 1.50 A and left 2.50 A unchanged after the rotation
-(docs/unsolved/2026-10-18_psi0_referenced_angles.md § 7.3, § 7.5); the
+(docs/solved/2026-10-18_psi0_referenced_angles.md § 7.3, § 7.5); the
 uncapped closed-shell angles had 122 above pi/4 at 2.50 A, up to 1.56 rad.  It caps
 each pair's angle, not the weight left on Phi, which with several pairs is
 prod cos(theta_I) (see "Known limitation").  The cap is applied to the angle

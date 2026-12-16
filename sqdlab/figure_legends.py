@@ -89,7 +89,7 @@ LEGEND_WIDTHS = (.94, .85, .75, .65, .55, .45, .35, .3, .26, .22)
 
 
 def grouped(fig: Figure, *, enlarge: bool = False, column_counts: tuple[int, ...] | None = None, at_most_the_axis_labels: bool = False,
-            finer_sizes: bool = False) -> bool:
+            finer_sizes: bool = False, corner_groups: plots.CornerGroups | None = None) -> bool:
     """Place the largest clear grouped legend inside the original-sized figure.
 
     Figure dimensions, axis/title/tick fonts, inset positions and data limits stay
@@ -108,6 +108,6 @@ def grouped(fig: Figure, *, enlarge: bool = False, column_counts: tuple[int, ...
     widths = tuple(np.linspace(.94, .22, 37)) if enlarge else LEGEND_WIDTHS
     if plots.legend_into_a_panel(fig, size_factors=sizes, width_fractions=widths,
                                 avoid_error_bars=True, compact_spacing=True,
-                                label_spacing=.1 if enlarge else None, column_counts=column_counts):
+                                label_spacing=.1 if enlarge else None, column_counts=column_counts, corner_groups=corner_groups):
         return True
     raise RuntimeError('No clear in-panel legend placement at the original figure dimensions.')

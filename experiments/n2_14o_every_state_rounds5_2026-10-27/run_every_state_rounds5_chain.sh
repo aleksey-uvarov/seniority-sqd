@@ -1,6 +1,6 @@
 #!/bin/zsh
 # R = 5 for the every-state-from-round-1 arm (the fixed-sector curve) of studies/n2_14o_window0-13_end_to_end.toml, exact PT without
-# amplitude access, 1e5-1e7: docs/unsolved/pending_experiments.md entry 4 (owner, 2026-10-27: tonight, 3 at once, monitor memory).
+# amplitude access, 1e5-1e7: docs/unsolved/extensions_and_future_plans/pending_experiments.md entry 4 (owner, 2026-10-27: tonight, 3 at once, monitor memory).
 # The study's experiment now has rounds = [3, 5] and max_concurrent = 3 (one main.py per geometry); the grid script resumes per cell,
 # so only the 9 R = 5 cells run. No report here: [benchmark.fixed_sectors] rounds and the report wait for the results.
 # Unattended: start experiments/psi0_referenced_angles_analysis_2026-10-20/memory_guard.sh with this script's pid. caffeinate keeps

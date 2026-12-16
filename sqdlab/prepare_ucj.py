@@ -46,7 +46,7 @@ def load_preparation(bundle: str | Path, fcidump: str | Path, *, allow_nonconver
 def prepare(fcidump: str | Path, cache_dir: str | Path, reference: str, *, allow_nonconverged: bool = False) -> Path:
     """One cached initialization per Hamiltonian/reference, shared by all replicates."""
     from pyscf.tools import fcidump as fd
-    from make_fcidump_and_ccsd import freeze_reference_from_fcidump, run_ccsd
+    from hamiltonians.make_fcidump_and_ccsd import freeze_reference_from_fcidump, run_ccsd
 
     if reference not in ('input', 'hf'):
         raise ValueError('CCSD reference must be input or hf')

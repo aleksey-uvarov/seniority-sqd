@@ -1015,7 +1015,7 @@ def bound_lines(ax: Axes, runs: pd.DataFrame, name: str, factor: Mapping[str, An
 def bound_text(bounds: pd.DataFrame) -> str:
     """The caption sentences of the bound's lines (sqdlab.error_bound_runs)."""
     done = bounds['issue'].isna() if 'issue' in bounds else pd.Series(True, index=bounds.index)
-    return ('The bound\'s lines (owner, 2026-11-23; docs/unsolved/2026-11-23_error_bound_delta_gamma.md), every run\'s own estimate, '
+    return ('The bound\'s lines (owner, 2026-11-23; docs/solved/2026-11-23_error_bound_delta_gamma.md), every run\'s own estimate, '
             'computed from the run alone without FCI: dotted, in each level\'s colour, the admission term $E_\\mathrm{adm}$, the geometric '
             'mean over the level\'s runs of their certificate $\\sum_S D_\\mathrm{res}(S)/\\Delta_S$ over the sectors never admitted (a black '
             'line at $10^{-8}$ Ha where most runs fall below it); dashed, open markers, the bound $E_\\mathrm{adm} + Q_{1-\\gamma}$ of the same runs at '

@@ -79,9 +79,14 @@ not help still stands. That was the right observation with the wrong cause.
 adapter, its vector doubles as the next call's warm-start seed, and
 `benchmark_parallelizations/bench_reallocation.py` checks that vector against
 `sparse_op.matvec`. The conversion happens where the two conventions actually
-meet: `make_en_scorer` multiplies a *copy* of the vector by D before contracting
-it with Helm elements. The closed-form `loo` (§2) only uses c_d², so it needs no
-conversion. `block` only uses energies.
+meet: current residual builders convert their PyCI operator products to the
+interleaved convention, and `InterleavedDeterminantVector.from_pyci` converts
+vectors used by the angle builder. `make_en_scorer` reads squared couplings
+from `round_residual_outside_bag`, shared with sector admission; it no longer
+contracts the vector with Helm elements itself. `en_config` and `residual_norm`
+use a separate residual pass over the active states' unseen supports. The
+closed-form `loo` (§2) only uses c_d², so it needs no conversion. `block` only
+uses energies.
 
 Any future code that combines a pyci vector with `Helm_between_SDs` (or other
 `utilcsf` matrix elements) must apply `pyci_to_interleaved_phase` too.
@@ -129,8 +134,10 @@ What changed in practice:
 
 Two structural facts follow from d ∈ S:
 
-- h_dd ≥ E0 always, because h_dd is a Rayleigh quotient on S. A negative
-  h_dd − E0 can only be solver noise, so it is clamped with `max(·, 0)`.
+- If E0 is the unrestricted lowest root on S, h_dd ≥ E0 by the variational
+  principle. The implementation clamps negative h_dd − E0 with `max(·, 0)`.
+  For a singlet-targeted reference this inequality need not hold: a determinant
+  can mix spins, so the clamp can remove physical contributions (bug ledger O-22).
 - 1 − c_d² → 0 only when d is essentially the whole wavefunction. In that case
   h_dd − E0 → 0 too, q_d is 0/0, and its numerical value is noise. Such a d
   contributes nothing (`DIV_GUARD`). This is the same policy the block scorer
@@ -153,7 +160,7 @@ of guard fails in:
 | knob | compares | used in |
 |---|---|---|
 | `P_MIN = 1e-16` | sampling probability of an unseen determinant | candidate selection (`ReoptScorerArgs.p_min` defaults to it) |
-| `COEFF_CUTOFF = 1e-13` | \|c_d′\| of a bag determinant (normalised vector, so ≈ relative to max\|c\|) | `en` coupling sum |
+| `COEFF_CUTOFF = 1e-13` | \|c_d′\| of a bag determinant (normalised vector, so ≈ relative to max\|c\|) | angle-reference construction (`psi0_referenced_angles`); not the current `en` residual |
 | `DIV_GUARD = 1e-13` | a denominator that should be positive (h_ii − E0, 1 − c_d²) | `en` intruder skip; `loo` d ≈ ψ0 skip |
 
 Since this note (2026-10-22): with `--enforce_spin_symmetry` (2026-10-15) ψ0 is the bag's lowest singlet, which can be an excited
@@ -161,7 +168,7 @@ root of the bag, so h_dd ≥ E0 no longer holds for every bag determinant and th
 O-22). `P_MIN` is applied only with amplitude access; without it every out-of-bag determinant of a state's list counts, zero-amplitude
 ones included (O-33).
 
-What happened to each old guard:
+Historical guard changes (the `en` coupling-sum entries predate the residual-based implementation):
 
 | old | new |
 |---|---|

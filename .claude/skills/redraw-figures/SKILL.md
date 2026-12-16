@@ -43,6 +43,7 @@ The redraw happens in place:
 - Nothing is removed, and the tables, README and `all_figures.tex` stay as they are.
 - A figure the owner moved into `didnt_make_the_final_cut/` is written there.
 - It refuses when the CSVs are older than the run records. Then the full report is needed; ask first.
+- A full report, or a caption redraw without `--families`, deletes `figures/` and every `didnt_make_the_final_cut/` in it. Afterwards, move the non-manuscript figures back as the table in `docs/20_CODE__ARCHITECTURE.md` ("Manuscript figures and `didnt_make_the_final_cut/`") says.
 - `ablation_sampling_figures` also rewrites its two `*_sampling_*.csv` files.
 
 ## 3. Check and report

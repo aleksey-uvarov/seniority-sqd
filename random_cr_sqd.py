@@ -146,7 +146,8 @@ def recovered_configurations(pool_bits, pool_probs, occupancies_alpha_beta, nele
 def run_random_configuration_recovery(fcidump, *, shots, seed, cr_iterations, carryover_threshold, include_reference,
                                       ref_orbitals, fci_energy, davidson_tol, davidson_max_cycle, keep_strings=False,
                                       pool_alpha_and_beta_strings=False, diagonalize_in_the_span_of_the_configurations_only=False,
-                                      soft_singlet_penalty: Optional[float] = DEFAULT_SOFT_SINGLET_PENALTY):
+                                      soft_singlet_penalty: Optional[float] = DEFAULT_SOFT_SINGLET_PENALTY,
+                                      reference_determinant: Optional[str] = None):
     """The whole baseline for one FCIDUMP and seed: the CSV rows of iterations 0..cr_iterations and, with
     ``keep_strings``, each iteration's (strs_a, strs_b, e) for checks (otherwise an empty list); with the span option,
     (alpha, beta, e, (occ_alpha, occ_beta)) per iteration, one alpha and beta string per determinant.
@@ -181,6 +182,15 @@ def run_random_configuration_recovery(fcidump, *, shots, seed, cr_iterations, ca
         raise ValueError("the span of the configurations and the pooled product of strings exclude each other")
     if span_only and carryover_threshold is not None:
         raise ValueError("a carryover carries strings into a product space; the span option diagonalizes configurations only")
+    if reference_determinant is not None:
+        if not include_reference or ref_orbitals is not None:
+            raise ValueError("reference_determinant needs include_reference and excludes ref_orbitals")
+        if len(reference_determinant) != norb or set(reference_determinant) - set("2ab0"):
+            raise ValueError("reference_determinant needs one of 2, a, b, 0 per spatial orbital")
+        ref_a = sum(1 << i for i, char in enumerate(reference_determinant) if char in "2a")
+        ref_b = sum(1 << i for i, char in enumerate(reference_determinant) if char in "2b")
+        if (ref_a.bit_count(), ref_b.bit_count()) != nelec:
+            raise ValueError(f"reference_determinant has the wrong alpha/beta electron counts; expected {nelec}")
     if soft_singlet_penalty is not None and not soft_singlet_penalty >= 0:
         raise ValueError(f"the soft singlet penalty must be >= 0 (Ha), got {soft_singlet_penalty}")
     soft_singlet_penalty = soft_singlet_penalty or None            # 0: the lowest root of any spin
@@ -201,13 +211,15 @@ def run_random_configuration_recovery(fcidump, *, shots, seed, cr_iterations, ca
 
     if not include_reference:
         ref_x = None
+    elif reference_determinant is not None:
+        ref_x = np.uint64((ref_b << norb) | ref_a)
     else:
         occ = list(range(max(nelec))) if ref_orbitals is None else list(ref_orbitals)
         ref_a = sum(1 << i for i in occ[: nelec[0]])
         ref_b = sum(1 << i for i in occ[: nelec[1]])
         ref_x = np.uint64((ref_b << norb) | ref_a)
 
-    # Append HF as one extra raw configuration (paper's choice). Without subsampling it
+    # Append the reference as one extra raw configuration. Without subsampling it
     # is always kept: it has the right Hamming weights, so recovery never changes it.
     pool_x, pool_counts = raw_x, raw_counts.astype(float)
     hf_was_sampled = bool(ref_x is not None and np.isin(ref_x, raw_x))
@@ -225,6 +237,11 @@ def run_random_configuration_recovery(fcidump, *, shots, seed, cr_iterations, ca
         SDs_sampled=len(raw_x),                    # distinct raw configurations, any weight
         SDs_valid=int(valid.sum()),                # distinct raw configurations, correct weights
     )
+    if reference_determinant is not None:
+        # Keep old CSV schemas and numerical paths unchanged unless this option is used.
+        base.update(include_hf=False, hf_was_sampled=False, include_reference=True,
+                    reference_determinant=reference_determinant,
+                    reference_was_sampled=hf_was_sampled)
     if pool_alpha_and_beta_strings:                # a column of its own only when on: rows of the default are unchanged
         base["pool_alpha_and_beta_strings"] = True
     if span_only:                                  # likewise
@@ -319,6 +336,9 @@ def main():
     p.add_argument("--ref_orbitals", type=str, default=None,
                    help="Comma-separated occupied spatial orbitals of the reference "
                         "(same for alpha and beta). Default: aufbau 0..n-1")
+    p.add_argument("--reference_determinant", type=str, default=None,
+                   help="Appended reference, one character per spatial orbital (2, a, b, 0), e.g. aaaaabbbbb for "
+                        "antiferromagnetic Fe2S2. Excludes --ref_orbitals and --no_hf. Does not spin-complete the sample.")
     p.add_argument("--fci_energy", type=float, default=None, help="Optional, for an error column")
     p.add_argument("--davidson_tol", type=float, default=None,
                    help="Davidson convergence tolerance (default: PySCF's, as in standard_sqd.py); with the span option the "
@@ -343,6 +363,8 @@ def main():
     args = p.parse_args()
     if args.diagonalize_in_the_span_of_the_configurations_only and args.pool_alpha_and_beta_strings:
         p.error("--diagonalize_in_the_span_of_the_configurations_only and --pool_alpha_and_beta_strings exclude each other")
+    if args.reference_determinant is not None and (args.ref_orbitals is not None or args.no_hf):
+        p.error("--reference_determinant excludes --ref_orbitals and --no_hf")
     soft_singlet_penalty = resolved_soft_singlet_penalty(args.soft_singlet_penalty)
 
     rows, _ = run_random_configuration_recovery(
@@ -352,7 +374,7 @@ def main():
         fci_energy=args.fci_energy, davidson_tol=args.davidson_tol, davidson_max_cycle=args.davidson_max_cycle,
         pool_alpha_and_beta_strings=args.pool_alpha_and_beta_strings,
         diagonalize_in_the_span_of_the_configurations_only=args.diagonalize_in_the_span_of_the_configurations_only,
-        soft_singlet_penalty=soft_singlet_penalty)
+        soft_singlet_penalty=soft_singlet_penalty, reference_determinant=args.reference_determinant)
 
     append_rows(args.output, rows)
 

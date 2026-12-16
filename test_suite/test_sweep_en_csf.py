@@ -243,6 +243,16 @@ def test_cmd_forwards_source_and_reference_sector(molecule, captured_cmd):
     assert cmd[cmd.index("--theta_ref_seniority") + 1] == "6"
 
 
+def test_literal_angle_reference_reaches_command_and_has_a_distinct_resume_key(molecule, captured_cmd):
+    cmd = _run(molecule, captured_cmd, theta_ref_determinant="aaabbb")
+    assert cmd[cmd.index("--theta_ref_determinant") + 1] == "aaabbb"
+    base = _cfg(theta_ref_determinant="aaabbb")
+    assert sw.validate_config(base, 6, 6)
+    assert sw.config_to_key(base) != sw.config_to_key(_cfg(theta_ref_seniority=6))
+    assert not sw.validate_config({**base, "theta_ref_seniority": 6}, 6, 6)
+    assert not sw.validate_config({**base, "theta_ref_determinant": "aaaabb"}, 6, 6)
+
+
 def test_cmd_omits_reference_sector_when_auto(molecule, captured_cmd):
     """main.py resolves an omitted flag to the active space's maximum, so
     'auto' must be forwarded as absence, not as the string 'auto'."""

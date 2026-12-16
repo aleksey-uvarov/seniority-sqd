@@ -37,7 +37,7 @@
 # MEMORY. A Trillium CPU node has 768 GiB, ~755 GiB usable (Trillium Quickstart); jobs get whole nodes. Laptop: ~16 kB per bag
 # determinant at the solve's peak without kept couplings (3.14M determinants, 51 GB); with the 64 GiB of couplings per run, the
 # four runs' bags can sum to ~24M determinants. epsilon_2 = 3e-4 admits ~6x the sectors of 1e-3 per round (laptop round 6
-# scores) and b = 1e6 draws 10x the shots, so the (1e6, 3e-4) run should reach the node's memory first. The guard predicts each
+# scores); b = 1e6 gives 10x the shots at fixed scores (trajectories then diverge), so (1e6, 3e-4) is expected to reach memory first. The guard predicts each
 # run's next bag from its last bag ratio and its peak from its last solved round, and stops the largest predicted peak after its
 # round in progress when the four would pass 85 % of the node; such a run is finished ("memory"), not resumed. A solve that
 # fails anyway (MemoryError) ends the run with its outputs (no_ground_state); only the kernel's OOM killer loses one.
@@ -91,6 +91,8 @@ python -c "import fcntl, sys; fcntl.flock(open(sys.argv[1], 'w'), fcntl.LOCK_EX 
     env | grep -E '_NUM_THREADS|NUMPY_MADVISE' | sort
     python --version; pip freeze
 } > "$REPLICATE_DIR/provenance_$SLURM_JOB_ID.txt"
+git diff --binary HEAD > "$REPLICATE_DIR/source_changes_$SLURM_JOB_ID.patch"
+sha256sum "$FCIDUMP" > "$REPLICATE_DIR/hamiltonian_$SLURM_JOB_ID.sha256"
 # strict overcommit counts O-69's reserved (untouched) operator room: solves would fail at a much smaller bag
 [[ $(cat /proc/sys/vm/overcommit_memory) == 2 ]] && echo "WARNING: vm.overcommit_memory = 2; O-69 reservations may fail early"
 
@@ -163,6 +165,12 @@ for i in "${!PIDS[@]}"; do
     wait "${PIDS[$i]}"
     CELL=${CELLS[$i]}; PART_DIR=${PARTS[$i]}; NAME=$(basename "$CELL")
     ENDS=$(grep -o 'run ends after round [0-9]*: [a-z_]*' "$PART_DIR/main.stdout" | tail -1)
+    # The stop line precedes exports. A failed export must remain retryable even after that line.
+    if [[ $(cat "$PART_DIR/exit_code" 2>/dev/null) != 0 ]]; then
+        echo "$(basename "$PART_DIR") exit $(cat "$PART_DIR/exit_code" 2>/dev/null)" >> "$CELL/crashed_parts"
+        echo "[$NAME] failed before exports completed: ${ENDS:-no end line}"
+        continue
+    fi
     case "$ENDS" in
         *stop_file)
             if grep -q '^memory' "$CELL/stopped_by_guard" 2>/dev/null; then cp "$CELL/stopped_by_guard" "$CELL/finished"

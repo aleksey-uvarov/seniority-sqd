@@ -26,7 +26,7 @@
 # angles (exact PT, R = 3, 1e5-1e7); the UCJ-SQD runs of the window 0-9 study join the benchmark figures (read only, as in
 # studies/n2_14o_window0-13_growth.toml; UCJ has no 1e8 points). At 1e7 the bag is 19-24 % of the admitted states' determinants, so 1e8
 # is not saturated.
-# Extended 2026-10-23 (owner; docs/unsolved/pending_experiments.md entry 2), same sweep root: R = 5 next to R = 3 in both D_res > 1e-6
+# Extended 2026-10-23 (owner; docs/unsolved/extensions_and_future_plans/pending_experiments.md entry 2), same sweep root: R = 5 next to R = 3 in both D_res > 1e-6
 # arms, exact PT only (method_knobs.en), 1e5-1e8. Owner's hypothesis: five rounds bring the headline to chemical accuracy at 2.50 A
 # (1.90 mHa at R = 3, 1e8). At R = 3 most admitted states get a single round of shots (835-1,131 admitted after round 3, fixed, 1e7).
 # Replicates 2 and 3 (owner, 2026-10-23 afternoon), psi_0 angles, exact PT only: D_res > 1e-6 at R = 3 and 5 and D_res > 1e-7 at

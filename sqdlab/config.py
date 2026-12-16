@@ -580,7 +580,13 @@ FIGURES_A_STUDY_MAY_LEAVE_OUT = ("inset_variants", "one_hyperparameter_at_a_time
 def _check_benchmark_figures(raw: Mapping[str, Any], tags: set[str]) -> None:
     """Check ``[benchmark.figures]``."""
     figures = _check_keys(raw, "benchmark.figures", (), ("by_angles", "by_scorer", "filter", "drop_replicate_points", "font_scale", "spin_tags", "hyperparameter_twin_axes", "caption_legends",
-                                                       *FIGURES_A_STUDY_MAY_LEAVE_OUT))
+                                                       "dimension_hci_legend_lower_left_others_upper_right", *FIGURES_A_STUDY_MAY_LEAVE_OUT))
+    # owner, 2026-12-11: the benchmark figures versus dimension with two legends, HCI at lower left and every other curve at upper right
+    two_legends = figures.get("dimension_hci_legend_lower_left_others_upper_right", False)
+    if not isinstance(two_legends, bool):
+        raise ConfigError("benchmark.figures.dimension_hci_legend_lower_left_others_upper_right must be true or false")
+    if two_legends and "dimension_columns" in figures.get("caption_legends", {}):
+        raise ConfigError("benchmark.figures.dimension_hci_legend_lower_left_others_upper_right replaces caption_legends.dimension_columns: set one")
     # dimension_enlarge, dimension_reference_label_scale: the enlarge search and larger reference-line names, versus dimension only
     legends = _check_keys(figures.get("caption_legends", {}), "benchmark.figures.caption_legends", (),
                           ("enlarge", "dimension_columns", "ablation_of_the_method_larger_text", "dimension_enlarge", "dimension_reference_label_scale",
@@ -662,7 +668,7 @@ def _check_benchmark_ucj(benchmark: Mapping[str, Any]) -> None:
 def _check_benchmark_hci(raw: Mapping[str, Any], frames: set[str]) -> None:
     """Check ``[benchmark.hci]``: its thresholds, frames and seeds."""
     hci = _check_keys(raw, "benchmark.hci", ("frames", "eps"), ("seeds", "af_valid_frames", "tol", "lines", "labelled_eps", "singlet",
-                                                                  "spin_completion_every_iteration", "spin_table"))
+                                                                  "spin_completion_every_iteration", "spin_completion_every_iteration_seeds", "spin_table"))
     if not isinstance(hci.get("singlet", False), bool):
         raise ConfigError("benchmark.hci.singlet must be true or false (true: the grid also with the singlet enforced, drawn beside it)")
     if not isinstance(hci.get("spin_completion_every_iteration", False), bool):
@@ -684,6 +690,10 @@ def _check_benchmark_hci(raw: Mapping[str, Any], frames: set[str]) -> None:
             raise ConfigError(f"benchmark.hci.{key}: {unknown} are not frames of any system")
     if set(hci.get("seeds", ("hf", "af"))) - {"hf", "af"}:
         raise ConfigError("benchmark.hci.seeds: use 'hf' and/or 'af'")
+    # owner, 2026-12-11: the spin-completed grid for some seeds only ([2Fe-2S]: AF); every seed by default
+    completed_seeds = hci.get("spin_completion_every_iteration_seeds", list(hci.get("seeds", ("hf", "af"))))
+    if not (isinstance(completed_seeds, list) and completed_seeds and set(completed_seeds) <= set(hci.get("seeds", ("hf", "af")))):
+        raise ConfigError("benchmark.hci.spin_completion_every_iteration_seeds: a non-empty list of seeds from benchmark.hci.seeds")
 
 
 def _check_benchmark(raw: Mapping[str, Any], frames: set[str], tags: set[str], conditions: set[str] | None) -> None:
