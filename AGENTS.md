@@ -15,6 +15,11 @@
   reference values, or expensive caches to make verification convenient.
 - Before large sweeps or accelerator/cloud jobs, establish the intended compute
   budget from the task; ordinary local checks need no extra approval.
+- Never request more wall time (`--time`) than the job will take. Estimate it from
+  probes or earlier runs of the same calls, add a modest margin, and record the
+  estimate and its basis in the job script header. When the cost of a step is
+  unknown, probe it first or split the work into shorter jobs. Do not use a
+  generous ceiling such as 24 h as a default.
 
 ## Research and code quality
 - Preserve established units, conventions, approximation assumptions, and numerical

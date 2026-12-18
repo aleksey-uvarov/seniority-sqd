@@ -1,5 +1,7 @@
 import os
 import csv
+import shutil
+import contextlib
 import time
 import sqd
 import argparse
@@ -740,6 +742,16 @@ SCORERS_WRITING_DIAGNOSTICS = ("en", "en_config", "residual_norm", "residual_nor
 # that end a run by a threshold can refuse them)
 DEFAULT_SHOTS = 10000
 DEFAULT_ADAPTIVE_N_ROUNDS = 4
+
+
+ROUNDS_SO_FAR = "rounds_so_far"   # <output_dir>/rounds_so_far: the round files after every round, until the run's end
+
+
+def writes_the_rounds_so_far(args: Any) -> bool:
+    """The run writes its round files after every round (<output_dir>/rounds_so_far): a sampling run whose rounds end by the
+    threshold and that exports the files a resume reads (--export_round_history, --export_subspace_ground_states)."""
+    return (args.adaptive_sampling and not args.read_only and ends_by_a_threshold(args) and args.export_round_history
+            and args.export_subspace_ground_states)
 
 
 def ends_by_a_threshold(args: Any) -> bool:
@@ -2525,6 +2537,47 @@ if __name__=="__main__":
                     bag_size=len(bag), coefficients=np.array(coefficients, dtype=float),
                     active_uids=np.array(active_uids, dtype=str), active_shots=np.array(shots, dtype=np.int64)))
 
+            def write_round_files(directory, history, summary, bag):
+                # the files a resume reads (rounds_of_a_saved_run): round_history, round_summary, scorer_diagnostics and
+                # round_psi0, as they stand; the final export and the per-round snapshot both write them with this
+                stem = export_file_stem(args)
+                if args.export_round_history:
+                    write_round_history(history, directory, f"round_history{stem}.csv")
+                    write_round_summary(summary, directory, f"round_summary{stem}.csv")
+                    if getattr(scorer, "diagnostics", None):
+                        write_scorer_diagnostics(scorer.diagnostics, directory, f"scorer_diagnostics{stem}.csv")
+                if round_ground_states:
+                    # one file per cell, like the other round files (and as short: names reach the 255-byte limit): the
+                    # last kept round's bag once, then per round its size, E0 and psi_0 on it, and its active states and shots
+                    alpha, beta = determinant_strings(bag[:round_ground_states[-1]["bag_size"]])
+                    per_round = {f"{name}_round{state['round']}": state[name] for state in round_ground_states
+                                 for name in ("coefficients", "active_uids", "active_shots")}
+                    write_subspace_ground_state(
+                        directory, f"round_psi0{stem}.npz", fcidump=args.input, norb=obt_spatial.shape[0],
+                        alpha_strings=alpha, beta_strings=beta, first_drawn_round=np.array(first_drawn_round[:len(alpha)]),
+                        **{name: np.array([state[name] for state in round_ground_states])
+                           for name in ("round", "energy", "eigensolver_tol", "bag_size")},
+                        **per_round)
+
+            def write_the_rounds_so_far(*, round, round_history, round_summary, bag):
+                # after every round, the round files in <output_dir>/rounds_so_far, so a run cut by its wall time (main.py
+                # writes its outputs when the rounds end) resumes from its round_psi0 file there. Written into
+                # rounds_so_far.writing and swapped in: a kill during the write leaves the previous round's files (in
+                # rounds_so_far, or in rounds_so_far.old if it fell between the two renames). Removed once the run's own
+                # outputs are written.
+                t0 = time.perf_counter()
+                final = os.path.join(args.output_dir, ROUNDS_SO_FAR)
+                writing, old = final + ".writing", final + ".old"
+                for stale in (writing, old):
+                    shutil.rmtree(stale, ignore_errors=True)
+                with open(os.devnull, "w") as quiet, contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
+                    write_round_files(writing, round_history, round_summary, bag)
+                if os.path.isdir(final):
+                    os.replace(final, old)
+                os.replace(writing, final)
+                shutil.rmtree(old, ignore_errors=True)
+                print(f"[ROUND FILES] round {round} written to {final} ({time.perf_counter() - t0:.1f} s)", file=sys.stderr)
+
             saved_rounds = None
             if args.resume_after_the_rounds_in_round_psi0_file is not None:
                 saved_rounds = read_saved_rounds(
@@ -2550,6 +2603,7 @@ if __name__=="__main__":
                 sector_admission_scorer=args.sector_admission_scorer,
                 sector_admission_threshold=args.sector_admission_threshold,
                 on_round_ground_state=keep_round_ground_state if args.export_subspace_ground_states else None,
+                on_round_end=write_the_rounds_so_far if writes_the_rounds_so_far(args) else None,
                 flat_sampling_within_each_state=args.flat_sampling_within_each_state,
                 rank_of_uid=dict(seed_tags) if admits_sectors else None,
                 sector_tag_fn=sector_tag,
@@ -2591,10 +2645,6 @@ if __name__=="__main__":
                 # validate_arguments guarantees --adaptive_sampling is set here,
                 # so round_history/round_summary were populated by adaptive_sample() above.
                 assert round_history is not None and round_summary is not None
-                write_round_history(round_history, args.output_dir,
-                                     f"round_history{_fname_stem}.csv")
-                write_round_summary(round_summary, args.output_dir,
-                                     f"round_summary{_fname_stem}.csv")
                 listed = ucsf_state_rows(tagged_states)
                 if admits_sectors:
                     # every sector with a history row: the admitted ones and those scored and never admitted, from their uids
@@ -2608,25 +2658,15 @@ if __name__=="__main__":
                     listed.sort(key=lambda row: int(row[0].split("|")[0][len("ucsf_"):]))
                 write_ucsf_states(listed, round_history, args.output_dir,
                                   f"ucsf_states{_fname_stem}.csv")
-                if getattr(scorer, "diagnostics", None):
-                    write_scorer_diagnostics(scorer.diagnostics, args.output_dir,
-                                             f"scorer_diagnostics{_fname_stem}.csv")
 
-            if round_ground_states:
-                # one file per cell, like the other round files (and as short: names reach the 255-byte limit): the last
-                # kept round's bag once, then per round its size, E0 and psi_0 on it, and its active states and shots
-                alpha, beta = determinant_strings(unique_sds_adaptive[:round_ground_states[-1]["bag_size"]])
-                per_round = {f"{name}_round{state['round']}": state[name] for state in round_ground_states
-                             for name in ("coefficients", "active_uids", "active_shots")}
-                write_subspace_ground_state(
-                    args.output_dir, f"round_psi0{_fname_stem}.npz", fcidump=args.input, norb=obt_spatial.shape[0],
-                    alpha_strings=alpha, beta_strings=beta, first_drawn_round=np.array(first_drawn_round[:len(alpha)]),
-                    **{name: np.array([state[name] for state in round_ground_states])
-                       for name in ("round", "energy", "eigensolver_tol", "bag_size")},
-                    **per_round)
-            elif args.export_subspace_ground_states:
+            if args.adaptive_sampling:
+                write_round_files(args.output_dir, round_history, round_summary, unique_sds_adaptive)
+            if args.export_subspace_ground_states and not round_ground_states:
                 print("--export_subspace_ground_states: no round was diagonalized (non-adaptive sampling, or a scorer "
                       "without psi_0), so there is no round_psi0 file", file=sys.stderr)
+            if writes_the_rounds_so_far(args):
+                # the run's own outputs hold every round now
+                shutil.rmtree(os.path.join(args.output_dir, ROUNDS_SO_FAR), ignore_errors=True)
 
         unique_sds = list(unique_sd_map.values())
 

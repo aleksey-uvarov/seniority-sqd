@@ -3,7 +3,7 @@
 Snapshot: written 2026-09-29 against the working tree, updated 2026-09-30 for `main` after the repository cleanup
 (fix commits below are `main` commits), and updated 2026-10-06 against the working tree of branch `sector-growth` (R-38 to R-43,
 O-15 to O-19) 2026-10-07 (R-44 to R-47) and 2026-10-08 (R-48 to R-50, O-21), and on 2026-10-15 against branch `sector-admission` at `36785f52`
-(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; on 2026-10-22 against `main` (O-33; status of O-2 and O-23); on 2026-10-26 against `main` at `934a5f11` (O-34); on 2026-10-28 against `main` at `66fec44c` with uncommitted report changes (O-35); on 2026-10-30 against `main` at `ba3a2037` with uncommitted analysis (O-36); on 2026-12-06 in the worktree of branch `seed-configuration-and-review-fixes`, uncommitted (O-56 to O-62; phase 5: O-63 to O-65, R-54's row); on 2026-12-10 against `main` at `fe4cf93f2`, uncommitted (O-67, O-68); on 2026-12-12 against `main` at `c31c9784f`, uncommitted (O-69); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
+(R-51, O-22 to O-27), and on 2026-10-19 against branch `psi0-referenced-angles` (O-28 to O-31; committed `5a9e7f66`); both branches merged into `main` 2026-10-21 (`6492103e`); on 2026-10-21 main's O-22 (UCSF warm-up) became O-32 at the merge; on 2026-10-22 against `main` (O-33; status of O-2 and O-23); on 2026-10-26 against `main` at `934a5f11` (O-34); on 2026-10-28 against `main` at `66fec44c` with uncommitted report changes (O-35); on 2026-10-30 against `main` at `ba3a2037` with uncommitted analysis (O-36); on 2026-12-06 in the worktree of branch `seed-configuration-and-review-fixes`, uncommitted (O-56 to O-62; phase 5: O-63 to O-65, R-54's row); on 2026-12-10 against `main` at `fe4cf93f2`, uncommitted (O-67, O-68); on 2026-12-12 against `main` at `c31c9784f`, uncommitted (O-69); on 2026-12-17 against `main` at `6cdac2bd0`, uncommitted (O-70); fixes marked "branch `sector-growth`" were committed there (`78587940` onward) and merged into `main` on 2026-10-08). Sources: git history, commit bodies, code comments, `test_suite/`, `docs/`,
 `sqdlab/legacy/history.py` (`CODE_CHANGES`). Paths marked † live on the tag `investigations-2026-09-30`
 (`docs/solved/README.md`).
 
@@ -1212,6 +1212,34 @@ investigations on the tag `investigations-2026-09-30`. `sqdlab/legacy/history.py
 - **Not changed.** The residual's and the configuration blocks' operators (`pyci_coupling_to_bag`, `add_bag_rows_to_residual`,
   `configuration_hamiltonian_blocks`, `ResidualOutsideBagAcrossRounds`) still build with growth copies, about 0.3 GB per
   4,096-row block at (22e,16o). Round 4 of (22e,16o) has not been replayed.
+
+### O-70 The UCJ preparation's SCF and unconverged CCSD depend on the thread count — OPEN in `sqdlab.prepare_ucj`; pinned in the (22e,16o) preparation (2026-12-17)
+
+- **What happens.** With several BLAS/OpenMP threads, floating-point sums change order from run to run. An iteration that converges
+  tightly does not notice. An iteration that wanders for hundreds of cycles, or stops at its cycle cap without converging, ends at a
+  point that depends on that rounding.
+- **Evidence** (2026-12-17, login node, `venv`; recipe `hf` = PySCF RHF, then `make_fcidump_and_ccsd.run_ccsd`, 300 cycles):
+  - [2Fe-2S] (22e,16o) CASSCF dump, RHF DIIS with `max_cycle = 500` (the owner's choice for the UCJ baseline,
+    `experiments/fe2s2_22e16o_baselines_ucj_hci_2026-12-17/README.md`). At 8 threads, 8 of 11 runs end at -116.13005390 Ha and
+    3 at -116.13080018 Ha, a different stationary point, after 215–399 cycles. At 1 thread, 6 of 6 runs give -116.1300539809 Ha
+    after 308 cycles, bit for bit.
+  - Same dump, Newton RHF, then CCSD: one run converged (-116.38831053 Ha, |T2| 1.965), a rerun did not converge within 300
+    cycles (-116.38836171 Ha, |T2| 1.986).
+  - [2Fe-2S] (10e,10o) CASSCF dump (`fe2s2_10e10o_casscf_FCIDUMP_20260805`), the (10e,10o) UCJ baseline's recipe. The RHF is
+    reproducible (-116.154924707682 Ha, 32 cycles, every run). The CCSD, unconverged at 300 cycles as in the baseline, is not:
+    three 8-thread runs give three different T2 (|T2| 1.06697, 1.07190, 1.07230; E spread 4.7e-5 Ha). Two 1-thread runs are bit-identical
+    (|T2| 1.06852).
+- **Data impact.** UNKNOWN but probably small. Each stored UCJ study used one cached bundle (`prepare` caches by FCIDUMP hash and
+  reference), so its replicates share amplitudes. Rebuilding a bundle elsewhere gives different amplitudes, so it does not reproduce
+  the stored draws. `standard_sqd.read_sample` refuses such a draw, because the sample identity holds the bundle's sha256. Converged
+  against unconverged (10e,10o) CCSD gave the same SQD errors within seed noise
+  (`docs/unsolved/2026-10-02_ucj_support_and_preparation_report.md` §7), which bounds the effect of this spread there. Not checked
+  for N2.
+- **Mitigation present.** `experiments/fe2s2_22e16o_baselines_ucj_hci_2026-12-17/prepare_ucj_rhf.py` sets every thread pool to 1
+  before importing numpy. Two rebuilds gave byte-identical bundles.
+- **Proposed fix.** Pin the SCF and CCSD in `sqdlab.prepare_ucj.prepare` (and `make_fcidump_and_ccsd`) to one thread; both take
+  seconds at these sizes. Existing cached bundles stay valid, since they are files. Not done: it changes what a fresh preparation
+  returns, so it is the owner's decision.
 
 ## 2. Fixed (most important first)
 

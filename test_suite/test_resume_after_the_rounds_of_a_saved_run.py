@@ -159,3 +159,69 @@ def test_the_companion_files_and_cells_are_read_as_main_wrote_them():
         companion_file("/runs/sampled_sds_n2_x.txt", "round_history")
     assert [cell_value(c) for c in ("", "3", "1e-08", "-116.59", "6-8-10", "ucsf_1|ndets=2|lead_sen=2")] == \
         [None, 3, 1e-08, -116.59, "6-8-10", "ucsf_1|ndets=2|lead_sen=2"]
+
+
+def test_an_uninterrupted_run_leaves_no_round_files_of_its_rounds_so_far(uninterrupted):
+    """The run's own outputs hold every round, so the per-round copies (main.ROUNDS_SO_FAR) are removed at its end."""
+    assert not glob.glob(str(uninterrupted / "rounds_so_far*"))
+
+
+def _killed_after(tmp_path, at_least_rounds: int):
+    """A run killed (SIGKILL, as at a wall-time limit) once its per-round files hold ``at_least_rounds`` rounds. It is
+    stopped (SIGSTOP) as soon as they are seen, so it cannot start the next write; returns its rounds_so_far folder."""
+    import signal
+    import time
+    from rounds_of_a_saved_run import read_rows
+    out = tmp_path / "killed"
+    process = subprocess.Popen(_command(out, tmp_path / "cache", *ADMISSION), cwd=_ROOT, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+    so_far = out / "rounds_so_far"
+    try:
+        deadline = time.time() + 600
+        while time.time() < deadline:
+            assert process.poll() is None, "the run ended before it could be killed"
+            summaries = glob.glob(str(so_far / "round_summary_*.csv"))
+            if summaries and len(read_rows(summaries[0])) >= at_least_rounds:
+                process.send_signal(signal.SIGSTOP)
+                break
+            time.sleep(0.01)
+        else:
+            raise AssertionError("no round files appeared")
+    finally:
+        process.kill()
+        process.wait()
+    assert not glob.glob(str(out / "round_psi0_*.npz")), "a killed run has no outputs of its own"
+    return so_far
+
+
+@pytest.mark.parametrize("at_least_rounds", [2, 4])
+def test_a_run_killed_mid_run_resumes_from_its_round_files_and_writes_every_output_of_the_uninterrupted_run(
+        uninterrupted, tmp_path, at_least_rounds):
+    so_far = _killed_after(tmp_path, at_least_rounds)
+    saved = int(np.load(_round_psi0_file(so_far))["round"][-1])
+    assert saved >= at_least_rounds
+    run = _run(tmp_path / "resumed", tmp_path / "cache", *ADMISSION,
+               "--resume_after_the_rounds_in_round_psi0_file", _round_psi0_file(so_far))
+    assert run.returncode == 0, run.stderr[-3000:]
+    assert f"[RESUME] rounds 1-{saved} replayed" in run.stderr
+    expected, resumed = _outputs(uninterrupted), _outputs(tmp_path / "resumed")
+    assert sorted(resumed) == sorted(expected)
+    for name in expected:
+        assert resumed[name] == expected[name], name
+
+
+def test_the_round_files_after_a_round_are_the_files_a_run_stopped_after_that_round_writes(tmp_path):
+    """rounds_so_far after round k holds what a run stopped by its stop file at round k writes, file for file, but for the
+    last round's stop_reason: the stopped run ended there (stop_file), the killed one had not (empty)."""
+    so_far = _killed_after(tmp_path, 3)
+    saved = int(np.load(_round_psi0_file(so_far))["round"][-1])
+    stopped = _stopped_after(tmp_path, saved)
+    snapshot, final = _outputs(so_far), _outputs(stopped)
+    assert set(snapshot) <= set(final)
+    assert {name.split("_n2_")[0] for name in snapshot} == {"round_history", "round_summary", "scorer_diagnostics", "round_psi0"}
+    for name in snapshot:
+        if name.startswith("round_summary"):
+            reason = snapshot[name][0].index("stop_reason")
+            assert (snapshot[name][-1][reason], final[name][-1][reason]) == ("", "stop_file")
+            snapshot[name][-1][reason] = final[name][-1][reason]
+        assert snapshot[name] == final[name], name

@@ -466,6 +466,7 @@ def adaptive_sample(
     sector_admission_scorer: Optional[str] = None,
     sector_admission_threshold: Optional[float] = None,
     on_round_ground_state: Optional[Callable[..., None]] = None,
+    on_round_end: Optional[Callable[..., None]] = None,
     flat_sampling_within_each_state: bool = False,
     rank_of_uid: Optional[Dict[str, int]] = None,
     sector_tag_fn: Optional[Callable[[int], Optional[Tuple[str, int]]]] = None,
@@ -536,6 +537,11 @@ def adaptive_sample(
         ``coefficients``; it keeps growing, so copy what you need), ``coefficients`` (psi_0 in PyCI's phase convention),
         ``enrichment_only_decimals`` (bag keys only spin completion added, never drawn), ``active_uids`` and ``shots`` (the
         round's active states and the shots each got). It must not change them; nothing it does reaches the sampling.
+    on_round_end : callable(**round_records), optional
+        Called once per round this run sampled or solved (not for a replayed round before the last one), after the round's
+        summary row and, in the score-driven mode, its stop reason are set: ``round`` (1-indexed), ``round_history``,
+        ``round_summary`` (the lists returned at the end, as they stand) and ``bag``. main.py writes the round files with it
+        after every round, so a run cut by its wall time can be resumed. It must not change them.
     per_state_seed : int, optional
         If given, state i's draws in round r come from default_rng([per_state_seed, r, i]) instead of the
         shared `rng`, so a state's random numbers do not depend on how many shots OTHER states got.
@@ -1039,6 +1045,7 @@ def adaptive_sample(
                 n_candidates=len(admission_scores), n_newly_admitted=n_newly_admitted, rebuild_summary=rebuild_summary,
                 admits_sectors=admits_sectors, summed_dres_newly_admitted=summed_dres_newly_admitted,
                 summed_dres_left_outside=summed_dres_left_outside, shots_round=round_total if schedule is None else None))
+        reason = None
         if schedule is None:
             # a failed solve ends the run whatever the rule: no psi_0 to score the next round against
             reason = (NO_SCORE_LEFT if no_score_left else NO_GROUND_STATE if round_summary[-1]["E0"] is None
@@ -1046,7 +1053,10 @@ def adaptive_sample(
             if reason is not None:
                 round_summary[-1]["stop_reason"] = reason
                 print(f"     run ends after round {r + 1}: {reason}")
-                break
+        if on_round_end is not None:
+            on_round_end(round=r + 1, round_history=round_history, round_summary=round_summary, bag=unique_sds)
+        if reason is not None:
+            break
 
     print(f"\n{'='*60}")
     print(f"  DONE -- {len(unique_sds)} unique determinants collected")
