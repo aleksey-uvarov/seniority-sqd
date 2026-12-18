@@ -590,15 +590,16 @@ def _check_benchmark_figures(raw: Mapping[str, Any], tags: set[str]) -> None:
     # dimension_enlarge, dimension_reference_label_scale: the enlarge search and larger reference-line names, versus dimension only
     legends = _check_keys(figures.get("caption_legends", {}), "benchmark.figures.caption_legends", (),
                           ("enlarge", "dimension_columns", "ablation_of_the_method_larger_text", "dimension_enlarge", "dimension_reference_label_scale",
-                           "dimension_hci_threshold_interval", "ablation_of_the_method_text_scale", "ablation_of_the_method_arm_names",
+                           "dimension_hci_seed_named_by_its_shell", "ablation_of_the_method_text_scale", "ablation_of_the_method_arm_names",
                            "benchmark_text_scale", "stopping_points_dimension_chemical_accuracy_below", "shots_legend_share_of_the_axis_labels"))
     # benchmark_text_scale: per view (dimension, shots), the caption benchmark figures' axis titles, panel titles and reference names
     views = legends.get("benchmark_text_scale", {})
     if not isinstance(views, Mapping) or set(views) - {"dimension", "shots"} or any(
             isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 3 for v in views.values()):
         raise ConfigError("benchmark.figures.caption_legends.benchmark_text_scale: a table of dimension and/or shots, each a number in (0, 3]")
-    # ablation_of_the_method_arm_names: the arms named by what each ablates (figure_legends.ABLATION_ARM_NAMES)
-    booleans = ("enlarge", "ablation_of_the_method_larger_text", "dimension_enlarge", "dimension_hci_threshold_interval", "ablation_of_the_method_arm_names")
+    # ablation_of_the_method_arm_names: the arms as the manuscript names them (figure_legends.ABLATION_ARM_NAMES)
+    # dimension_hci_seed_named_by_its_shell: HCI without its thresholds, its seed named closed or open shell (figure_legends.hci_seed_named_by_its_shell)
+    booleans = ("enlarge", "ablation_of_the_method_larger_text", "dimension_enlarge", "dimension_hci_seed_named_by_its_shell", "ablation_of_the_method_arm_names")
     if not all(isinstance(legends.get(key, False), bool) for key in booleans):
         raise ConfigError("benchmark.figures.caption_legends." + ", ".join(booleans) + " must be true or false")
     # ablation_of_the_method_text_scale: every text of the larger-text ablation figures, ticks included, times this; 1 by default

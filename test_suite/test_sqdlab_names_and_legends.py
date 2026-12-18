@@ -172,10 +172,10 @@ def test_reference_lines_are_named_on_the_line_not_in_the_legend():
     assert [t.get_text() for t in legend.get_texts()] == ['PT'] and ax.get_legend() is None        # one curve: '3 rounds' goes to the box
     renderer = fig.canvas.get_renderer()
     names = {t.get_text(): t.get_window_extent(renderer) for t in ax.texts}
-    assert set(names) == {'Chemical accuracy', 'Hilbert space'}
+    assert set(names) == {plots.CHEMICAL_ACCURACY, 'Hilbert space'}
     frame = ax.get_window_extent(renderer)
     assert all(frame.x0 <= b.x0 and b.x1 <= frame.x1 and frame.y0 <= b.y0 and b.y1 <= frame.y1 for b in names.values())
-    assert not names['Chemical accuracy'].overlaps(names['Hilbert space'])
+    assert not names[plots.CHEMICAL_ACCURACY].overlaps(names['Hilbert space'])
     plt.close(fig)
 
 

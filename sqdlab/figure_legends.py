@@ -22,37 +22,44 @@ def short_label(label: str) -> str:
     # the two longest ablation entries, shorter (owner, 2026-12-09)
     label = label.replace('Adaptive sectors + adaptive allocation', 'Adaptive sectors and allocation')
     label = label.replace('Adaptive sectors + uniform sampling over all SDs of a sector', 'Adaptive sectors and allocation + uniform sampling')
+    for short, name in BASELINE_NAMES.items():
+        label = label.replace(short, name)
     if label.startswith('SQuAD'):
         return 'SQuAD'
     return label.strip(' ,;')
 
 
-# the ablation figures' arms named by what each ablates (owner, 2026-12-10); the caption keeps the full entries
-ABLATION_ARM_NAMES = {'Adaptive sectors and allocation': 'Fully adaptive',
-                      'Adaptive sectors + uniform allocation': 'Shot-allocation ablation',
-                      'Adaptive sectors and allocation + uniform sampling': 'Q-SENSE state ablation',
-                      'Fixed sectors + uniform allocation': 'No adaptation'}
+# the baselines as the manuscript names them (supervisor's draft, 2026-12-15); Random-CR's own set is the one configuration recovery returns
+BASELINE_NAMES = {'UCJ-SQD (Cartesian product)': 'UCJ-SQD, Cartesian product', 'UCJ-SQD (sampled SDs)': 'UCJ-SQD, sampled determinants',
+                  'Random-CR (Cartesian product)': 'Random-CR, Cartesian product', 'Random-CR (sampled SDs)': 'Random-CR, recovered determinants'}
+
+# the ablation figures' arms as the manuscript names them (supervisor's draft, 2026-12-15); the caption keeps the full entries
+ABLATION_ARM_NAMES = {'Adaptive sectors and allocation': 'SQuAD',
+                      'Adaptive sectors + uniform allocation': 'Equal shots per sector',
+                      'Adaptive sectors and allocation + uniform sampling': 'Uniform within sector',
+                      'Fixed sectors + uniform allocation': 'Fixed sector list'}
+
+# an HCI seed named by its shell (supervisor's draft, 2026-12-15)
+HCI_SEED_SHELLS = {'HF': 'closed shell', 'AF': 'open shell'}
 
 
-def power_of_ten_text(text: str) -> str:
-    """A threshold written ``5e-5`` (``figures_shared.eps_text``) in math text: ``5\\times10^{-5}``; ``1e-3``: ``10^{-3}``."""
-    mantissa, exponent = text.split('e')
-    return ('' if mantissa == '1' else f'{mantissa}\\times') + f'10^{{{int(exponent)}}}'
+def hci_seed_named_by_its_shell(label: str) -> str:
+    """HCI without its thresholds (the caption keeps them), its seed named by its shell:
+    ``HCI ($\\epsilon$ from 1e-3 to 5e-5), AF seed, spin completed every iteration`` -> ``HCI, open shell + spin completion``."""
+    if not label.startswith('HCI'):
+        return label
+    label = re.sub(r' \(\$\\epsilon\$[^)]*\)', '', label)
+    label = re.sub(r'\b(HF|AF) seed\b', lambda match: HCI_SEED_SHELLS[match.group(1)], label)
+    return label.replace(', spin completed every iteration', ' + spin completion')
 
 
-def threshold_interval(label: str) -> str:
-    """HCI's threshold range as an interval: ``HCI ($\\epsilon$ from 1e-3 to 5e-5), HF seed`` -> ``HCI, $\\epsilon \\in [5\\times10^{-5}, 10^{-3}]$, HF seed``."""
-    return re.sub(r' \(\$\\epsilon\$ from (\S+) to (\S+)\)',
-                  lambda match: f', $\\epsilon \\in [{power_of_ten_text(match.group(2))}, {power_of_ten_text(match.group(1))}]$', label)
-
-
-def compact(fig: Figure, hci_threshold_interval: bool = False, ablation_arm_names: bool = False) -> list[str]:
+def compact(fig: Figure, hci_seed_named_by_shell: bool = False, ablation_arm_names: bool = False) -> list[str]:
     """Shorten the existing legend, returning the full changed entries for the caption.
-    ``hci_threshold_interval``: HCI's threshold range written as an interval (:func:`threshold_interval`; owner, 2026-12-10);
+    ``hci_seed_named_by_shell``: HCI named by :func:`hci_seed_named_by_its_shell`;
     ``ablation_arm_names``: the ablation arms named by :data:`ABLATION_ARM_NAMES`."""
     def shorten(label: str) -> str:
         short = short_label(label)
-        short = threshold_interval(short) if hci_threshold_interval else short
+        short = hci_seed_named_by_its_shell(short) if hci_seed_named_by_shell else short
         return ABLATION_ARM_NAMES.get(short, short) if ablation_arm_names else short
     entries = getattr(fig, 'legend_entries', {})
     counts = Counter(shorten(label) for label in entries)

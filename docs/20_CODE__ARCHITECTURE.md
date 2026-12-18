@@ -1171,15 +1171,23 @@ direct runs byte for byte (`driver_check_2026-11-19/`).
   separate N2/Fe2S2 plotting forks. A policies block's `line_width` sets its arms' curves (points; `figures_benchmark_after_every_round.QSENSE_LINE_WIDTH`
   .8 by default; the ablation blocks of the three studies 0.88, owner 2026-12-10: "10 % thicker"), and `one_figure_per_system = true`
   adds a one-panel figure per system, named `<block>_<system>_vs_<axis>`, beside the all-systems one (N2 10o ablation of the method).
-  `caption_legends.dimension_hci_threshold_interval` writes HCI's thresholds as an interval in the versus-dimension caption legend (off).
-  `caption_legends.ablation_of_the_method_arm_names = true` (the three studies) names the caption ablation arms by what each ablates
-  (`figure_legends.ABLATION_ARM_NAMES`: Fully adaptive, Shot-allocation ablation, Q-SENSE state ablation, No adaptation; owner 2026-12-10),
-  the full entries in the caption; with them no ablation legend is smaller than before the +15 % text. `ablation_of_the_method_text_scale`
+  `caption_legends.dimension_hci_seed_named_by_its_shell` (the three studies; replaced `dimension_hci_threshold_interval` on 2026-12-16)
+  names HCI in the versus-dimension caption legend by its seed's shell without its thresholds (`figure_legends.hci_seed_named_by_its_shell`:
+  "HCI, closed shell", "HCI, open shell", "HCI, open shell + spin completion"; one seed: "HCI"); the caption keeps the thresholds.
+  `caption_legends.ablation_of_the_method_arm_names = true` (the three studies) names the caption ablation arms as the manuscript does
+  (`figure_legends.ABLATION_ARM_NAMES`: SQuAD, Equal shots per sector, Uniform within sector, Fixed sector list; supervisor's draft of
+  2026-12-15, before it Fully adaptive, Shot-allocation ablation, Q-SENSE state ablation, No adaptation),
+  the full entries in the caption; with them no ablation legend is smaller than before the +15 % text. Every caption legend names the
+  baselines `figure_legends.BASELINE_NAMES` ("UCJ-SQD, Cartesian product", "UCJ-SQD, sampled determinants", "Random-CR, Cartesian
+  product", "Random-CR, recovered determinants"). In every figure and both variants (supervisor's draft, 2026-12-15): a dimension axis
+  is "CI dimension" (`figures_shared.DIMENSION`), the chemical-accuracy line is named "Target" (`plots.CHEMICAL_ACCURACY`), the stars are
+  "After orbital optimization" (`figures_benchmark_after_every_round.AFTER_ROTATION_LABEL`), and a shots axis after every round is
+  `shots_axis_title`: "Shots or classical draws" when a curve counts classical draws (Random-CR, uniform draws within each sector), then
+  "(requested budget for fixed list)" when a fixed list is drawn at its budgets, broken before the parenthesis when there are several panels. `ablation_of_the_method_text_scale`
   multiplies every text of those figures, tick labels included ([2Fe-2S] 1.2: "even bigger everything"); the canvases stay as they are
   (owner: the figures are rescaled to the manuscript's width anyway).
   `caption_legends.benchmark_text_scale = { dimension = 1.15, shots = 1.15 }` (per view; [2Fe-2S] dimension only, its shots figure
-  stays as approved) grows the caption benchmark figures' axis titles, panel titles and reference names, with HCI's thresholds as an
-  interval; their legend search then runs in steps ten times finer (`figure_legends.grouped(finer_sizes=)`, the old sizes among them).
+  stays as approved) grows the caption benchmark figures' axis titles, panel titles and reference names; their legend search then runs in steps ten times finer (`figure_legends.grouped(finer_sizes=)`, the old sizes among them).
   Measured 2026-12-10: N2 10o 14.49 -> 14.60 and 11.72 -> 11.71 pt, 14o 12.36 -> 12.23 and 12.14 -> 12.13 pt, [2Fe-2S] 10.65 ->
   10.54 pt; the 1 % losses are the plotting area's 1.6 % (owner accepted). `[benchmark.figures].caption_legends.enlarge = true` enables the larger N2 benchmark fit;
   `.dimension_columns = [5, 3]` applies Fe2S2's unequal columns only versus dimension; `.dimension_enlarge = true` and

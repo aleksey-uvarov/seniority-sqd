@@ -363,7 +363,7 @@ def error_against_both_costs(study: Study, data: pd.DataFrame, output: Path, sys
         error_axis(ax)
         error_axis(ax2, x=False)
         ax.set_xlabel(ERROR_DECREASING)
-        plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=True)
+        plots.reference_line(ax, study.chem_acc_ha, plots.CHEMICAL_ACCURACY, vertical=True)
         fci = hilbert_space_dimension(study, system)
         plots.reference_line(ax2, fci, '', vertical=False, color='black')
         ax.annotate('FCI dimension', (.02, fci), xycoords=blended_transform_factory(ax.transAxes, ax2.transData), xytext=(0, 2), textcoords='offset points',

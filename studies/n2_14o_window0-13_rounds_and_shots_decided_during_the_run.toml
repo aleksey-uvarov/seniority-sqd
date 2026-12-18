@@ -694,9 +694,9 @@ reps = [3]
 split_spins = [true]
 
 [benchmark.figures]
-# ablation arms named by what each ablates: Fully adaptive, Shot-allocation ablation, Q-SENSE state ablation, No adaptation (owner, 2026-12-10)
-# benchmark figures (owner, 2026-12-10): axis titles, panel titles and Chemical accuracy 15 % larger, HCI's thresholds as an interval
-caption_legends = { enlarge = true, ablation_of_the_method_larger_text = true, ablation_of_the_method_arm_names = true, benchmark_text_scale = { dimension = 1.15, shots = 1.15 }, dimension_hci_threshold_interval = true }
+# ablation arms as the manuscript names them: SQuAD, Equal shots per sector, Uniform within sector, Fixed sector list (supervisor's draft, 2026-12-15; named by what each ablates from 2026-12-10)
+# benchmark figures (owner, 2026-12-10): axis titles, panel titles and Chemical accuracy 15 % larger, HCI named by its seed's shell, its thresholds in the caption (supervisor's draft, 2026-12-15)
+caption_legends = { enlarge = true, ablation_of_the_method_larger_text = true, ablation_of_the_method_arm_names = true, benchmark_text_scale = { dimension = 1.15, shots = 1.15 }, dimension_hci_seed_named_by_its_shell = true }
 font_scale = 1.4
 # spin tags in the legends (owner, 2026-12-01): each curve 'spin-pure' or 'spin-contaminated' (<S^2> > 0.1), from the runs' <S^2> (sqdlab.spin_tags)
 spin_tags = true

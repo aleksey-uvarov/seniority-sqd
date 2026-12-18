@@ -664,7 +664,7 @@ def _leaves(frame: Bbox, box: Bbox) -> bool:
     return not (frame.x0 <= box.x0 and box.x1 <= frame.x1 and frame.y0 <= box.y0 and box.y1 <= frame.y1)
 
 
-CHEMICAL_ACCURACY = 'Chemical accuracy'      # the name of the chemical-accuracy line
+CHEMICAL_ACCURACY = 'Target'      # the name of the chemical-accuracy line (supervisor's draft, 2026-12-15; was 'Chemical accuracy')
 BELOW_THE_LINE_BONUS = 6      # covered data points a name below its line may cover more than one elsewhere and still stand there
 TOP_OF_THE_PANEL_PENALTY = 8      # covered data points the very top of a panel must save over every place beside the line
 MARKER_CLEARANCE = 6      # display pixels around a name that may stand at the top of a panel: the radius of a marker beside its point

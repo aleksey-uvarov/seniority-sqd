@@ -436,7 +436,7 @@ def expected_energy_by_round(study: Study, output: Path, selection: Mapping[str,
                     finals = after[after.shots == shots]
                     if len(finals):
                         mean_line(ax, finals.assign(at=count + .25), 'at', 'energy_error', color=color, ls='none', marker='*', markersize=10)
-                plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=False)
+                plots.reference_line(ax, study.chem_acc_ha, plots.CHEMICAL_ACCURACY, vertical=False)
                 ax.set(yscale='log', xlabel='Adaptive round', ylabel=EXPECTED_ERROR if ax is axes[0, 0] else '')
                 ax.set_xticks(range(int(rows['round'].min()), int(count) + 1))
                 ax.set_title(title, fontsize=plots.TITLE_SIZE * .8)
@@ -478,7 +478,7 @@ def infidelity_vs_expected_energy(study: Study, output: Path, selection: Mapping
                     ax.plot(x.error_mean, y.error_mean, ls='-', lw=1, color=color, marker='o', markersize=4)
                     plots.error_bars(ax, x.error_mean, y.error_mean, ylow=y.error_low, yhigh=y.error_high, xlow=x.error_low, xhigh=x.error_high,
                                      color=color)
-                plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=True)
+                plots.reference_line(ax, study.chem_acc_ha, plots.CHEMICAL_ACCURACY, vertical=True)
                 plots.loglog(ax, EXPECTED_ERROR, r'Infidelity $1 - F$, $F = |\langle\Psi_\mathrm{FCI}|\psi_0\rangle|^2$' if ax is axes[0, 0] else '')
                 ax.set_title(title, fontsize=plots.TITLE_SIZE * .8)
             budget_legend(axes[0, 0], at)

@@ -82,7 +82,7 @@ def contrast_panel(ax: Axes, frame: pd.DataFrame, spec: Mapping[str, Any], study
     if as_bars:
         ax.set_xticks(np.arange(len(budgets)) + .4 - .4 / max(len(curves), 1), [shots_label(b) for b in budgets])
         ax.set(yscale='log', xlabel=SHOTS, ylabel=ERROR)
-        plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=False)
+        plots.reference_line(ax, study.chem_acc_ha, plots.CHEMICAL_ACCURACY, vertical=False)
     else:
         if x == 'mean_dim':
             dimension_lines(ax, study, str(frame.system.iloc[0]), frame, colors=level_colors if factor == 'senset' else None)

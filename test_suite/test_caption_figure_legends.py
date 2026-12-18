@@ -17,8 +17,9 @@ def test_compact_legends_preserve_removed_evidence_in_caption():
     plots.legend_below(fig, np.array([[ax]]))
     before = list(fig.legend_entries)
     details = figure_legends.compact(fig)
-    assert list(fig.legend_entries) == ['SQuAD', 'UCJ-SQD (sampled SDs)',
-                                       'Adaptive sectors and allocation', 'Random-CR (Cartesian product)']
+    assert list(fig.legend_entries) == ['SQuAD', 'UCJ-SQD, sampled determinants',
+                                       'Adaptive sectors and allocation', 'Random-CR, Cartesian product']
+    assert figure_legends.short_label('Random-CR (sampled determinants only)') == 'Random-CR, recovered determinants'
     assert (figure_legends.short_label('Adaptive sector admission + uniform sampling over all SDs of a sector')
             == 'Adaptive sectors and allocation + uniform sampling')
     assert all(original in fig.legend_entries or any(original in detail for detail in details) for original in before)
@@ -107,15 +108,18 @@ def test_the_dimension_options_of_the_caption_benchmarks_are_checked():
             config._check_benchmark_figures({'caption_legends': wrong}, set())
 
 
-def test_hci_thresholds_may_be_written_as_an_interval_and_the_caption_keeps_the_original():
+def test_hci_seeds_may_be_named_by_their_shell_and_the_caption_keeps_the_thresholds():
     label = r'HCI ($\epsilon$ from 1e-3 to 5e-5), HF seed'
-    assert figure_legends.threshold_interval(label) == r'HCI, $\epsilon \in [5\times10^{-5}, 10^{-3}]$, HF seed'
+    assert figure_legends.hci_seed_named_by_its_shell(label) == 'HCI, closed shell'
+    assert figure_legends.hci_seed_named_by_its_shell(r'HCI ($\epsilon$ from 1e-2 to 1e-4)') == 'HCI'      # one seed: the box names it
+    assert (figure_legends.hci_seed_named_by_its_shell(label.replace('HF', 'AF') + ', spin completed every iteration')
+            == 'HCI, open shell + spin completion')
     fig, ax = plt.subplots()
     for k, seed in enumerate(('HF', 'AF')):       # two seeds: the seed is not a part every entry shares
         ax.plot([1, 10], [k + 1, k + 2], label=label.replace('HF', seed))
     plots.legend_below(fig, np.array([[ax]]))
-    details = figure_legends.compact(fig, hci_threshold_interval=True)
-    assert list(fig.legend_entries) == [rf'HCI, $\epsilon \in [5\times10^{{-5}}, 10^{{-3}}]$, {seed} seed' for seed in ('HF', 'AF')]
+    details = figure_legends.compact(fig, hci_seed_named_by_shell=True)
+    assert list(fig.legend_entries) == ['HCI, closed shell', 'HCI, open shell']
     assert any(label in detail for detail in details)
     plt.close(fig)
 
@@ -129,7 +133,7 @@ def test_ablation_arms_may_be_named_by_what_each_ablates_and_the_caption_keeps_t
         ax.plot([1, 10], [k + 1, k + 2], label=label)
     plots.legend_below(fig, np.array([[ax]]))
     details = figure_legends.compact(fig, ablation_arm_names=True)
-    assert list(fig.legend_entries) == ['Fully adaptive', 'Shot-allocation ablation', 'Q-SENSE state ablation', 'No adaptation']
+    assert list(fig.legend_entries) == ['SQuAD', 'Equal shots per sector', 'Uniform within sector', 'Fixed sector list']
     assert all(any(original in detail for detail in details) for original in originals)
     plt.close(fig)
     config._check_benchmark_figures({'caption_legends': {'ablation_of_the_method_arm_names': True, 'ablation_of_the_method_text_scale': 1.2}}, set())

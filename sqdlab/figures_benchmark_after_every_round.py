@@ -28,7 +28,8 @@ from .extension_points import figure_family
 # one colour and marker per b, smallest first; no blue for it: the larger b continues the headline's blue
 AFTER_EVERY_ROUND_STYLES: tuple[tuple[str, str], ...] = (('#1F51FF', 'o'), ('#FF8C00', '<'), ('#7B2CBF', 'p'), ('#E3170A', '>'))   # electric blue first (owner, 2026-11-26)
 AFTER_ROTATION_MARKER = plots.AFTER_ROTATION_MARKER
-BENCHMARK = 'benchmark'        # the figures folder that draws HCI; no other folder does (owner, 2026-12-02)
+AFTER_ROTATION_LABEL = 'After orbital optimization'      # the stars' legend entry (supervisor's draft, 2026-12-15; was 'After orbital rotations')
+BENCHMARK = 'benchmark'       # the figures folder that draws HCI; no other folder does (owner, 2026-12-02)
 HCI_INSIDE: tuple[str, ...] = ('HCI',)      # legend entries drawn inside the first panel, not below the figure
 LARGEST_MARKER_SIZE = plots.MARKER_SIZE                       # the curves' markers
 AFTER_ROTATION_MARKER_SIZE = plots.AFTER_ROTATION_MARKER_SIZE      # the star 10 % larger than the largest marker (owner, 2026-11-26)
@@ -89,6 +90,21 @@ AFTER_EVERY_ROUND_AXES: dict[str, AfterEveryRoundAxis] = {
                                      'the diagonalized dimension', True, ENDS_OF_THE_RUNS),
     'shots': AfterEveryRoundAxis('shots_so_far', 'shots_so_far_sd', 'shots_used', 'Shots',
                                  'the total shots so far', False, NO_INSET)}
+# the shots axis of a figure with a classical sampler's curve, and with a fixed list drawn at its requested budgets (supervisor's draft, 2026-12-15)
+SHOTS_OR_CLASSICAL_DRAWS = 'Shots or classical draws'
+REQUESTED_BUDGET_FOR_FIXED_LIST = '(requested budget for fixed list)'
+
+
+def shots_axis_title(classical_draws: bool, requested_budget: bool) -> str:
+    """The shots axis's title: ``Shots``, or :data:`SHOTS_OR_CLASSICAL_DRAWS` when a curve counts classical draws (Random-CR, uniform draws
+    within each sector), followed by :data:`REQUESTED_BUDGET_FOR_FIXED_LIST` when a fixed list is drawn at its requested budgets."""
+    title = SHOTS_OR_CLASSICAL_DRAWS if classical_draws else AFTER_EVERY_ROUND_AXES['shots'].label
+    return f'{title} {REQUESTED_BUDGET_FOR_FIXED_LIST}' if requested_budget else title
+
+
+def counts_classical_draws(benchmark_curve_kinds: Sequence[str]) -> bool:
+    """Whether a figure's benchmark curves include Random-CR, whose cost is classical draws."""
+    return any(kind.startswith('random_cr') for kind in benchmark_curve_kinds)
 
 
 def log_span(values: list[ArrayLike], margin: float = FRAME_MARGIN) -> tuple[float, float]:
@@ -318,7 +334,7 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
                              rows: pd.DataFrame, *, subtitle_text: str | None, setting: str, epsilon_1_text: str, what: str,
                              folder: str = BENCHMARK, with_inset: bool = True, replicates_extra: Sequence[str] = (), marker_size: float = plots.MARKER_SIZE,
                              legend_columns: int | None = None, plain_name: bool = False, notes_extra: Sequence[str] = (),
-                             line_width: float = QSENSE_LINE_WIDTH) -> Made:
+                             line_width: float = QSENSE_LINE_WIDTH, shots_title: str | None = None) -> Made:
     """One figure against ``axis`` (a key of :data:`AFTER_EVERY_ROUND_AXES`): a panel per system, a QSENSE curve per entry of
     ``curves_drawn`` through its rounds, the ``listed`` benchmark curves, one legend and one box.
 
@@ -326,7 +342,8 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
     same figure without the inset, named ``_no_inset``. ``subtitle_text``: the line above the panels.
     ``setting``: the box line of the setting. ``epsilon_1_text``: the caption sentence on epsilon_1. ``what``: the caption's words for
     the curves (``a curve per $b$ (...)``). ``marker_size``: the curves' markers, points; ``legend_columns``: the most columns of the
-    legend (3 for several panels, else 2); ``plain_name``: no ``_no_inset`` in the name (a figure that has no inset variant); ``notes_extra``: more lines for the box."""
+    legend (3 for several panels, else 2); ``plain_name``: no ``_no_inset`` in the name (a figure that has no inset variant); ``notes_extra``: more lines for the box.
+    ``shots_title``: the shots axis's title (:func:`shots_axis_title`); several panels each break it before its parenthesis."""
     view = AFTER_EVERY_ROUND_AXES[axis]
     x, x_sd, end_x = view.column, view.sd_column, view.end_column
     curve_x = CONFIGURATION_AXES[axis].benchmark_column
@@ -342,6 +359,8 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
                                   [spaces[s]] if view.against_the_dimension else [], study.chem_acc_ha, floors[s]) for s in systems]
     y_range = shared_y(frames)
     several = len(systems) > 1
+    x_title = shots_title if axis == 'shots' and shots_title else view.label
+    x_title = x_title.replace(' (', '\n(') if several else x_title      # a panel of three is too narrow for the long shots title
     # a single panel is wide enough for the legend columns asked
     fig, axes = plots.grid(1, len(systems), panel=(5.0, 4.8) if several else (10.0 if legend_columns else 7.0, 5.0),
                            sharey='row' if y_range and several else False)
@@ -359,10 +378,10 @@ def after_every_round_figure(study: Study, output: Path, name: str, title: str, 
         draw(ax, system)
         if j == 0:
             ax.plot([], [], ls='none', marker=AFTER_ROTATION_MARKER, markersize=AFTER_ROTATION_MARKER_SIZE, color='dimgray', markeredgecolor='black', markeredgewidth=.6,
-                    label='After orbital rotations')
+                    label=AFTER_ROTATION_LABEL)
         if view.against_the_dimension:
             dimension_lines(ax, study, system, pd.DataFrame())
-        plots.loglog(ax, view.label, ERROR if j == 0 else '', chem=study.chem_acc_ha)
+        plots.loglog(ax, x_title, ERROR if j == 0 else '', chem=study.chem_acc_ha)
         ax.set_xlim(*frames[j][0])
         ax.set_ylim(*(y_range or frames[j][1]))
         ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
@@ -494,5 +513,5 @@ def rounds_decided_during_the_run_benchmark_after_every_round(study: Study, data
                     study, output, block['name'], block['title'], systems, axis, means, ends, curves, list(block['benchmark_curves']), every_curve,
                     hci, rows, subtitle_text=None,
                     setting=setting, epsilon_1_text=epsilon_1_text, what=f'a curve per $b$ ({" and ".join(c.label.split(", ")[1] for c in curves)})',
-                    with_inset=with_inset))
+                    with_inset=with_inset, shots_title=shots_axis_title(counts_classical_draws(block['benchmark_curves']), False)))
     return made

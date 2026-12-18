@@ -33,10 +33,10 @@ SHOTS = 'Total shots of the run (N)'      # a run at a declared budget N: its to
 # which shots a shots axis of the new loop counts: a run's total, those drawn up to and including a round, or a round's own
 SHOTS_OF_THE_RUN = 'Total shots of the run'
 SHOTS_UP_TO_THE_ROUND = 'Shots drawn up to and including the round'
-DIMENSION_OF_THE_ROUND = 'Subspace dimension after the round'
+DIMENSION_OF_THE_ROUND = 'CI dimension after the round'
 SHOTS_IN_THE_ROUND = 'Shots drawn in the round'
 ERROR = 'Absolute energy error (Ha)'
-DIMENSION = 'Subspace dimension'
+DIMENSION = 'CI dimension'      # supervisor's draft, 2026-12-15 (was 'Subspace dimension')
 RUNTIME = 'Wall time per calculation (s)'
 RUNTIME_CAVEAT = ('Wall times are subprocess times as recorded; the load of the machine at the time (other sweep drivers, memory pressure) '
                   'is not recorded, so compare levels measured together rather than read them as an absolute cost.')
@@ -207,9 +207,9 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
     corner_groups = HCI_LOWER_LEFT_OTHERS_UPPER_RIGHT if two_legends else None
     if compact_legend:
         from . import figure_legends
-        interval = name.split('/')[0] == 'benchmark' and '_vs_dimension' in name and caption_legends.get('dimension_hci_threshold_interval', False)
+        by_shell = name.split('/')[0] == 'benchmark' and '_vs_dimension' in name and caption_legends.get('dimension_hci_seed_named_by_its_shell', False)
         arm_names = 'ablation_of_the_method' in name and caption_legends.get('ablation_of_the_method_arm_names', False)
-        lines.extend(figure_legends.compact(fig, hci_threshold_interval=interval, ablation_arm_names=arm_names))
+        lines.extend(figure_legends.compact(fig, hci_seed_named_by_shell=by_shell, ablation_arm_names=arm_names))
     conditions: tuple[str, ...] = ()
     if not box or (study is not None and study.fixed_conditions_in_caption):        # the counts are in the caption already
         conditions = tuple(lines)
@@ -255,8 +255,10 @@ def emit(fig: Figure, output: Path, name: str, description: str, data: pd.DataFr
             for legend in fig.legends:
                 for text in legend.get_texts():
                     text.set_fontsize(text.get_fontsize() * 1.1)
+        # paired: longer arm names (2026-12-15) take smaller sizes inside a panel rather than a legend below a taller canvas
         sizes = (tuple(np.linspace(plots.INSIDE_LEGEND_SIZES[0] * legend_scale,
-                                  plots.INSIDE_LEGEND_SIZES[0] * text_scale * 1.005, 21)) if paired
+                                  plots.INSIDE_LEGEND_SIZES[0] * text_scale * 1.005, 21))
+                 + tuple(np.linspace(plots.INSIDE_LEGEND_SIZES[0] * text_scale, plots.INSIDE_LEGEND_SIZES[-1] * text_scale, 31)) if paired
                  else tuple(s * legend_scale for s in plots.INSIDE_LEGEND_SIZES))
         plots.legend_into_a_panel(fig, size_factors=sizes,
                                   width_fractions=(.94, .85, .75, .65, .55, .45, .35, .3, .26, .22) if paired else plots.INSIDE_LEGEND_WIDTHS,
@@ -307,7 +309,7 @@ def enlarge_hyperparameter_text(fig: Figure) -> float:
     # overlap fitter, silently undoing part of the requested font increase.
     fig.draw_without_rendering()
     renderer = fig.canvas.get_renderer()
-    wrapped = {ERROR: 'Absolute energy\nerror (Ha)', DIMENSION: 'Subspace\ndimension'}
+    wrapped = {ERROR: 'Absolute energy\nerror (Ha)', DIMENSION: 'CI\ndimension'}
     for ax in fig.axes:
         label = ax.yaxis.label
         if label.get_text() in wrapped and label.get_window_extent(renderer).height > .9 * ax.get_window_extent(renderer).height:

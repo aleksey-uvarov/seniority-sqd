@@ -82,7 +82,7 @@ def paired_cost_figures(study: Study, output: Path, block: Mapping[str, Any], sy
             if j == 0:
                 ax.plot([], [], ls='none', marker=round_figures.AFTER_ROTATION_MARKER,
                         markersize=round_figures.AFTER_ROTATION_MARKER_SIZE, color='dimgray', markeredgecolor='black',
-                        markeredgewidth=.6, label='After rotations')
+                        markeredgewidth=.6, label=round_figures.AFTER_ROTATION_LABEL)
             if view.against_the_dimension:
                 dimension_lines(ax, study, system, empty)
             plots.loglog(ax, view.label, ERROR if j == 0 else '', chem=study.chem_acc_ha)
@@ -120,12 +120,13 @@ def rounds_decided_during_the_run_policies_after_every_round(study: Study, data:
     every_curve = read(output, 'benchmark_curves') if benchmark_curves.declared(study) else pd.DataFrame()
     made = []
     for block in blocks:
-        parts, curves, fixed_means, fixed_seeds = [], [], [], []
+        parts, curves, fixed_means, fixed_seeds, drawn_arms = [], [], [], [], []
         for k, arm in enumerate(block['arms']):
             rows = benchmark_after_every_round.arm_runs(runs, arm, study, data)
             if rows.empty:
                 continue
             curves.append(arm_curve(float(k), arm, study, k))
+            drawn_arms.append(arm)
             if arm.get('fixed_total_shots'):        # no rounds: a point per shot budget, with its own seeds
                 fixed_means.append(benchmark_after_every_round.fixed_budget_means(rows, float(k)))
                 name = arm['label'].split(' (')[0]
@@ -152,6 +153,10 @@ def rounds_decided_during_the_run_policies_after_every_round(study: Study, data:
                           + '), the longest runs: a larger $\\epsilon_1$ stops the same run after one of these rounds; '
                           + EPSILON_1_ROLE + '. ') if levels else ''
         what = 'a curve per arm (' + '; '.join(c.label for c in curves) + ')'
+        # uniform draws within each sector are classical draws; a fixed list's points sit at their requested budgets
+        classical = (any(arm.get('role') == 'flat_draws_with_adaptive_admission' for arm in drawn_arms)
+                     or round_figures.counts_classical_draws(block['benchmark_curves']))
+        shots_title = round_figures.shots_axis_title(classical, any(arm.get('fixed_total_shots') for arm in drawn_arms))
         if block.get('paired_costs_by_system', False):
             made.extend(paired_cost_figures(study, output, block, systems, means, ends, curves, rows, setting, epsilon_1_text))
             continue
@@ -167,5 +172,6 @@ def rounds_decided_during_the_run_policies_after_every_round(study: Study, data:
                                                          setting=setting, epsilon_1_text=epsilon_1_text, what=what, folder=block.get('folder', 'ablations'),
                                                          with_inset=with_inset, replicates_extra=fixed_seeds, marker_size=block.get('marker_size', plots.MARKER_SIZE),
                                                          legend_columns=block.get('legend_columns'), plain_name=not block.get('inset', True),
-                                                         notes_extra=block.get('notes', ()), line_width=block.get('line_width', QSENSE_LINE_WIDTH)))
+                                                         notes_extra=block.get('notes', ()), line_width=block.get('line_width', QSENSE_LINE_WIDTH),
+                                                         shots_title=shots_title))
     return made

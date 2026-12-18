@@ -511,7 +511,7 @@ def _paired_decision_figure(study: Study, output: Path, decision: Mapping[str, A
             ax.set_ylabel(label.replace(' (', '\n(', 1) if len(label) > 30 else label)      # within the panel's height
             ax.set_title(plots.system_title(study, system), fontsize=plots.TITLE_SIZE)
             if column == 'err':
-                plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=False)
+                plots.reference_line(ax, study.chem_acc_ha, plots.CHEMICAL_ACCURACY, vertical=False)
                 if promised is not None and promised[0] == EPSILON_1:
                     promised_error_line(ax, promised)
                 elif len(bounds):
@@ -768,7 +768,7 @@ def rounds_decided_during_the_run_factor_bars(study: Study, data: pd.DataFrame, 
                     ax = axes[j, i]
                     heights = factor_bar_heights(ax, here, name, factor, levels, groups, column, width)
                     if column == 'error_after_rotation':
-                        plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=False)
+                        plots.reference_line(ax, study.chem_acc_ha, plots.CHEMICAL_ACCURACY, vertical=False)
                     if column == 'dimension':
                         dimension_lines(ax, study, system, pd.DataFrame(), vertical=False)
                     ax.set_yscale('log')
@@ -808,7 +808,7 @@ RATIO_DENOMINATORS = {'energy_for_the_shots': "the stored fixed-N headline's err
 RATIO_QUANTITIES = (('error_after_rotation', 'Error after rotation'),
                     ('energy_for_the_shots', 'Error / headline error\nat the same shots'),
                     ('energy_for_the_dimension_against_the_headline', 'Error / headline error\nat the same dimension'),
-                    ('shots_used', 'Total shots of the run'), ('dimension', 'Subspace dimension'))
+                    ('shots_used', 'Total shots of the run'), ('dimension', DIMENSION))
 
 
 def ratio_axis(ax: Axes, ylabel: str) -> None:

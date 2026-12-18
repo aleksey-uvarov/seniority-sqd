@@ -287,9 +287,9 @@ reps = [3]
 split_spins = [true]
 
 [benchmark.figures]
-# ablation arms named by what each ablates: Fully adaptive, Shot-allocation ablation, Q-SENSE state ablation, No adaptation (owner, 2026-12-10)
-# benchmark figures (owner, 2026-12-10): axis titles, panel titles and Chemical accuracy 15 % larger, HCI's thresholds as an interval
-caption_legends = { enlarge = true, ablation_of_the_method_larger_text = true, ablation_of_the_method_arm_names = true, benchmark_text_scale = { dimension = 1.15, shots = 1.15 }, dimension_hci_threshold_interval = true }
+# ablation arms as the manuscript names them: SQuAD, Equal shots per sector, Uniform within sector, Fixed sector list (supervisor's draft, 2026-12-15; named by what each ablates from 2026-12-10)
+# benchmark figures (owner, 2026-12-10): axis titles, panel titles and Chemical accuracy 15 % larger, HCI named by its seed's shell, its thresholds in the caption (supervisor's draft, 2026-12-15)
+caption_legends = { enlarge = true, ablation_of_the_method_larger_text = true, ablation_of_the_method_arm_names = true, benchmark_text_scale = { dimension = 1.15, shots = 1.15 }, dimension_hci_seed_named_by_its_shell = true }
 font_scale = 1.4
 by_angles = true
 by_scorer = false
@@ -622,12 +622,13 @@ inset = false
 paired_costs_by_system = true
 folder = "hyperparameter_tuning"
 marker_size = 6.0
-notes = ["Uniform allocation over the admitted states: every admitted state gets $b$ shots a round, whatever its score; sector admission as in the other curves", "Winner takes it all: only the highest-scored state gets $b$ shots a round"]
+# the arms as the manuscript names them (supervisor's draft, 2026-12-15; were PT, Residual norm, Uniform, Winner takes it all)
+notes = ["Equal shots per sector: every admitted state gets $b$ shots a round, whatever its score; sector admission as in the other curves", "Highest PT score: only the highest-scored state gets $b$ shots a round"]
 arms = [
-    { label = "PT", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 10000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },
-    { label = "Residual norm", design = "highest_scored_state_gets_b", held = { allocation_scorer = "residual_norm_not_squared_noamp", fixed_shots_to_highest_scored_state = 10000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },
-    { label = "Uniform", experiment = "n2_10o_rounds_and_shots_decided_during_the_run_ablation_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_uniform_shots_over_the_admitted_states", knobs = { scorer = "uniform_sectors", shots_per_round_policy_fixed_shots = 10000, rounds_policy_energy_lowering_threshold = 1e-12, sector_admission_threshold = 1e-6 } },
-    { label = "Winner takes it all", role = "winner_takes_it_all", experiment = "n2_10o_rounds_and_shots_decided_during_the_run_ablation_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_exact_pt_winner_takes_it_all", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 10000, rounds_policy_energy_lowering_threshold = 1e-12, sector_admission_threshold = 1e-6 } },
+    { label = "Proportional PT", design = "highest_scored_state_gets_b", held = { allocation_scorer = "en_noamp", fixed_shots_to_highest_scored_state = 10000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },
+    { label = "Proportional residual", design = "highest_scored_state_gets_b", held = { allocation_scorer = "residual_norm_not_squared_noamp", fixed_shots_to_highest_scored_state = 10000, energy_lowering_threshold = 1e-12, admission_threshold = 1e-6 } },
+    { label = "Equal shots per sector", experiment = "n2_10o_rounds_and_shots_decided_during_the_run_ablation_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_uniform_shots_over_the_admitted_states", knobs = { scorer = "uniform_sectors", shots_per_round_policy_fixed_shots = 10000, rounds_policy_energy_lowering_threshold = 1e-12, sector_admission_threshold = 1e-6 } },
+    { label = "Highest PT score", role = "winner_takes_it_all", experiment = "n2_10o_rounds_and_shots_decided_during_the_run_ablation_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_exact_pt_winner_takes_it_all", knobs = { scorer = "en_noamp", shots_per_round_policy_fixed_shots = 10000, rounds_policy_energy_lowering_threshold = 1e-12, sector_admission_threshold = 1e-6 } },
 ]
 benchmark_curves = []
 
