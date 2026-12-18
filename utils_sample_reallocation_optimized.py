@@ -38,7 +38,8 @@ from utilcsf import Helm_between_SDs, energies_of_slater_determinants, occupatio
 P_MIN = 1e-16         # sampling probability below which an unseen det is ignored
 COEFF_CUTOFF = 1e-13  # |c_d'| (normalised bag amplitude) below which d' is not part of psi_0 as an angle reference (psi0_referenced_angles)
 DIV_GUARD = 1e-13     # smallest denominator trusted in a division (h_dd - E_0, 1 - c_d^2)
-SPIN_PENALTY_HA = 1.0 # lambda of the singlet-targeted solve H + lambda S^2: a spin-S root is pushed up by lambda S(S+1)
+SPIN_PENALTY_HA = 0.2 # lambda of the singlet-targeted solve H + lambda S^2: a spin-S root is pushed up by lambda S(S+1); 1.0 before 2026-12-17
+# (on a set closed under S^2 the lowest singlet and its energy do not depend on lambda; the baselines' soft penalty uses the same 0.2)
 SPIN_TOL = 1e-6       # largest |<S^2>| a singlet-targeted solve may return
 DENSE_SPIN_SOLVE_MAX_DETS = 200  # below this many determinants the singlet-targeted solve is a dense eigh, else ARPACK
 SINGLET_SOLVE_START_PERTURBATION = 1.0  # weight of the fixed random vector added to the singlet-targeted ARPACK start

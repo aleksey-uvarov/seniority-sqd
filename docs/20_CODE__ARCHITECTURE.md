@@ -571,7 +571,7 @@ returned whatever its spin (`docs/solved/2026-09-24_n2_stretched_wrong_spin_and_
 Singlet targeting (2026-10-15, branch `sector-admission`): `--enforce_spin_symmetry` with `main.TOTAL_SPIN = 0` makes every solve
 (the adaptive rounds' through `make_pyci_diagonalizer(total_spin=0)`, the final one, the rotation re-solves) go through
 `utils_sample_reallocation_optimized.ground_state(..., total_spin=0)` → `singlet_ground_state`: the lowest root of H + λŜ²
-(`SPIN_PENALTY_HA` = 1 Ha; dense below `DENSE_SPIN_SOLVE_MAX_DETS` = 200 determinants, else scipy ARPACK from the warm start plus a
+(`SPIN_PENALTY_HA` = 0.2 Ha since 2026-12-17, 1 Ha before, the same λ as the baselines' soft penalty `DEFAULT_SOFT_SINGLET_PENALTY`: on a set closed under Ŝ² the lowest singlet and its energy do not depend on λ, bug ledger O-2; dense below `DENSE_SPIN_SOLVE_MAX_DETS` = 200 determinants, else scipy ARPACK from the warm start plus a
 fixed-seed random vector), reporting ⟨H⟩. `spin_squared_matrix` builds Ŝ² from the α/β bitstrings and refuses a set not closed
 under Ŝ². Any failure raises `SpinTargetingError`, which stops the run. Needs `--enrich_samples` (final solve) and, for adaptive
 runs, `--enrich_between_rounds`; refused with `--split_spins` and `en_bandit_block`. File token `_spinS0` (adaptive file names);

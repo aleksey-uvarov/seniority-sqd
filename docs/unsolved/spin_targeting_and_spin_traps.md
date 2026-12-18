@@ -67,7 +67,7 @@ The report draws the wrong-spin fraction per scorer, R and budget: `figures/diag
 ## Proposed fixes
 
 1. **Singlet targeting in the diagonalization (implemented 2026-10-15).** `--enforce_spin_symmetry` makes every diagonalization
-   return the lowest root of H + λŜ² (λ = `SPIN_PENALTY_HA` = 1 Ha; `utils_sample_reallocation_optimized.singlet_ground_state`) on a
+   return the lowest root of H + λŜ² (λ = `SPIN_PENALTY_HA` = 0.2 Ha since 2026-12-17, 1 Ha before; `utils_sample_reallocation_optimized.singlet_ground_state`) on a
    spin-complete set, and report its ⟨H⟩.
    - Only singlets: `main.TOTAL_SPIN = 0` sets the target, and any other value is refused (every determinant space is M_s = 0).
    - The set must be closed under Ŝ² (`spin_squared_matrix` refuses one that is not), so the final solve needs `--enrich_samples`

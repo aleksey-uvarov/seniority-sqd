@@ -33,7 +33,7 @@ Rules used here:
   `docs/unsolved/spin_targeting_and_spin_traps.md`.
 - **Status 2026-10-15 (branch `sector-admission`, `36785f52`).** Singlet targeting exists behind the off-by-default
   `--enforce_spin_symmetry` (`main.TOTAL_SPIN = 0`): every diagonalization (adaptive rounds, final solve, `--rotate_orbitals`
-  re-solves) returns the lowest root of H + λŜ² (λ = 1 Ha) on a set closed under Ŝ², through
+  re-solves) returns the lowest root of H + λŜ² (λ = 1 Ha; 0.2 Ha since 2026-12-17, status below) on a set closed under Ŝ², through
   `utils_sample_reallocation_optimized.ground_state` / `singlet_ground_state`. It needs `--enrich_samples` (and
   `--enrich_between_rounds` for adaptive runs) and is refused with `--split_spins` and `en_bandit_block`; a failed singlet solve
   raises `SpinTargetingError` and stops the run. Without the flag (every run so far) the behaviour above is unchanged, so the item
@@ -43,6 +43,48 @@ Rules used here:
   `studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_angles_spin_targeted.toml`; psi_0 angles require the flag, O-28) and every adaptive arm of the
   end-to-end studies (2026-10-21, `studies/{n2_14o_window0-13,fe2s2_10o}_end_to_end.toml`). The benchmark data of the important
   reruns (2026-10-01 to 03) are untargeted, so the item stays OPEN for them.
+- **Status 2026-12-17 (λ 1 → 0.2 Ha, `SPIN_PENALTY_HA`).** The singlet-targeted solve and the baselines' soft singlet constraint
+  (`standard_sqd.DEFAULT_SOFT_SINGLET_PENALTY` = 0.2) now share λ. They are different problems: a SQuAD bag is closed under Ŝ², where
+  H and Ŝ² commute and λ only selects the lowest singlet (its energy does not depend on λ); a baseline's sampled strings are not closed,
+  where λ is a physical knob (N2 2.50 Å, 1e7 shots: error 5.5 → 55.6 mHa at 0.2). Check on S²-closed [2Fe-2S] 10e10o truncations
+  (31,752 and 63,252 determinants, λ = 0.05 to 1): the same energy to 10 digits; the any-spin root was S = 1 and S = 4 (80 mHa lower).
+  λ = 0.2 solved a 63,252-determinant set in 12.7 s against 21 s at λ = 1. **Saved states re-solved at λ = 0.2**
+  (`experiments/singlet_penalty_0.2_resolve_2026-12-16/`, `resolve_saved_states.py`; every `round_psi0_*.npz` and `final_state_*.npz` under the
+  experiment folders the three reports read, as main.py solves them: each round's bag by the incremental operator with a warm start, the final
+  bag before the rotation, and the final bag in the stored rotated orbitals; the control at λ = 1 reproduces the stored energies to 1e-13 Ha):
+
+  | system | files | solves | errors | max \|ΔE\| (Ha) | min overlap with the stored state | max ⟨S²⟩ |
+  |---|---|---|---|---|---|---|
+  | N2 (10e,10o) | 27,528 | 150,403 | 0 | 2.8e-13 | 1.0000000000 | 3.8e-14 |
+  | [2Fe-2S] (10e,10o) | 9,217 | 37,314 | 0 | 2.3e-13 | 1.0000000000 | 1.0e-13 |
+  | N2 (10e,14o) | 764 | 6,103 | 0 | 1.1e-12 | 1.0000000000 | 2.4e-14 |
+
+  So no stored energy, state or reported number changes; no run needs repeating. **The orbital optimization is not λ-independent
+  step by step, though the singlet is.** On an S²-closed bag the lowest singlet is the same for any λ; ARPACK stops at its tolerance (1e-8),
+  so a different λ returns the state with an error of ~5e-8 (‖Δψ‖ in two [2Fe-2S] bags; the energy, second order, agrees to 1e-13, and 1 − overlap
+  is ~1e-15, which hides it). The rotation takes the vector's RDMs at first order and its macro-iterations (20, most runs unconverged)
+  feed each re-diagonalization's vector into the next rotation, so that 5e-8 grows. The same would follow from another ARPACK start or
+  tolerance at λ = 1: neither rotation is more right. Checked on the worst 14o file (27,966 determinants, 20 macro-iterations, unconverged,
+  |ΔE| = 7.1e-6 Ha at λ = 0.2): λ = 1 with the tolerance tightened to 1e-9 and nothing else changed gives the same divergence (2e-10 Ha after
+  iteration 2, 2.6e-6 after iteration 3, 7.1e-6 after iteration 20); the stored run is still lowering the energy by 46 µHa per macro-iteration at
+  iteration 20. So an unconverged rotation's final energy has path noise of a few µHa from any 1e-10-level perturbation, independent of λ. The full `micro_casscf` loop replayed from the saved before-rotation vectors (`rerun_rotations_sample.py`, `rerun_rotations_all.py`;
+  the λ = 1 control reproduces the stored U and energy exactly) gives, in 15 files per system, N2 10o max |ΔE| 5.1e-10 Ha, max |ΔU| 3.5e-7;
+  [2Fe-2S] max |ΔE| 1.5e-6 Ha, max |ΔU| 3.5e-3, in the smallest bags (2,732 and 3,292 determinants) and only in runs that did not converge in
+  20 macro-iterations (converged runs and bags above 15k determinants: ≤ 1e-11 Ha). Iteration counts and convergence flags never changed.
+  **[2Fe-2S] full replay (all 4,621 rotated final states, `rotation_replay_fe2s2_10o_lambda_0.2.csv`, 29 CPU-h, 0 errors):** iteration counts and
+  convergence flags identical in every file; 876 runs converged in the stored run (|ΔE| ≤ 4e-12 Ha, |ΔU| ≤ 5e-8); |ΔE| median 9e-12, 90 % 2.9e-9,
+  99 % 5.1e-7, max 8.4e-6 Ha; 937 files above 1e-9, 31 above 1e-6, none above 1e-5; the replayed energy is higher than the stored one in 568 files and
+  lower in 369 (worst +7.1e-6 and −8.4e-6), so the λ change is not a systematic shift. The differences sit in the two smallest bag quartiles (bags up to
+  17,870 determinants: max 8.4e-6 and 6.1e-6, |ΔU| up to 1.4e-2); above 17,870 determinants |ΔE| ≤ 1.7e-10.
+  **N2 (10e,14o) full replay (all 412 rotated final states, `rotation_replay_n2_14o_lambda_0.2_part*of3.csv`, merged in
+  `rotation_replay_n2_14o_lambda_0.2_merged.csv`; 121 CPU-h, 0 errors):** iteration counts and convergence flags identical in every file; 47 runs
+  converged in the stored run (all in bags above 300k determinants; |ΔE| ≤ 2.3e-11 Ha, |ΔU| ≤ 5e-7); |ΔE| median 5e-11, 90 % 5.9e-10, 99 % 4.7e-6, max
+  8.2e-6 Ha; 38 files above 1e-9, 17 above 1e-8, 8 above 1e-6, none above 1e-5; the replayed energy is higher in 19 files and lower in 19 by more than
+  1e-9 (worst +8.2e-6, −5.8e-6), so the λ change is not a systematic shift. By bag size: up to 150k determinants (164 files, none converged) max
+  8.2e-6 Ha, |ΔU| up to 1.1e-2; 150-300k (119 files) max 2.8e-9; above 300k (129 files) max 2.6e-8. Both systems alike: the stored rotated energy of an
+  unconverged run is a point on a slowly descending path, good to a few µHa.
+  The first process stack of the re-solve overloaded the laptop (3-7 GB per 14o worker, swap 33 of 34 GB; `ps` RSS leaves out compressed memory): 14o
+  workers need up to 7 GB each at 780k determinants.
 
 ### O-3 Fe2S2 MP2 (`broken` orbital energies) runs all land on one energy — DISPUTED cause
 
@@ -1343,7 +1385,7 @@ other than intended.
 - `diag_h1` indexes sorted H1 eigenvalues by unrotated orbital index; deprecated and harmless only when angles do not
   consume orbital energies (`docs/mp2_orbital_energy_policy.md`, `fcidump_orbene.py` docstring).
 - `--rotate_orbitals` not implemented for `--split_spins` or MS2≠0 (explicit `NotImplementedError`).
-- `--enforce_spin_symmetry` targets singlets only (`main.TOTAL_SPIN` other than 0 is refused) and needs spin-complete sets; λ = 1 Ha
+- `--enforce_spin_symmetry` targets singlets only (`main.TOTAL_SPIN` other than 0 is refused) and needs spin-complete sets; λ = 0.2 Ha (1 Ha before 2026-12-17)
   is beaten by a spin-S root more than λS(S+1) below the set's lowest singlet, which raises (no automatic retry).
 - Under `fixed_shots_to_highest_scored_state` (b_max) the top-scored state can get b + 1 shots in a round: the round's total is
   ⌈b Σ s_i/s_max⌉ (and 100 · 1.1 = 110.00000000000001 in floats), and the largest-remainder split can give the extra shot to the top

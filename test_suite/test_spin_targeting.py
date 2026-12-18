@@ -136,6 +136,22 @@ def test_main_runs_spin_targeted_solves_end_to_end(tmp_path, adaptive):
         assert pd.read_csv(summary_file).E0.notna().all()
 
 
+def test_the_singlet_penalty_is_the_baselines_and_does_not_change_the_energy(tmp_path_factory, monkeypatch):
+    """On a bag closed under S^2 the lowest singlet does not depend on lambda; SQuAD and the baselines' soft penalty share one lambda (2026-12-17)."""
+    import standard_sqd
+
+    assert sampler.SPIN_PENALTY_HA == standard_sqd.DEFAULT_SOFT_SINGLET_PENALTY
+    n = 6
+    path = _chain(tmp_path_factory, n, 2.0)                           # 380 open-shell determinants: the ARPACK path
+    dets = _bitstrings(n, n // 2, n // 2, min_open_shells=2)
+    bag = [[[occ], [int("".join(map(str, occ)), 2)], np.array([1.0])] for occ in (ab_bitstrings_to_spinorb(a, b, n) for a, b in dets)]
+    energies = []
+    for penalty in (sampler.SPIN_PENALTY_HA, 1.0):
+        monkeypatch.setattr(sampler, "SPIN_PENALTY_HA", penalty)
+        energies.append(sampler.make_pyci_diagonalizer(path, n, total_spin=0)(bag, tol=1e-12)[0])
+    assert energies[0] == pytest.approx(energies[1], abs=1e-9)
+
+
 def test_a_beaten_penalty_raises_and_the_round_loop_does_not_swallow_it(tmp_path_factory, monkeypatch):
     path = _chain(tmp_path_factory, 4, 1.1)
     dets = _bitstrings(4, 2, 2, min_open_shells=2)                     # lowest root not a singlet
