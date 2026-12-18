@@ -302,6 +302,7 @@ fcidump_test.dat
 !/results/*/*_fixed_conditions_in_caption/**
 /results/*/*_fixed_conditions_in_caption/cache/
 /results/*/*_fixed_conditions_in_caption/latest_figures_manifest.json
+/results/**/.DS_Store
 
 # Orbital-visualization grids (hamiltonians/utils_vis.py, pyscf cubegen): regenerable.
 *.cube
