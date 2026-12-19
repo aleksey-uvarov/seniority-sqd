@@ -51,9 +51,9 @@ from sqdlab.load import load_runs
 from sqdlab.round_states import References, file_hash, final_state_path
 from sqdlab.ucsf_states import RunStates, interleaved_occupations
 
-# The capped study these results are about. studies/n2_10o_end_to_end.toml became the uncapped study on 2026-10-31, with the same experiment names: this is its verbatim copy from before, same sweep root and results
+# The capped study these results are about. studies/old_adhoc_and_neg/n2_10o_end_to_end.toml became the uncapped study on 2026-10-31, with the same experiment names: this is its verbatim copy from before, same sweep root and results
 N2_10O = 'studies/old_adhoc_and_neg/n2_10o_end_to_end_seniority_capped_2026-10-22.toml'
-SYSTEMS = {'N2 10o 1.50': (N2_10O, '1.50'), 'N2 10o 2.50': (N2_10O, '2.50'), 'Fe2S2 10o': ('studies/fe2s2_10o_end_to_end.toml', 'fe2s2')}
+SYSTEMS = {'N2 10o 1.50': (N2_10O, '1.50'), 'N2 10o 2.50': (N2_10O, '2.50'), 'Fe2S2 10o': ('studies/old_adhoc_and_neg/fe2s2_10o_end_to_end.toml', 'fe2s2')}
 # N2 (10e,14o) (studies/old_adhoc_and_neg/n2_14o_window0-13_end_to_end_seniority_capped_2026-10-21.toml, '1.50' and '2.50') left out on 2026-10-29: its CSF-span screen drops sectors with
 # real FCI weight, and building those needs a pair-order choice (or hours of main.py warm-up)
 HEADLINE = 'spin_admission_support_residual_norm_1e-6_angleref_previous_round_psi0_donors_round_candidates'

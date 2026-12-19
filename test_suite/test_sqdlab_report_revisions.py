@@ -18,7 +18,7 @@ N2_DUMPS = 'hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_
 
 
 def study(name='n2'):
-    return load_study(REPO_ROOT / 'studies' / f'{name}_important_reruns.toml')
+    return load_study(REPO_ROOT / 'studies' / 'old_adhoc_and_neg' / f'{name}_important_reruns.toml')
 
 
 def test_by_angles_expands_one_declaration_per_angle_source_filtered_by_knobs():
@@ -34,7 +34,7 @@ def test_by_angles_expands_one_declaration_per_angle_source_filtered_by_knobs():
 
 
 def test_by_angles_rejects_a_filter_that_fixes_the_angle_source(tmp_path):
-    text = (REPO_ROOT / 'studies' / 'n2_important_reruns.toml').read_text()
+    text = (REPO_ROOT / 'studies' / 'old_adhoc_and_neg' / 'n2_important_reruns.toml').read_text()
     bad = tmp_path / 'bad.toml'
     old = 'filter = { senset = ["0-2-4-6"], method = ["en", "en_bandit_loo", "en_bandit_loo_goodturing"], amp_access = [false], rounds = [9], window = [1]'
     assert old in text
@@ -48,7 +48,7 @@ def test_exact_pt_toggle_defaults_to_no_amplitude_access_and_is_validated(tmp_pa
     assert exact_pt_filter(base) == {'amp_access': [False]}
     with_sections = lambda value: replace(base, sections={'benchmark': {'exact_pt_amplitude_access': value}})      # noqa: E731
     assert exact_pt_filter(with_sections(True)) == {'amp_access': [True]} and exact_pt_filter(with_sections('both')) == {}
-    text = (REPO_ROOT / 'studies' / 'n2_important_reruns.toml').read_text()
+    text = (REPO_ROOT / 'studies' / 'old_adhoc_and_neg' / 'n2_important_reruns.toml').read_text()
     bad = tmp_path / 'bad.toml'
     bad.write_text(text.replace('exact_pt_amplitude_access = false', 'exact_pt_amplitude_access = "maybe"'))
     with pytest.raises(ConfigError, match='exact_pt_amplitude_access'):
@@ -117,8 +117,8 @@ def test_energy_before_reports_into_the_unrotated_folder_of_the_study(tmp_path):
 
 def test_legacy_studies_report_into_previous_data():
     # N2 and Fe2S2: the legacy study and its report moved to old_adhoc_and_neg on 2026-11-22, the re-runs' study stayed in studies/
-    for name, legacy, reruns in (('n2', 'results/n2/old_adhoc_and_neg/previous_data', 'n2_important_reruns'),
-                                 ('fe2s2', 'results/fe2s2/old_adhoc_and_neg/previous_data', 'fe2s2_important_reruns'),
+    for name, legacy, reruns in (('n2', 'results/n2/old_adhoc_and_neg/previous_data', 'old_adhoc_and_neg/n2_important_reruns'),
+                                 ('fe2s2', 'results/fe2s2/old_adhoc_and_neg/previous_data', 'old_adhoc_and_neg/fe2s2_important_reruns'),
                                  ('h2o', 'results/h2o/previous_data', 'old_adhoc_and_neg/h2o_important_reruns')):
         assert load_study(REPO_ROOT / 'studies' / 'old_adhoc_and_neg' / f'{name}.toml').output_dir == REPO_ROOT / legacy
         assert Path(load_study(REPO_ROOT / 'studies' / f'{reruns}.toml').output_dir).name == 'important_reruns'
@@ -149,7 +149,7 @@ def test_a_log_without_a_ccsd_energy_is_not_reported_as_converged(tmp_path, monk
 
 
 def test_the_exact_pt_toggle_rejects_numbers(tmp_path):
-    text = (REPO_ROOT / 'studies' / 'n2_important_reruns.toml').read_text()
+    text = (REPO_ROOT / 'studies' / 'old_adhoc_and_neg' / 'n2_important_reruns.toml').read_text()
     bad = tmp_path / 'bad.toml'
     bad.write_text(text.replace('exact_pt_amplitude_access = false', 'exact_pt_amplitude_access = 0'))
     with pytest.raises(ConfigError, match='exact_pt_amplitude_access'):

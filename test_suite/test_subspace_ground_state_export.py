@@ -155,13 +155,13 @@ def test_the_sweep_forwards_the_flag_to_sampling_and_processing_calls(monkeypatc
     sys.path.insert(0, os.path.join(_ROOT, "experiments"))
     import parameter_sweep_naive_grid_search as driver
 
-    study = load_study_or_skip("studies/fe2s2_10o_end_to_end.toml")
+    study = load_study_or_skip("studies/old_adhoc_and_neg/fe2s2_10o_end_to_end.toml")
     exp = next(e for e in study.experiments.values() if e.generate and e.driver == "qsense" and e.post is not None)
 
     # refused where main.py would refuse it, a call that both samples and diagonalizes: by sqdlab (no post section) and the driver
     import tomllib
     from sqdlab.config import ConfigError, _parse_generated, _parse_system
-    with open(os.path.join(_ROOT, "studies", "fe2s2_10o_end_to_end.toml"), "rb") as fh:
+    with open(os.path.join(_ROOT, "studies", "old_adhoc_and_neg", "fe2s2_10o_end_to_end.toml"), "rb") as fh:
         raw = tomllib.load(fh)
     systems = {name: _parse_system(name, system) for name, system in raw["systems"].items()}
     without_post = {k: v for k, v in raw["experiment"][0].items() if k != "post"}

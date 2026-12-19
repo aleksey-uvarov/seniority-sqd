@@ -17,7 +17,7 @@ def test_a_scorer_name_with_a_comma_is_one_legend_part_and_stays_in_the_legend()
 
 
 def test_round_score_rows_never_pool_two_configurations_of_a_system():
-    study = load_study_or_skip('studies/fe2s2_important_reruns.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2_important_reruns.toml')
     frame = pd.DataFrame({'system': 'fe2s2', 'condition': ['full', 'full', 'restricted'], 'senset': ['0-2-4-6-8-10', '0-2-4-6-8-10', '6-8-10'],
                           'seed': [1, 2, 1], 'shots': 1e5})
     rows = figures_subspace_states_and_round_scores.score_rows(study, frame)
@@ -33,7 +33,7 @@ def test_every_budget_from_1e4_has_its_own_colour():
 
 
 def test_state_panels_name_the_allocation_scorer_with_its_amplitude_access():
-    study = load_study_or_skip('studies/fe2s2_10o_end_to_end.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2_10o_end_to_end.toml')
     condition = next(iter(study.experiments))
     frame = add_scorer(pd.DataFrame({'condition': condition, 'method': ['en', 'residual_norm'], 'amp_access': [False, False]}))
     titles = [title.replace('\n', ' ') for _, title, _ in figures_subspace_states_and_round_scores.state_arms(study, frame)]      # titles wrap
@@ -83,7 +83,7 @@ def test_uniform_reference_draws_one_curve_per_seniority_set():
 
 
 def test_rotation_gain_is_stated_per_system():
-    study = load_study_or_skip('studies/n2_14o_window0-13_end_to_end.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/n2_14o_window0-13_end_to_end.toml')
     states = pd.DataFrame({'system': ['1.10', '1.10', '2.50', '2.50'], 'file': ['a', 'a', 'b', 'b'], 'rounds': 3.,
                            'state': ['final_before_rotation', 'final_after_rotation'] * 2, 'energy_error': [1e-3, 9e-4, 2e-3, 1.2e-3]})
     text = figures_subspace_states_and_round_scores.rotation_gain_text(study, states, 3.)
@@ -130,7 +130,7 @@ def test_a_finished_report_is_read_by_its_bare_csv_names(tmp_path):
 
 
 def test_round_score_rows_split_the_allocation_scorers_too():
-    study = load_study_or_skip('studies/fe2s2_important_reruns.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2_important_reruns.toml')
     frame = add_scorer(pd.DataFrame({'system': 'fe2s2', 'condition': 'full', 'senset': '0-2-4-6-8-10', 'method': 'en', 'amp_access': [True, False],
                                      'seed': 1, 'shots': 1e5}))
     titles = [title for _, _, title, _ in figures_subspace_states_and_round_scores.score_rows(study, frame)]
@@ -142,7 +142,7 @@ def test_a_single_initial_sector_read_back_from_a_csv_is_an_integer():
 
 
 def test_round_score_rows_of_one_system_never_share_a_title_and_keep_rows_without_a_set():
-    study = load_study_or_skip('studies/fe2s2_important_reruns.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2_important_reruns.toml')
     frame = add_scorer(pd.DataFrame({'system': 'fe2s2', 'condition': ['c1', 'c2', 'c2'], 'senset': ['0-2-4-6-8-10', '0-2-4-6-8-10', None],
                                      'method': ['en', 'en', 'residual_norm'], 'amp_access': False, 'seed': 1, 'shots': 1e5}))
     rows = figures_subspace_states_and_round_scores.score_rows(study, frame)

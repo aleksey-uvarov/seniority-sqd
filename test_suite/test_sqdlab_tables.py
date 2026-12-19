@@ -123,7 +123,7 @@ def test_final_state_table_gives_each_state_of_the_round_figure_at_R(tmp_path, m
     over the seeds, the UCJ circuit, the UCJ-SQD final states at the same budget and the HCI state nearest in size with its size ratio; a seed
     whose whole-run F_prep is missing leaves the preparation entry empty; no headline, no table."""
     import json
-    study = load_study_or_skip('studies/n2_14o_window0-13_end_to_end.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/n2_14o_window0-13_end_to_end.toml')
     condition = next(iter(study.experiments))
     (tmp_path / 'csv').mkdir()
     (tmp_path / 'fairness_manifest.json').write_text(json.dumps({'qsense_selection': {'condition': [condition], 'method': ['en'], 'rounds': [3]}}))

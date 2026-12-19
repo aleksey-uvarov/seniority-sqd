@@ -184,6 +184,17 @@ def test_config_validation(tmp_path: Path) -> None:
         toml.write_text(text)
 
 
+def test_a_generated_experiment_can_pin_the_folder_of_runs_an_earlier_study_stored(tmp_path: Path) -> None:
+    """``dir`` with ``generate = true``: the experiment is named by that folder and regenerates into it, not into sweep_root."""
+    knobs = 'csf_space = "0-9", angles = "en-csf", shots = [1000], rounds = 3'
+    pinned = tmp_path / "earlier_study_fe_canonical_csf0-9_arm"
+    body = GENERATED.format(knobs=knobs, post="").replace('system = "fe"', f'dir = "{pinned}"\ngenerate = true\nsystem = "fe"')
+    exp = next(e for e in load_study(write_study(tmp_path, body)).experiments.values() if e.generate)
+    assert exp.name == pinned.name and Path(exp.path) == pinned
+    with pytest.raises(ConfigError, match="missing key"):
+        load_study(write_study(tmp_path, body.replace("generate = true\n", "")))
+
+
 ANALYSIS = """
 [benchmark]
 label = "x"

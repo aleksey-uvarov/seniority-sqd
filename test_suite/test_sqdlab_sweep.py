@@ -11,7 +11,7 @@ from experiments import parameter_sweep_naive_grid_search as driver
 
 
 def test_pairing_independent_of_directory():
-    study=load_study_or_skip('studies/n2_important_reruns.toml')
+    study=load_study_or_skip('studies/old_adhoc_and_neg/n2_important_reruns.toml')
     exp=next(e for e in study.experiments.values() if e.generate and e.label=='EN-CSF angles')
     calls=plan(study,exp,replicates=[1])
     seeds={c.seed for c in calls if c.stage=='sample' and c.group.startswith('1.10')}
@@ -19,9 +19,9 @@ def test_pairing_independent_of_directory():
     assert seed_for('n2','1.10',1)!=seed_for('n2','1.10',2)
 
 
-@pytest.mark.parametrize('name',['n2_important_reruns','fe2s2_important_reruns','old_adhoc_and_neg/h2o_important_reruns','old_adhoc_and_neg/n2_14o_window0-13_growth','old_adhoc_and_neg/fe2s2_22e16o_growth',
-                                 'n2_10o_final_improved_supercharged_end_to_end','fe2s2_10o_final_improved_supercharged_end_to_end',
-                                 'n2_14o_window0-13_final_improved_supercharged_end_to_end'])
+@pytest.mark.parametrize('name',['old_adhoc_and_neg/n2_important_reruns','old_adhoc_and_neg/fe2s2_important_reruns','old_adhoc_and_neg/h2o_important_reruns','old_adhoc_and_neg/n2_14o_window0-13_growth','old_adhoc_and_neg/fe2s2_22e16o_growth',
+                                 'legacy_reference_runs/n2_10o_final_improved_supercharged_end_to_end','legacy_reference_runs/fe2s2_10o_final_improved_supercharged_end_to_end',
+                                 'legacy_reference_runs/n2_14o_window0-13_final_improved_supercharged_end_to_end'])
 def test_all_declared_argv_parse_in_existing_driver(name,monkeypatch):
     from sqdlab.sweep import knobs_main_no_longer_has
     study=load_study_or_skip(f'studies/{name}.toml')
@@ -60,7 +60,7 @@ def test_an_experiment_that_declares_a_removed_knob_loads_and_is_not_planned():
     with pytest.raises(SchemaError,match='cannot be run'):
         driver_args({'shots':(1000,),'rounds':(3,),'csf_space':('0-9',),'ucsf_space':('0-9',),'senset':('0-2',),'angles':('mp2',),
                      'orbene':('auto',),'gradual_sector_growth':(True,)},'en',call='sample_only')
-    study=load_study_or_skip('studies/n2_10o_end_to_end.toml')
+    study=load_study_or_skip('studies/old_adhoc_and_neg/n2_10o_end_to_end.toml')
     old=next(e for e in study.experiments.values() if e.generate and 'sector_step' in e.knobs)
     assert set(knobs_main_no_longer_has(old))<=removed and 'sector_step' in knobs_main_no_longer_has(old)
     with pytest.raises(ValueError,match='which main.py no longer has'):plan(study,old,replicates=[1])
@@ -68,14 +68,14 @@ def test_an_experiment_that_declares_a_removed_knob_loads_and_is_not_planned():
     processing=plan(study,old,replicates=[1],processing_only=True)
     assert processing and {c.stage for c in processing}=={'pp'} and all('--from-samples' in c.argv for c in processing)
     assert not {'--gradual-sector-growth','--sector-step','--en-csf-angle-donor-source'}&{a for c in processing for a in c.argv}
-    final=load_study_or_skip('studies/n2_10o_final_improved_supercharged_end_to_end.toml')
+    final=load_study_or_skip('studies/legacy_reference_runs/n2_10o_final_improved_supercharged_end_to_end.toml')
     admission=next(e for e in final.experiments.values() if e.generate and 'sector_admission_scorer' in e.knobs)
     assert not knobs_main_no_longer_has(admission) and admission.knobs['initial_sectors']==('0',)
     sample=next(c for c in plan(final,admission,replicates=[1]) if c.stage=='sample')
     assert sample.argv[sample.argv.index('--initial-sectors')+1]=='0'
     assert not {'--gradual-sector-growth','--sector-step','--en-csf-angle-donor-source'}&set(sample.argv)
     # the CSF-span screen stays, for runs over a fixed set of sectors: the screened arms of the 14-orbital final study are planned with it
-    screened=load_study_or_skip('studies/n2_14o_window0-13_final_improved_supercharged_end_to_end.toml')
+    screened=load_study_or_skip('studies/legacy_reference_runs/n2_14o_window0-13_final_improved_supercharged_end_to_end.toml')
     fixed=next(e for e in screened.experiments.values() if e.generate and 'csf_span_weight_threshold' in e.knobs)
     assert not knobs_main_no_longer_has(fixed) and KNOBS['csf_span_weight_threshold'].flag=='--csf-span-weight-threshold'
     sample=next(c for c in plan(screened,fixed,replicates=[1]) if c.stage=='sample')
@@ -83,7 +83,7 @@ def test_an_experiment_that_declares_a_removed_knob_loads_and_is_not_planned():
 
 
 def test_manifest_failure_stops_processing(tmp_path):
-    study=load_study_or_skip('studies/n2_important_reruns.toml')
+    study=load_study_or_skip('studies/old_adhoc_and_neg/n2_important_reruns.toml')
     exp=replace(next(e for e in study.experiments.values() if e.generate),path=str(tmp_path))
     marker=tmp_path/'should_not_exist'
     calls=[Call('sample','g',1,'en',(sys.executable,'-c','raise SystemExit(7)'),tmp_path/'sample',7),
@@ -199,7 +199,7 @@ def test_a_sigterm_while_the_sweep_waits_after_an_error_still_stops_the_drivers(
 
 
 def fe2s2_mp2_experiment(tmp_path):
-    study = load_study_or_skip('studies/fe2s2_important_reruns.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2_important_reruns.toml')
     template = next(e for e in study.experiments.values() if e.driver == 'qsense')
     return study, replace(template, knobs={**template.knobs, 'angles': ('mp2',)}, cache_dir=str(tmp_path))
 
@@ -227,7 +227,7 @@ def test_warmup_directories_are_named_by_their_knobs(tmp_path):
 
 
 def test_dry_run_summary_has_no_fe2s2_estimate(capsys):
-    study = load_study_or_skip('studies/n2_important_reruns.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/n2_important_reruns.toml')
     exp = next(e for e in study.experiments.values() if e.generate and e.driver == 'qsense')
     execute(study, exp, plan(study, exp, replicates=[1]), dry_run=True)
     summary = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
@@ -237,7 +237,7 @@ def test_dry_run_summary_has_no_fe2s2_estimate(capsys):
 def test_a_declared_angle_cap_magnitude_keys_the_warmup_and_reaches_every_driver_call(tmp_path):
     """en_csf_angle_cap_magnitude (main.py --en_csf_angle_cap_magnitude): its own UCSF cache key and warm-up directory, and
     the flag in every warm-up and sampling call; undeclared, none of it (the default pi/4 keeps every key)."""
-    study = load_study_or_skip('studies/fe2s2_10o_end_to_end.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2_10o_end_to_end.toml')
     exp = next(e for e in study.experiments.values() if e.name.endswith('_spin_all_states_from_round1'))     # a fixed set of sectors
     default = plan(study, replace(exp, cache_dir=str(tmp_path)), replicates=[1])
     sixth = plan(study, replace(exp, knobs={**exp.knobs, 'en_csf_angle_cap_magnitude': ('sixth_pi',)}, cache_dir=str(tmp_path)),
@@ -257,7 +257,7 @@ def test_a_declared_pair_order_keys_the_warmup_and_reaches_the_driver_calls_that
     from ucsf_pair_excitation_orders import SELECT_IA_PAIRS_ENERGY_LOOP_ORDER, UCSF_PAIR_EXCITATION_ORDERS
     # sqdlab's order of a record or a study without one is the energy loop's (main.py's default until 2026-11-19)
     assert PAIR_ORDERS == tuple(UCSF_PAIR_EXCITATION_ORDERS) and DEFAULT_PAIR_ORDER == SELECT_IA_PAIRS_ENERGY_LOOP_ORDER
-    study = load_study_or_skip('studies/fe2s2_10o_end_to_end.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2_10o_end_to_end.toml')
     exp = next(e for e in study.experiments.values() if e.name.endswith('_spin_all_states_from_round1'))
     default = plan(study, replace(exp, cache_dir=str(tmp_path)), replicates=[1])
     fermi = plan(study, replace(exp, knobs={**exp.knobs, 'pair_order': ('fermi_level_distance',)}, cache_dir=str(tmp_path)),
@@ -273,7 +273,7 @@ def test_a_declared_pair_order_keys_the_warmup_and_reaches_the_driver_calls_that
 def test_sector_admission_warms_up_its_seed_stage_once_per_seed_entry(tmp_path):
     """A run with sector admission builds only its seed's states before round 1 (every other state when its sector is admitted):
     one warm-up per seed entry, the cell's own sampling call stopped at its UCSF cache entry, with --nparal 1 as the runs."""
-    study = load_study_or_skip('studies/fe2s2_10o_final_improved_supercharged_end_to_end.toml')
+    study = load_study_or_skip('studies/legacy_reference_runs/fe2s2_10o_final_improved_supercharged_end_to_end.toml')
     exp = next(e for e in study.experiments.values() if e.generate and 'sector_admission_scorer' in e.knobs)
     calls = plan(study, replace(exp, cache_dir=str(tmp_path)), replicates=[1])
     assert {c.stage for c in calls} == {'warmup', 'sample', 'pp'}

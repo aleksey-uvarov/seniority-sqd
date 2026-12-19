@@ -47,7 +47,7 @@ def test_bundle_checks_hamiltonian_and_convergence(tmp_path):
         load_preparation(bundle, dump, allow_nonconverged=True)
 
 
-@pytest.mark.parametrize('study_name,reference', [('n2', None), ('fe2s2', 'input'), ('old_adhoc_and_neg/h2o', 'input')])
+@pytest.mark.parametrize('study_name,reference', [('old_adhoc_and_neg/n2', None), ('old_adhoc_and_neg/fe2s2', 'input'), ('old_adhoc_and_neg/h2o', 'input')])
 def test_production_recipes_share_one_input_per_system(study_name, reference):
     from sqdlab.sweep import plan
     study = load_study_or_skip(f'studies/{study_name}_important_reruns.toml')
@@ -85,7 +85,7 @@ def recorded_ucj_calls(path: str) -> list[tuple[str, list[str]]]:
             for r in records if r.get('stage') == 'ucj' and 'argv' in r]
 
 
-@pytest.mark.parametrize('name', ['old_adhoc_and_neg/n2', 'old_adhoc_and_neg/fe2s2', 'n2_important_reruns', 'fe2s2_important_reruns'])
+@pytest.mark.parametrize('name', ['old_adhoc_and_neg/n2', 'old_adhoc_and_neg/fe2s2', 'old_adhoc_and_neg/n2_important_reruns', 'old_adhoc_and_neg/fe2s2_important_reruns'])
 def test_every_generation_recipe_uses_same_input_frame(name):
     """QSENSE recipes of a system share one input; only a UCJ comparison may run in another frame (Fe2S2's RHF-basis form of the Hamiltonian)."""
     from sqdlab.config import load_study

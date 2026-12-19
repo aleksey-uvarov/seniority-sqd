@@ -2,7 +2,7 @@
 # docs/solved/plan_2026-11-19_rounds_and_shots_per_round_decided_during_the_run.md, section 5; declared 2026-11-19 before any run):
 # N2 (10e,14o), window 0-13, the 19 arms of the declaration as 9 experiments (arms that differ only in a knob main.py writes into its file names share
 # an experiment: b, epsilon_1, the allocation scorer). Everything else is the final configuration of
-# studies/n2_14o_window0-13_final_improved_supercharged_end_to_end.toml, whose replicate-1 seeds these are (seed_salt
+# studies/legacy_reference_runs/n2_14o_window0-13_final_improved_supercharged_end_to_end.toml, whose replicate-1 seeds these are (seed_salt
 # "n2_14o_window0-13_growth"; owner, 2026-11-19: all 19 arms, replicate 1; README of the run folder, section N2 (10e,14o)).
 #
 # The runs were made by main.py directly (experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/
@@ -598,6 +598,8 @@ default = 1
 
 # ── references read from the stored final study and earlier studies ───────────────────────────────────────────────────────────
 
+# Stored, not regenerated: studies/legacy_reference_runs/n2_14o_window0-13_final_improved_supercharged_end_to_end.toml names the commits that made these runs and the three
+# flags main.py has lost since (2026-11-18), so no block here could plan the same calls.
 [[experiment]]
 dir = "experiments/N2_14o_sweep_final_improved_supercharged_end_to_end_2026-11-18/n2_14o_window0-13_final_improved_supercharged_end_to_end_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dres_1e-6_states_built_at_admission"
 generate = false
@@ -610,66 +612,586 @@ driver = "ucj"
 frame = "HF"
 label = "UCJ-SQD, HF frame, split spins on (runs of the window 0-9 study)"
 
-# the runs of studies/n2_14o_window0-13_rounds_and_shots_b1e5_b1e6_eps1_1e-5.toml (owner, 2026-11-26): b = 1e5 and 1e6, epsilon_1 = 1e-5 Ha, 3 replicates;
+# the runs of the blocks below (owner, 2026-11-26): b = 1e5 and 1e6, epsilon_1 = 1e-5 Ha, 3 replicates;
 # the flat-draws run is replicate 1 at 1.10 A only and is not drawn (held_fixed excludes it)
 
 [[experiment]]
 dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/sweep_root/n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_1e6"
-generate = false
+generate = true
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/ucsf_cache"
+replicates = 3
+methods = ["en"]
+suffix = "headline_exact_pt_b_1e5_1e6"
 label = "Highest-scored state gets $b$ shots"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06, 1e-08]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [100000, 1000000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
 
 [[experiment]]
 dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/sweep_root/n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_flat_draws_b_1e5_1e6"
-generate = false
+generate = true
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/ucsf_cache"
+replicates = 1  # the replicates stored; n2_14o_window0-13_rounds_and_shots_b1e5_b1e6_eps1_1e-5.toml declared [1, 2, 3]
+methods = ["en"]
+suffix = "headline_exact_pt_flat_draws_b_1e5_1e6"
 label = "Flat draws within each state, exact PT, $b = 10^5, 10^6$, $\\epsilon_2 = 10^{-3}$ Ha"
+
+[experiment.knobs]
+flat_sampling_within_each_state = true
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [100000, 1000000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
 
 [[experiment]]
 dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/sweep_root/n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6"
-generate = false
+generate = true
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/ucsf_cache"
+replicates = 3
+methods = ["residual_norm_not_squared"]
+suffix = "headline_residual_norm_b_1e5_1e6"
 label = "Highest-scored state gets $b$ shots"
 
-# the runs of studies/n2_14o_window0-13_ablation_and_hyperparameter_tuning.toml (owner, 2026-11-29): the ablation arms at b = 1e6 (flat draws: b = 1e4, 1e3),
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06, 1e-08]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [100000, 1000000]
+
+[experiment.method_knobs.residual_norm_not_squared]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+# the runs of the blocks below (owner, 2026-11-29): the ablation arms at b = 1e6 (flat draws: b = 1e4, 1e3),
 # epsilon_1 = 1e-5 Ha, epsilon_2 = 1e-3 Ha; replicates 1-5 (flat draws 1-3 until the 2026-11-30 run of 4-5 is done)
 
 [[experiment]]
 dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_uniform_shots_over_the_admitted_states"
-generate = false
+generate = true
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/ucsf_cache"
+replicates = 5   # 4-5 added 2026-11-30 (owner: two more replicates)
+methods = ["uniform_sectors"]
+suffix = "ablation_adaptive_sectors_uniform_shots_over_the_admitted_states"
 label = "Ablation: adaptive sector admission, uniform shots over the admitted states, $b = 10^{6}$ per state"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [1000000]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
 
 [[experiment]]
 dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b"
-generate = false
+generate = true
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/ucsf_cache"
+replicates = 5   # 4-5 added 2026-11-30
+methods = ["en"]
+suffix = "ablation_fixed_sectors_exact_pt_highest_scored_state_gets_b"
 label = "Ablation: fixed sectors, exact PT, the highest-scored state gets $b = 10^{6}$"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+csf_span_weight_threshold = 1e-12     # as the stored final study: 951 / 971 / 965 of the 4,096 sectors
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [1000000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
 
 [[experiment]]
 dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_adaptive_sectors_adaptive_allocation_flat_draws_within_each_state"
-generate = false
+generate = true
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/ucsf_cache"
+replicates = 5   # 4-5 added 2026-11-30 (owner: flat draws too)
+methods = ["en"]
+suffix = "ablation_adaptive_sectors_adaptive_allocation_flat_draws_within_each_state"
 label = "Ablation: adaptive sector admission, exact PT, flat draws within each state, $b = 10^{4}, 10^{3}$"
+
+[experiment.knobs]
+flat_sampling_within_each_state = true
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [10000, 1000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
 
 # flat draws at the headline's b (owner, 2026-11-30: "let's run flat at the headline's b"), replicates 1-5; the b = 1e4 / 1e3 runs above are kept and not drawn
 [[experiment]]
 dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_ablation_flat_draws_at_the_headlines_b_1e6"
-generate = false
+generate = true
+# 2026-11-30 (owner: "let's run flat at the headline's b"): flat draws at b = 1e6, as every other arm of the ablation; replicates 1-5. The b = 1e4 and 1e3 runs stay (they are exhaustive too).
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/ucsf_cache"
+replicates = 5
+methods = ["en"]
+suffix = "ablation_flat_draws_at_the_headlines_b_1e6"
 label = "Ablation: adaptive sector admission, exact PT, flat draws within each state, $b = 10^{6}$ (the headline's)"
+
+[experiment.knobs]
+flat_sampling_within_each_state = true
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [1000000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
 
 # arm 1 of the ablation (owner, 2026-11-29): uniform shots over the fixed sectors 0-2-4-6, N fixed (1e4 to 1e7), no rounds, spin-targeted, every angle capped at pi/5,
 # rotated; run 2026-11-29/30 (generator study ablation_fixed_sectors_uniform_shots_n_fixed, replicates 1-5). Replaces the pi/4 stand-in of the earlier 14-orbital study.
 [[experiment]]
 dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_uniform_shots_n_fixed"
-generate = false
+generate = true
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/ucsf_cache"
+replicates = 5   # 4-5 added 2026-11-30
+methods = ["uniform"]
+suffix = "ablation_fixed_sectors_uniform_shots_n_fixed"
 label = "Ablation: uniform shots over the fixed sectors, $N$ fixed (no rounds)"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [10000, 100000, 1000000, 10000000]
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+csf_span_weight_threshold = 1e-12     # 951 / 971 / 965 of the 4,096 sectors
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 3     # a post-processing call holds several GB at 1e7 shots
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
 
 # the N = 1e8 point of arm 1 (owner, 2026-12-03): same seeds, own folder (generator block ..._n_fixed_1e8); replicate 1 only so far (first look); joined into the arm below
 [[experiment]]
 dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6_angles-en-csf_pprot-analytical_max20_ablation_fixed_sectors_uniform_shots_n_fixed_1e8"
-generate = false
+generate = true
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/ucsf_cache"
+replicates = 5
+methods = ["uniform"]
+suffix = "ablation_fixed_sectors_uniform_shots_n_fixed_1e8"
 label = "Ablation: uniform shots over the fixed sectors, $N = 10^{8}$ (no rounds)"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+shots = [100000000]
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+csf_span_weight_threshold = 1e-12     # 951 / 971 / 965 of the 4,096 sectors
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 3     # a post-processing call holds several GB at 1e7 shots
+cores = 6     # the warm-up's --nparal: 15 workers deadlock the 14o pair selection (bug ledger O-19)
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
 
 # replicates 4 and 5 of the headline (exact PT, b = 1e6, epsilon_2 = 1e-3 Ha, epsilon_1 = 1e-5 Ha), run beside the ablation arms 2026-11-30; joined into the design below
 [[experiment]]
 dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/sweep_root/n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e6_epsilon_2_1e-3_replicates_4_5"
-generate = false
+generate = true
+# 2026-11-30 (owner: two more replicates): replicates 4 and 5 of the stored headline setting (b 1e6, epsilon_2 1e-3 Ha) so that the ablation arms keep a reference with the same
+# replicates. Replicates 1-3 are in experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/ (same seed_salt, same knobs).
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_ablation_and_tuning_2026-11-29/ucsf_cache"
+replicates = [4, 5]
+methods = ["en"]
+suffix = "headline_exact_pt_b_1e6_epsilon_2_1e-3_replicates_4_5"
 label = "Highest-scored state gets $b$ shots (replicates 4 and 5)"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [1000000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
 
 # ── analysis ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 

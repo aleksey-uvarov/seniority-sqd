@@ -21,7 +21,7 @@ from test_suite.study_data import load_study_or_skip  # noqa: E402
 
 GRID = os.path.join(_ROOT, 'studies', 'n2_10o_rounds_and_shots_decided_during_the_run_grid.toml')
 GRID_REPORT = os.path.join(_ROOT, 'results', 'n2', 'rounds_and_shots_decided_during_the_run_grid')
-FIXED = os.path.join(_ROOT, 'studies', 'n2_10o_end_to_end.toml')
+FIXED = os.path.join(_ROOT, 'studies', 'old_adhoc_and_neg', 'n2_10o_end_to_end.toml')
 FIXED_REPORT = os.path.join(_ROOT, 'results', 'n2', 'end_to_end_admission_every_seniority_fixed_and_uniform_sen0-2-4-6_with_flat_draws_in_'
                             'headline_rounds_3_and_5_for_headline_only_with_uniform_over_active_states')
 

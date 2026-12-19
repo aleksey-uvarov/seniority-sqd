@@ -24,7 +24,7 @@ from sqdlab.rounds_decided_during_the_run import level_text  # noqa: E402
 THRESHOLD = dict(rounds_policy="until_energy_lowering_below_threshold", rounds_policy_energy_lowering_threshold=1e-05,
                  shots_per_round_policy="fixed_shots_to_lowest_scored_state", shots_per_round_policy_fixed_shots=10,
                  shots_per_round_policy_score_floor=0.001)
-STUDY = os.path.join(_ROOT, "studies", "n2_10o_rounds_and_shots_decided_during_the_run.toml")
+STUDY = os.path.join(_ROOT, "studies", "old_adhoc_and_neg", "n2_10o_rounds_and_shots_decided_during_the_run.toml")
 
 
 def _config(**extra):

@@ -259,7 +259,7 @@ def test_rebuilt_states_of_a_run_with_another_pair_order_are_that_orders_states(
 def test_state_and_score_figures_are_one_per_round_count_with_every_stretch(tmp_path, monkeypatch):
     from test_suite.study_data import load_study_or_skip
     from sqdlab import figures_shared, figures_subspace_states_and_round_scores
-    study = load_study_or_skip('studies/n2_14o_window0-13_end_to_end.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/n2_14o_window0-13_end_to_end.toml')
     condition = next(iter(study.experiments))
     monkeypatch.setattr(figures_shared, '_STUDY', [study])        # emit's study, restored after the test (it names every file)
     cells = [dict(system=system, condition=condition, method='en', rounds=rounds, shots=shots, seed=seed, replicate=seed, amp_access=False,
@@ -354,7 +354,7 @@ def test_the_round_score_legend_names_every_budget(monkeypatch):
     output = Path('results/fe2s2/old_adhoc_and_neg/end_to_end')
     if not (output / 'csv').exists():
         pytest.skip('needs the Fe2S2 (10e,10o) end-to-end report')
-    study = config.load_study('studies/fe2s2_10o_end_to_end.toml')
+    study = config.load_study('studies/old_adhoc_and_neg/fe2s2_10o_end_to_end.toml')
     captured = []
     monkeypatch.setattr(figures_subspace_states_and_round_scores, 'emit', lambda fig, *a, **k: captured.append(fig))
     monkeypatch.setattr(figures_shared, '_STUDY', [study])

@@ -1,3 +1,13 @@
+# HISTORIC STUDY (legacy, 2026-12-18): the stored reference runs of N2 (10e,14o), window 0-13, not regenerable by the current code.
+# The kept studies read this study's headline folder (the dashed reference curve of the rounds_decided_during_the_run figures) through a
+# `generate = false` pointer. Its runs were made on 2026-11-18 by main.py of the commit(s) below (working tree dirty, as the folders'
+# sweep_manifest.jsonl record), whose sample calls carry
+#   --en-csf-angle-donor-source round_admitted_candidates --gradual-sector-growth true --sector-step 10
+# flags main.py lost in 36eededbb (2026-11-18 21:09, pool-based sector admission and gradual sector growth removed; ledger O-40) or d7f04a801.
+# To rerun them, check out one of these commits and run the experiments below with python -m sqdlab.sweep:
+#   https://github.com/aleksey-uvarov/seniority-sqd/tree/219b9ba519407379a0d0b089527562dbbd26e55b
+# The last commit that still has the flags is b4481f948 (36eededbb^).
+#
 # The final configuration, end to end, at N2 (10e,14o), window 0-13 (owner, 2026-11-18 13:25: "Run 14o"). It is
 # studies/n2_10o_final_improved_supercharged_end_to_end.toml with the 14-orbital Hamiltonians and nothing else changed in the
 # method. Declared 2026-11-18, before any run of it; one cell was run before for its cost (N2 1.50 A, 1e5 shots, seed 7, not a

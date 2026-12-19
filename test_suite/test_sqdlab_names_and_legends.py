@@ -14,8 +14,8 @@ from sqdlab import benchmark, figures_shared, plots, report
 from sqdlab.analysis import prepare, shots_label
 
 
-@pytest.mark.parametrize('path, prefix', [('studies/n2_important_reruns.toml', 'n2_10o10e'), ('studies/fe2s2_important_reruns.toml', 'fe2s2_10o10e'),
-                                          ('studies/n2_14o_window0-13_end_to_end.toml', 'n2_14o10e'), ('studies/old_adhoc_and_neg/fe2s2_22e16o_growth.toml', 'fe2s2_16o22e')])
+@pytest.mark.parametrize('path, prefix', [('studies/old_adhoc_and_neg/n2_important_reruns.toml', 'n2_10o10e'), ('studies/old_adhoc_and_neg/fe2s2_important_reruns.toml', 'fe2s2_10o10e'),
+                                          ('studies/old_adhoc_and_neg/n2_14o_window0-13_end_to_end.toml', 'n2_14o10e'), ('studies/old_adhoc_and_neg/fe2s2_22e16o_growth.toml', 'fe2s2_16o22e')])
 def test_file_prefix_reads_orbitals_and_electrons_from_the_fcidumps(path, prefix):
     assert plots.file_prefix(load_study_or_skip(path)) == prefix
 
@@ -112,7 +112,7 @@ def test_admission_headline_names_the_admission_scorer_first(monkeypatch):
 
 def test_headline_table_names_the_seniority_set_when_the_headline_spans_several(tmp_path):
     from sqdlab import tables
-    study = load_study_or_skip('studies/fe2s2_important_reruns.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2_important_reruns.toml')
     row = dict(system='fe2s2', scorer='en_noamp', rounds=9., shots=1e4, geom_mean_qsense=4e-4, geom_sem_factor_qsense=1.02, mean_dim_qsense=1.8e4,
                std_dim_qsense=100., geom_mean_ucj=.2, geom_sem_factor_ucj=1.01, mean_dim_ucj=1.9e3, std_dim_ucj=100.,
                error_ratio_ucj_over_qsense=500., dimension_ratio_qsense_over_ucj=9.5)
@@ -136,7 +136,7 @@ def test_sector_kinds_tell_fixed_from_expanding_sectors():
 
 
 def test_names_and_panel_titles_carry_the_sector_kinds():
-    study = load_study_or_skip('studies/n2_important_reruns.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/n2_important_reruns.toml')
     assert plots.name_prefix(study, {'expanding'}) == 'n2_10o10e_expandingsectors'
     assert plots.name_prefix(study, {'fixed', 'expanding'}) == 'n2_10o10e_fixed_and_expandingsectors' and plots.name_prefix(study) == 'n2_10o10e'
     fig, axes = plt.subplots(1, 2)
@@ -258,7 +258,7 @@ def test_a_legend_keeps_what_tells_its_curves_apart_and_the_box_gets_the_rest():
 
 def test_the_box_can_go_to_the_caption(tmp_path, monkeypatch):
     from sqdlab.provenance import figure_tex
-    study = replace(load_study_or_skip('studies/fe2s2_10o_end_to_end.toml'), fixed_conditions_in_caption=True)
+    study = replace(load_study_or_skip('studies/old_adhoc_and_neg/fe2s2_10o_end_to_end.toml'), fixed_conditions_in_caption=True)
     monkeypatch.setattr(figures_shared, '_STUDY', [study])
     fig, axes = plots.grid(1, 1)
     axes[0, 0].plot([1, 10], [1, 2], label='UCJ-SQD, reps = 3, 5 replicates')
@@ -274,7 +274,7 @@ def test_the_box_can_go_to_the_caption(tmp_path, monkeypatch):
 
 
 def test_replicate_counts_go_to_the_box_and_the_caption_exactly(tmp_path, monkeypatch):
-    study = load_study_or_skip('studies/fe2s2_10o_end_to_end.toml')
+    study = load_study_or_skip('studies/old_adhoc_and_neg/fe2s2_10o_end_to_end.toml')
     monkeypatch.setattr(figures_shared, '_STUDY', [study])
     fig, axes = plots.grid(1, 1)
     axes[0, 0].plot([1, 10], [1, 2], label='UCJ-SQD, 5 replicates')
