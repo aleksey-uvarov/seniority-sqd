@@ -149,6 +149,11 @@ def test_error_at_fixed_dimension_interpolates_a_power_law_exactly_and_is_nan_ou
                                        ).in_loop.isna().iloc[0]
 
 
+def test_error_at_interpolates_between_unsorted_points_and_is_nan_outside():
+    assert np.isclose(sc.error_at([1000.0, 100.0], [0.05, 5.0], 10 ** 2.5), 0.5)                 # log-log midpoint of (100, 5) and (1000, 0.05)
+    assert np.isnan(sc.error_at([1000.0, 100.0], [0.05, 5.0], 99.0)) and np.isnan(sc.error_at([1000.0, 100.0], [0.05, 5.0], 1001.0))
+
+
 def test_power_of_ten_writes_mathtext():
     assert sc.power_of_ten(1e-12) == "10$^{-12}$" and sc.power_of_ten(5e-5) == "5×10$^{-5}$" and sc.power_of_ten(1e4) == "10$^{4}$"
 
@@ -187,6 +192,23 @@ def test_the_loosest_n2_threshold_gives_the_recorded_plain_completed_and_in_loop
     in_loop = sc.grown_with_completion(system, "hf", 1e-2, "in_loop")
     assert in_loop["dimension"] == 236 and np.array_equal(in_loop["keys"], completed)
     assert abs((in_loop["energy"] - energy_exact) * 1e3 - 11.59) < 5e-3
+
+
+def fe2s2_report_present() -> bool:
+    folder = systems.SYSTEMS["fe2s2"].report_dir / "csv"
+    return folder.exists() and any(folder.glob("*round_runs.csv")) and systems.SYSTEMS["fe2s2"].fcidump.exists()
+
+
+@pytest.mark.skipif(not fe2s2_report_present(), reason="the [2Fe-2S] grid report (csv/*round_runs.csv) or its FCIDUMP is absent")
+def test_singlet_hci_at_7e_5_gives_the_recorded_numbers_for_both_scores(tmp_path, monkeypatch):
+    pytest.importorskip("pyci")
+    monkeypatch.setattr(systems, "CACHE", tmp_path)
+    system = systems.SYSTEMS["fe2s2"]
+    error = lambda grown: (grown["energy"] - sc.reference_energy(system)) * 1e3      # noqa: E731
+    largest_term, summed = sc.singlet_growth_by_score(system, 7e-5, "largest_term"), sc.singlet_growth_by_score(system, 7e-5, "summed_coupling")
+    assert largest_term["dimension"] == 24668 and abs(error(largest_term) - 0.057108) < 1e-5      # in_loop_check_table, singlet column
+    assert summed["dimension"] == 27066 and abs(error(summed) - 0.014098) < 1e-5                  # score test, 2026-12-20
+    assert ds.spin_completeness(summed["keys"])[0] == 1.0
 
 
 @pytest.mark.skipif(not n2_report_present(), reason="the N2 10o grid report (csv/*round_runs.csv) or its FCIDUMP is absent")

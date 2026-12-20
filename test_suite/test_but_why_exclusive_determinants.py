@@ -145,3 +145,33 @@ def test_the_consistent_sets_of_n2_1_10_partition_hci_only_and_the_workbook_has_
     sheets = ed.consistent_workbook_sheets(system)
     assert list(sheets) == ["README", "summary"] + ed.CONSISTENT_SET_NAMES
     assert len(sheets["HCI-only"]) == len(sets["HCI-only"]) + 1 and sheets["HCI-only"][0][0] == "occupation 0-4 | 5-9"
+
+
+def fe2s2_run_data_or_skip():
+    system = fe2s2()
+    if not (system.report_dir / "csv").exists() or not system.fcidump.exists():
+        pytest.skip("[2Fe-2S] report CSVs or FCIDUMP are absent")
+    pytest.importorskip("pyci")
+    return system
+
+
+def test_the_seniority_6_spin_orientations_of_fe2s2_have_equal_weight_and_hci_misses_the_light_one():
+    system = fe2s2_run_data_or_skip()
+    table = ed.spin_orientation_table(system, 6, 3)
+    assert table.index.tolist() == [1.5, 0.5] and table.configurations.tolist() == [400, 400] and table.determinants.tolist() == [800, 7200]
+    assert table.hci_holds.tolist() == [739, 1997] and np.allclose(table.squad_holds, [495.4, 4459], atol=0.6)
+    assert np.allclose(table.exact_weight, [0.00687, 0.00689], atol=5e-6) and abs(table.hci_misses.loc[0.5] - 5.54e-4) < 5e-7
+    seniority_ten = ed.spin_orientation_table(system, 10, 5)
+    assert seniority_ten.determinants.tolist() == [2, 50, 200] and np.allclose(seniority_ten.exact_weight, 0.30, atol=0.005)
+
+
+def test_the_class_weights_of_fe2s2_add_up_and_both_sets_hold_the_charge_transfer_sectors():
+    system = fe2s2_run_data_or_skip()
+    table = ed.class_weight_table(system)
+    total = table.loc[("all", "all")]
+    assert total.determinants == 63504 and abs(total.exact_weight - 1) < 1e-10
+    assert np.isclose(table.drop(index=("all", "all")).hci_misses.sum(), total.hci_misses) and abs(total.hci_misses - 6.39e-4) < 5e-7
+    assert abs(table.loc[(8, 1)].exact_weight - 0.076) < 5e-4 and abs(table.loc[(10, 0)].exact_weight - 0.907) < 5e-4
+    sectors = ed.seniority_eight_sector_table(system)
+    assert sectors.loc["every sector"].tolist() == [25, 20] and sectors.loc["HCI"].tolist() == [25, 20]
+    assert (sectors.filter(like="SQuAD", axis=0).pair_and_hole_on_different_irons == 24).all()

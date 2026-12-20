@@ -155,6 +155,17 @@ def test_hci_chooser_adds_every_candidate_above_the_threshold(h2o_space: ss.FciS
     assert set(trajectory.states[1].indices[1:]) == set(scores.indices[scores.hci_score > eps])
 
 
+def test_summed_coupling_chooser_adds_every_candidate_whose_summed_coupling_is_above_the_threshold(h2o_space: ss.FciSpace) -> None:
+    seed = hartree_fock_indices(h2o_space, 4)
+    scores = ss.score_candidates(h2o_space, ss.grow(h2o_space, 'seed', seed, ss.cipsi_chooser([]), complete=False).states[0])
+    eps = float(np.quantile(np.abs(scores.coupling), 0.5))
+    expected = scores.indices[np.abs(scores.coupling) > eps]
+    trajectory = ss.grow(h2o_space, 'summed', seed, ss.summed_coupling_chooser(eps), complete=False, max_steps=1)
+    assert 0 < len(expected) < len(scores.indices)
+    assert set(trajectory.states[1].indices[1:]) == set(expected)
+    assert np.allclose(np.abs(scores.coupling), scores.hci_score, rtol=1e-12, atol=0)      # one parent: |sum| = max
+
+
 def test_completed_growth_adds_whole_configurations_and_stays_singlet(h2o_space: ss.FciSpace) -> None:
     trajectory = ss.grow(h2o_space, 'completed', hartree_fock_indices(h2o_space, 4), ss.cipsi_chooser([2, 3]), complete=True)
     assert len(trajectory.states) == 3

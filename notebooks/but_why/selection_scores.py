@@ -310,6 +310,11 @@ def hci_chooser(eps: float) -> Callable[[int, CandidateScores], np.ndarray]:
     return lambda step, scores: scores.indices[scores.hci_score > eps]
 
 
+def summed_coupling_chooser(eps: float) -> Callable[[int, CandidateScores], np.ndarray]:
+    """HCI's threshold on the summed coupling: every candidate with |sum_i H_ai c_i| > eps."""
+    return lambda step, scores: scores.indices[np.abs(scores.coupling) > eps]
+
+
 def cipsi_chooser(counts: list[int]) -> Callable[[int, CandidateScores], np.ndarray]:
     """CIPSI: the counts[step] candidates of largest EN-PT2; stops after the last count."""
     def choose(step: int, scores: CandidateScores) -> np.ndarray:

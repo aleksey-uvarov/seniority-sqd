@@ -343,6 +343,58 @@ def iron_spin_in_patterns_of_squad_useful_determinants(system: System) -> pd.Dat
     return pd.DataFrame(rows)
 
 
+# ── where the exact state's weight sits and which set misses it ([2Fe-2S]) ───────────────────────────────────────────────────────
+
+
+@lru_cache(maxsize=None)
+def exact_state_held(system: System) -> pd.DataFrame:
+    """Per determinant of the exact state: make_up, open shells on iron A, spatial configuration, weight c^2, whether the pairing's HCI
+    set holds it, the share of SQuAD bags that hold it, and the weight each misses (SQuAD: mean over bags)."""
+    exact = checked_exact_state(system)
+    keys, weight = exact['keys'], exact['coefficients'] ** 2
+    alpha, beta = systems.from_keys(keys)
+    held_by_hci = np.isin(keys, pairing_hci_set(system)['keys'])
+    held_by_squad = np.mean([np.isin(keys, bag) for bag in squad_bags(system)], axis=0)
+    return pd.DataFrame(dict(**make_up(keys, system), open_shells_on_iron_a=popcount((alpha ^ beta) & np.uint64(iron_blocks(system)[0])),
+                             open_shells=(alpha ^ beta).astype(np.int64), configuration=determinant_sets.spatial_patterns(keys)[0].astype(np.int64),
+                             weight=weight, held_by_hci=held_by_hci, held_by_squad=held_by_squad,
+                             hci_missed=weight * ~held_by_hci, squad_missed=weight * (1 - held_by_squad)))
+
+
+def spin_orientation_table(system: System, seniority: int, open_shells_on_iron_a: int) -> pd.DataFrame:
+    """Determinants of ``seniority`` with no electron moved and ``open_shells_on_iron_a`` open shells on iron A, per |M_S| of iron A:
+    configurations, determinants, exact weight, weight per determinant, held by HCI, held by SQuAD (mean over bags), weight each misses."""
+    frame = exact_state_held(system)
+    frame = frame[(frame.seniority == seniority) & (frame.moved == 0) & (frame.open_shells_on_iron_a == open_shells_on_iron_a)]
+    table = frame.groupby('abs_ms_iron_a').agg(configurations=('configuration', 'nunique'), determinants=('weight', 'size'), exact_weight=('weight', 'sum'),
+                                               hci_holds=('held_by_hci', 'sum'), squad_holds=('held_by_squad', 'sum'),
+                                               hci_misses=('hci_missed', 'sum'), squad_misses=('squad_missed', 'sum'))
+    table.insert(3, 'weight_per_determinant', table.exact_weight / table.determinants)
+    return table.sort_index(ascending=False)
+
+
+def class_weight_table(system: System) -> pd.DataFrame:
+    """Per (seniority, electrons moved between the irons): determinants, exact weight, and the weight SQuAD (mean over bags) and HCI miss; last row all."""
+    frame = exact_state_held(system)
+    columns = dict(determinants=('weight', 'size'), exact_weight=('weight', 'sum'), squad_misses=('squad_missed', 'sum'), hci_misses=('hci_missed', 'sum'))
+    table = frame.groupby(['seniority', 'moved']).agg(**columns).sort_index(level=['seniority', 'moved'], ascending=[False, True])
+    total = frame.assign(seniority='all', moved='all').groupby(['seniority', 'moved']).agg(**columns)
+    return pd.concat([table, total])
+
+
+def seniority_eight_sector_table(system: System) -> pd.DataFrame:
+    """Seniority-8 sectors (sets of open shells) held by the pairing's HCI set and by each SQuAD bag, split by where the pair and the hole sit:
+    on different irons (one electron moved) or on one iron; first row: every sector of the space."""
+    def counts(keys: np.ndarray) -> dict[str, int]:
+        keys = keys[systems.seniority(keys) == 8]
+        moved = make_up(keys, system)['moved']
+        return {label: len(np.unique(systems.open_shell_pattern(keys[moved == count]))) for label, count in (('pair_and_hole_on_different_irons', 1), ('pair_and_hole_on_one_iron', 0))}
+
+    rows = [dict(set='every sector', **counts(checked_exact_state(system)['keys'])), dict(set='HCI', **counts(pairing_hci_set(system)['keys']))]
+    rows += [dict(set=f'SQuAD replicate {run.replicate}', **counts(bag)) for (_, run), bag in zip(squad_runs(system).iterrows(), squad_bags(system))]
+    return pd.DataFrame(rows).set_index('set')
+
+
 # ── how much of a SQuAD bag its own state does not need ──────────────────────────────────────────────────────────────────────────
 
 

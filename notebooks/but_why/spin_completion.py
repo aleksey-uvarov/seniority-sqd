@@ -6,7 +6,9 @@ Errors are energy errors (mHa) against the exact energy; "any spin" means PyCI's
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -14,6 +16,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from numpy.typing import ArrayLike
 
 from but_why import systems
 from but_why.determinant_sets import (MILLIHARTREE, hci_error_at, hci_sets_nearest_in_size, plain_hci_table_extended, report_hci_table, spatial_patterns,
@@ -21,7 +24,13 @@ from but_why.determinant_sets import (MILLIHARTREE, hci_error_at, hci_sets_neare
 from but_why.systems import System
 from sqdlab.baselines import run_options
 
+if TYPE_CHECKING:
+    from but_why.selection_scores import FciSpace
+
 IN_LOOP_VARIANTS = ('in_loop', 'singlet')
+SCORE_TEST_SCORES = ('largest_term', 'summed_coupling')          # max_i |H_ai c_i| (HCI's) and |sum_i H_ai c_i|, thresholded alike
+SCORE_TEST_CIPSI_RUN = 'af_pair_seed_whole_configurations_singlet'   # spin-adapted CIPSI of cipsi.RECORDED_RUNS
+SCORE_TEST_PLAIN_CIPSI_RUN = 'af_pair_seed_single_determinants_lowest_root'
 EXTRA_THRESHOLDS = {'fe2s2': (6e-5, 4e-5, 3e-5, 2.5e-5, 2e-5, 1.5e-5, 1e-5)}      # Ha, beyond the study's thresholds: curves down to 1e-5
 FIXED_DIMENSIONS = (300, 1000, 3000, 6000, 10000, 20000, 30000, 45000)
 SMALLEST_THRESHOLD_IN_LOOP_FIGURE = 5e-5      # Ha: the HCI curves of the in-loop figure stop here
@@ -235,18 +244,109 @@ def in_loop_check_table(system: System) -> pd.DataFrame:
     return systems.cached_frame(f'spin_completion_in_loop_check_{system.name}', compute, string_columns=('system',))
 
 
+def error_at(dimensions: ArrayLike, errors: ArrayLike, target: float) -> float:
+    """Error of a curve at ``target`` determinants by log-log interpolation; nan outside the curve."""
+    dimensions, errors = np.asarray(dimensions, float), np.asarray(errors, float)
+    order = np.argsort(dimensions)
+    dimensions, errors = dimensions[order], errors[order]
+    return float(np.exp(np.interp(np.log(target), np.log(dimensions), np.log(errors)))) if dimensions[0] <= target <= dimensions[-1] else float('nan')
+
+
 def error_at_fixed_dimension(check_table: pd.DataFrame) -> pd.DataFrame:
     """Error (mHa) of the four curves of ``in_loop_check_table`` at fixed dimensions by log-log interpolation (nan outside a curve)."""
     def at(prefix: str, target: float) -> float:
-        dimensions = check_table[f'{prefix}_dimension'].to_numpy(float)
-        errors = check_table[f'{prefix}_error_mHa'].to_numpy(float)
-        order = np.argsort(dimensions)
-        dimensions, errors = dimensions[order], errors[order]
-        return float(np.exp(np.interp(np.log(target), np.log(dimensions), np.log(errors)))) if dimensions[0] <= target <= dimensions[-1] else float('nan')
+        return error_at(check_table[f'{prefix}_dimension'], check_table[f'{prefix}_error_mHa'], target)
 
     largest = max(check_table.plain_dimension.max(), check_table.post_hoc_dimension.max())
     return pd.DataFrame([dict(dimension=target, **{prefix: at(prefix, target) for prefix in ('plain', 'post_hoc', 'in_loop', 'singlet')})
                          for target in FIXED_DIMENSIONS if target <= largest])
+
+
+# ── the score test: singlet HCI thresholded on the summed coupling ──────────────────────────────────────────────────────────────
+
+
+@lru_cache(maxsize=None)
+def fci_space(system: System) -> 'FciSpace':
+    """The FCI space of selection_scores for the system's FCIDUMP (31-38 s for [2Fe-2S]); its FCI singlet must be the runs' exact energy."""
+    from but_why.selection_scores import ENERGY_CHECK_HA, build_fci_space
+    space = build_fci_space(str(system.fcidump))
+    assert abs(space.fci_energy - reference_energy(system)) < ENERGY_CHECK_HA, f'{system.name}: FCI singlet {space.fci_energy} vs E_ref {reference_energy(system)}'
+    return space
+
+
+def singlet_growth_by_score(system: System, threshold: float, score: str) -> dict:
+    """keys, dimension, energy (Ha) and iterations of singlet HCI from the drawn seed, thresholded on ``score``; cached.
+
+    Singlet HCI: whole configurations after every pick, lowest root of H + SPIN_PENALTY_HA S^2, selection from that vector.
+    """
+    from but_why import selection_scores
+    choosers = {'largest_term': selection_scores.hci_chooser, 'summed_coupling': selection_scores.summed_coupling_chooser}
+    seed = comparison_seed(system)
+
+    def run() -> dict[str, np.ndarray]:
+        space = fci_space(system)
+        trajectory = selection_scores.grow(space, f'singlet HCI {seed} {score}', selection_scores.seed_indices(space, seed), choosers[score](threshold), complete=True)
+        final = trajectory.states[-1]
+        assert len(trajectory.states) <= 200, f'{score} eps={threshold}: grow stopped at its 200 steps before converging'
+        return dict(keys=systems.to_keys(space.alpha[final.indices], space.beta[final.indices]), dimension=np.int64(len(final.indices)),
+                    energy=np.float64(final.energy), iterations=np.int64(len(trajectory.states) - 1))
+
+    data = systems.cached_arrays(f'spin_completion_runs/singlet_{score}_{system.fcidump.stem}_{seed}_eps{threshold:.10g}', run)
+    return dict(keys=data['keys'], dimension=int(data['dimension']), energy=float(data['energy']), iterations=int(data['iterations']))
+
+
+def score_test_table(system: System) -> pd.DataFrame:
+    """Per score and comparison threshold: dimension, error (mHa) and iterations of singlet HCI; cached.
+
+    The largest-term rows (the control) must reproduce in_loop_check_table's singlet column.
+    """
+    def compute() -> pd.DataFrame:
+        from but_why.selection_scores import ENERGY_CHECK_HA
+        energy_exact = reference_energy(system)
+        control = in_loop_check_table(system)
+        rows = []
+        for score in SCORE_TEST_SCORES:
+            for eps in comparison_thresholds(system):
+                grown = singlet_growth_by_score(system, eps, score)
+                rows.append(dict(system=system.name, score=score, eps=eps, dimension=grown['dimension'], error_mHa=(grown['energy'] - energy_exact) * MILLIHARTREE,
+                                 iterations=grown['iterations']))
+        table = pd.DataFrame(rows)
+        largest_term = table[table.score == 'largest_term'].reset_index(drop=True)
+        assert np.allclose(largest_term.eps, control.eps, rtol=1e-12, atol=0) and (largest_term.dimension == control.singlet_dimension).all(), \
+            f'{system.name}: largest-term dimensions {largest_term.dimension.tolist()} vs singlet {control.singlet_dimension.tolist()}'
+        gap = np.max(np.abs(largest_term.error_mHa - control.singlet_error_mHa)) / MILLIHARTREE
+        assert gap < ENERGY_CHECK_HA, f'{system.name}: largest-term energies differ from the singlet column by {gap:.2e} Ha'
+        return table
+
+    return systems.cached_frame(f'spin_completion_score_test_{system.name}', compute, string_columns=('system', 'score'))
+
+
+def cipsi_curve(name: str) -> pd.DataFrame:
+    """[2Fe-2S] CIPSI run ``name`` of cipsi.RECORDED_RUNS: dimension and error (mHa) per iteration."""
+    from but_why import cipsi
+    result = cipsi.cipsi_trajectory(name)
+    energy_exact = reference_energy(systems.SYSTEMS['fe2s2'])
+    return pd.DataFrame(dict(dimension=[i.determinants for i in result.iterations],
+                             error_mHa=[(i.variational_energy_hartree - energy_exact) * MILLIHARTREE for i in result.iterations]))
+
+
+def score_test_error_at_dimensions(system: System) -> pd.DataFrame:
+    """Error (mHa) at SQuAD's mean dimension (first row) and at FIXED_DIMENSIONS: plain HCI, singlet HCI with either score, post hoc completion,
+    plain and spin-adapted CIPSI ([2Fe-2S] only, AF pair) and SQuAD (mean before rotation, first row only); log-log interpolation, nan outside a curve."""
+    scores, check = score_test_table(system), in_loop_check_table(system)
+    runs = squad_runs_and_hci_table(system)['runs']
+    curves = {'plain': (check.plain_dimension, check.plain_error_mHa)}
+    curves.update({score: (scores[scores.score == score].dimension, scores[scores.score == score].error_mHa) for score in SCORE_TEST_SCORES})
+    curves['post_hoc'] = (check.post_hoc_dimension, check.post_hoc_error_mHa)
+    if system.name == 'fe2s2':
+        for column, name in (('plain_cipsi', SCORE_TEST_PLAIN_CIPSI_RUN), ('spin_adapted_cipsi', SCORE_TEST_CIPSI_RUN)):
+            curve = cipsi_curve(name)
+            curves[column] = (curve.dimension, curve.error_mHa)
+    rows = [dict(at='SQuAD mean dimension', dimension=runs.dimension.mean(), squad=runs.error_before_rotation_mHa.mean())]
+    rows += [dict(at='fixed', dimension=float(target), squad=float('nan')) for target in FIXED_DIMENSIONS]
+    for row in rows:
+        row.update({name: error_at(*curve, row['dimension']) for name, curve in curves.items()})
+    return pd.DataFrame(rows)[['at', 'dimension', *curves, 'squad']]
 
 
 # ── figures ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
