@@ -18,8 +18,12 @@ Written 2026-12-18 from the working tree after the studies refactor (uncommitted
 
 An `[[experiment]]` with `dir = "<folder>"` and `generate = true` is a generated block whose folder and name are the given folder's. A study can
 therefore regenerate runs an earlier study stored, and every name the figures select by stays the same. `generate = false` with `dir` still only reads
-(`sqdlab/config.py`, test `test_a_generated_experiment_can_pin_the_folder_of_runs_an_earlier_study_stored`). Each block was copied verbatim from the
-study that made its runs, with its `seed_salt` written out. Where a block declared more replicates than were stored, it declares the stored ones.
+(`sqdlab/config.py`, test `test_a_generated_experiment_can_pin_the_folder_of_runs_an_earlier_study_stored`). Each block was copied from the
+study that made its runs, with its `seed_salt` written out; knobs, methods, frames and resources are unchanged, and about 20 labels were reworded
+(review 2026-12-20). Where a block declared more replicates than were stored, it declares the stored ones.
+
+**Before any rerun:** a pinned block writes into the stored folder, and the driver appends its rows to the stored ones without a warning
+(ledger O-73). Copy the folder, or point `dir` at an empty folder, first.
 
 ## Which blocks regenerate
 

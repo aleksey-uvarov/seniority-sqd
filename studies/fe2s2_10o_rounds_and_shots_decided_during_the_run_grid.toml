@@ -1073,7 +1073,7 @@ split_by = ["energy_lowering_threshold"]
 
 # the error of each round's solve against the shots drawn so far, one point per round, a curve per b and allocation scorer, each point the
 # geometric mean over the seeds that reached the round (owner, 2026-11-21); the other factors at the results page's picks (owner: "at the
-# page's picks"; docs/unsolved/2026-11-20_decisions_from_the_factorial_grid_of_the_new_loop.md); epsilon_1 drawn at its smallest level, the
+# page's picks"; docs/solved/2026-11-20_decisions_from_the_factorial_grid_of_the_new_loop.md); epsilon_1 drawn at its smallest level, the
 # larger levels' stops marked (their runs replay its rounds)
 [[rounds_decided_during_the_run.trajectory]]
 name = "highest_scored_state_gets_b"

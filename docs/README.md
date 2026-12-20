@@ -1,28 +1,26 @@
 # Documentation
 
-Start with these current references:
+Which file answers what. Read only what the task needs.
 
-| Document | Purpose |
-| --- | --- |
-| [Code architecture](20_CODE__ARCHITECTURE.md) | Run pipeline, entry points, module responsibilities and conventions |
-| [Bug ledger](21_CODE__BUG_LEDGER.md) | Known defects, limitations and verified fixes |
-| [Negative results](31_RESULTS__NEGATIVE_RESULTS.md) | Failed, inconclusive and abandoned approaches worth remembering |
-| [Open questions](unsolved/README.md) | Unresolved research questions and pending decisions |
-| [Solved investigations](solved/README.md) | Findings, evidence and implemented plans |
-| [Current manuscript](newest_manuscrip.tex) | Current manuscript source; numerical corrections remain in the review notes |
+| Question | File |
+|---|---|
+| How is the code organised, which module does what, which options combine? | [20_CODE__ARCHITECTURE.md](20_CODE__ARCHITECTURE.md) |
+| Is this a known defect or limitation? What is open? | [21_CODE__BUG_LEDGER.md](21_CODE__BUG_LEDGER.md) |
+| Was this idea already tried, and why did it fail? | [31_RESULTS__NEGATIVE_RESULTS.md](31_RESULTS__NEGATIVE_RESULTS.md) |
+| What investigations were made, what did each find, where is its data? | [investigations/README.md](investigations/README.md) |
+| What is still open for the project, ranked? | [unsolved/README.md](unsolved/README.md) (parked plans: [unsolved/extensions_and_future_plans/](unsolved/extensions_and_future_plans/README.md)) |
+| Why is a closed question closed, with its evidence? | [solved/README.md](solved/README.md) |
+| A fact cited by code: the phase-convention bug, MP2 orbital energies, which Fe2S2 dump is which basis, per-state seeding | [reference/](reference/) |
+| How to install and run | [../README.md](../README.md) |
+| Rules for agents | [../AGENTS.md](../AGENTS.md) |
 
-Keep technical rationale, reproducibility instructions, scientific findings and
-reference fixtures in Git. Age alone does not make a result disposable.
+Numbers: the numbered files are checked against `main` at the date on their first lines; old pass counts of the test suite are not kept (run it).
+Public results (figures, tables, CSVs) are in `../results/`. Raw run output, sampled determinants and caches are never in Git; an investigation entry says whether
+its data is local only.
 
-Superseded manuscript drafts, completed implementation journals, old task prompts
-and session handoffs stay out of the current tracked tree. The 2026-12-15 cleanup
-removed eight such documents from tracking while retaining their local copies;
-their earlier versions also remain in Git history. Paths quoted in historical
-reports may therefore refer to local-only documents. The style-only PT-angle
-review was retired; its consolidated review and scientific reviews remain tracked.
-
-Generated experiment CSV tables, plots and diagnostic readouts stay local. Tracked
-notebooks retain their code, explanatory Markdown and saved outputs.
-The cleanup's path/hash manifest and recovery copies are under the
-ignored `output/repository_cleanup_2026-12-15/` directory. Hamiltonians and test
-reference inputs remain tracked.
+Rules for this folder:
+- A page is **solved** only when nothing is pending. The reason and the evidence go in `solved/README.md`; anything left over goes to its own place (ledger, `unsolved/`).
+- Handoffs, session journals and task prompts are not tracked (`.gitignore`: `docs/**/handoff_*.md`). Their useful content becomes one entry in `investigations/README.md`.
+- An investigation gets a page only if it holds a result, a declared plan or an evidence table that code, tests or studies cite. Otherwise one entry in `investigations/README.md` is enough.
+- Removed pages stay in Git history. Cite them as `git show 437cf4b8d:<path>` (2026-12-16 cleanup) or the tag `investigations-2026-09-30`.
+- Style: plain words, short sentences, coined terms defined in quantum-chemistry language, verdicts with their cause, no invented open questions.

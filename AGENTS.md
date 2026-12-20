@@ -37,8 +37,11 @@
   relevant only when the changed behavior warrants that domain review.
 - Do not commit, push, merge, or publish review comments unless requested.
 
-## Existing documentation
-- `docs/20_CODE__ARCHITECTURE.md`: For cross-module changes, consult this architecture document and verify relevant claims against current code.
-- `docs/21_CODE__BUG_LEDGER.md`: Before investigating a suspected bug, check relevant entries in this ledger and verify their current status.
-- `docs/31_RESULTS__NEGATIVE_RESULTS.md`: Before repeating an experiment or interpreting lack of improvement, check the recorded regimes and limitations here.
-- Read other topic-specific notes only when relevant; do not load all docs.
+## Documentation map
+Start at `docs/README.md`; it says which file answers what. Read only what the task needs.
+- `docs/20_CODE__ARCHITECTURE.md`: before any cross-module change, read the section of the module you touch and verify its claims against the code.
+- `docs/21_CODE__BUG_LEDGER.md`: before investigating a suspected bug, search it for the function or flag; an open entry may already say what is known.
+- `docs/31_RESULTS__NEGATIVE_RESULTS.md`: before repeating an experiment or interpreting lack of improvement, check the recorded regimes and limitations.
+- `docs/investigations/README.md`: one entry per past investigation (verdict, cause, where its data is, how to regenerate it); `docs/solved/` and `docs/unsolved/` hold the long pages.
+- Run commands and the layout of `results/`, `studies/` and `experiments/` are in `README.md`. Use `.venv/bin/python`; do not use `uv run`.
+- Do not load all docs.

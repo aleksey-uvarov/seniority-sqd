@@ -2,7 +2,7 @@
 
 The order a UCSF's pair rotations are applied in defines it. global_energy_lowering (the default, R0) orders a CSF's pairs by
 the energy each lowers among every pool CSF (select_ia_pairs_parallel); the other orders keep the same pairs and order them by
-their own key (docs/handoff_2026-11-15_cheap_pair_excitation_orders.md). Pinned here:
+their own key (docs/solved/2026-11-16_order_of_pair_excitations_in_ucsfs.md). Pinned here:
 - the default adds nothing to the UCSF cache key, and every other order (and seed) has its own;
 - the PyCI couplings equal the Python Slater-Condon elements;
 - global_energy_lowering_from_secular_equation reproduces R0's order and its lowerings (the bordered problem, solved densely);

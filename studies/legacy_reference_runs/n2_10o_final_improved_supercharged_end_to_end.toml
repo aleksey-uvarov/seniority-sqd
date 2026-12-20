@@ -11,7 +11,7 @@
 #
 # The final configuration, end to end, with its ablations (owner, 2026-11-18 01:22: "this should be the final result for the
 # paper, or at least the headline figure"; "call it final improved supercharged end-to-end"). Declared 2026-11-18, before any run
-# of the arms it adds. Plan and decisions: docs/solved/2026-11-16_final_policy_convergence.md, sections 1d and 5.8.
+# of the arms it adds. Plan and decisions: docs/solved/2026-11-16_final_policy_convergence.md (git show 437cf4b8d:<path>), sections 1d and 5.8.
 #
 # The method: sectors (open-shell patterns) are admitted each round from H|psi_0> on the single and double excitations of the
 # sampled determinants (D_res > 1e-6 Ha^2); a sector's state is built when the sector is admitted, with EN-CSF angles referenced to

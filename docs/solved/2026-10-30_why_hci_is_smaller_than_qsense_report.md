@@ -1,5 +1,7 @@
 # Why HCI is smaller than QSENSE: report of the 2026-10-30 discussion
 
+> 2026-12-19: the notebook code (`notebooks/but_why_lib.py`, `but_why_views.py`, `but_why_appendix.ipynb`, `test_but_why_lib.py`) and `experiments/but_why_2026-10-29/` cited below left Git; read them with `git show cf8677c80:<path>` (local copies kept). `notebooks/but_why.ipynb` is now the merged notebook; its section 1 shows this investigation's tables, frozen in `notebooks/but_why/first_pass_tables_2026-10-30/`.
+
 Status: analysis finished, decisions open (§7). Several claims below were corrected on 2026-10-31 by the hostile review, marked where they stand; the full list is §10 of `2026-10-30_why_hci_is_smaller.md`. Status:  Nothing here is committed. No production sweep was run for this report; the new numbers are projected-space solves, small HCI scans, one Hamiltonian application per case and one screen that draws from frozen allocations (§5.9). The two no-cap and capped-export studies it quotes ran the same morning (`experiments/but_why_2026-10-29/followup_2026-10-30/`).
 
 Sources: `notebooks/but_why.ipynb`, `notebooks/but_why_lib.py`, `experiments/but_why_2026-10-29/README_2026-10-30.md` and its tables, `docs/manuscript_numerics_2026-10-27/`, and the files in `experiments/but_why_2026-10-29/interpretation_2026-10-30/` (§9), including the six figures shown below, in its `figures/` folder as PNG and HTML. The rows marked "parallel session" were run by another session the same day and are quoted from the README; I did not recheck each number.

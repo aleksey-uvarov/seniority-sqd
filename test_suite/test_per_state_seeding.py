@@ -1,4 +1,4 @@
-"""--per_state_seeding (docs/per_state_seeding.tex).
+"""--per_state_seeding (docs/reference/per_state_seeding.tex).
 
 With the flag, state i's shots in round r come from default_rng([seed, r, i]) instead of one
 stream shared by all states. Consequences checked here, on two states with disjoint supports

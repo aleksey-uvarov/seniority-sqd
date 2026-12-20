@@ -70,7 +70,7 @@ ADAPTIVE = methods_where(lambda m: m.adaptive)
 SCORER_GAUGE_FIX = CodeChange(
     "scorer_gauge_fix", "802f1d7a", datetime.fromisoformat("2026-09-14T02:13:44-04:00"), "sampled",
     lambda df: df["method"].isin(GAUGE_SENSITIVE),
-    note="pyci/Helm per-determinant phase fix + closed-form LOO (docs/adaptive_scorer_gauge_and_floors.md)")
+    note="pyci/Helm per-determinant phase fix + closed-form LOO (docs/reference/adaptive_scorer_gauge_and_floors.md)")
 
 CODE_CHANGES: tuple[CodeChange, ...] = (
     CodeChange("mp2_clip_threshold", "b5916a3a", datetime.fromisoformat("2026-09-01T18:16:33-04:00"), "angles",

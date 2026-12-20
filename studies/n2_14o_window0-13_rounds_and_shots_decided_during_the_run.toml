@@ -1369,7 +1369,7 @@ experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b
 # One design: highest-scored state gets b; the exact PT and residual norm runs sit in two run folders (design.joined_experiments), each at
 # b 1e5, 1e6 and epsilon_2 = 1e-3, 1e-4 Ha, epsilon_1 = 1e-5 Ha (the only level run at 14o so far), 3 replicates. The first runs above (A1-D5)
 # stay in the old-format figures. Absent at 14o: the lowest-scored policy, epsilon_1 other than 1e-5, b below 1e5; the ablation arms were run 2026-11-29/30
-# (docs/handoff_2026-11-29_n2_14o_full_ablation_run.md); the headline has replicates 4-5 only at b = 1e6, epsilon_2 = 1e-3 Ha.
+# (docs/investigations/README.md, row "Ablation of the loop and hyperparameter figures"); the headline has replicates 4-5 only at b = 1e6, epsilon_2 = 1e-3 Ha.
 
 [[rounds_decided_during_the_run.factor]]
 name = "allocation_scorer"

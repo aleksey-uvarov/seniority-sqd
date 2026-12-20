@@ -1,99 +1,79 @@
-# QSENSE-SQD Research Toolbox
+# QSENSE-SQD research toolbox
 
-Research codebase for **sample-efficient quantum subspace methods**, with a focus on the **QSENSE** (Quantum Seniority-based Exploration) sampling strategy and its integration with **SQD** (Sample-based Quantum Diagonalization) / **QSCI** (Quantum Selected Configuration Interaction).
+Research code for sample-based quantum diagonalization (SQD, also called quantum-selected CI, QSCI) with the **QSENSE** sampler, called **SQuAD** in the reports.
+Standard SQD prepares one Unitary Cluster Jastrow (UCJ) state, samples determinants from it and diagonalizes the Hamiltonian in the span of the sampled determinants.
+QSENSE replaces that state with a family of states whose determinant sets do not overlap: for each pattern of singly occupied orbitals (a *sector*) one singlet configuration state function (CSF), dressed with pair-excitation rotations (a *UCSF*).
+The rotation angles come from per-CSF Epstein-Nesbet (EN) perturbation theory and are capped at pi/4 by default.
+Samples are drawn classically from the exact amplitudes of these states.
 
-> **Status:** Active research code — interfaces and file layouts are subject to change.  
-> Not yet packaged for external consumption.
+The run decides its own rounds.
+Each round diagonalizes the sampled determinants and scores every state against that ground state.
+The highest-scored state gets b shots and the others a share in proportion to their scores.
+A state joins the sampled set when the norm of the residual of the current ground state on its determinants exceeds a threshold epsilon_2 (Hartree).
+The rounds end after the first round that lowers the energy by less than epsilon_1.
+Optional steps: spin completion, singlet targeting of every solve, and an orbital rotation inside the sampled determinants.
 
----
+> Status: active research code. Interfaces and file layouts can change. Not packaged for outside use.
 
-## Overview
+## Where to start
 
-The standard SQD approach prepares a single Unitary Cluster Jastrow (UCJ) ansatz,
-samples Slater determinants from it, and diagonalizes the molecular Hamiltonian in
-the resulting subspace.  QSENSE replaces the UCJ state with a family of states with
-disjoint determinant supports: one singlet configuration state function (CSF) per
-local-seniority (open-shell) pattern, dressed with pair-excitation rotations. The
-rotation angles come from per-CSF Epstein–Nesbet perturbation theory (`en-csf`,
-every angle capped, at π/4 by default), from MP2, EN or uniform estimates, or from
-variational optimization (AVO). Samples are drawn classically from the exact state
-amplitudes.
+| You want | Open |
+|---|---|
+| Rules for agents working here | [AGENTS.md](AGENTS.md) (imported by `CLAUDE.md`) |
+| Which document answers what | [docs/README.md](docs/README.md) |
+| How the code is built, file by file | [docs/20_CODE__ARCHITECTURE.md](docs/20_CODE__ARCHITECTURE.md) |
+| A suspected bug, or a known limitation | [docs/21_CODE__BUG_LEDGER.md](docs/21_CODE__BUG_LEDGER.md) (check before debugging) |
+| Whether an idea was already tried | [docs/31_RESULTS__NEGATIVE_RESULTS.md](docs/31_RESULTS__NEGATIVE_RESULTS.md) (check before repeating an experiment) |
+| One entry per past investigation, with where its data is | [docs/investigations/README.md](docs/investigations/README.md) |
+| Open questions, ranked | [docs/unsolved/README.md](docs/unsolved/README.md); closed ones with the reason: [docs/solved/README.md](docs/solved/README.md) |
+| The published reports (figures, tables, CSVs) | `results/`, below |
 
-On top of that sit **adaptive multi-round sampling**, where each round's shots are
-reallocated across states by a scorer evaluated against the previous round's SQD
-ground state (exact Epstein–Nesbet PT with or without amplitude access, residual norm,
-configuration EN, sample-based deflated-PT estimators, or uniform over the active
-states), and **sector admission**, where states join the sampled set when their
-residual norm against that ground state exceeds a threshold ε₂. The run can also
-decide its rounds and each round's shots: the highest-scored state gets b shots and
-the others shots in proportion to their scores, and the rounds end after the first
-round that lowers the energy by less than ε₁ (`--shots_per_round_policy`,
-`--rounds_policy`). Spin completion, singlet targeting (`--enforce_spin_symmetry`)
-and a post-sampling orbital rotation inside the sampled determinant set are optional
-steps of the same pipeline.
+Agent and human readers use the same files.
+The three numbered files in `docs/` are written for an agent that must change code or plan an experiment: read the architecture section for the module you touch, search the ledger and the negative results for the name of the flag or approach, then edit.
 
-A typical workflow looks like:
+## Layout
 
-```
-  FCIDUMP / molecule spec
-        │
-        ▼
-  ┌──────────────┐     ┌────────────────────┐
-  │ Hamiltonian  │     │ CCSD amplitudes    │
-  │ preparation  │     │ (T1, T2)           │
-  └──────┬───────┘     └────────┬───────────┘
-         │                      │
-         ▼                      ▼
-  ┌──────────────┐     ┌────────────────────┐
-  │ QSENSE       │     │ Standard SQD       │
-  │ state constr.│     │ (UCJ ansatz)       │
-  └──────┬───────┘     └────────┬───────────┘
-         │                      │
-         ▼                      ▼
-  ┌──────────────────────────────────────────┐
-  │        Sampling  (+ adaptive realloc.)   │
-  └──────────────────┬───────────────────────┘
-                     │
-                     ▼
-  ┌──────────────────────────────────────────┐
-  │  Spin completion; subspace diagonali-    │
-  │  zation (PyCI; optional singlet target,  │
-  │  optional α×β split-spin product space)  │
-  └──────────────────┬───────────────────────┘
-                     │
-                     ▼
-  ┌──────────────────────────────────────────┐
-  │  Optional orbital rotation in the        │
-  │  sampled determinant set                 │
-  └──────────────────┬───────────────────────┘
-                     │
-                     ▼
-              Ground-state energy
-```
+| Folder or file | Holds |
+|---|---|
+| `main.py` | The QSENSE pipeline: Hamiltonian in, rounds of sampling and diagonalization, energy out |
+| `standard_sqd.py`, `random_cr_sqd.py` | Baselines: UCJ-SQD, and random bitstrings with configuration recovery |
+| `utilcsf.py`, `per_csf_thetas.py`, `psi0_referenced_angles.py`, `sector_states_at_admission.py`, `select_ia_pairs_parallel.py`, `csf_ucsf_cache.py`, ... | CSFs, UCSFs, angles, pair selection, cache (see the architecture file) |
+| `sqdlab/` | Declared studies: sweep driver, report (figures, tables, CSVs), statistics |
+| `studies/` | One TOML file per study: the systems, experiments and analyses it declares |
+| `results/` | Public reports, one folder per system (below) |
+| `hamiltonians/` | FCIDUMP Hamiltonians (N2, [2Fe-2S], H2O, H2), CCSD amplitudes, and the scripts that made them |
+| `experiments/` | Scripts, notes and run output of single investigations. Most of it is local and ignored by Git; `docs/investigations/README.md` says what each folder was for |
+| `notebooks/` | Plot style used by `sqdlab`, the HCI-versus-SQuAD notebook (`but_why*`), the reference-state notebook, four early notebooks by Alexey Uvarov |
+| `test_suite/` | pytest tests |
+| `docs/` | Documentation (above) |
+| `env/`, `.devcontainer/` | Docker recipe and the macOS PyCI build script |
 
----
+Notebooks and scripts of the clairvoyant allocation, of sector growth and of work before 2026-10-06 were removed on 2026-12-16 (commit `8edc45113`); they remain in Git history and, for older work, on the tag `investigations-2026-09-30`.
 
-## Key entry points
+## Environment
 
-### CLI scripts
-
-#### `main.py` — Full QSENSE/QSCI pipeline
-
-End-to-end script: reads an FCIDUMP Hamiltonian, builds one CSF per open-shell
-pattern of the requested seniorities and dresses it into a UCSF state with pair
-rotations, samples Slater determinants, and diagonalizes the subspace Hamiltonian
-with PyCI. The positional arguments are the CSF window and the pair-excitation
-window (lowest and highest orbital, inclusive). This example is the headline
-configuration of `studies/n2_10o_rounds_and_shots_decided_during_the_run_grid.toml`
-on N₂ (10e,10o) at 1.10 Å: sector admission seeded with the closed-shell sector,
-exact-PT allocation without amplitude access, b = 10³ shots to the highest-scored
-state, ε₁ = 10⁻⁵ Ha, ε₂ = 10⁻³ Ha, en-csf angles referenced to the previous round's
-ψ₀ and capped at π/5, singlet targeting, then the orbital rotation. On 2026-12-13 it
-ran 12 rounds in 20 s on a laptop and ended at −109.04673789 Ha on 2,405
-determinants (before the rotation):
+Python 3.12 is pinned in `.python-version` (`pyproject.toml` asks for 3.11 or newer).
+The repository is used from a virtual environment at `.venv/`; run everything with `.venv/bin/python`.
 
 ```bash
-python main.py hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_10o10e_FCIDUMP 0 9 0 9 \
+brew install uv gcc            # macOS; gcc is used only to build PyCI
+uv sync                        # creates .venv/ from pyproject.toml and uv.lock
+./env/install_pyci_macos.sh    # PyCI has no macOS wheel: build and install it into .venv
+```
+
+`uv sync` removes PyCI again, because it is not a declared dependency: run the PyCI script after every `uv sync`.
+Use `.venv/bin/python` (or activate `.venv`) for every command below; avoid `uv run`, which syncs first and would uninstall PyCI.
+Docker and the VS Code dev container are described in `env/README.md`.
+
+## Run the pipeline
+
+`main.py` reads an FCIDUMP and takes two windows as positional arguments: the CSF window and the pair-excitation window (lowest and highest orbital, inclusive).
+The example is the headline setting of `studies/n2_10o_rounds_and_shots_decided_during_the_run_grid.toml` for N2 (10e,10o) at 1.10 A.
+It starts from the closed-shell sector, uses exact PT scores without amplitude access, b = 1e3 shots for the highest-scored state, epsilon_1 = 1e-5 Ha, epsilon_2 = 1e-3 Ha, angles referenced to the previous round's ground state and capped at pi/5, singlet targeting, and a final orbital rotation.
+Checked on 2026-12-16: 33 s on a laptop, 2,405 determinants, energy before the rotation -109.04673789 Ha.
+
+```bash
+.venv/bin/python main.py hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes/n2_1_10_ccpvdz_10o10e_FCIDUMP 0 9 0 9 \
     --max_seniority 10 --pair_amplitude_source en-csf --theta_ref_seniority 0 --orbene_source sidecar \
     --en_csf_angle_reference previous_round_psi0 --en_csf_angle_cap_magnitude fifth_pi \
     --ucsf_pair_excitation_order fermi_level_distance \
@@ -107,247 +87,84 @@ python main.py hamiltonians/N2_at_different_stretch_distances/10o/minimal_exampl
     --cache_dir experiments/my_run/ucsf_cache --output_dir experiments/my_run --rotation_output_dir experiments/my_run
 ```
 
-Each round prints its admitted states, shots and E0; the last stdout line is the
-energy before the rotation, and the rotated energy is on the `[ROTATION]` stderr
-line. `--output_dir` and `--rotation_output_dir` default to the current directory.
+Each round prints its admitted states, shots and ground-state energy.
+The last line of stdout is the energy before the rotation; the rotated energy is on the `[ROTATION]` line of stderr.
+`--output_dir` and `--rotation_output_dir` default to the current directory.
+`python main.py --help` lists every flag; the architecture file explains how they combine.
 
-Key flags:
-- states: `--seniorities` / `--max_seniority`, `--csf_span_weight_threshold`
-  (the CSF-span screen), `--pair_amplitude_source` (`mp2`, `en`, `en-csf`,
-  `uniform`), `--theta_ref_seniority`, `--en_csf_angle_reference`
-  (`fixed_reference`, `previous_round_psi0`), `--en_csf_angle_donor_source`, `--avo`,
-  `--en_csf_angle_cap_magnitude` (`quarter_pi` default, `fifth_pi`, ...),
-  `--ucsf_pair_excitation_order` (`fermi_level_distance` default);
-- sampling: `--shots`, `--seed`, `--per_state_seeding`, `--adaptive_sampling`,
-  `--adaptive_sampling_scorer` (`en`, `en_config`, `residual_norm`,
-  `residual_norm_not_squared`, `uniform_sectors`, `en_bandit_loo`, ...),
-  `--no_explicit_access_to_qsense_amplitudes`, `--adaptive_n_rounds`,
-  `--first_round_uniform_frac`, `--flat_sampling_within_each_state`;
-- rounds and shots per round: `--rounds_policy` (`fixed_number_of_rounds` default,
-  `until_energy_lowering_below_threshold` with
-  `--rounds_policy_energy_lowering_threshold` = ε₁), `--shots_per_round_policy`
-  (`even_split_of_total_shots` default, `fixed_shots_to_highest_scored_state`, ...,
-  with `--shots_per_round_policy_fixed_shots` = b);
-- sectors: `--sector_admission_scorer` (`support_residual_norm_not_squared`, threshold
-  ε₂ in Ha; `support_residual_norm`, in Ha²), `--sector_admission_threshold`, and the
-  seed: `--initial_sectors` or one determinant, `--seed_reference_determinant`
-  (e.g. `aaaaa222222bbbbb`) with `--seed_reference_name`;
-- solve: `--enrich_samples`, `--enrich_between_rounds`, `--enforce_spin_symmetry`,
-  `--split_spins`, `--eigensolver_tol`, `--rotate_orbitals`;
-- long runs: `--file_that_stops_the_rounds` (ends the rounds after a given round, with
-  every output written), `--resume_after_the_rounds_in_round_psi0_file` (replays a
-  saved run's rounds, then continues), `--residual_couplings_kept_across_rounds_gib`
-  (memory for the residual's couplings, kept between rounds; same results);
-- I/O: `--sample_only`, `--read_only`, `--cache_dir`, `--output_dir`,
-  `--export_round_history`, `--export_subspace_ground_states`.
+Flags you will meet most:
+- states: `--max_seniority` or `--seniorities`, `--pair_amplitude_source` (`mp2`, `en`, `en-csf`, `uniform`), `--en_csf_angle_reference` (`fixed_reference`, `previous_round_psi0`), `--en_csf_angle_cap_magnitude` (`quarter_pi` default), `--ucsf_pair_excitation_order` (`fermi_level_distance` default), `--csf_span_weight_threshold`;
+- the seed of an admission run: `--initial_sectors`, or one determinant with `--seed_reference_determinant` and `--seed_reference_name` (for example the antiferromagnetic `aaaaa222222bbbbb` of [2Fe-2S] (22e,16o), `a` alpha, `b` beta, `2` double, `0` empty);
+- one-determinant angle reference for fixed sectors: `--theta_ref_determinant` (for example `aaaaabbbbb`, the antiferromagnetic determinant of [2Fe-2S] (10e,10o));
+- allocation and rounds: `--adaptive_sampling_scorer`, `--rounds_policy`, `--shots_per_round_policy`, `--shots`, `--seed`, `--per_state_seeding`;
+- solve: `--enforce_spin_symmetry` (singlet targeting), `--enrich_samples`, `--split_spins`, `--eigensolver_tol`, `--rotate_orbitals`;
+- long runs: `--file_that_stops_the_rounds`, `--resume_after_the_rounds_in_round_psi0_file`, `--residual_couplings_kept_across_rounds_gib`;
+- I/O: `--cache_dir`, `--sample_only`, `--read_only`, `--export_round_history`, `--export_subspace_ground_states`.
 
-`docs/20_CODE__ARCHITECTURE.md` describes every stage and the options' rules.
+`--cache_dir` stores CSFs and UCSFs on disk, keyed by a fingerprint of the inputs, so runs that differ only in shots or seed reuse them.
+The key does not cover the angle code (ledger O-8): empty the cache after changing it.
+Caches are scratch data and ignored by Git.
 
-- `--seniorities` requests an explicit, possibly non-contiguous set of target
-  seniorities (e.g. `--seniorities 8,10`) instead of `--max_seniority`'s
-  contiguous `0..max_seniority` range, without generating and discarding the
-  seniorities in between.
-- `--cache_dir` points at an on-disk cache (see [Caching](#caching-csfucsf-generation)
-  below) so repeated (molecule, active-space, seniority, ...) combinations
-  across many runs — e.g. a parameter sweep — are generated once and reused.
-
-
-#### `standard_sqd.py` — Standard SQD (UCJ ansatz) pipeline
-
-Reference baseline: builds a UCJ ansatz from CCSD T1/T2 amplitudes via `ffsim`,
-draws samples, and diagonalizes with PyCI.
+### Baselines and Hamiltonians
 
 ```bash
 D=hamiltonians/N2_at_different_stretch_distances/10o/minimal_examples_no_cheating_orbenes
-python standard_sqd.py $D/n2_1_10_ccpvdz_10o10e_FCIDUMP \
+.venv/bin/python standard_sqd.py $D/n2_1_10_ccpvdz_10o10e_FCIDUMP \
     $D/n2_1_10_ccpvdz_10o10e_t1.txt $D/n2_1_10_ccpvdz_10o10e_t2.npy \
     --shots 10000 --reps 1 --seed 1 --split_spins
 ```
 
-Key flags: `--reps`, `--shots`, `--seed`, `--pick_top_sds`, `--split_spins`,
-`--pool_alpha_and_beta_strings`, `--soft_singlet_penalty`, `--ccsd_preparation`,
-`--sample_only`, `--sample_output`, `--sample_input` (reuses stored draws).
+`standard_sqd.py` builds the UCJ state from CCSD amplitudes with `ffsim`; useful flags are `--reps`, `--split_spins`, `--pool_alpha_and_beta_strings`, `--soft_singlet_penalty`, `--sample_only`, `--sample_input`.
+`random_cr_sqd.py` runs SQD from random bitstrings with configuration recovery, one CSV row per recovery iteration; `--reference_determinant aaaaabbbbb` appends one determinant to the random pool.
+`hamiltonians/make_fcidump_and_ccsd.py` runs RHF and CCSD for a molecule and writes an FCIDUMP with its T1/T2 files (`--mol`, `--basis`, `--ncas`, `--nelecas`, `--run_casci`, `--fcidump_file`, `--freeze_orbitals`); `--help` explains each.
 
-#### `random_cr_sqd.py` — random-CR baseline
+## Studies and reports
 
-SQD from uniform random bitstrings with qiskit-addon-sqd's self-consistent
-configuration recovery (one CSV row per recovery iteration), diagonalized like
-`standard_sqd.py --split_spins`, with `--pool_alpha_and_beta_strings` and
-`--diagonalize_in_the_span_of_the_configurations_only` as options. `python
-random_cr_sqd.py --help` lists the arguments.
-
-#### `hamiltonians/make_fcidump_and_ccsd.py` — Hamiltonian & amplitude generator
-
-Runs PySCF's RHF → CCSD pipeline for a given molecule, writes an FCIDUMP file and
-CCSD T1/T2 amplitude files.  Optionally runs a CASCI calculation.
+A study is a TOML file in `studies/` that declares systems, experiments and analyses.
+`sqdlab` runs the experiments through `experiments/parameter_sweep_naive_grid_search.py` (which calls `main.py` or `standard_sqd.py`) and regenerates the whole report: figures, tables and CSVs under the study's `output_dir`.
+Seeds follow from the study's `seed_salt`, the system and the replicate, so every method of a replicate shares them.
 
 ```bash
-python hamiltonians/make_fcidump_and_ccsd.py --outname n2_output --mol "N 0 0 0; N 0 0 1.2" \
-    --basis cc-pvdz --ncas 10 --nelecas 10
+.venv/bin/python -m sqdlab.sweep  studies/<study>.toml <experiment substring> --dry-run    # list the calls; --stage, --replicates, --only
+.venv/bin/python -m sqdlab.report studies/<study>.toml                                     # the whole report
+.venv/bin/python -m sqdlab.report studies/<study>.toml --only figures_and_tables           # redraw from the CSVs of the last report
 ```
 
-Key flags: `--mol`, `--spin`, `--basis`, `--ncas`, `--nelecas`, `--run_casci`,
-`--fcidump_file`, `--freeze_orbitals`.
+Three main studies:
 
-`--freeze_orbitals` (only with `--fcidump_file`) skips the HF
-re-optimization and runs CCSD on the FCIDUMP's own orbital basis exactly as
-given. This matters for FCIDUMPs whose orbitals were deliberately rotated
-away from canonical HF (e.g. a local-seniority rotation): the default
-`mf.kernel()` re-converges to canonical HF and silently undoes the rotation,
-since HF's stationary point depends only on the occupied subspace, not the
-specific basis used to represent it. It writes CCSD amplitudes plus a
-`*_ccsd_reference_fock_diag.npy` diagnostic (the frozen-basis Fock diagonal)
-for comparing energies before vs. after an orbital rotation, without
-touching the FCIDUMP or its orbital-energy sidecar.
+| Study | System | Report folder |
+|---|---|---|
+| `studies/n2_10o_rounds_and_shots_decided_during_the_run_grid.toml` | N2 (10e,10o), 1.10, 1.50, 2.50 A | `results/n2/` |
+| `studies/n2_14o_window0-13_rounds_and_shots_decided_during_the_run.toml` | N2 (10e,14o), orbitals 0-13 | `results/n2_14o/` |
+| `studies/fe2s2_10o_rounds_and_shots_decided_during_the_run_grid.toml` | [2Fe-2S] (10e,10o) | `results/fe2s2/` |
 
-#### `sqdlab` — declared studies: sweeps and reports
+Earlier studies are in `studies/old_adhoc_and_neg/`; `studies/legacy_reference_runs/` names the commits that made the dashed reference runs. Each main study holds the blocks that regenerate its runs (`docs/reference/studies_layout_and_regeneration.md`).
 
-A study is a TOML file in `studies/` that declares its systems, experiments and
-analyses. `sqdlab` runs it through the sweep drivers below and regenerates its
-whole report (figures, tables, CSVs, under the study's `output_dir`):
+`results/<system>/*_fixed_conditions_in_caption/` is the tracked report of each study: the conditions of a figure sit in its caption.
+Its `figures/` has the manuscript figures at the top of `benchmark/`, `ablations/`, `hyperparameter_tuning/`, `diagnostics/` and `rounds_decided_during_the_run/`, and the others in `didnt_make_the_final_cut/` folders.
+`csv/`, `raw/` and `tables/` hold the numbers behind them, and the report's own `README.md` lists every figure.
+The run output the reports were made from (sweep roots) is under `experiments/`, local only.
+Older reports are in `results/*/old_adhoc_and_neg/` and `results/h2o/`; they are ignored by Git.
+
+## Long runs on a cluster
+
+`main.py` writes its own outputs when its rounds end. Since 2026-12-18 a threshold-rounds run that exports round history and subspace ground states also writes the four files a resume reads after every round, into `<output_dir>/rounds_so_far/`; the folder is removed when the run's outputs are written.
+A run killed mid-round (a wall-time limit, the out-of-memory killer) keeps the rounds it finished and resumes from the `round_psi0` file in `rounds_so_far/`.
+`--file_that_stops_the_rounds` ends the rounds after a given round with every output written.
+`--resume_after_the_rounds_in_round_psi0_file` replays a finished run's rounds from its `round_psi0` file, bit for bit from the per-state seeds, and continues.
+`experiments/ref_scripts/run_fe2s2_22e16o_b_eps2_sweep_trillium.sh` uses both on Trillium for [2Fe-2S] (22e,16o), which is future work: one node per replicate, with `experiments/ref_scripts/guard_rounds_against_wall_time_and_node_memory.py` writing each run's stop file before the wall time or the node's memory would cut a round.
+The script header gives the submission commands and the memory estimate.
+
+## Tests and benchmarks
 
 ```bash
-python -m sqdlab.sweep studies/n2_important_reruns.toml <experiment substring> --dry-run
-python -m sqdlab.report studies/n2_important_reruns.toml
+.venv/bin/python -m pytest -q test_suite
 ```
 
-Seeds are derived from the study's `seed_salt`, the system and the replicate, so
-every method of a replicate shares them.
-
-#### `experiments/parameter_sweep_naive_grid_search.py` — Parameter sweep driver
-
-The driver `sqdlab.sweep` calls. Runs `main.py` (or `standard_sqd.py`) across a grid of shots / seniority /
-active-space / sampling-mode combinations as subprocesses, collecting results
-into a `param_sweep_results_*.jsonl` file. Supports multi-molecule sweeps,
-resumes from where it left off if interrupted (skips already-completed
-jobs), and forwards `--cache-dir` to `main.py` so CSF/UCSF generation is
-shared across the many jobs that only differ in shots/seed/etc.
-
-```bash
-python experiments/parameter_sweep_naive_grid_search.py \
-    --molecule-input hamiltonians/n2_1.2_ccpvdz_10o10e_FCIDUMP \
-    --max-seniority 0,2,4,6 --shots 1000,10000,100000 \
-    --adaptive-sampling true,false --cache-dir experiments/my_run/ucsf_cache
-```
-
-Key flags: `--molecule-input`, `--max-seniority` / `--seniorities-sets`,
-`--shots`, `--split-spins`, `--avo`, `--adaptive-sampling`,
-`--adaptive-sampling-scorer`, `--cache-dir`, `--output-dir`, `--sample-only`.
-
-### Analysis notebooks
-
-One-off scripts and prototypes belong in `experiments/`; see
-[the experiment directory guide](experiments/README.md) for the relocated
-Krylov baseline and SCF basin diagnostic. Hamiltonian generation
-tools live in `hamiltonians/`. Root helper modules are used by the main pipeline.
-
-The reports come from `python -m sqdlab.report`. `notebooks/` keeps:
-
-- `notebooks/plot_style.py` — the plot style that `sqdlab/plots.py` imports.
-- `notebooks/but_why.ipynb`, with `but_why_appendix.ipynb`, `but_why_lib.py` and
-  `but_why_views.py` — why the tested HCI runs reach comparable energies with
-  smaller determinant spaces than adaptive QSENSE-SQD.
-- `notebooks/on_picking_a_good_reference_state_v2.ipynb` — the reference-state
-  procedure that `sqdlab/dmrg.py` follows.
-- Four early notebooks by Alexey Uvarov on important determinants, spin splitting
-  and sharing shots between states: `CI coverage.ipynb`, `QSENSE probabilities.ipynb`,
-  `why is spin splitting so good.ipynb`, `Sampling from multiple distributions.ipynb`.
-
-The notebooks and scripts of the clairvoyant allocation, of sector growth and of
-earlier work were deleted on 2026-12-16; they remain in the git history.
-
-### Caching CSF/UCSF generation
-
-`csf_ucsf_cache.py` is a content-addressed, on-disk cache for CSF/UCSF
-generation results (plain `.npy` arrays + a JSON manifest — never pickle).
-Enable it with `--cache_dir` (`main.py`) / `--cache-dir`
-(`experiments/parameter_sweep_naive_grid_search.py`): identical generation
-settings (molecule, windows, seniorities, angle source and reference, π/4 cap rule,
-CSF-span threshold, ...) are generated once and reused, keyed off a content
-fingerprint of the input FCIDUMP (and orbital-energy sidecar, if any) so edits
-correctly invalidate stale entries. The key does not cover the angle code itself
-(bug ledger O-8).
-Cache directories are treated as regenerable scratch data, not source — see
-`.gitignore`.
-
-### Long runs on a cluster
-
-main.py writes its outputs only when its rounds end, so a run killed mid-round (a
-SLURM time limit, the OOM killer) loses every round. Two flags make long runs safe:
-`--file_that_stops_the_rounds` ends the rounds after a given round with every output
-written, and `--resume_after_the_rounds_in_round_psi0_file` replays a finished
-run's rounds from its `round_psi0` file (bit for bit, from the per-state seeds) and
-continues. `experiments/ref_scripts/run_fe2s2_22e16o_b_eps2_sweep_trillium.sh` uses
-both on Trillium for [2Fe-2S] (22e,16o): one node per replicate, its four (b, ε₂)
-runs side by side, and a guard
-(`experiments/ref_scripts/guard_rounds_against_wall_time_and_node_memory.py`) that
-writes each run's stop file before the wall time or the node's memory would cut a
-round; the next job of the chain resumes the runs it stopped. Its header gives the
-submission commands, the memory estimate and the output layout.
-
-### Benchmarks & tests
-
-- `benchmark_parallelizations/` — standalone scripts benchmarking CSF
-  generation and pair-excitation selection under serial vs. parallel
-  execution (`benchmark_csf_generation.py`, `benchmark_select_ia_pairs*.py`).
-- `test_suite/` — `python -m pytest -q test_suite` (2026-12-13, with the sweep data
-  on disk: 1,275 passed, 3 skipped, 17 failed in 8.5 min). The failures touch no code
-  that main.py runs: 12 in `test_but_why_lib.py` miss UCSF cache entries of the
-  2026-10-21/22 end-to-end runs, 4 sqdlab tests expect an older report layout, and
-  `test_sqdlab_registry.py` finds the parked knob
-  `--rounds-policy-estimated-error-threshold` (bug ledger O-51) in the registry but
-  not in the driver. Tests that load real studies fail instead of skipping in a
-  checkout without the sweep data (bug ledger O-20).
-
-## Documentation
-
-- [Documentation guide](docs/README.md) — current references and retention policy.
-- `AGENTS.md` — instructions for coding agents (imported by `CLAUDE.md`).
-- `docs/20_CODE__ARCHITECTURE.md` — the pipeline, file by file.
-- `docs/21_CODE__BUG_LEDGER.md` — open and fixed bugs, known limitations.
-- `docs/31_RESULTS__NEGATIVE_RESULTS.md` — what was tried and did not work.
-- `docs/unsolved/README.md` — open questions, ranked for the manuscript;
-  `docs/solved/README.md` — closed ones, with the reason.
-
-## Environment
-
-Two ways to get a working environment: a Docker-based one in `env/`, or a
-native [uv](https://docs.astral.sh/uv/) virtualenv at the repo root. Key
-dependencies either way:
-
-- Python ≥ 3.10 (Docker) / ≥ 3.11 (uv; `.python-version` pins 3.12)
-- NumPy, SciPy, PySCF, OpenFermion, ffsim, PyCI
-- Jupyter, matplotlib, seaborn, scikit-learn, joblib
-
-**Native uv setup (macOS):**
-
-```bash
-brew install uv
-uv sync                        # installs everything from PyPI into .venv/
-brew install gcc               # needed only to build PyCI from source
-./env/install_pyci_macos.sh    # PyCI has no macOS wheels — builds + installs it
-```
-
-PyCI isn't a declared PyPI dependency (no macOS wheels exist for it), so
-`uv sync` will uninstall it as extraneous on every run — re-run
-`env/install_pyci_macos.sh` afterwards. See `env/README.md`'s "Native macOS
-Setup (uv)" section for why the extra build step is needed.
-
-**Docker / Dev Container:** see `env/Dockerfile` for the full recipe, and
-`env/README.md` for build/run instructions.
-
-**VS Code Dev Container (recommended for Docker):** `.devcontainer/devcontainer.json`
-builds the same `Dockerfile`, mounts the repo, sets `PYTHONPATH`, and sizes
-memory/shared-memory appropriately (`--memory=16g --memory-swap=20g`, needed
-to avoid OOM kills on large seniority/shots jobs). Install the **Dev
-Containers** VS Code extension, then **Dev Containers: Reopen in Container**.
-See `env/README.md` for details, including memory/shm sizing guidance and the
-`claude` CLI login flow.
+The suite takes about 14 minutes; a rewrite of most of it is planned (ledger O-72). Tests that read stored studies fail instead of skipping in a checkout without the run data (ledger O-20). Old pass counts are not kept here: run the suite.
+`benchmark_parallelizations/` has standalone timing scripts for CSF generation and pair selection.
 
 ## License
 
-Unless otherwise stated, the original source code in this repository is licensed
-under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full text.
-Third-party code and dependencies retain their respective licenses; this license
-does not relicense them.
-
+Unless stated otherwise, the source code is licensed under the Apache License, Version 2.0 (see [LICENSE](LICENSE)).
+Third-party code and dependencies keep their own licenses.

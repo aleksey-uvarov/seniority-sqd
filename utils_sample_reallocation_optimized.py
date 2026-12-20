@@ -34,7 +34,7 @@ from utilcsf import Helm_between_SDs, energies_of_slater_determinants, occupatio
 
 # ── numerical knobs ──────────────────────────────────────────────────────────
 # These guards compare different quantities; keep them separate.
-# Rationale and limitations: docs/adaptive_scorer_gauge_and_floors.md, section 3.
+# Rationale and limitations: docs/reference/adaptive_scorer_gauge_and_floors.md, section 3.
 P_MIN = 1e-16         # sampling probability below which an unseen det is ignored
 COEFF_CUTOFF = 1e-13  # |c_d'| (normalised bag amplitude) below which d' is not part of psi_0 as an angle reference (psi0_referenced_angles)
 DIV_GUARD = 1e-13     # smallest denominator trusted in a division (h_dd - E_0, 1 - c_d^2)
@@ -1436,7 +1436,7 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
             # unbounded.  The 2x2 form sqrt((D/2)^2 + V^2) - D/2 is finite for
             # any sign of D and reduces to V^2/D for D >> |V|; it is
             # deliberately NOT used yet (it would change the oracle's values vs
-            # every past run).  See docs/adaptive_scorer_gauge_and_floors.md.
+            # every past run).  See docs/reference/adaptive_scorer_gauge_and_floors.md.
             en_denominator = _cached_hdiag(candidate_occ_vec, candidate_decimal) - ground_state_energy
             n_candidates += 1
             if en_denominator < DIV_GUARD:
@@ -1657,7 +1657,7 @@ def make_residual_norm_scorer(args: ReoptScorerArgs, squared: bool = True) -> Sc
 # Rationale: rotting rewards as unseen support is depleted (Levine et al., 2017);
 # sliding-window confidence bonuses (Garivier & Moulines, 2011; Seznec et al., 2019).
 # These scores drive proportional allocation, rather than UCB1's arg-max rule.
-# Formula details: each scorer's docstring and docs/adaptive_scorer_gauge_and_floors.md.
+# Formula details: each scorer's docstring and docs/reference/adaptive_scorer_gauge_and_floors.md.
 
 def _make_en_bandit_core(
     args,
@@ -1850,7 +1850,7 @@ def make_en_bandit_loo_scorer(
     by the eigensolver residual.  An earlier version summed <d|H|psi_0> with
     Helm_between_SDs against pyci's eigenvector, which mixed phase conventions
     and gave a tolerance-independent error in sigma_tilde_d -- see
-    docs/adaptive_scorer_gauge_and_floors.md.
+    docs/reference/adaptive_scorer_gauge_and_floors.md.
 
     G_hat treats the batch ADDITIVELY (each d scored independently); use
     Variant 2 (make_en_bandit_block_scorer) as the additivity audit.

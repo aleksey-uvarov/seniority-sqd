@@ -1,7 +1,7 @@
 """
 study_amplitudes/three_state_theta_probe.py
 -------------------------------------------
-Produces the numbers cited in docs/three_state_theta_alternative.tex.
+Produces the numbers cited in docs/three_state_theta_alternative.tex (removed; git show 437cf4b8d:<path>).
 
 Two questions about the three-state alternative to the shipped PT2 ratio,
 both of which need an answer BEFORE anyone adopts it:

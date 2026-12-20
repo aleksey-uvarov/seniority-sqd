@@ -3,7 +3,7 @@ test_suite/test_scorer_gauge.py
 -------------------------------
 Regression tests for the determinant phase convention between pyci and
 Helm_between_SDs, and for the EN / EN-bandit (LOO) scorers that depend on it.
-See docs/adaptive_scorer_gauge_and_floors.md.
+See docs/reference/adaptive_scorer_gauge_and_floors.md.
 
 Uses a tiny asymmetric H4 / STO-3G FCIDUMP (4 orbitals, 2a2b, 36 determinants)
 built in a tmp dir, so it needs no external files.

@@ -1,5 +1,13 @@
 # Spin: spin targeting, and the states the runs fall into (unsolved; singlet targeting added 2026-10-15)
 
+**Status 2026-12-16: partly solved; two ledger items stay open.** Singlet targeting (`--enforce_spin_symmetry`, lowest root of H + lambda S^2) is on in every
+adaptive arm of the three studies; never run an arm without it. It frees [2Fe-2S] admission from the S = 5 trap (negative results D7). Open: O-22, the exact-PT
+denominator when psi_0 is not the lowest root of the bag (measured 2026-12-16: it drops candidates in 99 of 756 b_min runs per threshold of the N2 10o grid, all in round
+2, and in none of the b_max runs; the three reports use b_max, so they are unaffected); and O-24, a warm-started solve staying in the previous spatial symmetry (0 of 120
+singlet-targeted solves trapped, so unlikely, not impossible). The UCJ-SQD and random-CR baselines use the soft penalty lambda = 0.2 instead (ledger O-52), a different
+objective; since 2026-12-17 the targeted solve uses the same lambda (0.2 Ha, 1 Ha before). On a set closed under S^2 the lowest singlet and its energy do not depend on lambda; saved states re-diagonalized in their stored bags at 0.2 agree to 1e-12 Ha, but the runs were not re-run at 0.2 (ledger O-2 follow-up). The Fe2S2 MP2 S = 5 landing (ledger O-3) is not part of the paper's runs. Numbers below are as of 2026-10-15 to 10-18. Handoffs and pages this page cites that are no longer in `docs/` were removed in the 2026-12-16 cleanup: `git show 437cf4b8d:<path>`.
+
+
 Status: **open, partly addressed.** The owner postponed spin recovery on 2026-10-06. On 2026-10-15 singlet targeting was added
 behind an off-by-default flag, `--enforce_spin_symmetry` (fixes 1 and 2 below). Runs with it: the singlet-targeted reference runs
 of branch `candidate-proposals` (`experiments/run_candidate_proposals_reference_states.sh`: exact PT without amplitude access, D_res
@@ -8,7 +16,7 @@ of branch `candidate-proposals` (`experiments/run_candidate_proposals_reference_
 S = 5 trap and that the EN denominator problem is empty in the setups in use (Proposed fixes 2); the psi_0-referenced angle study,
 2026-10-20 (`studies/old_adhoc_and_neg/n2_14o_window0-13_psi0_angles_spin_targeted.toml`, `docs/solved/2026-10-18_psi0_referenced_angles.md` § 7),
 whose psi_0 angles require the flag (O-28); and every adaptive arm of the end-to-end studies, 2026-10-21
-(`studies/n2_14o_window0-13_end_to_end.toml`, `studies/fe2s2_10o_end_to_end.toml`). The benchmark numbers of the important
+(`studies/old_adhoc_and_neg/n2_14o_window0-13_end_to_end.toml`, `studies/old_adhoc_and_neg/fe2s2_10o_end_to_end.toml`). The benchmark numbers of the important
 reruns (2026-10-01 to 03) predate the flag and are untargeted. This page collects
 everything the repository knows about spin, so that nothing has to be rediscovered. Nothing here was re-run; every number is quoted
 from the file named next to it.

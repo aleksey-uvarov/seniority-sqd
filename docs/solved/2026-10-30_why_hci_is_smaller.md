@@ -1,5 +1,7 @@
 # Why HCI reaches comparable energies with fewer determinants than QSENSE (2026-10-30)
 
+> 2026-12-19: the notebook code (`notebooks/but_why_lib.py`, `but_why_views.py`, `but_why_appendix.ipynb`, `test_but_why_lib.py`) and `experiments/but_why_2026-10-29/` cited below left Git; read them with `git show cf8677c80:<path>` (local copies kept). `notebooks/but_why.ipynb` is now the merged notebook; its section 1 shows this investigation's tables, frozen in `notebooks/but_why/first_pass_tables_2026-10-30/`.
+
 A record of one working session: the first results, the owner's pushback, what testing that pushback found, what was corrected, and what is still unaddressed. Nothing here is committed. The manuscript's Discussion has an empty heading, "Why are we not better than HCI?" (`docs/newest_manuscrip.tex:498`); this page holds the material for it.
 
 **Where things are.** Analysis interface: [`notebooks/but_why.ipynb`](../../notebooks/but_why.ipynb), [`notebooks/but_why_lib.py`](../../notebooks/but_why_lib.py), tests in [`test_suite/test_but_why_lib.py`](../../test_suite/test_but_why_lib.py). Data: [`experiments/but_why_2026-10-29/`](../../experiments/but_why_2026-10-29/) (`tables_2026-10-30/`, `followup_2026-10-30/`). Detailed tables, change list and provenance: [`README_2026-10-30.md`](../../experiments/but_why_2026-10-29/README_2026-10-30.md).
