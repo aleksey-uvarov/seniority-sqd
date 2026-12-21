@@ -35,7 +35,7 @@ EXTRA_THRESHOLDS = {'fe2s2': (6e-5, 4e-5, 3e-5, 2.5e-5, 2e-5, 1.5e-5, 1e-5)}    
 FIXED_DIMENSIONS = (300, 1000, 3000, 6000, 10000, 20000, 30000, 45000)
 SMALLEST_THRESHOLD_IN_LOOP_FIGURE = 5e-5      # Ha: the HCI curves of the in-loop figure stop here
 CHEMICAL_ACCURACY_MILLIHARTREE = 1.6
-SQUAD_COLOUR, PLAIN_COLOUR, POST_HOC_COLOUR, IN_LOOP_COLOUR = '#1F51FF', '#7f7f7f', '#CC79A7', '#00838F'
+SQUAD_COLOUR, PLAIN_COLOUR, POST_HOC_COLOUR, IN_LOOP_COLOUR, SUMMED_COUPLING_COLOUR = '#1F51FF', '#7f7f7f', '#CC79A7', '#00838F', '#D55E00'
 FIGURE_TITLES = {'n2_1.10': 'N$_2$ (10o,10e), 1.10 Å', 'n2_1.50': 'N$_2$ (10o,10e), 1.50 Å', 'n2_2.50': 'N$_2$ (10o,10e), 2.50 Å', 'fe2s2': '[2Fe-2S] (10e,10o)'}
 
 
@@ -443,6 +443,33 @@ def figure_fe2s2_in_loop_vs_squad(smallest_threshold: float = SMALLEST_THRESHOLD
 def figure_fe2s2_post_hoc_vs_in_loop_vs_squad() -> Figure:
     """[2Fe-2S] error against dimension: SQuAD, plain HCI, HCI completed after the run and HCI completed in the loop, every threshold."""
     return figure_fe2s2_in_loop_vs_squad(smallest_threshold=0.0, with_post_hoc=True)
+
+
+def figure_fe2s2_score_test() -> Figure:
+    """[2Fe-2S] error against dimension: SQuAD, plain HCI, and singlet HCI thresholded on the largest term or on the summed coupling.
+
+    Singlet HCI (whole configurations after every pick, lowest root of H + SPIN_PENALTY_HA S^2) is defined in the caption, not the legend.
+    """
+    system = systems.SYSTEMS['fe2s2']
+    plain, scores = in_loop_check_table(system), score_test_table(system)
+    squad_dimension = squad_runs_and_hci_table(system)['runs'].dimension.mean()
+    with plt.rc_context(matplotlib.rcParamsDefault):
+        fig, ax = plt.subplots(figsize=(8.5, 7))
+        draw_squad_curve(ax, system, squad_label(system, len(systems.squad_headline_runs(system)), 'epsilon_1_end'))
+        ax.plot(plain.plain_dimension, plain.plain_error_mHa, color=PLAIN_COLOUR, marker='P', ms=7, lw=1.4,
+                label=f'HCI, AF seed, ε ∈ [{power_of_ten(plain.eps.min())}, {power_of_ten(plain.eps.max())}] Ha')
+        for score, colour, marker, name in (('largest_term', IN_LOOP_COLOUR, 's', 'largest term max$_i$ |H$_{ai}$c$_i$|'),
+                                            ('summed_coupling', SUMMED_COUPLING_COLOUR, 'D', 'summed coupling |Σ$_i$ H$_{ai}$c$_i$|')):
+            curve = scores[scores.score == score]
+            ax.plot(curve.dimension, curve.error_mHa, color=colour, marker=marker, ms=6, lw=1.4, label=f'Singlet HCI, {name},\n    same seed and ε')
+        ax.axvline(squad_dimension, color='k', lw=0.8, ls='--')
+        ax.text(squad_dimension * 0.95, 0.97, f'SQuAD mean dimension,\n{squad_dimension:,.0f} determinants', transform=ax.get_xaxis_transform(),
+                ha='right', va='top', fontsize=12)
+        finish_panel(ax, FIGURE_TITLES['fe2s2'], (14, 12, 12.3))
+        ax.set_xlabel('Subspace dimension (determinants)', fontsize=14)
+        ax.set_ylabel('Energy error (mHa)', fontsize=14)
+        fig.tight_layout()
+    return fig
 
 
 def save_figure(fig: Figure, name: str, folder: Path | None = None) -> Path:

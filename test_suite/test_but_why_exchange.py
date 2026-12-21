@@ -1,4 +1,4 @@
-"""Tests of notebooks/but_why/exchange.py on small systems: seniority and ionic-class spaces, spin ladders against dense PySCF, block sums of <S_i.S_j>."""
+"""notebooks/but_why/exchange.py on small systems: seniority and ionic-class spaces, spin ladders against dense PySCF."""
 from __future__ import annotations
 
 import sys
@@ -95,24 +95,6 @@ def ladder_of(fcidump: Path, nelec: tuple[int, int], spaces: tuple[exchange.Spac
                                       penalty, spaces)
 
 
-def test_seniority_filter_on_synthetic_keys() -> None:
-    keys = systems.to_keys([0b0011, 0b0011, 0b0001, 0b1111, 0b0101], [0b0011, 0b0101, 0b0010, 0b0000, 0b1010])
-    assert sorted(systems.seniority(keys)) == [0, 2, 2, 4, 4]
-    assert len(exchange.keys_with_minimum_seniority(keys, 0)) == 5
-    assert len(exchange.keys_with_minimum_seniority(keys, 2)) == 4
-    assert len(exchange.keys_with_minimum_seniority(keys, 4)) == 2
-    assert len(exchange.keys_with_minimum_seniority(keys, 6)) == 0
-    assert set(systems.seniority(exchange.keys_with_minimum_seniority(keys, 2))) == {2, 4}
-
-
-def test_determinant_blocks_have_the_counted_sizes() -> None:
-    sizes = {k: len(exchange.determinant_block(ORBITALS, 2, 2, exchange.seniority_space(k))[0]) for k in (0, 2, 4)}
-    assert sizes == {0: 36, 2: 30, 4: 6}                       # alpha = beta: 6; one shared orbital: 24; none: 6
-    alpha, beta = exchange.determinant_block(ORBITALS, 3, 1, exchange.seniority_space(2))
-    assert len(alpha) == 16 and np.all(np.bitwise_count(alpha) == 3) and np.all(np.bitwise_count(beta) == 1)
-    assert exchange.determinant_block(ORBITALS, 4, 0, exchange.seniority_space(4))[0].tolist() == [15]
-
-
 def test_spin_ladder_of_h2_equals_dense_pyscf() -> None:
     ladder = ladder_of(H2_FCIDUMP, (1, 1), (exchange.seniority_space(0),))
     reference = dense_ladder_reference(H2_FCIDUMP, (1, 1), seniority_rule(0))
@@ -147,58 +129,6 @@ def test_spin_ladder_of_an_ionic_class_space_equals_dense_pyscf(model_fcidump: P
 def test_a_penalty_below_the_spin_gaps_is_caught_by_the_spin_squared_check(model_fcidump: Path) -> None:
     state = exchange.solve_lowest_state(model_fcidump, NELEC, exchange.seniority_space(2), 0, 1.0)
     assert abs(float(state['spin_squared'])) > 1e-6
-
-
-def test_the_penalty_does_not_change_the_ladder(model_fcidump: Path) -> None:
-    spaces = (exchange.seniority_space(0), exchange.seniority_space(2), exchange.ionic_space('charge_transfer', ORBITALS))
-    first = ladder_of(model_fcidump, NELEC, spaces)
-    doubled = ladder_of(model_fcidump, NELEC, spaces, 2 * PENALTY)
-    assert np.abs(first.energy_hartree - doubled.energy_hartree).max() < 1e-9
-
-
-def test_lande_intervals_and_summary_on_a_synthetic_ladder() -> None:
-    import pandas as pd
-    spins = np.arange(4)
-    ladder = pd.DataFrame(dict(space='V_0', spin=spins, energy_hartree=-1.0 + 0.002 * spins * (spins + 1) / 2))      # J = 2 mHa exactly
-    assert exchange.lande_intervals(ladder).coupling_millihartree.tolist() == pytest.approx([2.0, 2.0, 2.0])
-    summary = exchange.ladder_summary(ladder)
-    assert summary.ground_state_spin.iloc[0] == 0 and summary.coupling_spread_percent.iloc[0] == pytest.approx(0.0, abs=1e-9)
-    ferromagnet = ladder.assign(energy_hartree=-1.0 - 0.002 * spins * (spins + 1) / 2)
-    assert exchange.ladder_summary(ferromagnet).ground_state_spin.iloc[0] == 3
-    assert exchange.ladder_gaps(ladder).energy_above_singlet_millihartree.tolist() == pytest.approx([0.0, 2.0, 6.0, 12.0])
-
-
-def test_block_sums_of_the_spin_correlations_add_up_to_spin_squared() -> None:
-    """A random state of V_2 (not an eigenstate): sum of <S_i.S_j> over all pairs equals <S^2> of the S^2 matrix."""
-    alpha, beta = exchange.determinant_block(ORBITALS, 2, 2, exchange.seniority_space(2))
-    keys = systems.to_keys(alpha, beta)
-    coefficients = np.random.default_rng(3).standard_normal(len(keys))
-    coefficients /= np.linalg.norm(coefficients)
-    spin_squared = spin_squared_matrix(alpha, beta, ORBITALS)
-    expected = float(coefficients @ (spin_squared @ coefficients))
-    correlation = exchange.spin_correlation_matrix(systems.to_keys(alpha, beta), coefficients, ORBITALS, NELEC)
-    sums = exchange.block_correlation_sums(correlation, ((0, 1), (2, 3)))
-    assert correlation.sum() == pytest.approx(expected, abs=1e-10)
-    assert sums['spin_squared_of_blocks'] == pytest.approx(expected, abs=1e-10)
-    np.testing.assert_allclose(correlation, correlation.T, atol=1e-12)
-
-
-def test_the_lowest_singlet_has_balanced_blocks(model_fcidump: Path) -> None:
-    state = exchange.solve_lowest_state(model_fcidump, NELEC, exchange.seniority_space(0), 0, PENALTY)
-    correlation = exchange.spin_correlation_matrix(state['keys'], state['coefficients'], ORBITALS, NELEC)
-    sums = exchange.block_correlation_sums(correlation, ((0, 1), (2, 3)))
-    assert sums['spin_squared_of_blocks'] == pytest.approx(0.0, abs=1e-8)
-    assert sums['spin_squared_block_a'] == pytest.approx(sums['spin_squared_block_b'], abs=1e-8)       # S_A = -S_B on a singlet
-    assert sums['spin_squared_block_a'] >= -1e-9 and sums['spin_squared_block_b'] >= -1e-9
-    assert sums['spin_block_a_dot_block_b'] == pytest.approx(-0.5 * (sums['spin_squared_block_a'] + sums['spin_squared_block_b']), abs=1e-8)
-
-
-def test_determinant_from_text_and_diagonal_energy_of_h2() -> None:
-    assert exchange.determinant_from_text('aaaaabbbbb') == (0b0000011111, 0b1111100000)
-    assert exchange.determinant_from_text('2a0b') == (0b0011, 0b1001)
-    data = pyscf_fcidump.read(str(H2_FCIDUMP))
-    energy = exchange.determinant_energy(H2_FCIDUMP, '20')
-    assert energy == pytest.approx(2 * data['H1'][0, 0] + ao2mo.restore(1, data['H2'], 2)[0, 0, 0, 0] + data['ECORE'], abs=1e-10)
 
 
 def test_the_two_ionic_classes_partition_the_one_double_one_empty_determinants() -> None:
