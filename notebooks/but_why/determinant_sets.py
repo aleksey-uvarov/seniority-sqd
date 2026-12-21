@@ -451,6 +451,7 @@ def summary_tables(system_keys: Iterable[str] | None = None) -> dict[str, pd.Dat
 def figure_missed_weight_against_dimension(system_keys: Iterable[str] | None = None) -> Figure:
     """Exact weight each set misses against its dimension, one panel per system: HCI, SQuAD replicates, UCJ-SQD spaces."""
     from sqdlab import plots
+    from sqdlab.figures_shared import DIMENSION
     keys = list(systems.SYSTEMS) if system_keys is None else list(system_keys)
     columns = 2 if len(keys) > 1 else 1
     fig, axes = plots.grid((len(keys) + columns - 1) // columns, columns, panel=(5.0, 4.0))
@@ -469,7 +470,7 @@ def figure_missed_weight_against_dimension(system_keys: Iterable[str] | None = N
         ax.set_xscale('log')
         ax.set_yscale('log')
         ax.set_title(system.label)
-        ax.set_xlabel('Determinants in the set')
+        ax.set_xlabel(DIMENSION)
         ax.set_ylabel('Exact weight outside the set')
     axes.ravel()[0].legend(loc='lower left', frameon=False, fontsize=plots.REFERENCE_SIZE)
     return fig

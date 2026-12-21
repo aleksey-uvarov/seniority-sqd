@@ -24,12 +24,15 @@ import pandas as pd
 import pyci
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.font_manager import FontProperties
 from scipy import sparse
 from scipy.sparse.linalg import eigsh
 from scipy.stats import spearmanr
 
 from but_why import systems
 from but_why.systems import REPO, System
+from sqdlab.figures_shared import CAPTION_REFERENCE_NAME_SHARE, DIMENSION
+from sqdlab.plots import CHEMICAL_ACCURACY
 
 sys.path.insert(0, str(REPO / 'experiments'))
 from fe2s2_hci_seed_comparison import af_seed_bits, fci_reference, grow_pyci_hci, grow_pyci_hci_singlet   # noqa: E402
@@ -935,10 +938,11 @@ def plain_log_ticks(axis: matplotlib.axis.Axis) -> None:
 
 
 def chemical_accuracy_line(axis: Axes) -> None:
-    """Chemical accuracy, named on the line."""
+    """Chemical accuracy, named on the line at CAPTION_REFERENCE_NAME_SHARE of the legend's size."""
+    legend_size = FontProperties(size=matplotlib.rcParams['legend.fontsize']).get_size_in_points()
     axis.axhline(1e3 * CHEMICAL_ACCURACY_HA, color='0.4', lw=0.8, ls=':')
-    axis.annotate('chemical accuracy', (0.99, 1e3 * CHEMICAL_ACCURACY_HA), xycoords=('axes fraction', 'data'),
-                  ha='right', va='bottom', fontsize=7, color='0.35')
+    axis.annotate(CHEMICAL_ACCURACY, (0.99, 1e3 * CHEMICAL_ACCURACY_HA), xycoords=('axes fraction', 'data'),
+                  ha='right', va='bottom', fontsize=CAPTION_REFERENCE_NAME_SHARE * legend_size, color='0.35')
 
 
 def plot_points(axis: Axes, x: np.ndarray, y: np.ndarray, spins: np.ndarray, color: str, marker: str, ls: str, label: str) -> None:
@@ -967,7 +971,7 @@ def figure_trajectories() -> Figure:
                             ('completed, singlet' if completed else 'not completed, any spin')
                     plot_points(axis, t[f'{key}__sizes'], error_mha(t[f'{key}__energies'], fci), t[f'{key}__spins'], color, marker, ls, label)
             chemical_accuracy_line(axis)
-            axis.set(xscale='log', yscale='log', title=SYSTEM_LABELS[system.name], xlabel='determinants', ylabel='E − E$_{FCI}$ (mHa)')
+            axis.set(xscale='log', yscale='log', title=SYSTEM_LABELS[system.name], xlabel=DIMENSION, ylabel='E − E$_{FCI}$ (mHa)')
             axis.legend(loc='lower left')
         fig.tight_layout()
     return fig

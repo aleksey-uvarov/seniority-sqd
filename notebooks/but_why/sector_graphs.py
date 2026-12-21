@@ -23,6 +23,7 @@ from scipy.sparse.csgraph import connected_components
 
 from but_why import determinant_sets, systems
 from but_why.systems import System
+from sqdlab.plots import LEGEND_SHARE_OF_THE_SMALLEST_AXIS_LABEL
 
 MILLIHARTREE = 1e3
 ZERO_COUPLING_HARTREE = 1e-10                      # integral noise of zero integrals is ~1e-15 Ha
@@ -37,6 +38,7 @@ EXACT_STATE_GRAPH_WEIGHT_FLOOR = 1e-12
 FIRST_BLOCK_OF_ORBITALS = 0b11111                  # orbitals 0-4: iron A of [2Fe-2S], the HF-occupied orbitals of N2
 INTEGRAL_BINS_HARTREE = (0.0, ZERO_COUPLING_HARTREE, 1e-6, 1e-4, 1e-2, np.inf)
 INTEGRAL_BIN_LABELS = ('< 1e-10', '1e-10..1e-6', '1e-6..1e-4', '1e-4..1e-2', '>= 1e-2')
+LEGEND_SIZE = LEGEND_SHARE_OF_THE_SMALLEST_AXIS_LABEL * 11      # pt: the axis labels are 11 pt
 COLORS = {'HCI': '#CC79A7', 'SQuAD': '#1F51FF'}
 SHARE_BINS = [(0.99, 1.0, '≥ 0.99'), (0.9, 0.7, '0.90–0.99'), (0.5, 0.45, '0.50–0.90'), (0.0, 0.2, '< 0.50')]      # lower edge, colour strength, label
 BOTH_OUTLINE = '0.2'
@@ -394,7 +396,7 @@ def figure_exact_state_coupling_sector_graph(system: System | None = None, coupl
     handles = share_and_size_handles() + [none_held_handle()]
     title = (f'Fill: share of the sector\'s exact weight held.   Size: SDs held.\n{SHADING[family]}   Lines: coupling energy ≥ {scientific(coupling_cut_hartree)} Ha.')
     with matplotlib.style.context('default'):
-        figure.legend(handles=handles, loc='lower center', ncol=4, fontsize=10, frameon=False, title=title, title_fontsize=10)
+        figure.legend(handles=handles, loc='lower center', ncol=4, fontsize=LEGEND_SIZE, frameon=False, title=title, title_fontsize=LEGEND_SIZE)
         figure.tight_layout(rect=(0, 0.16, 1, 1))
     return figure
 
@@ -468,7 +470,7 @@ def figure_hamiltonian_edge_sector_graph(system: System, edge_cut_hartree: float
     handles += [Line2D([], [], color=COLORS[name], lw=1.8, label=f'{name}-only subgraph') for name in holders_with_exclusive_sectors(panel)]
     title = 'Fill: share of the sector\'s exact weight held.   Size: SDs held.   Thick outline: only this method holds the sector.\n' + legend_text(family, panel, edge_cut_hartree)
     with matplotlib.style.context('default'):
-        figure.legend(handles=handles, loc='lower center', ncol=5, fontsize=10, frameon=False, title_fontsize=10, title=title)
+        figure.legend(handles=handles, loc='lower center', ncol=5, fontsize=LEGEND_SIZE, frameon=False, title_fontsize=LEGEND_SIZE, title=title)
         figure.tight_layout(rect=(0, legend_room(handles, 5, title, figure), 1, 1))
     return figure
 
@@ -510,7 +512,7 @@ def figure_hamiltonian_edge_sector_graph_one_graph(system: System, edge_cut_hart
     title = ('Each half filled by that method\'s share of the sector\'s exact weight (white: it holds none).   Size: SDs held by the method holding more.\n'
              + legend_text(family, panel, edge_cut_hartree)).replace('.   ', '.\n').replace('; coloured', ';\ncoloured')
     with matplotlib.style.context('default'):
-        figure.legend(handles=handles, loc='lower center', ncol=3, fontsize=10, frameon=False, title_fontsize=10, title=title)
+        figure.legend(handles=handles, loc='lower center', ncol=3, fontsize=LEGEND_SIZE, frameon=False, title_fontsize=LEGEND_SIZE, title=title)
         figure.tight_layout(rect=(0, legend_room(handles, 3, title, figure), 1, 1))
     return figure
 

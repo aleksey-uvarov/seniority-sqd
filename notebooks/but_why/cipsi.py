@@ -43,7 +43,7 @@ from sqdlab import benchmark_after_every_round, plots, stats
 from sqdlab import rounds_decided_during_the_run as decided
 from sqdlab.config import Study
 from sqdlab.figures_benchmark_after_every_round import AFTER_EVERY_ROUND_BARS, QSENSE_LINE_WIDTH, SQUAD, b_text
-from sqdlab.figures_shared import ERROR, figure_hci
+from sqdlab.figures_shared import CAPTION_REFERENCE_NAME_SHARE, DIMENSION, ERROR, figure_hci
 from sqdlab.store import read
 from standard_sqd import DEFAULT_SOFT_SINGLET_PENALTY, lowest_root_with_soft_singlet_penalty
 from utils_sample_reallocation_optimized import (RESIDUAL_ROWS_PER_OPERATOR, SPIN_PENALTY_HA,
@@ -410,7 +410,7 @@ SQUAD_STYLE = ('#1F51FF', 'o')        # electric blue, the headline's
 HCI_SEEDS = {'af': ('gray', plots.HCI_MARKERS[1])}      # the HF seed is left out
 ZERO_EN_PT2_HA = 1e-12                # a first state with |E_PT2| below this is an eigenstate of H: nothing to select
 ROUND_OFF_SPIN_SQUARED = 1e-10        # |<S^2>| below this is written 0
-LARGER_TEXT = 1.15                    # axis titles, panel title and Chemical accuracy +15 %
+LARGER_TEXT = 1.15                    # axis titles and panel title +15 %
 
 
 class CipsiCurve(NamedTuple):
@@ -586,11 +586,11 @@ def draw_cipsi(ax: Axes, cipsi: CipsiResult, e_ref: float, label: str, style: tu
 
 def finish_panel(fig: Figure, ax: Axes, study: Study) -> None:
     """Reference lines, log axes, labels, title and the legend inside, where it covers nothing."""
-    plots.reference_line(ax, study.chem_acc_ha, 'Chemical accuracy', vertical=False)
+    plots.reference_line(ax, study.chem_acc_ha, plots.CHEMICAL_ACCURACY, vertical=False)
     plots.reference_line(ax, FCI_DIMENSION, 'FCI dimension', vertical=True, color='black', ls=':', lw=1.3, zorder=1.5)
     ax.set_xscale('log')
     ax.set_yscale('log')
-    ax.set_xlabel('Subspace dimension (SDs)')
+    ax.set_xlabel(DIMENSION)
     ax.set_ylabel(ERROR)
     ax.set_title(plots.system_title(study, SYSTEM))
     for text in (ax.xaxis.label, ax.yaxis.label, ax.title):
@@ -598,7 +598,7 @@ def finish_panel(fig: Figure, ax: Axes, study: Study) -> None:
     ax.legend(loc='lower left', frameon=False, fontsize=plots.REFERENCE_SIZE)
     plots.move_legend_to_a_free_place(ax)
     plots.legends_no_larger_than_the_axis_labels(fig)
-    plots.name_reference_lines(fig, larger={'Chemical accuracy': LARGER_TEXT})
+    plots.name_reference_lines(fig, fontsize=CAPTION_REFERENCE_NAME_SHARE * plots.REFERENCE_SIZE)      # the legend's size is REFERENCE_SIZE
 
 
 def draw_boxed_figure(study: Study, report: Path, figure: CipsiFigure) -> Figure:

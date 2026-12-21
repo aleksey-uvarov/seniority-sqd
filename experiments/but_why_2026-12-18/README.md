@@ -23,6 +23,11 @@ comparisons (2026-11-30..12-13), the CIPSI runs (2026-12-11..13) and an exchange
 | `exchange.py` | FCI energy, diagonal of aaaaabbbbb, lowest seniority-10 singlet, exact weights by electrons moved between the irons | 4e-14 Ha; -116.481183 and -116.477187 Ha; 0.924 / 0.076 / 1.8e-4 |
 | `first_pass.py` | the 13 frozen tables | byte-identical to their versions at `21414fd50` |
 
+Since 2026-12-21 the figures follow sqdlab's label rules, so "pixel-identical" above holds for the merge only: dimension axes read
+`figures_shared.DIMENSION` ("CI dimension"), the chemical-accuracy line `plots.CHEMICAL_ACCURACY` ("Target"), names on reference lines
+are at most `figures_shared.CAPTION_REFERENCE_NAME_SHARE` of the legend, legends at most `plots.LEGEND_SHARE_OF_THE_SMALLEST_AXIS_LABEL`
+of the axis labels, and SQuAD's legend entry gives no replicate count (the notebook's conventions section does).
+
 Corrections found on the way: the old `exclusive` check paired the N2 1.50 and 2.50 A bags with the 1.10 A Hamiltonian (its recorded
 output was empty; nothing used it). Prose numbers quoted from earlier notes were checked against the tables; ten were corrected
 (e.g. in-loop spin completion 6-29 % smaller, not 20-25 %; spin-adapted CIPSI below SQuAD from about 1,800 determinants, not 3,500).

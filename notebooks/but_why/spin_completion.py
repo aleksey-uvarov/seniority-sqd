@@ -23,6 +23,8 @@ from but_why.determinant_sets import (MILLIHARTREE, hci_error_at, hci_sets_neare
                                       spin_completeness, spin_completion, squad_runs_and_hci_table)
 from but_why.systems import System
 from sqdlab.baselines import run_options
+from sqdlab.figures_shared import CAPTION_REFERENCE_NAME_SHARE, DIMENSION
+from sqdlab.plots import CHEMICAL_ACCURACY
 
 if TYPE_CHECKING:
     from but_why.selection_scores import FciSpace
@@ -36,6 +38,7 @@ FIXED_DIMENSIONS = (300, 1000, 3000, 6000, 10000, 20000, 30000, 45000)
 SMALLEST_THRESHOLD_IN_LOOP_FIGURE = 5e-5      # Ha: the HCI curves of the in-loop figure stop here
 CHEMICAL_ACCURACY_MILLIHARTREE = 1.6
 SQUAD_COLOUR, PLAIN_COLOUR, POST_HOC_COLOUR, IN_LOOP_COLOUR, SUMMED_COUPLING_COLOUR = '#1F51FF', '#7f7f7f', '#CC79A7', '#00838F', '#D55E00'
+ONE_PANEL_TEXT_SIZES = (14, 12, 12.3)      # pt: axis labels, tick labels, legend (legend at most .9 of the axis labels)
 FIGURE_TITLES = {'n2_1.10': 'N$_2$ (10o,10e), 1.10 Å', 'n2_1.50': 'N$_2$ (10o,10e), 1.50 Å', 'n2_2.50': 'N$_2$ (10o,10e), 2.50 Å', 'fe2s2': '[2Fe-2S] (10e,10o)'}
 
 
@@ -358,12 +361,12 @@ def power_of_ten(value: float) -> str:
     return (f'{mantissa}×' if mantissa != '1' else '') + f'10$^{{{int(exponent)}}}$'
 
 
-def squad_label(system: System, replicates: int, break_before: str) -> str:
-    """The SQuAD legend entry: the loop's settings and the replicates; ``break_before`` starts the second line."""
+def squad_label(system: System, break_before: str) -> str:
+    """The SQuAD legend entry: the loop's settings (the replicate count goes in the caption); ``break_before`` starts the second line."""
     admission_threshold_hartree = system.headline_sector_admission_threshold_squared_residual ** 0.5
     first = (f'SQuAD: PT, b = {power_of_ten(system.headline_shots_per_round)}, ε$_1$ = {power_of_ten(system.headline_energy_lowering_threshold_hartree)} Ha,')
     second = f'ε$_2$ = {power_of_ten(admission_threshold_hartree)} Ha;'
-    mean = f'mean ± 1 SD of {replicates} replicates, before rotation'
+    mean = 'mean ± 1 SD, before rotation'
     return {'epsilon_2': f'{first} {second}\n    {mean}', 'epsilon_1_end': f'{first}\n    {second} {mean}'}[break_before]
 
 
@@ -375,10 +378,12 @@ def draw_squad_curve(ax: Axes, system: System, label: str) -> None:
 
 
 def finish_panel(ax: Axes, title: str, sizes: tuple[float, float, float]) -> None:
-    """Log axes, chemical-accuracy line, grid and legend; ``sizes``: axis label, tick label and legend font sizes."""
+    """Log axes, chemical-accuracy line (its name at most CAPTION_REFERENCE_NAME_SHARE of the legend), grid and legend; ``sizes``: axis label,
+    tick label and legend font sizes."""
     axis_label, tick, legend = sizes
     ax.axhline(CHEMICAL_ACCURACY_MILLIHARTREE, color='k', lw=0.8, ls=':')
-    ax.text(0.99, CHEMICAL_ACCURACY_MILLIHARTREE * 1.12, 'Chemical accuracy', transform=ax.get_yaxis_transform(), ha='right', va='bottom', fontsize=tick)
+    ax.text(0.99, CHEMICAL_ACCURACY_MILLIHARTREE * 1.12, CHEMICAL_ACCURACY, transform=ax.get_yaxis_transform(), ha='right', va='bottom',
+            fontsize=CAPTION_REFERENCE_NAME_SHARE * legend)
     ax.set_xscale('log')
     ax.set_yscale('log')
     ax.set_title(title, fontsize=axis_label + 1)
@@ -399,14 +404,14 @@ def figure_hci_with_and_without_spin_completion_vs_squad() -> Figure:
         for ax, key in zip(axes.flat, ('n2_1.10', 'n2_1.50', 'n2_2.50', 'fe2s2')):
             system = systems.SYSTEMS[key]
             curve = post_hoc_curve_table(system)
-            draw_squad_curve(ax, system, squad_label(system, len(systems.squad_headline_runs(system)), 'epsilon_2'))
+            draw_squad_curve(ax, system, squad_label(system, 'epsilon_2'))
             ax.plot(curve.plain_dimension, curve.plain_error_mHa, color=PLAIN_COLOUR, marker='P', ms=7, lw=1.4,
                     label=f'HCI, {seed_name(system)} seed, ε ∈ [{power_of_ten(curve.eps.min())}, {power_of_ten(curve.eps.max())}] Ha')
             ax.plot(curve.post_hoc_dimension, curve.post_hoc_error_mHa, color=POST_HOC_COLOUR, marker='X', ms=7, lw=1.4,
                     label='HCI + spin completion, same sets and ε\n    (all M$_S$=0 spin assignments of every spatial pattern)')
             finish_panel(ax, FIGURE_TITLES[key], (13, 11, 11.5))
         for ax in axes[1]:
-            ax.set_xlabel('Subspace dimension (determinants)', fontsize=13)
+            ax.set_xlabel(DIMENSION, fontsize=13)
         for ax in axes[:, 0]:
             ax.set_ylabel('Energy error (mHa)', fontsize=13)
         fig.tight_layout()
@@ -424,7 +429,7 @@ def figure_fe2s2_in_loop_vs_squad(smallest_threshold: float = SMALLEST_THRESHOLD
     plain, loop = plain[keep], loop[loop.eps >= smallest_threshold]
     with plt.rc_context(matplotlib.rcParamsDefault):
         fig, ax = plt.subplots(figsize=(8.5, 7))
-        draw_squad_curve(ax, system, squad_label(system, len(systems.squad_headline_runs(system)), 'epsilon_1_end'))
+        draw_squad_curve(ax, system, squad_label(system, 'epsilon_1_end'))
         ax.plot(plain.plain_dimension, plain.plain_error_mHa, color=PLAIN_COLOUR, marker='P', ms=7, lw=1.4,
                 label=f'HCI, AF seed, ε ∈ [{power_of_ten(plain.eps.min())}, {power_of_ten(plain.eps.max())}] Ha')
         if with_post_hoc:
@@ -433,9 +438,9 @@ def figure_fe2s2_in_loop_vs_squad(smallest_threshold: float = SMALLEST_THRESHOLD
         ax.plot(loop.dimension, loop.error_mHa, color=IN_LOOP_COLOUR, marker='s', ms=6, lw=1.4,
                 label=('HCI + spin completion after every iteration (in loop),\n    same seed and ε; lowest root of any spin' if with_post_hoc
                        else 'HCI + spin completion after every iteration,\n    same seed and ε, lowest root of any spin'))
-        finish_panel(ax, FIGURE_TITLES['fe2s2'], (14, 12, 12.3))
-        ax.set_xlabel('Subspace dimension (determinants)', fontsize=14)
-        ax.set_ylabel('Energy error (mHa)', fontsize=14)
+        finish_panel(ax, FIGURE_TITLES['fe2s2'], ONE_PANEL_TEXT_SIZES)
+        ax.set_xlabel(DIMENSION, fontsize=ONE_PANEL_TEXT_SIZES[0])
+        ax.set_ylabel('Energy error (mHa)', fontsize=ONE_PANEL_TEXT_SIZES[0])
         fig.tight_layout()
     return fig
 
@@ -455,7 +460,7 @@ def figure_fe2s2_score_test() -> Figure:
     squad_dimension = squad_runs_and_hci_table(system)['runs'].dimension.mean()
     with plt.rc_context(matplotlib.rcParamsDefault):
         fig, ax = plt.subplots(figsize=(8.5, 7))
-        draw_squad_curve(ax, system, squad_label(system, len(systems.squad_headline_runs(system)), 'epsilon_1_end'))
+        draw_squad_curve(ax, system, squad_label(system, 'epsilon_1_end'))
         ax.plot(plain.plain_dimension, plain.plain_error_mHa, color=PLAIN_COLOUR, marker='P', ms=7, lw=1.4,
                 label=f'HCI, AF seed, ε ∈ [{power_of_ten(plain.eps.min())}, {power_of_ten(plain.eps.max())}] Ha')
         for score, colour, marker, name in (('largest_term', IN_LOOP_COLOUR, 's', 'largest term max$_i$ |H$_{ai}$c$_i$|'),
@@ -464,10 +469,10 @@ def figure_fe2s2_score_test() -> Figure:
             ax.plot(curve.dimension, curve.error_mHa, color=colour, marker=marker, ms=6, lw=1.4, label=f'Singlet HCI, {name},\n    same seed and ε')
         ax.axvline(squad_dimension, color='k', lw=0.8, ls='--')
         ax.text(squad_dimension * 0.95, 0.97, f'SQuAD mean dimension,\n{squad_dimension:,.0f} determinants', transform=ax.get_xaxis_transform(),
-                ha='right', va='top', fontsize=12)
-        finish_panel(ax, FIGURE_TITLES['fe2s2'], (14, 12, 12.3))
-        ax.set_xlabel('Subspace dimension (determinants)', fontsize=14)
-        ax.set_ylabel('Energy error (mHa)', fontsize=14)
+                ha='right', va='top', fontsize=CAPTION_REFERENCE_NAME_SHARE * ONE_PANEL_TEXT_SIZES[2])
+        finish_panel(ax, FIGURE_TITLES['fe2s2'], ONE_PANEL_TEXT_SIZES)
+        ax.set_xlabel(DIMENSION, fontsize=ONE_PANEL_TEXT_SIZES[0])
+        ax.set_ylabel('Energy error (mHa)', fontsize=ONE_PANEL_TEXT_SIZES[0])
         fig.tight_layout()
     return fig
 

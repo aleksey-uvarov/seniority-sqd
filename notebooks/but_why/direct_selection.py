@@ -31,6 +31,8 @@ from but_why import cipsi, systems
 from but_why.selection_scores import (STUDY_SYSTEM_NAMES, FciSpace, build_fci_space, complete_configurations, fci_indices, grow,
                                       hci_chooser, log, recorded_folder, save_figure, solve_lowest)
 from but_why.systems import REPO, System
+from sqdlab.figures_shared import CAPTION_REFERENCE_NAME_SHARE, DIMENSION
+from sqdlab.plots import CHEMICAL_ACCURACY
 
 sys.path.insert(0, str(REPO / 'experiments'))
 from fe2s2_hci_seed_comparison import af_seed_bits    # noqa: E402
@@ -645,6 +647,7 @@ def seniority_against_hci_table() -> pd.DataFrame:
 PANEL_TITLES = {'n2_1.10': 'N$_2$ 1.10 Å (10e,10o)', 'n2_2.50': 'N$_2$ 2.50 Å (10e,10o)', 'fe2s2': '[2Fe-2S] (10e,10o)'}
 HCI_STYLE = {'hf': ('HCI, HF seed', '#ff4fa3', '+'), 'af': ('HCI, AF seed', '0.45', 'x')}
 CHEMICAL_ACCURACY_MHA = 1.6
+LEGEND_SIZE = 7.5                 # pt, below the 10 pt axis labels
 SMALLEST_SHOWN_MHA = 1e-4         # CIPSI converges to FCI; errors below this are not drawn
 X_LIMIT_FACTOR = 1.6              # the x axis ends at this multiple of SQuAD's final size
 FIGURE_DPI = 200
@@ -692,10 +695,11 @@ def figure_trajectories(replicate: int = 1) -> Figure:
                 x, y = shown_points([p[0] for p in points], [p[1] for p in points], limit)
                 axis.plot(x, y, marker=marker, ls='none', color=color, ms=7, mew=1.5, label=label)
             axis.axhline(CHEMICAL_ACCURACY_MHA, color='0.5', ls=':', lw=1)
-            axis.text(0.02, CHEMICAL_ACCURACY_MHA * 1.15, '1.6 mHa', color='0.4', fontsize=8, transform=axis.get_yaxis_transform())
-            axis.set(xscale='log', yscale='log', title=PANEL_TITLES[name], xlabel='Determinants in the CI space',
+            axis.text(0.02, CHEMICAL_ACCURACY_MHA * 1.15, CHEMICAL_ACCURACY, color='0.4', fontsize=CAPTION_REFERENCE_NAME_SHARE * LEGEND_SIZE,
+                      transform=axis.get_yaxis_transform())
+            axis.set(xscale='log', yscale='log', title=PANEL_TITLES[name], xlabel=DIMENSION,
                      ylabel='Energy error relative to FCI (mHa)')
-            axis.legend(loc='lower left', fontsize=7.5, frameon=False)
+            axis.legend(loc='lower left', fontsize=LEGEND_SIZE, frameon=False)
     return figure
 
 
