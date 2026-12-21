@@ -1,6 +1,6 @@
 # Adaptive scorers: determinant phase convention, the LOO closed form, and the numerical knobs
 
-*2026-09-14. Code: `utils_sample_reallocation_optimized.py`. Tests: `test_suite/test_scorer_gauge.py`.*
+*2026-09-14. Code: `utils_sample_reallocation_optimized.py`. Tests: `test_suite/test_determinant_conventions.py` (until 2026-12-20 `test_suite/test_scorer_gauge.py`).*
 
 ## TL;DR
 
@@ -267,7 +267,8 @@ For large Δ, compute it as `V² / (Δ/2 + √(…))` to avoid cancellation.
 ## 5. Validation
 
 `test_suite/test_scorer_gauge.py` (asymmetric H4/STO-3G, 36 determinants,
-self-contained) checks four things:
+self-contained) checked four things. Checks 1-3 are in `test_suite/test_determinant_conventions.py` since 2026-12-20; check 4
+(the leave-one-out scorer, no longer in a study) is in `test_scorer_gauge.py` at `3f90238c6`:
 
 1. H_helm = D · H_pyci · D element-wise, D has both signs, and the raw matrices
    differ.

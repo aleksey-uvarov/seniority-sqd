@@ -189,12 +189,21 @@ def build_system(name: str, study_path: Path, geometry: str) -> System:
 
 N2_STUDY = REPO / 'studies/n2_10o_rounds_and_shots_decided_during_the_run_grid.toml'
 FE2S2_STUDY = REPO / 'studies/fe2s2_10o_rounds_and_shots_decided_during_the_run_grid.toml'
-SYSTEMS: dict[str, System] = {
-    'n2_1.10': build_system('n2_1.10', N2_STUDY, '1.10'),
-    'n2_1.50': build_system('n2_1.50', N2_STUDY, '1.50'),
-    'n2_2.50': build_system('n2_2.50', N2_STUDY, '2.50'),
-    'fe2s2': build_system('fe2s2', FE2S2_STUDY, 'fe2s2'),
-}
+SYSTEMS: dict[str, System]          # built on first access by __getattr__
+
+
+def __getattr__(name: str) -> dict[str, System]:
+    """Build SYSTEMS on first access: the studies need run folders that a checkout without run data lacks."""
+    if name != 'SYSTEMS':
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    built = {
+        'n2_1.10': build_system('n2_1.10', N2_STUDY, '1.10'),
+        'n2_1.50': build_system('n2_1.50', N2_STUDY, '1.50'),
+        'n2_2.50': build_system('n2_2.50', N2_STUDY, '2.50'),
+        'fe2s2': build_system('fe2s2', FE2S2_STUDY, 'fe2s2'),
+    }
+    globals()['SYSTEMS'] = built
+    return built
 
 
 # ── exact state and spans (PyCI) ─────────────────────────────────────────────────────────────────────────────────────────────────

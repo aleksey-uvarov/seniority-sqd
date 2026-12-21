@@ -457,7 +457,7 @@ Evidence: `437cf4b8d:docs/solved/2026-10-15_candidate_proposals_offline.md`; `ex
 | A14 | `--exploration` as a uniform slice of every round | defect (R-43): spread over rounds, never tested more round-1 exploration; accepts only 0 since 2026-10-07 | `docs/investigations/README.md` (exploration share) |
 | B8 | donor table with `l_pair_ex=True` | angles borrowed from placements outside the sampled space; reverted `d5f0eabf`; energy untested | `docs/unsolved/pt_angles_reference_choice.md` §8 |
 | B9 | `--supplement_en_by_mp2` as default | opt-in since `447ad428`, never physically motivated; kept to reproduce old runs; never compared | `main.py` |
-| B10 | `--theta_ref_hf` | same output as `--theta_ref_seniority 0` for canonical-HF orbitals after `d5f0eabf` | `main.py`; `test_suite/test_theta_ref_determinant.py` |
+| B10 | `--theta_ref_hf` | same output as `--theta_ref_seniority 0` for canonical-HF orbitals after `d5f0eabf` | `main.py`; `test_suite/test_theta_ref_determinant.py` at `3f90238c6` |
 | E | round-score metrics (Gini, Spearman), method × shots heat map | dropped by decision, never measured | `investigations-2026-09-30:sqdlab/PLAN.md` |
 
 ## Open questions

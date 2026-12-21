@@ -1,39 +1,33 @@
-"""Sector admission (--sector_admission_scorer, --sector_admission_threshold, --initial_sectors): from round 2 on, a sector joins
-the active set only once H connects its open-shell pattern to psi_0 and its admission score D_res exceeds the threshold; its
-state is built then. The run itself (which sectors are admitted, what is drawn) is checked in
-test_sector_admission_without_a_pool.py.
+"""Sector admission: the residual H psi_0 outside the bag, the admission score, the states built at
+admission, the seed given as one determinant, and the CSF-span screen.
 
-Checked here:
-- the residuals <d|H|psi_0> from the PyCI operator equal Helm sums (one state on H4, three on H6), and a determinant already in
-  the bag is refused;
-- H|psi_0> on the determinants generated from the bag is the signed sum over the bag, block size or not, and grouped by
-  open-shell pattern it gives each sector's D_res;
-- validation (missing settings, the removed score D_2state and growth schedule), the CSV fields, the sweep driver (validation,
-  the resume key of the records made with a growth schedule, which a study without one still finds finished) and file names,
-  and main.py end to end;
-- alpha/beta bitstrings are exact beyond 53 orbitals.
+Residuals are checked against Helm_between_SDs element by element; states built at admission against the
+states rebuilt from a pool of every sector; the seed against the sector seed it replaces.
 """
-import glob
 import itertools
 import os
-import subprocess
-import sys
+from typing import Any, List
 
 import numpy as np
 import pytest
+from pyscf import ao2mo, fci, gto, scf, tools
+from pyscf.fci import cistring
+from pyscf.tools import fcidump
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _ROOT not in sys.path:
-    sys.path.insert(0, _ROOT)
+import open_shell_sectors as sectors
+import per_csf_thetas
+import seed_reference_determinant as seed_module
+import utils_sample_reallocation_optimized as sampler
+from csf_span_screen import csf_span_ground_state, ucsf_diagonal_energies
+from fcidump_orbene import fcidump_to_utilcsf
+from psi0_referenced_angles import Psi0ReferencedUcsfBuilder
+from residual_outside_bag_across_rounds import ResidualOutsideBagAcrossRounds
+from sector_states_at_admission import SectorStatesAtAdmission
+from utilcsf import Helm_between_SDs, obt_phys_spatial_to_spin, tbt_phys_spatial_to_spin
+from utils_sample_reallocation_optimized import make_pyci_diagonalizer, open_shell_masks
 
-from pyscf import ao2mo, gto, scf, tools  # noqa: E402
 
-import utils_sample_reallocation_optimized as sampler  # noqa: E402
-from csf_span_screen import ucsf_diagonal_energies  # noqa: E402
-from fcidump_orbene import fcidump_to_utilcsf  # noqa: E402
-from utilcsf import Helm_between_SDs, obt_phys_spatial_to_spin, tbt_phys_spatial_to_spin  # noqa: E402
-
-SHOTS = 3000
+# --- Sector admission
 
 
 def _chain(tmp_path_factory, n):
@@ -88,237 +82,6 @@ def test_ucsf_diagonal_energies_are_helm_elements_and_are_cached(h6, tmp_path):
     assert all(energy == pytest.approx(_helm(h6, state[0][0], state[0][0]), abs=1e-10) for energy, state in zip(energies, states))
 
 
-def _main_args(*extra):
-    from main import make_parser
-    return make_parser().parse_args(["x", "0", "9", "0", "9", "--adaptive_sampling", "--adaptive_sampling_scorer", "en", *extra])
-
-
-# sector admission with everything it needs: the states of admitted sectors are built with en-csf angles referenced to psi_0
-# (spin targeted) and a pair order from the sector alone
-ADMISSION = ("--initial_sectors", "0", "--sector_admission_scorer", "support_residual_norm", "--sector_admission_threshold", "1e-6",
-             "--pair_amplitude_source", "en-csf", "--en_csf_angle_reference", "previous_round_psi0",
-             "--ucsf_pair_excitation_order", "fermi_level_distance",
-             "--enforce_spin_symmetry", "--enrich_samples", "--enrich_between_rounds")
-
-
-def _without(flags, flag, n_values=1):
-    k = flags.index(flag)
-    return flags[:k] + flags[k + 1 + n_values:]
-
-
-def test_main_validates_the_admission_flags():
-    from main import make_parser, validate_arguments
-    validate_arguments(_main_args(*ADMISSION))
-    with pytest.raises(ValueError, match="go together"):
-        validate_arguments(_main_args(*_without(ADMISSION, "--sector_admission_threshold")))
-    with pytest.raises(ValueError, match="needs --initial_sectors"):
-        validate_arguments(_main_args(*_without(ADMISSION, "--initial_sectors")))
-    with pytest.raises(ValueError, match="the scorers are support_residual_norm, support_residual_norm_not_squared"):
-        validate_arguments(_main_args(*ADMISSION, "--sector_admission_scorer", "two_state_energy_lowering"))
-    # a sample drawn with the removed score (until 2026-11-17) still post-processes: --read_only forwards its scorer
-    validate_arguments(_main_args("--initial_sectors", "0", "--sector_admission_scorer", "two_state_energy_lowering",
-                                  "--sector_admission_threshold", "1e-5", "--read_only", "--read_from", "x"))
-    with pytest.raises(ValueError, match="needs --pair_amplitude_source en-csf"):
-        validate_arguments(_main_args(*ADMISSION, "--pair_amplitude_source", "mp2"))
-    with pytest.raises(ValueError, match="needs a pair order computed from the sector alone"):
-        # the energy loop's order (main.py's default until 2026-11-19) needs every sector's CSF
-        validate_arguments(_main_args(*ADMISSION, "--ucsf_pair_excitation_order", "global_energy_lowering"))
-    validate_arguments(_main_args(*_without(ADMISSION, "--ucsf_pair_excitation_order")))      # the default, fermi_level_distance
-    with pytest.raises(ValueError, match="needs --en_csf_angle_reference previous_round_psi0"):
-        validate_arguments(_main_args(*_without(ADMISSION, "--en_csf_angle_reference")))
-    with pytest.raises(ValueError, match="it is refused with --sector_admission_scorer"):
-        validate_arguments(_main_args(*ADMISSION, "--adaptive_sampling_scorer", "en_bandit_loo"))
-    with pytest.raises(ValueError, match="needs the pair window"):       # CSF window 0-9, pair window 0-7
-        validate_arguments(make_parser().parse_args(["x", "0", "9", "0", "7", "--adaptive_sampling", "--adaptive_sampling_scorer",
-                                                     "en", *ADMISSION]))
-
-
-BENCH_H4 = os.path.join(_ROOT, "benchmark_parallelizations", "bench_h4.fcidump")
-
-
-def test_main_runs_sector_admission_end_to_end(tmp_path):
-    import pandas as pd
-    if not os.path.exists(BENCH_H4):
-        pytest.skip("H4 benchmark FCIDUMP not present")
-    def run(out, *extra):
-        return subprocess.run(
-            [sys.executable, "main.py", BENCH_H4, "0", "3", "0", "3", "--max_seniority", "4", "--shots", "600", "--seed", "3",
-             "--per_state_seeding", "--theta_ref_seniority", "0", "--orbene_source", "diag_h1", "--nparal", "1",
-             "--adaptive_sampling", "--adaptive_sampling_scorer", "en", "--no_explicit_access_to_qsense_amplitudes",
-             "--adaptive_n_rounds", "3", "--export_round_history", *ADMISSION,
-             "--cache_dir", str(tmp_path / "cache"), "--output_dir", str(out), *extra],
-            cwd=_ROOT, capture_output=True, text=True, timeout=300)
-
-    result = run(tmp_path / "plain")
-    assert result.returncode == 0, result.stderr[-3000:]
-    [history_file] = glob.glob(str(tmp_path / "plain" / "round_history_*.csv"))
-    # the seed sectors, the admission score and threshold, the angle reference with the donors that go with it
-    assert "_spinS0_sectors0_admitDres1e-06_anglerefpsi0_donorsadm_noqsenseamp.csv" in history_file and "_step" not in history_file
-    history = pd.read_csv(history_file)
-    summary = pd.read_csv(history_file.replace("round_history_", "round_summary_"))
-    states = pd.read_csv(history_file.replace("round_history_", "ucsf_states_"))
-    assert {"active", "admission_score", "admission_two_state_energy_lowering", "admission_support_residual_norm",
-            "admission_capture_fraction"} <= set(history) and {"n_admitted", "n_candidates", "n_newly_admitted"} <= set(summary)
-    # one row per sector that was ever active or scored: round 1 has the seed sector alone, a state exists from its admission on
-    assert len(states) == history.uid.nunique() and (history[history["round"] == 1].uid.nunique() == 1)
-    assert (states.first_active_round == 1).sum() == (history[history["round"] == 1].active == 1).sum() == 1
-    assert (states.shots_total.sum() == 600) and (history[history.active == 0].shots_round_total == 0).all()
-    assert summary.n_newly_admitted.iloc[1] > 0 and summary.n_admitted.iloc[-1] == states.first_active_round.notna().sum()
-    scored = history[history.admission_score.notna()]
-    assert (scored.admission_score == scored.admission_support_residual_norm).all() and scored.admission_capture_fraction.isna().all()
-    assert not glob.glob(str(tmp_path / "cache" / "*" / "ucsf_diagonal_energies.npy"))        # no state of a candidate is read
-    assert (summary.active_sectors.isna()).all()          # the column of the growth schedule's open sectors stays, empty
-
-    # a command written for the pool of states (until 2026-11-17) carried its growth schedule: main.py no longer takes it
-    as_before = run(tmp_path / "growth", "--gradual_sector_growth", "--sector_step", "4")
-    assert as_before.returncode != 0 and "unrecognized arguments: --gradual_sector_growth --sector_step 4" in as_before.stderr
-
-
-def test_sweep_validates_keys_and_forwards_the_admission_knobs(h4, monkeypatch):
-    sys.path.insert(0, os.path.join(_ROOT, "experiments"))
-    import parameter_sweep_naive_grid_search as sw
-    config = dict(input_molecule=h4["path"], lowest_mo_csf=0, highest_mo_csf=3, lowest_mo_ucsf=0, highest_mo_ucsf=3,
-                  max_seniority=2, shots=1000, mp2_ampld_thrsh=0.0, nparal=1, pair_amplitude_source="mp2", avo=False,
-                  seed=5, adaptive_sampling=True, adaptive_sampling_scorer="en", exploration=0.0, adaptation=1.0,
-                  adaptive_n_rounds=3)
-    admitted = dict(config, initial_sectors="0", sector_admission_scorer="support_residual_norm", sector_admission_threshold=1e-5)
-    assert sw.validate_config(admitted, 4, 4)
-    assert not sw.validate_config(dict(admitted, sector_admission_threshold=None), 4, 4)
-    assert not sw.validate_config(dict(admitted, initial_sectors=None), 4, 4)
-    assert sw.config_to_key(config) == sw.config_to_key(dict(config, sector_admission_scorer=None))
-    assert sw.config_to_key(config) != sw.config_to_key(admitted)
-    assert sw.config_to_key(admitted) != sw.config_to_key(dict(admitted, sector_admission_threshold=1e-6))
-    assert sw.config_to_key(admitted) != sw.config_to_key(dict(admitted, initial_sectors="2"))
-    box = {}
-
-    class _Result:
-        returncode = 0
-        stdout = "Generated 1 CSFs\n1\n-1.0\n"
-        stderr = ""
-
-    monkeypatch.setattr(sw.subprocess, "run", lambda cmd, **kwargs: box.update(cmd=cmd) or _Result())
-    sw.run_single_experiment(dict(config))
-    assert "--sector_admission_scorer" not in box["cmd"] and "--initial_sectors" not in box["cmd"]
-    sw.run_single_experiment(dict(admitted))
-    cmd = box["cmd"]
-    assert cmd[cmd.index("--sector_admission_scorer") + 1] == "support_residual_norm"
-    assert float(cmd[cmd.index("--sector_admission_threshold") + 1]) == 1e-5 and cmd[cmd.index("--initial_sectors") + 1] == "0"
-
-
-# The admission arm of the final studies as its records were made until 2026-11-18 (with the growth schedule that opened every
-# sector at round 2 and the donor source as an option), and as the same study plans it since
-STORED_ADMISSION_CONFIG = dict(
-    input_molecule="/elsewhere/n2_2_50_ccpvdz_10o10e_FCIDUMP", lowest_mo_csf=0, highest_mo_csf=9, lowest_mo_ucsf=0, highest_mo_ucsf=9,
-    max_seniority=10, shots=100000, mp2_ampld_thrsh=0.0, pair_amplitude_source="en-csf", theta_ref_seniority=0, avo=False, seed=5,
-    adaptive_sampling=True, adaptive_sampling_scorer="en", exploration=0.0, adaptation=1.0, adaptive_n_rounds=5,
-    enrich_between_rounds=True, enforce_spin_symmetry=True, per_state_seeding=True, en_csf_angle_cap="every_angle",
-    en_csf_angle_cap_magnitude="fifth_pi", ucsf_pair_excitation_order="fermi_level_distance",
-    gradual_sector_growth=True, initial_sectors="0", sector_step=10, sector_admission_scorer="support_residual_norm",
-    sector_admission_threshold=1e-6, en_csf_angle_reference="previous_round_psi0",
-    en_csf_angle_donor_source="round_admitted_candidates")
-PLANNED_ADMISSION_CONFIG = {k: v for k, v in STORED_ADMISSION_CONFIG.items() if k not in ("gradual_sector_growth", "sector_step")}
-
-
-def test_a_record_made_with_the_growth_schedule_counts_as_finished_for_the_same_run_planned_without_it():
-    sys.path.insert(0, os.path.join(_ROOT, "experiments"))
-    import parameter_sweep_naive_grid_search as sw
-    stored, planned = STORED_ADMISSION_CONFIG, PLANNED_ADMISSION_CONFIG
-    for include_seed in (False, True):
-        assert sw.config_to_key(stored, include_seed=include_seed) == sw.config_to_key(planned, include_seed=include_seed)
-    # any step that opened every seniority at round 2 was the same run; one that held sectors back was another
-    assert sw.config_to_key(dict(stored, sector_step=12)) == sw.config_to_key(planned)
-    assert sw.config_to_key(dict(stored, sector_step=4)) != sw.config_to_key(planned)
-    assert sw.config_to_key(dict(stored, max_seniority=None, seniorities=[0, 2, 4, 6], sector_step=6)) == \
-        sw.config_to_key(dict(planned, max_seniority=None, seniorities=[0, 2, 4, 6]))
-    assert sw.config_to_key(dict(stored, initial_sectors="10")) == sw.config_to_key(dict(planned, initial_sectors="10"))
-    assert sw.config_to_key(dict(stored, initial_sectors="10", sector_step=8)) != sw.config_to_key(dict(planned, initial_sectors="10"))
-    # the donor source is part of the run: the rows of the pool of states with another one are not this run
-    assert sw.config_to_key(dict(stored, en_csf_angle_donor_source="round_candidates")) != sw.config_to_key(planned)
-    # the driver records the donor source of the code it runs for psi_0-referenced angles, as the stored rows hold it
-    from pathlib import Path
-    ranges = {k: [v] for k, v in PLANNED_ADMISSION_CONFIG.items() if k not in ("input_molecule", "en_csf_angle_donor_source",
-                                                                                "en_csf_angle_cap", "max_seniority")}
-    ranges.update(highest_mo_csf=[3], highest_mo_ucsf=[3], max_seniority=[4], enrich_samples=[True], split_spins=[False])
-    [generated] = sw.generate_parameter_grid(Path(BENCH_H4), ranges)
-    assert generated["en_csf_angle_donor_source"] == "round_admitted_candidates" and "gradual_sector_growth" not in generated
-    fixed = sw.generate_parameter_grid(Path(BENCH_H4), {**{k: v for k, v in ranges.items() if k not in (
-        "initial_sectors", "sector_admission_scorer", "sector_admission_threshold", "en_csf_angle_reference")}})
-    assert "en_csf_angle_donor_source" not in fixed[0]
-
-
-@pytest.mark.parametrize("seniorities, initial, step, admission, expected", [
-    (range(0, 11, 2), "0", 10, "support_residual_norm", None), (range(0, 11, 2), "0", 12, "support_residual_norm", None),
-    (range(0, 11, 2), "0", 8, "support_residual_norm", 8), (range(0, 11, 2), "10", 10, "support_residual_norm", None),
-    (range(0, 11, 2), "0-2-4", 6, "two_state_energy_lowering", None), (range(0, 11, 2), "0-2-4", 4, "support_residual_norm", 4),
-    ((0, 2, 4, 6), "0", 6, "support_residual_norm", None), ((0, 2, 4, 6), "0", 4, "support_residual_norm", 4),
-    (range(0, 11, 2), "0", 10, None, 10), (range(0, 11, 2), "0", None, "support_residual_norm", None),
-    (range(0, 11, 2), "0", None, None, None)])
-def test_the_step_of_a_growth_schedule_reads_alike_in_the_runs_table_and_the_resume_key(seniorities, initial, step, admission, expected):
-    sys.path.insert(0, os.path.join(_ROOT, "experiments"))
-    import parameter_sweep_naive_grid_search as sw
-    from sqdlab.registry import KNOBS, growth_step_beyond_sector_admission
-    assert growth_step_beyond_sector_admission(step, initial, seniorities, admission) == expected
-    config = dict(seniorities=list(seniorities), max_seniority=max(seniorities), initial_sectors=initial, adaptive_sampling=True,
-                  adaptive_sampling_scorer="en", gradual_sector_growth=True, sector_admission_scorer=admission,
-                  **({} if step is None else {"sector_step": step}))
-    assert KNOBS["sector_step"].read(config) == expected
-    if admission is not None:
-        assert sw.growth_schedule_beyond_sector_admission(config) is (expected is not None)
-
-
-def test_a_record_of_sector_admission_reads_into_the_same_cell_with_or_without_the_growth_schedule():
-    from sqdlab.registry import normalize_config
-    stored, planned = normalize_config(STORED_ADMISSION_CONFIG, kind="sample"), normalize_config(PLANNED_ADMISSION_CONFIG, kind="sample")
-    assert stored == planned
-    assert (stored["gradual_sector_growth"], stored["initial_sectors"], stored["sector_step"], stored["sector_expansions"]) == (True, "0", None, None)
-    assert stored["en_csf_angle_donor_source"] == "round_admitted_candidates" and stored["csf_span_weight_threshold"] is None
-    # a record of the pool of states whose schedule held sectors back keeps its step; a growth row from before the explicit
-    # mode (no admission then) still reads the defaults of its time
-    assert normalize_config(dict(STORED_ADMISSION_CONFIG, sector_step=4), kind="sample")["sector_step"] == 4
-    old_growth = {k: v for k, v in STORED_ADMISSION_CONFIG.items() if k not in (
-        "gradual_sector_growth", "sector_step", "sector_admission_scorer", "sector_admission_threshold", "en_csf_angle_reference",
-        "en_csf_angle_donor_source")}
-    read = normalize_config(old_growth, kind="sample")
-    assert (read["gradual_sector_growth"], read["sector_step"], read["sector_expansions"]) == (True, 2, 2)
-
-
-def test_a_stored_round_file_and_a_new_one_match_the_same_run():
-    """The name of a stored round file carries the growth step (`_step10`), a new one does not; both belong to the run whose
-    record reads no step (sqdlab.rounds.match_file)."""
-    import pandas as pd
-    from pathlib import Path
-    from sqdlab.registry import normalize_config
-    from sqdlab.rounds import match_file
-    rows = pd.DataFrame([{**normalize_config(config, kind="sample"), "fcidump": "x/n2_2_50_ccpvdz_10o10e_FCIDUMP"}
-                         for config in (STORED_ADMISSION_CONFIG, dict(STORED_ADMISSION_CONFIG, sector_step=4),
-                                        {k: v for k, v in STORED_ADMISSION_CONFIG.items() if k not in (
-                                            "gradual_sector_growth", "sector_step", "initial_sectors", "sector_admission_scorer",
-                                            "sector_admission_threshold", "en_csf_angle_reference", "en_csf_angle_donor_source")})])
-    name = ("round_history_n2_2_50_ccpvdz_10o10e_FCIDUMP_csf0-9_ucsf0-9_sen10_shots100000_uniform_adaptive_scoreren_expl0.0_adapt1.0"
-            "_rounds5_enrichrounds_spinS0{growth}_admitDres1e-06_anglerefpsi0_donorsadm.csv")
-    assert match_file(Path(name.format(growth="_sectors0_step10")), rows).index.tolist() == [0]
-    assert match_file(Path(name.format(growth="_sectors0")), rows).index.tolist() == [0]
-    assert match_file(Path(name.format(growth="_sectors0_step4")), rows).index.tolist() == [1]
-    assert match_file(Path(name.format(growth="_sectors0_step8")), rows).empty
-
-
-def test_round_file_names_carry_the_admission_knobs():
-    from sqdlab.layout import parse_round_file
-    stem = ("_mol_csf0-9_ucsf0-9_sen6_shots10000_uniform_adaptive_scoreren_expl0.0_adapt1.0_rounds3_tol1e-08_sectors0_step10"
-            "_admitD2state1e-05_noqsenseamp.csv")
-    for kind in ("round_history", "round_summary", "ucsf_states"):
-        parsed = parse_round_file(kind + stem)
-        assert parsed["sector_admission_scorer"] == "two_state_energy_lowering"
-        assert parsed["sector_admission_threshold"] == 1e-5 and parsed["sector_step"] == 10
-    plain = parse_round_file("round_history" + stem.split("_admit")[0] + "_noqsenseamp.csv")
-    assert parse_round_file("round_history" + stem.replace("D2state1e-05", "Dres1e-08"))["sector_admission_scorer"] == "support_residual_norm"
-    # the registry reads every stored name (D2state: the removed score); main.py writes the two scorers' tokens
-    from sqdlab.registry import SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN
-    assert sampler.SECTOR_ADMISSION_FILE_TOKENS == {sampler.SECTOR_ADMISSION_SCORER: "Dres", "support_residual_norm_not_squared": "rootDres"}
-    assert {v: k for k, v in SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN.items()}.items() >= sampler.SECTOR_ADMISSION_FILE_TOKENS.items()
-    assert plain["sector_admission_scorer"] is None and plain["sector_admission_threshold"] is None
-
-
 def test_the_residuals_match_helm_and_a_candidate_in_the_bag_is_refused(h4):
     norb, n = h4["norb"], h4["nelec"] // 2
     dets = [_det(norb, a, b) for a, b in itertools.product(itertools.combinations(range(norb), n), repeat=2)]
@@ -331,44 +94,6 @@ def test_the_residuals_match_helm_and_a_candidate_in_the_bag_is_refused(h4):
     assert np.allclose(residual, expected, atol=1e-12) and np.abs(expected).max() > 1e-3
     with pytest.raises(ValueError, match="shares a determinant with the bag"):
         sampler.ucsf_support_residuals([[support + bag[:1], None, None]], [_sd(o) for o in bag], psi0, h4["path"], h4["nelec"])
-
-
-def test_a_zero_or_nan_threshold_is_refused():
-    from main import validate_arguments
-    seed = ("--initial_sectors", "0", "--sector_admission_scorer", "support_residual_norm")
-    for bad in ("0", "nan"):
-        with pytest.raises(ValueError, match="must be > 0"):
-            validate_arguments(_main_args(*seed, "--sector_admission_threshold", bad))
-
-
-def test_the_residuals_split_over_several_states_on_a_wider_system(h6, monkeypatch):
-    import pyci
-
-    norb, n = h6["norb"], h6["nelec"] // 2
-    dets = [_det(norb, a, b) for a, b in itertools.product(itertools.combinations(range(norb), n), repeat=2)]
-    args = _args(h6)
-    operator_rows = []
-    sparse_op = pyci.sparse_op
-
-    def recording_sparse_op(*positional, **keywords):
-        operator_rows.append(keywords.get("nrow"))
-        return sparse_op(*positional, **keywords)
-
-    monkeypatch.setattr(pyci, "sparse_op", recording_sparse_op)
-    # a large bag with small supports, then a small bag with large supports: the rows are the smaller side either way
-    for bag, rest in ((dets[::3], [d for i, d in enumerate(dets) if i % 3]), (dets[:6], dets[6:])):
-        states = [[rest[:7], None, None], [rest[7:20], None, None], [rest[20:21], None, None]] if len(bag) > 21 else \
-                 [[rest[:150], None, None], [rest[150:], None, None]]
-        _, psi0 = args.diagonalize_fn([_sd(o) for o in bag], tol=1e-12)
-        helm_psi0 = sampler.pyci_to_interleaved_phase(np.array(bag)) * psi0
-        operator_rows.clear()
-        residuals = sampler.ucsf_support_residuals(states, [_sd(o) for o in bag], psi0, h6["path"], h6["nelec"])
-        assert operator_rows == [min(len(bag), sum(len(state[0]) for state in states))]
-        for state, residual in zip(states, residuals):
-            expected = [sum(c * _helm(h6, d, b) for c, b in zip(helm_psi0, bag)) for d in state[0]]
-            assert residual.shape == (len(state[0]),) and np.allclose(residual, expected, atol=1e-12)
-        assert np.abs(np.concatenate(residuals)).max() > 1e-3
-    assert sampler.ucsf_support_residuals([], [_sd(o) for o in bag], psi0, h6["path"], h6["nelec"]) == []
 
 
 def _decimal(occ):
@@ -449,41 +174,241 @@ def test_bitstrings_are_exact_beyond_53_orbitals_and_main_agrees():
         sampler._spinorb_to_ab(np.zeros(130))
 
 
-def test_the_sector_selection_column_tells_the_arms_apart():
-    import pandas as pd
-    from types import SimpleNamespace
-    from sqdlab.analysis import prepare
-    rows = pd.DataFrame(dict(shots=[1e5] * 4, method=["en"] * 3 + ["uniform"], amp_access=[False] * 3 + [None],
-                             pp_rot=["none"] * 4, S2_before=[0.0] * 4, S2_after=[0.0] * 4, rounds=[3, 3, 3, None],
-                             exploration=[0.0] * 3 + [None], initial_sectors=[None, "0", "0", None],
-                             gradual_sector_growth=[False, True, True, None],
-                             sector_admission_scorer=[None, None, "support_residual_norm", None],
-                             sector_admission_threshold=[None, None, 1e-6, None]))
-    out = prepare(rows, SimpleNamespace(min_shots=1))
-    assert out.sector_selection.tolist()[:3] == ["all_states", "growth", "support_residual_norm_1e-06"]
-    assert pd.isna(out.sector_selection.iloc[3])
+# --- States built at admission
 
 
-def test_fermi_distance_order_runs_where_the_orbital_energies_do_not_ascend(tmp_path):
-    """The Fermi-distance order runs in any frame (owner, 2026-11-19: the refusal outside the HF frame and the flag that lifted it
-    are removed), on a cold and on a warm UCSF cache, and the warm run draws what the cold one drew."""
-    import shutil
-    if not os.path.exists(BENCH_H4):
-        pytest.skip("H4 benchmark FCIDUMP not present")
-    fcidump = str(tmp_path / "h4.fcidump")
-    shutil.copy(BENCH_H4, fcidump)
-    np.save(fcidump + "_mo_energy.npy", np.array([0.3, -0.5, 0.1, 0.9]))        # not ascending: not an HF frame
-    def run(out, *extra):
-        return subprocess.run(
-            [sys.executable, "main.py", fcidump, "0", "3", "0", "3", "--max_seniority", "4", "--shots", "600", "--seed", "3",
-             "--per_state_seeding", "--theta_ref_seniority", "0", "--orbene_source", "sidecar", "--nparal", "1",
-             "--adaptive_sampling", "--adaptive_sampling_scorer", "en", "--no_explicit_access_to_qsense_amplitudes",
-             "--adaptive_n_rounds", "3", *ADMISSION, "--cache_dir", str(tmp_path / "cache"), "--output_dir", str(out), *extra],
-            cwd=_ROOT, capture_output=True, text=True, timeout=300)
+SPACE = dict(n_spatialmo=6, nelec=6, actmo_start=0, actmo_end=5)
 
-    cold = run(tmp_path / "cold", "--sample_only", "--sample_output", str(tmp_path / "cold.txt"))        # fills the cache
-    assert cold.returncode == 0, cold.stderr[-3000:]
-    warm = run(tmp_path / "warm", "--sample_only", "--sample_output", str(tmp_path / "warm.txt"))
-    assert warm.returncode == 0, warm.stderr[-3000:]
-    assert "Loaded" in warm.stdout and "Loaded" not in cold.stdout
-    assert (tmp_path / "cold.txt").read_text() == (tmp_path / "warm.txt").read_text()
+
+SENIORITIES = [0, 2, 4, 6]
+
+
+ORDERS = ["fermi_level_distance", "two_state_lowering_vs_own_csf", "diagonal_energy_gap"]
+
+
+@pytest.fixture(scope="module")
+def h6_sector_states_at_admission(tmp_path_factory):
+    import main as M
+    mol = gto.M(atom="; ".join(f"H 0 0 {1.4 * i}" for i in range(6)), basis="sto-3g", verbose=0)
+    mf = scf.RHF(mol).run()
+    path = str(tmp_path_factory.mktemp("h6_sector_states_at_admission") / "h6_sector_states")
+    tools.fcidump.from_integrals(path, mf.mo_coeff.T @ mf.get_hcore() @ mf.mo_coeff, ao2mo.kernel(mol, mf.mo_coeff), 6, 6,
+                                 nuc=mf.energy_nuc(), ms=0)
+    _, Enuc, obt, tbt, orbene, nelec, _ = M.load_molecular_data(path, orbene_source="diag_h1")
+    csfs, somo_dmo = M.CSFs(6, nelec, 0, 5, 6, l_pair_ex=False, l_single_spin_coupling=True)
+    masks = [sum(1 << p for p in open_shells) for open_shells, _ in somo_dmo]
+
+    def pair_selection_of(order):
+        return lambda some_csfs, some_somo_dmo: M.compute_pair_selection(
+            some_csfs, some_somo_dmo, 0, 5, Enuc, obt, tbt, orbene, 0.0, 1, pair_amplitude_source="en-csf",
+            ucsf_pair_excitation_order=order, fcidump_path=path, nelec=nelec)
+
+    # psi_0 of a bag that holds every closed-shell determinant: every open-shell sector is outside it
+    closed = [[[np.asarray(csf[0][0], dtype=float)], [int(csf[1][0])], np.array([1.0])] for csf in
+              M.CSFs(6, nelec, 0, 5, 0, l_pair_ex=True, l_single_spin_coupling=True, seniorities=[0])[0]]
+    E0, psi0 = make_pyci_diagonalizer(path, nelec)(closed, tol=1e-12)
+    return dict(path=path, Enuc=Enuc, obt=obt, tbt=tbt, nelec=nelec, csfs=csfs, somo_dmo=somo_dmo, masks=masks,
+                pair_selection_of=pair_selection_of, bag=closed, E0=E0, psi0=psi0)
+
+
+def _tag(mask):
+    return sectors.sector_uid(mask, **SPACE, seniorities=SENIORITIES), sectors.sector_rank(mask, **SPACE, seniorities=SENIORITIES)
+
+
+def _settings(h6_sector_states_at_admission):
+    return dict(Enuc=h6_sector_states_at_admission["Enuc"], obt=h6_sector_states_at_admission["obt"], tbt=h6_sector_states_at_admission["tbt"], n_spatialmo=6, nelec=h6_sector_states_at_admission["nelec"], actmo_start=0, actmo_end=5,
+                fcidump_path=h6_sector_states_at_admission["path"], verbose=False)
+
+
+@pytest.mark.parametrize("order", ORDERS)
+def test_states_built_at_admission_are_the_pools_rebuilt_states(h6_sector_states_at_admission, order):
+    pair_selection_of = h6_sector_states_at_admission["pair_selection_of"](order)
+    pool = Psi0ReferencedUcsfBuilder(pair_selection=pair_selection_of(h6_sector_states_at_admission["csfs"], h6_sector_states_at_admission["somo_dmo"]),
+                                     uids=[_tag(m)[0] for m in h6_sector_states_at_admission["masks"]], donors_from_rebuilt_candidates=True, **_settings(h6_sector_states_at_admission))
+    builder = SectorStatesAtAdmission(
+        pair_selection=pair_selection_of(h6_sector_states_at_admission["csfs"][:1], h6_sector_states_at_admission["somo_dmo"][:1]), uids=[_tag(h6_sector_states_at_admission["masks"][0])[0]], sector_tag=_tag,
+        sector_csf=lambda mask: sectors.sector_csf(mask, **SPACE), pair_selection_of=pair_selection_of, **_settings(h6_sector_states_at_admission))
+    open_shell = h6_sector_states_at_admission["masks"][1:]
+    # two admission rounds against the same bag: the second one adds sectors to a selection that already holds the first's
+    for admitted in (open_shell[3:40:5], open_shell[1:60:7][::-1]):
+        in_rank_order = sorted(admitted, key=lambda m: _tag(m)[1])
+        expected, _, expected_summary = pool([_tag(m)[0] for m in in_rank_order], h6_sector_states_at_admission["bag"], h6_sector_states_at_admission["E0"], h6_sector_states_at_admission["psi0"])
+        states, summary = builder.states_of_sectors(admitted, h6_sector_states_at_admission["bag"], h6_sector_states_at_admission["E0"], h6_sector_states_at_admission["psi0"])
+        assert sorted(states) == sorted(admitted) and summary["rebuilt"] == expected_summary["rebuilt"] == len(admitted)
+        assert {k: summary[k] for k in ("direct", "donor", "discarded", "capped")} == \
+               {k: expected_summary[k] for k in ("direct", "donor", "discarded", "capped")}
+        for mask in admitted:
+            mine, theirs = states[mask], expected[_tag(mask)[0]]
+            assert list(mine[1]) == list(theirs[1]) and np.array_equal(np.asarray(mine[0]), np.asarray(theirs[0]))
+            assert np.array_equal(np.asarray(mine[2]), np.asarray(theirs[2]))                      # the same amplitudes, bit for bit
+            assert set(open_shell_masks(np.asarray(mine[0])).tolist()) == {mask}
+            assert len(mine[0]) == sectors.sector_determinant_count(mask, **SPACE)
+        assert np.abs(np.concatenate([np.asarray(s[2]) for s in states.values()])).max() < 1.0     # some pair rotation acted
+
+
+# --- Residual kept across rounds
+
+
+FCIDUMP = os.path.join(os.path.dirname(__file__), "..", "hamiltonians", "N2_at_different_stretch_distances", "10o",
+                       "minimal_examples_no_cheating_orbenes", "n2_1_10_ccpvdz_10o10e_FCIDUMP")
+
+
+NELEC, NORB = 10, 10
+
+
+BAG_SIZES = [40, 300, 301, 1200, 1200]
+
+
+ROWS_PER_OPERATOR = 64
+
+
+NO_MEMORY_LIMIT = 2 ** 40
+
+
+def every_determinant() -> np.ndarray:
+    import pyci
+    wfn = pyci.fullci_wfn(NORB, NELEC // 2, NELEC // 2)
+    wfn.add_all_dets()
+    return wfn.to_det_array()
+
+
+def bag_of(determinants: np.ndarray) -> List[Any]:
+    orbitals = np.arange(NORB, dtype=np.uint64)
+    occupations = np.zeros((len(determinants), 2 * NORB))
+    occupations[:, 0::2] = (determinants[:, 0, :1] >> orbitals) & np.uint64(1)
+    occupations[:, 1::2] = (determinants[:, 1, :1] >> orbitals) & np.uint64(1)
+    return [[[occ]] for occ in occupations]
+
+
+def assert_byte_identical(got: sampler.ResidualOutsideBag, expected: sampler.ResidualOutsideBag) -> None:
+    for field in ("decimals", "sectors", "residual"):
+        assert getattr(got, field).dtype == getattr(expected, field).dtype
+        assert getattr(got, field).tobytes() == getattr(expected, field).tobytes()
+    assert got.residual_of == expected.residual_of and got.bag_decimals == expected.bag_decimals
+    assert sampler.sector_residual_norms(got) == sampler.sector_residual_norms(expected)
+
+
+@pytest.mark.parametrize("orbital_window", [None, (1, 8)])
+def test_a_growing_bag_gives_residual_outside_bags_bytes_every_round(orbital_window: Any) -> None:
+    rng = np.random.default_rng(7)
+    determinants = every_determinant()[rng.permutation(63504)[:max(BAG_SIZES)]]
+    across_rounds = ResidualOutsideBagAcrossRounds(FCIDUMP, NELEC, orbital_window, ROWS_PER_OPERATOR, NO_MEMORY_LIMIT)
+    for round_number, n_bag in enumerate(BAG_SIZES):
+        bag = bag_of(determinants[:n_bag])
+        psi0 = rng.normal(size=n_bag)
+        # zero weights on the newest determinants: their couplings are still needed later
+        if round_number == 1:
+            psi0[-100:] = 0.0
+        expected = sampler.residual_outside_bag(bag, psi0, FCIDUMP, NELEC, orbital_window, ROWS_PER_OPERATOR)
+        assert len(expected.residual) > 0
+        assert_byte_identical(across_rounds(bag, psi0), expected)
+        # without a limit every row is kept, so no round evaluates a row's couplings twice
+        assert across_rounds.n_kept_rows() == n_bag
+    assert len(across_rounds.bag_ranks) == max(BAG_SIZES)
+
+
+def kept_bytes_after_the_first_rows(determinants: np.ndarray, n_rows: int) -> int:
+    """The kept memory once the first ``n_rows`` of ``determinants`` are in the bag, without a limit."""
+    unlimited = ResidualOutsideBagAcrossRounds(FCIDUMP, NELEC, None, ROWS_PER_OPERATOR, NO_MEMORY_LIMIT)
+    unlimited(bag_of(determinants[:n_rows]), np.ones(n_rows))
+    return unlimited.kept_bytes()
+
+
+def test_past_the_memory_limit_the_kept_rows_stay_and_later_rows_are_evaluated_every_round() -> None:
+    rng = np.random.default_rng(13)
+    determinants = every_determinant()[rng.permutation(63504)[:max(BAG_SIZES)]]
+    # room for the first round's couplings, not the second's
+    limit = kept_bytes_after_the_first_rows(determinants, BAG_SIZES[1]) - 1
+    limited = ResidualOutsideBagAcrossRounds(FCIDUMP, NELEC, None, ROWS_PER_OPERATOR, limit)
+    for round_number, n_bag in enumerate(BAG_SIZES):
+        bag, psi0 = bag_of(determinants[:n_bag]), rng.normal(size=n_bag)
+        expected = sampler.residual_outside_bag(bag, psi0, FCIDUMP, NELEC, None, ROWS_PER_OPERATOR)
+        assert_byte_identical(limited(bag, psi0), expected)
+        assert limited.past_memory_limit == (round_number >= 1)
+        assert limited.kept_bytes() <= limit and limited.couplings != []
+        if round_number == 1:
+            n_kept_rows = limited.n_kept_rows()
+        if round_number >= 1:
+            assert BAG_SIZES[0] <= limited.n_kept_rows() == n_kept_rows < BAG_SIZES[1]
+    assert len(limited.bag_ranks) == max(BAG_SIZES)
+
+
+# --- Seed given as one determinant
+
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+N2_2_50 = os.path.join(_ROOT, "hamiltonians", "N2_at_different_stretch_distances", "10o", "minimal_examples_no_cheating_orbenes",
+                       "n2_2_50_ccpvdz_10o10e_FCIDUMP")
+
+
+BENCH_H4 = os.path.join(_ROOT, "benchmark_parallelizations", "bench_h4.fcidump")
+
+
+def test_the_seed_state_of_the_hf_string_is_the_sector_seed_and_its_reference_bit_for_bit():
+    import main
+    _, Enuc, obt, tbt, _, nelec, obt_spatial = main.load_molecular_data(N2_2_50, orbene_source="sidecar")
+    seed = seed_module.parse("2222200000", obt_spatial.shape[0], nelec, 0, 9, [0, 2, 4, 6, 8, 10])
+    csfs, somo_dmo = main.CSFs(obt_spatial.shape[0], nelec, 0, 9, 10, l_pair_ex=False, l_single_spin_coupling=True, seniorities=[0])
+    [csf] = csfs
+    mine = seed.csf()
+    assert np.array_equal(mine[0][0], csf[0][0]) and mine[0][0].dtype == csf[0][0].dtype and mine[1] == csf[1]
+    assert np.array_equal(mine[2], csf[2]) and mine[2].dtype == csf[2].dtype
+    assert [seed.somo_dmo()] == somo_dmo
+    old_psi, old_info = per_csf_thetas.build_seniority_reference_state(obt_spatial.shape[0], nelec, 0, 9, 0, Enuc, obt, tbt,
+                                                                       nparal=1, verbose=False)
+    psi, info = seed_module.reference_state(seed, Enuc, obt, tbt)
+    assert info == old_info and psi[1] == old_psi[1]
+    assert all(np.array_equal(x, y) for x, y in zip(psi[0], old_psi[0])) and np.array_equal(psi[2], old_psi[2])
+
+
+def test_an_open_shell_reference_is_the_determinant_itself_and_nothing_is_diagonalized(monkeypatch):
+    import main
+    _, Enuc, obt, tbt, _, nelec, obt_spatial = main.load_molecular_data(BENCH_H4, orbene_source="diag_h1")
+    monkeypatch.setattr(per_csf_thetas, "build_seniority_reference_state",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("dense reference built")))
+    seed = seed_module.parse("ab20", obt_spatial.shape[0], nelec, 0, 3, [0, 2, 4])
+    psi, info = seed_module.reference_state(seed, Enuc, obt, tbt)
+    assert info["ref_sen"] == 2 and info["ref_ndets"] == 1 and info["ref_ncsf"] == 1
+    import utilcsf
+    assert info["E_ref"] == float(utilcsf.Helm_between_CSFs(Enuc, obt, tbt, seed.csf(), seed.csf()))
+    assert len(psi[0]) == 1 and np.array_equal(psi[0][0], seed.occupation)
+
+
+# --- CSF-span screen
+
+
+H2O = os.path.join(_ROOT, "hamiltonians", "H2O_Symmetric_stretches", "h2o_0_96_ccpvdz_6o8e_FCIDUMP")
+
+
+@pytest.fixture(scope="module")
+def h2o():
+    from main import CSFs, load_molecular_data
+    csfs, somo_dmo = CSFs(6, 8, 0, 5, 4, l_pair_ex=False, l_single_spin_coupling=True)
+    _, Enuc, obt, tbt, _, _, _ = load_molecular_data(H2O, orbene_source="diag_h1")
+    energy, weights = csf_span_ground_state(csfs, H2O, 8)
+    return dict(csfs=csfs, somo_dmo=somo_dmo, Enuc=Enuc, obt=obt, tbt=tbt, energy=energy, weights=weights)
+
+
+def test_span_ground_state_matches_a_dense_utilcsf_diagonalization(h2o):
+    import utilcsf
+    csfs = h2o["csfs"]
+    hmat = np.array([[utilcsf.Helm_between_CSFs(h2o["Enuc"], h2o["obt"], h2o["tbt"], bra, ket) for ket in csfs] for bra in csfs])
+    energies, vectors = np.linalg.eigh(hmat)
+    assert len(csfs) == 31
+    assert h2o["energy"] == pytest.approx(energies[0], abs=1e-9)
+    np.testing.assert_allclose(h2o["weights"], vectors[:, 0] ** 2, atol=1e-9)
+
+
+def test_zero_span_weight_is_zero_fci_weight_on_the_pattern(h2o):
+    data = fcidump.read(H2O)
+    _, civec = fci.direct_spin1.kernel(data["H1"], data["H2"], data["NORB"], (4, 4), ecore=data["ECORE"], tol=1e-12)
+    strings = cistring.make_strings(range(data["NORB"]), 4)
+    pattern_weight = np.bincount((strings[:, None] ^ strings[None, :]).ravel(), weights=civec.ravel() ** 2,
+                                 minlength=1 << data["NORB"])
+    patterns = np.array([sum(1 << p for p in somo) for somo, _ in h2o["somo_dmo"]])
+    zero = h2o["weights"] < 1e-16
+    assert zero.sum() == 23                                   # C2v: 23 of the 31 patterns have the wrong symmetry
+    assert pattern_weight[patterns[zero]].max() < 1e-20
+    assert h2o["weights"][~zero].min() > 1e-6 and pattern_weight[patterns[~zero]].min() > 1e-8

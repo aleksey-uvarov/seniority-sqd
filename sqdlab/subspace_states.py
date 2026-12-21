@@ -4,7 +4,7 @@ kernel of ``sqdlab.round_states`` (no file I/O).
 Every vector here is a flat CI vector in PySCF's layout: index ``ia * n_beta_strings + ib`` with ``ia``, ``ib`` the alpha and
 beta string addresses (``pyscf.fci.cistring.strs2addr``). PyCI's determinants (alpha string, beta string; spin orbitals alpha
 0..n-1 then beta 0..n-1, the convention of main.py's exported states) go there without a sign change: ``references._solve``
-checks this by energy on every PyCI reference, test_sqdlab_subspace_states.py on H4 determinant by determinant, and
+checks this by energy on every PyCI reference, test_determinant_conventions.py on H4 determinant by determinant, and
 ``round_states`` on every exported state (its energy under the FCIDUMP's Hamiltonian must equal the exported E0).
 
 Terms:

@@ -12,7 +12,7 @@ warns (DeprecationWarning) when requested explicitly. Legacy rows that recorded 
 `orbene` is consumed in exactly one place downstream: the MP2 pair-amplitude
 denominators  theta_jb = (jb|jb) / [2 (eps_j - eps_b)]  that become the
 pair-rotation angles. The EN-CSF and uniform angle sources build their (i,a) pool
-through the same function but never use these values as angles (test_orbene.py
+through the same function but never use these values as angles (test_determinant_conventions.py
 checks that the pool does not depend on them), so ``diag_h1`` is harmless there.
 
 REMOVED: a former "recompute" path (fallback proxy) ran its own FCI on the active

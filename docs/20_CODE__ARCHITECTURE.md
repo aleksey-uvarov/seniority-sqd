@@ -162,7 +162,7 @@ other orders are kept for fixed sectors and old records. **Every study must decl
 `--ucsf-pair-excitation-order` for the driver): a study without one falls back to the dense energy-loop order and prints a warning
 (`sqdlab.sweep.undeclared_pair_order_warning`).
 
-AVO (`--avo`): `main.ucsfs_from_avo` -> `select_ia_pairs_avo_parallel` -> `avo_utils.py`; BFGS-optimized angles. Tested (`test_avo_*.py`), in no
+AVO (`--avo`): `main.ucsfs_from_avo` -> `select_ia_pairs_avo_parallel` -> `avo_utils.py`; BFGS-optimized angles. Untested since 2026-12-20 (`test_avo_*.py` at `3f90238c6`), in no
 study. EXPERIMENTAL.
 
 ### 3.5 CSF/UCSF cache - ACTIVE
@@ -256,7 +256,7 @@ Written because job 3144429 (three [2Fe-2S] (22e,16o) runs, 15 h limit each) was
 (`rounds_of_a_saved_run.py`; needs `--per_state_seeding` and the threshold rounds policy) replays each saved round (admission, shots drawn again from the per-state seeds,
 E0 and psi_0 read, not solved), checks that the replayed bag equals the saved one, then continues from the saved eigenpair. Resumed N2 (10e,10o) runs write every output of the
 uninterrupted run bit for bit, and so does a run killed (SIGKILL) after round 2 or later and resumed from its `rounds_so_far/`; the round files after round k equal those of a run
-stopped at round k, except for that last `stop_reason` (`test_resume_after_the_rounds_of_a_saved_run.py`, 12 tests). `--residual_couplings_kept_across_rounds_gib` (default 4, per process) keeps each bag
+stopped at round k, except for that last `stop_reason` (`test_main_end_to_end.py`, a long test; the 12 tests of `test_resume_after_the_rounds_of_a_saved_run.py` are at `3f90238c6`). `--residual_couplings_kept_across_rounds_gib` (default 4, per process) keeps each bag
 determinant's couplings to the outside between rounds, with identical results (`residual_outside_bag_across_rounds.py`; ledger O-67).
 
 **Parked, not on `main`:** a stop on the run's own estimate of its error (`--rounds_policy_estimated_error_threshold`, commit `e2a081ec` on branch
@@ -337,7 +337,7 @@ report first, the FCI and HCI caches aside; `--only figures_and_tables` redraws 
 The report folders of the paper are `results/<system>/<study name>_fixed_conditions_in_caption/` (tracked; `fixed_conditions_in_caption = true` puts a figure's conditions in its caption instead of a text box): `csv/`, `raw/`, `tables/`,
 `figures/{benchmark,ablations,hyperparameter_tuning,diagnostics,rounds_decided_during_the_run}/` with the manuscript figures at the top level and the others in `didnt_make_the_final_cut/`, and the report's own `README.md`.
 `sqdlab.inventory` (data audit) was retired on 2026-11-26. File names of a report start with the system and the sector kind (`n2_10o10e_expandingsectors_...`; `plots.report_prefix`). Figure style rules (legend sizes, markers,
-the label "PT", reference-name placement) are owner decisions kept in `sqdlab/figure_legends.py`, `figures_shared.py` and their tests (`test_caption_figure_legends.py`, `test_sqdlab_names_and_legends.py`); do not change them without the owner's request, and redraw only the
+the label "PT", reference-name placement) are owner decisions kept in `sqdlab/figure_legends.py` and `figures_shared.py` (untested since 2026-12-20; the tests are at `3f90238c6`); do not change them without the owner's request, and redraw only the
 families a change reaches (`--families`).
 Names in the caption figures follow the supervisor's draft of 2026-12-15, in both report variants. Ablation arms (`figure_legends.ABLATION_ARM_NAMES`, with `caption_legends.ablation_of_the_method_arm_names = true`):
 SQuAD, Equal shots per sector, Uniform within sector, Fixed sector list. Baselines (`figure_legends.BASELINE_NAMES`): "UCJ-SQD, Cartesian product", "UCJ-SQD, sampled determinants",
@@ -398,20 +398,23 @@ open-shell patterns (computed, never listed). `sqd.py`: `expected_unique`.
 
 ## 6. Tests
 
-`.venv/bin/python -m pytest -q test_suite` (about 14 minutes with the run data on disk; a rewrite of most of the suite is planned, ledger O-72). Tests that read stored studies fail instead of skipping in a checkout without that data (ledger O-20, O-45).
-Do not trust pass counts quoted in old commits. Map of tests to subsystems:
+`.venv/bin/python -m pytest -q test_suite`: 197 tests, about 45 s; `--include-long-tests` adds 10 tests that read stored runs or take
+more than 5 s (about 110 s). `test_suite/README.md` gives every test's reason and time. Rewritten on 2026-12-20 (ledger O-72); the
+earlier suite is at `3f90238c6`. Map of tests to subsystems:
 
-| subsystem | tests |
+| subsystem | file |
 |---|---|
-| CSFs, angles, pairs | `test_CSF_generation.py`, `test_en_amplitudes.py`, `test_per_csf_thetas.py`, `test_psi0_referenced_angles.py`, `test_select_ia_pairs_parallel.py`, `test_ucsf_pair_order.py`, `test_ucsf_pair_excitation_order.py`, `test_pair_ex_reverse_sign.py`, `test_avo_*.py`, `test_theta_ref_determinant.py` |
-| cache | `test_csf_ucsf_cache.py`, `test_cache_entry_locks.py`, `test_sector_pair_selection_cache.py` |
-| sectors and admission | `test_open_shell_sectors.py`, `test_sector_admission.py`, `test_sector_admission_without_a_pool.py` (fixture recorded at `219b9ba5`), `test_sector_states_at_admission.py`, `test_seed_reference_determinant.py`, `test_seed_angles_under_sector_admission.py`, `test_csf_span_screen.py` |
-| loop | `test_adaptive_round_policies.py`, `test_rounds_policies_in_main.py`, `test_score_driven_rounds.py`, `test_first_round_uniform_frac.py`, `test_per_state_seeding.py`, `test_flat_sampling_within_each_state.py`, `test_resume_after_the_rounds_of_a_saved_run.py` (also a killed run resumed from `rounds_so_far/`), `test_residual_outside_bag_across_rounds.py` (the parked estimated-error stop has no test on `main`; ledger O-51) |
-| scorers and spin | `test_scorer_gauge.py`, `test_spin_adapted_allocation_scorers.py`, `test_spin_enrichment.py`, `test_spin_targeting.py`, `test_orbital_rotation.py`, `test_rotation_spin.py`, `test_orbene.py` |
-| numerics and speed | `test_bit_identical_speedups.py`, `test_review_fixes_dense_arrays_spin_line_and_caches.py`, `test_pyci_operator_without_growth_copies.py`, `test_read_path_dedup.py`, `test_phase_conventions.py` |
-| baselines | `test_standard_sqd_*.py`, `test_ucj_*.py`, `test_random_cr_sqd.py`, `test_standard_skqd.py`, `test_but_why_*.py` (the but_why notebook's library), `test_hci_spin_completion_every_iteration.py` |
-| sqdlab | `test_sqdlab_*.py` (registry, layout, load, rounds, sweep, figures, legends, error bound, pairing, power, redraw families, ...), `test_caption_figure_legends.py`, `test_paired_hyperparameter_figures.py`, `test_ablation_sampling.py` |
-| cluster | `test_trillium_round_guard.py` |
+| CSFs, EN-CSF angles, pair selection, UCSFs (3.2-3.4) | `test_csfs_and_ucsfs.py` |
+| CSF/UCSF cache (3.5) | `test_caches.py` (workers in `cache_lock_workers.py`) |
+| sign gauge, determinant keys, ffsim order, PyCI operator, orbital energies (5) | `test_determinant_conventions.py` |
+| residual, sector admission, seed determinant, CSF-span screen (3.7) | `test_sector_admission.py` |
+| shot policies, stopping rules, seeding, flat draws, golden run of the loop (3.6-3.7) | `test_sampling_and_rounds.py` |
+| spin completion, S^2, spin targeting, spin-adapted scores (3.8) | `test_spin.py` |
+| orbital rotation (3.9) | `test_orbital_rotation.py` |
+| UCJ-SQD, random-CR, Krylov (3.10) | `test_baselines.py` |
+| sqdlab statistics, error bound, loading (3.11) | `test_sqdlab.py` |
+| `main.py` end to end (4) | `test_main_end_to_end.py` |
+| library of `notebooks/but_why.ipynb` (dense checks only) | `test_but_why_*.py` (7 files) |
 
 ## 7. Unknowns
 

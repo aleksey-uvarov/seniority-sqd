@@ -187,7 +187,7 @@ def fci_cache_dir(output_dir: Path) -> Path:
 
 
 # The names of main.py's round files (its `_fname_stem`): ROUND_FILE is the one place to update when they change;
-# test_sqdlab_layout parses every such file on disk.
+# test_sqdlab.py::test_every_round_file_on_disk_parses (long) parses every such file on disk.
 ROUND_FILE_KINDS = ("round_history", "round_summary", "shot_allocation", "ucsf_states")
 
 

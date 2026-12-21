@@ -161,7 +161,7 @@ The script header gives the submission commands and the memory estimate.
 .venv/bin/python -m pytest -q test_suite
 ```
 
-The suite takes about 14 minutes; a rewrite of most of it is planned (ledger O-72). Tests that read stored studies fail instead of skipping in a checkout without the run data (ledger O-20). Old pass counts are not kept here: run the suite.
+The suite runs 197 tests in about 45 s; `--include-long-tests` adds 10 tests that read stored runs or take more than 5 s. [test_suite/README.md](test_suite/README.md) gives the reason for every test.
 `benchmark_parallelizations/` has standalone timing scripts for CSF generation and pair selection.
 
 ## License

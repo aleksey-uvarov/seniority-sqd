@@ -235,6 +235,7 @@ test_fcidump
 *.pdf
 *.xlsx
 !.devcontainer/*.json
+!test_suite/data/*.csv
 
 # On-disk CSF/UCSF generation cache (see csf_ucsf_cache.py) — regenerable
 # local speedup data, not source. Callers pass cache_dir values both with
@@ -282,9 +283,6 @@ experiments/old/
 # macOS PyPI wheels, so it's built from source here and reinstalled into
 # .venv after every `uv sync` (which prunes it as an undeclared dependency).
 .pyci-build/
-
-# Written by test_suite/test_avo_simple.py into the working directory.
-fcidump_test.dat
 
 # sqdlab report output (python -m sqdlab.report studies/<study>.toml): regenerable from the sweep data, which is
 # not tracked. Public: the three manuscript reports (caption variants), without their caches of FCI vectors and

@@ -26,8 +26,8 @@ uncommitted changes: O-70 (thread count, 2026-12-17) and the singlet penalty λ 
 - **Paths.** "Local only" means on the owner's disk, not in git. Pages removed in the 2026-12-16 docs reorganisation are in git at
   commit `437cf4b8d`; pages removed earlier are on the tag `investigations-2026-09-30`. `docs/investigations/README.md` has one
   entry per investigation.
-- **Tests.** Run the suite yourself (`.venv/bin/python -m pytest -q test_suite`, from `README.md`). Pass counts quoted in old commits
-  and docs are stale. Known failures are entries here: O-51, O-20; O-72 plans a rewrite of most of the suite.
+- **Tests.** Run the suite yourself (`.venv/bin/python -m pytest -q test_suite`, from `README.md`). `test_suite/README.md` gives the
+  reason for every test. No known failures (2026-12-20). Test files cited in dated pages before 2026-12-20 are at commit `3f90238c6`.
 
 ## Terms
 
@@ -108,7 +108,7 @@ uncommitted changes: O-70 (thread count, 2026-12-17) and the singlet penalty λ 
   bag sequences up to 936 mHa. No stored round summary shows the signature (E0 rising between rounds; 11,409 files scanned).
 - **With spin targeting** (every current study): `singlet_ground_state` adds a fixed random vector of equal weight
   (`SINGLET_SOLVE_START_PERTURBATION` = 1); 0 of 120 solves trapped across geometries. This makes a trap unlikely, not impossible,
-  and a trapped singlet passes the ⟨S²⟩ check. Tests in `test_suite/test_spin_targeting.py`. A block-wise warm start was tried on
+  and a trapped singlet passes the ⟨S²⟩ check. Tests in `test_suite/test_spin.py` (the warm start in another block is a long test). A block-wise warm start was tried on
   2026-10-19 and withdrawn: ARPACK's tolerance is relative, and it still trapped 386 mHa high.
 - **Affects.** psi_0 steers admission, allocation and rebuilt angles, so a trap would change the sampled set. The final solve is
   cold, so its own energy is not trapped.
@@ -140,8 +140,8 @@ uncommitted changes: O-70 (thread count, 2026-12-17) and the singlet penalty λ 
 ### O-44 Random-CR baseline: protocol choices not checked against a reference — OPEN, owner decision (2026-11-20)
 
 - **What.** `random_cr_sqd.py`: uniform random bitstrings, qiskit-addon-sqd's `recover_configurations`, lowest root in a product
-  of strings. Environment, lock and the recovery convention are checked and committed (`b6109c4d`, `f73d5104`; 13 tests in
-  `test_suite/test_random_cr_sqd.py`).
+  of strings. Environment, lock and the recovery convention are checked and committed (`b6109c4d`, `f73d5104`; tests in
+  `test_suite/test_baselines.py`).
 - **Open choices.** Carryover off; five iterations with the last one reported (the package reports its best iteration and stops
   early). The third choice, the appended aufbau determinant on [2Fe-2S] in the CASSCF frame, is answered for the [2Fe-2S] grid:
   `--reference_determinant` (`9c7623173`) and the AF-reference reruns
@@ -211,13 +211,6 @@ uncommitted changes: O-70 (thread count, 2026-12-17) and the singlet penalty λ 
 - **Affects.** Nothing in the three reports: their [2Fe-2S] UCJ-SQD rows are in the RHF-basis frame `reopt` (checked in the
   baseline table). **Fix:** refuse `input` in those two cases.
 
-### O-72 The test suite is too large to read and maintain — OPEN, rewrite planned in a separate session (owner, 2026-12-19)
-
-- **What.** About 1,300 tests (1,295 passed and 18 failed on 2026-12-16, about 14 min). Many test retired studies, legacy layouts or
-  one-off investigations. The standing failures (O-53, O-20/O-45, the 18 known ones) are symptoms of the size, not the cause.
-- **Owner decision (2026-12-19).** A separate session rewrites most of the suite. Until then the failing tests stay as they are,
-  including `test_but_why_lib.py` and `test_determinant_set_comparison.py`: untracked on 2026-12-19, but a local run still collects them.
-
 ### O-73 A rerun of a pinned block appends to the stored runs the public reports read — OPEN, owner decision (2026-12-20)
 
 - **What.** A generated block with `dir` (`sqdlab/config.py`, since `33daea8f8`) writes into the stored folder. `sqdlab/sweep.execute`
@@ -256,6 +249,20 @@ uncommitted changes: O-70 (thread count, 2026-12-17) and the singlet penalty λ 
   and key would change the states whenever an entry is rebuilt. Also unreachable from `main.py`: the builder's
   reorder-against-psi_0 options (`psi0_referenced_angles.py`).
 
+### O-51 The estimated-error stop is parked on a branch, yet sqdlab and two studies on `main` declare it — OPEN, owner decision (2026-11-25)
+
+- **What.** The stop on the estimated error δ (`--rounds_policy_estimated_error_threshold`) lives in commit `e2a081ec` on branch
+  `estimated-error-stop-and-second-order-energy` (worktree `../seniority-sqd-estimated-error-stop`). Owner, 2026-11-25: a promising
+  future direction, not current development. Plan:
+  `docs/unsolved/extensions_and_future_plans/plan_2026-11-24_stop_on_the_estimated_error_and_second_order_corrected_energy.md`.
+- **Defect.** `sqdlab/registry.py` declares the knob (token `E2le`) and `studies/old_adhoc_and_neg/{n2,fe2s2}_10o_stop_on_the_estimated_error.toml` are on
+  `main` (`9c7623173`), but neither `main.py` nor the sweep driver has the flag. The registry test that failed for that
+  reason (`test_sqdlab_registry.py`, run 2026-12-16) was removed with the suite on 2026-12-20 (O-72); those studies still cannot be
+  sampled on `main`.
+- **Owner decision.** Merge the branch, or move the knob to the legacy registry until then.
+- **Why promising** (one seed, no verdict): the estimate over the true error before rotation is 0.90-1.09 on N2 and 0.68-0.82 on
+  [2Fe-2S]; the [2Fe-2S] underestimate must be understood before δ is trusted there.
+
 ### 1.4 Engineering
 
 ### O-27, O-30, O-42, O-62 Review leftovers of sector admission and psi_0-referenced angles — OPEN (2026-10-15 to 2026-12-06)
@@ -280,7 +287,7 @@ None of these changes a stored number.
   over the whole set (it held in every case run).
 - O-62 (= O-42 (5)): the psi_0 rebuild computes ⟨U|H|U⟩ of every rebuilt state with one PyCI operator each
   (`csf_span_screen.ucsf_diagonal_energies`) and stores it in the rebuild cache (`energies`); nothing reads it. Dropping it changes
-  every new rebuild file, and `test_psi0_referenced_angles.py` reads the field.
+  every new rebuild file, and `test_psi0_referenced_angles.py` read the field (removed on 2026-12-20; at `3f90238c6`).
 
 ### O-38 The UCSF emulation builds a dense U from dense matrix exponentials — OPEN, stretch goal (2026-11-16)
 
@@ -359,19 +366,6 @@ HCI-only baseline states.
 
 ### 1.5 Tests that fail
 
-### O-51 The estimated-error stop is parked on a branch, yet sqdlab and two studies on `main` declare it — OPEN, owner decision (2026-11-25)
-
-- **What.** The stop on the estimated error δ (`--rounds_policy_estimated_error_threshold`) lives in commit `e2a081ec` on branch
-  `estimated-error-stop-and-second-order-energy` (worktree `../seniority-sqd-estimated-error-stop`). Owner, 2026-11-25: a promising
-  future direction, not current development. Plan:
-  `docs/unsolved/extensions_and_future_plans/plan_2026-11-24_stop_on_the_estimated_error_and_second_order_corrected_energy.md`.
-- **Defect.** `sqdlab/registry.py` declares the knob (token `E2le`) and `studies/old_adhoc_and_neg/{n2,fe2s2}_10o_stop_on_the_estimated_error.toml` are on
-  `main` (`9c7623173`), but neither `main.py` nor the sweep driver has the flag. `test_sqdlab_registry.py::test_registry_flags_and_methods_exist_in_the_driver_and_main`
-  fails for that reason (run 2026-12-16), and those studies cannot be sampled on `main`.
-- **Owner decision.** Merge the branch, or move the knob to the legacy registry until then.
-- **Why promising** (one seed, no verdict): the estimate over the true error before rotation is 0.90-1.09 on N2 and 0.68-0.82 on
-  [2Fe-2S]; the [2Fe-2S] underestimate must be understood before δ is trusted there.
-
 ### O-53 Tests read stored π/4 runs whose UCSF cache entries are in quarantine — RESOLVED 2026-12-19 (opened 2026-11-26)
 
 - **What.** The cache cleanup of 2026-11-26 moved the π/4 UCSF entries to `experiments/_ucsf_cache_quarantine_2026-11-26/` (local
@@ -382,16 +376,9 @@ HCI-only baseline states.
 - **Owner decision.** Restore those entries or repoint the tests. Do not weaken the tests.
 - **Resolved 2026-12-19 (owner).** Neither: the first pass on QSENSE that these tests served became frozen tables in the merged
   `notebooks/but_why.ipynb` (`notebooks/but_why/first_pass_tables_2026-10-30/`), because its adaptive runs cannot be regenerated
-  (options removed on 2026-11-18). `test_but_why_lib.py` and `notebooks/but_why_lib.py` left Git (local copies kept, so a local pytest
-  run still collects the file); the quarantined entries are untouched.
-
-### O-20, O-45 Tests fail outside the main folder — OPEN, tests (2026-10-08, 2026-11-20)
-
-- In a checkout without the sweep data, tests of `test_sqdlab_report_revisions.py` and `test_sqdlab_rotation_ablation.py` fail with
-  `ConfigError: ... does not exist` (11 on 2026-10-08) instead of skipping through `test_suite/study_data.load_study_or_skip`.
-- `test_sqdlab_sweep.py::test_a_sigterm_while_the_sweep_waits_after_an_error_still_stops_the_drivers` sends SIGTERM to its own process
-  and ended whole runs in scratch copies (exit 143). Deselect it there; it passes in the main folder.
-- The code under test is fine. Check a commit in the main folder, or link the run data into the copy.
+  (options removed on 2026-11-18). `test_but_why_lib.py` and `notebooks/but_why_lib.py` left Git (local copies kept); since
+  2026-12-20 the test file is in `experiments/but_why_2026-12-18/` (local only), where pytest does not collect it. The quarantined
+  entries are untouched.
 
 ### 1.6 Gotchas
 
@@ -475,7 +462,7 @@ One row per item. Pitfalls an agent could repeat are spelled out. Dates are fix 
 | id | bug | fix | stored data it can affect |
 |---|---|---|---|
 | R-1 | UCSF pair order was a random draw: ARPACK started from a random vector, and near-tied lowerings reordered non-commuting pair rotations ([2Fe-2S]: 144-153 of 512 states differed between cold runs) | `970c2eaa` (`select_ia_pairs_parallel.lowest_eigenpair`, `order_by_improvement`, `CACHE_VERSION` = 2) | every UCSF result before 2026-09-25 is one random draw of the order |
-| R-2 | PyCI and Helm determinant sign conventions were mixed in exact PT and `en_bandit_loo` (max \|Hc − E0c\| = 0.159 Ha; 84 % of couplings² off by more than 10 %). Pitfall: convert with `pyci_to_interleaved_phase` before mixing PyCI vectors with interleaved SDs | `802f1d7a`; `test_scorer_gauge.py`; `docs/reference/adaptive_scorer_gauge_and_floors.md` § 1 | `en` and `en_bandit_loo` runs before 2026-09-14 |
+| R-2 | PyCI and Helm determinant sign conventions were mixed in exact PT and `en_bandit_loo` (max \|Hc − E0c\| = 0.159 Ha; 84 % of couplings² off by more than 10 %). Pitfall: convert with `pyci_to_interleaved_phase` before mixing PyCI vectors with interleaved SDs | `802f1d7a`; `test_determinant_conventions.py`; `docs/reference/adaptive_scorer_gauge_and_floors.md` § 1 | `en` and `en_bandit_loo` runs before 2026-09-14 |
 | R-3 | R-2 was first misread as a float64 round-off floor | docs corrected | conclusions about `_sigma_d` round-off on the tag `investigations-2026-09-30` are wrong |
 | R-4 | N2 1.50/2.50 Å FCIDUMPs were built on an internally unstable RHF (at 2.50 Å the stable RHF lies 253 mHa lower) | `af853509` (`--stabilize`) | old and new 1.50/2.50 Å files are different Hamiltonians (active-space FCI +3.1 / +30.3 mHa): never pool them |
 | R-5 to R-9 | en-csf reference and donor table, 2026-09-19..24: psi_ref searched in a larger CSF space than sampled (R-5); donor table built with `l_pair_ex=True` (R-6); psi_ref's own angles missing from the donor pool (R-7), then seeded up to about 2.08 rad (R-8, clipped at ±π/4); `connected_donor_seniorities` one-directional (R-9) | `d5f0eabf`, `752b740b`, `447ad428` | en-csf runs before 2026-09-24 |
@@ -484,9 +471,9 @@ One row per item. Pitfalls an agent could repeat are spelled out. Dates are fix 
 | R-12 | `--enrich_samples` was silently skipped on the read-only and adaptive paths | `a8c58069`, `1d0c236b` | runs between 2025-12-01 / 2026-03-10 and 2026-05-20 |
 | R-13 | clairvoyant allocation: a key mismatch gave one sample per state and ignored the cutoff | `2c88d515`; the clairvoyant allocations were removed in `ccb4dcf8` | results before 2026-02-19 |
 | R-14 | the adaptive round-0 fallback used the prior instead of uniform | `e7fba64a` | adaptive runs before 2026-03-29 |
-| R-15 | a failed round solve left a stale, wrong-length ground state for the next round | `ac2d81ad`; test in `test_scorer_gauge.py` | unknown |
+| R-15 | a failed round solve left a stale, wrong-length ground state for the next round | `ac2d81ad`; test in `test_scorer_gauge.py` at `3f90238c6` (since 2026-12-20 a failed solve ends the run, `test_sampling_and_rounds.py`) | unknown |
 | R-16 | the `en_bandit_block` leave-out solve ignored the eigensolver tolerance | `ce8462eb` | block runs before 2026-09-14 |
-| R-17, R-35 | SD keys. R-17: the read-path key `int(np.sum(sd))` collided for every SD with the same electron count. R-35: the read-path key (α << norb) \| β differed from the interleaved keys of sampling and enrichment: duplicates (13 % inflated dimension on one N2 2.50 Å file) and collisions (316 of 20,293 dropped, energy up to +0.016 mHa). Pitfall: use one key, `main._sd_to_decimal` (interleaved), everywhere | `_sd_to_decimal` (before 2026-07-18); `6efe9a0d` (`test_read_path_dedup.py`) | results reprocessed from stored samples with `--enrich_samples` before 2026-09-29 |
+| R-17, R-35 | SD keys. R-17: the read-path key `int(np.sum(sd))` collided for every SD with the same electron count. R-35: the read-path key (α << norb) \| β differed from the interleaved keys of sampling and enrichment: duplicates (13 % inflated dimension on one N2 2.50 Å file) and collisions (316 of 20,293 dropped, energy up to +0.016 mHa). Pitfall: use one key, `main._sd_to_decimal` (interleaved), everywhere | `_sd_to_decimal` (before 2026-07-18); `6efe9a0d` (`test_determinant_conventions.py`) | results reprocessed from stored samples with `--enrich_samples` before 2026-09-29 |
 | R-18 | orbital energies came from a closed-shell HF reconstruction, wrong for open-shell or active-space FCIDUMPs ([2Fe-2S]) | `879a9ade` (`fcidump_orbene.py`, sidecar first), `1eef9732`, `bcfcd8bf` (fail loud) | [2Fe-2S] MP2 before 2026-06-04; the old path survives as `--orbene_source broken` (O-3) |
 | R-19, R-20 | `make_fcidump_and_ccsd.py` reran `mf.kernel()` on FCIDUMP input, so UCJ was built in a new HF basis (R-19); `--freeze_orbitals` then raised `NameError` (R-20) | `1d0c236b`, `af853509`; UCJ rotated to the input basis (`sqdlab/prepare_ucj.py`, `d42d5eb8`) | [2Fe-2S] UCJ data built on the reoptimized FCIDUMP |
 | R-21 | two `Helm_between_CSFs` implementations, chosen by call path | `79635540` | stated equivalent for `lrdm=False` |
@@ -500,7 +487,7 @@ One row per item. Pitfalls an agent could repeat are spelled out. Dates are fix 
 | R-37 | `--orbene_source auto` fell back silently to diag(H1) eigenvalues, which are not orbital energies | `22c2bbba` (`auto` and `sidecar` stop without a sidecar; `diag_h1` only on request, deprecated); `docs/reference/mp2_orbital_energy_policy.md` | MP2/EN runs on FCIDUMPs without a sidecar |
 | R-38, R-52, R-57, O-49 | split-spin solver (product of alpha and beta strings). R-38: PySCF `SelectedCI` stopped silently at 100 Davidson iterations ([2Fe-2S] `reopt` UCJ 3.7 to 9.4 mHa too high). R-52: one root does not converge when the lowest roots of a spin-mixed space lie a fraction of a mHa apart (16 of 60 configurations failed). R-57/O-49: eight roots of a 16-SD space do not converge (pyscf reported a spurious root 29.7 Ha too low), and the first dense fallback passed a strided view to PySCF (⟨H⟩ = −84.52 Ha against −108.163535 Ha). Pitfall: lowest of `SPLIT_SPIN_DAVIDSON_NROOTS` = 8 roots, 1,000 cycles, raise when not converged, dense up to `DENSE_SOLVE_MAX_DIMENSION` = 400, contiguous vectors | `78587940f`, `05041e76`, `a7a4d420a` (`standard_sqd.lowest_root_in_product_of_strings`) | [2Fe-2S] `reopt` split-spin rows before 2026-10-07 (not re-solved); one-root rows can sit above the lowest root (O-48) |
 | R-39 | ffsim's `BitstringType.STRING` is beta then alpha; `standard_sqd.py`, `revert_and_interleave` and `pretty_print_bitstring` read alpha first | `78587940f` (`ffsim_string_to_alpha_beta`) | none for the spin-free (5,5) systems (the swap gives the spin-flipped set, same energy); `--sample_only` files written before hold spin-flipped SDs |
-| R-40 | `utilcsf.make_pair_ex_space_fast` applied the sign of a reverse (vmo → dmo) pair move once per SD, (−1)^n instead of −1 | `78587940f`; `test_pair_ex_reverse_sign.py` | latent: 0 reverse rows in stored data; the cache key does not encode this code (O-8) |
+| R-40 | `utilcsf.make_pair_ex_space_fast` applied the sign of a reverse (vmo → dmo) pair move once per SD, (−1)^n instead of −1 | `78587940f`; `test_csfs_and_ucsfs.py` | latent: 0 reverse rows in stored data; the cache key does not encode this code (O-8) |
 | R-41, R-42 | sqdlab: the cache warm-up sampled a fixed 1,000 shots (fails with more states); the report's FCI reference built an explicit sparse H (killed at 4,008,004 SDs, 109 GB) | `3de808b8` (smallest declared budget; matrix-free `direct_spin1` above `MATRIX_FREE_MIN_DETS` = 1,000,000) | none |
 | R-43 | `--exploration` was spread over all rounds, and its slices went to the same states every round | retired 2026-10-07 (accepts only 0; the round-1 share is `--first_round_uniform_frac`) | the narrow-grid exploration results (deleted) |
 | R-44 to R-46, O-17 | gradual sector growth: phantom initial sectors opened their neighbours early; approximate scorers never sampled sectors opened later; `_step<k>` was missing from old file names | 2026-10-07 (branch `sector-growth`); growth itself removed in `36eededbb` (2026-11-18). Successors: `SCORERS_BLIND_TO_NEVER_SAMPLED_STATES`, `sqdlab.layout.parse_round_file` reads old `_expand` names as step 2 | growth runs only |
@@ -519,6 +506,7 @@ One row per item. Pitfalls an agent could repeat are spelled out. Dates are fix 
 | O-11 | `format_fci_as_dataframe` set bit 0 spuriously for nα ≠ nβ | CLOSED: helper deleted in `8edc45113` (2026-12-16) | none (all systems nα = nβ) |
 | O-14 | fixes left uncommitted in the shared tree | RESOLVED 2026-09-30 (`09266bee`..`f270c921`) | none |
 | O-18 | a test depended on the cache state on disk | `7a8db146` | none |
+| O-20, O-45 | tests failed instead of skipping without the sweep data, and a sweep test sent SIGTERM to its own process | CLOSED 2026-12-20: those tests were removed with the suite (O-72); the new suite passes in a copy without run data (164 passed, 10 long tests skipped, before the 31 `but_why` tests were put back) | none |
 | O-25 | admission dropped candidates not connected to psi_0 before the two-state score saw them | CLOSED: `connected_to_psi0` and the two-state admission score were removed with the pool path (`36eededbb`) | none |
 | O-28 | psi_0-referenced angles did not check psi_0's spin; a triplet psi_0 discards every angle | psi_0 angles require spin targeting (`5a9e7f66`; `en_csf_angle_options.en_csf_angle_option_errors`) | psi_0-angle runs before 2026-10-20 were untargeted |
 | O-29 | the donor tier of psi_0 angles left out psi_0's own seniorities | donors from the round's candidates (`5a9e7f66`); the option was removed in `36eededbb`, admission uses its admitted candidates (token `donorsadm`) | none measured (no admitted angle moved by more than 0.027 rad) |
@@ -535,9 +523,10 @@ One row per item. Pitfalls an agent could repeat are spelled out. Dates are fix 
 | O-59 | `make_Uvec_full` built dense arrays nobody read; `[SPIN]` embedded the state in an FCI-length vector | `build_full_space_matrices`, `spin_expectation_of_pyci_state` (`ae205a2b5`) | printed `<S^2>=-0.000000` became `0.000000` (483 stored states; parsed values equal) |
 | O-60 | slow seed stage and rounds | bit-identical speed-ups (`ae205a2b5`): N2 14o seed 652 → 18 s, (22e,16o) seed 1,497 → 53 s | none |
 | O-64 | concurrent processes built one cache entry several times | `csf_ucsf_cache.CacheEntryLock` (`ae205a2b5`) | none |
-| O-65 | admitted sectors' pair selections are computed again in every run | CLOSED, not worth it (owner, 2026-12-12: 1-2.4 % of 14o sampling). `sector_pair_selection_cache.py` was committed in `e7a79d305` but nothing calls it | none |
+| O-65 | admitted sectors' pair selections are computed again in every run | CLOSED, not worth it (owner, 2026-12-12: 1-2.4 % of 14o sampling). `sector_pair_selection_cache.py` was committed in `e7a79d305` but nothing calls it; its tests were removed on 2026-12-20 | none |
 | O-67 | every round evaluated every bag SD's couplings to the outside again (79 % of 14o sampling) | `ResidualOutsideBagAcrossRounds` with a keep-what-fits cap (`e7a79d305`), bit-identical; the default cap is open (§1.3) | none |
 | O-69 | PyCI operator builds held 3-4× the operator (7.7 GB for a 2.49 GB operator) | reserved room (`new_pyci_operator_without_growth_copies`, `6c3ccd5e1`) for the subspace solves; the rest is open (O-68, O-69) | none |
+| O-72 | the test suite was too large to read and maintain (about 1,450 tests, 14 min, 18 standing failures) | FIXED 2026-12-20, not committed: 174 tests in 10 files by subsystem, 164 by default (about 46 s); 31 dense checks of the `but_why` notebook library put back in 7 files the same day (197 by default, about 45 s, with one 2-case orbital-energy test restored) and 10 long ones behind `--include-long-tests` (about 110 s); `test_suite/README.md` gives each test's reason and time. The old suite is at `3f90238c6`. The untracked `test_but_why_lib.py` and `test_determinant_set_comparison.py` moved to their local experiment folders | none |
 
 ### O-2 follow-up: the singlet penalty λ went from 1 to 0.2 Ha (2026-12-17) — stored states re-diagonalized; the runs were not re-run
 
