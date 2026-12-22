@@ -40,7 +40,8 @@
 # scores); b = 1e6 gives 10x the shots at fixed scores (trajectories then diverge), so (1e6, 3e-4) is expected to reach memory first. The guard predicts each
 # run's next bag from its last bag ratio and its peak from its last solved round, and stops the largest predicted peak after its
 # round in progress when the four would pass 85 % of the node; such a run is finished ("memory"), not resumed. A solve that
-# fails anyway (MemoryError) ends the run with its outputs (no_ground_state); only the kernel's OOM killer loses one.
+# fails anyway (MemoryError) makes main.py exit non-zero (ledger O-75): the part goes to crashed_parts and the next job resumes it
+# from its last finished round, twice at most.
 # CORES. PyCI 0.6.1 builds the operator and runs the matvec on one core, so a run cannot use more than its angle workers and
 # PyCI threads: about 48 of the 192 cores are busy at most. The node is taken for its memory.
 #
@@ -176,7 +177,7 @@ for i in "${!PIDS[@]}"; do
             if grep -q '^memory' "$CELL/stopped_by_guard" 2>/dev/null; then cp "$CELL/stopped_by_guard" "$CELL/finished"
             elif [[ ! -e $CELL/stopped_by_guard ]]; then echo "$ENDS (stop file written by hand)" > "$CELL/finished"
             fi ;;                                                          # stopped for time: the next job resumes it
-        *energy_lowering_below_threshold|*no_score_left|*no_ground_state) echo "$ENDS" > "$CELL/finished" ;;
+        *energy_lowering_below_threshold|*no_score_left) echo "$ENDS" > "$CELL/finished" ;;
         *) echo "$(basename "$PART_DIR") exit $(cat "$PART_DIR/exit_code" 2>/dev/null)" >> "$CELL/crashed_parts" ;;
     esac
     echo "[$NAME] exit $(cat "$PART_DIR/exit_code" 2>/dev/null): ${ENDS:-no end line (crash, see main.stderr)}"

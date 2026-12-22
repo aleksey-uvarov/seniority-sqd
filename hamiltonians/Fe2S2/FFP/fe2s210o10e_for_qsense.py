@@ -119,9 +119,9 @@ spin_group.add_argument('--rohf0', action='store_true',
                          help='--no-cheating-orbenes target S=0: closed-shell '
                               '(5 doubly-occ + 5 empty, native CASSCF order, no '
                               'orbital optimization). WARNING: pathological -- '
-                              'orbital-energy spread ~4 Ha, mixed sign (same '
-                              'naive-pairing construction test_orbene.py flags '
-                              'as pathological); included for comparison, not '
+                              'orbital-energy spread ~4 Ha, mixed sign (the '
+                              'pathological naive-pairing construction); '
+                              'included for comparison, not '
                               'recommended.')
 args = parser.parse_args()
 NO_CHEATING_ORBENES = args.no_cheating_orbenes

@@ -11,7 +11,7 @@ uncommitted changes: O-70 (thread count, 2026-12-17) and the singlet penalty λ 
 ## How to read it
 
 - **Ids.** `O-n` is an item that is open or was once open. `R-n` is a defect that was already fixed when it was recorded. Ids are
-  permanent and never reused. The next free ids are O-74 and R-63.
+  permanent and never reused. The next free ids are O-75 and R-63.
 - **Status words.** OPEN: not fixed. FIXED: the commit is given. CLOSED: no fix will come (the code was removed, or the owner
   decided). DISPUTED: the records disagree on the cause or on the intended value.
 - **Evidence rule.** An item is a bug only with evidence: a commit, a measurement, a failing test or a reproduction. Design limits
@@ -211,17 +211,71 @@ uncommitted changes: O-70 (thread count, 2026-12-17) and the singlet penalty λ 
 - **Affects.** Nothing in the three reports: their [2Fe-2S] UCJ-SQD rows are in the RHF-basis frame `reopt` (checked in the
   baseline table). **Fix:** refuse `input` in those two cases.
 
-### O-73 A rerun of a pinned block appends to the stored runs the public reports read — OPEN, owner decision (2026-12-20)
+### O-73 A rerun into a stored folder appends the cells the driver's resume key does not find there — OPEN, owner decision (2026-12-20; corrected 2026-12-21)
 
 - **What.** A generated block with `dir` (`sqdlab/config.py`, since `33daea8f8`) writes into the stored folder. `sqdlab/sweep.execute`
-  archives earlier outputs only for the `ucj` stage; the `sample`, `pp` and `full` stages run every planned call, and the driver appends
-  each result (`experiments/parameter_sweep_naive_grid_search.py`, `open(results_file, "a")`). Found by the review of 2026-12-20.
-- **Failure.** `python -m sqdlab.sweep <main study> --all` (or any substring) adds new rows next to the stored ones without a warning.
-  The 14o study plans cells never run, and the two `*_uniform_spin_targeted_final_solve` blocks point into the reference-run folders made
-  by older code. A knob edited in a pinned block keeps the folder name, so its runs mix with the old ones. Since 2026-12-17 the new rows
-  would also be at lambda = 0.2 (O-2 follow-up).
-- **Until fixed.** Copy the folder, or point the block's `dir` at an empty folder, before any rerun. **Fix (proposed):** refuse to run a
-  non-UCJ stage into a folder that already holds results, unless the caller asks to append or archive.
+  launches every planned `sample`, `pp` and `full` call; the driver (`experiments/parameter_sweep_naive_grid_search.py`) then runs only the
+  cells without a `success` row in the call's results directory (`load_completed_configs`, `filter_pending_configs`; key `config_to_key`
+  with the seed, since sqdlab passes `--match-seed`) and appends their rows. The record of 2026-12-20 said every planned cell runs again;
+  it does not. The `ucj` stage archives a failed call's folder and reruns the whole call.
+- **Key.** A sample row's `sds_file` (in `sqdlab.columns.IDENTITY`) changes at every draw: `main_command` ends the name with
+  `uuid4().hex[:8]`, and a redraw with the same seed gives the same determinants under another name. The driver's key leaves it out; a
+  post-processing key keeps the name of the sample it read (`read_from`), which is stable while that sample stands.
+- **Measured (2026-12-21).** Scratch N2 (10e,10o) block, one call of 4 cells, sample and pp stages: a plain rerun launched no `main.py`
+  and left every line and sample file byte-identical; with one sample row deleted, only that cell was redrawn and only its new sample
+  processed; with one pp row deleted, only that post-processing ran, from the same sample, to the same energy. Every generated block of the
+  three studies, run read-only against the stored folders (1,340 driver calls; `joblib.Parallel` replaced by a counter, writes
+  intercepted), would run only: (i) 50 N2 (10e,14o) sample cells the study declares and never ran (values of b and epsilon_1, and two
+  blocks without a folder); (ii) the 25 sample cells of [2Fe-2S] `af_reference_uniform_spin_targeted_final_solve`, whose rows name
+  `fe2s2_10e10o_casscf_FCIDUMP_20260805` while the study plans its byte-identical copy `fe2s2_10e10o_casscf_FCIDUMP` (the key holds the
+  file name; sqdlab's frame holds both); (iii) 57 post-processing cells of the nine first N2 (10e,14o) blocks (`first_runs_of_the_new_loop`),
+  whose samples are symlinks to the arms' `sampled_sds.txt`: that folder's `records_for_sqdlab.py` (2026-11-19) wrote the rows with the
+  link's name, while the driver keys the resolved file (`couples_therapist`: `read_from = sd_file_path.resolve()`, since 2026-02-25).
+  (i) and (iii) are in the extended cut, which whole-study runs skip since 2026-12-21 (`extended_cut = true`); (ii) is the
+  manuscript's [2Fe-2S] fixed-sector list. A knob edited in a pinned block is a new key, so its cells are appended
+  next to the old ones (at lambda = 0.2 since 2026-12-17, O-2 follow-up).
+- **Fixed (2026-12-21, working tree, uncommitted).** The post-processing call took every sample record whose file existed, failed ones
+  included (`matchmaker`). A failed record names its sample file, and `main.write_sampled_sds` writes in place, so a `main.py` killed while
+  writing leaves a truncated file. Reproduced: a sample row marked failed, with half its determinants kept, was post-processed next to its
+  rerun (-109.04416 Ha against -109.04627 Ha), a second sample of one cell that `load._dedupe` keeps (different `sds_file`). `matchmaker`
+  now skips records whose status is not `success`. No stored result changes: none of the 354 failed sample records of the three studies
+  has its file. `sqdlab.load.load_runs` now refuses a cell and replicate with two sample files (it had averaged them as two replicates);
+  the three studies have none (checked 2026-12-21).
+- **Not changed.** A sample row deleted by hand leaves the post-processing row of the old sample next to the new one, which `load`
+  now refuses: delete both, or leave a failed cell to the rerun. A `success` sample whose file is gone is neither
+  redrawn nor post-processed (the pp call prints "SD file not found"); in stored data only a warm-up record, which writes no sample, lacks
+  its file. A skipped cell does not gain outputs a rerun newly asks for (`--export-subspace-ground-states`, `--export-round-history` are
+  not in the key). A failed sample call stops the sweep before any post-processing. The UCJ stage reruns whole calls (its driver writes
+  one CSV per molecule when the call ends). A failed round solve counted as a success: O-75.
+- **Until fixed.** Copy the folder, or point the block's `dir` at an empty folder, before rerunning a block made by older code. **Fix
+  (proposed):** refuse to run a non-UCJ stage into a folder that already holds results, unless the caller asks to append or archive.
+
+### O-74 Parallel cells of one grid call renamed each other's round files — FIXED in the working tree, uncommitted (2026-12-21)
+
+- **What.** `main.py` (since `f1d23ddaf`, 2026-12-18) wrote the per-round files of a threshold-rounds run into `<output_dir>/rounds_so_far/`
+  and swapped that folder in with `os.replace`. The cells of one driver call (`experiments/parameter_sweep_naive_grid_search.py`,
+  `--n-jobs` > 1) share `output_dir`, so two cells ending a round together renamed each other's folder.
+- **Failure.** Seen 2026-12-21 in the lambda 0.2 rerun of the [2Fe-2S] grid: one of 36 cells per call ended with `FileNotFoundError:
+  rounds_so_far.writing -> rounds_so_far`, the call exited 1 and the sweep stopped before post-processing. The run's own outputs of the
+  other cells were complete; a failed cell has none. Single-cell calls and `--n-jobs 1` cannot hit it. Stored runs predate `f1d23ddaf`.
+- **Fix.** One folder per cell, `<output_dir>/rounds_so_far/<export stem>/` (`main.rounds_so_far_dir`), removed with its cell. Check: a 4-cell
+  [2Fe-2S] grid call with `--n-jobs 2` and `--n-jobs 1` succeeds and writes identical CSV and npz outputs apart from the `rebuild_seconds_*`
+  timing columns. The first version also removed the shared parent with the last cell; the review of 2026-12-21 found that this can race
+  another cell's first write (its `makedirs` creates the parent, then the cell's folder), so the empty `rounds_so_far/` now stays.
+  Check: the 4-cell N2 (10e,10o) scratch call of O-73 with `--n-jobs 2` leaves only the empty `rounds_so_far/`, at the same energies; the
+  long resume test (`test_main_end_to_end._outputs`) asserts that the folder is empty.
+
+### O-75 A failed round solve ended the run as a success — FIXED in the working tree, uncommitted (2026-12-21)
+
+- **What.** `utils_sample_reallocation_optimized.adaptive_sample` caught any exception of a round's solve (`MemoryError` included) as a
+  "diag hiccup". Under the threshold policies the run then ended with `stop_reason` `no_ground_state`, wrote its outputs and exited 0, so
+  the driver recorded a success and no rerun redid it; under a fixed number of rounds the next round's adaptation silently fell back to
+  uniform shots.
+- **Fix (owner, 2026-12-21: no silent failures).** A failed solve raises: `main.py` exits non-zero and the cell is recorded as failed,
+  which a rerun redoes. `NO_GROUND_STATE` is gone, and a later round without a ground state to score against raises too.
+  `test_a_round_whose_solve_fails_stops_the_run_with_its_error` checks the raise. No stored run ended so: none of 38,025 stored
+  `round_summary_*` files has `no_ground_state`, and no `diag hiccup` line is in the stored `.log`, `.out`, `.jsonl`, `.stdout` and `.err`
+  files (2026-12-21).
 
 ### 1.3 Owner decisions on code
 

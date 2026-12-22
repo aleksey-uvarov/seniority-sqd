@@ -281,8 +281,8 @@ def test_the_not_squared_admission_score_at_the_root_of_the_threshold_admits_the
             assert h["admission_score"] == pytest.approx(math.sqrt(theirs["admission_score"]), rel=1e-12)
 
 
-def test_a_round_whose_solve_fails_ends_the_run_whatever_the_rounds_rule(h6):
-    """A failed solve ends the run in the loop, even under a rule that never stops it."""
+def test_a_round_whose_solve_fails_stops_the_run_with_its_error(h6):
+    """A failed solve raises out of the loop: the run fails and is rerun, never recorded as ended."""
     args = _args(h6)
     solve, calls = args.diagonalize_fn, []
 
@@ -295,14 +295,13 @@ def test_a_round_whose_solve_fails_ends_the_run_whatever_the_rounds_rule(h6):
     args.diagonalize_fn = solve_failing_in_round_two
     seed = h6["masks"][0]
     uid = h6["tags"][seed][0]
-    _, _, _, summary = sampler.adaptive_sample(
-        [(h6["states"][seed], uid)], None, {uid: 1.0}, sampler.make_en_scorer(args), np.random.default_rng(0), args,
-        adaptation=1.0, n_rounds=None, per_state_seed=5,
-        shots_of_round_fn=policies.shots_of_round_function("fixed_shots_to_highest_scored_state", 3),
-        stop_reason_fn=lambda rows: None)
-    # 3 shots leave determinants of the seed state unseen, so round 2 draws and solves
-    assert [row["stop_reason"] for row in summary] == [None, policies.NO_GROUND_STATE]
-    assert summary[-1]["shots_round"] > 0 and summary[-1]["E0"] is None and len(calls) == 2
+    with pytest.raises(RuntimeError, match="a failed solve"):
+        sampler.adaptive_sample(
+            [(h6["states"][seed], uid)], None, {uid: 1.0}, sampler.make_en_scorer(args), np.random.default_rng(0), args,
+            adaptation=1.0, n_rounds=None, per_state_seed=5,
+            shots_of_round_fn=policies.shots_of_round_function("fixed_shots_to_highest_scored_state", 3),
+            stop_reason_fn=lambda rows: None)
+    assert len(calls) == 2      # 3 shots leave determinants of the seed state unseen, so round 2 draws and solves
 
 
 def test_a_round_past_two_to_the_53_shots_is_split_in_exact_integers():

@@ -295,7 +295,7 @@ def sweep(tmp_path: Path) -> Path:
     # the original pass; a later checkout touched it, so its mtime is the newest of all
     write_jsonl(base / "Results_unknown_stretch" / "param_sweep_results_x_full_scoreren_2026090200.jsonl", [
         record(pp_a, energy=-116.5),
-        record(cfg(**PP, read_from="/elsewhere/sampled_ORPHAN.txt"), energy=-116.4),
+        record(cfg(**PP, read_from="/elsewhere/sampled_ORPHAN.txt", seed=9), energy=-116.4),   # in sampled_A's replicate it is refused
         record(cfg(**PP, read_from=str(base / "sampled_B.txt"), seed=8), energy=-116.3),   # seed disagrees
         record(cfg(**PP, read_from="x", input_molecule="hamiltonians/unknown_FCIDUMP"), energy=-1.0),
     ], datetime(2026, 9, 27, 0, 30, tzinfo=UTC))

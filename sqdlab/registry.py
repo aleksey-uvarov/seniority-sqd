@@ -83,7 +83,7 @@ def read_method(cfg: Config) -> str:
     return str(scorer)
 
 
-# scorers main.py names in its files by a shorter token (main.ADAPTIVE_SAMPLING_SCORER_FILE_TOKENS; a test keeps them equal)
+# scorers main.py names in its files by a shorter token (a copy of main.ADAPTIVE_SAMPLING_SCORER_FILE_TOKENS)
 METHOD_OF_SCORER_FILE_TOKEN = {"res_norm": "residual_norm", "rootresnorm": "residual_norm_not_squared"}
 
 
@@ -235,7 +235,7 @@ class Stem:
 
 # the order of a record or study without one; the driver passes it, since main.py's own default is now fermi_level_distance
 DEFAULT_PAIR_ORDER = "global_energy_lowering"
-# main.py's --ucsf_pair_excitation_order values, copied to keep the numerical code out of this module (a test keeps them equal)
+# main.py's --ucsf_pair_excitation_order values, copied to keep the numerical code out of this module
 PAIR_ORDERS = ("global_energy_lowering", "global_energy_lowering_from_secular_equation", "two_state_lowering_vs_pool_ground_state",
                "diagonal_energy_gap", "two_state_lowering_vs_own_csf", "fermi_level_distance", "uniform_random",
                "two_state_lowering_vs_angle_reference", "three_state_lowering_vs_own_csf_and_angle_reference")
@@ -421,7 +421,7 @@ def _read_orbene_file(cfg: Config) -> str | None:
     return _repo_path(cfg["orbene_input"]) if cfg.get("orbene_input") else None
 
 
-# main.py's file tokens of the admission scorers (utils_sample_reallocation_optimized.SECTOR_ADMISSION_FILE_TOKENS; a test keeps them equal)
+# main.py's file tokens of the admission scorers (a copy of utils_sample_reallocation_optimized.SECTOR_ADMISSION_FILE_TOKENS)
 SECTOR_ADMISSION_SCORER_OF_FILE_TOKEN = {"Dres": "support_residual_norm", "rootDres": "support_residual_norm_not_squared",
                                         "D2state": "two_state_energy_lowering"}
 
@@ -512,9 +512,7 @@ def _read_growth_setting(key: str) -> Callable[[Config], int | None]:
 
 def growth_step_beyond_sector_admission(step: Any, initial_sectors: Any, seniorities: Iterable[int], admission_scorer: Any) -> int | None:
     """``sector_step`` as the runs table holds it: None under sector admission when the step opens every sector at round 2.
-
-    The sweep driver's growth_schedule_beyond_sector_admission is the same rule (a test keeps them equal).
-    """
+    The sweep driver's growth_schedule_beyond_sector_admission is the same rule."""
     if _missing(step):
         return None
     step = parse_int(step)

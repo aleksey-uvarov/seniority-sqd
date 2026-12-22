@@ -312,6 +312,17 @@ def _dedupe(runs: pd.DataFrame, report: LoadReport) -> pd.DataFrame:
     return ordered.drop_duplicates(key, keep="last").sort_index().reset_index(drop=True)
 
 
+def _refuse_two_samples_of_one_replicate(table: pd.DataFrame, kind: str) -> None:
+    """A cell holds one sample per replicate; two (a cell drawn twice) would be averaged as two replicates."""
+    key = [c for c in IDENTITY if c != "sds_file"]
+    twice = table[table.duplicated(key, keep=False)]
+    if len(twice):
+        first = twice.iloc[0]
+        raise ValueError(f"{len(twice)} {kind} rows share a cell and replicate but not a sample file, e.g. {first['condition']} "
+                         f"{first['group']} replicate {first['replicate']}: {sorted(twice[twice.condition == first.condition].sds_file)}; "
+                         "delete the extra rows (or the cell's rows, and rerun it)")
+
+
 def load_runs(study: Study, experiments: list[str] | None = None, *,
               dedupe: bool = True) -> tuple[pd.DataFrame, pd.DataFrame, LoadReport]:
     """(diagonalized rows, sample-only rows, report) of the study's QSENSE experiments, all by default."""
@@ -328,10 +339,12 @@ def load_runs(study: Study, experiments: list[str] | None = None, *,
     table["run_start"] = pd.to_datetime(table["run_start"], utc=True)
     samples = table[table["kind"] == "sample"].reset_index(drop=True)
     runs = table[table["kind"] != "sample"].reset_index(drop=True)
+    _refuse_two_samples_of_one_replicate(samples, "sample")
     if not runs.empty:
         runs = _join_samples(runs, samples, report)
         if dedupe:
             runs = _dedupe(runs, report)
+            _refuse_two_samples_of_one_replicate(runs, "post-processing")
     return runs, samples, report
 
 

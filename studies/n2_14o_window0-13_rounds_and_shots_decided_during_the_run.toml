@@ -72,6 +72,7 @@ cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_202
 replicates = 6
 methods = ["en"]
 suffix = "highest_scored_state_gets_b"
+extended_cut = true
 label = "Highest-scored state gets $b$ shots (A1-A3)"
 
 [experiment.knobs]
@@ -130,6 +131,7 @@ cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_202
 replicates = 6
 methods = ["en"]
 suffix = "highest_scored_state_gets_b_energy_lowering_threshold"
+extended_cut = true
 label = "Highest-scored state gets $b$ shots, $\\epsilon_1$ 1e-4 and 1e-6 Ha (B1-B2)"
 
 [experiment.knobs]
@@ -188,6 +190,7 @@ cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_202
 replicates = 1
 methods = ["en"]
 suffix = "highest_scored_state_gets_b_admission_threshold_1e-7"
+extended_cut = true
 label = "Highest-scored state gets $b$ shots, $\\epsilon_1$ 1e-6 Ha, $\\epsilon_2 = 3.2 \\times 10^{-4}$ Ha (C1-C2)"
 
 [experiment.knobs]
@@ -246,6 +249,7 @@ cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_202
 replicates = 1
 methods = ["en"]
 suffix = "highest_scored_state_gets_b_admission_not_squared"
+extended_cut = true
 label = "Highest-scored state gets $b$ shots, admission by $\\epsilon_2 = 10^{-3}$ Ha (D1)"
 
 [experiment.knobs]
@@ -304,6 +308,7 @@ cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_202
 replicates = 6
 methods = ["residual_norm", "residual_norm_not_squared"]
 suffix = "highest_scored_state_gets_b_residual_norm_scorers"
+extended_cut = true
 label = "Highest-scored state gets $b$ shots (D2-D3)"
 
 [experiment.knobs]
@@ -365,6 +370,7 @@ cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_202
 replicates = 1
 methods = ["en"]
 suffix = "lowest_scored_state_gets_b_with_floor"
+extended_cut = true
 label = "Lowest-scored funded state gets $b$ shots, score floor 1e-6 Ha (A4-A6)"
 
 [experiment.knobs]
@@ -424,6 +430,7 @@ cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_202
 replicates = 1
 methods = ["en"]
 suffix = "lowest_scored_state_gets_b_without_floor"
+extended_cut = true
 label = "Lowest-scored funded state gets $b$ shots, no score floor (A7-A8)"
 
 [experiment.knobs]
@@ -482,6 +489,7 @@ cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_202
 replicates = 1
 methods = ["en"]
 suffix = "lowest_scored_state_gets_b_energy_lowering_threshold"
+extended_cut = true
 label = "Lowest-scored funded state gets $b$ shots, score floor 1e-6 Ha, $\\epsilon_1$ 1e-4 and 1e-6 Ha (B3-B4)"
 
 [experiment.knobs]
@@ -541,6 +549,7 @@ cache_dir = "experiments/number_of_rounds_from_the_energy_lowering_per_round_202
 replicates = 1
 methods = ["residual_norm", "residual_norm_not_squared"]
 suffix = "lowest_scored_state_gets_b_residual_norm_scorers"
+extended_cut = true
 label = "Lowest-scored funded state gets $b$ shots, score floor 1e-3 Ha on the residual norm's square root (D4-D5)"
 
 [experiment.knobs]
@@ -685,6 +694,7 @@ cache_dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/ucsf_cache"
 replicates = 1  # the replicates stored; n2_14o_window0-13_rounds_and_shots_b1e5_b1e6_eps1_1e-5.toml declared [1, 2, 3]
 methods = ["en"]
 suffix = "headline_exact_pt_flat_draws_b_1e5_1e6"
+extended_cut = true
 label = "Flat draws within each state, exact PT, $b = 10^5, 10^6$, $\\epsilon_2 = 10^{-3}$ Ha"
 
 [experiment.knobs]
@@ -746,6 +756,7 @@ cache_dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/ucsf_cache"
 replicates = 3
 methods = ["residual_norm_not_squared"]
 suffix = "headline_residual_norm_b_1e5_1e6"
+extended_cut = true
 label = "Highest-scored state gets $b$ shots"
 
 [experiment.knobs]

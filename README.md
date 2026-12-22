@@ -126,9 +126,22 @@ Seeds follow from the study's `seed_salt`, the system and the replicate, so ever
 
 ```bash
 .venv/bin/python -m sqdlab.sweep  studies/<study>.toml <experiment substring> --dry-run    # list the calls; --stage, --replicates, --only
+.venv/bin/python -m sqdlab.sweep  studies/<study>.toml --all                            # every experiment outside the extended cut
 .venv/bin/python -m sqdlab.report studies/<study>.toml                                     # the whole report
 .venv/bin/python -m sqdlab.report studies/<study>.toml --only figures_and_tables           # redraw from the CSVs of the last report
 ```
+
+To keep the machine busy over many experiments, queue one unit per experiment replicate and let the scheduler start them as cores and memory allow:
+
+```bash
+.venv/bin/python -m sqdlab.scheduler queue <folder> studies/<study>.toml --priority 1 --gb-per-process 7 [--split-groups]
+.venv/bin/python -m sqdlab.scheduler run <folder> --reserved-gb 6 --attempts 2    # touch <folder>/STOP to start nothing new
+```
+
+A unit is done only when its sweep exits 0; a failed or interrupted one starts again, which reruns only its cells without a success row.
+
+`--all` and `queue` skip the experiments with `extended_cut = true` (tuning grids and extensions the manuscript does not use);
+add `--regenerate-extended-cut` to run them too. Naming one experiment to `sqdlab.sweep` runs it.
 
 Three main studies:
 
@@ -148,8 +161,8 @@ Older reports are in `results/*/old_adhoc_and_neg/` and `results/h2o/`; they are
 
 ## Long runs on a cluster
 
-`main.py` writes its own outputs when its rounds end. Since 2026-12-18 a threshold-rounds run that exports round history and subspace ground states also writes the four files a resume reads after every round, into `<output_dir>/rounds_so_far/`; the folder is removed when the run's outputs are written.
-A run killed mid-round (a wall-time limit, the out-of-memory killer) keeps the rounds it finished and resumes from the `round_psi0` file in `rounds_so_far/`.
+`main.py` writes its own outputs when its rounds end. Since 2026-12-18 a threshold-rounds run that exports round history and subspace ground states also writes the four files a resume reads after every round, into `<output_dir>/rounds_so_far/<export stem>/`; that folder is removed when the run's outputs are written (the empty `rounds_so_far/` stays).
+A run killed mid-round (a wall-time limit, the out-of-memory killer) keeps the rounds it finished and resumes from the `round_psi0` file in its `rounds_so_far/<export stem>/`.
 `--file_that_stops_the_rounds` ends the rounds after a given round with every output written.
 `--resume_after_the_rounds_in_round_psi0_file` replays a finished run's rounds from its `round_psi0` file, bit for bit from the per-state seeds, and continues.
 `experiments/ref_scripts/run_fe2s2_22e16o_b_eps2_sweep_trillium.sh` uses both on Trillium for [2Fe-2S] (22e,16o), which is future work: one node per replicate, with `experiments/ref_scripts/guard_rounds_against_wall_time_and_node_memory.py` writing each run's stop file before the wall time or the node's memory would cut a round.

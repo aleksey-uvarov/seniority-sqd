@@ -304,7 +304,7 @@ def rounds_decided_during_the_run_trajectories(study: Study, data: pd.DataFrame,
 
 # the label at a curve's end of each stop_reason (the last round summary row's); no_score_left without a score floor: epsilon_2
 STOP_TEXTS = {'energy_lowering_below_threshold': '$\\epsilon_1$', 'no_score_left': '$\\epsilon_2$', 'no_score_left_floor': 'floor',
-              'no_ground_state': 'solve failed', 'estimated_error_below_threshold': '$\\delta$'}
+              'estimated_error_below_threshold': '$\\delta$'}
 
 
 def stop_reasons(runs: pd.DataFrame) -> pd.Series:

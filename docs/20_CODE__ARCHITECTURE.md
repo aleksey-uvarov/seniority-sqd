@@ -234,7 +234,7 @@ passing them raises `ValueError`.
 | `--shots_per_round_policy` | `even_split_of_total_shots` (code default; `--shots` over the rounds), `fixed_shots_to_highest_scored_state` (the highest-scored state gets b = `--shots_per_round_policy_fixed_shots`, the others in proportion to their scores, round total ceil(b sum s_i / s_max)), `fixed_shots_to_lowest_scored_state` (with `--shots_per_round_policy_score_floor`), `fixed_shots_to_highest_scored_state_only` (only the top state gets b, round total b) |
 
 The two non-default values go together and refuse `--shots` and `--adaptive_n_rounds`. Round 1 gives b shots to each seed state. A round that funds
-no state is recorded with 0 shots and ends the run (`stop_reason = no_score_left`); a failed solve ends it (`no_ground_state`). Under `b_max` the top state can get
+no state is recorded with 0 shots and ends the run (`stop_reason = no_score_left`); a failed solve raises, so the run fails and is rerun (ledger O-75). Under `b_max` the top state can get
 b + 1 shots (a limitation, section 3 of the ledger). The reason of the last round is in `[ROUNDS] rounds=... shots=... stop=...` on stderr. Past 2^40 shots a round is
 split in exact integers (ledger R-53). The scorers the threshold policy refuses and the option rules are `round_policy_option_errors`, called by `main.py` and the driver
 (`SCORERS_WITH_AMPLITUDE_ACCESS`, `SCORERS_BLIND_TO_NEVER_SAMPLED_STATES` are in the same module). File tokens: `_shotsbmax<b>`, `_shotsbtop<b>`, `_shotsbmin<b>[f<floor>]`,
@@ -247,15 +247,17 @@ accepts only 0. `_round_schedule` validates the round budgets before any CSF is 
 **Stopping and resuming.** `--file_that_stops_the_rounds FILE` (`stop_reason_or_a_stop_file`): after each round, a file holding a round number the run has reached (or
 no number) ends the rounds with every output written. The run's own outputs are written only when the rounds end.
 **Round files after every round (2026-12-18).** A threshold-rounds run that exports round history and subspace ground states (`main.writes_the_rounds_so_far`) also writes, after every
-round (`adaptive_sample(on_round_end=...)`), the four files a resume reads (`round_history`, `round_summary`, `scorer_diagnostics`, `round_psi0`) into `<output_dir>/rounds_so_far/`.
-The final export uses the same writer (`write_round_files`). The files go into `rounds_so_far.writing/` and are swapped in, so a kill during the write leaves the previous
-round's set (in `rounds_so_far/`, or in `rounds_so_far.old/` between the two renames). The folder is removed once the run's own outputs are written. A run killed by a signal or a
-wall-time limit keeps it and resumes from its `round_psi0` file. Inside `rounds_so_far/` the last summary row's `stop_reason` is empty unless the run ended there.
+round (`adaptive_sample(on_round_end=...)`), the four files a resume reads (`round_history`, `round_summary`, `scorer_diagnostics`, `round_psi0`) into `<output_dir>/rounds_so_far/<export stem>/`,
+one folder per cell because the parallel cells of a grid call share `output_dir` (O-74).
+The final export uses the same writer (`write_round_files`). The files go into `<export stem>.writing/` and are swapped in, so a kill during the write leaves the previous
+round's set (in the cell's folder, or in `<export stem>.old/` between the two renames). The cell's folder is removed once the run's own outputs are written; the empty `rounds_so_far/`
+stays, since removing it can race another cell's first write. A run killed by a signal or a wall-time limit keeps its folder and resumes from its `round_psi0` file. In that folder the
+last summary row's `stop_reason` is empty unless the run ended there.
 Written because job 3144429 (three [2Fe-2S] (22e,16o) runs, 15 h limit each) was cut in round 10-11 and saved nothing.
 `--resume_after_the_rounds_in_round_psi0_file F`
 (`rounds_of_a_saved_run.py`; needs `--per_state_seeding` and the threshold rounds policy) replays each saved round (admission, shots drawn again from the per-state seeds,
 E0 and psi_0 read, not solved), checks that the replayed bag equals the saved one, then continues from the saved eigenpair. Resumed N2 (10e,10o) runs write every output of the
-uninterrupted run bit for bit, and so does a run killed (SIGKILL) after round 2 or later and resumed from its `rounds_so_far/`; the round files after round k equal those of a run
+uninterrupted run bit for bit, and so does a run killed (SIGKILL) after round 2 or later and resumed from its `rounds_so_far/` folder; the round files after round k equal those of a run
 stopped at round k, except for that last `stop_reason` (`test_main_end_to_end.py`, a long test; the 12 tests of `test_resume_after_the_rounds_of_a_saved_run.py` are at `3f90238c6`). `--residual_couplings_kept_across_rounds_gib` (default 4, per process) keeps each bag
 determinant's couplings to the outside between rounds, with identical results (`residual_outside_bag_across_rounds.py`; ledger O-67).
 
@@ -313,9 +315,17 @@ is added, lowest root of any spin. `[benchmark.hci] eps` is one threshold list o
 ### 3.11 Sweep orchestration and sqdlab - ACTIVE
 
 A study TOML in `studies/` declares systems (frames), experiments (stored data or a knob grid to run) and analyses. A generated experiment may also carry `dir` (with `generate = true`): its folder and name are then that folder's, so a study regenerates runs an earlier study stored. `python -m sqdlab.sweep studies/<s>.toml <experiment substring> [--dry-run --stage {warmup,sample,pp,full,ucj}
---replicates --only]` runs the experiments through `experiments/parameter_sweep_naive_grid_search.py` (subprocess `main.py`, resume and dedup by `config_to_key`, parsers of the stdout/stderr lines) and
+--replicates --only]` runs the experiments through `experiments/parameter_sweep_naive_grid_search.py` (subprocess `main.py`; a rerun runs only the cells without a `success` row in the results directory, keyed by `config_to_key` with the seed, and post-processes only successful sample records (ledger O-73); parsers of the stdout/stderr lines) and
 `experiments/parameter_sweep_standard_sqd.py`. Seeds follow from `seed_salt`, the system and the replicate. Directory layout (`sqdlab/layout.py`): `<experiment>/<group>/replicate_<N>/<method>/Results_<tag>_stretch/[pp_<label>/]`.
-Sweep roots live under `experiments/` and are local only.
+Sweep roots live under `experiments/` and are local only. `sqdlab.sweep --all` and `sqdlab.scheduler queue` skip the experiments with
+`extended_cut = true` (not in the manuscript); those run when named, or with `--regenerate-extended-cut`.
+
+`python -m sqdlab.scheduler queue <folder> <study> --priority P --gb-per-process G [--split-groups]` writes one unit (`sqdlab.sweep <study> <experiment> --replicates r [--only <group>]`)
+per replicate (and group) to `<folder>/queue.jsonl`, refused unless the units make each experiment's whole plan. `run <folder> --reserved-gb R --attempts A` starts units, highest priority first,
+one per experiment at a time (sweep lock): a unit's expected peak (queued, or the largest seen in a unit of the same experiment and group) must fit the budget (memory less R less the running
+units' expected peaks) and the memory available now (vm_stat, less the running units' remaining growth); nothing starts while swap grew by more than 1 GB in 10 min or a `main.py` is paused.
+A unit runs while its sweep or a driver writing its folder lives, and is done only on exit code 0, which a shell wrapper writes to `units/<unit>.attempt<n>.exit` so a restarted scheduler reads it;
+a failed or interrupted unit starts again, up to A attempts in all. The gauges are a `Machine` (macOS only; a Linux one for cluster nodes is not written).
 
 Warm-up: the first stage builds the UCSF cache entry before the runs (`sqdlab.sweep.seed_stage_warmups`; `main.py --build_the_ucsf_cache_entry_only`), one warm-up at a time. The driver itself needs none because of the
 cache locks (3.5). A threshold-policy call refuses `--adaptive-sampling` values other than `true` (it gave `main.py` `--shots None`; ledger R-55). Under the threshold policy a config has no `shots` or
@@ -378,11 +388,11 @@ open-shell patterns (computed, never listed). `sqd.py`: `expected_unique`.
 | `random_cr_sqd.py FCIDUMP --output file.csv [flags]` | random bitstrings with configuration recovery |
 | `hamiltonians/make_fcidump_and_ccsd.py --outname P --mol ... \| --fcidump_file ...` | Hamiltonian and CCSD generation |
 | `experiments/parameter_sweep_naive_grid_search.py`, `experiments/parameter_sweep_standard_sqd.py` | grid sweeps; `--from-samples` reprocesses stored samples |
-| `-m sqdlab.sweep`, `-m sqdlab.report`, `-m sqdlab.prepare_ucj` | studies, reports, UCJ preparation |
+| `-m sqdlab.sweep`, `-m sqdlab.report`, `-m sqdlab.prepare_ucj`, `-m sqdlab.scheduler` | studies, reports, UCJ preparation, a queue of sweep units |
 
 `main.py` contract: the last stdout line is the energy float; `===== unique SDs ======` blocks carry the determinant counts the sweep parses; stderr carries `[TIMING]`, `[SPIN]`, `[THETA]`, `[ROUNDS]`, `[SEED]`,
 `[ROTATION]`, `[CACHE]`. With `--build_the_ucsf_cache_entry_only` the run stops after its cache entry (exit 0, no energy). `--sample_only` writes `sampled_sds_*.txt`; `--read_only` and sweep `--from-samples` solve stored samples.
-`--export_round_history` and `--export_subspace_ground_states` write the per-round files that sqdlab reads (`round_history`, `round_summary`, `round_psi0`, `scorer_diagnostics`); a threshold-rounds run writes them after every round into `rounds_so_far/` too (3.7).
+`--export_round_history` and `--export_subspace_ground_states` write the per-round files that sqdlab reads (`round_history`, `round_summary`, `round_psi0`, `scorer_diagnostics`); a threshold-rounds run writes them after every round into `rounds_so_far/<export stem>/` too (3.7).
 
 ## 5. Conventions that cross files
 

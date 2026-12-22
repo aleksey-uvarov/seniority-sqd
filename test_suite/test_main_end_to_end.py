@@ -185,7 +185,6 @@ def test_main_runs_spin_targeted_solves_end_to_end(tmp_path, adaptive):
     [spin] = re.findall(r"\[SPIN\] <S\^2>=(\S+) .*\(enforced S=0\)", result.stderr)
     assert abs(float(spin)) < 1e-6
     if adaptive:
-        assert "diag hiccup" not in result.stdout
         [summary_file] = glob.glob(str(tmp_path / "round_summary_*.csv"))
         assert "_enrichrounds_spinS0" in summary_file
         assert pd.read_csv(summary_file).E0.notna().all()
@@ -370,6 +369,9 @@ def _outputs(out) -> dict:
     outputs = {}
     for path in glob.glob(str(out / "*")):
         name = os.path.basename(path)
+        if name == "rounds_so_far":
+            assert not os.listdir(path), f"{path} keeps round files after the run's end"     # the parent stays empty (O-74)
+            continue
         if name.endswith(".npz"):
             saved = np.load(path)
             outputs[name] = {key: saved[key].tobytes() for key in saved.files}

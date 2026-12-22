@@ -145,6 +145,7 @@ class Experiment:
     stage_outputs: bool
     groups: tuple[Group, ...] = ()
     export_subspace_ground_states: bool = False    # main.py --export_subspace_ground_states in the sweep's calls
+    extended_cut: bool = False                     # True: not in the manuscript; whole-study runs skip it unless asked
 
     def cell_knobs(self, group: Group, method: str) -> KnobValues:
         """Knob values of one (group, method) driver call: method settings over the experiment's, then the group's, then ``post``."""
@@ -379,7 +380,7 @@ def experiment_name(study: str, systems: tuple[str, ...], frame: str, driver: Dr
 _LEGACY_KEYS = ("dir", "generate", "label", "tags", "driver", "frame", "systems")
 _GENERATED_KEYS = ("label", "tags", "driver", "frame", "system", "systems", "methods", "replicates", "knobs",
                    "method_knobs", "post", "pp_label", "cache_dir", "seed_salt", "resources", "stage_outputs",
-                   "export_subspace_ground_states", "suffix", "generate", "dir")
+                   "export_subspace_ground_states", "suffix", "generate", "dir", "extended_cut")
 
 
 def _parse_tags(raw: Mapping[str, Any], where: str) -> Mapping[str, Any]:
@@ -443,6 +444,7 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
     common = dict(label=entry.get("label"), driver=driver, generate=True, tags=_parse_tags(entry.get("tags", {}), where),
                   frame=entry["frame"], systems=names, replicates=replicates, seed_salt=salt, resources=resources,
                   stage_outputs=bool(entry.get("stage_outputs", study.get("stage_outputs", False))),
+                  extended_cut=bool(entry.get("extended_cut", False)),
                   export_subspace_ground_states=bool(entry.get("export_subspace_ground_states",
                                                                study.get("export_subspace_ground_states", False))))
     if driver == "ucj":

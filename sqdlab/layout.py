@@ -49,7 +49,7 @@ _WORKTREE = re.compile(r"^\.claude/worktrees/[^/]+/")
 
 
 def results_tag(fcidump: Path) -> str:
-    """The driver's folder tag of a geometry, a copy of its ``extract_stretch_distance`` (which imports pyscf); a test keeps them equal."""
+    """The driver's folder tag of a geometry, a copy of its ``extract_stretch_distance`` (which imports pyscf)."""
     parts = Path(fcidump).stem.split("_")
     for part, nxt in zip(parts, parts[1:]):
         if part.isdigit() and nxt.isdigit() and len(nxt) <= 2:

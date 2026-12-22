@@ -35,7 +35,6 @@ import numpy as np
 # why a run of the new policies ended (the last row of its round summary, and main.py's [ROUNDS] line)
 ENERGY_LOWERING_BELOW_THRESHOLD = "energy_lowering_below_threshold"
 NO_SCORE_LEFT = "no_score_left"                 # the next round would fund no state: every score 0, or all below the floor
-NO_GROUND_STATE = "no_ground_state"             # the last round's diagonalization failed: nothing to score the next round against
 STOP_FILE = "stop_file"                         # main.py --file_that_stops_the_rounds: stopped by hand, with every output
 
 # The most shots one round can draw: numpy's multinomial count is an int64
@@ -121,7 +120,7 @@ def shots_of_round_with_fixed_shots_to_highest_scored_state_only(
 def stop_reason_energy_lowering_below_threshold(round_summary: Sequence[Dict[str, Any]], threshold: float) -> Optional[str]:
     """After round r >= 2: ENERGY_LOWERING_BELOW_THRESHOLD when E0_{r-1} - E0_r < ``threshold`` (Ha). Round 1 never ends a
     run: no energy exists before it (the sketch sets E^(0) = 0, which gives the same for every negative energy). Every row
-    has an E0: adaptive_sample ends a run without one first (NO_GROUND_STATE)."""
+    has an E0: adaptive_sample raises on a round without one."""
     if len(round_summary) < 2:
         return None
     lowering = round_summary[-2]["E0"] - round_summary[-1]["E0"]
