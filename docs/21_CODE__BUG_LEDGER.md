@@ -589,7 +589,7 @@ One row per item. Pitfalls an agent could repeat are spelled out. Dates are fix 
 | O-69 | PyCI operator builds held 3-4× the operator (7.7 GB for a 2.49 GB operator) | reserved room (`new_pyci_operator_without_growth_copies`, `6c3ccd5e1`) for the subspace solves; the rest is open (O-68, O-69) | none |
 | O-72 | the test suite was too large to read and maintain (about 1,450 tests, 14 min, 18 standing failures) | FIXED 2026-12-20, committed in `ba33328a2` (2026-12-21): 174 tests in 10 files by subsystem, 164 by default (about 46 s); 31 dense checks of the `but_why` notebook library put back in 7 files the same day (197 by default, about 45 s, with one 2-case orbital-energy test restored) and 10 long ones behind `--include-long-tests` (about 110 s); `test_suite/README.md` gives each test's reason and time. The old suite is at `3f90238c6`. The untracked `test_but_why_lib.py` and `test_determinant_set_comparison.py` moved to their local experiment folders | none |
 
-### O-2 follow-up: the singlet penalty λ went from 1 to 0.2 Ha (2026-12-17) — stored states re-diagonalized; the runs were not re-run
+### O-2 follow-up: the singlet penalty λ went from 1 to 0.2 Ha (2026-12-17) — stored states re-diagonalized; the manuscript's runs repeated at λ = 0.2 (2026-12-21..22)
 
 - **What changed.** `SPIN_PENALTY_HA` is 0.2 Ha. The singlet-targeted solve and the baselines' soft singlet constraint
   (`standard_sqd.DEFAULT_SOFT_SINGLET_PENALTY` = 0.2) now share λ. They are different problems. A SQuAD bag is closed under Ŝ²,
@@ -610,8 +610,21 @@ One row per item. Pitfalls an agent could repeat are spelled out. Dates are fix 
 
   So each stored bag, re-diagonalized at λ = 0.2, gives back its stored state and energy. The runs were not re-run: the solve after
   each round feeds the next round's admission, angles and shot allocation, and none of that was recomputed at λ = 0.2. Whether a run
-  at λ = 0.2 takes the same rounds is therefore not tested here; the owner's rerun of the reports at λ = 0.2 (2026-12-18, results not
-  yet committed) is that test.
+  at λ = 0.2 takes the same rounds is therefore not tested here; the rerun below (2026-12-21..22) is that test.
+- **Runs repeated at λ = 0.2 (2026-12-21..22; `results/spin_penalty_0.2_rerun_2026-12-21/`, local).** Every generated block of the
+  [2Fe-2S] study and the N2 blocks of manuscript Figs. 2, 3, 6 and 9 ran again from scratch with empty UCSF caches (188 units, all exit 0).
+  Of 5,527 cells matched to the stored λ = 1 runs, 4,460 take the same trajectory (rounds, determinants, shots): before the rotation
+  |ΔE| ≤ 1e-12 Ha, after it ≤ 1e-10 Ha when converged and ≤ 1.3e-5 Ha when not. The other 1,068 diverge discretely from round 2-6
+  (shot rounding, another sampled determinant, a round more or fewer) with no systematic sign; the largest change is +9.3e-5 Ha
+  (14o headline, 2.50 Å, replicate 2, 21 → 17 rounds). Plotted means move by less than one standard deviation for N2 (10o and 14o)
+  and by at most 1.7e-6 Ha for [2Fe-2S]. Every final state is a singlet (|⟨S²⟩| ≤ 5e-14 before and after the rotation). Three
+  [2Fe-2S] and N2 10o cells that today's code reproduces bit for bit at λ = 1 change at λ = 0.2, so λ is the cause there; the 14o
+  cells were not replayed at λ = 1, so code changes since the stored 14o runs are not excluded. Comparison:
+  `comparison_lambda_1_vs_0.2/` (`compare.py`, `summary.md`, `changed_cells.csv`).
+- **Manuscript figures redrawn from the rerun (2026-12-22).** Figs. 2-9 in the three caption reports under `results/` (each report's
+  README lists them). Figs. 4, 5 and 6 are pixel-identical to the λ = 1 versions; in the others a mean moves by less than one SD
+  (N2) or at most 1.7e-6 Ha ([2Fe-2S]). Every other figure, csv file and table of those reports still comes from the λ = 1 runs;
+  the blocks outside the manuscript (N2 10o grids, 12,702 cells; 14o, 226 cells) were not rerun.
 - **The orbital optimization is not λ-independent step by step, though the singlet is.** ARPACK stops at its tolerance (1e-8), so a
   different λ returns the state with an error of about 5e-8 (‖Δψ‖ in two [2Fe-2S] bags). The energy, second order, agrees to 1e-13, and
   1 − overlap is about 1e-15, which hides it. The rotation takes the vector's RDMs at first order, and its macro-iterations (20; most

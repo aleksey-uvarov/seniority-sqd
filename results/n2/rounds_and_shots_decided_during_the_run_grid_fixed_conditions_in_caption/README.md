@@ -2,6 +2,12 @@
 
 Configuration: `n2_10o_rounds_and_shots_decided_during_the_run_grid.toml`.
 
+## Manuscript figures drawn from the λ = 0.2 rerun (2026-12-22)
+
+The singlet penalty λ of the targeted solve went from 1.0 to 0.2 Ha on 2026-12-17 (`8f2a83e47`). The manuscript figures listed here were drawn again from the runs repeated at λ = 0.2 (`results/spin_penalty_0.2_rerun_2026-12-21/`, local; ledger, O-2 follow-up). Their captions name the rerun's study copy and sweep commits. Every other figure, the csv files, the tables and the compiled `*_all_figures.pdf` still come from the λ = 1.0 runs.
+
+- Fig. 6: [n2_10o10e_expandingsectors_scorers_exact_pt_residual_norm_and_uniform_admission_above_1e_3_ha_2.50_vs_dimension_and_shots_en_csf](figures/hyperparameter_tuning/n2_10o10e_expandingsectors_scorers_exact_pt_residual_norm_and_uniform_admission_above_1e_3_ha_2.50_vs_dimension_and_shots_en_csf.pdf)
+
 Reference curve: the stored final study's headline (sector admission at $\epsilon_2 = 10^{-3}$ Ha from {0}, states built at admission, $\psi_0$ angles capped at $\pi/5$, Fermi-distance pair order, exact PT without amplitude access, $N$ fixed, R = 5, final analytical rotation (20)).
 
 

@@ -2,6 +2,20 @@
 
 Configuration: `fe2s2_10o_rounds_and_shots_decided_during_the_run_grid.toml`.
 
+## Manuscript figures drawn from the λ = 0.2 rerun (2026-12-22)
+
+The singlet penalty λ of the targeted solve went from 1.0 to 0.2 Ha on 2026-12-17 (`8f2a83e47`). The manuscript figures listed here were drawn again from the runs repeated at λ = 0.2 (`results/spin_penalty_0.2_rerun_2026-12-21/`, local; ledger, O-2 follow-up). Their captions name the rerun's study copy and sweep commits. Every other figure, the csv files, the tables and the compiled `*_all_figures.pdf` still come from the λ = 1.0 runs.
+
+- Fig. 4: [fe2s2_10o10e_expandingsectors_highest_scored_state_gets_b_exact_pt_admission_above_1e_3_ha_vs_shots_en_csf](figures/benchmark/fe2s2_10o10e_expandingsectors_highest_scored_state_gets_b_exact_pt_admission_above_1e_3_ha_vs_shots_en_csf.pdf)
+
+- Fig. 5: [fe2s2_10o10e_expandingsectors_highest_scored_state_gets_b_exact_pt_admission_above_1e_3_ha_vs_dimension_no_inset_en_csf](figures/benchmark/fe2s2_10o10e_expandingsectors_highest_scored_state_gets_b_exact_pt_admission_above_1e_3_ha_vs_dimension_no_inset_en_csf.pdf)
+
+- Fig. 7: [fe2s2_10o10e_expandingsectors_stopping_points_dense_exact_pt_vs_shots_en_csf](figures/hyperparameter_tuning/fe2s2_10o10e_expandingsectors_stopping_points_dense_exact_pt_vs_shots_en_csf.pdf)
+
+- Fig. 8a: [fe2s2_10o10e_expandingsectors_ablation_of_the_method_admission_above_1e_3_ha_vs_dimension_en_csf](figures/ablations/fe2s2_10o10e_expandingsectors_ablation_of_the_method_admission_above_1e_3_ha_vs_dimension_en_csf.pdf)
+
+- Fig. 8b: [fe2s2_10o10e_expandingsectors_ablation_of_the_method_admission_above_1e_3_ha_vs_shots_en_csf](figures/ablations/fe2s2_10o10e_expandingsectors_ablation_of_the_method_admission_above_1e_3_ha_vs_shots_en_csf.pdf)
+
 Reference curve: the stored final study's headline (sector admission at $\epsilon_2 = 10^{-3}$ Ha from {10}, states built at admission, $\psi_0$ angles capped at $\pi/5$, Fermi-distance pair order, exact PT without amplitude access, $N$ fixed, R = 5, final analytical rotation (20)).
 
 
