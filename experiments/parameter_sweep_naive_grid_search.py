@@ -24,19 +24,17 @@ from joblib.externals.loky import get_reusable_executor
 # this script's own directory on sys.path[0] by default.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from rotation_stderr_format import parse_rotation_info_from_stderr  # noqa: E402
+from code_fingerprint import code_fingerprint  # noqa: E402
 from en_csf_angle_options import (  # noqa: E402
     DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE,
-    DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE,
     DEFAULT_EN_CSF_ANGLE_REFERENCE,
     EN_CSF_ANGLE_CAP,
     EN_CSF_ANGLE_CAP_MAGNITUDES,
     EN_CSF_ANGLE_DONOR_SOURCE_OF_STATES_BUILT_AT_ADMISSION,
     EN_CSF_ANGLE_REFERENCES,
     current_en_csf_angle_cap_magnitude,
-    current_en_csf_angle_donor_source,
     current_en_csf_angle_reference,
     en_csf_angle_option_errors,
-    recorded_en_csf_angle_cap,
 )
 from ucsf_pair_excitation_orders import SELECT_IA_PAIRS_ENERGY_LOOP_ORDER, UCSF_PAIR_EXCITATION_ORDERS
 from adaptive_round_policies import (  # noqa: E402
@@ -48,6 +46,9 @@ from adaptive_round_policies import (  # noqa: E402
     shots_file_tag,
 )
 from seed_reference_name import name_errors as seed_reference_name_errors  # noqa: E402
+
+# the code this driver and its main.py run; every row records it, and a results directory holds the rows of one code
+CODE_FINGERPRINT = code_fingerprint([Path(__file__).resolve().parent.parent / 'main.py', Path(__file__).resolve()])
 
 # main.py --rounds_policy, --rounds_policy_energy_lowering_threshold, --shots_per_round_policy and its two settings
 # (adaptive_round_policies, 2026-11-19): config keys and main.py flags
@@ -527,8 +528,7 @@ def generate_parameter_grid(molecule_path, param_ranges, orbene_input: str = Non
             config['orbene_source'] = str(orbene_source)
         if cache_dir is not None:
             config['cache_dir'] = str(cache_dir)
-        # the pi/4 cap rule of the main.py this driver runs (en_csf_angle_options; bug ledger O-31): records without it were
-        # made under an older rule, so config_to_key keeps them apart
+        # the pi/4 cap rule of the main.py this driver runs (en_csf_angle_options; bug ledger O-31), recorded for sqdlab
         if config.get('pair_amplitude_source') == 'en-csf':
             config['en_csf_angle_cap'] = EN_CSF_ANGLE_CAP
         # likewise the donor source of psi_0-referenced angles: main.py's option until 2026-11-18, since then the sectors
@@ -832,16 +832,17 @@ def run_single_experiment(config: Dict[str, Any], results_dir: Optional[str] = N
 
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, cwd=workspace_dir, timeout=timeout_s)
-        return record_of_run(config, result.returncode, result.stdout, result.stderr, time.time() - start_time,
-                             f'sampled_sds_{unique_id_for_this_run}.txt' if config.get('sample_only') else None,
-                             unique_id_for_this_run)
+        record = record_of_run(config, result.returncode, result.stdout, result.stderr, time.time() - start_time,
+                               f'sampled_sds_{unique_id_for_this_run}.txt' if config.get('sample_only') else None,
+                               unique_id_for_this_run)
     except Exception as e:
-        return {
-            'config': config, 
-            'status': 'error', 
+        record = {
+            'config': config,
+            'status': 'error',
             'error': str(e),
             'execution_time': time.time() - start_time
         }
+    return {**record, 'code_fingerprint': CODE_FINGERPRINT}
 
 
 # the studies (results directories or molecules) already warned about an undeclared pair order, once per process
@@ -1283,23 +1284,6 @@ def analyze_results(results):
     print(f"{'='*60}\n")
 
 
-def growth_schedule_beyond_sector_admission(config):
-    """Whether a config of sector admission also has a growth schedule that holds sectors back: a recorded sector_step that
-    does not open every seniority of the run at round 2 from its initial sectors (runs until 2026-11-17, whose candidates
-    were then the open sectors' pre-built states). False without a recorded step, and for a step that opens them all, which
-    is what sector admission alone does. sqdlab.registry.growth_step_beyond_sector_admission is the same rule for the runs
-    table."""
-    step = config.get('sector_step')
-    seniorities = config.get('seniorities') or (range(0, config['max_seniority'] + 1, 2)
-                                                if config.get('max_seniority') is not None else None)
-    if step is None or config.get('initial_sectors') is None:
-        return False
-    if seniorities is None:
-        return True      # the seniorities are not recorded: the step is kept as it is
-    initial = [int(sector) for sector in str(config['initial_sectors']).split('-')]
-    return not all(any(abs(int(sector) - seed) <= int(step) for seed in initial) for sector in seniorities)
-
-
 def config_to_key(config, include_seed=False):
     """Convert a config dict to a hashable key for comparison.
 
@@ -1336,56 +1320,12 @@ def config_to_key(config, include_seed=False):
               'input_molecule': Path(config['input_molecule']).name if config.get('input_molecule') else None,
               'read_from': Path(config['read_from']).name if config.get('read_from') else None}
     key_params.append('read_from')
-    # Growth rows written before --gradual_sector_growth (2026-10-07) switched it on through initial_sectors alone, and
-    # main.py then defaulted sector_expansions (retired since) and sector_step to 2: fill them, so the two TOML forms of
-    # such a row (settings omitted or written out) key alike. Those rows have no sector admission (2026-10-14).
-    if (config.get('initial_sectors') is not None and 'gradual_sector_growth' not in config
-            and config.get('sector_admission_scorer') is None):
-        config = {**config, 'gradual_sector_growth': True,
-                  **{k: 2 for k in ('sector_expansions', 'sector_step') if config.get(k) is None}}
-    # Sector admission: the rows made until 2026-11-17 carry the growth schedule that was its envelope, the rows made since
-    # (main.py has no schedule any more) carry none. A schedule that opened every seniority at round 2 is no schedule, so
-    # such a row and a row without one are the same run and key alike.
-    if config.get('sector_admission_scorer') is not None and not growth_schedule_beyond_sector_admission(config):
-        config = {**config, 'gradual_sector_growth': None, 'sector_step': None}
-    # Keys added after results already exist: False and absent (rows written
-    # before the key existed) mean the same run, so both map to None --
-    # otherwise every pre-existing row would look pending.
-    falsy_as_none = {'enrich_between_rounds', 'enforce_spin_symmetry', 'per_state_seeding', 'flat_sampling_within_each_state',
-                     'exploration_first_round', 'gradual_sector_growth', 'build_the_ucsf_cache_entry_only'}
-    # en-csf angle options (en_csf_angle_options): legacy values map to the current ones, and the default and absent (rows
-    # written before the option) are one run. The cap rule (en_csf_angle_cap, 2026-10-20) of an en-csf row: recorded, or
-    # the legacy one its reference value implies; rows of different rules are different runs.
-    if config.get('pair_amplitude_source') == 'en-csf':
-        config = {**config, 'en_csf_angle_cap': recorded_en_csf_angle_cap(config.get('en_csf_angle_cap'),
-                                                                          config.get('en_csf_angle_reference'))}
-    if config.get('en_csf_angle_reference') is not None:
-        reference = current_en_csf_angle_reference(config['en_csf_angle_reference'])
-        config = {**config, 'en_csf_angle_reference': None if reference == DEFAULT_EN_CSF_ANGLE_REFERENCE else reference}
-    if config.get('en_csf_angle_donor_source') is not None:      # recorded, never requested (generate_parameter_grid)
-        donor_source = current_en_csf_angle_donor_source(config['en_csf_angle_donor_source'])
-        config = {**config, 'en_csf_angle_donor_source': None if donor_source == DEFAULT_EN_CSF_ANGLE_DONOR_SOURCE
-                  else donor_source}
-    # the cap magnitude (2026-11-11): pi/4 and absent (rows written before the option) are one run
-    if config.get('en_csf_angle_cap_magnitude') is not None:
-        cap_magnitude = current_en_csf_angle_cap_magnitude(config['en_csf_angle_cap_magnitude'])
-        config = {**config, 'en_csf_angle_cap_magnitude': None if cap_magnitude == DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE
-                  else cap_magnitude}
-    # the pair order (2026-11-15): the energy loop's and absent (rows written before the option) are one run
-    if config.get('ucsf_pair_excitation_order') == SELECT_IA_PAIRS_ENERGY_LOOP_ORDER:
-        config = {**config, 'ucsf_pair_excitation_order': None}
-    # the default rounds and shots-per-round policies (2026-11-19) and absent (rows written before the options) are one run
-    if config.get('rounds_policy') == DEFAULT_ROUNDS_POLICY:
-        config = {**config, 'rounds_policy': None}
-    if config.get('shots_per_round_policy') == DEFAULT_SHOTS_PER_ROUND_POLICY:
-        config = {**config, 'shots_per_round_policy': None}
     def _hashable(v):
         # 'seniorities' is a tuple in freshly-generated configs but comes back
         # as an unhashable JSON list when a config is round-tripped through a
         # JSONL results file (json.loads has no tuple type).
         return tuple(v) if isinstance(v, list) else v
-    return tuple(_hashable((config.get(k) or None) if k in falsy_as_none else config.get(k, None))
-                 for k in key_params)
+    return tuple(_hashable(config.get(k, None)) for k in key_params)
 
 
 def _results_files_next_to(results_file):
@@ -1397,11 +1337,8 @@ def _results_files_next_to(results_file):
     return [f for f in candidate_files if f.exists()]
 
 
-def en_csf_angle_cap_rules_of_sampling_records(results_file, of=lambda config: recorded_en_csf_angle_cap(
-        config.get('en_csf_angle_cap'), config.get('en_csf_angle_reference'))):
-    """The pi/4 cap rules (en_csf_angle_options.recorded_en_csf_angle_cap) of the en-csf records that sampled (not
-    read_only) in ``results_file``'s directory; with ``of``, that value of each such record instead (e.g. its cap
-    magnitude)."""
+def values_of_sampling_records(results_file, of):
+    """``of`` of each en-csf record that sampled (not read_only) in ``results_file``'s directory (e.g. its cap magnitude)."""
     rules = set()
     for path in _results_files_next_to(results_file):
         with open(path) as f:
@@ -1421,7 +1358,8 @@ def load_completed_configs(results_file, include_seed=False):
     Scans all JSONL files in the same directory as ``results_file``, regardless
     of filename prefix.  This ensures that re-runs with a different sweep
     descriptor (e.g. an expanded shots range) still pick up previously
-    completed configurations and avoid redundant work.
+    completed configurations and avoid redundant work. Exits when a row there
+    was written by other code (another CODE_FINGERPRINT, or none).
 
     Returns:
         tuple: (completed_set, failed_set) where
@@ -1444,12 +1382,17 @@ def load_completed_configs(results_file, include_seed=False):
         for f in sorted(existing_files):
             print(f"  - {f.name}")
 
+    other_code = {}
     for candidate in existing_files:
         with open(candidate, 'r') as f:
             for line_num, line in enumerate(f, 1):
                 if line.strip():
                     try:
                         result = json.loads(line)
+                        if result.get('code_fingerprint') != CODE_FINGERPRINT:
+                            fingerprint = str(result.get('code_fingerprint'))
+                            other_code[fingerprint] = other_code.get(fingerprint, 0) + 1
+                            continue
                         config_key = config_to_key(result['config'], include_seed=include_seed)
                         if result.get('status') == 'success':
                             completed.add(config_key)
@@ -1458,13 +1401,17 @@ def load_completed_configs(results_file, include_seed=False):
                     except json.JSONDecodeError as e:
                         print(f"Warning: Skipping malformed line {line_num} in {candidate.name}: {e}")
                     except (ValueError, TypeError) as e:
-                        # e.g. an en-csf angle option value this code does not know (another branch's driver): skipping it
-                        # could leave nothing completed and truncate the file another driver still appends to
                         sys.exit(f"{candidate}: line {line_num} holds a record this driver cannot read ({e}); "
                                  "use another output directory or this record's code")
                     except KeyError as e:
                         print(f"Warning: Skipping line {line_num} in {candidate.name} missing 'config': {e}")
 
+    if other_code:
+        written_by = ', '.join(f"{n} without a fingerprint (written before 2026-12-21)" if fp == 'None' else f"{n} of code {fp}"
+                               for fp, n in other_code.items())
+        sys.exit(f"{Path(results_file).parent} holds rows of other code ({written_by}); this code is {CODE_FINGERPRINT}. "
+                 "A results directory holds the rows of one code: use a fresh output directory (sweep root), "
+                 "or check out the code that wrote them.")
     print(f"Found {len(completed)} successful and {len(failed)} failed configurations.")
     return completed, failed
 
@@ -2727,18 +2674,9 @@ if __name__ == "__main__":
         # CRASH RECOVERY: Check for existing results
         # ============================================
         completed_configs, failed_configs = load_completed_configs(str(results_file), include_seed=match_seed)
-        # en-csf runs under the current pi/4 cap rule must not share a results directory (and file names) with runs
-        # made under an older one (bug ledger O-31; owner 2026-10-20: fresh sweep roots). It sees finished records
-        # only: a driver of the old code still running in the same directory is not detected.
-        other_cap_rules = en_csf_angle_cap_rules_of_sampling_records(str(results_file)) - {EN_CSF_ANGLE_CAP}
-        if other_cap_rules and any(c.get('pair_amplitude_source') == 'en-csf' and not c.get('read_only')
-                                   for c in distance_configs):
-            sys.exit(f"{results_dir} holds en-csf runs made under the pi/4 cap rule(s) {sorted(other_cap_rules)}; "
-                     f"runs under the current rule ({EN_CSF_ANGLE_CAP}) would overwrite their files. Use a fresh "
-                     "output directory (sweep root).")
-        # likewise one cap magnitude per directory (main.py's file names carry no token for it)
+        # one cap magnitude per directory (main.py's file names carry no token for it)
         magnitude_of = lambda c: current_en_csf_angle_cap_magnitude(c.get('en_csf_angle_cap_magnitude'))
-        magnitudes = (en_csf_angle_cap_rules_of_sampling_records(str(results_file), of=magnitude_of)
+        magnitudes = (values_of_sampling_records(str(results_file), magnitude_of)
                       | {magnitude_of(c) for c in distance_configs
                          if c.get('pair_amplitude_source') == 'en-csf' and not c.get('read_only')})
         if len(magnitudes) > 1:
@@ -2747,7 +2685,7 @@ if __name__ == "__main__":
         # likewise one pair order (and seed) per directory (main.py's file names carry no token for it either)
         order_of = lambda c: (c.get('ucsf_pair_excitation_order') or SELECT_IA_PAIRS_ENERGY_LOOP_ORDER,
                               c.get('ucsf_pair_excitation_order_seed'))
-        pair_orders = (en_csf_angle_cap_rules_of_sampling_records(str(results_file), of=order_of)
+        pair_orders = (values_of_sampling_records(str(results_file), order_of)
                        | {order_of(c) for c in distance_configs if not c.get('read_only')})
         if len(pair_orders) > 1:
             sys.exit(f"{results_dir} would hold runs of several UCSF pair orders {sorted(map(str, pair_orders))}, whose "

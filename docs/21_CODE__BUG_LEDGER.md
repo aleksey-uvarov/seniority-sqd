@@ -211,7 +211,7 @@ uncommitted changes: O-70 (thread count, 2026-12-17) and the singlet penalty λ 
 - **Affects.** Nothing in the three reports: their [2Fe-2S] UCJ-SQD rows are in the RHF-basis frame `reopt` (checked in the
   baseline table). **Fix:** refuse `input` in those two cases.
 
-### O-73 A rerun into a stored folder appends the cells the driver's resume key does not find there — OPEN, owner decision (2026-12-20; corrected 2026-12-21)
+### O-73 A rerun into a stored folder appends the cells the driver's resume key does not find there — FIXED (2026-12-20; corrected 2026-12-21; fix committed 2026-12-22)
 
 - **What.** A generated block with `dir` (`sqdlab/config.py`, since `33daea8f8`) writes into the stored folder. `sqdlab/sweep.execute`
   launches every planned `sample`, `pp` and `full` call; the driver (`experiments/parameter_sweep_naive_grid_search.py`) then runs only the
@@ -234,7 +234,7 @@ uncommitted changes: O-70 (thread count, 2026-12-17) and the singlet penalty λ 
   (i) and (iii) are in the extended cut, which whole-study runs skip since 2026-12-21 (`extended_cut = true`); (ii) is the
   manuscript's [2Fe-2S] fixed-sector list. A knob edited in a pinned block is a new key, so its cells are appended
   next to the old ones (at lambda = 0.2 since 2026-12-17, O-2 follow-up).
-- **Fixed (2026-12-21, working tree, uncommitted).** The post-processing call took every sample record whose file existed, failed ones
+- **Fixed (2026-12-21; committed in 517de4051).** The post-processing call took every sample record whose file existed, failed ones
   included (`matchmaker`). A failed record names its sample file, and `main.write_sampled_sds` writes in place, so a `main.py` killed while
   writing leaves a truncated file. Reproduced: a sample row marked failed, with half its determinants kept, was post-processed next to its
   rerun (-109.04416 Ha against -109.04627 Ha), a second sample of one cell that `load._dedupe` keeps (different `sds_file`). `matchmaker`
@@ -247,10 +247,17 @@ uncommitted changes: O-70 (thread count, 2026-12-17) and the singlet penalty λ 
   its file. A skipped cell does not gain outputs a rerun newly asks for (`--export-subspace-ground-states`, `--export-round-history` are
   not in the key). A failed sample call stops the sweep before any post-processing. The UCJ stage reruns whole calls (its driver writes
   one CSV per molecule when the call ends). A failed round solve counted as a success: O-75.
-- **Until fixed.** Copy the folder, or point the block's `dir` at an empty folder, before rerunning a block made by older code. **Fix
-  (proposed):** refuse to run a non-UCJ stage into a folder that already holds results, unless the caller asks to append or archive.
+- **Fixed (2026-12-21, owner; committed 2026-12-22).** The key held no code version, and mapped rows written before a setting
+  existed onto its current default (growth before 2026-10-07, the growth schedule of sector admission until 2026-11-17, booleans added
+  later, the en-csf cap rule, references and donor sources, the cap magnitude, the pair order, the default rounds and shots policies), so
+  rows of older code counted as done. Every row now records `code_fingerprint` (`code_fingerprint.py`: SHA-256 of the syntax trees,
+  without docstrings, of `main.py`, the driver and every repository module they import; comments, spacing and docstrings do not change
+  it), and `load_completed_configs` exits when the results directory holds a row of another fingerprint or none. The mappings, and the
+  cap-rule directory check they made necessary, are removed; the studies in `studies/legacy_reference_runs/` and
+  `studies/old_adhoc_and_neg/` name `7dde400c6`, the last pushed commit that has them. The loader still reads old rows
+  (`sqdlab.registry`).
 
-### O-74 Parallel cells of one grid call renamed each other's round files — FIXED in the working tree, uncommitted (2026-12-21)
+### O-74 Parallel cells of one grid call renamed each other's round files — FIXED (2026-12-21; committed in 517de4051)
 
 - **What.** `main.py` (since `f1d23ddaf`, 2026-12-18) wrote the per-round files of a threshold-rounds run into `<output_dir>/rounds_so_far/`
   and swapped that folder in with `os.replace`. The cells of one driver call (`experiments/parameter_sweep_naive_grid_search.py`,
@@ -265,7 +272,7 @@ uncommitted changes: O-70 (thread count, 2026-12-17) and the singlet penalty λ 
   Check: the 4-cell N2 (10e,10o) scratch call of O-73 with `--n-jobs 2` leaves only the empty `rounds_so_far/`, at the same energies; the
   long resume test (`test_main_end_to_end._outputs`) asserts that the folder is empty.
 
-### O-75 A failed round solve ended the run as a success — FIXED in the working tree, uncommitted (2026-12-21)
+### O-75 A failed round solve ended the run as a success — FIXED (2026-12-21; committed in 517de4051)
 
 - **What.** `utils_sample_reallocation_optimized.adaptive_sample` caught any exception of a round's solve (`MemoryError` included) as a
   "diag hiccup". Under the threshold policies the run then ended with `stop_reason` `no_ground_state`, wrote its outputs and exited 0, so
