@@ -623,8 +623,14 @@ One row per item. Pitfalls an agent could repeat are spelled out. Dates are fix 
   `comparison_lambda_1_vs_0.2/` (`compare.py`, `summary.md`, `changed_cells.csv`).
 - **Manuscript figures redrawn from the rerun (2026-12-22).** Figs. 2-9 in the three caption reports under `results/` (each report's
   README lists them). Figs. 4, 5 and 6 are pixel-identical to the λ = 1 versions; in the others a mean moves by less than one SD
-  (N2) or at most 1.7e-6 Ha ([2Fe-2S]). Every other figure, csv file and table of those reports still comes from the λ = 1 runs;
-  the blocks outside the manuscript (N2 10o grids, 12,702 cells; 14o, 226 cells) were not rerun.
+  (N2) or at most 1.7e-6 Ha ([2Fe-2S]). Every other figure, csv file and table of the [2Fe-2S] and 14o reports still comes from the
+  λ = 1 runs; the N2 10o report was regenerated whole on 2026-12-23 (next item). The 14o blocks outside the manuscript (226 cells)
+  were not rerun.
+- **N2 10o completed, report regenerated (2026-12-23).** The nine N2 10o blocks outside the manuscript (12,702 cells, 61 units) ran at
+  λ = 0.2 on 2026-12-22..23, all exit 0. Over all 13,578 N2 10o cells, 11,072 take the same trajectory and pass the tolerances; 2,400
+  diverge discretely (largest 5.3e-5 Ha) and 106 keep the trajectory but their unconverged rotation lands up to 4.5e-5 Ha away, above
+  the 1e-5 Ha tolerance. Of 1,944 plotted conditions none moves by more than one SD (largest 0.26 SD, 8.8e-6 Ha). The tracked caption
+  report `results/n2/rounds_and_shots_decided_during_the_run_grid_fixed_conditions_in_caption/` was regenerated whole from the rerun.
 - **The orbital optimization is not λ-independent step by step, though the singlet is.** ARPACK stops at its tolerance (1e-8), so a
   different λ returns the state with an error of about 5e-8 (‖Δψ‖ in two [2Fe-2S] bags). The energy, second order, agrees to 1e-13, and
   1 − overlap is about 1e-15, which hides it. The rotation takes the vector's RDMs at first order, and its macro-iterations (20; most
