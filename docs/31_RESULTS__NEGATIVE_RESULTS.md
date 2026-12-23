@@ -8,7 +8,7 @@ are cheap to read; "unchecked" marks a number whose source was not read.
 
 ## How to read it
 
-- **Ids** (A1-A20, B1-B19, C1-C6, D1-D11) are permanent; other pages cite them. Gaps are entries moved to the table of removed
+- **Ids** (A1-A21, B1-B19, C1-C6, D1-D11) are permanent; other pages cite them. Gaps are entries moved to the table of removed
   approaches. Bug ids (`O-n`, `R-n`) are entries of `docs/21_CODE__BUG_LEDGER.md`.
 - **Labels.** FAILED: no better than the baseline it was meant to beat, in the runs made. INCONCLUSIVE: mixed, underpowered or
   confounded. MIXED: helps in one system, not the other. SUPERSEDED: replaced by newer code or policy, not by a performance
@@ -197,6 +197,25 @@ inventory row 28 (A16).
 - **Test.** The owner's rule at ε1 = 1e-6 and 1e-7 Ha; if N2 then reaches chemical accuracy, the stop was the limit.
 - **Evidence.** `experiments/number_of_rounds_from_the_energy_lowering_per_round_2026-11-19/all_round_shots_to_highest_scored_state_and_residual_norm_cubed_2026-11-24/README.md`
   (local only).
+
+### A21. Sector admission by the sector's PT energy instead of sqrt(D_res) — no difference at matched dimension (one replicate)
+
+- **Tried (2026-11-27).** Admit a sector when sum r_D^2 / (h_DD - E_0) over its determinants (exact PT's formula, every
+  determinant weighted alike) exceeds a threshold in Ha. Current loop at the headline's settings (exact PT, ε1 = 1e-12 Ha,
+  b = 1e4 N2 / 1e3 Fe2S2, π/5, Fermi order, penalty 1.0 Ha); N2 (10e,10o) 1.10 / 1.50 / 2.50 Å at 1e-5, 1e-4, 1e-3 Ha and
+  Fe2S2 (10e,10o) at 1e-8 to 1e-5 Ha, plus 1e-10 Ha (admit every connected sector); seed 1 only. Never merged.
+- **Result.** Final error over sqrt(D_res) admission of the same seed at the same final dimension (log-log interpolation in the
+  grid's thresholds): ×1.02 / 0.88 / 0.86 at N2 1e-5 Ha; ×1.23 / 1.01 / 0.98 at Fe2S2 1e-5 / 1e-6 / 1e-7 Ha. Higher N2 levels
+  stall at 0.9-8.5 mHa (too few sectors). Fe2S2 below 1e-6 Ha passes the headline's 0.095 mHa plateau (1e-7: 0.0089 mHa at
+  36k SDs), as sqrt(D_res) at 3.16e-4 Ha does (0.0105 mHa at 35k): the plateau is the threshold, not the score.
+- **Cause (measured).** The two scores rank the candidate sectors alike: Spearman 0.94-1.00 in every admitting round over the
+  sectors above 1e-12 Ha; a PT threshold's k admitted sectors are 87-100 % of the top k by D_res. A PT threshold is a
+  sqrt(D_res) threshold at another value.
+- **Test.** N2 (10e,14o) or (22e,16o), where the denominators may spread as widely as D_res: measure the rank agreement on
+  one round-2 scoring; run admission arms only if it falls well below 0.9. Seeds 2-7 at 10 orbitals (declared, not run)
+  would test the same ranking per seed.
+- **Evidence.** local `experiments/pt_energy_sector_admission_2026-11-27/` (README, runs, the code and its patch on
+  `0963b9874`, `compare_with_sqrt_dres_admission_at_matched_dimension.py`, `rank_agreement_of_pt_energy_and_dres.py`).
 
 ---
 
