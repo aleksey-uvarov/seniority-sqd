@@ -631,6 +631,13 @@ One row per item. Pitfalls an agent could repeat are spelled out. Dates are fix 
   diverge discretely (largest 5.3e-5 Ha) and 106 keep the trajectory but their unconverged rotation lands up to 4.5e-5 Ha away, above
   the 1e-5 Ha tolerance. Of 1,944 plotted conditions none moves by more than one SD (largest 0.26 SD, 8.8e-6 Ha). The tracked caption
   report `results/n2/rounds_and_shots_decided_during_the_run_grid_fixed_conditions_in_caption/` was regenerated whole from the rerun.
+- **Run folders swapped, [2Fe-2S] report regenerated (2026-12-23, owner).** The 32 repeated blocks (13 [2Fe-2S], 13 N2 10o, 6 N2 14o)
+  swapped places with their stored folders: the λ = 0.2 runs now sit at the paths the three studies name, the λ = 1.0 runs in local
+  `experiments/old_adhoc_and_neg/singlet_penalty_lambda_1.0_runs_2026-12-23/` (README, `moves_applied_2026-12-23.log`) and the λ = 1.0
+  reports in local `results/{n2,fe2s2}/old_adhoc_and_neg/*_lambda_1.0_2026-12-23`. The [2Fe-2S] report was regenerated whole from the
+  tracked study (exit 0; every caption names rerun commits only; Figs. 4, 5, 7 and 8 byte-identical to 2026-12-22). N2 14o: the
+  b = 1e5 cells of `headline_exact_pt_b_1e5_1e6` exist only at λ = 1.0, in the old folder, and 13 blocks outside the manuscript were not
+  repeated, so its report keeps λ = 1.0 outside Figs. 2, 3 and 9 and cannot be regenerated whole until those cells run at λ = 0.2.
 - **The orbital optimization is not λ-independent step by step, though the singlet is.** ARPACK stops at its tolerance (1e-8), so a
   different λ returns the state with an error of about 5e-8 (‖Δψ‖ in two [2Fe-2S] bags). The energy, second order, agrees to 1e-13, and
   1 − overlap is about 1e-15, which hides it. The rotation takes the vector's RDMs at first order, and its macro-iterations (20; most
