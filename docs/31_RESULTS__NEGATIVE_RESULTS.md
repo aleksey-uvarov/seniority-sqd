@@ -8,7 +8,7 @@ are cheap to read; "unchecked" marks a number whose source was not read.
 
 ## How to read it
 
-- **Ids** (A1-A20, B1-B18, C1-C6, D1-D11) are permanent; other pages cite them. Gaps are entries moved to the table of removed
+- **Ids** (A1-A20, B1-B19, C1-C6, D1-D11) are permanent; other pages cite them. Gaps are entries moved to the table of removed
   approaches. Bug ids (`O-n`, `R-n`) are entries of `docs/21_CODE__BUG_LEDGER.md`.
 - **Labels.** FAILED: no better than the baseline it was meant to beat, in the runs made. INCONCLUSIVE: mixed, underpowered or
   confounded. MIXED: helps in one system, not the other. SUPERSEDED: replaced by newer code or policy, not by a performance
@@ -298,6 +298,21 @@ git cf8677c80 `experiments/but_why_2026-10-29/followup_2026-10-30/cap_variants.p
   ×1.18-1.23 (N2 10o 1.50 Å). The aim, equal accuracy at lower cost, is met: Fermi distance is the default.
 - **Cause (measured).** At π/4 the order matters (diagonal gap ×0.53 on Fe2S2) through the cancellations of O-36; π/5 removes them.
 - **Test.** Uncapped angles, or budgets below 1e6. **Evidence.** `docs/solved/2026-11-16_order_of_pair_excitations_in_ucsfs.md` §6, §8.
+
+### B19. θ = 0 instead of a borrowed angle where c1 ≠ 0 and c2 = 0 — FAILED per shot at 1.10 and 1.50 Å; a tie at equal dimension
+
+- **Regime (2026-12-22).** N2 (10e,10o), the SQuAD runs of the grid (exact PT, b = 1e4, admission at 1e-3 Ha, ε1 = 1e-12 Ha,
+  π/5, Fermi order, spin penalty 0.2 Ha), 7 paired seeds per geometry. θ = 0 on every row with c1 ≠ 0 and c2 = 0; borrowing
+  kept where c1 = 0. The donor tier holds 25 / 15 / 17 % of these runs' angles.
+- **Result.** At the end of the runs, with the same shots within 4 %: ×1.28 / 1.27 / 1.01 (1.10 / 1.50 / 2.50 Å; paired t
+  2.7 / 2.3 / 0.3; θ = 0 worse in 6, 5, 2 of 7 seeds). At equal dimension ×0.92 / 0.90 / 0.92. The current rule stays.
+- **Cause.** The partner of a c2 = 0 row is reached only through that row, so θ = 0 removes it from the support (measured on
+  the September arm-F tables: 2.0e-4 / 4.4e-3 / 7.8e-2 of the FCI weight); the same shots find fewer determinants (final
+  dimension 5,437 against 5,931 at 1.10 Å). The borrowed value is the second-order ratio t_ia; it tracks FCI at 1.10 Å and
+  is no closer than zero at 1.50 and 2.50 Å.
+- **Test.** N2 (10e,14o), where 4-7 % of the angles borrow (not run); the two-route second-order ratio as a third arm.
+- **Evidence.** local `experiments/supervisor_questions_2026-12-22/` (`borrow_test.csv`, `analyse_borrow.py`, README);
+  local `experiments/pt_angle_notes_update_2026-12-21/` (derivation and the comparison with FCI).
 
 ---
 
