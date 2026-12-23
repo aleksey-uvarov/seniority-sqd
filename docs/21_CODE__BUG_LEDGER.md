@@ -638,6 +638,15 @@ One row per item. Pitfalls an agent could repeat are spelled out. Dates are fix 
   tracked study (exit 0; every caption names rerun commits only; Figs. 4, 5, 7 and 8 byte-identical to 2026-12-22). N2 14o: the
   b = 1e5 cells of `headline_exact_pt_b_1e5_1e6` exist only at λ = 1.0, in the old folder, and 13 blocks outside the manuscript were not
   repeated, so its report keeps λ = 1.0 outside Figs. 2, 3 and 9 and cannot be regenerated whole until those cells run at λ = 0.2.
+- **N2 14o study set up for a λ = 0.2 run (2026-12-23, owner).** λ is `SPIN_PENALTY_HA`, a constant (0.2), not a knob, so every run the
+  study generates is at 0.2; its header says so and lists which blocks hold λ = 0.2 runs. The 13 blocks not repeated had their λ = 1.0
+  folders moved to the old folder above, since the sweep driver stops in a folder holding rows of other code (fingerprint). The headline
+  block now declares only its λ = 0.2 cells (b = 1e6, ε2 = 1e-3 Ha); two new blocks, `headline_exact_pt_b_1e5_epsilon_2_1e-3_and_1e-4`
+  and `headline_exact_pt_b_1e6_epsilon_2_1e-4` (same seeds, `extended_cut`), hold its other 27 cells, and the three analyses that read
+  the headline read them too. The queue command in the header queues 44 units over the 15 empty blocks and none of the six done ones
+  (checked); a dry run of the b = 1e5 block plans the stored call's seed (2.50 Å, replicate 1). The 14o report cannot be regenerated from the study until they run.
+- **N2 10o reports rebuilt from the tracked study (2026-12-23).** They had been built from the rerun's study copy, so their run tables
+  (`csv/*_runs.csv`, column `jsonl`) named the rerun folder, which moved; rebuilt after the swap, they name the study's paths.
 - **The orbital optimization is not λ-independent step by step, though the singlet is.** ARPACK stops at its tolerance (1e-8), so a
   different λ returns the state with an error of about 5e-8 (‖Δψ‖ in two [2Fe-2S] bags). The energy, second order, agrees to 1e-13, and
   1 − overlap is about 1e-15, which hides it. The rotation takes the vector's RDMs at first order, and its macro-iterations (20; most

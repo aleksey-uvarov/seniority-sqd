@@ -14,6 +14,8 @@ The singlet penalty λ of the targeted solve went from 1.0 to 0.2 Ha on 2026-12-
 
 - Fig. 9b: [n2_14o10e_expandingsectors_ablation_of_the_method_admission_above_1e_3_ha_vs_shots_en_csf](figures/ablations/n2_14o10e_expandingsectors_ablation_of_the_method_admission_above_1e_3_ha_vs_shots_en_csf.pdf)
 
+Since 2026-12-23 the study declares a λ = 0.2 run of everything else (its header lists the blocks and the commands): the λ = 1.0 runs of the blocks not repeated are in `experiments/old_adhoc_and_neg/singlet_penalty_lambda_1.0_runs_2026-12-23/` (local), so this report cannot be regenerated from the study until those blocks run.
+
 Reference curve: the stored final study's headline (sector admission $\epsilon_2 = 10^{-3}$ Ha from {0}, states built at admission, $\psi_0$ angles capped at $\pi/5$, Fermi-distance pair order, exact PT without amplitude access, $N$ fixed, R = 5, final analytical rotation (20)).
 
 

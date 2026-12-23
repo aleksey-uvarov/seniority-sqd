@@ -29,6 +29,22 @@
 #
 # References read, not rerun: the stored final study's headline (sector admission, exact PT without amplitude access, R = 5, N fixed),
 # UCJ-SQD and HCI at that study's thresholds.
+#
+# Singlet penalty: every run this study generates solves H + lambda S^2 with lambda = 0.2 Ha (SPIN_PENALTY_HA of
+# utils_sample_reallocation_optimized.py, 0.2 since 8f2a83e47 on 2026-12-17, 1.0 before; a constant, not a knob). State on 2026-12-23
+# (ledger O-2 follow-up):
+# - run at lambda 0.2 (2026-12-21..22), in their folders: headline_exact_pt_b_1e5_1e6 (narrowed to b = 1e6, epsilon_2 = 1e-3 Ha),
+#   headline_exact_pt_b_1e6_epsilon_2_1e-3_replicates_4_5, and the ablations uniform_shots_over_the_admitted_states,
+#   flat_draws_at_the_headlines_b_1e6, fixed_sectors_uniform_shots_n_fixed and fixed_sectors_uniform_shots_n_fixed_1e8;
+# - to run at lambda 0.2, their folders empty: every other generated block. Their lambda 1.0 runs are in
+#   experiments/old_adhoc_and_neg/singlet_penalty_lambda_1.0_runs_2026-12-23/ (same paths below experiments/);
+# - read, not regenerated: the stored final study's headline (lambda 1.0) and UCJ-SQD (soft singlet penalty 0.2 Ha).
+# To run the empty blocks (a folder holding rows of other code stops the sweep driver: run only these):
+#   python -m sqdlab.scheduler queue <queue folder> studies/n2_14o_window0-13_rounds_and_shots_decided_during_the_run.toml --priority 1
+#     --gb-per-process <GB> --regenerate-extended-cut --experiments highest_scored_state_gets_b lowest_scored_state_gets_b
+#     headline_exact_pt_flat_draws_b_1e5_1e6 headline_residual_norm_b_1e5_1e6 flat_draws_within_each_state
+#     headline_exact_pt_b_1e5_epsilon_2_1e-3_and_1e-4 headline_exact_pt_b_1e6_epsilon_2_1e-4
+#   python -m sqdlab.scheduler run <queue folder> --reserved-gb <GB> --attempts 2
 
 [study]
 export_subspace_ground_states = true
@@ -622,7 +638,8 @@ frame = "HF"
 label = "UCJ-SQD, HF frame, split spins on (runs of the window 0-9 study)"
 
 # the runs of the blocks below (owner, 2026-11-26): b = 1e5 and 1e6, epsilon_1 = 1e-5 Ha, 3 replicates;
-# the flat-draws run is replicate 1 at 1.10 A only and is not drawn (held_fixed excludes it)
+# the flat-draws run is replicate 1 at 1.10 A only and is not drawn (held_fixed excludes it). 2026-12-23: the exact PT block holds its
+# lambda 0.2 cells (b = 1e6, epsilon_2 = 1e-3 Ha); its other cells are the two blocks after it, same seeds, folders to run
 
 [[experiment]]
 dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/sweep_root/n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_1e6"
@@ -659,12 +676,134 @@ adaptation = 1.0
 enrich_between_rounds = true
 initial_sectors = "0"
 sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-06]  # 2026-12-23: the lambda 0.2 cells (1e-08 in the block after next)
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [1000000]  # 2026-12-23: the lambda 0.2 cells (1e5 in the next block)
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+[[experiment]]
+dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/sweep_root/n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_epsilon_2_1e-3_and_1e-4"
+generate = true
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/ucsf_cache"
+replicates = 3
+methods = ["en"]
+suffix = "headline_exact_pt_b_1e5_epsilon_2_1e-3_and_1e-4"
+extended_cut = true
+label = "Highest-scored state gets $b$ shots"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
 sector_admission_threshold = [1e-06, 1e-08]
 en_csf_angle_reference = "previous_round_psi0"
 rounds_policy = "until_energy_lowering_below_threshold"
 rounds_policy_energy_lowering_threshold = [1e-05]
 shots_per_round_policy = "fixed_shots_to_highest_scored_state"
-shots_per_round_policy_fixed_shots = [100000, 1000000]
+shots_per_round_policy_fixed_shots = [100000]
+
+[experiment.method_knobs.en]
+amp_access = [false]
+
+[experiment.post]
+enrich = true
+split_spins = false
+pp_rot = ["analytical_max20"]
+
+[experiment.resources]
+max_concurrent = 6
+cores = 6
+
+[experiment.resources.jobs.sampling]
+default = 1
+
+[experiment.resources.jobs.processing]
+default = 1
+
+[[experiment]]
+dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/sweep_root/n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e6_epsilon_2_1e-4"
+generate = true
+systems = ["1.10", "1.50", "2.50"]
+frame = "HF"
+seed_salt = "n2_14o_window0-13_growth"
+cache_dir = "experiments/n2_14o_variable_rounds_b1e5_b1e6_2026-11-26/ucsf_cache"
+replicates = 3
+methods = ["en"]
+suffix = "headline_exact_pt_b_1e6_epsilon_2_1e-4"
+extended_cut = true
+label = "Highest-scored state gets $b$ shots"
+
+[experiment.knobs]
+per_state_seeding = true
+csf_space = "0-13"
+ucsf_space = "0-13"
+senset = "0-2-4-6-8-10"
+angles = "en-csf"
+supplement_mp2 = false
+theta_ref = "0"
+orbene = "sidecar"
+avo = false
+mp2_thrsh = 0.0
+tol = 1e-8
+enforce_spin_symmetry = true
+en_csf_angle_cap_magnitude = "fifth_pi"
+pair_order = "fermi_level_distance"
+window = 1
+beta = 0.0
+skip_unfunded = false
+exploration = 0.0
+adaptation = 1.0
+enrich_between_rounds = true
+initial_sectors = "0"
+sector_admission_scorer = "support_residual_norm"
+sector_admission_threshold = [1e-08]
+en_csf_angle_reference = "previous_round_psi0"
+rounds_policy = "until_energy_lowering_below_threshold"
+rounds_policy_energy_lowering_threshold = [1e-05]
+shots_per_round_policy = "fixed_shots_to_highest_scored_state"
+shots_per_round_policy_fixed_shots = [1000000]
 
 [experiment.method_knobs.en]
 amp_access = [false]
@@ -1368,12 +1507,12 @@ experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_HF_sen
 [[rounds_decided_during_the_run.figure]]
 name = "highest_scored_state_gets_b_1e5_and_1e6"
 title = "The highest-scored state gets b = 1e5 and 1e6 shots each round"
-experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_1e6", "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6"]
+experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_1e6", "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_epsilon_2_1e-3_and_1e-4", "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e6_epsilon_2_1e-4", "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6"]
 
 [[rounds_decided_during_the_run.trajectory]]
 name = "highest_scored_state_gets_b_1e5_and_1e6"
 title = "The highest-scored state gets b = 1e5 and 1e6 shots each round"
-experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_1e6", "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6"]
+experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_1e6", "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_epsilon_2_1e-3_and_1e-4", "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e6_epsilon_2_1e-4", "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6"]
 
 # ── the grid format of the b = 1e5 / 1e6 runs (owner, 2026-11-28: "the same type of format as in the 10 orbitals case": benchmark/, ablations/,
 #    hyperparameter_tuning/, diagnostics/ beside rounds_decided_during_the_run/) ─────────────────────────────────────────────────────────
@@ -1423,7 +1562,7 @@ rank_by_least_work = [0, 1]
 [[rounds_decided_during_the_run.design]]
 name = "highest_scored_state_gets_b"
 experiment = "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_1e6"
-joined_experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6", "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e6_epsilon_2_1e-3_replicates_4_5"]
+joined_experiments = ["n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e5_epsilon_2_1e-3_and_1e-4", "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e6_epsilon_2_1e-4", "n2_14o_window0-13_rounds_and_shots_decided_during_the_run_b1e5_b1e6_eps1_1e-5_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_residual_norm_b_1e5_1e6", "n2_14o_window0-13_ablation_and_hyperparameter_tuning_HF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_headline_exact_pt_b_1e6_epsilon_2_1e-3_replicates_4_5"]
 factors = ["allocation_scorer", "fixed_shots_to_highest_scored_state", "energy_lowering_threshold", "admission_threshold"]
 
 # the baselines the benchmark figures draw (owner, 2026-11-30): Random-CR and UCJ-SQD, each diagonalized in U x U (the published SQD recipe) and in the span of

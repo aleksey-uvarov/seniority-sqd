@@ -159,9 +159,9 @@ LaTeX Font Info:    External font `cmex10' loaded for size
 LaTeX Font Info:    External font `cmex10' loaded for size
 (Font)              <5> on input line 2.
 
-Overfull \hbox (31.4638pt too wide) in paragraph at lines 2--2
-\T1/lmr/m/n/7 ceba11e2c9. Ex-per-i-ments: n2_10o_final_improved_supercharged_en
-d_to_end_HF_sen0-
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 per-i-ments: n2_10o_final_improved_supercharged_end_to_end_HF_sen
+0-
  []
 
 
@@ -194,9 +194,9 @@ om-mit
  []
 
 
-Overfull \hbox (31.4638pt too wide) in paragraph at lines 2--2
-\T1/lmr/m/n/7 ceba11e2c9. Ex-per-i-ments: n2_10o_final_improved_supercharged_en
-d_to_end_HF_sen0-
+Underfull \hbox (badness 10000) in paragraph at lines 2--2
+\T1/lmr/m/n/7 per-i-ments: n2_10o_final_improved_supercharged_end_to_end_HF_sen
+0-
  []
 
 
@@ -1320,5 +1320,5 @@ Overfull \hbox (193.99011pt too wide) in alignment at lines 17--72
 [124
 
 ]) [125] (n2_10o10e_expandingsectors_all_tables.aux) )
-Output written on n2_10o10e_expandingsectors_all_tables.xdv (125 pages, 2593216
+Output written on n2_10o10e_expandingsectors_all_tables.xdv (125 pages, 2594576
  bytes).

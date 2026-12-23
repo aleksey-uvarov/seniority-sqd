@@ -245,7 +245,7 @@ _energy_lowering_threshold_en_csf.pdf Graphic file (type pdf)
 energy_lowering_threshold_en_csf.pdf>
 
 
-LaTeX Warning: Float too large for page by 9.54541pt on input line 6.
+LaTeX Warning: Float too large for page by 17.54541pt on input line 6.
 
 ) [9]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_admis
@@ -325,7 +325,7 @@ vs_shots_en_csf_1_10.pdf Graphic file (type pdf)
 s_shots_en_csf_1_10.pdf>
 
 
-LaTeX Warning: Float too large for page by 35.51152pt on input line 6.
+LaTeX Warning: Float too large for page by 43.51152pt on input line 6.
 
 ) [18]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_configurations_vs_sho
@@ -336,7 +336,7 @@ vs_shots_en_csf_1_50.pdf Graphic file (type pdf)
 s_shots_en_csf_1_50.pdf>
 
 
-LaTeX Warning: Float too large for page by 27.51152pt on input line 6.
+LaTeX Warning: Float too large for page by 35.51152pt on input line 6.
 
 ) [19]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_configurations_vs_sho
@@ -347,7 +347,7 @@ vs_shots_en_csf_2_50.pdf Graphic file (type pdf)
 s_shots_en_csf_2_50.pdf>
 
 
-LaTeX Warning: Float too large for page by 35.51152pt on input line 6.
+LaTeX Warning: Float too large for page by 43.51152pt on input line 6.
 
 ) [20]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_configurations_vs_dim
@@ -860,5 +860,5 @@ esidual_norm_not_squared_vs_shots_en_csf.pdf Graphic file (type pdf)
 sidual_norm_not_squared_vs_shots_en_csf.pdf>
 ) [74]
 (n2_10o10e_expandingsectors_all_figures.aux) )
-Output written on n2_10o10e_expandingsectors_all_figures.xdv (74 pages, 468508 
+Output written on n2_10o10e_expandingsectors_all_figures.xdv (74 pages, 471944 
 bytes).
