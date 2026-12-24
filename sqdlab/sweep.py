@@ -31,7 +31,7 @@ from .layout import REPO_ROOT, DRIVER, UCJ_DRIVER, method_dir, samples_dir, pp_d
 from .registry import DEFAULT_PAIR_ORDER, KNOBS, applicable_knobs, driver_args, ucj_driver_args, parse_space, parse_senset, is_contiguous
 
 THREAD_VARS = ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS',
-               'NUMEXPR_NUM_THREADS', 'PYCI_NUM_THREADS')
+               'NUMEXPR_NUM_THREADS', 'PYCI_NUM_THREADS', 'NUMBA_NUM_THREADS')
 
 
 def seed_for(salt: str, system: str, replicate: int) -> int:

@@ -208,10 +208,39 @@ def test_main_runs_it_and_each_engine_resumes_the_others_checkpoint(tmp_path):
     assert threaded_run[0].stdout == pyci_run[0].stdout
 
 
-def test_a_missing_numba_is_refused_before_any_solve(monkeypatch):
+def test_rdm_scratch_is_capped_and_its_block_count_does_not_change_the_rdms(integrals, wfn, monkeypatch):
+    assert threaded.rdm_block_count(32) == threaded.N_BLOCKS
+    for nbasis in range(1, 32):
+        nso = 2 * nbasis
+        assert 1 <= threaded.rdm_block_count(nso) and threaded.rdm_block_count(nso) * 8 * nso**4 <= threaded.RDM_SCRATCH_BYTES
+    pattern = threaded.ThreadedCI(wfn, 0).pattern
+    c = np.random.default_rng(3).normal(size=len(wfn))
+    full = threaded.rdms(pattern, c)
+    monkeypatch.setattr(threaded, "RDM_SCRATCH_BYTES", 3 * 8 * pattern.nso**4)
+    assert threaded.rdm_block_count(pattern.nso) == 3
+    for a, b in zip(full, threaded.rdms(pattern, c)):
+        np.testing.assert_allclose(a, b, rtol=0, atol=1e-12 * (c @ c))
+
+
+@pytest.mark.parametrize("given, seen", [({"PYCI_NUM_THREADS": "3", "OMP_NUM_THREADS": "5"}, "3"),
+                                         ({"OMP_NUM_THREADS": "5"}, "5"),
+                                         ({"PYCI_NUM_THREADS": "3", "NUMBA_NUM_THREADS": "2"}, "2")])
+def test_joblib_workers_keep_the_jobs_thread_count(given, seen):
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_NUM_THREADS")}
+    code = ("import os; from joblib import Parallel, delayed; from numba_threads import pass_the_jobs_threads_to_numba as p; "
+            "p(); print(Parallel(n_jobs=2, backend='loky')(delayed(os.getenv)('NUMBA_NUM_THREADS') for _ in range(2)))")
+    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env={**env, **given}, capture_output=True, text=True)
+    assert out.stdout.strip() == str([seen, seen]), out.stderr
+
+
+@pytest.mark.parametrize("reason", ["No module named 'numba'", "Numba needs NumPy 2.4 or less"])
+def test_a_numba_that_does_not_import_is_refused_before_any_solve(monkeypatch, reason):
     import orbital_rotation_utils
-    monkeypatch.setattr(orbital_rotation_utils.importlib.util, "find_spec", lambda name: None)
-    with pytest.raises(ValueError, match="--rotation_engine pyci"):
+
+    def refuse(name):
+        raise ImportError(reason)
+    monkeypatch.setattr(orbital_rotation_utils.importlib, "import_module", refuse)
+    with pytest.raises(ValueError, match=f"{reason}.*--rotation_engine pyci"):
         orbital_rotation_utils.require_the_rotation_engine("threaded")
     orbital_rotation_utils.require_the_rotation_engine("pyci")
 

@@ -23,6 +23,7 @@ from joblib.externals.loky import get_reusable_executor
 # to be on sys.path to import rotation_stderr_format, since Python only puts
 # this script's own directory on sys.path[0] by default.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from numba_threads import pass_the_jobs_threads_to_numba  # noqa: E402
 from rotation_stderr_format import parse_rotation_info_from_stderr  # noqa: E402
 from en_csf_angle_options import (  # noqa: E402
     DEFAULT_EN_CSF_ANGLE_CAP_MAGNITUDE,
@@ -2996,6 +2997,7 @@ if __name__ == "__main__":
                 print(f"\nProgress: {idx}/{len(distance_configs)} - Success: {successes}, Failed: {failures}, Errors: {errs}\n")
             
             if PARALLELIZATION == "joblib-loky":
+                pass_the_jobs_threads_to_numba()
                 # Configure joblib with memory management and cleanup.
                 # max_nbytes=None disables memmapping (uses pickling instead),
                 # which avoids resource_tracker FileNotFoundError warnings that

@@ -18,9 +18,10 @@ H, S^2 and H + lambda S^2 all have this form. Determinant key: alpha bits 0..nb-
 orbitals). Creation operators are ordered by spin-orbital index, so the phase is the parity of the occupied spin orbitals
 below the one acted on (PyCI's convention). Keys are int64: nb <= 31. Memory: 12 bytes per pair of coupled
 determinants (as PyCI's operator), plus N_BLOCKS vectors. The blocks do not depend on the thread count, so neither does any
-result, to the last bit.
-Threads: NUMBA_NUM_THREADS, else the
-job's PYCI_NUM_THREADS or OMP_NUM_THREADS (so runs sharing a node keep their share), else every core. Measurements: experiments/rotation_speedup_2026-12-22/REPORT.md (main checkout).
+result, to the last bit. The RDM pass has one Gamma, (2 nb)^4 doubles, per block: 0.5 GB at 16 orbitals; rdm_block_count
+uses fewer blocks (so at most that many threads) from 23 orbitals on, to stay within RDM_SCRATCH_BYTES.
+Threads: NUMBA_NUM_THREADS, else the job's PYCI_NUM_THREADS or OMP_NUM_THREADS (so runs sharing a node keep their share),
+else every core. Measurements: experiments/rotation_speedup_2026-12-22/REPORT.md (main checkout).
 """
 import os
 from typing import Optional, Tuple
@@ -30,10 +31,12 @@ import numpy as np
 from numba import njit, prange
 from scipy.sparse.linalg import ArpackError, LinearOperator, eigsh
 
+from numba_threads import jobs_thread_count
 from utils_sample_reallocation_optimized import DENSE_SPIN_SOLVE_MAX_DETS, SPIN_PENALTY_HA, SPIN_TOL, SpinTargetingError
 
 
 N_BLOCKS = 64      # blocks of rows with their own output in sigma_stored and rdms: the most threads those two passes use
+RDM_SCRATCH_BYTES = 2 * 1024**3      # cap on rdms' per-block Gamma arrays
 
 
 # ── bit helpers ──────────────────────────────────────────────────────────────
@@ -238,10 +241,10 @@ class Pattern:
             raise ValueError(f"the determinants are not closed under S^2 (a spin flip of determinant {i}, key "
                              f"{int(self.keys[i])}, is missing)")
 
-    def blocks(self) -> np.ndarray:
-        """N_BLOCKS + 1 row bounds that split the couplings (and one diagonal element per row) about evenly."""
+    def blocks(self, count: int = N_BLOCKS) -> np.ndarray:
+        """count + 1 row bounds that split the couplings (and one diagonal element per row) about evenly."""
         work = self.indptr + np.arange(len(self.indptr))
-        bounds = np.searchsorted(work, np.linspace(0, work[-1], N_BLOCKS + 1))
+        bounds = np.searchsorted(work, np.linspace(0, work[-1], count + 1))
         bounds[0], bounds[-1] = 0, len(self.keys)
         return bounds.astype(np.int64)
 
@@ -473,10 +476,16 @@ def _rdm_blocks(keys, indptr, indices, c, nso, bounds):
     return g1, g2
 
 
+def rdm_block_count(nso: int) -> int:
+    """Blocks of the RDM pass: N_BLOCKS, or as many Gamma arrays as RDM_SCRATCH_BYTES holds. A function of the orbital count
+    only, so the RDMs do not depend on the thread count."""
+    return max(1, min(N_BLOCKS, RDM_SCRATCH_BYTES // (8 * nso**4)))
+
+
 def rdms(pattern: Pattern, c: np.ndarray):
     """(gamma_pq = <a+p a_q>, Gamma_pqrs = <a+p a+q a_s a_r>) in blocked spin orbitals."""
     g1, g2 = _rdm_blocks(pattern.keys, pattern.indptr, pattern.indices, np.ascontiguousarray(c, dtype=float),
-                         pattern.nso, pattern.blocks())
+                         pattern.nso, pattern.blocks(rdm_block_count(pattern.nso)))
     g1, g2 = g1.sum(axis=0), g2.sum(axis=0)
     return g1 + g1.T, g2 + g2.transpose(2, 3, 0, 1)
 
@@ -487,11 +496,9 @@ def use_the_jobs_thread_count() -> None:
     """numba's threads: NUMBA_NUM_THREADS when set, else the first of PYCI_NUM_THREADS, OMP_NUM_THREADS that is set."""
     if "NUMBA_NUM_THREADS" in os.environ:
         return
-    for name in ("PYCI_NUM_THREADS", "OMP_NUM_THREADS"):
-        value = os.environ.get(name, "")
-        if value.isdigit() and int(value) > 0:
-            nb.set_num_threads(min(int(value), nb.config.NUMBA_NUM_THREADS))
-            return
+    count = jobs_thread_count()
+    if count is not None:
+        nb.set_num_threads(min(count, nb.config.NUMBA_NUM_THREADS))
 
 
 class ThreadedCI:

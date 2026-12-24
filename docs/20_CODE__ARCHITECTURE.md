@@ -595,8 +595,10 @@ Engine (2026-12-24): `--rotation_engine threaded` (default in `main.py` and `sta
 replaces PyCI in the macro cycles: couplings of the fixed set found once, values recomputed per cycle, threaded matvec and
 RDMs; the penalized singlet ARPACK solve, or H alone without a spin target. `pyci` is the serial path of every earlier run;
 energies agree within the eigensolver tolerance, not bitwise. Above 31 orbitals PyCI is used. Memory: the lower
-triangle at 12 B per element, as PyCI's operator, plus 64 vectors; results do not depend on the thread count. Sampling rounds and the unrotated solve are PyCI's. Library calls of `micro_casscf`
-use PyCI unless given `threaded_ci`.
+triangle at 12 B per element, as PyCI's operator, plus 64 vectors, plus at most 2 GiB of RDM scratch (0.5 GB at 16 orbitals); results do not depend on the
+thread count. Threads: `NUMBA_NUM_THREADS`, else `PYCI_NUM_THREADS`, else `OMP_NUM_THREADS` (`numba_threads.py`; the sweep
+drivers pass them on before joblib starts, sqdlab sets 1). Sampling rounds and the unrotated solve are PyCI's. Library calls
+of `micro_casscf` use PyCI unless given `threaded_ci`.
 `rotation_stderr_format.py`: stdlib-only formatter/parser of the `[ROTATION]` stderr line. Not implemented for
 `--split_spins` or MS2≠0 (`main.py`, `main.py`).
 

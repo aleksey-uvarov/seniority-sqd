@@ -6,7 +6,7 @@
 # separate intentionally -- not the same code path as this module.
 
 import hashlib
-import importlib.util
+import importlib
 import io
 import numpy as np
 import os
@@ -539,9 +539,14 @@ def new_threaded_ci(wfn: "pyci.wavefunction", total_spin: Optional[int]) -> "Thr
 
 def require_the_rotation_engine(engine: str) -> None:
     """Raise unless ``engine`` can run here; the CLIs call it before any solve, not hours later at the rotation."""
-    if engine == "threaded" and importlib.util.find_spec("numba") is None:
-        raise ValueError("--rotation_engine threaded (the default) needs numba, which this environment lacks: install it, or "
-                         "pass --rotation_engine pyci (same energies within the eigensolver tolerance, serial)")
+    if engine != "threaded":
+        return
+    try:
+        importlib.import_module("numba")      # imported, not only looked up: numba refuses a NumPy newer than it supports
+    except ImportError as error:
+        raise ValueError(f"--rotation_engine threaded (the default) needs numba, which does not import here ({error}): install "
+                         "a numba that supports this NumPy, or pass --rotation_engine pyci (same energies within the "
+                         "eigensolver tolerance, serial)") from error
 
 
 def micro_casscf(

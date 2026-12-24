@@ -19,6 +19,7 @@ import uuid
 # imported instead of that heavier module (which pulls in pyci/pyscf/scipy)
 # since this orchestrator script only needs the stderr-parsing half.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from numba_threads import pass_the_jobs_threads_to_numba  # noqa: E402
 from rotation_stderr_format import parse_rotation_info_from_stderr  # noqa: E402
 
 # Configure joblib to use /tmp/joblib and limit memory
@@ -687,6 +688,7 @@ if __name__ == "__main__":
 
             # Execute with parallelization
             if PARALLELIZATION == "joblib-loky" and N_JOBS != 1:
+                pass_the_jobs_threads_to_numba()
                 results = Parallel(
                     n_jobs=N_JOBS,
                     backend='loky',
