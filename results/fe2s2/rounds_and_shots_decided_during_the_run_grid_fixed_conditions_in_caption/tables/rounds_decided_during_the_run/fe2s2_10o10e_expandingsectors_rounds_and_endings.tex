@@ -1,5 +1,5 @@
 \begin{longtable}{llllrllll}
-\caption[{Rounds and endings (plan section 4): per shot policy, system, $\epsilon_1$ and $\epsilon_2$, over the runs of every other setting, the rounds run, the stop reasons (energy\_lowering\_below\_threshold: a round lowered $E_0$ by less than $\epsilon_1$; no\_score\_left: no state was left to fund), and the median wall time of sampling and processing (measured under a changing load: five grid processes and others at once)}]{\parbox[t]{\linewidth}{Rounds and endings (plan section 4): per shot policy, system, $\epsilon_1$ and $\epsilon_2$, over the runs of every other setting, the rounds run, the stop reasons (energy\_lowering\_below\_threshold: a round lowered $E_0$ by less than $\epsilon_1$; no\_score\_left: no state was left to fund), and the median wall time of sampling and processing (measured under a changing load: five grid processes and others at once). Seeds: 7 per system, shared by every configuration of it. $\epsilon_2$: a sector is admitted when its residual norm, $\sqrt{D_\mathrm{res}}$, is above $\epsilon_2$ (Ha). Generated 2026-12-15 by sqdlab.report from fe2s2\_10o\_rounds\_and\_shots\_decided\_during\_the\_run\_grid.toml at git commit 6cdac2bd0f (uncommitted changes in the working tree).}} \\
+\caption[{Rounds and endings (plan section 4): per shot policy, system, $\epsilon_1$ and $\epsilon_2$, over the runs of every other setting, the rounds run, the stop reasons (energy\_lowering\_below\_threshold: a round lowered $E_0$ by less than $\epsilon_1$; no\_score\_left: no state was left to fund), and the median wall time of sampling and processing (measured under a changing load: five grid processes and others at once)}]{\parbox[t]{\linewidth}{Rounds and endings (plan section 4): per shot policy, system, $\epsilon_1$ and $\epsilon_2$, over the runs of every other setting, the rounds run, the stop reasons (energy\_lowering\_below\_threshold: a round lowered $E_0$ by less than $\epsilon_1$; no\_score\_left: no state was left to fund), and the median wall time of sampling and processing (measured under a changing load: five grid processes and others at once). Seeds: 7 per system, shared by every configuration of it. $\epsilon_2$: a sector is admitted when its residual norm, $\sqrt{D_\mathrm{res}}$, is above $\epsilon_2$ (Ha). Generated 2026-12-23 by sqdlab.report from fe2s2\_10o\_rounds\_and\_shots\_decided\_during\_the\_run\_grid.toml at git commit 2d68e69819 (uncommitted changes in the working tree).}} \\
 \toprule
 Shots-per-round rule & System & $\epsilon_1$ (Ha) & $\epsilon_2$ (Ha) & Runs & Rounds run, median (10th--90th percentile) & Stop reasons (runs) & Ended by no\_score\_left (\%) & Wall time, every state rebuild charged, median (s) \\
 \midrule
@@ -15,22 +15,22 @@ Shots-per-round rule & System & $\epsilon_1$ (Ha) & $\epsilon_2$ (Ha) & Runs & R
 \endfoot
 \bottomrule
 \endlastfoot
-Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-4}$ & $10^{-3}$ & 84 & 5 (5--6) & energy\_lowering\_below\_threshold (82), no\_score\_left (2) & 2.4 & 44.2 \\
-Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-5}$ & $10^{-3}$ & 84 & 5 (5--7.7) & energy\_lowering\_below\_threshold (82), no\_score\_left (2) & 2.4 & 45 \\
-Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-6}$ & $10^{-3}$ & 84 & 7 (5--11) & energy\_lowering\_below\_threshold (82), no\_score\_left (2) & 2.4 & 47.7 \\
-Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-4}$ & $3.2 \times 10^{-4}$ & 84 & 4 (4--6) & energy\_lowering\_below\_threshold (84) & 0.0 & 37.1 \\
-Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-5}$ & $3.2 \times 10^{-4}$ & 84 & 5 (4--8) & energy\_lowering\_below\_threshold (84) & 0.0 & 39.1 \\
-Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-6}$ & $3.2 \times 10^{-4}$ & 84 & 6 (5--12) & energy\_lowering\_below\_threshold (84) & 0.0 & 42.5 \\
-Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-4}$ & $10^{-4}$ & 84 & 4 (4--6) & energy\_lowering\_below\_threshold (84) & 0.0 & 53.2 \\
-Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-5}$ & $10^{-4}$ & 84 & 5 (4--8) & energy\_lowering\_below\_threshold (84) & 0.0 & 53.9 \\
-Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-6}$ & $10^{-4}$ & 84 & 7 (5--13) & energy\_lowering\_below\_threshold (84) & 0.0 & 61 \\
-Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-4}$ & $10^{-3}$ & 252 & 5 (4--6) & energy\_lowering\_below\_threshold (242), no\_score\_left (10) & 4.0 & 36.2 \\
-Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-5}$ & $10^{-3}$ & 252 & 5 (5--10) & energy\_lowering\_below\_threshold (185), no\_score\_left (67) & 26.6 & 39.5 \\
-Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-6}$ & $10^{-3}$ & 252 & 6 (5--16) & energy\_lowering\_below\_threshold (178), no\_score\_left (74) & 29.4 & 43 \\
-Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-4}$ & $3.2 \times 10^{-4}$ & 252 & 4 (4--5) & energy\_lowering\_below\_threshold (239), no\_score\_left (13) & 5.2 & 36.5 \\
-Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-5}$ & $3.2 \times 10^{-4}$ & 252 & 5 (4--10) & energy\_lowering\_below\_threshold (182), no\_score\_left (70) & 27.8 & 40.1 \\
-Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-6}$ & $3.2 \times 10^{-4}$ & 252 & 6 (5--15) & energy\_lowering\_below\_threshold (161), no\_score\_left (91) & 36.1 & 42.5 \\
-Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-4}$ & $10^{-4}$ & 252 & 4 (4--6) & energy\_lowering\_below\_threshold (237), no\_score\_left (15) & 6.0 & 40.3 \\
-Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-5}$ & $10^{-4}$ & 252 & 5 (4--9.9) & energy\_lowering\_below\_threshold (180), no\_score\_left (72) & 28.6 & 43.9 \\
-Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-6}$ & $10^{-4}$ & 252 & 6 (5--15) & energy\_lowering\_below\_threshold (161), no\_score\_left (91) & 36.1 & 48 \\
+Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-4}$ & $10^{-3}$ & 84 & 5 (5--6) & energy\_lowering\_below\_threshold (82), no\_score\_left (2) & 2.4 & 62.2 \\
+Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-5}$ & $10^{-3}$ & 84 & 5 (5--7.7) & energy\_lowering\_below\_threshold (82), no\_score\_left (2) & 2.4 & 63.7 \\
+Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-6}$ & $10^{-3}$ & 84 & 7 (5--11) & energy\_lowering\_below\_threshold (82), no\_score\_left (2) & 2.4 & 66.6 \\
+Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-4}$ & $3.2 \times 10^{-4}$ & 84 & 4 (4--6) & energy\_lowering\_below\_threshold (84) & 0.0 & 55.9 \\
+Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-5}$ & $3.2 \times 10^{-4}$ & 84 & 5 (4--8) & energy\_lowering\_below\_threshold (84) & 0.0 & 52.5 \\
+Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-6}$ & $3.2 \times 10^{-4}$ & 84 & 6 (5--12) & energy\_lowering\_below\_threshold (84) & 0.0 & 57.2 \\
+Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-4}$ & $10^{-4}$ & 84 & 4 (4--6) & energy\_lowering\_below\_threshold (84) & 0.0 & 77 \\
+Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-5}$ & $10^{-4}$ & 84 & 5 (4--8) & energy\_lowering\_below\_threshold (84) & 0.0 & 77.2 \\
+Highest-scored state gets $b$ & {[2Fe--2S]} & $10^{-6}$ & $10^{-4}$ & 84 & 7 (5--13) & energy\_lowering\_below\_threshold (84) & 0.0 & 80.7 \\
+Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-4}$ & $10^{-3}$ & 252 & 5 (4--6) & energy\_lowering\_below\_threshold (242), no\_score\_left (10) & 4.0 & 50.3 \\
+Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-5}$ & $10^{-3}$ & 252 & 5 (5--10) & energy\_lowering\_below\_threshold (185), no\_score\_left (67) & 26.6 & 51.6 \\
+Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-6}$ & $10^{-3}$ & 252 & 6 (5--16) & energy\_lowering\_below\_threshold (178), no\_score\_left (74) & 29.4 & 58.1 \\
+Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-4}$ & $3.2 \times 10^{-4}$ & 252 & 4 (4--5) & energy\_lowering\_below\_threshold (239), no\_score\_left (13) & 5.2 & 55.4 \\
+Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-5}$ & $3.2 \times 10^{-4}$ & 252 & 5 (4--10) & energy\_lowering\_below\_threshold (182), no\_score\_left (70) & 27.8 & 55.7 \\
+Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-6}$ & $3.2 \times 10^{-4}$ & 252 & 6 (5--15) & energy\_lowering\_below\_threshold (161), no\_score\_left (91) & 36.1 & 66.8 \\
+Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-4}$ & $10^{-4}$ & 252 & 4 (4--6) & energy\_lowering\_below\_threshold (237), no\_score\_left (15) & 6.0 & 62.1 \\
+Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-5}$ & $10^{-4}$ & 252 & 5 (4--9.9) & energy\_lowering\_below\_threshold (180), no\_score\_left (72) & 28.6 & 65.1 \\
+Lowest-scored funded state gets $b$ (score floor) & {[2Fe--2S]} & $10^{-6}$ & $10^{-4}$ & 252 & 6 (5--15) & energy\_lowering\_below\_threshold (161), no\_score\_left (91) & 36.1 & 62.9 \\
 \end{longtable}

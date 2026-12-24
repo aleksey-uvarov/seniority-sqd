@@ -1,5 +1,16 @@
 # Pair-rotation angles: what broke, why they are hard, and how to choose a reference
 
+**Status 2026-12-16: open, narrower than when written.** The angle rule is settled: every EN-CSF angle is capped (code default pi/4, every study passes
+pi/5; `docs/solved/2026-09-29_psi_ref_self_row_rule_study.md`). What stays open is how `psi_ref` is chosen. Today the choice is made by hand per system:
+the N2 (10e,10o) and (10e,14o) studies seed the closed-shell Hartree-Fock determinant (`--initial_sectors 0` with `--theta_ref_seniority 0`); the
+[2Fe-2S] (10e,10o) study seeds the seniority-10 sector; the (22e,16o) runs seed one antiferromagnetic determinant (`--seed_reference_determinant aaaaa222222bbbbb`).
+Since 2026-12-06 `--seed_reference_determinant` and, for fixed sectors, `--theta_ref_determinant` set `psi_ref` from one determinant with E_ref = <ref|H|ref>, so a
+dense reference diagonalization is no longer needed (ledger O-55, O-56). No rule for choosing the determinant exists; the strongest lead (section 4) is that a
+D = 16 DMRG state ranked CSFs almost like FCI at N2 2.50 A. Related open ledger items: O-23 (angles from noise-level couplings), O-26 (the intruder count is sign-only).
+References to `docs/full_rant_on_PT_angles.tex` and `docs/three_state_theta_alternative.tex` below are dead links: the first is on the tag
+`investigations-2026-09-30`, the second was deleted on 2026-12-16 (`git show 437cf4b8d:docs/three_state_theta_alternative.tex`; negative results B6).
+
+
 Written 2026-09-24, after the N2 reference-state investigation of 2026-09-23/24
 (`notebooks/on_picking_a_good_reference_state.ipynb`†). Companions:
 `docs/solved/2026-09-23_en_csf_reference_state_and_donor_coverage.md` (previous session),

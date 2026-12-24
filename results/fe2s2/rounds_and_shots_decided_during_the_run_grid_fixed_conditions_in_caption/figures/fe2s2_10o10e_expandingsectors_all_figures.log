@@ -489,7 +489,7 @@ e pdf)
 _pt_admission_above_1e_3_ha_vs_dimension_no_inset_en_csf.pdf>
 
 
-LaTeX Warning: Float too large for page by 100.94324pt on input line 6.
+LaTeX Warning: Float too large for page by 98.74094pt on input line 6.
 
 ) [36]
 (benchmark/fe2s2_10o10e_expandingsectors_highest_scored_state_gets_b_exact_pt_a
@@ -710,5 +710,5 @@ _residual_norm_not_squared_vs_shots_en_csf.pdf>
 
 ]
 (fe2s2_10o10e_expandingsectors_all_figures.aux) )
-Output written on fe2s2_10o10e_expandingsectors_all_figures.xdv (58 pages, 3267
-32 bytes).
+Output written on fe2s2_10o10e_expandingsectors_all_figures.xdv (58 pages, 3253
+52 bytes).

@@ -235,6 +235,7 @@ test_fcidump
 *.pdf
 *.xlsx
 !.devcontainer/*.json
+!test_suite/data/*.csv
 
 # On-disk CSF/UCSF generation cache (see csf_ucsf_cache.py) — regenerable
 # local speedup data, not source. Callers pass cache_dir values both with
@@ -283,9 +284,6 @@ experiments/old/
 # .venv after every `uv sync` (which prunes it as an undeclared dependency).
 .pyci-build/
 
-# Written by test_suite/test_avo_simple.py into the working directory.
-fcidump_test.dat
-
 # sqdlab report output (python -m sqdlab.report studies/<study>.toml): regenerable from the sweep data, which is
 # not tracked. Public: the three manuscript reports (caption variants), without their caches of FCI vectors and
 # determinant sets (owner, 2026-12-16). latest_figures_manifest.json is a stale index from another pipeline.
@@ -320,14 +318,13 @@ experiments/**/*.lock
 rotated_FCIDUMP_*
 
 # Session handoff notes stay local, off main (owner, 2026-10-05)
-docs/handoff_*.md
+docs/**/handoff_*.md
 
 # Retired drafts, implementation journals and session prompts (cleanup 2026-12-15).
 # Local copies remain available; their committed versions are in Git history.
 /docs/previous_rough_draft.tex
 /docs/plan_2026-11-25_sqdlab_refactor.md
 /docs/manuscript_numerics_2026-10-27/prompt_ucj_pooled_strings.md
-/docs/investigations/handoff_2026-10-04_exploration_share.md
 /docs/solved/PT_angle_investigation_review/REVIEW_R3_style.md
 
 # Paper SI (ct1c00589) and its extracted archive: local reference material, never committed.

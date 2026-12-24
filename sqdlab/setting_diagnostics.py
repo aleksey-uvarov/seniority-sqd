@@ -294,7 +294,7 @@ def hci_ucsf_states(study: Study, output: Path) -> pd.DataFrame:
     """csv/hci.csv with the UCSF states of each point's variational space (``ucsf_states``), each state rebuilt once and cached
     (cache/BASELINE_UCSF_STATES_CACHE); a point whose rebuild differs from its row is left out, with a warning."""
     from .baseline_states import RebuildMismatch, cache_path
-    from .baselines import run_options
+    from .baselines import CACHE_VERSION as HCI_CACHE_VERSION, run_options
     from .store import _cached
     points, settings = read(output, 'hci'), study.sections.get('benchmark', {}).get('hci')
     if points.empty or not settings:
@@ -304,7 +304,7 @@ def hci_ucsf_states(study: Study, output: Path) -> pd.DataFrame:
         system = study.systems[str(point.system)]
         fcidump = REPO_ROOT / system.fcidump(point.frame)
         where = cache_path(Path(output) / 'cache' / BASELINE_UCSF_STATES_CACHE, 'hci', [fcidump], **run_options(system, settings, point.seed),
-                           eps=float(point.eps))
+                           eps=float(point.eps), hci_version=HCI_CACHE_VERSION)
         try:
             counts.append(_cached(where, partial(hci_point_ucsf_states, fcidump, system, settings, point))['ucsf_states'])
         except RebuildMismatch as mismatch:

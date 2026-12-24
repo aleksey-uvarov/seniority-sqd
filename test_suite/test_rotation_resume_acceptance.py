@@ -157,6 +157,8 @@ def mentions_resume(run, resume_path):
 
 # ------------------------------------------------------------------ fixtures: one set of runs shared by the cases
 
+pytestmark = pytest.mark.long      # the module's main.py runs take about a minute
+
 @pytest.fixture(scope="module")
 def work(tmp_path_factory):
     root = tmp_path_factory.mktemp("rotation_resume")

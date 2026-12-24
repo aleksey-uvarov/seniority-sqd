@@ -145,6 +145,7 @@ class Experiment:
     stage_outputs: bool
     groups: tuple[Group, ...] = ()
     export_subspace_ground_states: bool = False    # main.py --export_subspace_ground_states in the sweep's calls
+    extended_cut: bool = False                     # True: not in the manuscript; whole-study runs skip it unless asked
 
     def cell_knobs(self, group: Group, method: str) -> KnobValues:
         """Knob values of one (group, method) driver call: method settings over the experiment's, then the group's, then ``post``."""
@@ -379,7 +380,7 @@ def experiment_name(study: str, systems: tuple[str, ...], frame: str, driver: Dr
 _LEGACY_KEYS = ("dir", "generate", "label", "tags", "driver", "frame", "systems")
 _GENERATED_KEYS = ("label", "tags", "driver", "frame", "system", "systems", "methods", "replicates", "knobs",
                    "method_knobs", "post", "pp_label", "cache_dir", "seed_salt", "resources", "stage_outputs",
-                   "export_subspace_ground_states", "suffix", "generate")
+                   "export_subspace_ground_states", "suffix", "generate", "dir", "extended_cut")
 
 
 def _parse_tags(raw: Mapping[str, Any], where: str) -> Mapping[str, Any]:
@@ -416,12 +417,15 @@ def _parse_legacy(raw: Mapping[str, Any], where: str, systems: Mapping[str, Syst
 
 def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any], systems: Mapping[str, System]
                      ) -> Experiment:
-    """An experiment of a knob grid, named by its fixed knobs; lists one driver call cannot sweep split it into groups."""
+    """An experiment of a knob grid, named by its fixed knobs; lists one driver call cannot sweep split it into groups.
+
+    ``dir`` (with ``generate = true``) pins its folder and name: a study regenerates runs an earlier study stored.
+    """
     required = ("frame", "replicates", "knobs") + (("methods",) if raw.get("driver", "qsense") == "qsense" else ())
     entry = _check_keys(raw, where, required, _GENERATED_KEYS)
     if entry.get("generate", True) is not True:
         raise ConfigError(f"{where}: generate = false needs the `dir` of the existing data")
-    if study.get("sweep_root") is None:
+    if study.get("sweep_root") is None and "dir" not in entry:
         raise ConfigError(f"{where}: set study.sweep_root, the directory generated experiments go in")
     driver: Driver = entry.get("driver", "qsense")
     if driver not in ("qsense", "ucj"):
@@ -440,6 +444,7 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
     common = dict(label=entry.get("label"), driver=driver, generate=True, tags=_parse_tags(entry.get("tags", {}), where),
                   frame=entry["frame"], systems=names, replicates=replicates, seed_salt=salt, resources=resources,
                   stage_outputs=bool(entry.get("stage_outputs", study.get("stage_outputs", False))),
+                  extended_cut=bool(entry.get("extended_cut", False)),
                   export_subspace_ground_states=bool(entry.get("export_subspace_ground_states",
                                                                study.get("export_subspace_ground_states", False))))
     if driver == "ucj":
@@ -483,7 +488,11 @@ def _parse_generated(raw: Mapping[str, Any], where: str, study: Mapping[str, Any
         if not entry.get("cache_dir"):
             raise ConfigError(f"{where}: set cache_dir (the UCSF cache the warm-up stage fills)")
         cache_dir = repo_relative(entry["cache_dir"])
-    path = f"{repo_relative(study['sweep_root'])}/{name}"
+    if "dir" in entry:
+        path = repo_relative(entry["dir"])
+        name = Path(path).name
+    else:
+        path = f"{repo_relative(study['sweep_root'])}/{name}"
     experiment = Experiment(name=name, path=path, methods=methods, knobs=knobs, method_knobs=_frozen(method_knobs),
                             post=post, pp_label=entry.get("pp_label"), cache_dir=cache_dir, groups=groups,
                             **{**common, "label": common["label"] or name})
@@ -1149,7 +1158,8 @@ def load_study(path: str | Path) -> Study:
     dirs: dict[str, str] = {}
     for i, raw_experiment in enumerate(top.get("experiment", [])):
         where = f"experiment[{i}]"
-        experiment = (_parse_legacy(raw_experiment, where, systems, default_resources) if "dir" in raw_experiment
+        stored = "dir" in raw_experiment and raw_experiment.get("generate") is not True
+        experiment = (_parse_legacy(raw_experiment, where, systems, default_resources) if stored
                       else _parse_generated(raw_experiment, where, study_table, systems))
         if experiment.name in experiments or experiment.path in dirs:
             raise ConfigError(f"{where}: experiment {experiment.name!r} ({experiment.path}) is declared twice; give one of them "

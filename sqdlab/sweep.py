@@ -1,6 +1,9 @@
 """Run declared experiments through the existing, validated sweep drivers.
 
 python -m sqdlab.sweep studies/n2.toml <experiment substring> --dry-run
+python -m sqdlab.sweep studies/n2.toml --all [--regenerate-extended-cut]
+
+--all skips the experiments with extended_cut = true (not in the manuscript); they run when named or with the flag.
 """
 from __future__ import annotations
 import argparse
@@ -348,7 +351,7 @@ def execute(study: Study, exp: Experiment, calls: list[Call], *, dry_run: bool =
         except BlockingIOError:
             raise RuntimeError(f'Another sweep is writing {root}') from None
         commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPO_ROOT, text=True).strip()
-        dirty = bool(subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=normal'], cwd=REPO_ROOT))
+        dirty = bool(subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=no'], cwd=REPO_ROOT))
         if dirty:
             print('Warning: working tree is dirty; recorded in sweep_manifest.jsonl.', file=sys.stderr)
         manifest = root / 'sweep_manifest.jsonl'
@@ -452,7 +455,10 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('study')
     parser.add_argument('experiment', nargs='?')
-    parser.add_argument('--all', action='store_true', help='Run every generatable experiment in this study, in declaration order')
+    parser.add_argument('--all', action='store_true',
+                        help='Run every generatable experiment outside the extended cut, in declaration order')
+    parser.add_argument('--regenerate-extended-cut', action='store_true',
+                        help='With --all, also run the experiments with extended_cut = true')
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--stage', choices=['warmup', 'sample', 'pp', 'full', 'ucj'])
     parser.add_argument('--replicates', help='Comma-separated declared replicate numbers')
@@ -462,8 +468,15 @@ def main(argv: list[str] | None = None) -> None:
     if bool(args.experiment) == args.all:
         parser.error('Give one experiment or --all')
     study = load_study(args.study)
+    if args.regenerate_extended_cut and not args.all:
+        parser.error('--regenerate-extended-cut goes with --all')
     experiments = ([e for e in study.experiments.values() if e.generate] if args.all
                    else [study.experiment(args.experiment)])
+    if args.all and not args.regenerate_extended_cut:
+        extended = [e.name for e in experiments if e.extended_cut]
+        experiments = [e for e in experiments if not e.extended_cut]
+        if extended:
+            print(f'Skipping the {len(extended)} experiments of the extended cut: {", ".join(extended)}', file=sys.stderr)
     any_calls = False
     warmups = set()
     for exp in experiments:

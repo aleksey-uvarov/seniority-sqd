@@ -27,14 +27,14 @@ from math import comb
 
 import scipy.sparse as sparse
 
-from adaptive_round_policies import NO_GROUND_STATE, NO_SCORE_LEFT, SCORERS_BLIND_TO_NEVER_SAMPLED_STATES
+from adaptive_round_policies import NO_SCORE_LEFT, SCORERS_BLIND_TO_NEVER_SAMPLED_STATES
 from rounds_of_a_saved_run import SavedRounds
 from utilcsf import Helm_between_SDs, energies_of_slater_determinants, occupation_decimals
 
 
 # ── numerical knobs ──────────────────────────────────────────────────────────
 # These guards compare different quantities; keep them separate.
-# Rationale and limitations: docs/adaptive_scorer_gauge_and_floors.md, section 3.
+# Rationale and limitations: docs/reference/adaptive_scorer_gauge_and_floors.md, section 3.
 P_MIN = 1e-16         # sampling probability below which an unseen det is ignored
 COEFF_CUTOFF = 1e-13  # |c_d'| (normalised bag amplitude) below which d' is not part of psi_0 as an angle reference (psi0_referenced_angles)
 DIV_GUARD = 1e-13     # smallest denominator trusted in a division (h_dd - E_0, 1 - c_d^2)
@@ -495,8 +495,8 @@ def adaptive_sample(
         ``shots, funded = shots_of_round_fn(scores, S)`` shots split over the funded states in proportion to their scores
         (``shots_adapt``), each state's counts from one multinomial (``choice`` would hold one index per shot, and nothing
         caps a round's shots). A round that funds no state is recorded with 0 shots (its scores and admission scores in the
-        round history, the last E0 repeated), is neither sampled nor solved, and ends the run (NO_SCORE_LEFT); a round whose
-        solve failed ends it too (NO_GROUND_STATE: no psi_0 to score the next round against). After every other round
+        round history, the last E0 repeated), is neither sampled nor solved, and ends the run (NO_SCORE_LEFT); a failed solve
+        raises. After every other round
         ``stop_reason_fn(round_summary)`` gives the reason the run ends there, or None. Admission refuses no
         round with fewer shots than admitted states (a low-scored state may get none). The round summary gets
         ``shots_round`` and ``stop_reason`` (None but in the last row).
@@ -875,17 +875,11 @@ def adaptive_sample(
             for u, v in wisdom_alloc.items():
                 budget[u] += v
 
-            # (c) adaptation -- scorer-driven (rounds 2..R). A round with no scorer budget (round 1), or
-            # one before the ground-state diagonalization is ready, has no score to drive it, so it falls
-            # back to `_distribute_uniform` below instead of calling the scorer at all.
-            _diag_needed = scorer_args.diagonalize_fn is not None
-            _diag_ready  = '_E0' in diag_cache
+            # (c) adaptation -- scorer-driven (rounds 2..R); round 1, or no scorer budget, has no score: uniform
             adapt_budget = budgets["scorer"]
-            if r == 0 or adapt_budget == 0 or (_diag_needed and not _diag_ready):
-                if r > 0 and adapt_budget > 0 and _diag_needed and not _diag_ready:
-                    # No reference from a completed round: use uniform adaptation.
-                    print("     | ground state not yet available (diag hiccup?), "
-                          "falling back to uniform for adaptation")
+            if r > 0 and adapt_budget > 0 and scorer_args.diagonalize_fn is not None and '_E0' not in diag_cache:
+                raise RuntimeError(f"round {r + 1}: no ground state of round {r} to score against")
+            if r == 0 or adapt_budget == 0:
                 adapt_alloc = _distribute_uniform(act_uids, adapt_budget)
                 for u, v in adapt_alloc.items():
                     budget[u] += v
@@ -1012,23 +1006,12 @@ def adaptive_sample(
             # diagonalize_fn that takes no tol).
             _round_tol = (scorer_args.eigensolver_tol
                           if _accepts_tol(scorer_args.diagonalize_fn) else None)
-            try:
-                E0, vec_or_info = _call_diagonalize(
-                    scorer_args.diagonalize_fn, unique_sds, scorer_args.eigensolver_tol)
-                diag_cache['_E0'] = E0
-                diag_cache['_vec'] = vec_or_info
-                _round_E0 = E0
-                print(f"     E0 = {E0:.8f} Ha")
-            except SpinTargetingError:
-                raise
-            except Exception as e:
-                # The previous round's ground state no longer matches the (grown) bag,
-                # and the scorers index its coefficients by bag position: drop it, so
-                # next round's adaptation falls back to uniform instead.
-                diag_cache.clear()
-                print(f"     diag hiccup: {e}")
-        # outside the try: an error of the callback must stop the run, not pass for a diag hiccup (which changes the
-        # next round's allocation)
+            # a failed solve (MemoryError included) stops the run: main.py exits non-zero and the cell is rerun
+            E0, vec_or_info = _call_diagonalize(scorer_args.diagonalize_fn, unique_sds, scorer_args.eigensolver_tol)
+            diag_cache['_E0'] = E0
+            diag_cache['_vec'] = vec_or_info
+            _round_E0 = E0
+            print(f"     E0 = {E0:.8f} Ha")
         if on_round_ground_state is not None and _round_E0 is not None and not no_score_left:
             on_round_ground_state(round=r + 1, energy=_round_E0, eigensolver_tol=_round_tol, bag=unique_sds,
                                   coefficients=diag_cache['_vec'], enrichment_only_decimals=enrichment_only_decimals,
@@ -1048,9 +1031,9 @@ def adaptive_sample(
                 summed_dres_left_outside=summed_dres_left_outside, shots_round=round_total if schedule is None else None))
         reason = None
         if schedule is None:
-            # a failed solve ends the run whatever the rule: no psi_0 to score the next round against
-            reason = (NO_SCORE_LEFT if no_score_left else NO_GROUND_STATE if round_summary[-1]["E0"] is None
-                      else stop_reason_fn(round_summary))
+            if round_summary[-1]["E0"] is None:
+                raise RuntimeError(f"round {r + 1} has no ground state; the rounds rule needs one")
+            reason = NO_SCORE_LEFT if no_score_left else stop_reason_fn(round_summary)
             if reason is not None:
                 round_summary[-1]["stop_reason"] = reason
                 print(f"     run ends after round {r + 1}: {reason}")
@@ -1436,7 +1419,7 @@ def make_en_scorer(args: ReoptScorerArgs) -> ScorerFn:
             # unbounded.  The 2x2 form sqrt((D/2)^2 + V^2) - D/2 is finite for
             # any sign of D and reduces to V^2/D for D >> |V|; it is
             # deliberately NOT used yet (it would change the oracle's values vs
-            # every past run).  See docs/adaptive_scorer_gauge_and_floors.md.
+            # every past run).  See docs/reference/adaptive_scorer_gauge_and_floors.md.
             en_denominator = _cached_hdiag(candidate_occ_vec, candidate_decimal) - ground_state_energy
             n_candidates += 1
             if en_denominator < DIV_GUARD:
@@ -1657,7 +1640,7 @@ def make_residual_norm_scorer(args: ReoptScorerArgs, squared: bool = True) -> Sc
 # Rationale: rotting rewards as unseen support is depleted (Levine et al., 2017);
 # sliding-window confidence bonuses (Garivier & Moulines, 2011; Seznec et al., 2019).
 # These scores drive proportional allocation, rather than UCB1's arg-max rule.
-# Formula details: each scorer's docstring and docs/adaptive_scorer_gauge_and_floors.md.
+# Formula details: each scorer's docstring and docs/reference/adaptive_scorer_gauge_and_floors.md.
 
 def _make_en_bandit_core(
     args,
@@ -1850,7 +1833,7 @@ def make_en_bandit_loo_scorer(
     by the eigensolver residual.  An earlier version summed <d|H|psi_0> with
     Helm_between_SDs against pyci's eigenvector, which mixed phase conventions
     and gave a tolerance-independent error in sigma_tilde_d -- see
-    docs/adaptive_scorer_gauge_and_floors.md.
+    docs/reference/adaptive_scorer_gauge_and_floors.md.
 
     G_hat treats the batch ADDITIVELY (each d scored independently); use
     Variant 2 (make_en_bandit_block_scorer) as the additivity audit.

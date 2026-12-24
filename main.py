@@ -744,7 +744,12 @@ DEFAULT_SHOTS = 10000
 DEFAULT_ADAPTIVE_N_ROUNDS = 4
 
 
-ROUNDS_SO_FAR = "rounds_so_far"   # <output_dir>/rounds_so_far: the round files after every round, until the run's end
+ROUNDS_SO_FAR = "rounds_so_far"   # <output_dir>/rounds_so_far/<cell>: the round files after every round, until the run's end
+
+
+def rounds_so_far_dir(args: Any) -> str:
+    """<output_dir>/rounds_so_far/<export stem>: one folder per cell, since a driver's parallel cells share output_dir."""
+    return os.path.join(args.output_dir, ROUNDS_SO_FAR, export_file_stem(args).lstrip("_") or "run")
 
 
 def writes_the_rounds_so_far(args: Any) -> bool:
@@ -762,8 +767,7 @@ def ends_by_a_threshold(args: Any) -> bool:
 
 def fill_shots_and_rounds(args: Any) -> List[str]:
     """--shots and --adaptive_n_rounds: filled with their defaults under the default policies; under the policies that end a run
-    by a threshold left as given (round_policy_option_errors refuses them). Here, not in the parser, because the tests build
-    their arguments with make_parser().parse_args and then call validate_arguments. Returns the policy errors."""
+    by a threshold left as given (round_policy_option_errors refuses them). Returns the policy errors."""
     errors = round_policy_option_errors(
         rounds_policy=args.rounds_policy, energy_lowering_threshold=args.rounds_policy_energy_lowering_threshold,
         shots_per_round_policy=args.shots_per_round_policy, fixed_shots=args.shots_per_round_policy_fixed_shots,
@@ -1433,7 +1437,7 @@ def make_parser():
                         help="When the adaptive rounds end. fixed_number_of_rounds (default): after --adaptive_n_rounds. "
                              "until_energy_lowering_below_threshold: after the first round r >= 2 whose energy lowering "
                              "E0_{r-1} - E0_r is below --rounds_policy_energy_lowering_threshold, or a round that funds no state "
-                             "(no_score_left), or one whose solve failed (no_ground_state); no number of rounds caps it. Goes "
+                             "(no_score_left); a failed solve stops the run with its error. No number of rounds caps it. Goes "
                              "with a score-driven --shots_per_round_policy and with neither --shots nor --adaptive_n_rounds.")
     parser.add_argument("--rounds_policy_energy_lowering_threshold", type=float, default=None,
                         help="With --rounds_policy until_energy_lowering_below_threshold (needed there): epsilon_1, Ha.")
@@ -2605,13 +2609,13 @@ if __name__=="__main__":
                         **per_round)
 
             def write_the_rounds_so_far(*, round, round_history, round_summary, bag):
-                # after every round, the round files in <output_dir>/rounds_so_far, so a run cut by its wall time (main.py
-                # writes its outputs when the rounds end) resumes from its round_psi0 file there. Written into
-                # rounds_so_far.writing and swapped in: a kill during the write leaves the previous round's files (in
-                # rounds_so_far, or in rounds_so_far.old if it fell between the two renames). Removed once the run's own
-                # outputs are written.
+                # after every round, the round files in <output_dir>/rounds_so_far/<cell>, so a run cut by its wall time
+                # (main.py writes its outputs when the rounds end) resumes from its round_psi0 file there. Written into
+                # <cell>.writing and swapped in: a kill during the write leaves the previous round's files (in <cell>, or in
+                # <cell>.old if it fell between the two renames). Removed once the run's own outputs are written. Per cell:
+                # one shared folder let parallel cells of a grid call rename each other's (FileNotFoundError, 2026-12-21).
                 t0 = time.perf_counter()
-                final = os.path.join(args.output_dir, ROUNDS_SO_FAR)
+                final = rounds_so_far_dir(args)
                 writing, old = final + ".writing", final + ".old"
                 for stale in (writing, old):
                     shutil.rmtree(stale, ignore_errors=True)
@@ -2710,8 +2714,9 @@ if __name__=="__main__":
                 print("--export_subspace_ground_states: no round was diagonalized (non-adaptive sampling, or a scorer "
                       "without psi_0), so there is no round_psi0 file", file=sys.stderr)
             if writes_the_rounds_so_far(args):
-                # the run's own outputs hold every round now
-                shutil.rmtree(os.path.join(args.output_dir, ROUNDS_SO_FAR), ignore_errors=True)
+                # the run's own outputs hold every round now. The shared parent stays: removing it can race another
+                # cell's first write (makedirs of the parent, then of its folder)
+                shutil.rmtree(rounds_so_far_dir(args), ignore_errors=True)
 
         unique_sds = list(unique_sd_map.values())
 

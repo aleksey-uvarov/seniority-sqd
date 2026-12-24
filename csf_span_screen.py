@@ -1,7 +1,7 @@
 """The Q-SENSE epsilon_1 screen over the CSFs main.py builds: the ground state of H in their span, and the CSFs whose weight in it
 exceeds a threshold (main.py --csf_span_weight_threshold).
 
-Q-SENSE (docs/QSENSE.pdf, Sec. III A) builds its initial CSFs from single and double excitations of HF, solves the eigenvalue problem in
+Q-SENSE ("Quantum Seniority-based Subspace Expansion", arXiv preprint, Sec. III A) builds its initial CSFs from single and double excitations of HF, solves the eigenvalue problem in
 their span and keeps the CSFs with |c_mu|^2 > epsilon_1. Here the span is every CSF main.py samples from (one spin coupling per open-shell
 pattern, pairs in the lowest free orbitals). A CSF whose open-shell pattern has the wrong point-group symmetry has exactly zero weight in
 that ground state, and so does every determinant of its pattern in the exact one, so a threshold just above zero drops only states that

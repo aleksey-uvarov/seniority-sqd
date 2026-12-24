@@ -146,6 +146,7 @@ def test_without_a_spin_target_it_finds_pycis_lowest_root_on_a_set_not_closed_un
     assert engine.spin_square(c) == pytest.approx(pyci_spin_square(part, c), abs=1e-10)
 
 
+@pytest.mark.long
 def test_the_jobs_thread_count_is_used_when_numbas_is_not_set():
     code = "import rotation_threaded_ci as t, numba; t.use_the_jobs_thread_count(); print(numba.get_num_threads())"
     base = {k: v for k, v in os.environ.items() if not k.endswith("_NUM_THREADS")}
@@ -177,6 +178,7 @@ def _main(*args, check=True):
     return result
 
 
+@pytest.mark.long
 def test_main_runs_it_and_each_engine_resumes_the_others_checkpoint(tmp_path):
     samples = tmp_path / "sampled_sds_n2.txt"
     _main("--shots", 300, "--sample_only", "--sample_output", samples)

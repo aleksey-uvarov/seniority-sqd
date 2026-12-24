@@ -82,6 +82,7 @@ def runs(request, tmp_path_factory):
                 resumed=resumed)
 
 
+@pytest.mark.long
 def test_a_resumed_run_ends_where_the_uninterrupted_one_does(runs):
     tmp, tol = runs["tmp"], TOLERANCES[runs["regime"]]
     full, first, resumed = (np.load(tmp / name / "checkpoint.npz") for name in ("full", "first", "resumed"))
@@ -114,6 +115,7 @@ def test_a_resumed_run_ends_where_the_uninterrupted_one_does(runs):
     np.testing.assert_allclose(h_rotated, U.T @ h @ U, rtol=0, atol=1e-10)
 
 
+@pytest.mark.long
 def test_the_resume_check_reproduces_the_stored_energy_far_below_its_tolerance(runs):
     line = next(l for l in runs["resumed"].stderr.splitlines() if l.startswith("[ROTATION] resumed_from="))
     fields = dict(item.split("=", 1) for item in line.split()[1:])
@@ -121,6 +123,7 @@ def test_the_resume_check_reproduces_the_stored_energy_far_below_its_tolerance(r
     assert abs(float(fields["check_energy"]) - stored) < 1e-10 < float(fields["check_tolerance"])
 
 
+@pytest.mark.long
 def test_checkpointing_changes_nothing_and_no_flag_runs_carry_no_resume_record(runs):
     tmp = runs["tmp"]
     plain, full = _final_state(tmp / "plain"), _final_state(tmp / "full")
@@ -133,6 +136,7 @@ def test_checkpointing_changes_nothing_and_no_flag_runs_carry_no_resume_record(r
     assert not glob.glob(str(tmp / "plain" / "*.npz.tmp")) and not glob.glob(str(tmp / "full" / ".rotation_checkpoint_*"))
 
 
+@pytest.mark.long
 def test_a_resume_onto_another_determinant_set_is_refused(runs):
     tmp = runs["tmp"]
     lines = runs["samples"].read_text().splitlines(keepends=True)
@@ -331,6 +335,7 @@ def test_the_snapshot_helper_takes_full_precision_energies_and_never_writes_into
 @pytest.mark.skipif(not _helper().SNAPSHOT.is_dir(), reason="job 3152156's snapshot is kept in the main checkout only")
 @pytest.mark.parametrize("replicate,b,cycles", [(1, 100000, 5), (1, 1000000, 4), (2, 100000, 5), (2, 1000000, 5),
                                                 (3, 100000, 5), (3, 1000000, 5)])
+@pytest.mark.long
 def test_the_six_stopped_runs_give_resume_files(replicate, b, cycles, tmp_path):
     helper = _helper()
     out = helper.write_resume_file(helper.resume_payload_from_snapshot(helper.SNAPSHOT, replicate, b),

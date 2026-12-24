@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from . import subspace_states as kernel
-from .baselines import hci_state, run_options
+from .baselines import CACHE_VERSION as HCI_CACHE_VERSION, hci_state, run_options
 from .benchmark import with_ucj_solve_settings, UCJ_SUMMARY, ucj_role
 from .config import Study
 from .layout import REPO_ROOT, display_path, repo_relative
@@ -211,7 +211,7 @@ def hci_rows(study: Study, output: Path, cache: Path, references: References, is
             vector = kernel.embed(rebuilt['coefficients'], addresses, hamiltonian.size)
             return dict(**state_row('hci', rebuilt['coefficients'], addresses, rebuilt['energy'], reference),
                         spin_square=spin_square(vector, hamiltonian.norb, hamiltonian.nelec))
-        identity = dict(run_options(system, settings, run.seed), eps=float(run.eps))
+        identity = dict(run_options(system, settings, run.seed), eps=float(run.eps), hci_version=HCI_CACHE_VERSION)
         try:
             result = _cached(cache_path(cache, 'hci', [fcidump], **identity), rebuild)
         except RebuildMismatch as exc:

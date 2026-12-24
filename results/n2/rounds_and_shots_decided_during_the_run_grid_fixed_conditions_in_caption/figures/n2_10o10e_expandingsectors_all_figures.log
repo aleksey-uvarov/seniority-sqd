@@ -227,7 +227,7 @@ _allocation_scorer_en_csf.pdf Graphic file (type pdf)
 allocation_scorer_en_csf.pdf>
 
 
-LaTeX Warning: Float too large for page by 9.5315pt on input line 6.
+LaTeX Warning: Float too large for page by 1.5315pt on input line 6.
 
 ) [7]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_score
@@ -245,7 +245,7 @@ _energy_lowering_threshold_en_csf.pdf Graphic file (type pdf)
 energy_lowering_threshold_en_csf.pdf>
 
 
-LaTeX Warning: Float too large for page by 25.54541pt on input line 6.
+LaTeX Warning: Float too large for page by 17.54541pt on input line 6.
 
 ) [9]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_decision_admis
@@ -256,7 +256,7 @@ _admission_threshold_en_csf.pdf Graphic file (type pdf)
 admission_threshold_en_csf.pdf>
 
 
-LaTeX Warning: Float too large for page by 52.65663pt on input line 6.
+LaTeX Warning: Float too large for page by 44.65663pt on input line 6.
 
 ) [10]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_factor_bars_allocatio
@@ -316,10 +316,6 @@ File: rounds_decided_during_the_run//n2_10o10e_expandingsectors_policy_decision
 _shot_policy_en_csf.pdf Graphic file (type pdf)
 <use rounds_decided_during_the_run//n2_10o10e_expandingsectors_policy_decision_
 shot_policy_en_csf.pdf>
-
-
-LaTeX Warning: Float too large for page by 1.5315pt on input line 6.
-
 ) [17]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_configurations_vs_sho
 ts_en_csf_1_10.tex
@@ -329,7 +325,7 @@ vs_shots_en_csf_1_10.pdf Graphic file (type pdf)
 s_shots_en_csf_1_10.pdf>
 
 
-LaTeX Warning: Float too large for page by 42.41037pt on input line 6.
+LaTeX Warning: Float too large for page by 43.51152pt on input line 6.
 
 ) [18]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_configurations_vs_sho
@@ -340,7 +336,7 @@ vs_shots_en_csf_1_50.pdf Graphic file (type pdf)
 s_shots_en_csf_1_50.pdf>
 
 
-LaTeX Warning: Float too large for page by 34.41037pt on input line 6.
+LaTeX Warning: Float too large for page by 35.51152pt on input line 6.
 
 ) [19]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_configurations_vs_sho
@@ -351,7 +347,7 @@ vs_shots_en_csf_2_50.pdf Graphic file (type pdf)
 s_shots_en_csf_2_50.pdf>
 
 
-LaTeX Warning: Float too large for page by 42.41037pt on input line 6.
+LaTeX Warning: Float too large for page by 43.51152pt on input line 6.
 
 ) [20]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_configurations_vs_dim
@@ -362,7 +358,7 @@ vs_dimension_en_csf_1_10.pdf Graphic file (type pdf)
 s_dimension_en_csf_1_10.pdf>
 
 
-LaTeX Warning: Float too large for page by 23.14249pt on input line 6.
+LaTeX Warning: Float too large for page by 24.24364pt on input line 6.
 
 ) [21]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_configurations_vs_dim
@@ -373,7 +369,7 @@ vs_dimension_en_csf_1_50.pdf Graphic file (type pdf)
 s_dimension_en_csf_1_50.pdf>
 
 
-LaTeX Warning: Float too large for page by 15.14249pt on input line 6.
+LaTeX Warning: Float too large for page by 16.24364pt on input line 6.
 
 ) [22]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_configurations_vs_dim
@@ -384,7 +380,7 @@ vs_dimension_en_csf_2_50.pdf Graphic file (type pdf)
 s_dimension_en_csf_2_50.pdf>
 
 
-LaTeX Warning: Float too large for page by 23.14249pt on input line 6.
+LaTeX Warning: Float too large for page by 24.24364pt on input line 6.
 
 ) [23]
 (rounds_decided_during_the_run/n2_10o10e_expandingsectors_variance_shares_en_cs
@@ -835,7 +831,7 @@ l_norm_not_squared_vs_dimension_en_csf.pdf Graphic file (type pdf)
 _norm_not_squared_vs_dimension_en_csf.pdf>
 
 
-LaTeX Warning: Float too large for page by 70.48828pt on input line 6.
+LaTeX Warning: Float too large for page by 55.58943pt on input line 6.
 
 ) [71]
 (hyperparameter_tuning/n2_10o10e_expandingsectors_stopping_points_dense_residua
@@ -853,7 +849,7 @@ l_norm_not_squared_vs_shots_en_csf.pdf Graphic file (type pdf)
 _norm_not_squared_vs_shots_en_csf.pdf>
 
 
-LaTeX Warning: Float too large for page by 61.38713pt on input line 6.
+LaTeX Warning: Float too large for page by 46.48828pt on input line 6.
 
 ) [73]
 (hyperparameter_tuning/n2_10o10e_expandingsectors_stopping_points_dense_residua
@@ -864,5 +860,5 @@ esidual_norm_not_squared_vs_shots_en_csf.pdf Graphic file (type pdf)
 sidual_norm_not_squared_vs_shots_en_csf.pdf>
 ) [74]
 (n2_10o10e_expandingsectors_all_figures.aux) )
-Output written on n2_10o10e_expandingsectors_all_figures.xdv (74 pages, 475652 
+Output written on n2_10o10e_expandingsectors_all_figures.xdv (74 pages, 471944 
 bytes).

@@ -96,7 +96,7 @@ split, or the PT2 formula and the donor heuristic are inseparable.  Hence
 manifest so every run reports it, not just the one that missed cache.
 
 A three-state alternative (diagonalising H in span{psi_ref, Phi, Phi^(ia)})
-is discussed in docs/three_state_theta_alternative.tex -- including why it
+is discussed in docs/three_state_theta_alternative.tex (git show 437cf4b8d:<path>) -- including why it
 does *not* simply reduce to c2/c1, and why its eigenvector-selection rule
 needs care.
 
@@ -340,7 +340,7 @@ def theta_from_coefs(c1, c2):
     rotation resums. Diagonalising the 3x3 in span{psi_ref, Phi, Phi^(ia)}
     would capture it -- but it does NOT reduce to c2/c1 in general, and it
     needs an explicit eigenvector-selection rule. See
-    docs/three_state_theta_alternative.tex.
+    docs/three_state_theta_alternative.tex (git show 437cf4b8d:<path>).
     """
     return float(np.arctan(c2 / c1))
 

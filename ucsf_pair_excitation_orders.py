@@ -6,7 +6,7 @@ orders them; the determinant list is the same under every order. Today's rule (g
 select_ia_pairs_parallel: H_P over every pool CSF, then per (CSF b, pair ia) the lowest root of H_P bordered by the pair-excited
 CSF Phi_b^ia, i.e. Delta_b(ia) = lambda_min [[H_P, h], [h^T, eps]] - E_0 with h_c = <Phi_c|H|Phi_b^ia> and eps = <Phi_b^ia|H|Phi_b^ia>,
 largest lowering first, lowerings within IMPROVE_TIE_HA tied and ordered by pair index. It costs K * P bordered problems with Python
-Slater-Condon elements (bug ledger O-32). The rules below (docs/handoff_2026-11-15_cheap_pair_excitation_orders.md, Sec. 4):
+Slater-Condon elements (bug ledger O-32). The rules below (docs/solved/2026-11-16_order_of_pair_excitations_in_ucsfs.md, section 4):
 
 - global_energy_lowering_from_secular_equation (R0-exact-fast): the same Delta, from one eigendecomposition H_P = sum_m E_m chi_m
   chi_m^T and, per pair, the root of lambda - eps = sum_m g_m^2 / (lambda - E_m), g_m = <chi_m|h>; H_P, h and eps from the PyCI

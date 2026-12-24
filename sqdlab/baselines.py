@@ -18,7 +18,7 @@ from .layout import REPO_ROOT
 from .references import SystemReference
 
 HCI_COLUMNS = ['system', 'frame', 'seed', 'eps', 'dim', 'E', 'err']
-CACHE_VERSION = 3       # part of every HCI cache key
+CACHE_VERSION = 4       # part of every HCI cache key; 4: the 'af' seed is one determinant (2026-12-23), keys name seeds only
 
 
 def seed_thresholds(settings: Mapping[str, Any], seed: str) -> list[float]:

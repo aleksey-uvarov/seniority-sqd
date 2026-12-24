@@ -394,10 +394,7 @@ def rediag_in_rotated_frame(
     represents, O = sum_pqrs g_pqrs a+_p a+_q a_s a_r, but not the literal
     two_mo array axis order). two_mo's layout here (two_mo = 2.0 *
     tbt_rot_spatial.transpose(0, 1, 3, 2)) was worked out from pyci's
-    FCIDUMP-parsing source and is pinned by
-    test_rediag_two_mo_matches_file_loaded_hamiltonian -- if a pyci upgrade
-    ever changes it, that test fails loudly instead of silently giving wrong
-    energies. np.ascontiguousarray guards the raw buffer pointer on the C++
+    FCIDUMP-parsing source. np.ascontiguousarray guards the raw buffer pointer on the C++
     side, which has no stride handling of its own.
 
     With ``total_spin`` (main.py --enforce_spin_symmetry; only 0) the re-diagonalization is the lowest singlet
