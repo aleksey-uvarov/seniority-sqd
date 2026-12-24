@@ -16,7 +16,8 @@ import pyci
 from typing import Callable, Optional, Any
 
 import sqd
-from orbital_rotation_utils import load_spatial_integrals_from_fcidump, run_rotation_and_report
+from orbital_rotation_utils import (load_spatial_integrals_from_fcidump, require_the_rotation_engine,
+                                    run_rotation_and_report)
 
 # Split-spin solves (pyscf SelectedCI) stop silently at pyscf's default of 100 Davidson iterations, which is
 # too few in the RHF basis (bug ledger R-38). The energy is the lowest of several roots: a sampled product of alpha and beta
@@ -425,6 +426,11 @@ if __name__=="__main__":
         type=int, default=1,
     )
     parser.add_argument(
+        "--rotation_engine",
+        help="With --rotate_orbitals: 'threaded' (default; rotation_threaded_ci.py, numba) or 'pyci' (serial), as in main.py.",
+        type=str, choices=["threaded", "pyci"], default="threaded",
+    )
+    parser.add_argument(
         "--rotation_output_dir",
         help="Directory for the rotated FCIDUMP + orbital-energy sidecar (only used with --rotate_orbitals).",
         type=str, default=".",
@@ -458,6 +464,8 @@ if __name__=="__main__":
             "(write_rotated_fcidump always writes MS2=0)."
         )
 
+    if args.rotate_orbitals:
+        require_the_rotation_engine(args.rotation_engine)
     if args.rotate_orbitals and args.rotation_max_macro < 1:
         raise ValueError("--rotation_max_macro must be >= 1.")
 
@@ -512,6 +520,7 @@ if __name__=="__main__":
                 output_dir=args.rotation_output_dir,
                 eigensolver_tol=solve_tol,
                 filename_tag=f"shots{args.shots}_reps{args.reps}_seed{args.seed}_{args.rotation_gradient_method}",
+                engine=args.rotation_engine,
             )
 
     else:

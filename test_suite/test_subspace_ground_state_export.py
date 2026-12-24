@@ -58,14 +58,14 @@ def test_the_exported_states_reproduce_their_energies_and_change_no_result(tmp_p
     plain, *plain_runs = _run_h4(tmp_path, "plain", export=False)
     exported, *exported_runs = _run_h4(tmp_path, "exported", export=True)
 
-    # results unchanged: stdout but the lines naming files, the spin and rotation lines, the round summary and the bag
+    # results unchanged: stdout but the rounds' start times and the lines naming files, the spin and rotation lines, the round summary and the bag
     def stdout(run):
-        return [line for line in run.stdout.splitlines() if not re.search(r"(written to|Writing).*(plain|exported)", line)]
+        return [re.sub(r" \[started_epoch=[\d.]+\]", "", line) for line in run.stdout.splitlines() if not re.search(r"(written to|Writing).*(plain|exported)", line)]
     def numbers(run):
         return re.findall(r"\[(?:SPIN|ROTATION)\] (?!Rotated)(.*)", run.stderr)
     for plain_run, exported_run in zip(plain_runs, exported_runs):
         assert stdout(plain_run) == stdout(exported_run) and numbers(plain_run) == numbers(exported_run)
-    assert len(numbers(exported_runs[1])) == 3
+    assert len(numbers(exported_runs[1])) == 4          # [SPIN], the rotation's energies, its <S^2>, its engine
     [plain_summary] = glob.glob(str(plain / "round_summary_*.csv"))
     [summary_file] = glob.glob(str(exported / "round_summary_*.csv"))
     assert open(plain_summary).read() == open(summary_file).read()

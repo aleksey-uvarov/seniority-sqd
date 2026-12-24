@@ -94,7 +94,7 @@ from utils_sample_reallocation_optimized import (
 )
 from residual_outside_bag_across_rounds import ResidualOutsideBagAcrossRounds
 from rounds_of_a_saved_run import read_saved_rounds
-from orbital_rotation_utils import pyci_spin_square, run_rotation_and_report
+from orbital_rotation_utils import pyci_spin_square, require_the_rotation_engine, run_rotation_and_report
 
 # Total spin S of the target state: the CSFs are built with it and --enforce_spin_symmetry makes every diagonalization (the
 # adaptive rounds' and the final one) return its lowest state. Only 0 is implemented: every determinant space is M_s = 0
@@ -1040,6 +1040,21 @@ def validate_arguments(args: Any) -> None:
                              f"{args.en_csf_angle_reference} (it would write the fixed reference's angles)")
     if args.rotate_orbitals and args.split_spins:
         raise NotImplementedError("--rotate_orbitals is not implemented for --split_spins")
+    for flag in ("rotation_checkpoint", "rotation_resume_from"):
+        if getattr(args, flag) is not None and not args.rotate_orbitals:
+            raise ValueError(f"--{flag} needs --rotate_orbitals")
+    if args.rotate_orbitals:
+        require_the_rotation_engine(args.rotation_engine)
+    if args.rotation_resume_from is not None and not os.path.isfile(args.rotation_resume_from):
+        raise ValueError(f"--rotation_resume_from {args.rotation_resume_from}: no such file")
+    if args.rotation_checkpoint is not None:
+        # checked before the sampling and the solves, not at the first cycle's write hours later
+        checkpoint_dir = os.path.dirname(os.path.abspath(args.rotation_checkpoint))
+        if not os.path.isdir(checkpoint_dir) or not os.access(checkpoint_dir, os.W_OK):
+            raise ValueError(f"--rotation_checkpoint {args.rotation_checkpoint}: directory {checkpoint_dir} is missing "
+                             "or not writable")
+        if os.path.isdir(args.rotation_checkpoint):
+            raise ValueError(f"--rotation_checkpoint {args.rotation_checkpoint} is a directory; give a file path")
     if args.csf_span_weight_threshold is not None and args.csf_span_weight_threshold < 0:
         raise ValueError(f"--csf_span_weight_threshold must be >= 0, got {args.csf_span_weight_threshold}")
     if args.pair_amplitude_source == "en-csf" and args.avo:
@@ -1656,6 +1671,36 @@ def make_parser():
         "--rotation_output_dir",
         help="Directory for the rotated FCIDUMP + orbital-energy sidecar (only used with --rotate_orbitals).",
         type=str, default=".",
+    )
+    parser.add_argument(
+        "--rotation_engine",
+        help="With --rotate_orbitals: what solves and takes RDMs in the rotation's macro cycles. 'threaded' (default; "
+             "rotation_threaded_ci.py, numba): the couplings of the fixed determinant set are found once and only their values are recomputed, on "
+             "NUMBA_NUM_THREADS (else PYCI_NUM_THREADS, OMP_NUM_THREADS) threads. 'pyci' (the only one before 2026-12-24): a "
+             "new PyCI operator every cycle, serial. Same eigenproblem and tolerance, so energies "
+             "agree within --eigensolver_tol. The solve before the rotation is PyCI's either way. Either engine can resume "
+             "the other's checkpoint.",
+        type=str, choices=["threaded", "pyci"], default="threaded",
+    )
+    parser.add_argument(
+        "--rotation_checkpoint",
+        help="With --rotate_orbitals: after every finished micro-CASSCF cycle, write this .npz atomically (temporary "
+             "file + rename): the cumulative orbital_rotation U relative to the input FCIDUMP's orbitals, the "
+             "energy_history of every cycle since the original start, determinant_fingerprint, fcidump_sha256, "
+             "gradient_method, converged. A run cut by its wall time can be continued from it with "
+             "--rotation_resume_from. Results are unchanged. Default: no checkpoint.",
+        type=str, default=None,
+    )
+    parser.add_argument(
+        "--rotation_resume_from",
+        help="With --rotate_orbitals: continue a stopped micro-CASSCF from this .npz (a --rotation_checkpoint file, or "
+             "one with at least orbital_rotation and energy_history). The integrals are rotated once by its U and the "
+             "ground state in this run's determinants must reproduce its last energy within 2 * eigensolver_tol * "
+             "|E - Ecore|; recorded fingerprints must match this run's determinants and FCIDUMP. --rotation_max_macro "
+             "stays the total cycle cap (stored + new). The run must rebuild the same determinant set (same "
+             "--read_from samples, --enrich_samples, ...) and use the same --eigensolver_tol, --enforce_spin_symmetry "
+             "and --rotation_gradient_method as the stopped one.",
+        type=str, default=None,
     )
 
     return parser
@@ -2780,6 +2825,10 @@ if __name__=="__main__":
                 filename_tag=f"shots{shots_tag}_seed{args.seed}_{args.rotation_gradient_method}",
                 eigensolver_tol=final_tol,
                 total_spin=target_total_spin,
+                fcidump_path=args.input,
+                checkpoint_path=args.rotation_checkpoint,
+                resume_from=args.rotation_resume_from,
+                engine=args.rotation_engine,
             )
 
         if args.export_subspace_ground_states:
@@ -2803,6 +2852,13 @@ if __name__=="__main__":
                                    coefficients_after_rotation=np.asarray(rotation["coeffs"])[order],
                                    orbital_rotation=rotation["orbital_rotation"], rotation_macro_iterations=rotation["n_macro"],
                                    rotation_converged=rotation["converged"])
+                final_state.update(rotation_engine=rotation["engine"])
+                if rotation.get("resumed_from") is not None:
+                    # only a resumed run's file gets these: its energy history covers the stored cycles too
+                    final_state.update(rotation_energy_history=np.asarray(rotation["energy_history"]),
+                                       rotation_resumed_from=rotation["resumed_from"]["path"],
+                                       rotation_resumed_from_sha256=rotation["resumed_from"]["sha256"],
+                                       rotation_cycles_before_resume=rotation["resumed_from"]["cycles_before"])
             write_subspace_ground_state(args.output_dir, f"final_state_{sample_name}_{processing_name}.npz", **final_state)
     else:
         ci_strs_a = set()

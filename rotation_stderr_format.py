@@ -9,7 +9,7 @@ of regex.
 """
 
 import re
-from typing import Optional, TypedDict
+from typing import NotRequired, Optional, TypedDict
 
 
 class RotationInfo(TypedDict):
@@ -21,6 +21,10 @@ class RotationInfo(TypedDict):
     rotated_fcidump: Optional[str]
     S2_before: Optional[float]
     S2_after: Optional[float]
+    resumed_from: NotRequired[str]
+    resumed_from_sha256: NotRequired[str]
+    cycles_before_resume: NotRequired[int]
+    engine: NotRequired[str]
 
 
 def format_rotation_summary_line(e_before: float, e_after: float, n_macro: int, converged: bool) -> str:
@@ -37,11 +41,28 @@ def format_rotation_fcidump_line(rot_path: str) -> str:
     return f"[ROTATION] Rotated FCIDUMP: {rot_path}"
 
 
+def format_rotation_resume_line(path: str, sha256: str, cycles_before: int, check_energy: float,
+                                check_tolerance: float) -> str:
+    """The third "[ROTATION] ..." line, printed only by a run resumed with main.py --rotation_resume_from: the file it
+    continued (absolute path, no whitespace expected; sha256 of its bytes), the cycles that file held, and the resume
+    check's energy and tolerance. Its n_macro/energy history in the summary line count those cycles too."""
+    return (f"[ROTATION] resumed_from={path} sha256={sha256} cycles_before={cycles_before} "
+            f"check_energy={check_energy:.12f} check_tolerance={check_tolerance:.3e}")
+
+
+def format_rotation_engine_line(engine: str, threads: Optional[int] = None, numba_version: Optional[str] = None) -> str:
+    """The last "[ROTATION] ..." line: the engine that ran the rotation, with the threaded one's threads and numba version.
+    Runs before 2026-12-24 have no such line; they used PyCI."""
+    return f"[ROTATION] engine={engine}" + (f" threads={threads} numba={numba_version}" if threads is not None else "")
+
+
 _ROTATION_ENERGY_RE = re.compile(
     r"\[ROTATION\] E_before=([\-\d.eE+]+)\s+E_after=([\-\d.eE+]+)\s+dE=([\-\d.eE+]+)"
     r"\s+n_macro=(\d+)\s+converged=(True|False)"
 )
 _ROTATION_FCIDUMP_RE = re.compile(r"\[ROTATION\] Rotated FCIDUMP:\s*(\S+)")
+_ROTATION_RESUME_RE = re.compile(r"\[ROTATION\] resumed_from=(\S+) sha256=([0-9a-f]+) cycles_before=(\d+)")
+_ROTATION_ENGINE_RE = re.compile(r"\[ROTATION\] engine=(\S+)")
 
 
 def parse_rotation_info_from_stderr(stderr: str) -> Optional[RotationInfo]:
@@ -58,6 +79,11 @@ def parse_rotation_info_from_stderr(stderr: str) -> Optional[RotationInfo]:
     spin_match = re.search(r"\[ROTATION\] S2_before=([\-\d.eE+]+)\s+S2_after=([\-\d.eE+]+)", stderr)
     e_before = float(energy_match.group(1))
     e_after = float(energy_match.group(2))
+    resume_match = _ROTATION_RESUME_RE.search(stderr)
+    # only a resumed run's record gets these keys: every other record keeps its keys as they were
+    resumed = ({'resumed_from': resume_match.group(1), 'resumed_from_sha256': resume_match.group(2),
+                'cycles_before_resume': int(resume_match.group(3))} if resume_match else {})
+    engine_match = _ROTATION_ENGINE_RE.search(stderr)
     return {
         'E_before': e_before,
         'E_after': e_after,
@@ -70,4 +96,6 @@ def parse_rotation_info_from_stderr(stderr: str) -> Optional[RotationInfo]:
         'rotated_fcidump': fcidump_match.group(1) if fcidump_match else None,
         'S2_before': float(spin_match.group(1)) if spin_match else None,
         'S2_after': float(spin_match.group(2)) if spin_match else None,
+        **resumed,
+        **({'engine': engine_match.group(1)} if engine_match else {}),
     }

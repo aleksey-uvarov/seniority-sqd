@@ -1042,6 +1042,13 @@ def main_command(config: Dict[str, Any], results_dir: Optional[str] = None) -> T
             cmd.extend(['--rotation_max_macro', str(config['rotation_max_macro'])])
         if results_dir:
             cmd.extend(['--rotation_output_dir', str(results_dir)])
+        if config.get('rotation_engine') is not None:
+            cmd.extend(['--rotation_engine', str(config['rotation_engine'])])
+        # one run's files (driver --rotation-checkpoint / --rotation-resume-from, one rotated call only)
+        if config.get('rotation_checkpoint') is not None:
+            cmd.extend(['--rotation_checkpoint', str(config['rotation_checkpoint'])])
+        if config.get('rotation_resume_from') is not None:
+            cmd.extend(['--rotation_resume_from', str(config['rotation_resume_from'])])
 
     if (config.get('export_allocation') or config.get('export_round_history')
             or config.get('export_pair_amplitudes') or config.get('export_subspace_ground_states')) and results_dir:
@@ -1060,6 +1067,25 @@ def main_command(config: Dict[str, Any], results_dir: Optional[str] = None) -> T
         cmd.extend(['--read_from', str(config['read_from'])])
 
     return cmd, unique_id_for_this_run
+
+
+def with_one_runs_rotation_files(configs: List[Dict[str, Any]], checkpoint: Optional[str], resume_from: Optional[str],
+                                 n_replicates: int) -> List[Dict[str, Any]]:
+    """``configs`` with the driver's --rotation-checkpoint / --rotation-resume-from put in the config of the one rotated run
+    (main_command forwards them to main.py). These name one run's files, so they are refused for a call that would make
+    several rotated main.py calls (several configs or replicates) or none. Not in config_to_key: a resumed run completes
+    the same cell."""
+    if checkpoint is None and resume_from is None:
+        return configs
+    rotated = [c for c in configs if c.get('rotate_orbitals')]
+    if len(rotated) != 1 or len(configs) != 1 or n_replicates != 1:
+        raise SystemExit(f"--rotation-checkpoint/--rotation-resume-from name one run's files, but this call has "
+                         f"{len(configs)} config(s), {len(rotated)} rotated, and {n_replicates} replicate(s); restrict it "
+                         "to one rotated run (e.g. one_run_pp.py)")
+    # absolute: main.py runs in the repository root, not in the caller's directory
+    extra = {k: str(Path(v).resolve()) for k, v in (('rotation_checkpoint', checkpoint), ('rotation_resume_from', resume_from))
+             if v is not None}
+    return [{**configs[0], **extra}]
 
 
 def shots_tag_of_config(config) -> str:
@@ -1948,6 +1974,18 @@ Examples:
                             '(default: "1", the original single-shot behavior). Only used when '
                             '--rotate-orbitals includes true. Forwarded as main.py '
                             '--rotation_max_macro.')
+    parser.add_argument('--rotation-engine', choices=['threaded', 'pyci'], default=None,
+                       help='Forwarded as main.py --rotation_engine for every rotated run when given (default: main.py\'s, '
+                            'threaded). Not part of the resume key: both engines solve the same problem to the same '
+                            'tolerance. The record\'s rotation_info names the engine that ran.')
+    parser.add_argument('--rotation-checkpoint', type=str, default=None,
+                       help='Forwarded as main.py --rotation_checkpoint (a per-cycle .npz of the orbital rotation). One '
+                            'path for one run: refused unless the call makes exactly one rotated main.py call (one '
+                            'config, --replicates 1, e.g. one_run_pp.py). Not part of the resume key.')
+    parser.add_argument('--rotation-resume-from', type=str, default=None,
+                       help='Forwarded as main.py --rotation_resume_from (continue a stopped rotation from that .npz). '
+                            'Same one-run restriction as --rotation-checkpoint; the record\'s config keeps the path, and '
+                            'its rotation_info the file\'s sha256 and the cycles it held. Not part of the resume key.')
 
     # Adaptive sampling options
     parser.add_argument('--adaptive-sampling', type=str, default='false',
@@ -2743,6 +2781,10 @@ if __name__ == "__main__":
               f"normalised to None when rotate_orbitals=False).")
 
     print(f"Generated {len(configs)} valid configurations.")
+    if args:
+        if args.rotation_engine is not None:
+            configs = [{**c, 'rotation_engine': args.rotation_engine} if c.get('rotate_orbitals') else c for c in configs]
+        configs = with_one_runs_rotation_files(configs, args.rotation_checkpoint, args.rotation_resume_from, n_replicates)
         
     # ============================================
     # REPLICATE LOOP

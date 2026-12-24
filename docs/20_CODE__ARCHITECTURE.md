@@ -584,6 +584,19 @@ sweep knob `--enforce-spin-symmetry`, sqdlab knob `enforce_spin_symmetry`. Open:
 `rediag_in_rotated_frame`, `write_rotated_fcidump`, `pyci_spin_square`. Asserts the rotated energy does not exceed
 the unrotated one. Flags `--rotate_orbitals`, `--rotation_gradient_method {fd,analytical}`, `--rotation_max_macro`.
 With `--enforce_spin_symmetry` the re-solves return the lowest singlet (`total_spin`, branch `sector-admission`).
+Checkpoint/resume (2026-12-20, `main.py` only): `--rotation_checkpoint PATH` writes an .npz atomically after every
+macro cycle (cumulative U relative to the input FCIDUMP, the whole energy history, determinant fingerprint, FCIDUMP
+sha256, gradient method, converged); `--rotation_resume_from PATH` rotates the integrals once by the stored U, re-solves
+over the same determinants (must reproduce the last stored energy within 2·eigensolver_tol·|E−Ecore|; fingerprints, when
+stored, must match) and continues up to `--rotation_max_macro` cycles in total. A resumed run's record adds a third
+`[ROTATION] resumed_from=...` line and `rotation_*resume*` keys in its final state. Sweep driver: `--rotation-checkpoint`,
+`--rotation-resume-from`, one rotated run per call. Without the flags the results are bit-identical to before.
+Engine (2026-12-24): `--rotation_engine threaded` (default in `main.py` and `standard_sqd.py`; `rotation_threaded_ci.py`, numba)
+replaces PyCI in the macro cycles: couplings of the fixed set found once, values recomputed per cycle, threaded matvec and
+RDMs; the penalized singlet ARPACK solve, or H alone without a spin target. `pyci` is the serial path of every earlier run;
+energies agree within the eigensolver tolerance, not bitwise. Above 31 orbitals PyCI is used. Memory: the lower
+triangle at 12 B per element, as PyCI's operator, plus 64 vectors; results do not depend on the thread count. Sampling rounds and the unrotated solve are PyCI's. Library calls of `micro_casscf`
+use PyCI unless given `threaded_ci`.
 `rotation_stderr_format.py`: stdlib-only formatter/parser of the `[ROTATION]` stderr line. Not implemented for
 `--split_spins` or MS2≠0 (`main.py`, `main.py`).
 

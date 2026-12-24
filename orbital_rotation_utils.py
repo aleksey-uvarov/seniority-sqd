@@ -5,9 +5,13 @@
 # signature, O(N^8) einsum, spin-orbital-only output) used by EGS_func_of_orbrot*. Kept
 # separate intentionally -- not the same code path as this module.
 
+import hashlib
+import importlib.util
+import io
 import numpy as np
 import os
 import sys
+import tempfile
 import uuid
 from typing import List, Literal, NotRequired, Optional, Tuple, TypedDict, Union
 from scipy.linalg import expm
@@ -17,7 +21,7 @@ import pyci
 import pyscf.ao2mo
 import pyscf.tools.fcidump
 from utilcsf import obt_phys_spatial_to_spin, tbt_phys_spatial_to_spin
-from rotation_stderr_format import format_rotation_summary_line, format_rotation_fcidump_line
+from rotation_stderr_format import format_rotation_summary_line, format_rotation_fcidump_line, format_rotation_resume_line, format_rotation_engine_line
 from utils_sample_reallocation_optimized import ground_state
 
 # Type contracts used throughout this module.
@@ -26,7 +30,9 @@ Pairs = List[List[int]]
 # SparseOrDense: RDMs and integral arrays here may be a plain ndarray or a
 # scipy sparse matrix -- every consumer below branches on sparse.issparse(...).
 SparseOrDense = Union[np.ndarray, sparse.spmatrix]
+THREADED_ENGINE_MAX_ORBITALS = 31    # rotation_threaded_ci keys a determinant by 2 * norb bits of an int64
 GradientMethod = Literal["fd", "analytical"]
+RotationEngine = Literal["pyci", "threaded"]
 
 
 class RotationResult(TypedDict):
@@ -53,6 +59,9 @@ class MicroCasscfResult(TypedDict):
     orbital_rotation: np.ndarray
     S2_before: NotRequired[float]
     S2_after: NotRequired[float]
+    engine: NotRequired[str]
+    # None, or (resumed run) path, sha256, cycles_before, check_energy, check_tolerance of --rotation_resume_from
+    resumed_from: Optional[dict]
 
 
 def flatten_tbt4D_to_V2D(tbt: np.ndarray) -> np.ndarray:
@@ -94,7 +103,27 @@ def orthogonal_transform_obt_tbt(
 
 
     Omat = orbital_rotation_matrix(x_orbrot, list_orb_rot, obt_spatial.shape[0])
+    obt_spatial_trans, tbt_spatial_trans = _transform_spatial_integrals(Omat, obt_spatial, tbt_phys_spatial)
 
+    if l_return_spatial:
+        return obt_spatial_trans, tbt_spatial_trans
+
+    # Final inflation to spin-orbitals
+    obt_phys_spin_trans = obt_phys_spatial_to_spin(obt_spatial_trans)
+    tbt_phys_spin_trans = tbt_phys_spatial_to_spin(tbt_spatial_trans)
+
+    if l_return_tbt2D:
+        tbt_phys_spin_trans_2D = flatten_tbt4D_to_V2D(tbt_phys_spin_trans)
+        return obt_phys_spin_trans, tbt_phys_spin_trans_2D
+    else:
+        return obt_phys_spin_trans, tbt_phys_spin_trans
+
+
+def _transform_spatial_integrals(
+    Omat: np.ndarray, obt_spatial: np.ndarray, tbt_phys_spatial: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """O.T h O and the matching 4-index transform of the physicist-notation spatial tbt (O(N^5)): the integrals in the
+    orbitals phi'_j = sum_p O[p, j] phi_p. orthogonal_transform_obt_tbt's body, unchanged."""
     # 1-body: h_new = O.T @ h @ O (Standard matrix multiplication)
     obt_spatial_trans = Omat.T @ obt_spatial @ Omat
 
@@ -111,19 +140,7 @@ def orthogonal_transform_obt_tbt(
     temp = np.tensordot(Omat, temp, axes=(0, 2)).transpose(1, 2, 0, 3) # a,b,c,s
     # Step 4: Rotate s index
     tbt_spatial_trans = np.tensordot(Omat, temp, axes=(0, 3)).transpose(1, 2, 3, 0) # a,b,c,d
-
-    if l_return_spatial:
-        return obt_spatial_trans, tbt_spatial_trans
-
-    # Final inflation to spin-orbitals
-    obt_phys_spin_trans = obt_phys_spatial_to_spin(obt_spatial_trans)
-    tbt_phys_spin_trans = tbt_phys_spatial_to_spin(tbt_spatial_trans)
-
-    if l_return_tbt2D:
-        tbt_phys_spin_trans_2D = flatten_tbt4D_to_V2D(tbt_phys_spin_trans)
-        return obt_phys_spin_trans, tbt_phys_spin_trans_2D
-    else:
-        return obt_phys_spin_trans, tbt_phys_spin_trans
+    return obt_spatial_trans, tbt_spatial_trans
 
 
 def _contract_rdm_int(rdm: SparseOrDense, v_integrals: SparseOrDense) -> float:
@@ -365,6 +382,7 @@ def write_rotated_fcidump(
 def rediag_in_rotated_frame(
     obt_rot_spatial: np.ndarray, tbt_rot_spatial: np.ndarray, Enuc: float,
     wfn_old: "pyci.wavefunction", tol: float = 1.0e-9, total_spin: Optional[int] = None,
+    threaded_ci: Optional["ThreadedCI"] = None,
 ) -> Tuple[float, np.ndarray, "pyci.hamiltonian", "pyci.wavefunction"]:
     """
     Re-diagonalize H(kappa_opt) in the same determinant set as wfn_old.
@@ -386,15 +404,144 @@ def rediag_in_rotated_frame(
     (utils_sample_reallocation_optimized.ground_state): the orbital rotation is spin-free and the determinant set
     stays closed under S^2, so the guarantee above holds within the singlets.
 
+    ``threaded_ci`` (rotation_threaded_ci.ThreadedCI over wfn_old's determinants) solves without a PyCI operator;
+    the wave function returned is then wfn_old itself, in its own order (PyCI's add_dets_from_wfn reorders).
+
     Returns E_diag, coeffs, ham_rot, wfn_rot.
     """
     two_mo = 2.0 * tbt_rot_spatial.transpose(0, 1, 3, 2)
     ham_rot = pyci.hamiltonian(Enuc, np.ascontiguousarray(obt_rot_spatial), np.ascontiguousarray(two_mo))
+    if threaded_ci is not None:
+        e_diag, coeffs = threaded_ci.solve(obt_rot_spatial, two_mo, Enuc, tol)
+        return e_diag, coeffs, ham_rot, wfn_old
     wfn_rot = pyci.fullci_wfn(ham_rot.nbasis, wfn_old.nocc_up, wfn_old.nocc_dn)
     wfn_rot.add_dets_from_wfn(wfn_old)
     op_rot = pyci.sparse_op(ham_rot, wfn_rot)
     e_diag, coeffs = ground_state(op_rot, wfn_rot, ham_rot.ecore, tol=tol, total_spin=total_spin)
     return e_diag, coeffs, ham_rot, wfn_rot
+
+
+def rotate_spatial_integrals(
+    orbital_rotation: np.ndarray, obt_spatial: np.ndarray, tbt_spatial: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """The spatial integrals (micro_casscf's obt_cur/tbt_cur convention) in the orbitals phi'_j = sum_p U[p, j] phi_p:
+    U.T h U and the matching 4-index transform, U = ``orbital_rotation`` (micro_casscf's cumulative rotation)."""
+    return _transform_spatial_integrals(np.asarray(orbital_rotation, dtype=float), obt_spatial, tbt_spatial)
+
+
+def determinant_fingerprint(wfn: "pyci.wavefunction") -> str:
+    """sha256 hex of the wave function's determinant array (``wfn.to_det_array()``, C-contiguous bytes, in the wave
+    function's own order) followed by the ASCII bytes of ``"nbasis={nbasis},nocc_up={nocc_up},nocc_dn={nocc_dn}"``.
+    main.py adds the determinants in the sample file's order (PyCI's add_det keeps insertion order), so the same samples
+    give the same fingerprint in another process; PyCI's add_dets_from_wfn reorders, so it is taken of the wave function
+    passed into micro_casscf, never of a re-diagonalization's copy."""
+    h = hashlib.sha256(np.ascontiguousarray(wfn.to_det_array()).tobytes())
+    h.update(f"nbasis={wfn.nbasis},nocc_up={wfn.nocc_up},nocc_dn={wfn.nocc_dn}".encode("ascii"))
+    return h.hexdigest()
+
+
+def file_sha256(path: str) -> str:
+    """sha256 hex of a file's bytes."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def write_rotation_checkpoint(
+    path: str, *, orbital_rotation: np.ndarray, energy_history: List[float], determinant_fingerprint: str,
+    fcidump_sha256: str, gradient_method: str, converged: bool,
+) -> None:
+    """The --rotation_checkpoint .npz, written atomically: a temporary file in the same directory, then os.replace, so a
+    job killed mid-write leaves the previous checkpoint intact."""
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(prefix=".rotation_checkpoint_", suffix=".npz.tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            np.savez(
+                f,
+                orbital_rotation=np.asarray(orbital_rotation, dtype=np.float64),
+                energy_history=np.asarray(energy_history, dtype=np.float64).reshape(-1),
+                determinant_fingerprint=np.array(determinant_fingerprint),
+                fcidump_sha256=np.array(fcidump_sha256),
+                gradient_method=np.array(gradient_method),
+                converged=np.array(bool(converged)),
+            )
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
+class RotationResume(TypedDict):
+    orbital_rotation: np.ndarray
+    energy_history: List[float]
+    converged: bool
+    determinant_fingerprint: Optional[str]
+    fcidump_sha256: Optional[str]
+    gradient_method: Optional[str]
+    path: str
+    sha256: str
+
+
+def load_rotation_resume(path: str) -> RotationResume:
+    """Read a --rotation_resume_from .npz: ``orbital_rotation`` (n, n) and ``energy_history`` (k >= 1,) required;
+    ``converged``, ``determinant_fingerprint``, ``fcidump_sha256``, ``gradient_method`` optional (a file built from a
+    run's recovered U and energies has no fingerprints). The file is read into memory whole, so a --rotation_checkpoint
+    naming the same path may overwrite it afterwards; ``path``/``sha256`` record which file it was."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    with np.load(io.BytesIO(raw), allow_pickle=False) as data:
+        missing = {"orbital_rotation", "energy_history"} - set(data.files)
+        if missing:
+            raise ValueError(f"rotation resume file {path} lacks {sorted(missing)}")
+        orbital_rotation = np.array(data["orbital_rotation"], dtype=np.float64)
+        energy_history = [float(e) for e in np.asarray(data["energy_history"], dtype=np.float64).reshape(-1)]
+        optional = {key: (str(data[key]) if key in data.files else None)
+                    for key in ("determinant_fingerprint", "fcidump_sha256", "gradient_method")}
+        converged = bool(data["converged"]) if "converged" in data.files else False
+    n = orbital_rotation.shape[0]
+    if orbital_rotation.ndim != 2 or orbital_rotation.shape != (n, n):
+        raise ValueError(f"rotation resume file {path}: orbital_rotation has shape {orbital_rotation.shape}, not (n, n)")
+    deviation = float(np.max(np.abs(orbital_rotation.T @ orbital_rotation - np.eye(n))))
+    if not np.isfinite(deviation) or deviation > 1e-10:
+        raise ValueError(f"rotation resume file {path}: orbital_rotation is not orthogonal (max|U^T U - I| = {deviation:.3g})")
+    if not energy_history or not np.all(np.isfinite(energy_history)):
+        raise ValueError(f"rotation resume file {path}: energy_history must hold at least one finite energy")
+    return {"orbital_rotation": orbital_rotation, "energy_history": energy_history, "converged": converged,
+            **optional, "path": os.path.abspath(path), "sha256": hashlib.sha256(raw).hexdigest()}
+
+
+def resume_check_tolerance(eigensolver_tol: float, energies: List[float], Enuc: float) -> float:
+    """Largest |E_check - E_stored| a resume accepts: 2 * eigensolver_tol * max |E - Enuc|.
+
+    Both energies are Rayleigh quotients of vectors the eigensolver accepted for the lowest root of the same Hamiltonian
+    (the operator excludes the core energy Enuc): ARPACK/PyCI stop when the residual is ||r|| <= tol * |theta|, and a
+    Rayleigh quotient with residual ||r|| lies within ||r|| of an eigenvalue (gap-free bound). Two such solves, which may
+    start from different vectors (PyCI's add_dets_from_wfn reorders the determinants, and the fixed random start follows
+    that order), differ by at most the sum of both bounds. Rotating the integrals once by U instead of cycle by cycle
+    changes them at rounding level (~1e-15 relative), far below this. The energy error is in fact second order in the
+    residual (the stored [2Fe-2S] re-solves agree to ~1e-13 Ha), so this bound is loose but follows from eigensolver_tol
+    alone; it still fails on a skipped or repeated cycle (>= 1e-4 Ha per cycle there). It assumes the stored energies
+    were solved at the same --eigensolver_tol."""
+    return 2.0 * eigensolver_tol * max(abs(e - Enuc) for e in energies)
+
+
+def new_threaded_ci(wfn: "pyci.wavefunction", total_spin: Optional[int]) -> "ThreadedCI":
+    """The threaded engine over ``wfn``'s determinants. numba is imported only here: PyCI runs do not need it."""
+    from rotation_threaded_ci import ThreadedCI
+    return ThreadedCI(wfn, total_spin)
+
+
+def require_the_rotation_engine(engine: str) -> None:
+    """Raise unless ``engine`` can run here; the CLIs call it before any solve, not hours later at the rotation."""
+    if engine == "threaded" and importlib.util.find_spec("numba") is None:
+        raise ValueError("--rotation_engine threaded (the default) needs numba, which this environment lacks: install it, or "
+                         "pass --rotation_engine pyci (same energies within the eigensolver tolerance, serial)")
 
 
 def micro_casscf(
@@ -404,6 +551,10 @@ def micro_casscf(
     eigensolver_tol: float = 1.0e-9,
     verbose: bool = True,
     total_spin: Optional[int] = None,
+    checkpoint_path: Optional[str] = None,
+    fcidump_sha256: Optional[str] = None,
+    resume: Optional[RotationResume] = None,
+    threaded_ci: Optional["ThreadedCI"] = None,
 ) -> MicroCasscfResult:
     """
     Alternate rotate (frozen RDMs) -> re-diag (fixed orbitals) within the
@@ -413,22 +564,89 @@ def micro_casscf(
     the single-shot case, no separate one-shot logic elsewhere.
     ``orbital_rotation`` is the product of every cycle's rotation, U = O_1 O_2 ... O_n: the final orbital j is
     sum_p U[p, j] phi_p in the input orbitals, and the final integrals are U.T @ h @ U.
-    """
-    wfn, coeffs = wfn_initial, coeffs_initial
-    obt_cur, tbt_cur = obt_spatial, tbt_spatial
-    ham_rot = None
-    e_prev = None
-    energy_history = []
-    converged = False
-    orbital_rotation = np.eye(obt_spatial.shape[0])
 
-    for it in range(max_macro):
-        rdm1, rdm2_2d = extract_rdms_from_pyci(wfn, coeffs)
+    ``checkpoint_path`` (main.py --rotation_checkpoint): after every finished cycle, write_rotation_checkpoint with the
+    cumulative U, every cycle's energy since the original start, determinant_fingerprint(wfn_initial) and
+    ``fcidump_sha256`` (required with it).
+
+    ``resume`` (load_rotation_resume; main.py --rotation_resume_from): continue a run stopped after
+    len(energy_history) cycles. A cycle depends only on (integrals, determinant set) -- its RDMs come from the previous
+    solve, L-BFGS starts from x = 0, the solve has no warm start -- so the integrals are rotated once by the stored U and
+    the ground state in wfn_initial's determinants is solved there (the resume check: it must reproduce
+    energy_history[-1] within resume_check_tolerance, and stored fingerprints must match this run's, else ValueError).
+    max_macro stays the total cap: at most max_macro - len(energy_history) further cycles, none if the stored run had
+    converged; e_prev starts at energy_history[-1], so the first resumed cycle can meet energy_tol. The result's
+    energy_history, n_macro and orbital_rotation cover the whole run (stored + new); ``resumed_from`` names the file.
+
+    ``threaded_ci`` (new_threaded_ci(wfn_initial, total_spin); main.py --rotation_engine threaded): every solve and RDM
+    comes from it instead of PyCI. Same eigenproblem, start vector and tolerance, so energies agree within the eigensolver
+    tolerance and either engine may resume the other's checkpoint.
+    """
+    if resume is None and max_macro < 1:
+        raise ValueError(f"max_macro must be >= 1, got {max_macro}.")
+    if checkpoint_path is not None and fcidump_sha256 is None:
+        raise ValueError("a rotation checkpoint needs the input FCIDUMP's sha256 (fcidump_sha256)")
+    fingerprint = determinant_fingerprint(wfn_initial) if (checkpoint_path is not None or resume is not None) else None
+    ham_rot = None
+    e_diag = None
+    resume_info = None
+    if resume is None:
+        wfn, coeffs = wfn_initial, coeffs_initial
+        obt_cur, tbt_cur = obt_spatial, tbt_spatial
+        e_prev = None
+        energy_history = []
+        converged = False
+        orbital_rotation = np.eye(obt_spatial.shape[0])
+    else:
+        source = f"{resume.get('path')} (sha256 {resume.get('sha256')})"
+        if resume.get("determinant_fingerprint") is not None and resume["determinant_fingerprint"] != fingerprint:
+            raise ValueError(f"rotation resume file {source} was written for another determinant set (fingerprint "
+                             f"{resume['determinant_fingerprint']}, this run's {fingerprint}); refusing to resume")
+        if resume.get("fcidump_sha256") is not None:
+            if fcidump_sha256 is None:
+                raise ValueError(f"rotation resume file {source} records its FCIDUMP's sha256 but this run's is unknown; "
+                                 "cannot check the Hamiltonian, refusing to resume")
+            if resume["fcidump_sha256"] != fcidump_sha256:
+                raise ValueError(f"rotation resume file {source} was written for another FCIDUMP (sha256 "
+                                 f"{resume['fcidump_sha256']}, this run's {fcidump_sha256}); refusing to resume")
+        if resume.get("gradient_method") is not None and resume["gradient_method"] != gradient_method:
+            raise ValueError(f"rotation resume file {source} was written with gradient_method "
+                             f"{resume['gradient_method']!r}, this run's is {gradient_method!r}; refusing to resume")
+        orbital_rotation = np.array(resume["orbital_rotation"], dtype=np.float64)
+        if orbital_rotation.shape != obt_spatial.shape:
+            raise ValueError(f"rotation resume file {source}: orbital_rotation has shape {orbital_rotation.shape}, the "
+                             f"integrals {obt_spatial.shape}")
+        energy_history = [float(e) for e in resume["energy_history"]]
+        obt_cur, tbt_cur = rotate_spatial_integrals(orbital_rotation, obt_spatial, tbt_spatial)
+        e_diag, coeffs, ham_rot, wfn = rediag_in_rotated_frame(
+            obt_cur, tbt_cur, Enuc, wfn_initial, tol=eigensolver_tol, total_spin=total_spin, threaded_ci=threaded_ci
+        )
+        tolerance = resume_check_tolerance(eigensolver_tol, [e_diag, energy_history[-1]], Enuc)
+        deviation = abs(e_diag - energy_history[-1])
+        if verbose:
+            print(f"[micro-CASSCF] resume from {source}: {len(energy_history)} cycle(s) done, "
+                  f"check E={e_diag:.12f} vs stored {energy_history[-1]:.12f} (|dE|={deviation:.3g}, tol {tolerance:.3g})",
+                  file=sys.stderr)
+        if not deviation <= tolerance:
+            raise ValueError(f"rotation resume check failed: the ground state in the stored orbitals of {source} is "
+                             f"{e_diag!r}, the stored last cycle's {energy_history[-1]!r} (|dE| = {deviation:.3g} > "
+                             f"{tolerance:.3g} = 2 * eigensolver_tol * |E - Enuc|): another determinant set, Hamiltonian "
+                             "or orbital rotation; refusing to resume")
+        e_prev = energy_history[-1]
+        converged = bool(resume.get("converged", False))
+        resume_info = {"path": resume.get("path"), "sha256": resume.get("sha256"), "cycles_before": len(energy_history),
+                       "check_energy": e_diag, "check_tolerance": tolerance}
+
+    first = len(energy_history)
+    for it in range(first, first if converged else max(first, max_macro)):
+        rdm1, rdm2_2d = (extract_rdms_from_pyci(wfn, coeffs) if threaded_ci is None
+                         else threaded_ci.rdms_interleaved(coeffs))
         rot = optimize_orbitals_for_sqd(
             obt_cur, tbt_cur, Enuc, rdm1, rdm2_2d, gradient_method=gradient_method, verbose=verbose
         )
         e_diag, coeffs, ham_rot, wfn = rediag_in_rotated_frame(
-            rot["obt_rot_spatial"], rot["tbt_rot_spatial"], Enuc, wfn, tol=eigensolver_tol, total_spin=total_spin
+            rot["obt_rot_spatial"], rot["tbt_rot_spatial"], Enuc, wfn, tol=eigensolver_tol, total_spin=total_spin,
+            threaded_ci=threaded_ci,
         )
         obt_cur, tbt_cur = rot["obt_rot_spatial"], rot["tbt_rot_spatial"]
         orbital_rotation = orbital_rotation @ orbital_rotation_matrix(rot["x_opt"], rot["list_orb_rot"], obt_cur.shape[0])
@@ -436,15 +654,22 @@ def micro_casscf(
         if verbose:
             print(f"[micro-CASSCF] iter {it}: E={e_diag:.10f}", file=sys.stderr)
 
-        if e_prev is not None and abs(e_prev - e_diag) < energy_tol:
-            converged = True
+        converged = e_prev is not None and abs(e_prev - e_diag) < energy_tol
+        if checkpoint_path is not None:
+            write_rotation_checkpoint(
+                checkpoint_path, orbital_rotation=orbital_rotation, energy_history=energy_history,
+                determinant_fingerprint=fingerprint, fcidump_sha256=fcidump_sha256,
+                gradient_method=gradient_method, converged=converged,
+            )
+        if converged:
             break
         e_prev = e_diag
 
     return {
-        "converged": converged, "n_macro": it + 1, "E_final": e_diag,
+        "converged": converged, "n_macro": len(energy_history), "E_final": e_diag,
         "energy_history": energy_history, "wfn": wfn, "coeffs": coeffs,
         "obt_spatial": obt_cur, "tbt_spatial": tbt_cur, "ham": ham_rot, "orbital_rotation": orbital_rotation,
+        "resumed_from": resume_info,
     }
 
 
@@ -522,6 +747,10 @@ def run_rotation_and_report(
     output_dir: str, filename_tag: str,
     eigensolver_tol: float = 1.0e-9,
     total_spin: Optional[int] = None,
+    fcidump_path: Optional[str] = None,
+    checkpoint_path: Optional[str] = None,
+    resume_from: Optional[str] = None,
+    engine: RotationEngine = "threaded",
 ) -> MicroCasscfResult:
     """
     Shared orchestration for the --rotate_orbitals CLI path (main.py and
@@ -535,7 +764,24 @@ def run_rotation_and_report(
     filename_tag is embedded in the output filename for traceability (e.g.
     "shots1000_reps1_seed42_fd"); max_macro and a random suffix are appended
     automatically so callers don't need to include them.
+
+    checkpoint_path / resume_from (main.py --rotation_checkpoint / --rotation_resume_from; see micro_casscf) need
+    fcidump_path, the input FCIDUMP whose sha256 the checkpoint records and a resume file is checked against. With
+    neither, nothing changes. A resumed run's rotated FCIDUMP holds the final orbitals relative to the input FCIDUMP
+    (micro_casscf's integrals are U.T h U of the input ones), and one more "[ROTATION] resumed_from=..." line names the
+    file it continued.
+
+    engine (--rotation_engine): "threaded" (default since 2026-12-24) takes every solve, RDM and <S^2> of the rotation from
+    rotation_threaded_ci; "pyci" from PyCI, serial. Past THREADED_ENGINE_MAX_ORBITALS orbitals PyCI is used either way. The
+    engine that ran is in the last "[ROTATION] engine=..." line and the result's ``engine``.
     """
+    if engine not in ("pyci", "threaded"):
+        raise ValueError(f"Unknown rotation engine: {engine!r}")
+    if engine == "threaded" and wfn.nbasis > THREADED_ENGINE_MAX_ORBITALS:
+        print(f"[ROTATION] {wfn.nbasis} orbitals: the threaded engine takes at most {THREADED_ENGINE_MAX_ORBITALS}, using PyCI",
+              file=sys.stderr)
+        engine = "pyci"
+    require_the_rotation_engine(engine)
     if max_macro < 1:
         # micro_casscf's `for it in range(max_macro): ...` loop never binds
         # `it`/`e_diag` when max_macro <= 0, so its final `return` raises a
@@ -544,15 +790,29 @@ def run_rotation_and_report(
         # gets this validation for free rather than each needing its own.
         raise ValueError(f"max_macro must be >= 1, got {max_macro}.")
 
-    s2_before = pyci_spin_square(wfn, coeffs)
+    resume_options = {}
+    if checkpoint_path is not None or resume_from is not None:
+        if fcidump_path is None:
+            raise ValueError("a rotation checkpoint or resume needs the input FCIDUMP's path (fcidump_path)")
+        resume_options = dict(
+            checkpoint_path=checkpoint_path, fcidump_sha256=file_sha256(fcidump_path),
+            resume=load_rotation_resume(resume_from) if resume_from is not None else None,
+        )
+
+    threaded_ci = new_threaded_ci(wfn, total_spin) if engine == "threaded" else None
+
+    def spin_square(state_wfn, state_coeffs):
+        return pyci_spin_square(state_wfn, state_coeffs) if threaded_ci is None else threaded_ci.spin_square(state_coeffs)
+
+    s2_before = spin_square(wfn, coeffs)
     micro_result = micro_casscf(
         obt_spatial, tbt_spatial, Enuc, wfn, coeffs,
         gradient_method=gradient_method, max_macro=max_macro,
-        eigensolver_tol=eigensolver_tol, total_spin=total_spin,
+        eigensolver_tol=eigensolver_tol, total_spin=total_spin, threaded_ci=threaded_ci, **resume_options,
     )
     E_rot = micro_result["E_final"]
-    s2_after = pyci_spin_square(micro_result["wfn"], micro_result["coeffs"])
-    micro_result.update(S2_before=s2_before, S2_after=s2_after)
+    s2_after = spin_square(micro_result["wfn"], micro_result["coeffs"])
+    micro_result.update(S2_before=s2_before, S2_after=s2_after, engine=engine)
     assert E_rot <= e_before + 1e-8, (
         f"micro-CASSCF final energy {E_rot} exceeds the unrotated start "
         f"{e_before} -- violates the variational guarantee."
@@ -578,7 +838,8 @@ def run_rotation_and_report(
         micro_result["obt_spatial"], micro_result["tbt_spatial"], Enuc,
         micro_result["wfn"].nocc, rot_path,
     )
-    rdm1_rot, rdm2_2d_rot = extract_rdms_from_pyci(micro_result["wfn"], micro_result["coeffs"])
+    rdm1_rot, rdm2_2d_rot = (extract_rdms_from_pyci(micro_result["wfn"], micro_result["coeffs"]) if threaded_ci is None
+                             else threaded_ci.rdms_interleaved(micro_result["coeffs"]))
     orbene_rot = compute_rotated_orbital_energies(
         micro_result["obt_spatial"], micro_result["tbt_spatial"], rdm1_rot, rdm2_2d_rot,
         micro_result["obt_spatial"].shape[0],
@@ -589,4 +850,11 @@ def run_rotation_and_report(
           file=sys.stderr)
     print(f"[ROTATION] S2_before={s2_before:.12g} S2_after={s2_after:.12g}", file=sys.stderr)
     print(format_rotation_fcidump_line(rot_path), file=sys.stderr)
+    if micro_result.get("resumed_from") is not None:
+        print(format_rotation_resume_line(**micro_result["resumed_from"]), file=sys.stderr)
+    if threaded_ci is None:
+        print(format_rotation_engine_line(engine), file=sys.stderr)
+    else:
+        import numba
+        print(format_rotation_engine_line(engine, numba.get_num_threads(), numba.__version__), file=sys.stderr)
     return micro_result
