@@ -648,6 +648,11 @@ fe2s2,fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_
 fe2s2,fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve,en-csf,uniform,,100000.0,,,,,5,5,1.0
 fe2s2,fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve,en-csf,uniform,,1000000.0,,,,,5,5,1.0
 fe2s2,fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve,en-csf,uniform,,10000000.0,,,,,5,5,1.0
+fe2s2,fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve_replicates_6_7,en-csf,uniform,,1000.0,,,,,2,2,1.0
+fe2s2,fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve_replicates_6_7,en-csf,uniform,,10000.0,,,,,2,2,1.0
+fe2s2,fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve_replicates_6_7,en-csf,uniform,,100000.0,,,,,2,2,1.0
+fe2s2,fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve_replicates_6_7,en-csf,uniform,,1000000.0,,,,,2,2,1.0
+fe2s2,fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve_replicates_6_7,en-csf,uniform,,10000000.0,,,,,2,2,1.0
 fe2s2,fe2s2_10o_final_improved_supercharged_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dres_1e-6_states_built_at_admission,en-csf,en_noamp,3.0,1000.0,,,,1e-06,3,3,1.0
 fe2s2,fe2s2_10o_final_improved_supercharged_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dres_1e-6_states_built_at_admission,en-csf,en_noamp,5.0,1000.0,,,,1e-06,5,5,1.0
 fe2s2,fe2s2_10o_final_improved_supercharged_end_to_end_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_spin_admission_Dres_1e-6_states_built_at_admission,en-csf,en_noamp,3.0,10000.0,,,,1e-06,3,3,1.0

@@ -33,14 +33,14 @@
       "err": 0.00016172391049451562
     },
     {
-      "dim": 15023,
-      "E": -116.51690210768554,
-      "eps": 8.069719410696352e-05,
-      "iteration": 31,
+      "dim": 15177,
+      "E": -116.51690573220571,
+      "eps": 8e-05,
+      "iteration": 33,
       "system": "fe2s2",
       "frame": "CASSCF",
       "seed": "af",
-      "err": 0.00027819648623506055
+      "err": 0.0002745719660595114
     },
     {
       "dim": 20104,
@@ -63,24 +63,24 @@
       "err": 0.0008823262835733203
     },
     {
-      "dim": 8206,
-      "E": -116.51629195212168,
-      "eps": 8.069768403005823e-05,
+      "dim": 7706,
+      "E": -116.51629197356516,
+      "eps": 8.06e-05,
       "iteration": 11,
       "system": "fe2s2",
       "frame": "CASSCF",
       "seed": "af",
-      "err": 0.0008883520500972963
+      "err": 0.000888330606613863
     },
     {
-      "dim": 7525,
-      "E": -116.51627620507608,
+      "dim": 7062,
+      "E": -116.51627633120157,
       "eps": 9e-05,
       "iteration": 10,
       "system": "fe2s2",
       "frame": "CASSCF",
       "seed": "af",
-      "err": 0.0009040990956918904
+      "err": 0.0009039729702067234
     },
     {
       "dim": 14421,
@@ -153,14 +153,14 @@
       "err": 0.0015552444606896643
     },
     {
-      "dim": 1339,
-      "E": -116.51549607065346,
+      "dim": 1193,
+      "E": -116.515503316725,
       "eps": 0.0003,
       "iteration": 8,
       "system": "fe2s2",
       "frame": "CASSCF",
       "seed": "af",
-      "err": 0.0016842335183184787
+      "err": 0.0016769874467712498
     },
     {
       "dim": 2169,
@@ -173,28 +173,29 @@
       "err": 0.002164008299928355
     },
     {
-      "dim": 445,
-      "E": -116.51428400623053,
+      "dim": 362,
+      "E": -116.51428657751192,
       "eps": 0.0005,
-      "iteration": 5,
+      "iteration": 6,
       "system": "fe2s2",
       "frame": "CASSCF",
       "seed": "af",
-      "err": 0.002896297941248349
+      "err": 0.002893726659848994
     },
     {
-      "dim": 307,
-      "E": -116.51405447320204,
+      "dim": 246,
+      "E": -116.51405447320208,
       "eps": 0.0007,
       "iteration": 5,
       "system": "fe2s2",
       "frame": "CASSCF",
       "seed": "af",
-      "err": 0.0031258309697363984
+      "err": 0.003125830969693766
     }
   ],
   "uniform_conditions": [
-    "fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve"
+    "fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve",
+    "fe2s2_10o_fixed_sectors_af_reference_CASSCF_sen0-2-4-6-8-10_angles-en-csf_pprot-analytical_max20_af_reference_uniform_spin_targeted_final_solve_replicates_6_7"
   ],
   "qsense_selection": {
     "method": [
