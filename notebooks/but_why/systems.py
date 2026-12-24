@@ -28,7 +28,7 @@ from sqdlab.baselines import hci_state, seed_thresholds      # noqa: E402
 from sqdlab.config import Study, load_study                  # noqa: E402
 from sqdlab.config import System as StudySystem              # noqa: E402
 
-CACHE = REPO / 'experiments/but_why_2026-12-18/cache'
+CACHE = REPO / 'experiments/but_why_2026-12-18/cache_af_seed_one_determinant'    # owner, 2026-12-23: AF seed one determinant; old results in cache/
 ALLOW_EXPENSIVE_COMPUTATION = False
 KEY_SHIFT = np.uint64(32)
 HEADLINE_BLOCK = 'highest_scored_state_gets_b_exact_pt_admission_above_1e_3_ha'

@@ -35,7 +35,7 @@ from sqdlab.figures_shared import CAPTION_REFERENCE_NAME_SHARE, DIMENSION
 from sqdlab.plots import CHEMICAL_ACCURACY
 
 sys.path.insert(0, str(REPO / 'experiments'))
-from fe2s2_hci_seed_comparison import af_seed_bits, fci_reference, grow_pyci_hci, grow_pyci_hci_singlet   # noqa: E402
+from fe2s2_hci_seed_comparison import add_seed, fci_reference, grow_pyci_hci, grow_pyci_hci_singlet, open_shell_seed_determinants   # noqa: E402
 from utils_sample_reallocation_optimized import DIV_GUARD, SPIN_PENALTY_HA, spin_squared_matrix           # noqa: E402
 
 N_ALPHA = N_BETA = 5
@@ -385,11 +385,11 @@ def squad_state_file(system: System) -> Path:
 
 
 def seed_indices(space: FciSpace, seed: str) -> np.ndarray:
-    """HF: orbitals 0-4 doubly occupied; AF: the two Neel determinants of fe2s2_hci_seed_comparison."""
+    """HF: orbitals 0-4 doubly occupied; AF: the Neel determinant aaaaabbbbb of fe2s2_hci_seed_comparison (two before 2026-12-23)."""
     if seed == 'hf':
         return fci_indices(space, np.array([31]), np.array([31]))
-    alpha_up, beta_dn, alpha_dn, beta_up = af_seed_bits()
-    return fci_indices(space, np.array([alpha_up, alpha_dn]), np.array([beta_dn, beta_up]))
+    alpha, beta = zip(*open_shell_seed_determinants(seed))
+    return fci_indices(space, np.array(alpha), np.array(beta))
 
 
 def squad_trajectory(space: FciSpace, squad: np.lib.npyio.NpzFile) -> Trajectory:
@@ -413,12 +413,7 @@ def pyci_any_spin_hci(space: FciSpace, fcidump: str, eps: float, seed: str) -> T
     """The report's plain HCI (grow_pyci_hci's calls, PyCI's solver), states captured; not re-solved, because degenerate roots make selection solver-dependent."""
     ham = pyci.hamiltonian(fcidump)
     wfn = pyci.fullci_wfn(ham.nbasis, N_ALPHA, N_BETA)
-    if seed == 'hf':
-        wfn.add_hartreefock_det()
-    else:
-        alpha_up, beta_dn, alpha_dn, beta_up = af_seed_bits()
-        wfn.add_det([alpha_up, beta_dn])
-        wfn.add_det([alpha_dn, beta_up])
+    add_seed(wfn, seed)
     op = pyci.sparse_op(ham, wfn)
     trajectory = Trajectory(name=f'HCI {seed} any_spin')
     selected = len(wfn)

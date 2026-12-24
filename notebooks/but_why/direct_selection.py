@@ -35,7 +35,7 @@ from sqdlab.figures_shared import CAPTION_REFERENCE_NAME_SHARE, DIMENSION
 from sqdlab.plots import CHEMICAL_ACCURACY
 
 sys.path.insert(0, str(REPO / 'experiments'))
-from fe2s2_hci_seed_comparison import af_seed_bits    # noqa: E402
+from fe2s2_hci_seed_comparison import open_shell_seed_determinants    # noqa: E402
 from open_shell_sectors import sector_at_rank         # noqa: E402
 
 DIRECTORY = 'direct_selection'
@@ -287,11 +287,11 @@ def run_sector_restricted(space: FciSpace, squad: Mapping[str, Any], open_shell_
 
 
 def seed_strings(seed: str) -> tuple[np.ndarray, np.ndarray]:
-    """(alpha, beta) strings of the seed: 'hf' orbitals 0-4 doubly occupied; 'af' the two Neel determinants."""
+    """(alpha, beta) strings of the seed: 'hf' orbitals 0-4 doubly occupied; 'af' the Neel determinant aaaaabbbbb (two before 2026-12-23)."""
     if seed == 'hf':
         return np.array([31], dtype=np.uint64), np.array([31], dtype=np.uint64)
-    alpha_up, beta_dn, alpha_dn, beta_up = af_seed_bits()
-    return np.array([alpha_up, alpha_dn], dtype=np.uint64), np.array([beta_dn, beta_up], dtype=np.uint64)
+    alpha, beta = zip(*open_shell_seed_determinants(seed))
+    return np.array(alpha, dtype=np.uint64), np.array(beta, dtype=np.uint64)
 
 
 def run_cipsi_arm(fcidump: str, seed_alpha_strings: np.ndarray, seed_beta_strings: np.ndarray, stop_size: int) -> list[dict]:

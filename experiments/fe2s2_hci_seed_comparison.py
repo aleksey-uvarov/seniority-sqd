@@ -1,13 +1,17 @@
 """Compare HCI initialized from a closed-shell (Hartree-Fock) determinant vs. an
-open-shell, antiferromagnetic (Neel) two-determinant seed, for both PyCI and
-PySCF's selected-CI implementations, on the Fe2S2 (10e,10o) active space.
+open-shell, antiferromagnetic (Neel) seed, for both PyCI and PySCF's selected-CI
+implementations, on the Fe2S2 (10e,10o) active space.
 
 Motivation: the Fe2S2 ground state is a strongly-correlated antiferromagnetic
 singlet built mostly from a resonance between the two "spin-up on Fe1 /
 spin-down on Fe2" Neel determinants -- a much better zeroth-order reference
 than the closed-shell HF determinant HCI otherwise starts from. Seeding HCI
-with the Neel pair should let it reach a given accuracy with a smaller
+with a Neel determinant should let it reach a given accuracy with a smaller
 selected-determinant space.
+
+Seeds: 'hf'; 'af', the one Neel determinant alpha on Fe1, beta on Fe2
+(aaaaabbbbb, the reference of Random-CR and of the fixed-sector angles; owner,
+2026-12-23); 'af_pair', it and its spin-flipped partner (the 'af' seed before).
 
 ORBITAL-TO-Fe-CENTER ASSUMPTION (read before trusting the open-shell results)
 -------------------------------------------------------------------------
@@ -99,14 +103,37 @@ def af_seed_bits(fe1_orbs=DEFAULT_FE1_ORBS, fe2_orbs=DEFAULT_FE2_ORBS):
     return alpha_up, beta_dn, alpha_dn, beta_up
 
 
+def open_shell_seed_determinants(seed, fe1_orbs=DEFAULT_FE1_ORBS, fe2_orbs=DEFAULT_FE2_ORBS):
+    """The (alpha, beta) bit strings of an open-shell seed: 'af' alpha on Fe1 and beta on Fe2; 'af_pair' also its spin flip."""
+    alpha_up, beta_dn, alpha_dn, beta_up = af_seed_bits(fe1_orbs, fe2_orbs)
+    if seed == "af":
+        return [(alpha_up, beta_dn)]
+    if seed == "af_pair":
+        return [(alpha_up, beta_dn), (alpha_dn, beta_up)]
+    raise ValueError(f"unknown open-shell seed {seed!r}, expected 'af' or 'af_pair'")
+
+
+def add_seed(wfn, seed, fe1_orbs=DEFAULT_FE1_ORBS, fe2_orbs=DEFAULT_FE2_ORBS):
+    """Add the seed space to an empty PyCI wavefunction: the HF determinant ('hf') or the open-shell seed's determinants."""
+    if seed == "hf":
+        wfn.add_hartreefock_det()
+        return
+    if seed not in ("af", "af_pair"):
+        raise ValueError(f"unknown seed {seed!r}, expected 'hf', 'af' or 'af_pair'")
+    assert len(fe1_orbs) == wfn.nocc_up == wfn.nocc_dn == len(fe2_orbs), (
+        "AF seed needs occs[0] == occs[1] == len(fe1_orbs) == len(fe2_orbs)")
+    for alpha, beta in open_shell_seed_determinants(seed, fe1_orbs, fe2_orbs):
+        wfn.add_det([alpha, beta])
+
+
 # ---------------------------------------------------------------------------
 # PyCI
 # ---------------------------------------------------------------------------
 
 def run_pyci_hci(fcidump_path, occs, eps, seed="hf", fe1_orbs=DEFAULT_FE1_ORBS,
                   fe2_orbs=DEFAULT_FE2_ORBS, tol=1.0e-9):
-    """Grow a determinant space with pyci.add_hci, seeded from either the
-    closed-shell HF determinant ('hf') or the open-shell AF Neel pair ('af').
+    """Grow a determinant space with pyci.add_hci, seeded from the closed-shell
+    HF determinant ('hf') or an open-shell AF seed ('af', 'af_pair'; add_seed).
     Returns a DataFrame with the (num_dets, energy) trajectory, one row per
     growth iteration (row 0 = the seed space, before any HCI selection).
     """
@@ -119,17 +146,7 @@ def grow_pyci_hci(fcidump_path, occs, eps, seed="hf", fe1_orbs=DEFAULT_FE1_ORBS,
     determinants) and ground-state vector."""
     ham = pyci.hamiltonian(str(fcidump_path))
     wfn = pyci.fullci_wfn(ham.nbasis, *occs)
-
-    if seed == "hf":
-        wfn.add_hartreefock_det()
-    elif seed == "af":
-        assert len(fe1_orbs) == occs[0] == occs[1] == len(fe2_orbs), (
-            "AF seed needs occs[0] == occs[1] == len(fe1_orbs) == len(fe2_orbs)")
-        alpha_up, beta_dn, alpha_dn, beta_up = af_seed_bits(fe1_orbs, fe2_orbs)
-        wfn.add_det([alpha_up, beta_dn])
-        wfn.add_det([alpha_dn, beta_up])
-    else:
-        raise ValueError(f"unknown seed {seed!r}, expected 'hf' or 'af'")
+    add_seed(wfn, seed, fe1_orbs, fe2_orbs)
 
     op = pyci.sparse_op(ham, wfn)
     e_vals, e_vecs = op.solve(n=1, tol=tol)
@@ -174,14 +191,7 @@ def grow_pyci_hci_singlet(fcidump_path, occs, eps, seed="hf", fe1_orbs=DEFAULT_F
     from utils_sample_reallocation_optimized import ground_state
     ham = pyci.hamiltonian(str(fcidump_path))
     wfn = pyci.fullci_wfn(ham.nbasis, *occs)
-    if seed == "hf":
-        wfn.add_hartreefock_det()
-    elif seed == "af":
-        alpha_up, beta_dn, alpha_dn, beta_up = af_seed_bits(fe1_orbs, fe2_orbs)
-        wfn.add_det([alpha_up, beta_dn])
-        wfn.add_det([alpha_dn, beta_up])
-    else:
-        raise ValueError(f"unknown seed {seed!r}, expected 'hf' or 'af'")
+    add_seed(wfn, seed, fe1_orbs, fe2_orbs)
     done = set()
     spin_complete_pyci(wfn, done)
     op = pyci.sparse_op(ham, wfn)
@@ -210,14 +220,7 @@ def grow_pyci_hci_spin_completed(fcidump_path, occs, eps, seed="hf", fe1_orbs=DE
     (experiments/determinant_set_comparison_2026-12-10/in_loop_spin_completion_check.py)."""
     ham = pyci.hamiltonian(str(fcidump_path))
     wfn = pyci.fullci_wfn(ham.nbasis, *occs)
-    if seed == "hf":
-        wfn.add_hartreefock_det()
-    elif seed == "af":
-        alpha_up, beta_dn, alpha_dn, beta_up = af_seed_bits(fe1_orbs, fe2_orbs)
-        wfn.add_det([alpha_up, beta_dn])
-        wfn.add_det([alpha_dn, beta_up])
-    else:
-        raise ValueError(f"unknown seed {seed!r}, expected 'hf' or 'af'")
+    add_seed(wfn, seed, fe1_orbs, fe2_orbs)
     done = set()
     spin_complete_pyci(wfn, done)
     op = pyci.sparse_op(ham, wfn)
@@ -275,19 +278,19 @@ def fci_reference(fcidump_path, occs, tol=1.0e-12):
 # PySCF (pyscf.fci.selected_ci -- see PYSCF CAVEAT in the module docstring)
 # ---------------------------------------------------------------------------
 
-def af_seed_pyscf(fe1_orbs=DEFAULT_FE1_ORBS, fe2_orbs=DEFAULT_FE2_ORBS):
-    alpha_up, beta_dn, alpha_dn, beta_up = af_seed_bits(fe1_orbs, fe2_orbs)
-    strs_a = np.array([alpha_up, alpha_dn])
-    strs_b = np.array([beta_dn, beta_up])
-    coeffs = np.eye(2) / np.sqrt(2)   # pairs (alpha_up,beta_dn) and (alpha_dn,beta_up)
+def af_seed_pyscf(fe1_orbs=DEFAULT_FE1_ORBS, fe2_orbs=DEFAULT_FE2_ORBS, seed="af"):
+    dets = open_shell_seed_determinants(seed, fe1_orbs, fe2_orbs)
+    strs_a = np.array([alpha for alpha, _ in dets])
+    strs_b = np.array([beta for _, beta in dets])
+    coeffs = np.eye(len(dets)) / np.sqrt(len(dets))   # each alpha string with its own beta string only
     return _as_sci_vector(coeffs, (strs_a, strs_b))
 
 
 def run_pyscf_hci(fcidump_path, occs, eps, seed="hf", fe1_orbs=DEFAULT_FE1_ORBS,
                    fe2_orbs=DEFAULT_FE2_ORBS):
     """Grow a selected-CI space with pyscf.fci.selected_ci.SelectedCI, seeded
-    from either PySCF's own default (closed-shell HF-like growth, 'hf') or the
-    open-shell AF Neel pair via a custom ci0 ('af'). Returns a DataFrame with
+    from either PySCF's own default (closed-shell HF-like growth, 'hf') or an
+    open-shell AF seed via a custom ci0 ('af', 'af_pair'). Returns a DataFrame with
     the (num_dets, energy) trajectory -- num_dets = na*nb, the full selected
     alpha x beta product space (see PYSCF CAVEAT above) -- and the final
     converged energy.
@@ -304,12 +307,12 @@ def run_pyscf_hci(fcidump_path, occs, eps, seed="hf", fe1_orbs=DEFAULT_FE1_ORBS,
 
     if seed == "hf":
         ci0 = None
-    elif seed == "af":
+    elif seed in ("af", "af_pair"):
         assert len(fe1_orbs) == occs[0] == occs[1] == len(fe2_orbs), (
             "AF seed needs occs[0] == occs[1] == len(fe1_orbs) == len(fe2_orbs)")
-        ci0 = af_seed_pyscf(fe1_orbs, fe2_orbs)
+        ci0 = af_seed_pyscf(fe1_orbs, fe2_orbs, seed)
     else:
-        raise ValueError(f"unknown seed {seed!r}, expected 'hf' or 'af'")
+        raise ValueError(f"unknown seed {seed!r}, expected 'hf', 'af' or 'af_pair'")
 
     myci = pyscf_sci.SelectedCI()
     myci.select_cutoff = eps

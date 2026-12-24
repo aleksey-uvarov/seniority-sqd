@@ -354,8 +354,8 @@ def cipsi_trajectory(name: str) -> CipsiResult:
 
 # ── HCI from the seniority-10 seed ───────────────────────────────────────────────────────────────────────────────────────────────
 
-HCI_THRESHOLDS_HARTREE = (0.001, 0.0007, 0.0005, 0.0003, 0.0002, 0.00015, 0.00012, 0.0001, 9e-05, 8.069768403005823e-05,
-                          8.069719410696352e-05, 7e-05, 5e-05)      # as recorded, including the two near 8.07e-5
+HCI_THRESHOLDS_HARTREE = (0.001, 0.0007, 0.0005, 0.0003, 0.0002, 0.00015, 0.00012, 0.0001, 9e-05, 8.06e-05,
+                          8.0e-05, 7e-05, 5e-05)      # the study's AF thresholds (8.06e-5 and 8.0e-5 since 2026-12-23)
 HCI_EIGENSOLVER_TOLERANCE = 1e-8
 HCI_FILE_STEM = 'fe2s2_10o_hci_seniority10_seed_lowest_root'
 

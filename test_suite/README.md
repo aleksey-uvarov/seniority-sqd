@@ -1,7 +1,7 @@
 # Tests
 
 ```bash
-.venv/bin/python -m pytest -q test_suite                         # 197 tests, about 45 s
+.venv/bin/python -m pytest -q test_suite                         # 199 tests, about 45 s
 .venv/bin/python -m pytest -q test_suite --include-long-tests    # + 10 long tests, about 110 s more
 ```
 
@@ -177,6 +177,13 @@ Seconds are per test function, summed over its parameters (n).
 | `test_dense_sector_hamiltonian_is_real_symmetric_and_reproduces_fci` | 1 | ref | Krylov Hamiltonian against FCI | 0.2 |
 | `test_propagated_states_match_dense_matrix_exponential_and_keep_their_norm` | 1 | ref | time evolution against expm | 0.3 |
 | `test_ucj_state_rotation_preserves_molecular_expectation` | 1 | ref | UCJ in the declared orbital basis keeps <H> | 0.0 |
+
+## `test_hci_open_shell_seed.py`: the open-shell HCI seed of [2Fe-2S] (2 tests, 0.1 s)
+
+| test | n | tag | why | s |
+|---|---|---|---|---|
+| `test_the_af_seed_is_the_one_determinant_aaaaabbbbb_with_the_energy_pyscf_gives_it` | 1 | ref | the seed is `aaaaabbbbb` as `--theta_ref_determinant` parses it; HCI starts there at PySCF's <D\|H\|D> (two determinants before 2026-12-23) | 0.0 |
+| `test_both_open_shell_seeds_spin_complete_to_the_same_252_determinants` | 1 | ref | C(10, 5) determinants for `af` and `af_pair`, so their spin-completed curves agree | 0.0 |
 
 ## `test_sqdlab.py`: analysis behind the figures and tables (26 tests, 1.8 s; long: 6, 60 s)
 

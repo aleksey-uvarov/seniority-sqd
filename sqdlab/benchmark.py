@@ -224,6 +224,14 @@ def uniform_over_active_state_rows(study: Study, settings: Mapping[str, Any], da
     return rows, selection
 
 
+def replicates_of_one_setting(rows: pd.DataFrame, columns: list[str]) -> bool:
+    """Whether the experiments of ``rows`` are one setting split over folders: equal values of ``columns`` and no seed in two of them."""
+    groups = [group for _, group in rows.groupby('condition')]
+    same = all(set(group[c].astype(str)) == set(groups[0][c].astype(str)) for group in groups[1:] for c in columns)
+    seeds = [set(group['seed']) for group in groups]
+    return same and sum(map(len, seeds)) == len(set().union(*seeds))
+
+
 def uniform_rows(data: pd.DataFrame, q: pd.DataFrame, senset: str | None = None) -> pd.DataFrame:
     """Non-adaptive uniform sampling at each headline system's settings, the headline's experiment first; ``senset`` replaces its seniority set."""
     uniform = data[data['method'].eq('uniform') & data['system'].isin(q['system'])]
@@ -238,9 +246,9 @@ def uniform_rows(data: pd.DataFrame, q: pd.DataFrame, senset: str | None = None)
                 rows = rows[rows[c].isna() | rows[c].isin(values)]
         if rows['condition'].nunique() > 1:
             own = rows[rows['condition'].isin(headline['condition'])]
-            if own.empty:
+            if own.empty and not replicates_of_one_setting(rows, fixed):
                 raise ValueError(f'Uniform sampling at the headline settings of {system} comes from several experiments {sorted(rows.condition.unique())}')
-            rows = own
+            rows = rows if own.empty else own
         kept.append(rows)
     return pd.concat(kept) if kept else uniform.iloc[0:0]
 
